@@ -1123,6 +1123,41 @@ def test_expiry_quantity_decision_allocates_whole_difference_to_existing_batches
     }
 
 
+@pytest.mark.parametrize("intervening", [False, True])
+def test_voided_quantity_decision_can_be_decided_again_unless_stock_moved(
+    env: AuditEnv, intervening: bool
+) -> None:
+    catalogue = seed_catalogue(env.db)
+    cuffs = catalogue.item("cuffs")
+    _receive(
+        env, env.source.id, (cuffs, s.ArmoryQuantityIntake(type="quantity", qty=8)), opening=True
+    )
+    draft = svc.monthly_count_draft(env.db, env.recorder, env.source.id)
+    svc.create_monthly_count(
+        env.db, env.recorder, env.source.id, _monthly_payload(env, draft, quantities={cuffs: 5})
+    )
+    (finding,) = _findings(env)
+    first = svc.decide(env.db, env.reviewer, finding.id, _decision(env, "lost"))
+    assert first.decision is not None
+    voids.void(
+        env.db,
+        env.reviewer,
+        first.decision.posting.id,
+        s.ArmoryVoid(reason="Correct the decision evidence", witness_employee_id=env.witness_id),
+    )
+    assert catalog.item_detail(env.db, cuffs, safe_id=env.source.id).totals.known_in_safe == 8
+    if intervening:
+        _receive(env, env.source.id, (cuffs, s.ArmoryQuantityIntake(type="quantity", qty=2)))
+        with pytest.raises(AppError) as exc:
+            svc.decide(env.db, env.reviewer, finding.id, _decision(env, "lost"))
+        _error(exc, 409, "armory_stale_decision", discrepancy_id=finding.id)
+        return
+    again = svc.decide(env.db, env.reviewer, finding.id, _decision(env, "lost"))
+    assert again.decision is not None
+    assert [line.stock_delta for line in again.decision.posting.lines] == [-3]
+    assert catalog.item_detail(env.db, cuffs, safe_id=env.source.id).totals.known_in_safe == 5
+
+
 @pytest.mark.parametrize("drift", ["same_total_new_effects", "voided_zero_opening"])
 def test_monthly_stock_corrections_reject_evidence_drift_even_at_equal_totals(
     env: AuditEnv, drift: str
