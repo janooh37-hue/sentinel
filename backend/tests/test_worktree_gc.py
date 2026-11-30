@@ -72,7 +72,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     origin, main = tmp_path / "origin.git", tmp_path / "main"
     _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     _git(tmp_path, "clone", "-q", str(origin), str(main))
-    (main / ".gitignore").write_text(".worktrees/\ndata/\n.mypy_cache/\nnode_modules/\n.tmp/\n")
+    ignored = [".worktrees/", "data/", ".mypy_cache/", "node_modules/", ".tmp/", "**/.impeccable/"]
+    (main / ".gitignore").write_text("\n".join(ignored) + "\n")
     _git(main, "add", ".gitignore")
     _git(main, "commit", "-q", "-m", "init")
     _git(main, "push", "-q", "origin", "HEAD:main")
@@ -108,6 +109,7 @@ def test_gc_removes_a_worktree_holding_only_caches_logs_and_scratch(
         "frontend/node_modules/a/index.js",
         ".tmp/brief.md",
         "data/logs/gssg.log",
+        ".impeccable/hook.cache.json",
     )
     for rel in disposable:
         (worktree / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -286,6 +288,24 @@ def test_reconcile_counts_down_from_the_latest_close_not_the_highest_pr_number(
 
     marker = wt.read_markers()["release-fix"]
     assert (marker.pr, marker.closed_at) == (400, late_close)
+
+
+def test_reconcile_marks_the_latest_close_not_the_highest_pr_number(
+    wt: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_gh(
+        monkeypatch,
+        wt,
+        [
+            _pr(400, "release-fix", "CLOSED", "2026-11-29T00:00:00Z"),
+            _pr(502, "release-fix", "CLOSED", "2026-11-01T00:00:00Z"),
+        ],
+    )
+
+    wt.reconcile_from_github({"release-fix"}, {})
+
+    marker = wt.read_markers()["release-fix"]
+    assert (marker.pr, marker.closed_at) == (400, wt.parse_time("2026-11-29T00:00:00Z"))
 
 
 def test_reconcile_open_pr_wins_over_a_later_numbered_closed_pr(

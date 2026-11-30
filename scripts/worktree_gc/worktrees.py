@@ -16,9 +16,9 @@ almost no data of its own. Without a usable seed, `new` falls back to a plain `g
 A merged or closed PR writes a marker (webhook, or the GitHub reconcile in `gc`); reopening the
 PR, or opening a new one from the branch, removes it. `gc` removes a marked worktree once nothing
 touched it for --idle-days after the close, it has no uncommitted or untracked changes, its ignored
-files are only caches or `.tmp/` scratch, it is not locked, and no process runs inside it. A merged
-branch with commits after the merge is kept. The local branch is deleted only when origin/main
-contains its tip; otherwise it stays, so no commit is lost.
+files are only caches, logs or scratch (see DISPOSABLE_DIRS), it is not locked, and no process runs
+inside it. A merged branch with commits after the merge is kept. The local branch is deleted only
+when origin/main contains its tip; otherwise it stays, so no commit is lost.
 """
 
 from __future__ import annotations
@@ -388,9 +388,10 @@ def processes_inside(path: Path) -> list[int]:
 
 
 # Ignored paths `gc` may delete with a worktree: dependency and tool caches anywhere, the
-# repository's `.tmp/` scratch dir (throwaway venvs, agent briefs and handoffs), and the app log a
-# local backend or test run writes to `data/logs/`. Any other ignored file (`data/gssg.db`, vault
-# files, `.env`, plan files) is local data and keeps the worktree. Empty dirs are never listed.
+# repository's `.tmp/` scratch dir (throwaway venvs, agent briefs and handoffs), the app log a
+# local backend or test run writes to `data/logs/`, and the impeccable hook's per-session cache.
+# Any other ignored file (`data/gssg.db`, vault files, `.env`, plan files, impeccable /live state)
+# is local data and keeps the worktree. Empty dirs are never listed.
 DISPOSABLE_DIRS = {
     "node_modules",
     "__pycache__",
@@ -400,16 +401,22 @@ DISPOSABLE_DIRS = {
     ".vite",
 }
 DISPOSABLE_PREFIXES = (".tmp/", "data/logs/")
+DISPOSABLE_FILES = {".impeccable/hook.cache.json"}
 
 
 def local_data(path: Path) -> list[str]:
-    """Ignored files in the worktree that are not inside a disposable cache, log or scratch dir."""
+    """Ignored files in the worktree that are not disposable caches, logs or scratch."""
     listing = git(path, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
     kept = []
     for rel in filter(None, listing.split("\0")):
-        dirs = rel.split("/")[:-1]
-        if not rel.startswith(DISPOSABLE_PREFIXES) and DISPOSABLE_DIRS.isdisjoint(dirs):
-            kept.append(rel)
+        parts = rel.split("/")
+        if (
+            rel.startswith(DISPOSABLE_PREFIXES)
+            or "/".join(parts[-2:]) in DISPOSABLE_FILES
+            or not DISPOSABLE_DIRS.isdisjoint(parts[:-1])
+        ):
+            continue
+        kept.append(rel)
     return kept
 
 
