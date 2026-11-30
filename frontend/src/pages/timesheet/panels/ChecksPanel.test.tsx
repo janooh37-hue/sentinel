@@ -328,6 +328,27 @@ describe('ChecksPanel', () => {
     expect(choice).toHaveFocus()
   })
 
+  it('keeps the post-count fix pending when the overflow count changes mid-save', async () => {
+    const user = userEvent.setup()
+    const onSetPostCount = vi.fn(() => new Promise(() => {}))
+    const fixes = checksFixes({ onSetPostCount })
+    const qc = new QueryClient()
+    const { rerender } = render(wrap(<ChecksPanel {...props} blocking={[OVERFLOW]} fixes={fixes} />, qc))
+    await user.click(screen.getByRole('button', { name: 'Set post count to 247' }))
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
+
+    rerender(wrap(
+      <ChecksPanel
+        {...props}
+        blocking={[{ ...OVERFLOW, detail: 'Other overflow', count: 30, suggested_post_count: 248 }]}
+        fixes={fixes}
+      />,
+      qc,
+    ))
+
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
+  })
+
   it('shows Arabic subtitles for the catalog and both kinds of replacement in the RTL designation menu', async () => {
     const originalDir = document.documentElement.dir
     try {

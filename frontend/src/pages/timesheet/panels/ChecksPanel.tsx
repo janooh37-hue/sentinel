@@ -134,7 +134,11 @@ export function ChecksPanel({
    */
   const issue = (item: TimesheetIssue, stop: boolean, ordinal: number): React.JSX.Element => {
     const employeeId = item.employee_id
-    const identity = JSON.stringify([employeeId, item.kind, item.leave_id ?? item.detail])
+    // A month-level finding names nobody and its sentence carries the count, so
+    // it is identified by kind alone: a recount mid-save must not remount it.
+    const identity = JSON.stringify(
+      employeeId === '' ? [item.kind] : [employeeId, item.kind, item.leave_id ?? item.detail],
+    )
     const occurrence = occurrences.get(identity) ?? 0
     occurrences.set(identity, occurrence + 1)
     // Bound once. When no translation exists the `<b>` shows the server's
