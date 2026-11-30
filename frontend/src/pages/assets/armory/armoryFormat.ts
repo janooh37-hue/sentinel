@@ -63,6 +63,8 @@ export function orgDateTimeInput(iso: string, timeZone = ARMORY_TIME_ZONE): stri
 /**
  * Converts a `YYYY-MM-DDTHH:MM` organization-local value to an instant with
  * its offset (`+04:00` for Asia/Dubai), as `ArmoryShiftIssueCreate.due_at` needs.
+ * Returns `null` for an impossible date or time (`2026-02-31T10:00`, `24:00`) or
+ * a local time the zone skips, so a caller never submits a normalized date.
  */
 export function orgInputToInstant(value: string, timeZone = ARMORY_TIME_ZONE): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value)
@@ -72,6 +74,7 @@ export function orgInputToInstant(value: string, timeZone = ARMORY_TIME_ZONE): s
   const shown = parts(new Date(guess).toISOString(), timeZone)
   const shownUtc = Date.UTC(Number(shown.year), Number(shown.month) - 1, Number(shown.day), Number(shown.hour), Number(shown.minute))
   const offsetMinutes = Math.round((shownUtc - guess) / 60_000)
+  if (orgDateTimeInput(new Date(guess - offsetMinutes * 60_000).toISOString(), timeZone) !== value) return null
   const sign = offsetMinutes >= 0 ? '+' : '-'
   const abs = Math.abs(offsetMinutes)
   return `${value}:00${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`

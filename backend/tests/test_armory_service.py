@@ -235,8 +235,12 @@ def test_missing_serial_decision_only_changes_its_own_recorded_state(
     )
     assert finding.allowed_outcomes == ["found", "lost", "recording_error"]
     assert finding.can_decide
+    # An explicit empty allocation means the same as an omitted one.
     payload = s.ArmoryDecisionCreate(
-        outcome=outcome, note="Test decision", witness_employee_id=env.reviewer_witness_id
+        outcome=outcome,
+        note="Test decision",
+        witness_employee_id=env.reviewer_witness_id,
+        batches=[],
     )
     resolved = svc.decide(env.db, env.reviewer, key, payload)
     assert resolved.status == "resolved" and not resolved.can_decide
@@ -979,6 +983,57 @@ def test_unregistered_count_variance_and_missing_and_unexpected_codes_are_indepe
     assert [row.state for row in live.serials] == ["missing"]
 
 
+@pytest.mark.parametrize("change", ["serial_found", "serial_registered"])
+def test_unnumbered_shortage_decision_ignores_serial_only_changes_but_not_registrations(
+    env: AuditEnv, change: str
+) -> None:
+    catalogue = seed_catalogue(env.db)
+    radio = catalogue.item("radio")
+    _receive(
+        env,
+        env.source.id,
+        (
+            radio,
+            s.ArmorySerialIntake(type="serial", serial_codes=["TEST-RADIO-MISS"], unrecorded_qty=5),
+        ),
+        opening=True,
+    )
+    draft = svc.monthly_count_draft(env.db, env.recorder, env.source.id)
+    svc.create_monthly_count(
+        env.db,
+        env.recorder,
+        env.source.id,
+        _monthly_payload(env, draft, quantities={radio: 3}),
+    )
+    findings = {row.kind: row for row in _findings(env)}
+    assert set(findings) == {"monthly_quantity", "missing_serial"}
+    shortage = findings["monthly_quantity"]
+    if change == "serial_found":
+        recovered = svc.decide(
+            env.db, env.reviewer, findings["missing_serial"].id, _decision(env, "found")
+        )
+        assert recovered.decision is not None
+        applied = svc.decide(env.db, env.reviewer, shortage.id, _decision(env, "lost"))
+        assert applied.decision is not None
+        (effect,) = applied.decision.posting.lines
+        assert (effect.serial_id, effect.stock_delta) == (None, -2)
+        live = catalog.item_detail(env.db, radio, safe_id=env.source.id)
+        assert live.totals.unrecorded_qty == 3
+        assert [row.state for row in live.serials] == ["in_safe"]
+        return
+    catalog.record_serials(
+        env.db,
+        env.recorder,
+        radio,
+        s.ArmorySerialRegistrationCreate(
+            safe_id=env.source.id, serial_codes=["TEST-RADIO-NEW"], reference="REF-TEST-REG"
+        ),
+    )
+    with pytest.raises(AppError) as exc:
+        svc.decide(env.db, env.reviewer, shortage.id, _decision(env, "lost"))
+    _error(exc, 409, "armory_stale_decision", discrepancy_id=shortage.id)
+
+
 @pytest.mark.parametrize(("observed", "outcome", "delta"), [(3, "lost", -2), (11, "found", 2)])
 def test_expiry_quantity_decision_allocates_whole_difference_to_existing_batches_atomically(
     env: AuditEnv,
@@ -1066,6 +1121,41 @@ def test_expiry_quantity_decision_allocates_whole_difference_to_existing_batches
         valid: 5 + delta,
         old: 2 + delta,
     }
+
+
+@pytest.mark.parametrize("intervening", [False, True])
+def test_voided_quantity_decision_can_be_decided_again_unless_stock_moved(
+    env: AuditEnv, intervening: bool
+) -> None:
+    catalogue = seed_catalogue(env.db)
+    cuffs = catalogue.item("cuffs")
+    _receive(
+        env, env.source.id, (cuffs, s.ArmoryQuantityIntake(type="quantity", qty=8)), opening=True
+    )
+    draft = svc.monthly_count_draft(env.db, env.recorder, env.source.id)
+    svc.create_monthly_count(
+        env.db, env.recorder, env.source.id, _monthly_payload(env, draft, quantities={cuffs: 5})
+    )
+    (finding,) = _findings(env)
+    first = svc.decide(env.db, env.reviewer, finding.id, _decision(env, "lost"))
+    assert first.decision is not None
+    voids.void(
+        env.db,
+        env.reviewer,
+        first.decision.posting.id,
+        s.ArmoryVoid(reason="Correct the decision evidence", witness_employee_id=env.witness_id),
+    )
+    assert catalog.item_detail(env.db, cuffs, safe_id=env.source.id).totals.known_in_safe == 8
+    if intervening:
+        _receive(env, env.source.id, (cuffs, s.ArmoryQuantityIntake(type="quantity", qty=2)))
+        with pytest.raises(AppError) as exc:
+            svc.decide(env.db, env.reviewer, finding.id, _decision(env, "lost"))
+        _error(exc, 409, "armory_stale_decision", discrepancy_id=finding.id)
+        return
+    again = svc.decide(env.db, env.reviewer, finding.id, _decision(env, "lost"))
+    assert again.decision is not None
+    assert [line.stock_delta for line in again.decision.posting.lines] == [-3]
+    assert catalog.item_detail(env.db, cuffs, safe_id=env.source.id).totals.known_in_safe == 5
 
 
 @pytest.mark.parametrize("drift", ["same_total_new_effects", "voided_zero_opening"])

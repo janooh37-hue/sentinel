@@ -17,8 +17,8 @@ import { normalizeDigits } from '@/lib/utils'
 import { Ltr } from '../ArmoryLtr'
 import { displayDate, orgDateIso, orgDateTimeInput, orgInputToInstant, useArmoryLocale } from '../armoryFormat'
 import {
-  armoryErrorMessage, invalidateArmoryQueries, useArmoryAccess, useArmoryItem, useArmoryItemDetails, useArmoryItems, useArmoryKits,
-  useArmoryPeople, useArmoryShift, useCreateArmoryCustody, useCreateArmoryIssue,
+  armoryErrorMessage, invalidateArmoryQueries, isArmoryAccessError, useArmoryAccess, useArmoryItem, useArmoryItemDetails, useArmoryItems,
+  useArmoryKits, useArmoryPeople, useArmoryShift, useCreateArmoryCustody, useCreateArmoryIssue,
 } from '../armoryQueries'
 import { armoryLink } from '../armoryUrl'
 import { ArmoryArt } from '../items/ArmoryArt'
@@ -48,11 +48,26 @@ interface Props {
  * Records a shift issue or a custody handover: one shared form. It records a
  * sign-out that is authorized elsewhere; it never authorizes release. The
  * draft lives in this component (outside the dialog content), so the shell can
- * suspend it with `open=false` while Guards corrects a qualification.
+ * suspend it with `open=false` while Guards corrects a qualification. The form
+ * is keyed by the signed-in principal, so a change of account drops the draft.
+ * A 401/403 on the form's reads or its write unmounts the form, so the chosen
+ * person and the whole draft are dropped; only the error stays until the dialog closes.
  */
 export function ArmoryAssignmentDialog(props: Props): React.JSX.Element | null {
-  const { canEdit } = useArmoryAccess()
-  return canEdit ? <AssignmentForm {...props} /> : null
+  const { canEdit, principal, isLoading } = useArmoryAccess()
+  const [denied, setDenied] = useState<unknown>(null)
+  if (!canEdit || isLoading || principal === null) return null
+  if (denied) return <DeniedDialog {...props} error={denied} onClose={() => { setDenied(null); props.onOpenChange(false) }} />
+  return <AssignmentForm key={principal} {...props} onDenied={setDenied} />
+}
+
+function DeniedDialog({ open, mode, error, onClose, returnFocusRef }: Props & { error: unknown; onClose(): void }): React.JSX.Element {
+  const { t } = useArmoryLocale()
+  return <DialogShell open={open} onOpenChange={next => { if (!next) onClose() }} title={t(mode === 'shift' ? 'assets.armory.signout' : 'assets.armory.handover')}
+    description={t('assets.armory.accessChanged')} returnFocusRef={returnFocusRef}>
+    <DialogBody><p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(error)}</p></DialogBody>
+    <DialogFooter><Button type="button" variant="secondary" className="min-h-11" onClick={onClose}>{t('assets.armory.cancel')}</Button></DialogFooter>
+  </DialogShell>
 }
 
 function whole(raw: string): number | null {
@@ -74,7 +89,7 @@ function kitSlots(kit: ArmoryKitRead | undefined): Slot[] {
   return slots
 }
 
-function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange, onSaved, onCorrectQualification, resumeSignal, returnFocusRef }: Props): React.JSX.Element {
+function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange, onSaved, onCorrectQualification, resumeSignal, returnFocusRef, onDenied }: Props & { onDenied(error: unknown): void }): React.JSX.Element {
   const { t, name } = useArmoryLocale()
   const { user } = useAuth()
   const client = useQueryClient()
@@ -108,6 +123,8 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
   const purpose = mode === 'shift' ? 'issue' : 'custody'
   // Eligibility is always read live for the chosen person (refreshed after a Guards correction).
   const live = useArmoryPeople({ purpose, q: chosen?.person.employee_id ?? '', ...(safeId !== null ? { safe_id: safeId } : {}), limit: 50 }, open && chosen !== null && (purpose !== 'issue' || safeId !== null))
+  const deniedRead = [live.error, kits.error, items.error, shift.error].find(isArmoryAccessError)
+  useEffect(() => { if (deniedRead) onDenied(deniedRead) }, [deniedRead, onDenied])
   const person = (chosen && live.data?.find(row => row.person.employee_id === chosen.person.employee_id)) ?? chosen
 
   // The approved form opens on the rifle kit; serials are never pre-selected.
@@ -183,6 +200,16 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
   const qtyOf = (line: ArmoryKitLineRead) => whole(picks[line.item.id]?.qty ?? (line.role === 'optional' ? '0' : String(line.default_qty)))
   const expirySlots = chosenSlots.filter(({ line }) => line.item.kind === 'expiry')
   const batchDetails = useArmoryItemDetails(expirySlots.map(({ line }) => line.item.id), safeId)
+  // A serial taken meanwhile leaves the refreshed list but stays picked: Save waits until it is replaced.
+  const serialItems = [...(firearm ? [firearm] : []), ...chosenSlots.map(({ line }) => line.item).filter(entry => entry.kind === 'serial' || entry.kind === 'firearm')]
+  const serialDetails = useArmoryItemDetails(serialItems.map(entry => entry.id), safeId)
+  // A write awaits its own refresh, which already shows what it issues as out of the safe: no complaints while it saves.
+  const saving = mutation.isPending || mutation.isSuccess
+  const goneSerial = saving ? undefined : serialItems.find((entry, index) => {
+    const serialId = pick(entry.id).serialId
+    const detail = serialDetails[index]
+    return serialId !== null && detail !== undefined && !detail.serials.some(row => row.id === serialId && row.state === 'in_safe' && row.safe?.id === safeId)
+  })
   // The units a line asks for; null = malformed input that blocks Save. A batch
   // line counts only with a chosen batch, and its field shows a blank as 0.
   function counted(line: ArmoryKitLineRead): number | null {
@@ -213,7 +240,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
       lines.push({ item_id: line.item.id, qty })
     }
   }
-  const overStock = chosenSlots.find(({ line }) => (counted(line) ?? 0) > limit(line))
+  const overStock = saving ? undefined : chosenSlots.find(({ line }) => (counted(line) ?? 0) > limit(line))
   const badQty = chosenSlots.find(({ line }) => counted(line) === null)
   const excess = firearm !== null && chosenSlots.some(({ line }) => line.item.kind === 'ammunition' && (qtyOf(line) ?? 0) > line.default_qty)
   const dueInstant = mode === 'shift' && /^([01]\d|2[0-3]):[0-5]\d$/.test(dueTimeText) ? orgInputToInstant(`${dueDate}T${dueTimeText}`, window?.time_zone) : null
@@ -231,6 +258,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
     if (isOffDuty && offDuty === 'other' && offDutyNote.trim().length < 3) return t('assets.armory.needReasonDetail')
     if (requiresAck && !acknowledged) return t('assets.armory.needAck')
     if (firearm && pick(firearm.id).serialId === null) return t('assets.armory.needSerial')
+    if (goneSerial) return t('assets.armory.assignment.serialGone', { item: isolateBidi(name(goneSerial)) })
     if (badQty) return t('assets.armory.needStockQuantity')
     if (overStock) return t('assets.armory.onlyLeft', { count: limit(overStock.line) })
     if (excess && excessReason.trim().length < 3) return t('assets.armory.needExcess')
@@ -257,13 +285,14 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
       licence_warning_acknowledged: requiresAck && acknowledged,
     }
     const done = (record: ArmoryAssignmentRead) => { setDirty(false); onSaved(record) }
+    const denyWrite = (error: Error) => { if (isArmoryAccessError(error)) onDenied(error) }
     if (mode === 'shift') {
       const body: ArmoryShiftIssueCreate = {
         ...common, employee_id: person!.person.employee_id, due_at: dueInstant,
         off_duty_reason: isOffDuty ? offDuty as OffDutyReason : null,
         off_duty_note: isOffDuty && offDutyNote.trim() ? offDutyNote.trim() : null,
       }
-      issue.mutate(body, { onSuccess: done })
+      issue.mutate(body, { onSuccess: done, onError: denyWrite })
     } else {
       const body: ArmoryCustodyCreate = {
         ...common, holder_kind: holderKind,
@@ -272,7 +301,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
         supervisor_employee_id: isSite && firearm ? person!.person.employee_id : null,
         condition_note: conditionNote.trim() || null,
       }
-      custody.mutate(body, { onSuccess: done })
+      custody.mutate(body, { onSuccess: done, onError: denyWrite })
     }
   }
 
@@ -334,7 +363,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
             {isSite && <p className="text-xs text-muted-foreground">{t('assets.armory.supervisorHint')}</p>}
             <ArmoryPersonPicker purpose={purpose} safeId={safeId} label={personLabel} value={person} onChange={choosePerson} inputRef={searchRef}
               excludeIds={user?.employee_id ? [user.employee_id] : []} disabled={mutation.isPending || (purpose === 'issue' && safeId === null)}
-              describeSelected={candidate => mode === 'shift' && candidate.on_duty_here ? <p className="text-xs text-muted-foreground">{t('assets.armory.onDutyHere')}</p> : null} />
+              describeSelected={candidate => mode === 'shift' && candidate.on_duty_here ? <p className="text-xs text-muted-foreground">{t('assets.armory.onDutyHere')}</p> : null} onDenied={onDenied} />
           </div>}
 
           {person && needsPerson && <div className="flex flex-col gap-2" aria-live="polite">
@@ -382,7 +411,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
             <h3 id={`${id}-contents`} className="text-sm font-semibold">{t(firearm ? 'assets.armory.options' : 'assets.armory.extras')}</h3>
             {items.isError && <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.loadFailed')}</p>}
             {firearm && <LineRow item={firearm}>
-              <SerialSelect itemId={firearm.id} safeId={safeId} label={t('assets.armory.serialNumber')} required value={pick(firearm.id).serialId} onChange={serialId => setPick(firearm.id, { serialId })} />
+              <SerialSelect itemId={firearm.id} safeId={safeId} label={t('assets.armory.serialNumber')} required value={pick(firearm.id).serialId} onChange={serialId => setPick(firearm.id, { serialId })} onDenied={onDenied} saving={saving} />
             </LineRow>}
             {chosenSlots.map(({ slot, line }) => <LineRow key={slot.key} item={line.item}>
               {slot.options.length > 1 && <fieldset className="flex flex-wrap gap-3">
@@ -397,10 +426,10 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
                 </label>)}
               </fieldset>}
               {line.item.kind === 'serial' || line.item.kind === 'firearm'
-                ? <SerialSelect itemId={line.item.id} safeId={safeId} label={t('assets.armory.serialNumber')} value={pick(line.item.id).serialId} onChange={serialId => setPick(line.item.id, { serialId })} />
+                ? <SerialSelect itemId={line.item.id} safeId={safeId} label={t('assets.armory.serialNumber')} value={pick(line.item.id).serialId} onChange={serialId => setPick(line.item.id, { serialId })} onDenied={onDenied} saving={saving} />
                 : line.item.kind === 'expiry'
-                  ? <BatchSelect itemId={line.item.id} safeId={safeId} value={pick(line.item.id)} onChange={patch => setPick(line.item.id, patch)} itemName={name(line.item)} />
-                  : <Quantity itemName={name(line.item)} value={picks[line.item.id]?.qty ?? (line.role === 'optional' ? '0' : String(line.default_qty))}
+                  ? <BatchSelect itemId={line.item.id} safeId={safeId} value={pick(line.item.id)} onChange={patch => setPick(line.item.id, patch)} itemName={name(line.item)} onDenied={onDenied} saving={saving} />
+                  : <Quantity itemName={name(line.item)} saving={saving} value={picks[line.item.id]?.qty ?? (line.role === 'optional' ? '0' : String(line.default_qty))}
                     max={available(line.item.id)} onChange={qty => setPick(line.item.id, { qty })} />}
             </LineRow>)}
           </section>}
@@ -454,45 +483,67 @@ function LineRow({ item, children }: { item: ArmoryItemRef; children: React.Reac
   </div>
 }
 
-/** Available serials of one item in the chosen safe; never pre-selected. */
-function SerialSelect({ itemId, safeId, label, value, onChange, required = false }: { itemId: number; safeId: number; label: string; value: number | null; onChange(serialId: number | null): void; required?: boolean }): React.JSX.Element {
-  const { t } = useArmoryLocale()
+/** One item's detail for a line selector; a 401/403 drops the whole draft, like the form's other reads. */
+function useLineDetail(itemId: number, safeId: number, onDenied: (error: unknown) => void) {
   const detail = useArmoryItem(itemId, safeId)
+  const denied = isArmoryAccessError(detail.error) ? detail.error : null
+  useEffect(() => { if (denied) onDenied(denied) }, [denied, onDenied])
+  return detail
+}
+
+/**
+ * Available serials of one item in the chosen safe; never pre-selected. A picked
+ * serial that left the list stays shown (disabled) so the operator can replace or clear it.
+ */
+function SerialSelect({ itemId, safeId, label, value, onChange, onDenied, saving, required = false }: { itemId: number; safeId: number; label: string; value: number | null; onChange(serialId: number | null): void; onDenied(error: unknown): void; saving: boolean; required?: boolean }): React.JSX.Element {
+  const { t } = useArmoryLocale()
+  const detail = useLineDetail(itemId, safeId, onDenied)
   const id = useId()
   const serials = (detail.data?.serials ?? []).filter(serial => serial.state === 'in_safe' && serial.safe?.id === safeId)
+  const retained = detail.data && value !== null && !serials.some(serial => serial.id === value) ? detail.data.serials.find(serial => serial.id === value) ?? { serial_code: null } : null
   if (detail.isError) return <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.loadFailed')}</p>
   return <label htmlFor={id} className="flex flex-col gap-1 text-xs text-muted-foreground">{label}
     <select id={id} className="min-h-11 rounded-md border border-border bg-surface px-3 font-mono text-sm text-foreground" value={value ?? ''}
-      disabled={!detail.data || serials.length === 0} onChange={event => onChange(event.target.value ? Number(event.target.value) : null)}>
-      <option value="">{detail.isPending ? t('assets.armory.loadingText') : serials.length ? t(required ? 'assets.armory.chooseSerial' : 'assets.armory.none') : t('assets.armory.unavailableSerials')}</option>
+      disabled={!detail.data || (serials.length === 0 && !retained)} onChange={event => onChange(event.target.value ? Number(event.target.value) : null)}>
+      <option value="">{detail.isPending ? t('assets.armory.loadingText') : serials.length || retained ? t(required ? 'assets.armory.chooseSerial' : 'assets.armory.none') : t('assets.armory.unavailableSerials')}</option>
+      {retained && <option value={value ?? ''} disabled>{[retained.serial_code && `\u2066${retained.serial_code}\u2069`, !saving && t('assets.armory.assignment.noLongerAvailable')].filter(Boolean).join(' · ')}</option>}
       {serials.map(serial => <option key={serial.id} value={serial.id}>{`\u2066${serial.serial_code}\u2069`}</option>)}
     </select>
   </label>
 }
 
-/** Explicit unexpired batch with stock in the chosen safe, plus a bounded quantity. */
-function BatchSelect({ itemId, safeId, value, onChange, itemName }: { itemId: number; safeId: number; value: Pick; onChange(patch: Partial<Pick>): void; itemName: string }): React.JSX.Element {
+/**
+ * Explicit unexpired batch with stock in the chosen safe, plus a bounded quantity.
+ * A picked batch that left the list stays shown (disabled) so the operator can replace or clear it.
+ */
+function BatchSelect({ itemId, safeId, value, onChange, onDenied, saving, itemName }: { itemId: number; safeId: number; value: Pick; onChange(patch: Partial<Pick>): void; onDenied(error: unknown): void; saving: boolean; itemName: string }): React.JSX.Element {
   const { t } = useArmoryLocale()
-  const detail = useArmoryItem(itemId, safeId)
+  const detail = useLineDetail(itemId, safeId, onDenied)
   const id = useId()
   const batches = (detail.data?.batches ?? []).filter(row => row.safe.id === safeId && row.status !== 'expired' && row.on_hand > 0)
   const chosen = batches.find(row => row.batch.id === value.batchId)
+  const retained = detail.data && value.batchId !== null && !chosen
+    ? detail.data.batches.find(row => row.batch.id === value.batchId && row.safe.id === safeId)?.batch ?? { batch_ref: null, expires_on: null }
+    : null
+  const label = (batch: { batch_ref: string | null; expires_on: string | null }) =>
+    [batch.batch_ref && `\u2066${batch.batch_ref}\u2069`, batch.expires_on && `\u2066${displayDate(batch.expires_on)}\u2069`].filter(Boolean).join(' · ')
   return <div className="flex flex-wrap items-end gap-3">
     <label htmlFor={id} className="flex flex-col gap-1 text-xs text-muted-foreground">{t('assets.armory.batchNumber')}
       <select id={id} className="min-h-11 rounded-md border border-border bg-surface px-3 font-mono text-sm text-foreground" value={value.batchId ?? ''}
-        disabled={batches.length === 0} onChange={event => onChange({ batchId: event.target.value ? Number(event.target.value) : null })}>
-        <option value="">{batches.length ? t('assets.armory.none') : t('assets.armory.assignment.noBatches')}</option>
-        {batches.map(row => <option key={row.batch.id} value={row.batch.id}>{`\u2066${row.batch.batch_ref}\u2069 · \u2066${displayDate(row.batch.expires_on)}\u2069`}</option>)}
+        disabled={batches.length === 0 && !retained} onChange={event => onChange({ batchId: event.target.value ? Number(event.target.value) : null })}>
+        <option value="">{batches.length || retained ? t('assets.armory.none') : t('assets.armory.assignment.noBatches')}</option>
+        {retained && <option value={value.batchId ?? ''} disabled>{[label(retained), !saving && t('assets.armory.assignment.batchNoLongerAvailable')].filter(Boolean).join(' · ')}</option>}
+        {batches.map(row => <option key={row.batch.id} value={row.batch.id}>{label(row.batch)}</option>)}
       </select>
     </label>
-    {chosen && <Quantity itemName={itemName} value={value.qty || '0'} max={chosen.on_hand} onChange={qty => onChange({ qty })} />}
+    {(chosen || (saving && retained)) && <Quantity itemName={itemName} saving={saving} value={value.qty || '0'} max={chosen?.on_hand ?? 0} onChange={qty => onChange({ qty })} />}
   </div>
 }
 
-function Quantity({ itemName, value, max, onChange }: { itemName: string; value: string; max: number; onChange(qty: string): void }): React.JSX.Element {
+function Quantity({ itemName, saving, value, max, onChange }: { itemName: string; saving: boolean; value: string; max: number; onChange(qty: string): void }): React.JSX.Element {
   const { t } = useArmoryLocale()
   const n = whole(value)
-  const over = n !== null && n > max
+  const over = !saving && n !== null && n > max
   const step = (delta: number) => onChange(String(Math.max(0, Math.min(max, (n ?? 0) + delta))))
   return <div className="flex flex-col gap-1">
     <div className="flex w-fit items-center rounded-md border border-border">
