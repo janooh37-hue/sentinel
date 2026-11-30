@@ -455,6 +455,7 @@ function Show-MngStatus {
     $issues = Get-MngRecentIssues $config.AppLogDir
     $next = 'mng health -Json'
     $status = 'READY'
+    $serviceAction = $false
     $reasons = [System.Collections.Generic.List[string]]::new()
     if ($probe.Kind -eq 'config') {
         $status = 'UNKNOWN'; $next = 'Check GSSG_PORT in the service settings or .env; then run: mng health'
@@ -463,13 +464,17 @@ function Show-MngStatus {
         $status = 'DOWN'; $next = 'mng logs -Stderr -Tail 40'; $reasons.Add('health_failed')
     } elseif ($identity.State -in @('missing', 'stopped') -or $identity.Owned -eq $false) {
         $status = 'DEGRADED'; $next = 'mng logs -Source events -Tail 20'; $reasons.Add('listener_not_service_owned')
+        $serviceAction = $true
     } elseif ($identity.State -in @('unsupported', 'error', 'unknown') -or $null -eq $identity.Owned) {
-        $status = 'UNKNOWN'; $next = 'mng health -Json'; $reasons.Add('listener_ownership_unknown')
+        $status = 'UNKNOWN'; $next = 'Check the local Windows service and permissions from the service host'
+        $reasons.Add('listener_ownership_unknown')
     } elseif ($identity.State -ne 'running') {
         $status = 'DEGRADED'; $next = 'mng logs -Source events -Tail 20'; $reasons.Add('service_not_running')
+        $serviceAction = $true
     }
     if ($release.result -in @('failed', 'running')) {
-        if ($status -eq 'READY') { $status = 'DEGRADED'; $next = 'Check the deploy stage and run: mng logs -Level ERROR -Since 30m' }
+        if ($status -eq 'READY') { $status = 'DEGRADED' }
+        if ($probe.Ok -and -not $serviceAction) { $next = 'Check the deploy stage and run: mng errors -Since 30m' }
         $reasons.Add('deploy_' + $release.result)
     }
     if (-not $release.live_sha) {
@@ -483,7 +488,10 @@ function Show-MngStatus {
         $reasons.Add('checkout_differs_from_live')
     }
     if ($issues.errors -gt 0 -or $issues.warnings -gt 0) {
-        if ($status -eq 'READY') { $status = 'DEGRADED'; $next = 'mng logs -Level WARNING -Since 30m' }
+        if ($status -eq 'READY') { $status = 'DEGRADED' }
+        if ($probe.Ok -and -not $serviceAction -and $release.result -notin @('failed', 'running')) {
+            $next = if ($issues.errors -gt 0) { 'mng errors -Since 30m' } else { 'mng warnings -Since 30m' }
+        }
         $reasons.Add('recent_app_issues')
     }
     if ($issues.state -ne 'available') {
@@ -491,7 +499,10 @@ function Show-MngStatus {
         $reasons.Add('app_log_' + $issues.state)
     }
     if ($config.Problems.Count -gt 0) {
-        if ($status -eq 'READY') { $status = 'DEGRADED'; $next = 'Check local settings; then run: mng status -Json' }
+        if ($status -eq 'READY') { $status = 'DEGRADED' }
+        if ($probe.Ok -and -not $serviceAction -and $release.result -notin @('failed', 'running')) {
+            $next = 'Check local settings; then run: mng status -Json'
+        }
         $reasons.Add('config_incomplete')
     }
     $health = Get-MngHealthSnapshot $config $probe
@@ -511,7 +522,7 @@ function Show-MngStatus {
     $notes = if ($reasons.Count) { ' (' + ($reasons -join ', ') + ')' } else { '' }
     $workingSet = if ($null -ne $identity.WorkingSetBytes) { '{0:N1} MiB' -f ($identity.WorkingSetBytes / 1MB) } else { 'unknown' }
     $issueNote = if ($issues.state -ne 'available') { $issues.state } else {
-        '{0} warnings, {1} errors (last {2}m{3}; latest: {4})' -f $issues.warnings, $issues.errors, $issues.window_minutes,
+        'warning: {0}; error: {1} (last {2}m{3}; latest: {4})' -f $issues.warnings, $issues.errors, $issues.window_minutes,
             $(if ($issues.truncated) { ', capped sample' } else { '' }), (Format-MngValue $issues.latest_utc)
     }
     [Console]::Out.WriteLine("GSSG Manager - $status$notes")

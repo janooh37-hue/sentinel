@@ -292,6 +292,16 @@ Describe 'mng operator status and logs' {
         $json.service.state | Should Be 'unsupported'
         $json.health.ok | Should Be $true
         $json.issues.warnings | Should Be 0
+        $json.next_command | Should Match 'local Windows service and permissions'
+
+        [IO.File]::WriteAllLines($script:fixturePath, [string[]]@($script:warnLine))
+        $result = Invoke-MngOutputFixture { Show-MngStatus -Root $script:fixtureRoot -Service MngFixture -Json }
+        ($result.Stdout | ConvertFrom-Json).next_command | Should Be 'mng warnings -Since 30m'
+
+        [IO.File]::WriteAllLines($script:fixturePath, [string[]]@($script:warnLine, $script:errorLine))
+        $result = Invoke-MngOutputFixture { Show-MngStatus -Root $script:fixtureRoot -Service MngFixture }
+        $result.Stdout | Should Match 'warning: 1; error: 1'
+        $result.Stdout | Should Match 'Next\s+: mng errors -Since 30m'
     }
 
     It 'reports a single snapshot, proves only the matching live identity, and counts app issues once' {
