@@ -14,8 +14,11 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { TimesheetRow } from '@/lib/api'
+import { useCapabilities } from '@/lib/useCapabilities'
 
 import { EmployeePanel } from './EmployeePanel'
+
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: vi.fn() }))
 
 function wrap(ui: React.ReactNode, qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   // The panels link to the employee record now (UI spec §9), so the wrapper
@@ -32,11 +35,6 @@ function renderPanel(ui: React.ReactNode) {
   return render(wrap(ui))
 }
 
-// `nationality_en` is what `constants.nationality_en()` returns, so it can only
-// be one of the fifteen mapped English labels — U.A.E, Oman, Nepal, Sudan,
-// Jordan, Yemen, Comoros, Mauritania, Egypt, Syria, Morocco, Algeria. There is
-// no Bangladeshi or Indian employee at JD 908; using those here would model a
-// row the backend can never produce.
 const rows: TimesheetRow[] = [
   {
     employee_id: 'G7141',
@@ -48,7 +46,6 @@ const rows: TimesheetRow[] = [
     codes: [...Array<string>(17).fill('P'), ...Array<string>(14).fill('-')],
     stat_codes: [],
     stat_block: 1,
-    stat_filler: null,
     rank_order: 15,
     joined_day: null,
     left_day: 17,
@@ -66,7 +63,6 @@ const rows: TimesheetRow[] = [
     codes: Array<string>(31).fill('P'),
     stat_codes: [],
     stat_block: 1,
-    stat_filler: null,
     rank_order: 8,
     joined_day: null,
     left_day: null,
@@ -127,6 +123,38 @@ describe('EmployeePanel', () => {
     expect(await screen.findByText(/last worked day 17/i)).toBeInTheDocument()
     expect(screen.getByTestId('preview-count-P')).toHaveTextContent('17')
     expect(screen.getByTestId('preview-count--')).toHaveTextContent('14')
+  })
+
+  it('offers a nationality picker in the preview of the selected employee', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      capabilities: new Set(['employees.edit']),
+      isLoading: false,
+      has: (cap) => cap === 'employees.edit',
+    })
+    const missing = { ...rows[1], nationality_en: null }
+    const { rerender } = renderPanel(
+      <EmployeePanel {...props} rows={[rows[0], missing]} selected={missing.employee_id} />,
+    )
+    expect(screen.getByRole('button', { name: 'Set nationality' })).toBeInTheDocument()
+
+    rerender(wrap(
+      <EmployeePanel {...props} rows={[rows[0], missing]} selected={missing.employee_id} closed />,
+    ))
+    expect(screen.queryByRole('button', { name: 'Set nationality' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'View profile' })).not.toBeInTheDocument()
+  })
+
+  it('links to the selected employee profile rather than offering an edit without access', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      capabilities: new Set<string>(),
+      isLoading: false,
+      has: () => false,
+    })
+    const missing = { ...rows[1], nationality_en: null }
+    renderPanel(<EmployeePanel {...props} rows={[rows[0], missing]} selected={missing.employee_id} />)
+
+    expect(screen.getByRole('link', { name: 'View profile' })).toHaveAttribute('href', '/employees/G7057')
+    expect(screen.queryByRole('button', { name: 'Set nationality' })).not.toBeInTheDocument()
   })
 
   it('names both months and exports two workbooks', async () => {

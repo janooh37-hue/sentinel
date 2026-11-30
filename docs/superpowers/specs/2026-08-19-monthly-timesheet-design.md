@@ -113,6 +113,8 @@ one blank per row, in `AJ`).
 
 ### The statistics two-block layout
 
+> The block-2 filler described here is historical. The [month-packing spec](2026-11-30-timesheet-statistics-month-packing-design.md) replaces it on both sheets.
+
 | Month | Block 1 | Gap | Block 2 | Total |
 | --- | --- | --- | --- | --- |
 | Mar | 250 | 2 rows | 25 | 275 |
@@ -240,6 +242,8 @@ Migration `0070` keeps its own frozen literal copy.
 
 **`timesheet_stat_fillers`** — the block-2 code assignments (migration 0075).
 
+> Retired by [month packing](2026-11-30-timesheet-statistics-month-packing-design.md); migration 0126 drops this table.
+
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | int pk | |
@@ -312,6 +316,8 @@ requirement behind the single-employee handover sheet.
 Sort: `rank_order`, then the numeric part of the employee ID.
 
 ## Statistics generation
+
+> The filler-based derivation below is historical. See the [month-packing spec](2026-11-30-timesheet-statistics-month-packing-design.md) for the current rule.
 
 From the same `MonthGrid`:
 

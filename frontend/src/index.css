@@ -715,10 +715,10 @@
 
 /* The dock's panel host, and the panels that open out of it (UI spec §16.2).
 
-   A3's whole premise is that the page never scrolls and only the grid does
-   (§16.1), so a panel may not push the grid down or reflow it: the host is the
-   positioning context, and the panel is taken OUT OF FLOW and grown upward from
-   the dock's own block-start edge.
+   A panel may not push the grid down or reflow it: the host is the positioning
+   context, and the panel is out of flow, above the dock's own block-start
+   edge. The desktop keeps its fixed shell; the phone can scroll past the
+   wrapped toolbar, with the dock still in reach at the block-end edge.
 
    `inset-block-end: 100%` rather than a viewport offset, so the panel follows
    the dock whatever the dock's height turns out to be — the dock wraps at
@@ -733,10 +733,15 @@
   z-index: 40;
 }
 
-/* `overflow: auto` with a capped block size is deliberate, and it is the locked
-   mockup's own rule. A panel is transient furniture rather than page furniture:
-   content past 46vh must be reachable WITHOUT the page gaining a scrollbar,
-   which is exactly what the shell's `overflow: hidden` forbids. */
+@media (width < 48rem) {
+  .ts-panelhost {
+    position: sticky;
+    inset-block-end: 0;
+  }
+}
+
+/* A panel is transient furniture rather than page content: a capped block
+   size and its own scroll keep a long employee list inside the viewport. */
 .ts-panel {
   position: absolute;
   /* The dock's own content is inset by `px-4 md:px-6`, so the panel matches it

@@ -25,7 +25,7 @@ export interface ReleasePanelProps {
   closed: boolean
   closedAt: string | null
   closedBy: string | null
-  /** Keyed by employee and never joined to `rows`; only the count gates here. */
+  /** Any blocking issue, whether employee- or month-level, gates release. */
   blocking: TimesheetIssue[]
   canEdit: boolean
   onDownload: (variant: TimesheetVariant) => void

@@ -830,6 +830,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/nationalities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Employee Nationalities
+         * @description The country catalog an employee's nationality is chosen from (reference data).
+         */
+        get: operations["list_employee_nationalities_api_v1_employees_nationalities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/completeness": {
         parameters: {
             query?: never;
@@ -1519,12 +1539,7 @@ export interface paths {
         head?: never;
         /**
          * Patch Month
-         * @description The post count and any filler choices, applied as one unit.
-         *
-         *     Both writers are handed ``commit=False`` and the transaction is closed once
-         *     here: each of them commits on its own by default, so a bad filler halfway
-         *     down the list would otherwise persist the post count and the fillers before
-         *     it and still answer with a failure.
+         * @description The contracted post count: the line that splits the statistics.
          */
         patch: operations["patch_month_api_v1_timesheet__year___month__patch"];
         trace?: never;
@@ -14513,6 +14528,20 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /**
+         * EmployeeNationalityOut
+         * @description One choosable country for an employee's nationality (canonical Arabic is stored).
+         */
+        EmployeeNationalityOut: {
+            /** Code */
+            code: string;
+            /** Label Ar */
+            label_ar: string;
+            /** Label En */
+            label_en: string;
+            /** Aliases */
+            aliases: string[];
+        };
         /** EmployeeRead */
         EmployeeRead: {
             /** Id */
@@ -19704,16 +19733,6 @@ export interface components {
             name_ar: string;
         };
         /**
-         * TimesheetFillerUpdate
-         * @description The code statistics block 2 prints for one employee.
-         */
-        TimesheetFillerUpdate: {
-            /** Employee Id */
-            employee_id: string;
-            /** Code */
-            code: string;
-        };
-        /**
          * TimesheetGridResponse
          * @description One month of one workbook, live or sealed.
          */
@@ -19748,6 +19767,9 @@ export interface components {
          *     Reported per employee, never nested inside a row: ``warnings`` is recomputed
          *     live even on a closed month, so an ``employee_id`` here may name someone with
          *     no row in the same response (a departure, or someone hired after the seal).
+         *     ``stat_overflow`` is about the whole month: its ``employee_id`` is ``""`` and
+         *     ``count`` carries the leave days that did not fit below the post line, so the
+         *     page can say it in either language. ``count`` is ``None`` for every other kind.
          */
         TimesheetIssue: {
             /** Employee Id */
@@ -19756,16 +19778,16 @@ export interface components {
             kind: string;
             /** Detail */
             detail: string;
+            /** Count */
+            count?: number | null;
         };
         /**
          * TimesheetPeriodPatch
-         * @description The month's contracted post count and any block-2 filler choices.
+         * @description The month's contracted post count.
          */
         TimesheetPeriodPatch: {
             /** Post Count */
             post_count?: number | null;
-            /** Fillers */
-            fillers?: components["schemas"]["TimesheetFillerUpdate"][];
         };
         /**
          * TimesheetRemoved
@@ -19831,8 +19853,6 @@ export interface components {
             stat_codes: (string | null)[];
             /** Stat Block */
             stat_block: number;
-            /** Stat Filler */
-            stat_filler: string | null;
             /** Joined Day */
             joined_day: number | null;
             /** Left Day */
@@ -23969,6 +23989,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeLookupRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_employee_nationalities_api_v1_employees_nationalities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeNationalityOut"][];
                 };
             };
             /** @description Validation Error */
