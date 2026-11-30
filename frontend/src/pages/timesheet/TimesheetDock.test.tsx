@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -132,12 +132,14 @@ describe('TimesheetDock', () => {
     expect(screen.getByText(/fix before download/i)).toBeInTheDocument()
   })
 
-  it('downloads client statistics as a draft only after confirmation', async () => {
+  it.each(['dock', 'release panel'])('downloads client statistics as a draft only after confirmation from the %s', async (surface) => {
     const props = dockProps({ blocking: 2 })
     const user = userEvent.setup()
-    renderPanel(<TimesheetDock {...props} />)
+    const panel = surface === 'release panel' ? 'release' : null
+    renderPanel(<TimesheetDock {...props} ui={{ ...props.ui, panel }} />)
 
-    await user.click(screen.getByRole('button', { name: 'Download anyway' }))
+    const controls = panel ? within(screen.getByRole('region')) : screen
+    await user.click(controls.getByRole('button', { name: 'Download anyway' }))
     const dialog = screen.getByRole('dialog', { name: 'Download a draft of the client statistics?' })
     expect(dialog).toHaveAccessibleDescription(
       '2 issues are still open. This file is a draft for editing in Excel. The month is not sealed.',
@@ -149,11 +151,13 @@ describe('TimesheetDock', () => {
     expect(props.onDownload).toHaveBeenCalledExactlyOnceWith('statistics', { force: true })
   })
 
-  it('returns focus to the draft trigger on cancel without downloading', async () => {
+  it.each(['dock', 'release panel'])('returns focus to the %s draft trigger on cancel without downloading', async (surface) => {
     const props = dockProps({ blocking: 1 })
     const user = userEvent.setup()
-    renderPanel(<TimesheetDock {...props} />)
-    const trigger = screen.getByRole('button', { name: 'Download anyway' })
+    const panel = surface === 'release panel' ? 'release' : null
+    renderPanel(<TimesheetDock {...props} ui={{ ...props.ui, panel }} />)
+    const controls = panel ? within(screen.getByRole('region')) : screen
+    const trigger = controls.getByRole('button', { name: 'Download anyway' })
 
     await user.click(trigger)
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
@@ -175,6 +179,42 @@ describe('TimesheetDock', () => {
     await waitFor(() => expect(trigger).toHaveFocus())
     expect(base.onOpenPanel).not.toHaveBeenCalled()
     expect(base.onDownload).not.toHaveBeenCalled()
+  })
+
+  it('discards a late statistics refusal rather than showing it when returning to its sheet', async () => {
+    const user = userEvent.setup()
+    const base = dockProps({})
+    const onDownload = vi.fn<TimesheetDockProps['onDownload']>()
+    const current = <TimesheetDock {...base} onDownload={onDownload} />
+    const { rerender } = renderPanel(current)
+    await user.click(screen.getByRole('button', { name: /client statistics/i }))
+    const onBlocked = onDownload.mock.calls[0]?.[1]?.onBlocked
+    expect(onBlocked).toBeTypeOf('function')
+
+    rerender(wrap(<TimesheetDock {...base} grid={{ ...base.grid, sheet: 'drivers' }} onDownload={onDownload} />))
+    act(() => onBlocked?.({ year: base.grid.year, month: base.grid.month, sheet: 'main', variant: 'statistics' }, 2))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    rerender(wrap(current))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { change: 'switching months', grid: { month: 8 } },
+    { change: 'closing the month', grid: { closed_at: '2026-08-01T06:00:00' } },
+  ])('discards an open draft offer after $change instead of restoring it', async ({ grid }) => {
+    const user = userEvent.setup()
+    const base = dockProps({ blocking: 2 })
+    const current = <TimesheetDock {...base} />
+    const { rerender } = renderPanel(current)
+    await user.click(screen.getByRole('button', { name: 'Download anyway' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    rerender(wrap(<TimesheetDock {...base} grid={{ ...base.grid, ...grid }} />))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    rerender(wrap(current))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('enables the downloads when the checks are clear', async () => {
