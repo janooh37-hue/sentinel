@@ -7079,6 +7079,18 @@
     "colId": "ID",
     "colName": "Name",
     "colNat": "Nat",
+    "nationality": {
+      "choose": "Set nationality",
+      "chooseShort": "Set",
+      "profile": "View profile",
+      "profileShort": "Profile",
+      "fixHint": "Choose this employee's country",
+      "askEditorHint": "Ask someone who can edit employees to set it",
+      "search": "Search countries",
+      "empty": "No matching countries.",
+      "loadError": "Could not load countries. Reopen the picker to try again.",
+      "saveError": "Could not save the nationality. Try choosing the country again."
+    },
     "colDesig": "Designation",
     "headcount": "On post",
     "block1": "Block 1 — contracted posts, billed as manned",
@@ -7207,7 +7219,7 @@
     },
     "issues": {
       "no_designation": "No designation",
-      "no_nationality": "No nationality label",
+      "no_nationality": "Nationality not recognised",
       "unknown_leave": "Leave with no type",
       "overlapping_leave": "Overlapping leave",
       "departed_but_active": "Departed but still active",
