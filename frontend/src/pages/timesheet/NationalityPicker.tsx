@@ -53,7 +53,7 @@ export function NationalityRepairHint(): React.JSX.Element {
   )
 }
 
-function NationalityPicker({ employeeId, compact, className }: Props & { className: string }): React.JSX.Element {
+export function NationalityPicker({ employeeId, compact, className }: Props & { className: string }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const ar = i18n.language.startsWith('ar')
   const rtl = (document.documentElement.dir || i18n.dir()) === 'rtl'

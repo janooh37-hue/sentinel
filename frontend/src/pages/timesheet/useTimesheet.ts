@@ -58,6 +58,8 @@ export interface RosterEdge {
   name_en: string
   day: number
   confirmed: boolean
+  designation_id?: number | null
+  designation_en?: string | null
 }
 
 /**
@@ -226,6 +228,8 @@ export function useTimesheetGrid(params: TimesheetParams, enabled = true) {
         name_en: row.name_en,
         day: row.left_day,
         confirmed: true,
+        designation_id: row.designation_id,
+        designation_en: row.designation_en,
       })
     }
     return out

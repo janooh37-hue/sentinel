@@ -53,6 +53,7 @@ import { TimesheetGlance, type GlanceTab } from './TimesheetGlance'
 import { DesignationRenameControl, TimesheetRosterEditor } from './TimesheetRosterEditor'
 import { MonthStepper, TimesheetToolbar, type TimesheetDensity } from './TimesheetToolbar'
 import { type Code, type CodeSlug, isCode, slugOf } from './codes'
+import type { ChecksFixes } from './panels/ChecksPanel'
 import { TimesheetCodeFilterBar } from './TimesheetCodeFilterBar'
 import { buildTimesheetCodeIndex } from './timesheetCodeIndex'
 import { applyRosterDraft, type RosterDraft } from './rosterDraft'
@@ -228,6 +229,7 @@ export function TimesheetPage(): React.JSX.Element {
   // Quiet: the editor keeps the refused draft on screen and prints the reason
   // beside it, so the hook's own toast would be the same sentence twice.
   const rosterWrite = useSetTimesheetRoster({ quiet: true })
+  const rosterFixWrite = useSetTimesheetRoster()
   // The switcher's badge: the same count the Attendance tab carries on every
   // other page in the section, so the number never depends on the way in.
   const attendance = useAttendanceAttention()
@@ -267,6 +269,27 @@ export function TimesheetPage(): React.JSX.Element {
     [filterMatches],
   )
 
+  // Checks can resolve a designation into either workbook; draft drop targets
+  // below are still restricted to the workbook being edited.
+  const activeDesignations = useMemo(() => {
+    if (!catalog.data) return NO_DESIGNATIONS
+    return catalog.data
+      .filter((designation) => designation.active)
+      .sort((a, b) => Number(a.sheet !== 'main') - Number(b.sheet !== 'main')
+        || a.rank_order - b.rank_order || a.id - b.id)
+  }, [catalog.data])
+
+  const fixes: ChecksFixes | undefined = canEdit && !grid.closed ? {
+    designations: activeDesignations,
+    onAssignDesignation: (employeeId, designationId) => rosterFixWrite.mutateAsync({
+      year: params.year,
+      month: params.month,
+      assignments: [{ employee_id: employeeId, designation_id: designationId }],
+    }),
+    onSetPostCount: (postCount) => period.mutateAsync({ post_count: postCount }),
+    designationFixAvailable: !roster.editing,
+  } : undefined
+
   /**
    * The valid targets: active designations of the workbook on screen, in
    * printed rank order (design §"Draft and save" — "Only designations
@@ -278,12 +301,10 @@ export function TimesheetPage(): React.JSX.Element {
    * done while the Drivers sheet is selected, because a Drivers designation is
    * a target only then.
    */
-  const designations = useMemo(() => {
-    const all = catalog.data ?? NO_DESIGNATIONS
-    return all
-      .filter((each) => each.active && each.sheet === params.sheet)
-      .sort((a, b) => a.rank_order - b.rank_order || a.id - b.id)
-  }, [catalog.data, params.sheet])
+  const designations = useMemo(
+    () => activeDesignations.filter((designation) => designation.sheet === params.sheet),
+    [activeDesignations, params.sheet],
+  )
 
   /**
    * Roster editing needs all three: the permission, an open month, and a
@@ -1298,6 +1319,8 @@ export function TimesheetPage(): React.JSX.Element {
           year={params.year}
           month={params.month}
           closed={grid.closed}
+          postCount={grid.postCount}
+          fixes={fixes}
           canEdit={canEdit}
           onTab={onGlanceTab}
           onCollapse={onGlanceCollapse}

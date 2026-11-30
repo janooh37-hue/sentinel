@@ -42,7 +42,7 @@ import { cn } from '@/lib/utils'
 import { CODES, type CodeSlug } from './codes'
 import type { TimesheetCodeIndex } from './timesheetCodeIndex'
 import type { RosterEdge } from './useTimesheet'
-import { ChecksPanel, type ChecksPanelProps } from './panels/ChecksPanel'
+import { ChecksPanel, type ChecksFixes, type ChecksPanelProps } from './panels/ChecksPanel'
 
 /** The two views. `codes` is the printed tally; `checks` is what is wrong. */
 export type GlanceTab = 'codes' | 'checks'
@@ -73,6 +73,8 @@ export interface TimesheetGlanceProps {
   filterDisabled?: boolean
   year: number
   month: number
+  postCount: number
+  fixes?: ChecksFixes
   closed: boolean
   canEdit: boolean
   onTab: (tab: GlanceTab) => void
@@ -100,6 +102,8 @@ export function TimesheetGlance({
   filterDisabled = false,
   year,
   month,
+  postCount,
+  fixes,
   closed,
   canEdit,
   onTab,
@@ -298,6 +302,8 @@ export function TimesheetGlance({
                 removed={removed}
                 year={year}
                 month={month}
+                postCount={postCount}
+                fixes={fixes}
                 closed={closed}
                 canEdit={canEdit}
                 rosterEmployeeIds={rosterEmployeeIds}

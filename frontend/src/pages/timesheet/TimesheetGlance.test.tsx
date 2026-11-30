@@ -23,6 +23,8 @@ import i18n from '@/lib/i18n'
 
 import { TimesheetGlance, type TimesheetGlanceProps } from './TimesheetGlance'
 
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => false }) }))
+
 /** Two codes carried, three cells of one of them, and one code nobody has. */
 const INDEX = {
   cellCounts: { P: 27, AL: 3, SL: 0, AB: 1, TR: 0, NG: 0, '-': 0, X: 0 },
@@ -63,6 +65,7 @@ function glanceProps(over: Partial<TimesheetGlanceProps> = {}): TimesheetGlanceP
     dockOpen: false,
     year: 2026,
     month: 7,
+    postCount: 249,
     closed: false,
     canEdit: true,
     onTab: vi.fn(),
