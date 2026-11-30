@@ -382,8 +382,10 @@ describe('ArmoryAssignmentDialog', () => {
     await waitFor(() => expect(submit).toBeEnabled())
     await user.click(submit)
     await waitFor(() => expect(refreshed).toBeGreaterThanOrEqual(2))
-    await waitFor(() => expect(within(serial).queryByRole('option', { name: '\u2066TEST-R-001\u2069' })).not.toBeInTheDocument())
+    // The picked serial stays shown (now disabled, as it left the safe), without a "no longer available" claim.
+    await waitFor(() => expect(within(serial).getByRole('option', { name: '\u2066TEST-R-001\u2069' })).toBeDisabled())
     await act(() => new Promise(resolve => setTimeout(resolve, 50)))
+    expect(serial).toHaveValue('1000')
     expect(within(serial).queryByRole('option', { name: /No longer available/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/Choose another serial/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Only 2 left/)).not.toBeInTheDocument()

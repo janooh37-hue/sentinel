@@ -500,13 +500,13 @@ function SerialSelect({ itemId, safeId, label, value, onChange, onDenied, saving
   const detail = useLineDetail(itemId, safeId, onDenied)
   const id = useId()
   const serials = (detail.data?.serials ?? []).filter(serial => serial.state === 'in_safe' && serial.safe?.id === safeId)
-  const retained = !saving && detail.data && value !== null && !serials.some(serial => serial.id === value) ? detail.data.serials.find(serial => serial.id === value) ?? { serial_code: null } : null
+  const retained = detail.data && value !== null && !serials.some(serial => serial.id === value) ? detail.data.serials.find(serial => serial.id === value) ?? { serial_code: null } : null
   if (detail.isError) return <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.loadFailed')}</p>
   return <label htmlFor={id} className="flex flex-col gap-1 text-xs text-muted-foreground">{label}
     <select id={id} className="min-h-11 rounded-md border border-border bg-surface px-3 font-mono text-sm text-foreground" value={value ?? ''}
       disabled={!detail.data || (serials.length === 0 && !retained)} onChange={event => onChange(event.target.value ? Number(event.target.value) : null)}>
       <option value="">{detail.isPending ? t('assets.armory.loadingText') : serials.length || retained ? t(required ? 'assets.armory.chooseSerial' : 'assets.armory.none') : t('assets.armory.unavailableSerials')}</option>
-      {retained && <option value={value ?? ''} disabled>{[retained.serial_code && `\u2066${retained.serial_code}\u2069`, t('assets.armory.assignment.noLongerAvailable')].filter(Boolean).join(' · ')}</option>}
+      {retained && <option value={value ?? ''} disabled>{[retained.serial_code && `\u2066${retained.serial_code}\u2069`, !saving && t('assets.armory.assignment.noLongerAvailable')].filter(Boolean).join(' · ')}</option>}
       {serials.map(serial => <option key={serial.id} value={serial.id}>{`\u2066${serial.serial_code}\u2069`}</option>)}
     </select>
   </label>
@@ -522,7 +522,7 @@ function BatchSelect({ itemId, safeId, value, onChange, onDenied, saving, itemNa
   const id = useId()
   const batches = (detail.data?.batches ?? []).filter(row => row.safe.id === safeId && row.status !== 'expired' && row.on_hand > 0)
   const chosen = batches.find(row => row.batch.id === value.batchId)
-  const retained = !saving && detail.data && value.batchId !== null && !chosen
+  const retained = detail.data && value.batchId !== null && !chosen
     ? detail.data.batches.find(row => row.batch.id === value.batchId && row.safe.id === safeId)?.batch ?? { batch_ref: null, expires_on: null }
     : null
   const label = (batch: { batch_ref: string | null; expires_on: string | null }) =>
@@ -532,11 +532,11 @@ function BatchSelect({ itemId, safeId, value, onChange, onDenied, saving, itemNa
       <select id={id} className="min-h-11 rounded-md border border-border bg-surface px-3 font-mono text-sm text-foreground" value={value.batchId ?? ''}
         disabled={batches.length === 0 && !retained} onChange={event => onChange({ batchId: event.target.value ? Number(event.target.value) : null })}>
         <option value="">{batches.length || retained ? t('assets.armory.none') : t('assets.armory.assignment.noBatches')}</option>
-        {retained && <option value={value.batchId ?? ''} disabled>{[label(retained), t('assets.armory.assignment.batchNoLongerAvailable')].filter(Boolean).join(' · ')}</option>}
+        {retained && <option value={value.batchId ?? ''} disabled>{[label(retained), !saving && t('assets.armory.assignment.batchNoLongerAvailable')].filter(Boolean).join(' · ')}</option>}
         {batches.map(row => <option key={row.batch.id} value={row.batch.id}>{label(row.batch)}</option>)}
       </select>
     </label>
-    {chosen && <Quantity itemName={itemName} saving={saving} value={value.qty || '0'} max={chosen.on_hand} onChange={qty => onChange({ qty })} />}
+    {(chosen || (saving && retained)) && <Quantity itemName={itemName} saving={saving} value={value.qty || '0'} max={chosen?.on_hand ?? 0} onChange={qty => onChange({ qty })} />}
   </div>
 }
 
