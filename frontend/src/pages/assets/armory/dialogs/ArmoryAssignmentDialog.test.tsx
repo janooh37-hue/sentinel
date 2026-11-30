@@ -414,6 +414,41 @@ describe('ArmoryAssignmentDialog', () => {
     expect(create.mock.calls[1][0].lines).toEqual([{ item_id: 14, qty: 1, batch_id: 140 }])
   })
 
+  it('lets the operator clear a batch whose last stock was used meanwhile', async () => {
+    const user = userEvent.setup()
+    let used = false
+    vi.mocked(api.getArmoryItem).mockImplementation(async (itemId: number) => {
+      if (itemId !== SPRAY.id) return serialsOf(RADIO, ['TEST-T-001'])
+      return used ? { ...sprayBatches, batches: sprayBatches.batches.map(row => ({ ...row, on_hand: 0 })) } : sprayBatches
+    })
+    const create = vi.spyOn(api, 'createArmoryIssue')
+      .mockImplementationOnce(async () => {
+        used = true
+        throw new ApiError(409, 'armory_insufficient_stock', 'Stock gone', {})
+      })
+      .mockResolvedValueOnce({ id: 10 } as ArmoryAssignmentRead)
+    mount()
+    await choosePerson(user)
+    await user.click(await screen.findByRole('radio', { name: 'Test equipment only' }))
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Serial number' }), '1300')
+    const batch = await screen.findByRole('combobox', { name: 'Batch reference' })
+    await user.selectOptions(batch, '140')
+    await user.clear(screen.getByRole('textbox', { name: 'Quantity: Test spray' }))
+    await user.type(screen.getByRole('textbox', { name: 'Quantity: Test spray' }), '2')
+    const submit = screen.getByRole('button', { name: 'Issue' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    await user.click(submit)
+    await waitFor(() => expect(within(batch).getByRole('option', { name: /TEST-B-001.*No longer available/ })).toBeDisabled())
+    expect(batch).toBeEnabled()
+    expect(submit).toBeDisabled()
+
+    await user.selectOptions(batch, '')
+    await waitFor(() => expect(submit).toBeEnabled())
+    await user.click(submit)
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
+    expect(create.mock.calls[1][0].lines).toEqual([{ item_id: 13, qty: 1, serial_id: 1300 }])
+  })
+
   it('drops the draft when the signed-in user changes', async () => {
     const user = userEvent.setup()
     const { rerender } = mount()
