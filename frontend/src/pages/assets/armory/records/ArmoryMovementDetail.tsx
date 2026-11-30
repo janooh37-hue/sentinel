@@ -60,7 +60,7 @@ function MovementLine({ line, posting }: { line: ArmoryMovementLineRead; posting
         {line.serial_code !== null && (
           <Fact label={t('assets.armory.serialNumber')}>
             {line.serial_id === null ? <Ltr>{line.serial_code}</Ltr> : (
-              <Link className={linkClass} to={armoryLink('items', { serial: line.serial_id })}><Ltr>{line.serial_code}</Ltr></Link>
+              <Link className={linkClass} to={armoryLink('items', { item: line.item.id, serial: line.serial_id })}><Ltr>{line.serial_code}</Ltr></Link>
             )}
           </Fact>
         )}
