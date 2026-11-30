@@ -317,9 +317,10 @@ describe('EmployeeIdCard — photo preview', () => {
   })
 
   it.each([
-    { destination: 'over the enlargement', pointerX: 300, staysOpen: true },
-    { destination: 'outside both surfaces', pointerX: 700, staysOpen: false },
-  ])('waits for the entrance to finish when the pointer lands $destination', ({ pointerX, staysOpen }) => {
+    { destination: 'over the enlargement', clientX: 300, clientY: 250, staysOpen: true },
+    { destination: 'outside both surfaces', clientX: 700, clientY: 250, staysOpen: false },
+    { destination: 'on the camera overlapping the tile', clientX: 225, clientY: 305, staysOpen: false, overCamera: true },
+  ])('waits for the entrance to finish when the pointer lands $destination', ({ clientX, clientY, staysOpen, overCamera }) => {
     vi.useFakeTimers()
     const entrance = { onfinish: null as (() => void) | null, cancel: vi.fn() }
     const exit = { onfinish: null as (() => void) | null, cancel: vi.fn() }
@@ -329,6 +330,7 @@ describe('EmployeeIdCard — photo preview', () => {
       value: vi.fn().mockReturnValueOnce(entrance).mockReturnValueOnce(exit),
     })
     try {
+      if (overCamera) caps.add('employees.edit')
       wrap(WITH_PHOTO)
       const tile = viewButton()
       vi.spyOn(tile, 'getBoundingClientRect').mockReturnValue(new DOMRect(150, 230, 80, 80))
@@ -338,8 +340,9 @@ describe('EmployeeIdCard — photo preview', () => {
       vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(242, 218, 360, 410))
       expect(frame.style.pointerEvents).toBe('none')
 
-      fireEvent.pointerLeave(tile, { pointerType: 'mouse' })
-      fireEvent(document.body, new MouseEvent('pointermove', { bubbles: true, clientX: pointerX, clientY: 250 }))
+      const target = overCamera ? screen.getByRole('button', { name: 'Change photo' }) : document.body
+      fireEvent.pointerLeave(tile, { pointerType: 'mouse', relatedTarget: target })
+      fireEvent(target, new MouseEvent('pointermove', { bubbles: true, clientX, clientY }))
       act(() => vi.advanceTimersByTime(121)) // Crossing grace, before the entrance finishes
       expect(peek()).toBeInTheDocument()
       expect(entrance.cancel).not.toHaveBeenCalled()
@@ -350,6 +353,7 @@ describe('EmployeeIdCard — photo preview', () => {
         expect(frame).not.toHaveClass('pointer-events-none')
         expect(frame.style.pointerEvents).toBe('')
       } else {
+        expect(frame).toHaveClass('pointer-events-none')
         act(() => exit.onfinish!())
         expect(peek()).toBeNull()
       }

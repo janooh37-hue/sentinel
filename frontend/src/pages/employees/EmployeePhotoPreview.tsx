@@ -73,10 +73,6 @@ function readViewport(): Size {
   return { width: window.innerWidth, height: window.innerHeight }
 }
 
-function containsPoint(rect: DOMRect, x: number, y: number): boolean {
-  return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
-}
-
 /** The largest box of the photo's aspect that fits `max` (a square until it loads). */
 function fitPhoto(natural: Size | null, max: Size): Size {
   const ratio = natural && natural.width > 0 && natural.height > 0 ? natural.width / natural.height : 1
@@ -221,6 +217,16 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
     setPeek((state) => (state === 'open' ? next : state))
   }, [clearGraceClose, reducedMotion])
 
+  // Only for a close deferred by the entrance, when no pointerenter could
+  // arrive. Never the tile's bounds: the sibling camera button overlaps them,
+  // and re-entering the tile cancels the close itself.
+  const closeUnlessOverPeek = useCallback((): void => {
+    const bounds = peekRef.current?.getBoundingClientRect()
+    const { x, y } = lastPointer.current
+    if (bounds && x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom) return
+    closePeek()
+  }, [closePeek])
+
   /** The pointer left the tile or the peek: close unless it lands on the other. */
   function closeAfterGrace(event: React.PointerEvent<HTMLElement>): void {
     trackPointer(event)
@@ -252,12 +258,8 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
         peekEntering.current = false
         if (!pendingPeekClose.current) return
         pendingPeekClose.current = false
-        // No pointerenter can arrive during the FLIP. Hit-test the settled
-        // rectangles before closing under a pointer that made the crossing.
-        const { x, y } = lastPointer.current
-        if (!containsPoint(frame.getBoundingClientRect(), x, y) && !containsPoint(tile.getBoundingClientRect(), x, y)) {
-          closePeek()
-        }
+        // No pointerenter can arrive during the FLIP; hit-test once settled.
+        closeUnlessOverPeek()
       }
     }
     return () => {
@@ -269,7 +271,7 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
         frame.style.pointerEvents = ''
       }
     }
-  }, [peek, reducedMotion, closePeek])
+  }, [peek, reducedMotion, closeUnlessOverPeek])
 
   // While the peek shows: Escape closes it, and a scroll or resize would leave
   // it floating away from its tile, so those close it too.
