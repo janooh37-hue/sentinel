@@ -47,8 +47,10 @@ function BulkReturnTask({ open, safeId, onOpenChange, onSaved, returnFocusRef }:
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const scanRef = useRef<HTMLInputElement>(null)
+  // A 401/403 on the witness read drops the draft like a denied shift read.
+  const [peopleDenied, setPeopleDenied] = useState<unknown>(null)
 
-  const denied = isArmoryAccessError(shift.error) || isArmoryAccessError(mutation.error)
+  const denied = !!peopleDenied || isArmoryAccessError(shift.error) || isArmoryAccessError(mutation.error)
   const group = denied || shift.isError ? undefined : shift.data?.safes.find(row => row.safe.id === safeId)
   const records = group?.out ?? noRecords
   const busy = shift.isFetching || mutation.isPending
@@ -177,6 +179,7 @@ function BulkReturnTask({ open, safeId, onOpenChange, onSaved, returnFocusRef }:
       {shift.isFetching && !mutation.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
       {shift.isError && !isArmoryAccessError(mutation.error) && <ShiftReadError error={shift.error} retry={() => void shift.refetch()} />}
       {mutation.isError && <p role="alert" className="text-sm font-medium text-destructive-text">{armoryErrorMessage(mutation.error)}</p>}
+      {!!peopleDenied && !isArmoryAccessError(shift.error) && !isArmoryAccessError(mutation.error) && <p role="alert" className="text-sm font-medium text-destructive-text">{armoryErrorMessage(peopleDenied)}</p>}
       {shift.isSuccess && !busy && !denied && !records.length && <p className="text-sm text-muted-foreground">{t('assets.armory.noneOut')}</p>}
       {records.length > 0 && <>
         <ShiftScanner label={t('assets.armory.scanReturn')} hint={t('assets.armory.scanReturnHint')} value={scan} inputRef={scanRef} disabled={busy}
@@ -193,7 +196,7 @@ function BulkReturnTask({ open, safeId, onOpenChange, onSaved, returnFocusRef }:
             })} />
         })}
         {hasShortfall && (actorId ? <ArmoryPersonPicker purpose="witness" safeId={safeId} label={t('assets.armory.countWitness')}
-          value={witnessId ? witness : null} excludeIds={[...witnessExclusions]} disabled={busy} onChange={setWitness} /> :
+          value={witnessId ? witness : null} excludeIds={[...witnessExclusions]} disabled={busy} onChange={setWitness} onDenied={setPeopleDenied} /> :
           <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.errors.actorEmployeeRequired')}</p>)}
       </>}
     </div>
