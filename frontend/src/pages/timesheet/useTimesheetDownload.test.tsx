@@ -58,7 +58,7 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('useTimesheetDownload', () => {
   it('revokes the object URL only after the download has started', async () => {
-    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'kashf.xlsx' })
+    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'kashf.xlsx', draft: false })
     const { result } = renderDownload(useTimesheetDownload)
 
     await act(async () => {
@@ -79,6 +79,24 @@ describe('useTimesheetDownload', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:workbook')
   })
 
+  it.each([
+    { draft: true, key: 'timesheet.downloadAnywaySuccess' },
+    { draft: false, key: 'timesheet.release.workbookDownloaded' },
+  ])('requests a forced statistics export and uses the server draft status ($draft)', async ({ draft, key }) => {
+    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'statistics.xlsx', draft })
+    const { result } = renderDownload(useTimesheetDownload)
+    const args = { ...ARGS, variant: 'statistics', force: true } as const
+
+    await act(async () => { await result.current.download(args) })
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:workbook'))
+
+    expect(fetchExport).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...ARGS, variant: 'statistics', force: true }),
+      expect.any(String),
+    )
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(key, { id: 'pending-download' })
+  })
+
   it('reports a failure without rejecting the promise the caller will not catch', async () => {
     fetchExport.mockRejectedValue(new Error('The month is closed.'))
     const { result } = renderDownload(useTimesheetDownload)
@@ -97,7 +115,7 @@ describe('useTimesheetDownload', () => {
   })
 
   it('resolves the loading toast when saving the workbook throws', async () => {
-    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'kashf.xlsx' })
+    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'kashf.xlsx', draft: false })
     createObjectURL.mockImplementationOnce(() => { throw new Error('Download unavailable') })
     const { result } = renderDownload(useTimesheetDownload)
 

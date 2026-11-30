@@ -6849,7 +6849,7 @@
           "timesheet"
         ],
         "summary": "Export Month",
-        "description": "Both deliverables come from here — and downloading one freezes the month.\n\nThe preflight runs before the seal, so a refused download freezes nothing.\nThe grid built for the check is the one rendered: ``close_month`` snapshots\nexactly it, so re-rendering after the seal would be the same bytes twice.",
+        "description": "Download a workbook and seal the month, or export blocked statistics as a draft.\n\nPreflight and rendering run before the seal so a refused download freezes nothing.\nUnsealed statistics drafts carry ``X-Timesheet-Draft: true``.",
         "operationId": "export_month_api_v1_timesheet__year___month__export_get",
         "parameters": [
           {
@@ -6900,6 +6900,16 @@
               "type": "string",
               "default": "attendance",
               "title": "Variant"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
             }
           },
           {

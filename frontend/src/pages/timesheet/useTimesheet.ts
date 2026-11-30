@@ -693,8 +693,13 @@ function saveBlob(file: { blob: Blob; filename: string }): void {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
+type TimesheetDownloadArgs = TimesheetParams & { variant: TimesheetVariant; force?: boolean }
+
+export type TimesheetDownloadHandler = (variant: TimesheetVariant, options?: { force?: boolean }) => void
+
 /**
- * Both workbooks for a month. The first one produced FREEZES the month.
+ * The first regular workbook download freezes the month; a blocked statistics
+ * workbook can instead be downloaded as an unsealed draft.
  *
  * `download` NEVER rejects. `onError` has already shown the operator the
  * server's own message, so rethrowing would only surface as an unhandled
@@ -703,23 +708,13 @@ function saveBlob(file: { blob: Blob; filename: string }): void {
  * been reported; callers that need to know may read `pending`.
  */
 export function useTimesheetDownload(): {
-  download: (args: {
-    year: number
-    month: number
-    sheet: TimesheetSheet
-    variant: TimesheetVariant
-  }) => Promise<void>
+  download: (args: TimesheetDownloadArgs) => Promise<void>
   pending: boolean
 } {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const mutation = useMutation({
-    mutationFn: (args: {
-      year: number
-      month: number
-      sheet: TimesheetSheet
-      variant: TimesheetVariant
-    }) =>
+    mutationFn: (args: TimesheetDownloadArgs) =>
       api.fetchTimesheetExport(
         args,
         monthWorkbookNames(args.year, args.month)[args.variant],
@@ -727,8 +722,9 @@ export function useTimesheetDownload(): {
     onMutate: () => toast.loading(t('timesheet.release.downloadingWorkbook')),
     onSuccess: (file, args, toastId) => {
       saveBlob(file)
-      toast.success(t('timesheet.release.workbookDownloaded'), { id: toastId })
-      // The export sealed the month, so the cached grid is now stale.
+      const successKey = file.draft ? 'timesheet.downloadAnywaySuccess' : 'timesheet.release.workbookDownloaded'
+      toast.success(t(successKey), { id: toastId })
+      // Refresh the grid after release, whether it was sealed or left open.
       void qc.invalidateQueries({
         queryKey: keyOf({ year: args.year, month: args.month, sheet: args.sheet }),
       })

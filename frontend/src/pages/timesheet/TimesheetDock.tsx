@@ -36,12 +36,14 @@
 import { useEffect, useMemo, useRef, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { TimesheetGridResponse, TimesheetVariant } from '@/lib/api'
+import type { TimesheetGridResponse } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
+import { DownloadAnyway } from './DownloadAnyway'
 import { CODES, type CodeSlug } from './codes'
 import type { TimesheetCodeIndex } from './timesheetCodeIndex'
 import type { TimesheetUiState } from './TimesheetPage'
+import type { TimesheetDownloadHandler } from './useTimesheet'
 import { CodesPanel } from './panels/CodesPanel'
 import { EmployeePanel } from './panels/EmployeePanel'
 import { PostsPanel } from './panels/PostsPanel'
@@ -65,7 +67,7 @@ export interface TimesheetDockProps {
   onSelect: (employeeId: string | null) => void
   onQuery: (query: string) => void
   onSetPostCount: (postCount: number) => void
-  onDownload: (variant: TimesheetVariant) => void
+  onDownload: TimesheetDownloadHandler
   onEmployeeDownload: (args: {
     employeeId: string
     year: number
@@ -116,7 +118,8 @@ export function TimesheetDock({
   useEffect(() => {
     if (open === null) return
     const shut = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onOpenPanel(null)
+      // Radix handles Escape in capture when a confirmation dialog is open.
+      if (event.key === 'Escape' && !event.defaultPrevented) onOpenPanel(null)
     }
     document.addEventListener('keydown', shut)
     return () => document.removeEventListener('keydown', shut)
@@ -370,8 +373,7 @@ export function TimesheetDock({
             </span>
           )}
 
-          {/* Producing either workbook FREEZES the month, so both buttons are
-              `timesheet.edit` and are not rendered without it. */}
+          {/* Month downloads require timesheet.edit, including unsealed drafts. */}
           {canEdit && (
             <>
               {blocked && (
@@ -383,7 +385,7 @@ export function TimesheetDock({
                 type="button"
                 disabled={blocked}
                 onClick={() => onDownload('attendance')}
-                className="shrink-0 rounded-full bg-primary px-3 py-1.5 text-[0.76em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                className="min-h-[44px] shrink-0 rounded-full bg-primary px-3 py-1.5 text-[0.76em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
               >
                 <span aria-hidden>↓ </span>
                 {t('timesheet.attendance')}
@@ -392,11 +394,18 @@ export function TimesheetDock({
                 type="button"
                 disabled={blocked}
                 onClick={() => onDownload('statistics')}
-                className="shrink-0 rounded-full border border-border-strong bg-surface px-3 py-1.5 text-[0.76em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                className="min-h-[44px] shrink-0 rounded-full border border-border-strong bg-surface px-3 py-1.5 text-[0.76em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
               >
                 <span aria-hidden>↓ </span>
                 {t('timesheet.statistics')}
               </button>
+              {blocked && (
+                <DownloadAnyway
+                  blockingCount={grid.blocking.length}
+                  onDownload={onDownload}
+                  className="px-3 py-1.5 text-[0.76em]"
+                />
+              )}
             </>
           )}
 

@@ -2,10 +2,9 @@
  * The release strip: both filenames, the freeze sentence, the seal, and the
  * two-step reopen (UI spec §16.2, §9's Closed row, §11's copy table).
  *
- * The sentence that matters: **the first download closes the month and freezes
- * this grid.** That is why producing either workbook is `timesheet.edit` while
- * the per-employee extract needs only `timesheet.view` — one freezes a
- * deliverable that leaves the building, the other does not.
+ * The first regular download closes the month and freezes this grid. A draft
+ * statistics download leaves the month open, but still needs `timesheet.edit`.
+ * Only the per-employee extract needs no more than `timesheet.view`.
  *
  * Reopen is two steps on purpose. A closed month is a workbook somebody has
  * already sent; taking it back is not a single click, and the confirm carries
@@ -15,9 +14,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { TimesheetIssue, TimesheetVariant } from '@/lib/api'
+import type { TimesheetIssue } from '@/lib/api'
 
-import { monthWorkbookNames } from '../useTimesheet'
+import { DownloadAnyway } from '../DownloadAnyway'
+import { monthWorkbookNames, type TimesheetDownloadHandler } from '../useTimesheet'
 
 export interface ReleasePanelProps {
   year: number
@@ -25,10 +25,10 @@ export interface ReleasePanelProps {
   closed: boolean
   closedAt: string | null
   closedBy: string | null
-  /** Any blocking issue, whether employee- or month-level, gates release. */
+  /** Any blocking issue gates a regular workbook download. */
   blocking: TimesheetIssue[]
   canEdit: boolean
-  onDownload: (variant: TimesheetVariant) => void
+  onDownload: TimesheetDownloadHandler
   onClose: () => void
   onReopen: () => void
 }
@@ -119,7 +119,7 @@ export function ReleasePanel({
             type="button"
             disabled={blocked}
             onClick={() => onDownload('attendance')}
-            className="rounded-full bg-primary px-4 py-2 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="min-h-[44px] rounded-full bg-primary px-4 py-2 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
           >
             ↓ {t('timesheet.downloadAttendance')}
           </button>
@@ -127,10 +127,17 @@ export function ReleasePanel({
             type="button"
             disabled={blocked}
             onClick={() => onDownload('statistics')}
-            className="rounded-full border border-border-strong bg-surface px-4 py-2 text-[0.82em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="min-h-[44px] rounded-full border border-border-strong bg-surface px-4 py-2 text-[0.82em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
           >
             ↓ {t('timesheet.downloadStatistics')}
           </button>
+          {blocked && (
+            <DownloadAnyway
+              blockingCount={blocking.length}
+              onDownload={onDownload}
+              className="px-4 py-2 text-[0.82em]"
+            />
+          )}
 
           {!closed && !blocked && (
             <>
