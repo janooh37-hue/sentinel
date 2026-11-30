@@ -17,6 +17,7 @@ import json
 import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from pywebpush import WebPushException, webpush
 from sqlalchemy import delete, select
@@ -31,6 +32,11 @@ log = logging.getLogger(__name__)
 # VAPID 'sub' claim — a contact URL/email the push service can use to reach
 # the operator in case of problems.  Change to the real ops address.
 _VAPID_SUB = "mailto:it@gssg.ae"
+
+# How long a push service holds a push for an offline device (seconds).
+# pywebpush defaults to 0, which drops the push when the device is offline,
+# and Microsoft WNS (Edge on Windows) rejects TTL 0 with 400 Bad Request.
+_PUSH_TTL_SECONDS = 24 * 60 * 60
 
 
 def store_subscription(
@@ -111,17 +117,11 @@ def send_to_user(
     to 'en', then any). The click payload includes ``url`` so the service
     worker can deep-link to the item. Dead endpoints (404/410) are pruned.
     """
-    subs = list(
-        db.scalars(
-            select(PushSubscription).where(PushSubscription.user_id == user_id)
-        )
-    )
+    subs = list(db.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id)))
     delivered = 0
     for s in subs:
         loc = (s.locale or "en").split("-")[0].lower()
-        title, body = (
-            messages.get(loc) or messages.get("en") or next(iter(messages.values()))
-        )
+        title, body = messages.get(loc) or messages.get("en") or next(iter(messages.values()))
         data = json.dumps({"title": title, "body": body, "url": url})
         try:
             webpush(
@@ -132,19 +132,31 @@ def send_to_user(
                 data=data,
                 vapid_private_key=vapid.private_pem_path(),
                 vapid_claims={"sub": _VAPID_SUB},
+                ttl=_PUSH_TTL_SECONDS,
             )
             s.last_used_at = datetime.now(UTC).replace(tzinfo=None)
             db.commit()
             delivered += 1
         except WebPushException as e:
-            code = getattr(getattr(e, "response", None), "status_code", None)
+            resp = getattr(e, "response", None)
+            code = getattr(resp, "status_code", None)
             if code in (404, 410):
-                log.info(
-                    "push: pruning dead subscription %s (HTTP %s)", s.id, code
-                )
+                log.info("push: pruning dead subscription %s (HTTP %s)", s.id, code)
                 _prune(db, s.id)
-            else:
+            elif resp is None:
                 log.warning("push: send failed for sub %s: %s", s.id, e)
+            else:
+                # The endpoint path and query carry the device's channel
+                # token, so log only its host. WNS leaves the body empty and
+                # gives its reason in a response header.
+                log.warning(
+                    "push: send failed for sub %s (%s): HTTP %s; body: %s; WNS reason: %s",
+                    s.id,
+                    urlsplit(s.endpoint).hostname,
+                    code,
+                    (resp.text or "")[:200],
+                    resp.headers.get("X-WNS-Error-Description"),
+                )
     return delivered
 
 
@@ -157,11 +169,7 @@ def send_to_user(
 def sent_refs(db: Session, user_id: int, kind: str) -> set[str]:
     """The set of item refs already pushed to ``user_id`` for ``kind``."""
     return set(
-        db.scalars(
-            select(PushSent.ref).where(
-                PushSent.user_id == user_id, PushSent.kind == kind
-            )
-        )
+        db.scalars(select(PushSent.ref).where(PushSent.user_id == user_id, PushSent.kind == kind))
     )
 
 
@@ -175,20 +183,14 @@ def mark_sent(db: Session, user_id: int, kind: str, refs: Iterable[str]) -> None
         db.commit()
 
 
-def prune_sent(
-    db: Session, user_id: int, kind: str, current_refs: set[str]
-) -> None:
+def prune_sent(db: Session, user_id: int, kind: str, current_refs: set[str]) -> None:
     """Drop ledger rows for items no longer actionable.
 
     Keeps the table small and lets a genuinely-recurring item (same ref that
     disappears then returns) notify again.
     """
     rows = (
-        db.execute(
-            select(PushSent).where(
-                PushSent.user_id == user_id, PushSent.kind == kind
-            )
-        )
+        db.execute(select(PushSent).where(PushSent.user_id == user_id, PushSent.kind == kind))
         .scalars()
         .all()
     )
