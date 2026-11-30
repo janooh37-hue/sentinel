@@ -30,7 +30,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type {
   TimesheetDesignationCreate,
   TimesheetDesignationUpdate,
@@ -701,32 +701,36 @@ function saveBlob(file: { blob: Blob; filename: string }): void {
 
 type TimesheetDownloadArgs = TimesheetParams & { variant: TimesheetVariant; force?: boolean }
 
-export type TimesheetDownloadHandler = (variant: TimesheetVariant, options?: { force?: boolean }) => void
+type OnDownloadBlocked = (args: TimesheetDownloadArgs, blockingCount: number) => void
+
+export type TimesheetDownloadHandler = (
+  variant: TimesheetVariant,
+  options?: { force?: boolean; onBlocked?: OnDownloadBlocked },
+) => void
 
 /**
  * The first regular workbook download freezes the month; a blocked statistics
  * workbook can instead be downloaded as an unsealed draft.
  *
- * `download` NEVER rejects. `onError` has already shown the operator the
- * server's own message, so rethrowing would only surface as an unhandled
- * rejection at the natural call site — `onClick={() => void download(args)}`.
+ * `download` NEVER rejects. Failures are reported by toast or, for a regular
+ * statistics export blocked by preflight, through `onBlocked`.
  * The promise settles when the browser has the file, or when the attempt has
  * been reported; callers that need to know may read `pending`.
  */
 export function useTimesheetDownload(): {
-  download: (args: TimesheetDownloadArgs) => Promise<void>
+  download: (args: TimesheetDownloadArgs, onBlocked?: OnDownloadBlocked) => Promise<void>
   pending: boolean
 } {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const mutation = useMutation({
-    mutationFn: (args: TimesheetDownloadArgs) =>
+    mutationFn: ({ args }: { args: TimesheetDownloadArgs; onBlocked?: OnDownloadBlocked }) =>
       api.fetchTimesheetExport(
         args,
         monthWorkbookNames(args.year, args.month)[args.variant],
       ),
     onMutate: () => toast.loading(t('timesheet.release.downloadingWorkbook')),
-    onSuccess: (file, args, toastId) => {
+    onSuccess: (file, { args }, toastId) => {
       saveBlob(file)
       const successKey = file.draft ? 'timesheet.downloadAnywaySuccess' : 'timesheet.release.workbookDownloaded'
       toast.success(t(successKey), { id: toastId })
@@ -735,11 +739,22 @@ export function useTimesheetDownload(): {
         queryKey: keyOf({ year: args.year, month: args.month, sheet: args.sheet }),
       })
     },
-    onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
+    onError: (err, { args, onBlocked }, toastId) => {
+      if (
+        onBlocked && args.variant === 'statistics' && !args.force
+        && err instanceof ApiError && err.code === 'TIMESHEET_BLOCKED'
+      ) {
+        const blocking = err.details.blocking
+        if (toastId !== undefined) toast.dismiss(toastId)
+        onBlocked(args, Array.isArray(blocking) ? blocking.length : 1)
+        return
+      }
+      toast.error(apiErrorMessage(err), { id: toastId })
+    },
   })
   return {
-    download: async (args) => {
-      await mutation.mutateAsync(args).catch(() => {})
+    download: async (args, onBlocked) => {
+      await mutation.mutateAsync({ args, onBlocked }).catch(() => {})
     },
     pending: mutation.isPending,
   }

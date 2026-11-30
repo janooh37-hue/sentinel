@@ -16,8 +16,8 @@ import { useTranslation } from 'react-i18next'
 
 import type { TimesheetIssue } from '@/lib/api'
 
-import { DownloadAnyway } from '../DownloadAnyway'
-import { monthWorkbookNames, type TimesheetDownloadHandler } from '../useTimesheet'
+import { DownloadAnywayButton } from '../DownloadAnyway'
+import { monthWorkbookNames } from '../useTimesheet'
 
 export interface ReleasePanelProps {
   year: number
@@ -28,7 +28,9 @@ export interface ReleasePanelProps {
   /** Any blocking issue gates a regular workbook download. */
   blocking: TimesheetIssue[]
   canEdit: boolean
-  onDownload: TimesheetDownloadHandler
+  onDownloadAttendance: () => void
+  onDownloadStatistics: (trigger: HTMLButtonElement) => void
+  onDownloadAnyway: (trigger: HTMLButtonElement) => void
   onClose: () => void
   onReopen: () => void
 }
@@ -41,7 +43,9 @@ export function ReleasePanel({
   closedBy,
   blocking,
   canEdit,
-  onDownload,
+  onDownloadAttendance,
+  onDownloadStatistics,
+  onDownloadAnyway,
   onClose,
   onReopen,
 }: ReleasePanelProps): React.JSX.Element {
@@ -112,13 +116,10 @@ export function ReleasePanel({
 
       {canEdit ? (
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* `download()` never rejects — `onError` has already shown the
-              server's own message — so `void download(args)` is the whole call
-              and a `.catch` here would be noise. */}
           <button
             type="button"
             disabled={blocked}
-            onClick={() => onDownload('attendance')}
+            onClick={onDownloadAttendance}
             className="min-h-[44px] rounded-full bg-primary px-4 py-2 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
           >
             ↓ {t('timesheet.downloadAttendance')}
@@ -126,15 +127,14 @@ export function ReleasePanel({
           <button
             type="button"
             disabled={blocked}
-            onClick={() => onDownload('statistics')}
+            onClick={(event) => onDownloadStatistics(event.currentTarget)}
             className="min-h-[44px] rounded-full border border-border-strong bg-surface px-4 py-2 text-[0.82em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
           >
             ↓ {t('timesheet.downloadStatistics')}
           </button>
           {blocked && (
-            <DownloadAnyway
-              blockingCount={blocking.length}
-              onDownload={onDownload}
+            <DownloadAnywayButton
+              onClick={onDownloadAnyway}
               className="px-4 py-2 text-[0.82em]"
             />
           )}

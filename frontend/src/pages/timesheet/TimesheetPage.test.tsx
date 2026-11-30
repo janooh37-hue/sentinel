@@ -27,6 +27,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: {
     getTimesheet: vi.fn(),
+    fetchTimesheetExport: vi.fn(),
     setTimesheetCell: vi.fn(),
     // The roster editor's gate (Task 6): the page reads the catalog to know
     // whether there is anything to drop onto, so every case here reaches it.
@@ -61,7 +62,7 @@ vi.mock('@/components/employees/useAttendanceAttention', () => ({
   }),
 }))
 
-import { ApiError, api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { EmployeeNationality, EmployeeRead, TimesheetDesignationRead, TimesheetGridResponse, TimesheetIssue, TimesheetRow } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import i18n from '@/lib/i18n'
@@ -292,6 +293,44 @@ beforeEach(() => {
   // and this file's cases are the shell. An empty catalog is also the honest
   // default for a month with no rows.
   listDesignations.mockResolvedValue([])
+})
+
+describe('TimesheetPage workbook download', () => {
+  it.each(['dock', 'release panel'])('offers a forced statistics download when the other sheet blocks the %s request', async (surface) => {
+    const user = userEvent.setup()
+    getTimesheet.mockImplementation(async (period) => ({ ...EMPTY_MONTH, ...period }))
+    const fetchExport = vi.mocked(api.fetchTimesheetExport)
+    fetchExport
+      .mockRejectedValueOnce(new ApiError(422, 'TIMESHEET_BLOCKED', 'Fix the checks.', {
+        blocking: [{ sheet: 'drivers' }, { sheet: 'drivers' }],
+      }))
+      .mockRejectedValueOnce(new ApiError(500, 'EXPORT_FAILED', 'Could not download the draft.'))
+    renderPage()
+    const dock = within(await screen.findByTestId('timesheet-dock'))
+    let trigger: HTMLElement
+    if (surface === 'release panel') {
+      await user.click(dock.getByRole('button', { name: /files/i }))
+      trigger = within(dock.getByRole('region')).getByRole('button', { name: /client statistics/i })
+    } else {
+      trigger = dock.getByRole('button', { name: /client statistics/i })
+    }
+
+    expect(trigger).toBeEnabled()
+    await user.click(trigger)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Download a draft of the client statistics?' })
+    expect(dialog).toHaveAccessibleDescription(/2 issues are still open/)
+    expect(fetchExport).toHaveBeenCalledTimes(1)
+    expect(toast.error).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: 'Download draft' }))
+
+    await waitFor(() => expect(fetchExport).toHaveBeenCalledTimes(2))
+    expect(fetchExport).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sheet: 'main', variant: 'statistics', force: true }),
+      expect.any(String),
+    )
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
 })
 
 describe('TimesheetPage shell', () => {
