@@ -33,7 +33,7 @@
  * appearance.
  */
 
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { TimesheetGridResponse } from '@/lib/api'
@@ -108,17 +108,26 @@ export function TimesheetDock({
   const blocked = grid.blocking.length > 0 && !closed
   const daysInMonth = grid.days_in_month
   type DraftPeriod = Pick<TimesheetGridResponse, 'year' | 'month' | 'sheet'>
-  const [draftOffer, setDraftOffer] = useState<(DraftPeriod & { count: number }) | null>(null)
+  const draftScope = canEdit && !closed ? `${grid.year}/${grid.month}/${grid.sheet}` : null
+  const [previousDraftScope, setPreviousDraftScope] = useState(draftScope)
+  const [draftOffer, setDraftOffer] = useState<number | null>(null)
+  if (draftScope !== previousDraftScope) {
+    setPreviousDraftScope(draftScope)
+    setDraftOffer(null)
+  }
+
+  const draftScopeRef = useRef(draftScope)
   const draftTriggerRef = useRef<HTMLButtonElement>(null)
-  // Preflight can finish after the operator has switched months or sheets.
-  const activeDraft = canEdit && !closed
-    && draftOffer?.year === grid.year && draftOffer.month === grid.month && draftOffer.sheet === grid.sheet
-    ? draftOffer
-    : null
+  // Preflight can finish after navigation. Read the committed scope, not the
+  // render that started the download.
+  useLayoutEffect(() => {
+    draftScopeRef.current = draftScope
+  }, [draftScope])
 
   const offerDraft = (trigger: HTMLButtonElement, count: number, { year, month, sheet }: DraftPeriod): void => {
+    if (draftScopeRef.current !== `${year}/${month}/${sheet}`) return
     draftTriggerRef.current = trigger
-    setDraftOffer({ year, month, sheet, count })
+    setDraftOffer(count)
   }
   const offerKnownDraft = (trigger: HTMLButtonElement): void => {
     offerDraft(trigger, grid.blocking.length, grid)
@@ -519,7 +528,7 @@ export function TimesheetDock({
         </div>
       )}
       <DownloadAnywayDialog
-        blockingCount={activeDraft?.count ?? null}
+        blockingCount={draftOffer}
         onClose={() => setDraftOffer(null)}
         onConfirm={() => onDownload('statistics', { force: true })}
         returnFocusRef={draftTriggerRef}
