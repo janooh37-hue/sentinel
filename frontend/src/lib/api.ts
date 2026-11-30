@@ -1518,7 +1518,7 @@ function filenameFrom(header: string | null): string | null {
  * to be saved with its own name, and the name lives in `content-disposition` —
  * readable here only because the request is same-origin.
  */
-async function fetchAttachment(path: string, fallbackName: string): Promise<DownloadedFile> {
+async function fetchAttachmentResponse(path: string): Promise<Response> {
   const res = await fetch(`${BASE}${path}`, { cache: 'no-store', credentials: 'same-origin' })
   if (!res.ok) {
     // An error body is the usual JSON envelope, not a workbook.
@@ -1536,10 +1536,18 @@ async function fetchAttachment(path: string, fallbackName: string): Promise<Down
       envelope?.details ?? {},
     )
   }
+  return res
+}
+
+async function readAttachment(res: Response, fallbackName: string): Promise<DownloadedFile> {
   return {
     blob: await res.blob(),
     filename: filenameFrom(res.headers.get('content-disposition')) ?? fallbackName,
   }
+}
+
+async function fetchAttachment(path: string, fallbackName: string): Promise<DownloadedFile> {
+  return readAttachment(await fetchAttachmentResponse(path), fallbackName)
 }
 
 export interface ListEmployeesParams {
@@ -3488,15 +3496,19 @@ export const api = {
     request<void>('POST', `/timesheet/${p.year}/${p.month}/start-ack`, {
       employee_id: employeeId,
     }),
-  /** Producing a month's workbook FREEZES the month. */
-  fetchTimesheetExport: (
-    p: TimesheetMonth & { variant: TimesheetVariant },
+  /** Producing a month's workbook freezes it unless forced past blocking checks. */
+  fetchTimesheetExport: async (
+    p: TimesheetMonth & { variant: TimesheetVariant; force?: boolean },
     fallbackName: string,
-  ) =>
-    fetchAttachment(
-      `/timesheet/${p.year}/${p.month}/export${qs({ sheet: p.sheet, variant: p.variant })}`,
-      fallbackName,
-    ),
+  ): Promise<DownloadedFile & { draft: boolean }> => {
+    const res = await fetchAttachmentResponse(
+      `/timesheet/${p.year}/${p.month}/export${qs({ sheet: p.sheet, variant: p.variant, force: p.force || undefined })}`,
+    )
+    return {
+      ...await readAttachment(res, fallbackName),
+      draft: res.headers.get('X-Timesheet-Draft') === 'true',
+    }
+  },
   /** One employee's own sheet. Freezes nothing; `months: 2` is the departure
    *  handover — the month named plus the one before it, in one workbook. */
   fetchTimesheetEmployeeExport: (

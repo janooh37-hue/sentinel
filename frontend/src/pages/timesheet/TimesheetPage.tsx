@@ -57,6 +57,7 @@ import { TimesheetCodeFilterBar } from './TimesheetCodeFilterBar'
 import { buildTimesheetCodeIndex } from './timesheetCodeIndex'
 import { applyRosterDraft, type RosterDraft } from './rosterDraft'
 import {
+  type TimesheetDownloadHandler,
   currentMonth,
   isStaleRosterError,
   timesheetRosterErrorKey,
@@ -696,8 +697,8 @@ export function TimesheetPage(): React.JSX.Element {
    * message — so `void download(args)` is the whole call and a `.catch` would
    * only be noise.
    */
-  const onDownload = useCallback(
-    (variant: TimesheetVariant) => void monthFile.download({ ...params, variant }),
+  const onDownload = useCallback<TimesheetDownloadHandler>(
+    (variant, options) => void monthFile.download({ ...params, variant, ...options }),
     [monthFile, params],
   )
 

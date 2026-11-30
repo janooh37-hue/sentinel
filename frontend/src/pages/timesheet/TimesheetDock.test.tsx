@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -127,13 +127,69 @@ describe('TimesheetDock', () => {
     renderPanel(<TimesheetDock {...dockProps({ blocking: 2 })} />)
     expect(await screen.findByRole('button', { name: /attendance/i })).toBeDisabled()
     expect(screen.getByRole('button', { name: /client statistics/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download anyway' })).toBeEnabled()
     // UI spec §11's binding English string is "Fix before download" (:386).
     expect(screen.getByText(/fix before download/i)).toBeInTheDocument()
+  })
+
+  it('downloads client statistics as a draft only after confirmation', async () => {
+    const props = dockProps({ blocking: 2 })
+    const user = userEvent.setup()
+    renderPanel(<TimesheetDock {...props} />)
+
+    await user.click(screen.getByRole('button', { name: 'Download anyway' }))
+    const dialog = screen.getByRole('dialog', { name: 'Download a draft of the client statistics?' })
+    expect(dialog).toHaveAccessibleDescription(
+      '2 issues are still open. This file is a draft for editing in Excel. The month is not sealed.',
+    )
+    expect(props.onDownload).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Download draft' }))
+
+    expect(props.onDownload).toHaveBeenCalledExactlyOnceWith('statistics', { force: true })
+  })
+
+  it('returns focus to the draft trigger on cancel without downloading', async () => {
+    const props = dockProps({ blocking: 1 })
+    const user = userEvent.setup()
+    renderPanel(<TimesheetDock {...props} />)
+    const trigger = screen.getByRole('button', { name: 'Download anyway' })
+
+    await user.click(trigger)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(props.onDownload).not.toHaveBeenCalled()
+  })
+
+  it('dismisses the draft dialog with Escape without closing its release panel', async () => {
+    const base = dockProps({ blocking: 1 })
+    const user = userEvent.setup()
+    renderPanel(<TimesheetDock {...base} ui={{ ...base.ui, panel: 'release' }} />)
+    const release = screen.getByRole('region')
+    const trigger = within(release).getByRole('button', { name: 'Download anyway' })
+
+    await user.click(trigger)
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(base.onOpenPanel).not.toHaveBeenCalled()
+    expect(base.onDownload).not.toHaveBeenCalled()
   })
 
   it('enables the downloads when the checks are clear', async () => {
     renderPanel(<TimesheetDock {...dockProps({ blocking: 0 })} />)
     expect(await screen.findByRole('button', { name: /attendance/i })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Download anyway' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { state: 'read-only', props: { blocking: 2, canEdit: false } },
+    { state: 'closed', props: { blocking: 2, closed: true } },
+  ])('hides the draft action when the month is $state', ({ props }) => {
+    renderPanel(<TimesheetDock {...dockProps(props)} />)
+
+    expect(screen.queryByRole('button', { name: 'Download anyway' })).not.toBeInTheDocument()
   })
 
   it('asks the page to open a panel, and marks the trigger expanded when it is', async () => {

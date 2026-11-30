@@ -1627,11 +1627,10 @@ export interface paths {
         };
         /**
          * Export Month
-         * @description Both deliverables come from here — and downloading one freezes the month.
+         * @description Download a workbook and seal the month, or export blocked statistics as a draft.
          *
-         *     The preflight runs before the seal, so a refused download freezes nothing.
-         *     The grid built for the check is the one rendered: ``close_month`` snapshots
-         *     exactly it, so re-rendering after the seal would be the same bytes twice.
+         *     Preflight and rendering run before the seal so a refused download freezes nothing.
+         *     Unsealed statistics drafts carry ``X-Timesheet-Draft: true``.
          */
         get: operations["export_month_api_v1_timesheet__year___month__export_get"];
         put?: never;
@@ -26028,6 +26027,7 @@ export interface operations {
             query?: {
                 sheet?: "main" | "drivers";
                 variant?: "attendance" | "statistics";
+                force?: boolean;
             };
             header?: never;
             path: {
