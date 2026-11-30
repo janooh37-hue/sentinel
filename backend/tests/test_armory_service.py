@@ -235,8 +235,12 @@ def test_missing_serial_decision_only_changes_its_own_recorded_state(
     )
     assert finding.allowed_outcomes == ["found", "lost", "recording_error"]
     assert finding.can_decide
+    # An explicit empty allocation means the same as an omitted one.
     payload = s.ArmoryDecisionCreate(
-        outcome=outcome, note="Test decision", witness_employee_id=env.reviewer_witness_id
+        outcome=outcome,
+        note="Test decision",
+        witness_employee_id=env.reviewer_witness_id,
+        batches=[],
     )
     resolved = svc.decide(env.db, env.reviewer, key, payload)
     assert resolved.status == "resolved" and not resolved.can_decide

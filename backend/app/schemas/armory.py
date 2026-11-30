@@ -315,7 +315,7 @@ class ArmoryDecisionCreate(Input):
     outcome: ArmoryDecisionOutcome
     note: str = Field(min_length=1, max_length=500)
     witness_employee_id: _EmployeeId
-    batches: list[ArmoryDecisionBatchInput] = Field(default_factory=list, min_length=1)
+    batches: list[ArmoryDecisionBatchInput] = Field(default_factory=list)
 
 
 class ArmoryVoid(Input):
