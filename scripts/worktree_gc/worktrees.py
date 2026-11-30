@@ -31,8 +31,10 @@ import hmac
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -52,7 +54,8 @@ SECRET_FILE = (
     / "sentinel-worktree-gc"
     / "webhook-secret"
 )
-MAX_WEBHOOK_BYTES = 10 * 1024 * 1024
+# Real pull_request payloads here are 24-37 KB; a 65,536-character PR body still fits.
+MAX_WEBHOOK_BYTES = 1024 * 1024
 # A webhook client that stalls this long is dropped; the server handles one request at a time.
 REQUEST_TIMEOUT = 10.0
 
@@ -127,12 +130,10 @@ def refresh_seed(repo: Path, ref: str = "origin/main") -> None:
             git(repo, "worktree", "prune")
             git(repo, "worktree", "add", "-q", "--detach", str(seed), commit)
             git(repo, "worktree", "lock", "--reason", "worktree seed", str(seed))
-        elif git(seed, "rev-parse", "HEAD") == commit:
-            log(f"seed already at {commit[:10]}")
-            return
-        else:
+        elif git(seed, "rev-parse", "HEAD") != commit:
             git(seed, "checkout", "-q", "--detach", "--force", commit)
-            git(seed, "clean", "-q", "-fd")
+        # Only tracked files belong in the seed; `new` installs dependencies itself.
+        git(seed, "clean", "-q", "-fdx")
     log(f"seed at {commit[:10]}")
 
 
@@ -293,19 +294,22 @@ def branch_prs(branch: str) -> list[dict[str, Any]] | None:
     ]
 
 
-def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> None:
+def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> set[str]:
     """Catch up on PR closes and reopens whose webhook never arrived (dtop off, Funnel down).
 
     An open PR on the branch cancels any marker. Otherwise the most recent close counts, and a
     marker moves only forward to it, so the countdown never starts earlier than the last close.
+    Returns the branches whose PR state GitHub confirmed in this run; only those may be removed.
     """
+    verified: set[str] = set()
     if shutil.which("gh") is None:
         log("github reconcile skipped: gh not on PATH")
-        return
+        return verified
     for branch in sorted(branches):
         prs = branch_prs(branch)
         if prs is None:
-            return
+            return verified
+        verified.add(branch)
         if not prs:
             continue
         marker = markers.get(branch)
@@ -326,6 +330,7 @@ def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> Non
         write_marker(marker)
         markers[branch] = marker
         log(f"marked {branch} from PR #{pr['number']} ({pr['state'].lower()})")
+    return verified
 
 
 # ---------------------------------------------------------------- gc
@@ -465,12 +470,15 @@ def cmd_gc(args: argparse.Namespace) -> int:
     worktrees = [wt for wt in list_worktrees(repo) if wt.path != repo and wt.path.name != SEED_NAME]
     markers = read_markers()
     branches = {wt.branch for wt in worktrees if wt.branch}
-    reconcile_from_github(branches, markers)
+    verified = reconcile_from_github(branches, markers)
 
     failures = 0
     for wt in worktrees:
         marker = markers.get(wt.branch or "")
         if marker is None:
+            continue
+        if wt.branch not in verified:
+            log(f"keep   {wt.path.name}: GitHub did not confirm its PR state in this run")
             continue
         try:
             gc_one(repo, wt, marker, args)
@@ -491,8 +499,21 @@ class WebhookHandler(BaseHTTPRequestHandler):
     secret: bytes = b""
 
     def setup(self) -> None:
+        # `timeout` bounds each recv; the deadline bounds the whole connection, so a client that
+        # trickles bytes cannot hold the single server thread. GitHub gives up after 10 s too.
         self.timeout = REQUEST_TIMEOUT
         super().setup()
+        self._deadline = threading.Timer(REQUEST_TIMEOUT, self._cut_connection)
+        self._deadline.daemon = True
+        self._deadline.start()
+
+    def _cut_connection(self) -> None:
+        with contextlib.suppress(OSError):
+            self.connection.shutdown(socket.SHUT_RDWR)
+
+    def finish(self) -> None:
+        self._deadline.cancel()
+        super().finish()
 
     def _reply(self, code: int, text: str) -> None:
         body = text.encode()
@@ -507,10 +528,9 @@ class WebhookHandler(BaseHTTPRequestHandler):
         if length <= 0 or length > MAX_WEBHOOK_BYTES:
             self._reply(413, "bad length")
             return
-        try:
-            payload = self.rfile.read(length)
-        except TimeoutError:
-            self.close_connection = True
+        payload = self.rfile.read(length)
+        if len(payload) < length:
+            self.close_connection = True  # the deadline cut the connection
             return
         expected = "sha256=" + hmac.new(self.secret, payload, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):

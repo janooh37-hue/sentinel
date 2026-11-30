@@ -7,10 +7,12 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import select
 import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 from collections.abc import Iterator
 from http.server import HTTPServer
@@ -45,12 +47,21 @@ def wt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return module
 
 
-def _fake_gh(monkeypatch: pytest.MonkeyPatch, wt: ModuleType, prs: list[dict[str, Any]]) -> None:
-    """`gh pr list` as GitHub answers it: newest first, `--head` filters, `--limit` cuts."""
+def _fake_gh(
+    monkeypatch: pytest.MonkeyPatch, wt: ModuleType, prs: list[dict[str, Any]], fail: bool = False
+) -> None:
+    """`gh pr list` as GitHub answers it: newest first, `--head` filters, `--limit` cuts.
+
+    Other commands (git) run for real; `fail` makes every gh call exit 1 (GitHub unreachable)."""
     monkeypatch.setattr(wt.shutil, "which", lambda name: f"/usr/bin/{name}")
     newest_first = sorted(prs, key=lambda pr: -pr["number"])
+    real_run = subprocess.run
 
-    def run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+    def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[0] != "gh":
+            return real_run(cmd, **kwargs)
+        if fail:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="error connecting")
         head = cmd[cmd.index("--head") + 1] if "--head" in cmd else None
         limit = int(cmd[cmd.index("--limit") + 1])
         rows = [pr for pr in newest_first if head in (None, pr["headRefName"])][:limit]
@@ -73,6 +84,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     _git(tmp_path, "clone", "-q", str(origin), str(main))
     ignored = [".worktrees/", "data/", ".mypy_cache/", "node_modules/", ".tmp/", "**/.impeccable/"]
+    ignored.append(".env")
     (main / ".gitignore").write_text("\n".join(ignored) + "\n")
     _git(main, "add", ".gitignore")
     _git(main, "commit", "-q", "-m", "init")
@@ -82,21 +94,35 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _gc(wt: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(wt.shutil, "which", lambda name: None)  # no GitHub reconcile
+    _fake_gh(monkeypatch, wt, [])  # GitHub answers; the branch has no other PR
     wt.write_marker(wt.Marker("feat/x", 0.0, True, 1, None, "github"))
     wt.cmd_gc(argparse.Namespace(repo=str(repo), apply=True, idle_days=0))
 
 
-def test_gc_keeps_a_worktree_holding_ignored_local_data(
+def test_gc_keeps_a_marked_worktree_when_github_cannot_confirm_the_pr_state(
     wt: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db = repo / ".worktrees" / "x" / "data" / "gssg.db"
-    db.parent.mkdir()
-    db.write_text("local rows")
+    _fake_gh(monkeypatch, wt, [], fail=True)
+    wt.write_marker(wt.Marker("feat/x", 0.0, False, 502, None, "github"))
+
+    wt.cmd_gc(argparse.Namespace(repo=str(repo), apply=True, idle_days=0))
+
+    assert (repo / ".worktrees" / "x").exists(), "gc removed a worktree whose PR may be open"
+
+
+@pytest.mark.parametrize(
+    "local_file", ["data/gssg.db", ".impeccable/live/session.json", "backend/.env"]
+)
+def test_gc_keeps_a_worktree_holding_ignored_local_data(
+    wt: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch, local_file: str
+) -> None:
+    kept = repo / ".worktrees" / "x" / local_file
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text("local rows")
 
     _gc(wt, repo, monkeypatch)
 
-    assert db.exists(), "gc deleted ignored local data"
+    assert kept.exists(), "gc deleted ignored local data"
 
 
 def test_gc_removes_a_worktree_holding_only_caches_logs_and_scratch(
@@ -252,6 +278,36 @@ def test_webhook_drops_a_connection_that_never_sends_its_body(
             reply = None
 
     assert reply == b"", "the server kept an incomplete request open"
+
+
+def test_webhook_drops_a_client_that_trickles_bytes(
+    wt: ModuleType, webhook: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(wt, "REQUEST_TIMEOUT", 0.5, raising=False)
+    port = int(webhook.split(":")[2].split("/")[0])
+    started, closed = time.monotonic(), False
+    with socket.create_connection(("127.0.0.1", port)) as client:
+        client.sendall(b"POST /worktree-gc HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n")
+        while not closed and time.monotonic() - started < 3:
+            try:
+                client.sendall(b"x")  # one byte, well inside the per-read timeout
+                readable, _, _ = select.select([client], [], [], 0.2)
+                closed = bool(readable) and client.recv(1) == b""
+            except OSError:
+                closed = True
+
+    assert closed, "a client sending one byte every 0.2 s kept the connection for 3 s"
+
+
+def test_seed_refresh_removes_files_the_seed_does_not_track(wt: ModuleType, repo: Path) -> None:
+    wt.refresh_seed(repo)
+    stale = repo / ".worktrees" / ".seed" / "frontend" / "node_modules" / "pkg" / "index.js"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("x")
+
+    wt.refresh_seed(repo)
+
+    assert not stale.exists()
 
 
 def test_seed_refresh_does_not_depend_on_the_package_registry(
