@@ -79,7 +79,6 @@ function row(
     codes: frozen(Array<string | null>(31).fill('P')),
     stat_codes: frozen(Array<string | null>(31).fill('P')),
     stat_block: 1,
-    stat_filler: null,
     joined_day: null,
     left_day: null,
     start_confirmed: false,

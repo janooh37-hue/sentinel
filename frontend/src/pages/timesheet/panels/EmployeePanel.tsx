@@ -28,6 +28,7 @@ import { Link } from 'react-router-dom'
 import type { TimesheetRow, TimesheetVariant } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
+import { MissingNationality } from '../NationalityPicker'
 import { CODES, slugOf, tallyOf } from '../codes'
 import { employeeWorkbookName, spanMonthLabels } from '../useTimesheet'
 
@@ -315,9 +316,20 @@ export function EmployeePanel({
                 {target.employee_id}
               </Link>
             </div>
-            <div className="text-[0.74em] text-muted-foreground">
+            <div
+              className="text-[0.74em] text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+              data-ts-nationality-field
+              tabIndex={-1}
+            >
               {designationOf(target)}
-              {target.nationality_en ? ` · ${target.nationality_en}` : ''} ·{' '}
+              {target.nationality_en
+                ? ` · ${target.nationality_en}`
+                : target.nationality_en === null && !closed && (
+                    <>
+                      {' · '}
+                      <MissingNationality key={target.employee_id} employeeId={target.employee_id} />
+                    </>
+                  )}{' · '}
               <span className="[unicode-bidi:isolate]">
                 {t('timesheet.employee.printedRow', { no: target.row_no })}
               </span>
@@ -401,8 +413,8 @@ export function EmployeePanel({
               control still answers Enter and Space (UI spec §14). */}
           {/* `!statistics` matters as much as the other two. The grid computes
               `editable = canEdit && !closed && !statistics` and §9 says the
-              statistics cells are read-only because the sheet is DERIVED — the
-              fix belongs in the attendance grid or the filler assignment.
+              statistics cells are read-only because the sheet is derived from
+              attendance and the contracted post count.
               Without it this panel is a cell-write path out of the surface Task
               8 deliberately made inert, and a wrong one twice over: `blockDays`
               would be chosen from `stat_codes` while `set_cell` writes the

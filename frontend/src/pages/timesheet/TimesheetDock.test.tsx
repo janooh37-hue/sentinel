@@ -48,7 +48,6 @@ const ROW: TimesheetRow = {
   codes: [...Array<string>(29).fill('P'), 'AL', 'AL'],
   stat_codes: Array<string>(31).fill('P'),
   stat_block: 1,
-  stat_filler: null,
   joined_day: null,
   left_day: null,
   start_confirmed: false,
@@ -60,7 +59,7 @@ const ROW: TimesheetRow = {
  * A complete payload, so a missing field is a type error rather than a silent
  * `undefined` in a panel. The `MonthGrid` shape from Task 3 exactly: `blocking`
  * and `warnings` sit at the top level (there is no `preflight` wrapper), each
- * item is `{ employee_id, kind, detail }`, and "closed" is `closed_at !== null`
+ * item is `{ employee_id, kind, detail, count }`, and "closed" is `closed_at !== null`
  * — there is no boolean `closed` field on the wire.
  */
 function dockProps({
@@ -93,6 +92,7 @@ function dockProps({
       employee_id: `G70${i}`,
       kind: 'no_designation',
       detail: `G70${i} NO DESIGNATION`,
+      count: null,
     })),
     warnings: [],
     removed: [],

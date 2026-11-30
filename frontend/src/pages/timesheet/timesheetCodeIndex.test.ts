@@ -54,7 +54,6 @@ function row(
     codes: arrays.codes ?? [],
     stat_codes: arrays.stat_codes ?? [],
     stat_block: 1,
-    stat_filler: null,
     joined_day: null,
     left_day: null,
     start_confirmed: false,

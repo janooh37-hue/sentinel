@@ -66,7 +66,6 @@ def _row(
         codes=day_codes,
         stat_codes=list(day_codes) if stat_codes is None else stat_codes,
         stat_block=stat_block,
-        stat_filler=None,
         joined_day=None,
         left_day=None,
         start_confirmed=True,
