@@ -1,5 +1,5 @@
 import { ClipboardList } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 
 import { DialogBody, DialogFooter, Field } from '@/components/forms/DialogShell'
 import { Button } from '@/components/ui/button'
@@ -73,8 +73,9 @@ function AddItemTask({ open, safes, onOpenChange, onSaved, onReceiveExisting, re
   const [step, setStep] = useState<Step>('kind')
   const [draft, setDraft] = useState(BLANK_DRAFT)
   const [duplicate, setDuplicate] = useState<{ itemId: number; name: string } | null>(null)
+  const [deniedRead, setDeniedRead] = useState<unknown>(null)
   const mutation = useCreateArmoryItem()
-  const denied = isArmoryAccessError(mutation.error)
+  const denied = deniedRead !== null || isArmoryAccessError(mutation.error)
   const today = stockToday()
   const { kind, nameEn, nameAr, category, drawing, kitIds, addAnother } = draft
   const controlled = kind !== null && isControlled(kind)
@@ -103,6 +104,13 @@ function AddItemTask({ open, safes, onOpenChange, onSaved, onReceiveExisting, re
     const field = stage?.querySelector<HTMLElement>('[data-stage-focus]') ?? stage?.querySelector<HTMLElement>('input, textarea, select, button')
     field?.focus()
   }, [step])
+
+  const handleReadDenied = useCallback((error: unknown) => {
+    setDeniedRead(error)
+    setDraft(BLANK_DRAFT)
+    setDuplicate(null)
+    setStep('kind')
+  }, [])
 
   function patchDraft(patch: Partial<ItemDraft>) {
     setDraft(previous => ({ ...previous, ...patch }))
@@ -237,7 +245,7 @@ function AddItemTask({ open, safes, onOpenChange, onSaved, onReceiveExisting, re
                   <ArmoryArt drawing={drawing} className="h-14 w-20 shrink-0" />
                 </div>
               </div>
-              {!controlled && <OptionalKitFields selected={kitIds} onChange={kitIds => patchDraft({ kitIds })} />}
+              {!controlled && <OptionalKitFields selected={kitIds} onChange={kitIds => patchDraft({ kitIds })} onDenied={handleReadDenied} />}
               <p className="flex items-start gap-2 rounded-md bg-surface-raised p-3 text-sm text-muted-foreground">
                 <ClipboardList aria-hidden className="size-5 shrink-0" />{t(`assets.armory.kind_${kind}_rule`)}
               </p>
@@ -266,7 +274,7 @@ function AddItemTask({ open, safes, onOpenChange, onSaved, onReceiveExisting, re
                       </div>
                       {controlled && <ArmoryPersonPicker purpose="witness" safeId={safe.id} label={t('assets.armory.witness')}
                         value={opening.witness} excludeIds={actorId ? [actorId] : undefined} onChange={witness => patchOpening(safe.id, { witness })}
-                        disabled={mutation.isPending} />}
+                        onDenied={handleReadDenied} disabled={mutation.isPending} />}
                     </div>}
                   </fieldset>
                 })}
@@ -294,9 +302,12 @@ function AddItemTask({ open, safes, onOpenChange, onSaved, onReceiveExisting, re
   </IntakeDialog>
 }
 
-function OptionalKitFields({ selected, onChange }: { selected: number[]; onChange(value: number[]): void }) {
+function OptionalKitFields({ selected, onChange, onDenied }: { selected: number[]; onChange(value: number[]): void; onDenied(error: unknown): void }) {
   const { t, name } = useArmoryLocale()
   const kits = useArmoryKits()
+  const deniedRead = isArmoryAccessError(kits.error) ? kits.error : null
+  useEffect(() => { if (deniedRead) onDenied(deniedRead) }, [deniedRead, onDenied])
+  if (deniedRead) return null
   return <details className="rounded-md border border-border px-3 pb-1">
     <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold">{t('assets.armory.kitMembership')}</summary>
     <p className="text-sm text-muted-foreground">{t('assets.armory.kitMembershipHint')}</p>

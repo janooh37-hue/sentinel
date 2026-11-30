@@ -9,7 +9,7 @@ import { Ltr } from '../ArmoryLtr'
 import { useArmoryLocale } from '../armoryFormat'
 import { armoryErrorMessage, armoryErrorRecovery, isArmoryAccessError, useArmoryAccess, useArmoryShift, useCreateArmoryBulkReturn } from '../armoryQueries'
 import { ArmoryPersonPicker } from '../dialogs/ArmoryPersonPicker'
-import { draftFor, planReturn, retainMatchingLines, roundsCount, shortfallReasons, stageLine, type LineDraft, type LineEvidence, type StagedLines } from './bulkReturnDraft'
+import { draftFor, holdsShortfall, planReturn, retainMatchingLines, roundsCount, shortfallReasons, stageLine, type LineDraft, type LineEvidence, type StagedLines } from './bulkReturnDraft'
 import { ShiftCopy, ShiftHolder, ShiftReadError } from './shiftPresentation'
 import { EvidenceCheckbox, ShiftScanner, ShiftTaskDialog } from './shiftTaskControls'
 import { matchSerial } from './shiftValues'
@@ -47,8 +47,10 @@ function BulkReturnTask({ open, safeId, onOpenChange, onSaved, returnFocusRef }:
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const scanRef = useRef<HTMLInputElement>(null)
+  // A 401/403 on the witness read drops the draft like a denied shift read.
+  const [peopleDenied, setPeopleDenied] = useState<unknown>(null)
 
-  const denied = isArmoryAccessError(shift.error) || isArmoryAccessError(mutation.error)
+  const denied = !!peopleDenied || isArmoryAccessError(shift.error) || isArmoryAccessError(mutation.error)
   const group = denied || shift.isError ? undefined : shift.data?.safes.find(row => row.safe.id === safeId)
   const records = group?.out ?? noRecords
   const busy = shift.isFetching || mutation.isPending
@@ -177,6 +179,7 @@ function BulkReturnTask({ open, safeId, onOpenChange, onSaved, returnFocusRef }:
       {shift.isFetching && !mutation.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
       {shift.isError && !isArmoryAccessError(mutation.error) && <ShiftReadError error={shift.error} retry={() => void shift.refetch()} />}
       {mutation.isError && <p role="alert" className="text-sm font-medium text-destructive-text">{armoryErrorMessage(mutation.error)}</p>}
+      {!!peopleDenied && !isArmoryAccessError(shift.error) && !isArmoryAccessError(mutation.error) && <p role="alert" className="text-sm font-medium text-destructive-text">{armoryErrorMessage(peopleDenied)}</p>}
       {shift.isSuccess && !busy && !denied && !records.length && <p className="text-sm text-muted-foreground">{t('assets.armory.noneOut')}</p>}
       {records.length > 0 && <>
         <ShiftScanner label={t('assets.armory.scanReturn')} hint={t('assets.armory.scanReturnHint')} value={scan} inputRef={scanRef} disabled={busy}
@@ -193,7 +196,7 @@ function BulkReturnTask({ open, safeId, onOpenChange, onSaved, returnFocusRef }:
             })} />
         })}
         {hasShortfall && (actorId ? <ArmoryPersonPicker purpose="witness" safeId={safeId} label={t('assets.armory.countWitness')}
-          value={witnessId ? witness : null} excludeIds={[...witnessExclusions]} disabled={busy} onChange={setWitness} /> :
+          value={witnessId ? witness : null} excludeIds={[...witnessExclusions]} disabled={busy} onChange={setWitness} onDenied={setPeopleDenied} /> :
           <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.errors.actorEmployeeRequired')}</p>)}
       </>}
     </div>
@@ -279,7 +282,9 @@ function AmmoReturnLine({ line, draft: { evidence, review }, update, disabled }:
   const { t, name } = useArmoryLocale()
   const id = useId()
   const qty = roundsCount(evidence, line.remaining_qty)
-  const invalid = (!!evidence.rounds || evidence.badCount) && qty === null
+  // Shortfall evidence stays visible while the count is cleared, so the operator can see it or clear it.
+  const heldShortfall = qty === null && holdsShortfall(evidence)
+  const invalid = (!!evidence.rounds || evidence.badCount || heldShortfall) && qty === null
   const shortfall = qty === null ? 0 : line.remaining_qty - qty
   const reviewId = review ? `${id}-review` : undefined
   return <fieldset disabled={disabled} className="min-w-0 space-y-2 rounded-md border border-border bg-surface p-2">
@@ -300,8 +305,8 @@ function AmmoReturnLine({ line, draft: { evidence, review }, update, disabled }:
     {reviewId && <Button type="button" variant="secondary" className="h-auto min-h-11 whitespace-normal py-2" aria-describedby={reviewId} onClick={() => update(line, {}, true)}>
       {t('assets.armory.confirmCountAgain')}
     </Button>}
-    {shortfall > 0 && <div className="space-y-2 rounded-md bg-warning-soft p-2">
-      <p className="text-sm text-warning"><ShiftCopy id="shortfall" count={shortfall} /></p>
+    {(shortfall > 0 || heldShortfall) && <div className="space-y-2 rounded-md bg-warning-soft p-2">
+      {shortfall > 0 && <p className="text-sm text-warning"><ShiftCopy id="shortfall" count={shortfall} /></p>}
       <p className="text-xs text-warning">{t('assets.armory.shortfallHint')}</p>
       <label htmlFor={`${id}-reason`} className="block text-sm">{t('assets.armory.reason')}</label>
       <select id={`${id}-reason`} className={selectClass} value={evidence.reason} onChange={event => update(line, { reason: shortfallReasons.find(reason => reason === event.currentTarget.value) ?? '' })}>

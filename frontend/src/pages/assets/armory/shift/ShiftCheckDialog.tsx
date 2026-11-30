@@ -56,8 +56,10 @@ function ShiftCheckTask({ open, safeId, onOpenChange, onPausedChange, onSaved, r
   const scanRef = useRef<HTMLInputElement>(null)
   const reviewRef = useRef<HTMLHeadingElement>(null)
   const keepEntriesRef = useRef<HTMLButtonElement>(null)
+  // A 401/403 on the witness read drops the observations like a denied draft read.
+  const [peopleDenied, setPeopleDenied] = useState<unknown>(null)
 
-  const denied = isArmoryAccessError(draft.error) || isArmoryAccessError(mutation.error)
+  const denied = !!peopleDenied || isArmoryAccessError(draft.error) || isArmoryAccessError(mutation.error)
   const current = denied || draft.isError ? undefined : draft.data
   const windowKey = current && shiftWindowKey(current.window)
   const periodRecorded = !!windowKey && recordedWindow === windowKey
@@ -115,6 +117,7 @@ function ShiftCheckTask({ open, safeId, onOpenChange, onPausedChange, onSaved, r
     setNewShiftStarted(false)
     setRecordedWindow(null)
     setConfirmDiscard(false)
+    setPeopleDenied(null)
     mutation.reset()
     onPausedChange(false)
     onOpenChange(false)
@@ -230,6 +233,7 @@ function ShiftCheckTask({ open, safeId, onOpenChange, onPausedChange, onSaved, r
       {draft.isFetching && !mutation.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
       {draft.isError && !isArmoryAccessError(mutation.error) && <ShiftReadError error={draft.error} retry={() => void draft.refetch()} />}
       {mutation.isError && !(reviewReady && staleCheck) && <p role="alert" className="text-sm font-medium text-destructive-text">{armoryErrorMessage(mutation.error)}</p>}
+      {!!peopleDenied && !isArmoryAccessError(draft.error) && !isArmoryAccessError(mutation.error) && <p role="alert" className="text-sm font-medium text-destructive-text">{armoryErrorMessage(peopleDenied)}</p>}
       {newShiftStarted && !denied && <p role="status" className="rounded-md bg-warning-soft p-3 text-sm text-warning">{t('assets.armory.newShiftStarted')}</p>}
       {reviewReady && <div className="space-y-2 rounded-md bg-warning-soft p-3">
         <p role={staleCheck ? 'alert' : 'status'} className="text-sm font-medium text-warning">{t('assets.armory.shiftPane.checkSnapshotChanged')}</p>
@@ -254,7 +258,7 @@ function ShiftCheckTask({ open, safeId, onOpenChange, onPausedChange, onSaved, r
             </fieldset>
           </div>}
           {actorId && <ArmoryPersonPicker purpose="witness" safeId={safeId} label={t('assets.armory.countWitness')} value={work.witness} excludeIds={[actorId]} disabled={busy}
-            onChange={person => setWork(previous => ({ ...previous, witness: person }))} />}
+            onChange={person => setWork(previous => ({ ...previous, witness: person }))} onDenied={setPeopleDenied} />}
           <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => {
             setWork(previous => ({ ...previous, reviewing: false, confirmMissing: false }))
             requestAnimationFrame(() => scanRef.current?.focus())

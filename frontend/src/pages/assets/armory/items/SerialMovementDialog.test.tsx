@@ -36,17 +36,18 @@ const movement: ArmoryPostingRead = {
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const saved = vi.fn()
+  const onOpenChange = vi.fn()
   function Harness({ refreshedSerial }: { refreshedSerial?: ArmorySerialDetailRead }) {
     const current = useArmorySerial(51)
     const opener = useRef<HTMLElement>(null)
     const data = refreshedSerial ?? current.data
     return data ? <SerialMovementDialog open serial={data} safes={[first, second]} returnFocusRef={opener}
-      onOpenChange={vi.fn()} onSaved={saved} /> : null
+      onOpenChange={onOpenChange} onSaved={saved} /> : null
   }
   const ui = (refreshedSerial?: ArmorySerialDetailRead) =>
     <QueryClientProvider client={client}><I18nextProvider i18n={i18n}><Harness refreshedSerial={refreshedSerial} /></I18nextProvider></QueryClientProvider>
   const { rerender } = render(ui())
-  return { saved, refreshSerial: (latest: ArmorySerialDetailRead) => rerender(ui(latest)) }
+  return { client, onOpenChange, saved, refreshSerial: (latest: ArmorySerialDetailRead) => rerender(ui(latest)) }
 }
 
 beforeEach(async () => {
@@ -196,5 +197,94 @@ describe('serial state records', () => {
     expect(dialog.queryByRole('textbox')).not.toBeInTheDocument()
     expect(dialog.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
     expect(saved).not.toHaveBeenCalled()
+  })
+
+  it('drops the draft and the chosen witness when the witness list refresh returns 403', async () => {
+    const user = userEvent.setup()
+    const { client } = mount()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change state' }))
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Status' }), 'send_repair')
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Test repair' } })
+    const candidate = await dialog.findByRole('button', { name: /Test Witness/ })
+    const people = vi.mocked(api.listArmoryPeople)
+    let deny!: (error: ApiError) => void
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.click(candidate)
+    expect(dialog.getByRole('button', { name: 'Change: Witness' })).toBeVisible()
+    deny(new ApiError(403, 'FORBIDDEN', 'Untranslated private text'))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(i18n.t('errors.generic'))
+    expect(dialog.queryByText('Test Witness')).not.toBeInTheDocument()
+    expect(dialog.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument()
+    expect(dialog.queryByRole('textbox', { name: 'Reason' })).not.toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(api.moveArmorySerial).not.toHaveBeenCalled()
+  })
+
+  it('asks before closing a dirty state change and keeps the entries', async () => {
+    const user = userEvent.setup()
+    const { onOpenChange } = mount()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change state' }))
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Status' }), 'send_repair')
+    await user.type(dialog.getByRole('textbox', { name: 'Reason' }), 'Test repair')
+    await user.click(await dialog.findByRole('button', { name: /Test Witness/ }))
+    await user.keyboard('{Escape}')
+
+    const confirmation = await screen.findByRole('dialog', { name: 'Discard this state change?' })
+    expect(onOpenChange).not.toHaveBeenCalled()
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Discard this state change?' })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Change state' })).toBeVisible()
+    expect(dialog.getByRole('combobox', { name: 'Status' })).toHaveValue('send_repair')
+    expect(dialog.getByRole('textbox', { name: 'Reason' })).toHaveValue('Test repair')
+    expect(dialog.getByText('Test Witness')).toBeVisible()
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('asks before closing a dirty state change with Cancel and closes after Discard', async () => {
+    const user = userEvent.setup()
+    const { onOpenChange } = mount()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change state' }))
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Status' }), 'send_repair')
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+
+    const confirmation = await screen.findByRole('dialog', { name: 'Discard this state change?' })
+    expect(onOpenChange).not.toHaveBeenCalled()
+    await user.click(within(confirmation).getByRole('button', { name: 'Discard' }))
+
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
+  it('moves focus to Close when a denied witness refresh ends an open discard confirmation', async () => {
+    const user = userEvent.setup()
+    const { client } = mount()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change state' }))
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Status' }), 'send_repair')
+    const people = vi.mocked(api.listArmoryPeople)
+    await dialog.findByRole('button', { name: /Test Witness/ })
+    let deny!: (error: ApiError) => void
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.keyboard('{Escape}')
+    await screen.findByRole('dialog', { name: 'Discard this state change?' })
+    deny(new ApiError(403, 'FORBIDDEN', 'Untranslated private text'))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(i18n.t('errors.generic'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard this state change?' })).not.toBeInTheDocument())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Close' })).toHaveFocus())
+  })
+
+  it('closes a clean state change on Escape without confirmation', async () => {
+    const user = userEvent.setup()
+    const { onOpenChange } = mount()
+    await screen.findByRole('dialog', { name: 'Change state' })
+    await user.keyboard('{Escape}')
+
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+    expect(screen.queryByRole('dialog', { name: 'Discard this state change?' })).not.toBeInTheDocument()
   })
 })
