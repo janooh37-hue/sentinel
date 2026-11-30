@@ -2,14 +2,21 @@
 
 import pytest
 
-from app.core.constants import ARABIC_MONTHS, DESIGNATION_SEED, nationality_en
+from app.core.constants import (
+    ARABIC_MONTHS,
+    DESIGNATION_SEED,
+    TIMESHEET_NATIONALITY_LABELS,
+    nationality_en,
+)
 
 
 @pytest.mark.parametrize(
     ("arabic", "english"),
     [
+        # Every distinct value stored on production employees (2026-11 census),
+        # spelled exactly as stored.
         ("الإمارات", "U.A.E"),
-        ("الامارات", "U.A.E"),  # variant spelling, 79 employees
+        ("الامارات", "U.A.E"),
         ("سلطنة عُمان", "Oman"),
         ("سلطنة عمان", "Oman"),
         ("عمان", "Oman"),
@@ -23,19 +30,52 @@ from app.core.constants import ARABIC_MONTHS, DESIGNATION_SEED, nationality_en
         ("سوريا", "Syria"),
         ("المغرب", "Morocco"),
         ("الجزائر", "Algeria"),
+        ("السعودية", "KSA"),  # the spelling the old 15-key map missed
     ],
 )
 def test_every_nationality_in_the_database_maps(arabic, english):
     assert nationality_en(arabic) == english
 
 
-def test_surrounding_whitespace_is_tolerated():
-    assert nationality_en("  الإمارات  ") == "U.A.E"
+@pytest.mark.parametrize(
+    ("variant", "english"),
+    [
+        ("  الإمارات  ", "U.A.E"),
+        ("الإمـــارات", "U.A.E"),  # tatweel
+        ("آلامارات", "U.A.E"),  # madda alef
+        ("دولة الإمارات العربية المتحدة", "U.A.E"),
+        ("الامارات العربيه المتحده", "U.A.E"),  # ta marbuta written as ha
+        ("السعوديه", "KSA"),
+        ("المملكة العربية السعودية", "KSA"),
+        ("سعودية", "KSA"),  # no definite article
+        ("سلطنه   عُمَان", "Oman"),  # inner whitespace, tashkeel
+        ("دولة الكويت", "Kuwait"),
+        ("جمهورية السودان", "Sudan"),
+        ("اردن", "Jordan"),
+        ("جزر  القُمُر", "Comoros"),
+        ("Oman", "Oman"),
+        ("UAE", "U.A.E"),
+        ("u.a.e.", "U.A.E"),
+        ("KSA", "KSA"),
+        ("Saudi Arabia", "KSA"),
+        ("Kingdom of Saudi Arabia", "KSA"),
+        ("Sultanate of Oman", "Oman"),
+        ("syria", "Syria"),
+        ("الهند", "India"),  # beyond the office's twelve: the catalog's English name
+    ],
+)
+def test_spelling_variants_and_english_input_resolve(variant, english):
+    assert nationality_en(variant) == english
 
 
-def test_an_unmapped_nationality_returns_none_so_preflight_can_block():
-    assert nationality_en("فرنسا") is None
-    assert nationality_en(None) is None
+@pytest.mark.parametrize(("code", "label"), TIMESHEET_NATIONALITY_LABELS.items())
+def test_the_office_labels_read_back_as_themselves(code, label):
+    assert nationality_en(label) == label
+
+
+@pytest.mark.parametrize("unknown", [None, "", "   ", "غير معروف", "Atlantis", "غير محدد"])
+def test_an_unrecognised_nationality_returns_none_so_preflight_can_block(unknown):
+    assert nationality_en(unknown) is None
 
 
 def test_arabic_months_are_twelve_and_ordered():

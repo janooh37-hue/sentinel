@@ -100,7 +100,7 @@ def _item_id(engine: Engine, drawing: str) -> int:
 
 def test_uniform_is_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert script.get_heads() == ["0126_armory"]
+    assert script.get_heads() == ["0127_drop_timesheet_stat_fillers"]
     assert script.get_revision(HEAD).down_revision == PARENT
 
 

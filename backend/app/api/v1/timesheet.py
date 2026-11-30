@@ -8,7 +8,7 @@ Routes:
   PUT    /timesheet/{year}/{month}/roster                     — replace assignments
   GET    /timesheet/{year}/{month}                            — the grid
   PUT    /timesheet/{year}/{month}/cell                       — force one cell
-  PATCH  /timesheet/{year}/{month}                            — posts + fillers
+  PATCH  /timesheet/{year}/{month}                            — post count
   POST   /timesheet/{year}/{month}/close                      — seal it
   POST   /timesheet/{year}/{month}/reopen                     — break the seal
   POST   /timesheet/{year}/{month}/start-ack                  — accept a joiner
@@ -80,12 +80,15 @@ def _preflight(db: Session, year: int, month: int) -> dict[str, svc.MonthGrid]:
             "employee_id": issue.employee_id,
             "kind": issue.kind,
             "detail": issue.detail,
+            "count": issue.count,
         }
         for sheet, grid in grids.items()
         for issue in grid.blocking
     ]
     if blocking:
-        blocked_sheets = ", ".join(sorted({issue["sheet"] for issue in blocking}))
+        blocked_sheets = ", ".join(
+            sorted({sheet for sheet, grid in grids.items() if grid.blocking})
+        )
         raise ValidationFailedError(
             "TIMESHEET_BLOCKED",
             f"Fix the blocking issues on the following sheet(s) before downloading: {blocked_sheets}.",
@@ -272,19 +275,10 @@ def patch_month(
     _user: Annotated[User, Depends(require_capability("timesheet.edit"))],
     sheet: Sheet = "main",
 ) -> TimesheetGridResponse:
-    """The post count and any filler choices, applied as one unit.
-
-    Both writers are handed ``commit=False`` and the transaction is closed once
-    here: each of them commits on its own by default, so a bad filler halfway
-    down the list would otherwise persist the post count and the fillers before
-    it and still answer with a failure.
-    """
+    """The contracted post count: the line that splits the statistics."""
 
     if payload.post_count is not None:
-        svc.set_post_count(db, year, month, payload.post_count, commit=False)
-    for filler in payload.fillers:
-        svc.set_filler(db, year, month, filler.employee_id, filler.code, commit=False)
-    db.commit()
+        svc.set_post_count(db, year, month, payload.post_count)
     return _grid(db, year, month, sheet)
 
 

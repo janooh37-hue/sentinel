@@ -17,16 +17,20 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: vi.fn() }))
 
 import { toast } from '@/lib/toast'
 import type { TimesheetDesignationRead, TimesheetRow } from '@/lib/api'
 import i18n from '@/lib/i18n'
+import { useCapabilities } from '@/lib/useCapabilities'
 
 import { TimesheetGrid, TimesheetMasthead } from './TimesheetGrid'
 import { ID_COLUMNS } from './columns'
@@ -71,7 +75,6 @@ const row: TimesheetRow = {
   codes: Array.from({ length: 31 }, () => 'P'),
   stat_codes: Array.from({ length: 31 }, () => 'P'),
   stat_block: 1,
-  stat_filler: null,
   joined_day: null,
   left_day: null,
   start_confirmed: false,
@@ -128,6 +131,51 @@ describe('TimesheetGrid', () => {
     render(<TimesheetGrid {...props} />)
     expect(screen.queryByRole('columnheader', { name: /total day/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: /^off$/i })).not.toBeInTheDocument()
+  })
+
+  it('offers the nationality picker with employee edit access, even without timesheet edit access', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      capabilities: new Set(['employees.edit']),
+      isLoading: false,
+      has: (cap) => cap === 'employees.edit',
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TimesheetGrid {...props} rows={[{ ...row, nationality_en: null }]} canEdit={false} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Set nationality' })).toHaveTextContent(/^Set$/)
+    expect(screen.queryByRole('link', { name: 'View profile' })).not.toBeInTheDocument()
+  })
+
+  it('links to the employee record without employee edit access', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      capabilities: new Set(['timesheet.edit']),
+      isLoading: false,
+      has: (cap) => cap === 'timesheet.edit',
+    })
+    render(
+      <MemoryRouter>
+        <TimesheetGrid {...props} rows={[{ ...row, nationality_en: null }]} />
+      </MemoryRouter>,
+    )
+    const profile = screen.getByRole('link', { name: 'View profile' })
+    expect(profile).toHaveAttribute('href', '/employees/G1001')
+    expect(profile).toHaveTextContent(/^Profile$/)
+    expect(screen.queryByRole('button', { name: 'Set nationality' })).not.toBeInTheDocument()
+  })
+
+  it('keeps missing nationality frozen as a dash on a closed month', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      capabilities: new Set(['employees.edit']),
+      isLoading: false,
+      has: (cap) => cap === 'employees.edit',
+    })
+    render(<TimesheetGrid {...props} rows={[{ ...row, nationality_en: null }]} closed />)
+
+    expect(within(screen.getByTestId('timesheet-row')).getByRole('cell', { name: '—' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Set nationality' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'View profile' })).not.toBeInTheDocument()
   })
 
   it('reports a plain code immediately', async () => {
@@ -740,14 +788,13 @@ describe('TimesheetGrid', () => {
         {...props}
         variant="statistics"
         rows={[
-          { ...row, stat_codes: Array.from({ length: 31 }, () => 'P') },
+          { ...row, codes: ['TR', 'TR', 'TR', ...row.codes.slice(3)] },
           {
             ...row,
             employee_id: 'G1002',
             row_no: 2,
             stat_block: 2,
-            stat_filler: 'TR',
-            stat_codes: Array.from({ length: 31 }, () => 'TR'),
+            stat_codes: ['TR', 'TR', 'TR', ...row.stat_codes.slice(3)],
           },
         ]}
       />,
@@ -791,10 +838,20 @@ describe('TimesheetGrid', () => {
       <TimesheetGrid
         {...props}
         blocking={[
-          { employee_id: 'G1001', kind: 'nationality_unmapped', detail: 'Nationality has no mapping' },
+          {
+            employee_id: 'G1001',
+            kind: 'nationality_unmapped',
+            detail: 'Nationality has no mapping',
+            count: null,
+          },
           // `warnings`/`blocking` are recomputed live even on a closed month, so
           // an issue may name somebody with no row here at all.
-          { employee_id: 'G9999', kind: 'designation_missing', detail: 'No designation on file' },
+          {
+            employee_id: 'G9999',
+            kind: 'designation_missing',
+            detail: 'No designation on file',
+            count: null,
+          },
         ]}
       />,
     )
