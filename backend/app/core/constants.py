@@ -15,6 +15,8 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
+from app.core.nationalities import resolve_country
+
 # --- Reference-number categories (Books database) --------------------------
 
 DEFAULT_CATEGORIES: Final[Mapping[str, str]] = MappingProxyType(
@@ -308,37 +310,39 @@ TIMESHEET_SHEETS: Final[tuple[str, str]] = (TIMESHEET_MAIN, TIMESHEET_DRIVERS)
 
 # --- Time-sheet display values ---------------------------------------------
 
-#: Arabic nationality → the English label column D of the time sheet prints.
-#: Variant spellings are all present in the live data (both `الإمارات` and
-#: `الامارات`; three spellings of Oman) so they are all mapped rather than
-#: normalised away.
-NATIONALITY_EN: Final[Mapping[str, str]] = MappingProxyType(
+#: Country code → the English label column D of the time sheet prints, where the
+#: office's own spelling differs from (or abbreviates) the catalog's name. Any
+#: other country prints the catalog's English name.
+TIMESHEET_NATIONALITY_LABELS: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "الإمارات": "U.A.E",
-        "الامارات": "U.A.E",
-        "سلطنة عُمان": "Oman",
-        "سلطنة عمان": "Oman",
-        "عمان": "Oman",
-        "نيبال": "Nepal",
-        "السودان": "Sudan",
-        "الأردن": "Jordan",
-        "اليمن": "Yemen",
-        "جزر القمر": "Comoros",
-        "موريتانيا": "Mauritania",
-        "مصر": "Egypt",
-        "سوريا": "Syria",
-        "المغرب": "Morocco",
-        "الجزائر": "Algeria",
+        "AE": "U.A.E",
+        "SA": "KSA",
+        "OM": "Oman",
+        "NP": "Nepal",
+        "SD": "Sudan",
+        "JO": "Jordan",
+        "YE": "Yemen",
+        "KM": "Comoros",
+        "MR": "Mauritania",
+        "EG": "Egypt",
+        "SY": "Syria",
+        "MA": "Morocco",
+        "DZ": "Algeria",
     }
 )
 
 
 def nationality_en(value: str | None) -> str | None:
-    """English nationality label, or ``None`` when unmapped (preflight blocks)."""
+    """English nationality label, or ``None`` when unrecognised (preflight blocks).
 
-    if not value:
+    The stored value is free text (Arabic, variant spellings, or English), so it
+    is resolved through the country catalog rather than matched verbatim.
+    """
+
+    country = resolve_country(value)
+    if country is None or not country.selectable:
         return None
-    return NATIONALITY_EN.get(value.strip())
+    return TIMESHEET_NATIONALITY_LABELS.get(country.code, country.label_en)
 
 
 #: Gregorian month names in Arabic (UAE-standard transliterations), January at
