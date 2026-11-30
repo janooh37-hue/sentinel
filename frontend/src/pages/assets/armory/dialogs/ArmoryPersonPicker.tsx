@@ -24,8 +24,8 @@ interface Props {
   disabled?: boolean
   /** Extra state shown under a selected person (warnings live in the caller). */
   describeSelected?: (person: ArmoryPersonCandidateRead) => React.ReactNode
-  /** Receives a 401/403 on the people read, also while a person is selected, so the caller drops its draft. */
-  onDenied?: (error: unknown) => void
+  /** Receives a 401/403 on the people read, also while a person is selected, so the caller drops its draft. Required: every caller holds a draft. */
+  onDenied: (error: unknown) => void
 }
 
 /**
@@ -45,7 +45,7 @@ export function ArmoryPersonPicker({ purpose, safeId, label, value, onChange, ex
   const filters: ArmoryPeopleFilters = { purpose, ...(debounced ? { q: debounced } : {}), ...(safeId !== null ? { safe_id: safeId } : {}) }
   const people = useArmoryPeople(filters, !value && !disabled && (!needsSafe || safeId !== null))
   const denied = isArmoryAccessError(people.error) ? people.error : null
-  useEffect(() => { if (denied) onDenied?.(denied) }, [denied, onDenied])
+  useEffect(() => { if (denied) onDenied(denied) }, [denied, onDenied])
   const matches = (people.data ?? []).filter(row => !excludeIds.includes(row.person.employee_id))
   const showCourse = purpose === 'issue' || purpose === 'custody'
   const onDuty = matches.filter(row => row.on_duty_here)
