@@ -38,8 +38,13 @@ def test_name_tiers_and_shortest_ordered_span(db_session, language):
 
     rows, total = employee_service.list_employees(db_session, q=query)
 
-    assert total == 7
-    assert [row.id for row in rows] == [employee_id for employee_id, _ in names]
+    expected = (
+        ["SYN01", "SYN02", "SYN04", "SYN05", "SYN03", "SYN06"]
+        if language == "ar"
+        else [employee_id for employee_id, _ in names]
+    )
+    assert total == len(expected)
+    assert [row.id for row in rows] == expected
 
 
 def test_repeated_tokens_and_complete_hit_after_earlier_prefix(db_session):
@@ -130,9 +135,11 @@ def test_digit_adjacent_stored_names_keep_whole_word_rank(db_session, name, digi
     )
     db_session.commit()
     rows, total = employee_service.list_employees(db_session, q=name)
-    assert total == 4
-    # Exact, leading word, final-word prefix, raw substring inside a word.
-    assert [row.id for row in rows] == ["SYN02", "SYN04", "SYN03", "SYN01"]
+    expected = ["SYN02", "SYN04", "SYN03"]
+    if name == "Ali":
+        expected.append("SYN01")  # English keeps its legacy raw substring fallback.
+    assert total == len(expected)
+    assert [row.id for row in rows] == expected
 
 
 @pytest.mark.parametrize("change", ["delete", "status", "department", "rename"])

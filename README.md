@@ -17,15 +17,19 @@ application only. It is pulled to the office server.
 - Shared vehicle-photo library with reusable named images and lightweight WebP previews
 - Runs as an always-on Windows service on the office LAN
 
-Employee name search ranks normalized Arabic and English full names first,
-then leading phrases, other complete phrases, and ordered words (with fewer
-omitted middle words preferred). Final-word prefixes follow complete matches;
-raw substring and document/employee-number matches remain available afterward.
-Arabic matching handles diacritics, tatweel, alef variants and the shared letter
-folding. Each stored language is matched separately. G-number and other ID-like
-searches keep their existing behavior; pending departures still sort by date
-first. Filters, totals and pagination apply to the combined results, with the
-existing typo/OCR fallback used only when there are no matches.
+Arabic employee search matches name components in order within one stored name.
+You can search for a first name with a second, third, or last name, or search by
+surname alone. Matches starting with the stored first component rank above
+matches found only later in the name. Autocomplete can match a prefix of the
+final query component; it cannot match text inside a word.
+
+Search tolerates common alef spellings, diacritics, and spacing, including
+explicit variants of common Abd compounds such as `عبد الله` and `عبدالله`.
+Displayed names stay unchanged. Arabic name searches do not use raw substring
+or fuzzy matching. English keeps its existing raw and typo fallback, and
+G-number, former-number, and document searches retain their existing behavior.
+Filters, totals, pagination, and date-priority sorting for pending departures
+still apply.
 
 Expanded leave details show the original filer's G-number beside the submission
 date in English and Arabic, including the mobile detail drawer. For generated
