@@ -44165,7 +44165,6 @@
               "$ref": "#/components/schemas/ArmoryDecisionBatchInput"
             },
             "type": "array",
-            "minItems": 1,
             "title": "Batches"
           }
         },
