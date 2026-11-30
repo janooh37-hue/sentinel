@@ -3833,6 +3833,8 @@
         "serialChanged": "This serial changed since you started. Your entries are kept. Check the action still applies before you save.",
         "keepEntries": "Keep my entries",
         "discardEntries": "Discard entries",
+        "discardMovement": "Discard this state change?",
+        "discardRegistration": "Discard these serial numbers?",
         "needStateEvidence": "Choose a state change and a witness, and enter a reason of at least 3 characters."
       },
       "returns": {
