@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -32,6 +32,14 @@ export function DecisionDialog(props: DecisionDialogProps): React.JSX.Element {
   return <DecisionForm key={`${principal}:${props.discrepancy.id}`} {...props} />
 }
 
+function useDecisionItem(itemId: number | null, safeId: number | null, onDenied: (error: unknown) => void) {
+  const item = useArmoryItem(itemId, safeId)
+  const itemAccessError = isArmoryAccessError(item.error) ? item.error : null
+  // Report the denial after the item query commits its cache eviction.
+  useEffect(() => { if (itemAccessError) onDenied(itemAccessError) }, [itemAccessError, onDenied])
+  return { item, itemAccessError }
+}
+
 function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: DecisionDialogProps) {
   const { t, name } = useArmoryLocale()
   const { user } = useAuth()
@@ -45,7 +53,9 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
   const difference = discrepancy.observed_qty - discrepancy.expected_qty
   const needsBatches = discrepancy.kind === 'monthly_quantity' && discrepancy.item.kind === 'expiry'
     && ((difference > 0 && outcome === 'found') || (difference < 0 && outcome === 'lost'))
-  const item = useArmoryItem(needsBatches ? discrepancy.item.id : null, difference < 0 ? discrepancy.safe.id : null)
+  const { item, itemAccessError } = useDecisionItem(
+    needsBatches && !denied ? discrepancy.item.id : null, difference < 0 ? discrepancy.safe.id : null, setDenied,
+  )
   const knownBatches = new Map<number, ArmoryBatchRef>()
   if (needsBatches && !item.isError && item.data) {
     for (const { batch } of item.data.batches) knownBatches.set(batch.id, batch)
@@ -73,10 +83,7 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
   const batchError = needsBatches && error instanceof ApiError && code === 'armory_invalid_input'
     && typeof error.details.field === 'string' && /^batches(?:\.|$)/.test(error.details.field)
   const invalidWitness = code === 'armory_invalid_witness'
-  const itemAccessError = isArmoryAccessError(item.error) ? item.error : null
-  // The denied item query is evicted; keep its denial for the lifetime of the dialog.
-  if (itemAccessError && !denied) setDenied(itemAccessError)
-  const accessError = denied || (isArmoryAccessError(error) ? error : null)
+  const accessError = denied || itemAccessError || (isArmoryAccessError(error) ? error : null)
   const noAccess = Boolean(accessError)
   const formError = accessError || (!batchError && !invalidWitness ? error : null)
   const unavailable = noAccess || conflict || code === 'armory_second_user_required' || code === 'armory_actor_employee_required'
