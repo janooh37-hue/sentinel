@@ -35,7 +35,7 @@ When the user says "put it on dev", "add this to the worktree too", or "make the
 ## Cycle
 
 1. **Start:** cut the branch from a freshly fetched `origin/main`, never from `dev` or local `main`:
-   `ssh dtop 'cd ~/Projects/sentinel && sentinel-wt new <name> -b <branch>'` (add `--no-deps` when the change does not touch the frontend)
+   `ssh dtop 'cd ~/Projects/sentinel && ~/.local/bin/sentinel-wt new <name> -b <branch>'` (add `--no-deps` when the change does not touch the frontend)
 2. **Understand:** trace the code; reproduce the bug.
 3. **Gate:** ask if a gate fires; otherwise proceed.
 4. **Build:** in the feature worktree, own hunks only, one commit per change.
