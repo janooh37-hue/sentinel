@@ -258,6 +258,26 @@ describe('serial state records', () => {
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
   })
 
+  it('moves focus to Close when a denied witness refresh ends an open discard confirmation', async () => {
+    const user = userEvent.setup()
+    const { client } = mount()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change state' }))
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Status' }), 'send_repair')
+    const people = vi.mocked(api.listArmoryPeople)
+    await dialog.findByRole('button', { name: /Test Witness/ })
+    let deny!: (error: ApiError) => void
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.keyboard('{Escape}')
+    await screen.findByRole('dialog', { name: 'Discard this state change?' })
+    deny(new ApiError(403, 'FORBIDDEN', 'Untranslated private text'))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(i18n.t('errors.generic'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard this state change?' })).not.toBeInTheDocument())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Close' })).toHaveFocus())
+  })
+
   it('closes a clean state change on Escape without confirmation', async () => {
     const user = userEvent.setup()
     const { onOpenChange } = mount()

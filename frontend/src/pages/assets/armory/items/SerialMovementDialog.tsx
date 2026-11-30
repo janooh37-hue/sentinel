@@ -150,7 +150,7 @@ function MovementForm({ open, serial, safes, onOpenChange, onSaved, returnFocusR
           {!denied ? <p className="text-sm text-muted-foreground">{t('assets.armory.items.noStateChanges')}</p> : null}
         </div>
         <div className="flex shrink-0 justify-end border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => onOpenChange(false)}>{t('assets.armory.close')}</Button>
+          <Button ref={cancelRef} type="button" variant="outline" className="min-h-11" onClick={() => onOpenChange(false)}>{t('assets.armory.close')}</Button>
         </div>
       </> : <MovementFields
         actions={actions} serial={serial} destinations={destinations} draft={draft} onDraftChange={updateDraft} onDenied={handleDeniedRead}
