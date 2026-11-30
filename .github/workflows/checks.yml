@@ -170,3 +170,41 @@ jobs:
             echo "::error::API contract drift: run the sync-api-types skill (scripts/dump_openapi.py, then pnpm -C frontend run gen:api) and commit both files."
             exit 1
           fi
+
+  # Isolated Git, SCM mocks and loopback HTTP; no production access.
+  # This is not a required PR context but reports on the canonical push run.
+  mng-windows:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pester 4.10.1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Module -Name Pester -RequiredVersion 4.10.1 -Scope CurrentUser -Force -SkipPublisherCheck
+      - name: Test mng in Windows PowerShell 5.1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) {
+              throw 'The mng suites must run in Windows PowerShell 5.1.'
+          }
+          Import-Module Pester -RequiredVersion 4.10.1 -Force
+          '### mng on Windows PowerShell 5.1 / Pester 4.10.1' | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          $failed = $false
+          foreach ($suite in @('scripts/mng.Tests.ps1', 'scripts/mng-observability.Tests.ps1')) {
+              $result = Invoke-Pester -Script $suite -PassThru
+              "- ${suite}: $($result.PassedCount) passed, $($result.FailedCount) failed, $($result.SkippedCount) skipped." |
+                  Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+              if ($result.PassedCount -eq 0 -or $result.FailedCount -gt 0) { $failed = $true }
+          }
+          if ($failed) { throw 'At least one mng suite failed or ran no passing tests.' }
+          # The Actions PowerShell wrapper would otherwise exit with a fixture's stale $LASTEXITCODE.
+          exit 0
