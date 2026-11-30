@@ -40,6 +40,7 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
   const [note, setNote] = useState('')
   const [witness, setWitness] = useState<ArmoryPersonCandidateRead | null>(null)
   const [allocation, setAllocation] = useState<Record<number, string>>({})
+  const [denied, setDenied] = useState<unknown>(null)
   const mutation = useDecideArmoryDiscrepancy()
   const difference = discrepancy.observed_qty - discrepancy.expected_qty
   const needsBatches = discrepancy.kind === 'monthly_quantity' && discrepancy.item.kind === 'expiry'
@@ -72,7 +73,12 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
   const batchError = needsBatches && error instanceof ApiError && code === 'armory_invalid_input'
     && typeof error.details.field === 'string' && /^batches(?:\.|$)/.test(error.details.field)
   const invalidWitness = code === 'armory_invalid_witness'
-  const noAccess = isArmoryAccessError(error)
+  const itemAccessError = isArmoryAccessError(item.error) ? item.error : null
+  // The denied item query is evicted; keep its denial for the lifetime of the dialog.
+  if (itemAccessError && !denied) setDenied(itemAccessError)
+  const accessError = denied || (isArmoryAccessError(error) ? error : null)
+  const noAccess = Boolean(accessError)
+  const formError = accessError || (!batchError && !invalidWitness ? error : null)
   const unavailable = noAccess || conflict || code === 'armory_second_user_required' || code === 'armory_actor_employee_required'
   const disabled = mutation.isPending || unavailable
   const hasRequired = outcome !== null && discrepancy.allowed_outcomes.includes(outcome) && note.trim() !== '' && witness !== null
@@ -115,9 +121,9 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
         </DialogHeader>
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
           <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4">
-            {error && !batchError && !invalidWitness && (
-              <p role="alert" className="rounded-md bg-accent-soft px-3 py-2 text-sm text-destructive-text">{armoryErrorMessage(error)}</p>
-            )}
+            {formError ? (
+              <p role="alert" className="rounded-md bg-accent-soft px-3 py-2 text-sm text-destructive-text">{armoryErrorMessage(formError)}</p>
+            ) : null}
             {!noAccess && (
               <>
                 <DecisionQuantities finding={discrepancy} />
@@ -192,6 +198,7 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
                   excludeIds={excluded}
                   disabled={disabled}
                   onChange={(next) => { setWitness(next); if (invalidWitness) mutation.reset() }}
+                  onDenied={setDenied}
                 />
                 {error && invalidWitness && <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(error)}</p>}
               </>
