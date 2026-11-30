@@ -1,5 +1,7 @@
 # Time Sheet Client Statistics Compensation
 
+> **Superseded by** [2026-11-30-timesheet-statistics-month-packing-design.md](2026-11-30-timesheet-statistics-month-packing-design.md) — statistics now pack month totals below the post line.
+
 ## Scope
 
 Three focused changes:
