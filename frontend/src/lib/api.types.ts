@@ -19793,7 +19793,11 @@ export interface components {
          *     no row in the same response (a departure, or someone hired after the seal).
          *     ``stat_overflow`` is about the whole month: its ``employee_id`` is ``""`` and
          *     ``count`` carries the leave days that did not fit below the post line, so the
-         *     page can say it in either language. ``count`` is ``None`` for every other kind.
+         *     page can say it in either language. ``suggested_post_count`` is the largest
+         *     count that fits all the leave, or ``None`` if even zero posts cannot fit it.
+         *     Both fields are ``None`` for every other kind. ``leave_id`` points to the
+         *     live leave behind an unknown, overlapping or amended leave warning; a
+         *     deleted leave cannot be opened.
          */
         TimesheetIssue: {
             /** Employee Id */
@@ -19804,6 +19808,10 @@ export interface components {
             detail: string;
             /** Count */
             count?: number | null;
+            /** Suggested Post Count */
+            suggested_post_count?: number | null;
+            /** Leave Id */
+            leave_id?: number | null;
         };
         /**
          * TimesheetPeriodPatch
@@ -19815,7 +19823,7 @@ export interface components {
         };
         /**
          * TimesheetRemoved
-         * @description Someone who finished last month and is therefore off this roster.
+         * @description Someone off this roster, with the designation held in their departure month.
          */
         TimesheetRemoved: {
             /** Employee Id */
@@ -19833,6 +19841,12 @@ export interface components {
             month: number;
             /** Year */
             year: number;
+            /** Designation Id */
+            designation_id?: number | null;
+            /** Designation En */
+            designation_en?: string | null;
+            /** Designation Ar */
+            designation_ar?: string | null;
         };
         /**
          * TimesheetRosterAssignmentWrite

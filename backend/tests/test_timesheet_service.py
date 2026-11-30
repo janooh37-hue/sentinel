@@ -417,10 +417,16 @@ def test_leave_that_does_not_fit_below_the_line_blocks_the_month(db_session, gua
         svc.Issue(
             "",
             "stat_overflow",
-            "5 leave days do not fit below the line. Lower the post count.",
+            "5 leave days do not fit below the line. Set the post count to 1.",
             count=5,
+            suggested_post_count=1,
         )
     ]
+
+    svc.set_post_count(db_session, 2026, 7, grid.blocking[0].suggested_post_count)
+    assert svc.build_month(db_session, 2026, 7).blocking == []
+    svc.set_post_count(db_session, 2026, 7, 2)  # one more than the suggestion
+    assert svc.build_month(db_session, 2026, 7).blocking[0].kind == "stat_overflow"
 
 
 def test_driver_leave_is_packed_below_mains_line_and_drivers_print_manned(db_session, guards):
@@ -443,19 +449,45 @@ def test_driver_leave_is_packed_below_mains_line_and_drivers_print_manned(db_ses
 
 
 def test_driver_leave_counts_toward_mains_overflow(db_session, guards):
-    svc.set_post_count(db_session, 2026, 7, 2)
-    _leave(db_session, "G1001", "Annual Leave", date(2026, 7, 1), date(2026, 7, 31))
-    _leave(db_session, "G2000", "Sick Leave", date(2026, 7, 1), date(2026, 7, 2))
+    svc.set_post_count(db_session, 2026, 2, 2)
+    db_session.get(Employee, "G1002").end_date = date(2026, 2, 2)
+    svc.set_cell(db_session, 2026, 2, "G1002", 1, X)  # only day 2 can pack leave
+    _leave(db_session, "G1001", "Annual Leave", date(2026, 2, 1), date(2026, 2, 28))
+    _leave(db_session, "G2000", "Sick Leave", date(2026, 2, 1), date(2026, 2, 2))
+
+    grid = svc.build_month(db_session, 2026, 2)
+    assert grid.blocking == [
+        svc.Issue(
+            "",
+            "stat_overflow",
+            "29 leave days do not fit below the line. Set the post count to 0.",
+            count=29,
+            suggested_post_count=0,
+        )
+    ]
+    assert svc.build_month(db_session, 2026, 2, sheet="drivers").blocking == []
+
+    svc.set_post_count(db_session, 2026, 2, grid.blocking[0].suggested_post_count)
+    assert svc.build_month(db_session, 2026, 2).blocking == []
+    svc.set_post_count(db_session, 2026, 2, 1)
+    assert svc.build_month(db_session, 2026, 2).blocking[0].kind == "stat_overflow"
+
+
+def test_overflow_has_no_suggestion_when_all_main_rows_cannot_fit_leave(db_session, guards):
+    for employee_id in ("G0999", "G1001", "G1002"):
+        _leave(db_session, employee_id, "Annual Leave", date(2026, 7, 1), date(2026, 7, 31))
+    _leave(db_session, "G2000", "Sick Leave", date(2026, 7, 1), date(2026, 7, 1))
+    svc.set_post_count(db_session, 2026, 7, 0)
 
     assert svc.build_month(db_session, 2026, 7).blocking == [
         svc.Issue(
             "",
             "stat_overflow",
-            "2 leave days do not fit below the line. Lower the post count.",
-            count=2,
+            "1 leave day does not fit below the line, even with no posts above it.",
+            count=1,
+            suggested_post_count=None,
         )
     ]
-    assert svc.build_month(db_session, 2026, 7, sheet="drivers").blocking == []
 
 
 def test_sealed_statistics_remain_frozen(db_session, guards):
@@ -533,20 +565,20 @@ def test_warnings_are_reported_without_blocking(db_session, guards, status):
     employee = db_session.get(Employee, "G0999")
     employee.end_date = date(2026, 6, 1)  # departed_but_active
     employee.status = status
-    db_session.add(
-        Leave(
-            employee_id="G1002",
-            leave_type="Unknown",
-            start_date=date(2026, 7, 3),
-            end_date=date(2026, 7, 4),
-            days=2,
-            status="Approved",
-        )
+    leave = Leave(
+        employee_id="G1002",
+        leave_type="Unknown",
+        start_date=date(2026, 7, 3),
+        end_date=date(2026, 7, 4),
+        days=2,
+        status="Approved",
     )
+    db_session.add(leave)
     db_session.commit()
     svc.set_post_count(db_session, 2026, 7, 0)  # the leave fits below the line
     grid = svc.build_month(db_session, 2026, 7)
     assert {"duplicate_name", "unknown_leave"} <= {i.kind for i in grid.warnings}
+    assert next(i for i in grid.warnings if i.kind == "unknown_leave").leave_id == leave.id
     assert any(i.kind == "departed_but_active" for i in grid.warnings) == (status == "Active")
     assert grid.blocking == []
 
@@ -738,6 +770,7 @@ def test_a_leaver_is_off_the_next_month_and_reported_as_removed(db_session):
 
 
 def test_removal_notice_uses_the_departure_month_assignment(db_session):
+    designation = db_session.query(TimesheetDesignation).filter_by(rank_order=15).one()
     _guard(db_session, "G8006", end_date=date(2026, 7, 17))
     _add_assignment(db_session, "G8006", None, date(2026, 8, 1))
     db_session.commit()
@@ -745,6 +778,12 @@ def test_removal_notice_uses_the_departure_month_assignment(db_session):
     august = svc.build_month(db_session, 2026, 8)
 
     assert [(row.employee_id, row.month) for row in august.removed] == [("G8006", 7)]
+    removed = august.removed[0]
+    assert (removed.designation_id, removed.designation_en, removed.designation_ar) == (
+        designation.id,
+        designation.name_en,
+        designation.name_ar,
+    )
 
 
 def test_the_red_block_is_accepted_manually_and_survives_the_statistics(db_session):
@@ -1078,13 +1117,14 @@ def test_a_designation_less_employee_is_absent_from_the_drivers_sheet(db_session
 
 def test_a_missing_doj_and_overlapping_leave_are_warnings(db_session, guards):
     db_session.get(Employee, "G1001").doj = None
+    leaves = []
     for start, end, status, deleted in (
         (date(2026, 7, 5), date(2026, 7, 9), "Approved", None),
         (date(2026, 7, 8), date(2026, 7, 12), "Approved", None),
         (date(2026, 7, 6), date(2026, 7, 7), "Cancelled", None),  # void: not an overlap
         (date(2026, 7, 5), date(2026, 7, 9), "Approved", datetime(2026, 7, 20)),  # soft-deleted
     ):
-        db_session.add(
+        leaves.append(
             Leave(
                 employee_id="G1002",
                 leave_type="Annual Leave",
@@ -1095,6 +1135,7 @@ def test_a_missing_doj_and_overlapping_leave_are_warnings(db_session, guards):
                 deleted_at=deleted,
             )
         )
+    db_session.add_all(leaves)
     db_session.commit()
     svc.set_post_count(db_session, 2026, 7, 0)  # the leave fits below the line
 
@@ -1102,7 +1143,7 @@ def test_a_missing_doj_and_overlapping_leave_are_warnings(db_session, guards):
     kinds = {(i.employee_id, i.kind) for i in grid.warnings}
     assert ("G1001", "no_doj") in kinds
     assert ("G1002", "overlapping_leave") in kinds
-    assert sum(1 for i in grid.warnings if i.kind == "overlapping_leave") == 1
+    assert [i.leave_id for i in grid.warnings if i.kind == "overlapping_leave"] == [leaves[1].id]
     assert grid.blocking == []
 
 
@@ -1156,12 +1197,13 @@ def test_amended_and_deleted_leaves_are_warnings(db_session, guards):
     kinds = {(warning.employee_id, warning.kind) for warning in warnings}
     assert ("G1001", "amended_leave") in kinds
     assert ("G1001", "deleted_leave") in kinds
-    amended_detail = next(w.detail for w in warnings if w.kind == "amended_leave")
-    assert "end 2026-07-20 → 2026-07-18" in amended_detail
-    assert "G1001: Annual Leave from 2026-07-15 was amended by mgr@x.ae" in amended_detail
-    deleted_details = [w.detail for w in warnings if w.kind == "deleted_leave"]
-    assert any("2026-07-01 → 2026-07-03" in detail for detail in deleted_details)
-    assert not any("2026-07-05 → 2026-07-07" in detail for detail in deleted_details)
+    amended_warning = next(w for w in warnings if w.kind == "amended_leave")
+    assert amended_warning.leave_id == amended.id
+    assert "end 2026-07-20 → 2026-07-18" in amended_warning.detail
+    assert "G1001: Annual Leave from 2026-07-15 was amended by mgr@x.ae" in amended_warning.detail
+    (deleted_warning,) = (w for w in warnings if w.kind == "deleted_leave")
+    assert deleted_warning.leave_id is None
+    assert "2026-07-01 → 2026-07-03" in deleted_warning.detail
 
 
 def test_a_void_or_deleted_leave_never_reaches_the_sheet(db_session, guards):

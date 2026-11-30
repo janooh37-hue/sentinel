@@ -133,6 +133,8 @@ class Issue:
     #  ``""`` and ``count`` is the number of leave days left unprinted.
     detail: str
     count: int | None = None
+    suggested_post_count: int | None = None  # largest split that fits all leave
+    leave_id: int | None = None  # the live leave named by a warning
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +160,9 @@ class Removed:
     last_day: int  # day of the month he finished
     month: int  # the month he finished in
     year: int  # ...and its year, so a Dec -> Jan step still reads right
+    designation_id: int | None = None
+    designation_en: str | None = None
+    designation_ar: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,8 +243,23 @@ def _statistics(
     return result
 
 
+def _fitting_post_count(rows: Sequence[GridRow], post_count: int, unplaced: int) -> int | None:
+    """The largest post count that fits an already-overflowing sheet.
+
+    Every slot below the current line is filled, so only the shortfall
+    (including carried leave) still needs room. Move the line up one row at a
+    time, skipping fixed cells and days past month end just as packing does.
+    """
+
+    for index in range(min(post_count, len(rows)) - 1, -1, -1):
+        unplaced -= sum(code is not None and code not in STAT_FIXED for code in rows[index].codes)
+        if unplaced <= 0:
+            return index  # this row is now the first below the line
+    return None
+
+
 def _overflow_issues(
-    rows: Sequence[GridRow], carried: Iterable[Sequence[str | None]] = ()
+    rows: Sequence[GridRow], post_count: int, *, carried: Iterable[Sequence[str | None]] = ()
 ) -> list[Issue]:
     """Leave days the statistics could not print below the line.
 
@@ -257,12 +277,19 @@ def _overflow_issues(
     if unplaced <= 0:
         return []
     days = "1 leave day does" if unplaced == 1 else f"{unplaced} leave days do"
+    suggested = _fitting_post_count(rows, post_count, unplaced)
+    detail = f"{days} not fit below the line"
+    if suggested is None:
+        detail += ", even with no posts above it."
+    else:
+        detail += f". Set the post count to {suggested}."
     return [
         Issue(
             "",
             "stat_overflow",
-            f"{days} not fit below the line. Lower the post count.",
+            detail,
             count=unplaced,
+            suggested_post_count=suggested,
         )
     ]
 
@@ -329,16 +356,6 @@ def _lists_on(designation: TimesheetDesignation | None, sheet: str) -> bool:
     if designation is None:
         return sheet == SHEETS[0]
     return designation.sheet == sheet
-
-
-def _routes_to(designation: TimesheetDesignation | None, sheet: str) -> bool:
-    """Whether a departure is reported as removed from ``sheet``.
-
-    Stricter than :func:`_lists_on` on purpose: someone with no designation was
-    on no workbook, so he cannot have dropped off one.
-    """
-
-    return designation is not None and designation.sheet == sheet
 
 
 def _row_sort_key(
@@ -590,7 +607,7 @@ def _overlapping_leave_issues(employee: Employee, leaves: Sequence[Leave]) -> li
 
     issues: list[Issue] = []
     for leave_type, rows in by_type.items():
-        rows.sort(key=lambda row: row.start_date)
+        rows.sort(key=lambda row: (row.start_date, row.id))
         covered_to = rows[0].end_date
         for row in rows[1:]:
             if row.start_date <= covered_to:
@@ -600,6 +617,7 @@ def _overlapping_leave_issues(employee: Employee, leaves: Sequence[Leave]) -> li
                         "overlapping_leave",
                         f"{employee.name_en}: two {leave_type} rows overlap on "
                         f"{row.start_date:%Y-%m-%d}.",
+                        leave_id=row.id,
                     )
                 )
             covered_to = max(covered_to, row.end_date)
@@ -714,7 +732,10 @@ def _leave_change_issues(
                 f"on {change_audit.ts:%Y-%m-%d}: end {old} → {new}"
                 f"{f' ({reason})' if reason else ''}. The printed form still shows {old}."
             )
-        issues.append((employee_id, row.start_date, row.id, Issue(employee_id, kind, detail)))
+        issue = Issue(
+            employee_id, kind, detail, leave_id=row.id if kind == "amended_leave" else None
+        )
+        issues.append((employee_id, row.start_date, row.id, issue))
 
     issues.sort(key=lambda item: (item[0], item[1], item[2]))
     return [issue for _employee_id, _start_date, _leave_id, issue in issues]
@@ -752,6 +773,7 @@ def _warning_issues(
                         "unknown_leave",
                         f"{employee.name_en}: leave from {row.start_date:%Y-%m-%d} has no type; "
                         "counted as annual leave.",
+                        leave_id=row.id,
                     )
                 )
         issues.extend(_overlapping_leave_issues(employee, leaves))
@@ -848,7 +870,10 @@ def _removed(
     for employee in candidates:
         if not _paid_on_timesheet(employee, departed_from_loaned) or employee.end_date is None:
             continue
-        if not _routes_to(_designation_for(employee.id, assignments, designations), sheet):
+        designation = _designation_for(employee.id, assignments, designations)
+        # Unlike _lists_on, no departure is reported without a designation:
+        # the employee never had a post to replace.
+        if designation is None or designation.sheet != sheet:
             continue
         out.append(
             Removed(
@@ -858,6 +883,9 @@ def _removed(
                 last_day=employee.end_date.day,
                 month=prev_month,
                 year=prev_year,
+                designation_id=designation.id,
+                designation_en=designation.name_en,
+                designation_ar=designation.name_ar,
             )
         )
     out.sort(key=lambda row: (row.last_day, _id_sort_key(row.employee_id)))
@@ -1149,7 +1177,9 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
             names=names,
             acks=acks,
         )
-        blocking = _blocking_issues(members) + (_overflow_issues(rows, carried) if is_main else [])
+        blocking = _blocking_issues(members)
+        if is_main:
+            blocking.extend(_overflow_issues(rows, post_count, carried=carried))
         closed_at, closed_by = None, None
 
     warnings = _warning_issues(
