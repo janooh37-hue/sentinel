@@ -96,6 +96,35 @@ it('holds zero rounds until the shortfall and independent witness are fully reco
   }] }))
 })
 
+it('keeps shortfall evidence while the rounds count is cleared and holds the record until the count is entered again', async () => {
+  const post = vi.spyOn(api, 'createArmoryBulkReturn').mockResolvedValue(saved)
+  mount()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('checkbox', { name: /TEST-R-0001/ }))
+  const amount = screen.getByRole('spinbutton', { name: 'Rounds returned' })
+  await user.type(amount, '2')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'other')
+  await user.type(screen.getByRole('textbox', { name: 'Reference' }), 'TEST-INC-42')
+  await user.type(screen.getByRole('textbox', { name: 'Describe the reason' }), 'Test note')
+  await user.clear(amount)
+
+  expect(screen.getByRole('combobox', { name: 'Reason' })).toHaveValue('other')
+  expect(screen.getByRole('textbox', { name: 'Reference' })).toHaveValue('TEST-INC-42')
+  expect(screen.getByRole('textbox', { name: 'Describe the reason' })).toHaveValue('Test note')
+  expect(screen.getByRole('button', { name: 'Record returns' })).toBeDisabled()
+  expect(post).not.toHaveBeenCalled()
+
+  await user.type(amount, '3')
+  await user.click(await screen.findByRole('button', { name: /Test Witness/ }))
+  await user.click(screen.getByRole('button', { name: 'Record 1 return' }))
+  await waitFor(() => expect(post).toHaveBeenCalledExactlyOnceWith({ safe_id: 1, records: [{
+    assignment_id: 10, witness_employee_id: 'T-0003', lines: [
+      { assignment_line_id: 101, expected_remaining_qty: 1, returned_qty: 1, condition: 'ok', shortfall: null },
+      { assignment_line_id: 102, expected_remaining_qty: 9, returned_qty: 3, condition: null, shortfall: { reason: 'other', reference: 'TEST-INC-42', note: 'Test note' } },
+    ],
+  }] }))
+})
+
 it('records only the ready return and keeps the unfinished shortfall open after refresh', async () => {
   const load = vi.mocked(api.getArmoryShift)
   load.mockResolvedValueOnce(testShift).mockResolvedValue({ ...testShift, safes: [{
