@@ -473,7 +473,10 @@ def connect_imap(account: EmailAccount) -> ImapConnection:
     else:
         conn = imaplib.IMAP4(account.imap_host, account.imap_port, timeout=30)
     password = crypto.decrypt(account.password_encrypted)
-    conn.login(account.username, password)
+    # Rows saved before ``EmailAccountUpsert`` trimmed the username can still
+    # carry a stray space; imaplib sends the user unquoted, so the server
+    # rejects LOGIN with "BAD expected 1*ASTRING-CHAR".
+    conn.login(account.username.strip(), password)
     return conn
 
 

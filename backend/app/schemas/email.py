@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.schemas._base import ORMBase
 
 type HandoffAttachment = tuple[str, str | None, bytes]
+
+# Login identifiers are pasted from mail clients and often carry a stray space.
+# imaplib sends the IMAP user unquoted, so a space breaks LOGIN. Passwords are
+# never trimmed: a leading or trailing space can be part of a real password.
+TrimmedStr = Annotated[str, StringConstraints(strip_whitespace=True)]
 
 
 class EmailAccountRead(ORMBase):
@@ -41,11 +46,11 @@ class EmailAccountUpsert(BaseModel):
     """Write payload. ``password`` is optional on PATCH — only set when
     rotating credentials."""
 
-    email: str
+    email: TrimmedStr
     imap_host: str = Field(default="imap.ionos.com")
     imap_port: int = Field(default=993, ge=1, le=65535)
     use_ssl: bool = True
-    username: str
+    username: TrimmedStr
     password: str | None = None
     smtp_host: str = Field(default="smtp.ionos.com")
     smtp_port: int = Field(default=587, ge=1, le=65535)
