@@ -39,7 +39,8 @@ Because the server runs elevated, every verb that restarts it (`restart`, `publi
    New-Item -ItemType Directory -Path $devData -ErrorAction Stop | Out-Null
    try {
        Copy-Item -LiteralPath (Join-Path $backup 'gssg.db') -Destination $devData -ErrorAction Stop
-       foreach ($name in 'vault', 'book_attachments', 'ledger_attachments', 'signatures', 'output', 'leave_certificates') {
+       foreach ($name in 'vault', 'book_attachments', 'ledger_attachments', 'signatures', 'output', 'leave_certificates',
+                         'book_packages', 'signature_artifacts', 'book_templates', 'vehicle_files') {
            $source = Join-Path $backup $name
            if (Test-Path -LiteralPath $source -PathType Container) {
                Copy-Item -LiteralPath $source -Destination $devData -Recurse -ErrorAction Stop
@@ -52,6 +53,7 @@ Because the server runs elevated, every verb that restarts it (`restart`, `publi
    ```
 
    This allowlist excludes keys, logs, backups, and cache even if present in the source. Verify `gssg.db` and the expected file folders under `$devData` before starting. Keep the source backup until validation is complete.
+   `scan_inbox` is a pending intake queue, not a durable record tree. After recovery, re-intake anything not yet filed in a record.
    Keep the folder list in sync with `backend/app/services/backup_service.py`'s `_FILE_SUBDIRS`; a missing record tree makes a snapshot incomplete.
 
 ## Start a worktree
