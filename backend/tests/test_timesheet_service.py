@@ -483,11 +483,28 @@ def test_overflow_has_no_suggestion_when_all_main_rows_cannot_fit_leave(db_sessi
         svc.Issue(
             "",
             "stat_overflow",
-            "1 leave day does not fit below the line, even with no posts above it.",
+            "1 leave day does not fit below the line. "
+            "Lowering the post count, even to 0, cannot make room for all of it.",
             count=1,
             suggested_post_count=None,
         )
     ]
+
+
+def test_no_fit_detail_does_not_pin_the_current_shortfall_on_zero_posts(db_session, guards):
+    """63 days are short at post count 2, but only 1 would be at zero posts."""
+
+    for employee_id in ("G0999", "G1001", "G1002"):
+        _leave(db_session, employee_id, "Annual Leave", date(2026, 7, 1), date(2026, 7, 31))
+    _leave(db_session, "G2000", "Sick Leave", date(2026, 7, 1), date(2026, 7, 1))
+    svc.set_post_count(db_session, 2026, 7, 2)
+
+    (issue,) = svc.build_month(db_session, 2026, 7).blocking
+    assert (issue.count, issue.suggested_post_count) == (63, None)
+    assert issue.detail == (
+        "63 leave days do not fit below the line. "
+        "Lowering the post count, even to 0, cannot make room for all of it."
+    )
 
 
 def test_sealed_statistics_remain_frozen(db_session, guards):

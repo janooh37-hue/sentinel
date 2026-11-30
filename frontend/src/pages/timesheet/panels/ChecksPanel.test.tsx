@@ -228,7 +228,7 @@ describe('ChecksPanel', () => {
       />,
     )
     expect(screen.getByTestId('check-issue-month-stat_overflow-0')).toHaveTextContent(
-      '38 leave days still do not fit, even with no posts above the line.',
+      '38 leave days do not fit below the line. Lowering the post count, even to 0, cannot make room for all of them.',
     )
   })
 

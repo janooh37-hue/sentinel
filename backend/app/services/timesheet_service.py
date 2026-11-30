@@ -278,11 +278,13 @@ def _overflow_issues(
         return []
     days = "1 leave day does" if unplaced == 1 else f"{unplaced} leave days do"
     suggested = _fitting_post_count(rows, post_count, unplaced)
-    detail = f"{days} not fit below the line"
+    detail = f"{days} not fit below the line. "
     if suggested is None:
-        detail += ", even with no posts above it."
+        # ``unplaced`` is today's shortfall, not the one at zero posts, so the
+        # sentence must not attach the number to that hypothetical split.
+        detail += "Lowering the post count, even to 0, cannot make room for all of it."
     else:
-        detail += f". Set the post count to {suggested}."
+        detail += f"Set the post count to {suggested}."
     return [
         Issue(
             "",
