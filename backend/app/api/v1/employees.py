@@ -29,7 +29,7 @@ from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.employee_completeness import TRACKED_FIELDS, missing_fields
-from app.core.nationalities import NATIONALITIES
+from app.core.nationalities import NATIONALITIES, search_aliases
 from app.core.vault_manager import Vault
 from app.db.models import Employee, User, VaultFile
 from app.db.repos._locking import begin_immediate_if_idle
@@ -260,7 +260,12 @@ def list_employee_nationalities(
     """The country catalog an employee's nationality is chosen from (reference data)."""
 
     return [
-        EmployeeNationalityOut(code=item.code, label_ar=item.label_ar, label_en=item.label_en)
+        EmployeeNationalityOut(
+            code=item.code,
+            label_ar=item.label_ar,
+            label_en=item.label_en,
+            aliases=list(search_aliases(item.code)),
+        )
         for item in NATIONALITIES
         if item.selectable
     ]

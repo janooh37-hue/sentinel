@@ -12563,6 +12563,8 @@ export interface components {
             label_ar: string;
             /** Label En */
             label_en: string;
+            /** Aliases */
+            aliases: string[];
         };
         /** EmployeeRead */
         EmployeeRead: {

@@ -24,7 +24,9 @@ def test_any_signed_in_user_gets_the_selectable_catalog(api_db: Session) -> None
 
     assert response.status_code == 200
     by_code = {item["code"]: item for item in response.json()}
-    assert by_code["SA"] == {"code": "SA", "label_ar": "السعودية", "label_en": "Saudi Arabia"}
+    sa = by_code["SA"]
+    assert (sa["label_ar"], sa["label_en"]) == ("السعودية", "Saudi Arabia")
+    assert "KSA" in sa["aliases"]  # searchable by the name the office writes
     assert by_code["AE"]["label_ar"] == "الإمارات"
     assert "XX" not in by_code  # the unspecified sentinel is not a choice
 

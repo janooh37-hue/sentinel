@@ -50686,13 +50686,21 @@
           "label_en": {
             "type": "string",
             "title": "Label En"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
           }
         },
         "type": "object",
         "required": [
           "code",
           "label_ar",
-          "label_en"
+          "label_en",
+          "aliases"
         ],
         "title": "EmployeeNationalityOut",
         "description": "One choosable country for an employee's nationality (canonical Arabic is stored)."

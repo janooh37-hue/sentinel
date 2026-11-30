@@ -255,6 +255,8 @@ class EmployeeNationalityOut(BaseModel):
     code: str
     label_ar: str
     label_en: str
+    #: Other names it is known by (UAE, KSA, سلطنة عمان …): search terms only.
+    aliases: list[str]
 
 
 class EmployeeListItem(ORMBase):

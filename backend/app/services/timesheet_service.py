@@ -594,8 +594,7 @@ def _blocking_issues(
                     employee.id,
                     "no_nationality",
                     f"{employee.name_en}: nationality {employee.nationality or '(blank)'} "
-                    "is not a recognised country. Choose the country in the Nat column "
-                    "or on the employee profile.",
+                    "is not a recognised country.",
                 )
             )
     return issues

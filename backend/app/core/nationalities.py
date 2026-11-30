@@ -481,6 +481,12 @@ def resolve_country(raw: str | None) -> Nationality | None:
     return None if code is None else _NATIONALITIES_BY_CODE[code]
 
 
+def search_aliases(code: str) -> tuple[str, ...]:
+    """Other names a country is known by (``UAE``, ``KSA`` …), for pickers' search."""
+
+    return tuple(label for label, alias_code in _HISTORICAL_ALIASES.items() if alias_code == code)
+
+
 def is_citizen(code: str) -> bool:
     """Return whether code denotes a UAE citizen."""
 
