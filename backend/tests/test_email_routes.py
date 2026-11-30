@@ -518,6 +518,40 @@ def test_email_account_round_trips_custom_drafts_folder(
     assert isolated_data_dir.exists()
 
 
+def test_email_account_save_strips_whitespace_from_login_fields(
+    api_db: Session,
+    isolated_data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A pasted leading space in the username made IONOS reject every IMAP LOGIN
+    # with "BAD expected 1*ASTRING-CHAR" because imaplib sends the user unquoted.
+    user = _user(api_db, email="account-user@test.ae")
+    monkeypatch.setattr(scheduler_service, "reschedule_email_sync", lambda: None)
+
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    app.dependency_overrides[get_current_user] = lambda: user
+    with TestClient(app, raise_server_exceptions=True) as client:
+        put_response = client.put(
+            "/api/v1/email/account",
+            json={
+                "email": " outlook@gssg.ae\t",
+                "username": " outlook@gssg.ae ",
+                "password": " test-only-password ",
+            },
+        )
+
+    assert put_response.status_code == 200, put_response.text
+    assert put_response.json()["username"] == "outlook@gssg.ae"
+    assert put_response.json()["email"] == "outlook@gssg.ae"
+    account = api_db.query(EmailAccount).filter(EmailAccount.owner_user_id == user.id).one()
+    assert account.username == "outlook@gssg.ae"
+    assert account.email == "outlook@gssg.ae"
+    # Passwords may legitimately start or end with a space; never trim them.
+    assert crypto.decrypt(account.password_encrypted) == " test-only-password "
+    assert isolated_data_dir.exists()
+
+
 def test_sync_route_serializes_real_mailbox_import_and_account_status(
     api_db: Session,
     isolated_data_dir: Path,
