@@ -214,12 +214,14 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
             ) : conflict ? (
               <div className="space-y-3">
                 <p role="alert" className="rounded-md bg-accent-soft px-3 py-2 text-sm text-destructive-text">{armoryErrorMessage(conflict)}</p>
-                <p className="text-sm text-muted-foreground">{t('assets.armory.auditPane.recoverCount')}</p>
+                {conflict.code === 'armory_stale_count' && <p className="text-sm text-muted-foreground">{t('assets.armory.auditPane.recoverCount')}</p>}
                 {draftQuery.isError ? <AuditLoadError error={draftQuery.error} onRetry={() => void draftQuery.refetch()} /> : !freshDraft && <AuditLoading />}
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" className="min-h-11" disabled={!freshDraft} onClick={() => applyFreshDraft(true)}>
-                    {t('assets.armory.auditPane.keepObservations')}
-                  </Button>
+                  {conflict.code === 'armory_stale_count' && (
+                    <Button type="button" variant="outline" className="min-h-11" disabled={!freshDraft} onClick={() => applyFreshDraft(true)}>
+                      {t('assets.armory.auditPane.keepObservations')}
+                    </Button>
+                  )}
                   <Button type="button" variant="outline" className="min-h-11" disabled={!freshDraft} onClick={() => applyFreshDraft(false)}>
                     {t('assets.armory.auditPane.startOver')}
                   </Button>

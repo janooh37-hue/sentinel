@@ -243,6 +243,31 @@ describe('single Armory return', () => {
     expect(toast.success).toHaveBeenCalledWith('Custody ended.')
   })
 
+  it('drops the draft and the chosen witness when the witness list refresh returns 403', async () => {
+    const user = userEvent.setup()
+    const record = assignment([HELMETS], { kind: 'custody', holder: { kind: 'site', employee: null, site_safe: SITE, supervisor: SUPERVISOR.person } })
+    vi.spyOn(api, 'getArmoryCustody').mockResolvedValue(record)
+    let deny: (error: Error) => void = () => {}
+    const people = vi.spyOn(api, 'listArmoryPeople').mockResolvedValueOnce([ACTOR, SUPERVISOR, WITNESS])
+    const post = vi.spyOn(api, 'createArmoryReturn')
+    const { client } = mount('custody')
+    await screen.findByText('Test Helmet')
+    await user.click(helmetsBox())
+    const witness = await screen.findByRole('button', { name: /Test Witness/ })
+    // A background refresh of the cached witness list is still open when the witness is chosen.
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.click(witness)
+    deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(screen.queryByText('Test Witness')).not.toBeInTheDocument()
+    expect(screen.queryByText('Test Helmet')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Return custody items' })).not.toBeInTheDocument()
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it('keeps ammunition evidence after a stale return, saves the unchanged radio, and posts the rounds only after reconfirmation', async () => {
     const user = userEvent.setup()
     // The project's ES2023 lib predates Promise.withResolvers.

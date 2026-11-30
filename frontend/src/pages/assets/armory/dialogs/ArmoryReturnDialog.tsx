@@ -284,8 +284,9 @@ function ReturnTask({ assignmentId, kind, onOpenChange, onSaved, returnFocusRef 
   const custody = useArmoryCustodyDetail(isCustody ? assignmentId : null)
   const query = isCustody ? custody : issue
   const mutation = useCreateArmoryReturn()
-  const [deniedWrite, setDeniedWrite] = useState<unknown>(null)
-  const accessError = deniedWrite || (isArmoryAccessError(query.error) ? query.error : null)
+  // A 401/403 on the return write or the witness read drops the draft like a denied record read.
+  const [denied, setDenied] = useState<unknown>(null)
+  const accessError = denied || (isArmoryAccessError(query.error) ? query.error : null)
   const record = accessError ? undefined : query.data
   const source = record?.state === 'active' ? record.lines : NO_LINES
   const [draft, setDraft] = useState<ReturnDraft>(() => ({ source, entries: new Map(), witness: null }))
@@ -346,7 +347,7 @@ function ReturnTask({ assignmentId, kind, onOpenChange, onSaved, returnFocusRef 
       },
       onError: error => {
         if (isArmoryAccessError(error)) {
-          setDeniedWrite(error)
+          setDenied(error)
           mutation.reset()
         }
       },
@@ -419,7 +420,7 @@ function ReturnTask({ assignmentId, kind, onOpenChange, onSaved, returnFocusRef 
                 </fieldset>}
                 {plan.needsWitness && user?.employee_id && <ArmoryPersonPicker purpose="witness" safeId={record.safe.id}
                   label={t(isCustody ? 'assets.armory.witness' : 'assets.armory.countWitness')} value={witness} excludeIds={excludeIds}
-                  onChange={person => setDraft(current => ({ ...current, witness: person }))} />}
+                  onChange={person => setDraft(current => ({ ...current, witness: person }))} onDenied={setDenied} />}
               </fieldset>}
             </>}
           </div>

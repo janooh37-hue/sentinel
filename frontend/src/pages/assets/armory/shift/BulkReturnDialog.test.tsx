@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -219,4 +219,68 @@ it('does not open or fetch for an edit-only principal', () => {
   mount()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(api.getArmoryShift).not.toHaveBeenCalled()
+})
+
+it('requires reconfirmation when an unposted line changes after a successful partial return', async () => {
+  const refreshed = { ...issue, lines: [firearmLine, { ...roundsLine, remaining_qty: 8 }, slingLine] }
+  const returned = [{
+    assignment: { ...refreshed, lines: [firearmLine, { ...roundsLine, remaining_qty: 0 }, slingLine] },
+    posting: { ...returnPosting, lines: [{ ...returnPosting.lines[0], remaining_before: 8 }] },
+  }]
+  let finishRefresh!: (shift: typeof testShift) => void
+  const refresh = new Promise<typeof testShift>(resolve => { finishRefresh = resolve })
+  const load = vi.mocked(api.getArmoryShift)
+    .mockResolvedValueOnce(testShift)
+    .mockReturnValueOnce(refresh)
+    .mockResolvedValue({ ...testShift, safes: [{ ...testShift.safes[0], out: [returned[0].assignment] }] })
+  const [readyLine] = otherIssue.lines
+  const post = vi.spyOn(api, 'createArmoryBulkReturn').mockResolvedValueOnce([{
+    assignment: { ...otherIssue, state: 'ended', lines: [{ ...readyLine, remaining_qty: 0 }] },
+    posting: {
+      ...returnPosting, related_posting_id: otherIssue.id, witness: null, person: otherIssue.holder.employee, discrepancy_ids: [],
+      lines: [{
+        ...returnPosting.lines[0], item: readyLine.item, qty: 1, stock_delta: 1, serial_id: readyLine.serial_id,
+        serial_code: readyLine.serial_code, before_on_hand: 0, after_on_hand: 1, assignment_line_id: readyLine.id,
+        remaining_before: 1, condition: 'ok',
+      }],
+    },
+  }]).mockResolvedValueOnce(returned)
+  const onSaved = mount()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('checkbox', { name: /TEST-S-0001/ }))
+  await user.type(screen.getByRole('spinbutton', { name: 'Rounds returned' }), '2')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'incident')
+  await user.click(await screen.findByRole('button', { name: /Test Witness/ }))
+
+  // The rounds have a witness but are not ready without a shortfall reference.
+  const partialPost = screen.getByRole('button', { name: 'Record 1 return' })
+  await user.click(partialPost)
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+  expect(partialPost).toBeDisabled()
+  expect(screen.queryByText('Confirmed returns recorded.')).not.toBeInTheDocument()
+  expect(post).toHaveBeenCalledExactlyOnceWith({ safe_id: 1, records: [{
+    assignment_id: 11, witness_employee_id: null,
+    lines: [{ assignment_line_id: 111, expected_remaining_qty: 1, returned_qty: 1, condition: 'ok', shortfall: null }],
+  }] })
+
+  await act(async () => finishRefresh({ ...testShift, safes: [{ ...testShift.safes[0], out: [refreshed] }] }))
+  await screen.findByText('Confirmed returns recorded.', { selector: '[role=status]' })
+  expect(screen.getByRole('dialog', { name: 'Bulk return' })).toBeVisible()
+  expect(screen.getByRole('spinbutton', { name: 'Rounds returned' })).toHaveValue(2)
+  await user.type(screen.getByRole('textbox', { name: 'Reference' }), 'TEST-INC-42')
+  expect(screen.queryByText('A line changed. Review it and confirm it again.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Record returns' })).toBeDisabled()
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(onSaved).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Confirm this count' }))
+  await user.click(screen.getByRole('button', { name: 'Record 1 return' }))
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(returned))
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(post).toHaveBeenNthCalledWith(2, { safe_id: 1, records: [{
+    assignment_id: 10, witness_employee_id: 'T-0003', lines: [{
+      assignment_line_id: 102, expected_remaining_qty: 8, returned_qty: 2, condition: null,
+      shortfall: { reason: 'incident', reference: 'TEST-INC-42', note: null },
+    }],
+  }] })
 })
