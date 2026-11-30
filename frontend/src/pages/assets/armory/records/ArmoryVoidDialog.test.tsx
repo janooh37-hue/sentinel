@@ -1,5 +1,7 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,8 +29,11 @@ vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => cap === ARMORY_VIEW_CAP || cap === ARMORY_EDIT_CAP }),
 }))
 
-async function openVoid() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+function movementClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+}
+
+async function openVoid(client = movementClient()) {
   render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
@@ -131,5 +136,35 @@ describe('Void movement', () => {
     await waitFor(() => expect(api.getArmoryMovement).toHaveBeenCalledTimes(2))
     expect(dialog.getByLabelText('Reason')).toHaveValue('Test reason')
     expect(api.voidArmoryMovement).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { status: 503, keepsDraft: true },
+    { status: 403, keepsDraft: false },
+  ])('handles a $status movement refetch with a populated void dialog open', async ({ status, keepsDraft }) => {
+    const client = movementClient()
+    const dialog = await openVoid(client)
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Test correction reason' } })
+
+    const load = vi.mocked(api.getArmoryMovement)
+    load.mockClear()
+    load.mockRejectedValue(new ApiError(status, `HTTP_${status}`, 'Synthetic detail'))
+    await act(async () => {
+      await client.refetchQueries({ type: 'active' })
+      // React Query notifies its observers on the next timer turn.
+      await delay(0)
+    })
+    expect(load).toHaveBeenCalled()
+
+    if (keepsDraft) {
+      const open = within(screen.getByRole('dialog', { name: 'Void movement' }))
+      expect(open.getByLabelText('Reason')).toHaveValue('Test correction reason')
+      expect(screen.getByRole('heading', { name: 'TEST-MOV-031', hidden: true })).toBeInTheDocument()
+      expect(screen.getByText('Could not refresh. Showing the last loaded details.')).toHaveAttribute('role', 'alert')
+    } else {
+      expect(await screen.findByText(i18n.t('errors.generic'))).toHaveAttribute('role', 'alert')
+      expect(screen.queryByRole('dialog', { name: 'Void movement' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'TEST-MOV-031', hidden: true })).not.toBeInTheDocument()
+    }
   })
 })
