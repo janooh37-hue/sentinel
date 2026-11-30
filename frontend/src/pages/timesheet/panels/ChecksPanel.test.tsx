@@ -34,9 +34,9 @@ function renderPanel(ui: React.ReactNode) {
 }
 
 const props = {
-  // Task 3's `Issue`, exactly: employee_id, kind, detail. The panel localises
-  // `kind` itself via t(`timesheet.issues.${kind}`); the server sends no prose.
-  blocking: [{ employee_id: 'G7099', kind: 'no_designation', detail: 'G7099 NAWAF AL BALUSHI' }],
+  blocking: [
+    { employee_id: 'G7099', kind: 'no_designation', detail: 'G7099 NAWAF AL BALUSHI', count: null },
+  ],
   warnings: [],
   // `joined` and `leaving` are derived by TimesheetPage from `rows`, not sent.
   joined: [
@@ -99,6 +99,25 @@ describe('ChecksPanel', () => {
     expect(screen.queryByText('no_designation')).not.toBeInTheDocument()
   })
 
+  it('localises the month-level overflow count without employee actions', async () => {
+    renderPanel(
+      <ChecksPanel
+        {...props}
+        blocking={[
+          { employee_id: '', kind: 'stat_overflow', detail: 'Server detail', count: 12 },
+        ]}
+      />,
+    )
+    const issue = within(await screen.findByTestId('check-issue-month-stat_overflow-0'))
+    expect(issue.getByText('Leave does not fit below the line')).toBeInTheDocument()
+    expect(
+      issue.getByText('12 leave days do not fit below the line. Lower the post count.'),
+    ).toBeInTheDocument()
+    expect(issue.queryByText('Server detail')).not.toBeInTheDocument()
+    expect(issue.queryByRole('link', { name: /open record/i })).not.toBeInTheDocument()
+    expect(issue.queryByRole('button', { name: /show row/i })).not.toBeInTheDocument()
+  })
+
   it.each([
     { canEditEmployees: true, closed: false },
     { canEditEmployees: false, closed: false },
@@ -136,8 +155,8 @@ describe('ChecksPanel', () => {
       <ChecksPanel
         {...props}
         blocking={[
-          { employee_id: 'G7099', kind: 'no_designation', detail: 'First detail' },
-          { employee_id: 'G7099', kind: 'no_designation', detail: 'Second detail' },
+          { employee_id: 'G7099', kind: 'no_designation', detail: 'First detail', count: null },
+          { employee_id: 'G7099', kind: 'no_designation', detail: 'Second detail', count: null },
         ]}
         joined={[]}
         leaving={[]}
@@ -168,6 +187,7 @@ describe('ChecksPanel', () => {
             employee_id: 'G6001',
             kind: 'departed_but_active',
             detail: 'OMAR SAEED finished on 2026-05-31 but is still Active.',
+            count: null,
           },
         ]}
         joined={[]}
@@ -226,6 +246,7 @@ describe('ChecksPanel', () => {
             employee_id: 'G6001',
             kind: 'departed_but_active',
             detail: 'OMAR SAEED is still Active.',
+            count: null,
           },
         ]}
         joined={[]}
@@ -286,7 +307,14 @@ describe('ChecksPanel', () => {
     renderPanel(
       <ChecksPanel
         {...props}
-        blocking={[{ employee_id: 'G7099', kind: 'brand_new_kind', detail: 'Something the UI has never heard of.' }]}
+        blocking={[
+          {
+            employee_id: 'G7099',
+            kind: 'brand_new_kind',
+            detail: 'Something the UI has never heard of.',
+            count: null,
+          },
+        ]}
       />,
     )
     expect(
@@ -299,12 +327,17 @@ describe('ChecksPanel', () => {
    * UI spec §9: the rows link to the employee that fixes it. A record link, not
    * a grid row — which is why it works for an issue naming somebody with no row.
    */
-  it('routes every finding to the employee record, row or no row', async () => {
+  it('routes employee findings to the record, row or no row', async () => {
     renderPanel(
       <ChecksPanel
         {...props}
         warnings={[
-          { employee_id: 'G6001', kind: 'departed_but_active', detail: 'OMAR SAEED is still Active.' },
+          {
+            employee_id: 'G6001',
+            kind: 'departed_but_active',
+            detail: 'OMAR SAEED is still Active.',
+            count: null,
+          },
         ]}
       />,
     )

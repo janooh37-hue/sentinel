@@ -620,11 +620,11 @@ export function TimesheetGrid({
 
   const blockedBy = useMemo(() => {
     const index = new Map<string, string>()
-    // Keyed by employee. `blocking` is recomputed live even on a sealed month,
-    // so an issue may name somebody with no row here at all — which is simply
-    // an entry nothing looks up.
+    // Only employee issues mark a row. Month-level issues stay in Checks.
     for (const issue of blocking ?? []) {
-      if (!index.has(issue.employee_id)) index.set(issue.employee_id, issue.detail)
+      if (issue.employee_id && !index.has(issue.employee_id)) {
+        index.set(issue.employee_id, issue.detail)
+      }
     }
     return index
   }, [blocking])

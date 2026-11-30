@@ -5,11 +5,13 @@ The numbers come from July 2026: 275 on the main sheet, 2 drivers, 249 posts.
 
 The tests below the ``--- rules ---`` banner are the ones the plan wrote out
 verbatim; the ones after each banner cover the rules those left unguarded (the
-statistics keep-sets, the filler lookback, the notes column, the seal) and the
-two controller rulings.
+statistics month packing, the notes column, the seal) and the two controller
+rulings.
 """
 
 import json
+import random
+from collections import Counter
 from datetime import date, datetime
 
 import pytest
@@ -35,7 +37,6 @@ from app.db.models import (
     TimesheetRosterAssignment,
     TimesheetSnapshotRow,
     TimesheetStartAck,
-    TimesheetStatFiller,
 )
 from app.schemas.employee import EmployeeUpdate
 from app.schemas.timesheet import TimesheetRosterAssignmentWrite
@@ -295,92 +296,181 @@ def test_departed_loaned_employee_stays_off_live_salary_sheet_and_removed(
     assert "G1001" in {row.employee_id for row in svc.build_month(db_session, 2026, 8).removed}
 
 
-def test_main_statistics_compensates_by_rank_then_groups_codes():
-    assert svc._compensated_day(
-        [CODE_SICK, CODE_ANNUAL, CODE_PRESENT, CODE_PRESENT, CODE_PRESENT], 3
-    ) == [CODE_PRESENT, CODE_PRESENT, CODE_PRESENT, CODE_ANNUAL, CODE_SICK]
+# --- the statistics: month totals packed below the post line ----------------
+
+P, AL, SL, AB, TR = CODE_PRESENT, CODE_ANNUAL, CODE_SICK, CODE_ABSENT, CODE_NATIONAL
+NG, OFF, X = CODE_NEW, CODE_OFF_ROSTER, svc.CODE_BLOCKED
 
 
-def test_main_statistics_does_not_invent_leave_when_targets_outnumber_sources():
-    assert svc._compensated_day(
-        [CODE_ANNUAL, CODE_PRESENT, CODE_PRESENT, CODE_PRESENT, CODE_PRESENT], 3
-    ) == [CODE_PRESENT, CODE_PRESENT, CODE_PRESENT, CODE_ANNUAL, CODE_PRESENT]
+def _leave(db, employee_id, leave_type, start, end):
+    db.add(
+        Leave(
+            employee_id=employee_id,
+            leave_type=leave_type,
+            start_date=start,
+            end_date=end,
+            days=(end - start).days + 1,
+            status="Approved",
+        )
+    )
+    db.commit()
 
 
-def test_main_statistics_keeps_unmatched_and_fixed_codes():
-    assert svc._compensated_day(
+def test_statistics_pack_the_month_totals_in_code_order_across_rows():
+    """All AL, then all SL, then AB, then TR, then P — straight across row ends."""
+    assert svc._statistics(
         [
-            CODE_SICK,
-            CODE_ANNUAL,
-            CODE_NEW,
-            CODE_PRESENT,
-            CODE_ABSENT,
-            CODE_OFF_ROSTER,
-            svc.CODE_BLOCKED,
+            [SL, AL, P],  # block 1
+            [TR, AB, AL],  # block 2: its own codes are already in the totals
+            [P, P, P],
         ],
-        3,
+        1,
     ) == [
-        CODE_PRESENT,
-        CODE_ANNUAL,
-        CODE_NEW,
-        CODE_SICK,
-        CODE_ABSENT,
-        CODE_OFF_ROSTER,
-        svc.CODE_BLOCKED,
+        [P, P, P],
+        [AL, AL, SL],
+        [AB, TR, P],
     ]
 
 
-def test_main_statistics_moves_real_leave_without_filling_unused_targets(db_session, guards):
+def test_statistics_skip_and_keep_fixed_cells_in_both_blocks():
+    assert svc._statistics(
+        [
+            [AL, SL, NG, None],
+            [X, P, OFF, None],
+            [P, NG, P, None],
+        ],
+        1,
+    ) == [
+        [P, P, NG, None],
+        [X, AL, OFF, None],
+        [SL, NG, P, None],
+    ]
+
+
+def test_statistics_conserve_each_codes_monthly_total_and_never_interleave():
+    rng = random.Random(20261130)
+    pool = [P] * 12 + [AL, SL, AB, TR, NG, OFF, X]
+    codes_by_row = [[rng.choice(pool) for _ in range(30)] + [None] for _ in range(40)]
+    stat = svc._statistics(codes_by_row, 25)
+
+    def totals(rows):
+        return Counter(code for row in rows for code in row if code in svc.STAT_PACK_ORDER)
+
+    assert totals(stat) == totals(codes_by_row)
+    assert all(code in (P, NG, OFF, X, None) for row in stat[:25] for code in row)
+    for real, printed in zip(codes_by_row, stat, strict=True):
+        assert [c for c in printed if c in (NG, OFF, X, None)] == [
+            c for c in real if c in (NG, OFF, X, None)
+        ]
+        assert [i for i, c in enumerate(printed) if c in (NG, OFF, X, None)] == [
+            i for i, c in enumerate(real) if c in (NG, OFF, X, None)
+        ]
+    packed = [code for row in stat[25:] for code in row if code not in (NG, OFF, X, None)]
+    order = [*svc.STAT_PACK_ORDER, P]
+    assert packed == sorted(packed, key=order.index)
+
+
+def test_statistics_reproduce_the_september_shape_in_miniature():
+    """6 rows, line at 3, a 30-day month: AL 40 / SL 10 / AB 5 / TR 7."""
+    end = [None]  # day 31 does not exist
+    real = [
+        [AL] * 30 + end,
+        [AL] * 10 + [SL] * 10 + [P] * 10 + end,
+        [AB] * 5 + [P] * 25 + end,
+        [TR] * 7 + [P] * 23 + end,  # block 2: overwritten by the packing
+        [P] * 30 + end,
+        [P] * 30 + end,
+    ]
+    assert svc._statistics(real, 3) == [
+        [P] * 30 + end,
+        [P] * 30 + end,
+        [P] * 30 + end,
+        [AL] * 30 + end,
+        [AL] * 10 + [SL] * 10 + [AB] * 5 + [TR] * 5 + end,
+        [TR] * 2 + [P] * 28 + end,
+    ]
+
+
+def test_main_statistics_move_real_leave_below_the_line(db_session, guards):
     svc.set_post_count(db_session, 2026, 7, 2)
-    db_session.add(
-        Leave(
-            employee_id="G1001",
-            leave_type="Annual Leave",
-            start_date=date(2026, 7, 5),
-            end_date=date(2026, 7, 9),
-            days=5,
-            status="Approved",
+    _leave(db_session, "G1001", "Annual Leave", date(2026, 7, 5), date(2026, 7, 9))
+
+    grid = svc.build_month(db_session, 2026, 7)
+    source = next(r for r in grid.rows if r.employee_id == "G1001")
+    target = next(r for r in grid.rows if r.employee_id == "G1002")
+    assert source.codes[4:9] == [AL] * 5
+    assert source.stat_block == 1
+    assert source.stat_codes[:31] == [P] * 31
+    assert target.stat_block == 2
+    assert target.stat_codes[:31] == [AL] * 5 + [P] * 26
+    assert grid.blocking == []
+
+
+def test_leave_that_does_not_fit_below_the_line_blocks_the_month(db_session, guards):
+    svc.set_post_count(db_session, 2026, 7, 2)  # block 2 is G1002 alone: 31 cells
+    _leave(db_session, "G1001", "Annual Leave", date(2026, 7, 1), date(2026, 7, 31))
+    _leave(db_session, "G0999", "Sick Leave", date(2026, 7, 1), date(2026, 7, 5))
+
+    grid = svc.build_month(db_session, 2026, 7)
+    assert next(r for r in grid.rows if r.employee_id == "G1002").stat_codes == [AL] * 31
+    assert grid.blocking == [
+        svc.Issue(
+            "",
+            "stat_overflow",
+            "5 leave days do not fit below the line. Lower the post count.",
+            count=5,
         )
+    ]
+
+
+def test_driver_leave_is_packed_below_mains_line_and_drivers_print_manned(db_session, guards):
+    svc.set_post_count(db_session, 2026, 7, 2)  # Main block 2 is G1002 alone
+    _leave(db_session, "G2000", "Sick Leave", date(2026, 7, 20), date(2026, 7, 20))
+    _leave(db_session, "G2000", "Annual Leave", date(2026, 7, 10), date(2026, 7, 12))
+
+    main = svc.build_month(db_session, 2026, 7)
+    assert next(r for r in main.rows if r.employee_id == "G1002").stat_codes == (
+        [AL, AL, AL, SL] + [P] * 27
     )
-    db_session.commit()
+    assert main.blocking == []
 
-    source = _row(db_session, 2026, 7, "G1001")
-    target = _row(db_session, 2026, 7, "G1002")
-    assert source.codes[4:9] == [CODE_ANNUAL] * 5
-    assert source.stat_codes[4:9] == [CODE_PRESENT] * 5
-    assert target.stat_codes[4:9] == [CODE_ANNUAL] * 5
-    assert target.stat_codes[0] == CODE_PRESENT
-
-
-def test_drivers_keep_existing_filler_derivation(db_session, guards):
-    svc.set_post_count(db_session, 2026, 7, 0)
-    svc.set_filler(db_session, 2026, 7, "G2000", CODE_SICK)
-    row = _row(db_session, 2026, 7, "G2000", sheet="drivers")
-    assert row.stat_codes[:31] == [CODE_SICK] * 31
+    drivers = svc.build_month(db_session, 2026, 7, sheet="drivers")
+    driver = drivers.rows[0]
+    assert driver.codes[9:12] == [AL] * 3  # the attendance sheet still tells the truth
+    assert driver.stat_block == 1
+    assert driver.stat_codes == [P] * 31
+    assert drivers.blocking == []
 
 
-def test_a_driver_filler_choice_carries_into_the_next_month(db_session, guards):
-    svc.set_post_count(db_session, 2026, 7, 0)
-    svc.set_filler(db_session, 2026, 7, "G2000", CODE_SICK)
-    svc.set_post_count(db_session, 2026, 8, 0)
-    row = _row(db_session, 2026, 8, "G2000", sheet="drivers")
-    assert row.stat_codes[0] == CODE_SICK
+def test_driver_leave_counts_toward_mains_overflow(db_session, guards):
+    svc.set_post_count(db_session, 2026, 7, 2)
+    _leave(db_session, "G1001", "Annual Leave", date(2026, 7, 1), date(2026, 7, 31))
+    _leave(db_session, "G2000", "Sick Leave", date(2026, 7, 1), date(2026, 7, 2))
+
+    assert svc.build_month(db_session, 2026, 7).blocking == [
+        svc.Issue(
+            "",
+            "stat_overflow",
+            "2 leave days do not fit below the line. Lower the post count.",
+            count=2,
+        )
+    ]
+    assert svc.build_month(db_session, 2026, 7, sheet="drivers").blocking == []
 
 
-def test_sealed_main_statistics_remain_frozen(db_session, guards):
+def test_sealed_statistics_remain_frozen(db_session, guards):
+    svc.set_post_count(db_session, 2026, 7, 2)
+    _leave(db_session, "G1001", "Annual Leave", date(2026, 7, 1), date(2026, 7, 2))
     svc.close_month(db_session, 2026, 7)
-    db_session.add(
-        Leave(
-            employee_id="G0999",
-            leave_type="Annual Leave",
-            start_date=date(2026, 7, 1),
-            end_date=date(2026, 7, 1),
-            days=1,
-            status="Approved",
-        )
-    )
-    db_session.commit()
-    assert _row(db_session, 2026, 7, "G0999").stat_codes[0] == CODE_PRESENT
+    sealed = [row.stat_codes for row in svc.build_month(db_session, 2026, 7).rows]
+
+    _leave(db_session, "G0999", "Annual Leave", date(2026, 7, 1), date(2026, 7, 31))
+    _leave(db_session, "G1002", "Sick Leave", date(2026, 7, 3), date(2026, 7, 31))
+
+    grid = svc.build_month(db_session, 2026, 7)
+    assert [row.stat_codes for row in grid.rows] == sealed
+    assert sealed[2][:3] == [AL, AL, P]
+    assert grid.blocking == []  # the overflow it would now cause is not re-raised
 
 
 def test_roster_edges_survive_into_the_client_sheet(db_session, guards):
@@ -454,6 +544,7 @@ def test_warnings_are_reported_without_blocking(db_session, guards, status):
         )
     )
     db_session.commit()
+    svc.set_post_count(db_session, 2026, 7, 0)  # the leave fits below the line
     grid = svc.build_month(db_session, 2026, 7)
     assert {"duplicate_name", "unknown_leave"} <= {i.kind for i in grid.warnings}
     assert any(i.kind == "departed_but_active" for i in grid.warnings) == (status == "Active")
@@ -741,47 +832,19 @@ def test_a_non_numeric_id_sorts_last(db_session, guards):
     ]
 
 
-# --- rules 6 and 12: the filler lookback and the statistics keep-sets --------
+# --- rule 12: the red block and a real absence below the line ---------------
 
 
-def test_the_filler_lookback_takes_the_most_recent_earlier_month(db_session, guards):
-    """Not "last month": the operator is allowed to skip months (rule 6).
-
-    March, May and September are all set. Building August must read May — the
-    most recent *earlier* month — not March and not September.
-    """
-    svc.set_filler(db_session, 2026, 3, "G2000", CODE_NATIONAL)
-    svc.set_filler(db_session, 2026, 5, "G2000", CODE_SICK)
-    svc.set_filler(db_session, 2026, 9, "G2000", CODE_PRESENT)
-    svc.set_post_count(db_session, 2026, 8, 0)
-
-    row = _row(db_session, 2026, 8, "G2000", sheet="drivers")
-    assert row.stat_filler == CODE_SICK
-    assert row.stat_codes[0] == CODE_SICK
-
-
-def test_a_month_with_no_filler_anywhere_falls_back_to_annual_leave(db_session, guards):
-    svc.set_post_count(db_session, 2026, 7, 2)
-    grid = svc.build_month(db_session, 2026, 7)
-    assert grid.rows[2].stat_filler == CODE_ANNUAL
-
-
-def test_the_red_block_and_a_real_absence_survive_block_two(db_session, guards):
-    """Rule 12: ``X`` is kept in BOTH keep sets, and rule 6 keeps a real ``AB``."""
+def test_the_red_block_survives_block_two_and_a_real_absence_is_packed(db_session, guards):
+    """``X`` is kept in both blocks; a real ``AB`` joins the month totals."""
     svc.set_post_count(db_session, 2026, 7, 2)
     svc.set_cell(db_session, 2026, 7, "G1002", 5, "X")
     svc.set_cell(db_session, 2026, 7, "G1002", 6, "AB")
     row = _row(db_session, 2026, 7, "G1002")
     assert row.stat_block == 2
+    assert row.stat_codes[0] == CODE_ABSENT  # packed from day 1
     assert row.stat_codes[4] == "X"  # outside the billing window, never filled over
-    assert row.stat_codes[5] == CODE_ABSENT  # a real absence is not filled over
-    assert row.stat_codes[6] == CODE_PRESENT  # no real code above needs this P target
-
-
-def test_a_filler_code_the_legend_does_not_carry_is_rejected(db_session, guards):
-    with pytest.raises(ValidationFailedError) as excinfo:
-        svc.set_filler(db_session, 2026, 7, "G1002", "NOPE")
-    assert excinfo.value.code == "TIMESHEET_BAD_CODE"
+    assert row.stat_codes[5] == CODE_PRESENT  # its own AB was already counted
 
 
 # --- rule 7: what set_cell writes, and what it clears ------------------------
@@ -1033,6 +1096,7 @@ def test_a_missing_doj_and_overlapping_leave_are_warnings(db_session, guards):
             )
         )
     db_session.commit()
+    svc.set_post_count(db_session, 2026, 7, 0)  # the leave fits below the line
 
     grid = svc.build_month(db_session, 2026, 7)
     kinds = {(i.employee_id, i.kind) for i in grid.warnings}
@@ -1192,7 +1256,7 @@ def test_absence_notes_reach_the_grid(db_session, guards):
 # --- rule 8: what the seal freezes, and what it deliberately does not -------
 
 
-def test_a_closed_month_recomputes_the_five_unfrozen_fields(db_session, guards):
+def test_a_closed_month_recomputes_the_four_unfrozen_fields(db_session, guards):
     employee = db_session.get(Employee, "G1002")
     employee.doj = date(2026, 7, 3)
     employee.end_date = date(2026, 7, 20)
@@ -1202,18 +1266,16 @@ def test_a_closed_month_recomputes_the_five_unfrozen_fields(db_session, guards):
 
     # Everything below happens after the seal.
     svc.acknowledge_start(db_session, 2026, 7, "G1002")
-    svc.set_filler(db_session, 2026, 7, "G1002", CODE_SICK)
     db_session.add(Absence(employee_id="G1002", date=date(2026, 7, 10), note="late"))
     db_session.commit()
 
     row = _row(db_session, 2026, 7, "G1002")
     assert row.start_confirmed is True  # Task 5 may ack a closed month
-    assert row.stat_filler == CODE_SICK
     assert row.notes == {10: "late"}
     assert (row.joined_day, row.left_day) == (3, 20)
     # ...while the codes stay exactly as they were sealed.
     assert row.codes[9] == CODE_PRESENT
-    assert row.stat_codes[2] == CODE_PRESENT  # the frozen derived code, not the new filler
+    assert row.stat_codes[2] == CODE_PRESENT
     assert row.stat_codes[0] == CODE_NEW
     assert row.stat_block == 2
 
@@ -1291,7 +1353,7 @@ def test_a_certificate_may_still_be_filed_against_a_closed_month(db_session, gua
 
 
 def test_build_month_does_not_query_once_per_row(db_session, guards, count_queries):
-    """275 rows must not become 1,100 round trips, including fillers and status history."""
+    """275 rows must not become 1,100 round trips, including status history."""
     svc.set_post_count(db_session, 2026, 7, 1)  # everyone but row 1 falls into block 2
     with count_queries() as small:
         svc.build_month(db_session, 2026, 7)
@@ -1299,14 +1361,13 @@ def test_build_month_does_not_query_once_per_row(db_session, guards, count_queri
     for n in range(30):
         employee_id = f"G60{n:02d}"
         _guard(db_session, employee_id)
-        svc.set_filler(db_session, 2026, 6, employee_id, CODE_SICK)
     db_session.commit()
 
     with count_queries() as large:
         grid = svc.build_month(db_session, 2026, 7)
 
     assert len(grid.rows) == 33
-    assert grid.rows[-1].stat_filler == CODE_SICK  # the batched lookback really ran
+    assert grid.rows[-1].stat_block == 2  # the whole-sheet statistics really ran
     assert large.count == small.count
     assert large.count <= 14  # one batched query for the latest departures from Loaned
 
@@ -1331,19 +1392,15 @@ def test_an_acknowledgement_records_the_actor_when_one_is_supplied(db_session):
     assert _row(db_session, 2026, 7, "G8402").start_confirmed is True
 
 
-def test_a_closed_month_refuses_a_post_count_change_but_not_a_filler(db_session, guards):
-    """post_count would disagree with the frozen stat_block; the filler is display-only."""
+def test_a_closed_month_refuses_a_post_count_change(db_session, guards):
+    """post_count would disagree with the frozen stat_block."""
     svc.set_post_count(db_session, 2026, 7, 2)
     svc.close_month(db_session, 2026, 7)
 
     with pytest.raises(ConflictError, match="closed"):
         svc.set_post_count(db_session, 2026, 7, 200)
     assert svc.build_month(db_session, 2026, 7).post_count == 2
-
-    svc.set_filler(db_session, 2026, 7, "G1002", CODE_SICK)  # still permitted
-    row = _row(db_session, 2026, 7, "G1002")
-    assert row.stat_filler == CODE_SICK
-    assert row.stat_codes[2] == CODE_PRESENT  # ...and the sealed codes did not move
+    assert _row(db_session, 2026, 7, "G1002").stat_block == 2
 
 
 def test_every_writer_refuses_an_employee_who_does_not_exist(db_session, guards):
@@ -1352,10 +1409,7 @@ def test_every_writer_refuses_an_employee_who_does_not_exist(db_session, guards)
     with pytest.raises(NotFoundError):
         svc.set_cell(db_session, 2026, 7, "GHOST", 3, "AB")
     with pytest.raises(NotFoundError):
-        svc.set_filler(db_session, 2026, 7, "GHOST", CODE_SICK)
-    with pytest.raises(NotFoundError):
         svc.acknowledge_start(db_session, 2026, 7, "GHOST")
-    assert db_session.query(TimesheetStatFiller).count() == 0
     assert db_session.query(TimesheetStartAck).count() == 0
 
 

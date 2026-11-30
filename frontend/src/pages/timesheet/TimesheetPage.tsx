@@ -233,10 +233,10 @@ export function TimesheetPage(): React.JSX.Element {
   const attendance = useAttendanceAttention()
 
   // Cells are correctable only on the attendance grid of an open month, by
-  // someone holding `timesheet.edit`. The statistics grid is derived: the fix
-  // belongs upstream, in the attendance grid or the filler assignment. Roster
-  // mode suspends it: the ribbon becomes the legend again and the corrections
-  // chip goes with it, because neither applies to a staged move.
+  // someone holding `timesheet.edit`. Statistics are derived from attendance
+  // and the contracted post count. Roster mode suspends cell editing: the
+  // ribbon becomes the legend again and the corrections chip goes with it,
+  // because neither applies to a staged move.
   const editable = canEdit && !grid.closed && ui.variant === 'attendance' && !roster.editing
 
   const rows = grid.rows

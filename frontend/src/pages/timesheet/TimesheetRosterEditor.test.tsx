@@ -109,7 +109,6 @@ function row(
     codes: Array.from({ length: 31 }, () => 'P'),
     stat_codes: Array.from({ length: 31 }, () => 'P'),
     stat_block: 1,
-    stat_filler: null,
     joined_day: null,
     left_day: null,
     start_confirmed: false,
@@ -142,13 +141,12 @@ const MONTH: TimesheetGridResponse = {
  */
 const BLOCKED_MONTH: TimesheetGridResponse = {
   ...MONTH,
+  post_count: 3,
   rows: [
     ...MONTH.rows,
     {
       ...row('G7200', 4, GUARD),
       stat_block: 2,
-      stat_filler: 'TR',
-      stat_codes: Array.from({ length: 31 }, () => 'TR'),
     },
   ],
 }

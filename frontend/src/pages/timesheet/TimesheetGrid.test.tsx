@@ -75,7 +75,6 @@ const row: TimesheetRow = {
   codes: Array.from({ length: 31 }, () => 'P'),
   stat_codes: Array.from({ length: 31 }, () => 'P'),
   stat_block: 1,
-  stat_filler: null,
   joined_day: null,
   left_day: null,
   start_confirmed: false,
@@ -789,14 +788,13 @@ describe('TimesheetGrid', () => {
         {...props}
         variant="statistics"
         rows={[
-          { ...row, stat_codes: Array.from({ length: 31 }, () => 'P') },
+          { ...row, codes: ['TR', 'TR', 'TR', ...row.codes.slice(3)] },
           {
             ...row,
             employee_id: 'G1002',
             row_no: 2,
             stat_block: 2,
-            stat_filler: 'TR',
-            stat_codes: Array.from({ length: 31 }, () => 'TR'),
+            stat_codes: ['TR', 'TR', 'TR', ...row.stat_codes.slice(3)],
           },
         ]}
       />,
@@ -840,10 +838,20 @@ describe('TimesheetGrid', () => {
       <TimesheetGrid
         {...props}
         blocking={[
-          { employee_id: 'G1001', kind: 'nationality_unmapped', detail: 'Nationality has no mapping' },
+          {
+            employee_id: 'G1001',
+            kind: 'nationality_unmapped',
+            detail: 'Nationality has no mapping',
+            count: null,
+          },
           // `warnings`/`blocking` are recomputed live even on a closed month, so
           // an issue may name somebody with no row here at all.
-          { employee_id: 'G9999', kind: 'designation_missing', detail: 'No designation on file' },
+          {
+            employee_id: 'G9999',
+            kind: 'designation_missing',
+            detail: 'No designation on file',
+            count: null,
+          },
         ]}
       />,
     )

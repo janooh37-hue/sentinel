@@ -2,13 +2,9 @@
  * Everything wrong with the month, then everyone who moved (UI spec §16.4,
  * §16.5).
  *
- * **Keyed by employee, never joined to `rows`.** `MonthGrid.warnings` is
- * recomputed live even on a sealed month, so an `Issue.employee_id` may name
- * somebody with no row in the same payload — `departed_but_active` is
- * deliberately reported for exactly those people. So an issue is rendered whole
- * from what the issue itself carries: the id, the localised `kind`, and the
- * server's own `detail`. Nothing here looks a row up, and nothing here assumes
- * one exists.
+ * `MonthGrid.warnings` is recomputed live even on a sealed month, so an issue
+ * may name someone with no row in the same payload. Month-level issues name
+ * nobody. Both are rendered from the issue itself, without joining to rows.
  *
  * Which is why the row jump is CONDITIONAL rather than universal.
  * `rosterEmployeeIds` is the page handing over the ids the sheet is actually
@@ -35,7 +31,7 @@ import { NationalityRepairHint } from '../NationalityPicker'
 import type { RosterEdge } from '../useTimesheet'
 
 export interface ChecksPanelProps {
-  /** Task 3's `Issue`: `{ employee_id, kind, detail }`. No level, no prose. */
+  /** Includes month-level findings with no employee. */
   blocking: TimesheetIssue[]
   warnings: TimesheetIssue[]
   /** Derived by `TimesheetPage` from `rows`; not fields on the payload. */
@@ -93,30 +89,38 @@ export function ChecksPanel({
    * One finding: its level, who it is about, what is wrong, the server's own
    * sentence — and up to two actions, never nested.
    *
-   * The record link is the one action that works for EVERY issue, including
-   * the ones naming somebody with no row on this sheet: it goes to the person,
-   * not to a grid row. The jump is offered beside it only when the sheet is
-   * printing that person.
+   * The record link is the one action that works for every EMPLOYEE issue,
+   * including the ones naming somebody with no row on this sheet: it goes to
+   * the person, not to a grid row. The jump is offered beside it only when the
+   * sheet is printing that person. A month-level finding (`employee_id: ''`,
+   * today only `stat_overflow`) names nobody, so it carries neither.
    *
    * The level is text plus shape, never colour alone (UI spec §6), and the 3px
    * reading-start rule is the level again in a third channel.
    */
   const issue = (item: TimesheetIssue, stop: boolean, ordinal: number): React.JSX.Element => {
+    const employeeId = item.employee_id
     // Bound once. When no translation exists the `<b>` shows the server's
     // sentence, so rendering `detail` again beside it would print the same
     // sentence twice — in exactly the case the fallback exists for.
     const kind = t(`timesheet.issues.${item.kind}`, { defaultValue: '' })
-    const jumpable = rosterEmployeeIds.has(item.employee_id)
+    // The overflow is said in the reader's language from its count; the
+    // server's English sentence is only the fallback.
+    const detail =
+      item.kind === 'stat_overflow' && item.count != null
+        ? t('timesheet.statOverflow', { count: item.count })
+        : item.detail
+    const jumpable = employeeId !== '' && rosterEmployeeIds.has(employeeId)
     const openNationalityIssue = !closed && item.kind === 'no_nationality'
     const repair = jumpable && openNationalityIssue
     const showRow = () => {
-      if (repair) onShowRow(item.employee_id, 'nationality')
-      else onShowRow(item.employee_id)
+      if (repair) onShowRow(employeeId, 'nationality')
+      else onShowRow(employeeId)
     }
     return (
       <div
-        key={`${item.employee_id}|${item.kind}|${item.detail}|${ordinal}`}
-        data-testid={`check-issue-${item.employee_id}-${item.kind}-${ordinal}`}
+        key={`${employeeId}|${item.kind}|${item.detail}|${ordinal}`}
+        data-testid={`check-issue-${employeeId || 'month'}-${item.kind}-${ordinal}`}
         className={cn(
           line,
           'border-s-[3px]',
@@ -129,43 +133,46 @@ export function ChecksPanel({
           {stop ? t('timesheet.blocking') : t('timesheet.warning')}
         </span>
         {/* The id is the shortest way to the row, for the operator who reads
-            the number before the sentence. */}
-        {jumpable ? (
-          <button
-            type="button"
-            dir={repair ? undefined : 'ltr'}
-            onClick={showRow}
-            className={cn(
-              repair ? 'inline-flex min-w-0 max-w-full items-baseline gap-2.5 text-start' : who,
-              'rounded-sm underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            the number before the sentence. A month-level finding names nobody. */}
+        {employeeId &&
+          (jumpable ? (
+            <button
+              type="button"
+              dir={repair ? undefined : 'ltr'}
+              onClick={showRow}
+              className={cn(
+                repair ? 'inline-flex min-w-0 max-w-full items-baseline gap-2.5 text-start' : who,
+                'rounded-sm underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              )}
+            >
+              {repair ? (
+                <>
+                  <span dir="ltr" className={who}>{employeeId}</span>
+                  <span className="min-w-0 font-semibold">{kind}</span>
+                </>
+              ) : employeeId}
+            </button>
+          ) : (
+            <span dir="ltr" className={who}>
+              {employeeId}
+            </span>
+          ))}
+        {!repair && <b className="min-w-0 max-w-full font-semibold">{kind || detail}</b>}
+        {openNationalityIssue && <NationalityRepairHint />}
+        {kind !== '' && detail !== '' && <span className="min-w-0 text-muted-foreground">{detail}</span>}
+        {employeeId && (
+          <span className="ms-auto flex shrink-0 items-center gap-1.5">
+            {jumpable && (
+              <button type="button" onClick={showRow} className={action}>
+                {t('timesheet.showRow')}
+              </button>
             )}
-          >
-            {repair ? (
-              <>
-                <span dir="ltr" className={who}>{item.employee_id}</span>
-                <span className="min-w-0 font-semibold">{kind}</span>
-              </>
-            ) : item.employee_id}
-          </button>
-        ) : (
-          <span dir="ltr" className={who}>
-            {item.employee_id}
+            {/* §9: the rows link to the employee that fixes it. */}
+            <Link to={`/employees/${encodeURIComponent(employeeId)}`} className={action}>
+              {t('timesheet.openRecord')}
+            </Link>
           </span>
         )}
-        {!repair && <b className="min-w-0 max-w-full font-semibold">{kind || item.detail}</b>}
-        {openNationalityIssue && <NationalityRepairHint />}
-        {kind !== '' && <span className="min-w-0 text-muted-foreground">{item.detail}</span>}
-        <span className="ms-auto flex shrink-0 items-center gap-1.5">
-          {jumpable && (
-            <button type="button" onClick={showRow} className={action}>
-              {t('timesheet.showRow')}
-            </button>
-          )}
-          {/* §9: the rows link to the employee that fixes it. */}
-          <Link to={`/employees/${encodeURIComponent(item.employee_id)}`} className={action}>
-            {t('timesheet.openRecord')}
-          </Link>
-        </span>
       </div>
     )
   }

@@ -43,13 +43,14 @@ function glanceProps(over: Partial<TimesheetGlanceProps> = {}): TimesheetGlanceP
     index: INDEX,
     activeCode: null,
     blocking: [
-      { employee_id: 'G7099', kind: 'no_designation', detail: 'G7099 NAWAF AL BALUSHI' },
+      { employee_id: 'G7099', kind: 'no_designation', detail: 'G7099 NAWAF AL BALUSHI', count: null },
     ],
     warnings: [
       {
         employee_id: 'G6001',
         kind: 'departed_but_active',
         detail: 'OMAR SAEED finished on 2026-05-31 but is still Active.',
+        count: null,
       },
     ],
     joined: [],

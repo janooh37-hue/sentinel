@@ -1539,12 +1539,7 @@ export interface paths {
         head?: never;
         /**
          * Patch Month
-         * @description The post count and any filler choices, applied as one unit.
-         *
-         *     Both writers are handed ``commit=False`` and the transaction is closed once
-         *     here: each of them commits on its own by default, so a bad filler halfway
-         *     down the list would otherwise persist the post count and the fillers before
-         *     it and still answer with a failure.
+         * @description The contracted post count: the line that splits the statistics.
          */
         patch: operations["patch_month_api_v1_timesheet__year___month__patch"];
         trace?: never;
@@ -19738,16 +19733,6 @@ export interface components {
             name_ar: string;
         };
         /**
-         * TimesheetFillerUpdate
-         * @description The code statistics block 2 prints for one employee.
-         */
-        TimesheetFillerUpdate: {
-            /** Employee Id */
-            employee_id: string;
-            /** Code */
-            code: string;
-        };
-        /**
          * TimesheetGridResponse
          * @description One month of one workbook, live or sealed.
          */
@@ -19782,6 +19767,9 @@ export interface components {
          *     Reported per employee, never nested inside a row: ``warnings`` is recomputed
          *     live even on a closed month, so an ``employee_id`` here may name someone with
          *     no row in the same response (a departure, or someone hired after the seal).
+         *     ``stat_overflow`` is about the whole month: its ``employee_id`` is ``""`` and
+         *     ``count`` carries the leave days that did not fit below the post line, so the
+         *     page can say it in either language. ``count`` is ``None`` for every other kind.
          */
         TimesheetIssue: {
             /** Employee Id */
@@ -19790,16 +19778,16 @@ export interface components {
             kind: string;
             /** Detail */
             detail: string;
+            /** Count */
+            count?: number | null;
         };
         /**
          * TimesheetPeriodPatch
-         * @description The month's contracted post count and any block-2 filler choices.
+         * @description The month's contracted post count.
          */
         TimesheetPeriodPatch: {
             /** Post Count */
             post_count?: number | null;
-            /** Fillers */
-            fillers?: components["schemas"]["TimesheetFillerUpdate"][];
         };
         /**
          * TimesheetRemoved
@@ -19865,8 +19853,6 @@ export interface components {
             stat_codes: (string | null)[];
             /** Stat Block */
             stat_block: number;
-            /** Stat Filler */
-            stat_filler: string | null;
             /** Joined Day */
             joined_day: number | null;
             /** Left Day */

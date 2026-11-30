@@ -1191,7 +1191,6 @@ export type TimesheetDesignationUpdate = components['schemas']['TimesheetDesigna
 export type TimesheetRosterBatch = components['schemas']['TimesheetRosterBatch']
 export type TimesheetCellUpdate = components['schemas']['TimesheetCellUpdate']
 export type TimesheetPeriodPatch = components['schemas']['TimesheetPeriodPatch']
-export type TimesheetFillerUpdate = components['schemas']['TimesheetFillerUpdate']
 export type TimesheetSheet = 'main' | 'drivers'
 export type TimesheetVariant = 'attendance' | 'statistics'
 

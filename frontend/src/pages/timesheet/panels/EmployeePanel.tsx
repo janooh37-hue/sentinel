@@ -413,8 +413,8 @@ export function EmployeePanel({
               control still answers Enter and Space (UI spec §14). */}
           {/* `!statistics` matters as much as the other two. The grid computes
               `editable = canEdit && !closed && !statistics` and §9 says the
-              statistics cells are read-only because the sheet is DERIVED — the
-              fix belongs in the attendance grid or the filler assignment.
+              statistics cells are read-only because the sheet is derived from
+              attendance and the contracted post count.
               Without it this panel is a cell-write path out of the surface Task
               8 deliberately made inert, and a wrong one twice over: `blockDays`
               would be chosen from `stat_codes` while `set_cell` writes the

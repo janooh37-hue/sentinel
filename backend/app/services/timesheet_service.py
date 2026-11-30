@@ -1,12 +1,14 @@
 """The monthly time-sheet grid: one month of one site resolved to printable rows.
 
 Two deliverables come off the same grid. The HR attendance sheet prints
-``GridRow.codes`` — the truth about each day — while the Main client statistics
-sheet transfers real ``AL``/``SL``/``AB``/``TR`` cells from higher-ranked
-contracted rows into available lower-ranked ``P`` cells. A contracted row reads
-as manned only when a lower row actually carries its code, so the client view
-neither invents leave nor hides leave that nobody compensated. Drivers retains
-its historical per-row filler transform.
+``GridRow.codes`` — the truth about each day — while the client statistics
+print every day above the contracted post line as manned and pack the month's
+real ``AL``/``SL``/``AB``/``TR`` totals below it, in that order, row by row.
+Drivers have no room below the line (two or three rows against one month-wide
+post count), so their statistics sheet prints every day as manned and their
+leave joins Main's totals instead. The month's leave is neither invented nor
+hidden: each code's monthly total survives on Main, and a total that does not
+fit below the line is a blocking issue rather than a silent loss.
 
 Day codes themselves are not decided here. :mod:`app.core.timesheet_codes` owns
 that as a pure function of dates, leave rows, absences and manual overrides; this
@@ -15,19 +17,19 @@ two blocks each row lands in — and to freeze the answer when the month closes,
 because the sheet goes to HQ HR and to the client and a later re-download must
 reproduce what they hold rather than absorb a leave recorded afterwards.
 
-Loads are batched per month, never per row: the main sheet is 275 rows and the
-filler lookback alone would otherwise be 275 round trips.
+Loads are batched per month, never per row: the main sheet is 275 rows and
+would otherwise be 275 round trips per load.
 """
 
 from __future__ import annotations
 
 import calendar
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from itertools import chain
+from itertools import chain, repeat
 from typing import Final, cast
 
 from sqlalchemy import and_, func, select
@@ -64,7 +66,6 @@ from app.db.models import (
     TimesheetRosterAssignment,
     TimesheetSnapshotRow,
     TimesheetStartAck,
-    TimesheetStatFiller,
     User,
 )
 from app.schemas.employee import EMPLOYEE_STATUS_LOANED, WORKING_STATUSES
@@ -79,31 +80,22 @@ CODE_BLOCKED: Final[str] = "X"
 #: Contracted posts for a month with no ``TimesheetPeriod`` row.
 DEFAULT_POST_COUNT: Final[int] = 249
 
-#: Block 2's code when nobody ever chose one for that employee.
-DEFAULT_STAT_FILLER: Final[str] = CODE_ANNUAL
-
 #: The two workbooks. Drivers have always been reported separately.
 SHEETS: Final[tuple[str, str]] = TIMESHEET_SHEETS
 
-#: What :func:`set_cell` and :func:`set_filler` accept. ``EMITTED_CODES`` is a
-#: *tuple*, so it is unpacked — ``EMITTED_CODES | {...}`` is a ``TypeError``.
+#: What :func:`set_cell` accepts. ``EMITTED_CODES`` is a *tuple*, so it is
+#: unpacked — ``EMITTED_CODES | {...}`` is a ``TypeError``.
 CELL_CODES: Final[frozenset[str]] = frozenset({*EMITTED_CODES, CODE_BLOCKED})
 
-#: The cells the statistics transform leaves alone. Both roster edges, because a
-#: day off the roster is not a manned post; and ``X`` in **both** blocks, because
-#: a red-blocked day is outside the billing window and forcing it to ``P`` would
-#: put it back on the client's invoice. Block 2 additionally keeps a real ``AB``:
-#: an absence is not the filler the operator chose.
-STAT_KEEP_BLOCK_1: Final[frozenset[str]] = frozenset({CODE_NEW, CODE_OFF_ROSTER, CODE_BLOCKED})
-STAT_KEEP_BLOCK_2: Final[frozenset[str]] = STAT_KEEP_BLOCK_1 | {CODE_ABSENT}
+#: The cells the statistics keep as they are, in **both** blocks. Both roster
+#: edges, because a day off the roster is not a manned post; and ``X``, because a
+#: red-blocked day is outside the billing window and forcing it to ``P`` would
+#: put it back on the client's invoice. Block 2's packing steps over them.
+STAT_FIXED: Final[frozenset[str]] = frozenset({CODE_NEW, CODE_OFF_ROSTER, CODE_BLOCKED})
 
-#: The lower block is printed in this order after rank-first source selection.
-_STAT_TRANSFER_ORDER: Final[dict[str, int]] = {
-    CODE_ANNUAL: 0,
-    CODE_SICK: 1,
-    CODE_ABSENT: 2,
-    CODE_NATIONAL: 3,
-}
+#: The month totals block 2 carries, in the order it prints them: every ``AL``
+#: before the first ``SL``, every ``SL`` before the first ``AB``, and so on.
+STAT_PACK_ORDER: Final[tuple[str, ...]] = (CODE_ANNUAL, CODE_SICK, CODE_ABSENT, CODE_NATIONAL)
 
 
 #: Sorts a row with no rank behind every ranked one.
@@ -121,8 +113,7 @@ class GridRow:
     rank_order: int | None
     codes: list[str | None]  # 31 entries, None past month end
     stat_codes: list[str | None]  # the client variant of the same row
-    stat_block: int  # 1 = billable block, 2 = surplus
-    stat_filler: str | None  # block 2's assigned code, None in block 1
+    stat_block: int  # 1 = billable block, 2 = below the post line
     joined_day: int | None  # doj falls inside this month -> NG head
     left_day: int | None  # end_date falls inside this month -> `-` tail
     start_confirmed: bool  # operator acknowledged the NG head
@@ -135,10 +126,13 @@ class GridRow:
 class Issue:
     employee_id: str
     kind: str
-    #  blocking: "no_designation" | "no_nationality"
+    #  blocking: "no_designation" | "no_nationality" | "stat_overflow"
     #  warning:  "unknown_leave" | "overlapping_leave" | "departed_but_active"
     #            | "no_doj" | "duplicate_name" | "amended_leave" | "deleted_leave"
+    #  ``stat_overflow`` is about the month, not a person: ``employee_id`` is
+    #  ``""`` and ``count`` is the number of leave days left unprinted.
     detail: str
+    count: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,55 +200,71 @@ def _id_sort_key(employee_id: str) -> tuple[int, str]:
     return (int(digits), "") if digits.isdigit() else (_UNRANKED, employee_id)
 
 
-def _statistics_codes(codes: list[str | None], *, block: int, filler: str) -> list[str | None]:
-    """Block 1 shows a manned post; block 2 is parked off the presence total.
+def _statistics(
+    codes_by_row: Sequence[Sequence[str | None]],
+    post_count: int,
+    *,
+    carried: Iterable[Sequence[str | None]] = (),
+) -> list[list[str | None]]:
+    """The client variant of a whole sheet, rows in printed order.
 
-    ``X`` is kept in BOTH blocks (rule 12): a red-blocked day is outside the
-    billing window, and forcing it to ``P`` puts it back on the client's invoice.
+    Above the line (``row_no <= post_count``) every day prints as a manned post.
+    The month's real ``AL``/``SL``/``AB``/``TR`` days are counted over **every**
+    row, plus the ``carried`` rows of another sheet (the Drivers, on Main), and
+    packed below the line in :data:`STAT_PACK_ORDER`, row by row, day 1 onward,
+    then ``P`` once the totals run out. A block-2 row's own codes are
+    overwritten: its leave is already in the totals. :data:`STAT_FIXED` cells
+    and the days past month end keep their value in both blocks and are never a
+    packing slot. Totals that outlast block 2 are not printed; see
+    :func:`_overflow_issues`.
     """
 
-    keep = STAT_KEEP_BLOCK_1 if block == 1 else STAT_KEEP_BLOCK_2
-    replacement = CODE_PRESENT if block == 1 else filler
-    return [None if c is None else (c if c in keep else replacement) for c in codes]
-
-
-def _compensated_day(codes: Sequence[str | None], post_count: int) -> list[str | None]:
-    """Move real above-contract codes into available lower ``P`` cells."""
-
-    result = list(codes)
-    boundary = min(post_count, len(codes))
-    sources: list[tuple[int, str]] = []
-    for index, code in enumerate(codes[:boundary]):
-        if code is not None and code in _STAT_TRANSFER_ORDER:
-            sources.append((index, code))
-    targets = [
-        index for index, code in enumerate(codes[boundary:], start=boundary) if code == CODE_PRESENT
-    ]
-
-    moved = sources[: len(targets)]
-    for index, _code in moved:
-        result[index] = CODE_PRESENT
-    moved_codes = sorted(
-        (code for _index, code in moved),
-        key=_STAT_TRANSFER_ORDER.__getitem__,
+    owed = Counter(
+        code for codes in chain(codes_by_row, carried) for code in codes if code in STAT_PACK_ORDER
     )
-    for index, code in zip(targets, moved_codes, strict=False):
-        result[index] = code
+    packing = chain.from_iterable(repeat(code, owed[code]) for code in STAT_PACK_ORDER)
+    result: list[list[str | None]] = []
+    for row_no, codes in enumerate(codes_by_row, start=1):
+        result.append(
+            [
+                code
+                if code is None or code in STAT_FIXED
+                else CODE_PRESENT
+                if row_no <= post_count
+                else next(packing, CODE_PRESENT)
+                for code in codes
+            ]
+        )
     return result
 
 
-def _apply_main_statistics(rows: Sequence[GridRow], post_count: int) -> None:
-    """Derive Main statistics independently for each wire day."""
+def _overflow_issues(
+    rows: Sequence[GridRow], carried: Iterable[Sequence[str | None]] = ()
+) -> list[Issue]:
+    """Leave days the statistics could not print below the line.
 
-    if not rows:
-        return
-    for day_index in range(len(rows[0].codes)):
-        compensated = _compensated_day(
-            [row.codes[day_index] for row in rows],
-            post_count,
+    The packing only ever moves a code, so the shortfall is the month's real
+    leave — this sheet's plus the ``carried`` Drivers' — minus the leave the
+    statistics print. Blocking, because a workbook that silently drops leave
+    bills the client for posts nobody manned.
+    """
+
+    unplaced = sum(
+        sum(code in STAT_PACK_ORDER for code in row.codes)
+        - sum(code in STAT_PACK_ORDER for code in row.stat_codes)
+        for row in rows
+    ) + sum(code in STAT_PACK_ORDER for codes in carried for code in codes)
+    if unplaced <= 0:
+        return []
+    days = "1 leave day does" if unplaced == 1 else f"{unplaced} leave days do"
+    return [
+        Issue(
+            "",
+            "stat_overflow",
+            f"{days} not fit below the line. Lower the post count.",
+            count=unplaced,
         )
-        for row, code in zip(rows, compensated, strict=True):
-            row.stat_codes[day_index] = code
+    ]
 
 
 def _edge_day(value: date | None, year: int, month: int) -> int | None:
@@ -497,40 +507,6 @@ def _overrides_by_employee(
     for row in rows:
         out[row.employee_id].append(row)
     return out
-
-
-def _fillers_by_employee(db: Session, year: int, month: int) -> dict[str, str]:
-    """Latest block-2 filler choice at or before this month, in one query.
-
-    The choice carries forward from the most recent *earlier* month that has one
-    — not from last month, because the operator is allowed to skip months and
-    "the shape is set once" has to survive that. The grouped subquery bounds the
-    lookback in SQL and selects only the latest row per employee instead of
-    materialising the full history.
-    """
-
-    month_index = year * 12 + month
-    latest = (
-        select(
-            TimesheetStatFiller.employee_id.label("employee_id"),
-            func.max(TimesheetStatFiller.year * 12 + TimesheetStatFiller.month).label(
-                "month_index"
-            ),
-        )
-        .where(TimesheetStatFiller.year * 12 + TimesheetStatFiller.month <= month_index)
-        .group_by(TimesheetStatFiller.employee_id)
-        .subquery()
-    )
-    rows = db.execute(
-        select(TimesheetStatFiller).join(
-            latest,
-            and_(
-                TimesheetStatFiller.employee_id == latest.c.employee_id,
-                TimesheetStatFiller.year * 12 + TimesheetStatFiller.month == latest.c.month_index,
-            ),
-        )
-    ).scalars()
-    return {row.employee_id: row.code for row in rows}
 
 
 def _start_acks(db: Session, year: int, month: int) -> set[str]:
@@ -925,38 +901,59 @@ def _members(
     return members
 
 
-def _live_rows(
-    db: Session,
+def _member_codes(
     year: int,
     month: int,
-    *,
-    sheet: str,
     members: Sequence[tuple[Employee, TimesheetDesignation | None]],
+    *,
     leaves_by_employee: Mapping[str, list[Leave]],
-    post_count: int,
     absences: Mapping[str, list[Absence]],
     overrides: Mapping[str, list[TimesheetOverride]],
-    names: Mapping[int, str],
-    fillers: Mapping[str, str],
-    acks: set[str],
-) -> list[GridRow]:
-    """Recompute the whole sheet from the live records."""
+) -> list[list[str | None]]:
+    """Every member's attendance codes, in the order given, off the batched loads."""
 
-    rows: list[GridRow] = []
-    for row_no, (employee, designation) in enumerate(members, start=1):
-        employee_absences = absences.get(employee.id, [])
-        employee_overrides = overrides.get(employee.id, [])
-        codes = month_codes(
+    return [
+        month_codes(
             year,
             month,
             doj=employee.doj,
             end_date=employee.end_date,
             leaves=_leave_spans(leaves_by_employee.get(employee.id, ())),
-            absences=[row.date for row in employee_absences],
-            overrides={row.day: row.code for row in employee_overrides},
+            absences=[row.date for row in absences.get(employee.id, [])],
+            overrides={row.day: row.code for row in overrides.get(employee.id, [])},
         )
-        block = 1 if row_no <= post_count else 2
-        filler = fillers.get(employee.id, DEFAULT_STAT_FILLER)
+        for employee, _designation in members
+    ]
+
+
+def _live_rows(
+    year: int,
+    month: int,
+    *,
+    members: Sequence[tuple[Employee, TimesheetDesignation | None]],
+    codes_by_row: Sequence[list[str | None]],
+    post_count: int,
+    carried: Sequence[Sequence[str | None]],
+    absences: Mapping[str, list[Absence]],
+    overrides: Mapping[str, list[TimesheetOverride]],
+    names: Mapping[int, str],
+    acks: set[str],
+) -> list[GridRow]:
+    """Recompute the whole sheet from the live records.
+
+    The attendance codes of every row come first: the statistics are a function
+    of the whole sheet's month totals (plus any ``carried`` sheet's), never of
+    one row alone.
+    """
+
+    stat_codes_by_row = _statistics(codes_by_row, post_count, carried=carried)
+
+    rows: list[GridRow] = []
+    for row_no, ((employee, designation), codes, stat_codes) in enumerate(
+        zip(members, codes_by_row, stat_codes_by_row, strict=True), start=1
+    ):
+        employee_absences = absences.get(employee.id, [])
+        employee_overrides = overrides.get(employee.id, [])
         rows.append(
             GridRow(
                 employee_id=employee.id,
@@ -967,13 +964,8 @@ def _live_rows(
                 designation_ar=designation.name_ar if designation is not None else None,
                 rank_order=designation.rank_order if designation is not None else None,
                 codes=codes,
-                stat_codes=(
-                    list(codes)
-                    if sheet == "main"
-                    else _statistics_codes(codes, block=block, filler=filler)
-                ),
-                stat_block=block,
-                stat_filler=filler if block == 2 else None,
+                stat_codes=stat_codes,
+                stat_block=1 if row_no <= post_count else 2,
                 joined_day=_edge_day(employee.doj, year, month),
                 left_day=_edge_day(employee.end_date, year, month),
                 start_confirmed=employee.id in acks,
@@ -982,10 +974,6 @@ def _live_rows(
                 edits=_edits(employee_overrides, employee_absences, names),
             )
         )
-
-    if sheet == "main":
-        _apply_main_statistics(rows, post_count)
-
     return rows
 
 
@@ -997,16 +985,15 @@ def _sealed_rows(
     absences: Mapping[str, list[Absence]],
     overrides: Mapping[str, list[TimesheetOverride]],
     names: Mapping[int, str],
-    fillers: Mapping[str, str],
     acks: set[str],
 ) -> list[GridRow]:
-    """The frozen sheet, plus the five fields the snapshot deliberately omits.
+    """The frozen sheet, plus the four fields the snapshot deliberately omits.
 
     ``TimesheetSnapshotRow`` stores identity, ``codes``, ``stat_codes`` and
     ``stat_block`` — the part that was printed and must never move. The rest is
     recomputed from sources that are either immutable history (``doj`` /
-    ``end_date``) or deliberately still mutable: absence notes and the filler are
-    display-only, and ``start_confirmed`` **must** stay live because a joiner's
+    ``end_date``) or deliberately still mutable: absence notes are display-only,
+    and ``start_confirmed`` **must** stay live because a joiner's
     starting point may be acknowledged after the month closed. Freezing that flag
     into the snapshot would strand it forever.
     """
@@ -1040,11 +1027,6 @@ def _sealed_rows(
                 codes=list(frozen.codes),
                 stat_codes=list(frozen.stat_codes),
                 stat_block=frozen.stat_block,
-                stat_filler=(
-                    fillers.get(frozen.employee_id, DEFAULT_STAT_FILLER)
-                    if frozen.stat_block == 2
-                    else None
-                ),
                 joined_day=_edge_day(
                     employee.doj if employee is not None else None, period.year, period.month
                 ),
@@ -1067,7 +1049,7 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
 
     ``warnings`` are recomputed live either way. They describe the live records,
     never affect a code and never gate a download, so the same reasoning rule 8
-    applies to ``notes`` and ``stat_filler`` applies to them: display-only values
+    applies to ``notes`` applies to them: display-only values
     stay live. ``blocking`` is the one thing the seal freezes, precisely because it
     *does* gate a download — see :func:`_sealed_issues`.
 
@@ -1099,7 +1081,6 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
             for row in rows
         ),
     )
-    fillers = _fillers_by_employee(db, year, month)
     acks = _start_acks(db, year, month)
     members = _members(
         db,
@@ -1119,28 +1100,56 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
             absences=absences,
             overrides=overrides,
             names=names,
-            fillers=fillers,
             acks=acks,
         )
         blocking = _sealed_issues(rows)
         closed_at: datetime | None = period.closed_at
         closed_by = _display_name(db, period.closed_by)
     else:
-        rows = _live_rows(
-            db,
+        codes_by_row = _member_codes(
             year,
             month,
-            sheet=sheet,
-            members=members,
+            members,
             leaves_by_employee=leaves_by_employee,
-            post_count=post_count,
+            absences=absences,
+            overrides=overrides,
+        )
+        # Drivers print every day as manned; their leave is packed below Main's
+        # line instead, because their own sheet has no rows below it.
+        is_main = sheet == SHEETS[0]
+        carried = (
+            _member_codes(
+                year,
+                month,
+                _members(
+                    db,
+                    month_start=month_start,
+                    month_end=month_end,
+                    assignments=assignments,
+                    designations=designations,
+                    departed_from_loaned=departed_from_loaned,
+                    sheet=SHEETS[1],
+                ),
+                leaves_by_employee=leaves_by_employee,
+                absences=absences,
+                overrides=overrides,
+            )
+            if is_main
+            else []
+        )
+        rows = _live_rows(
+            year,
+            month,
+            members=members,
+            codes_by_row=codes_by_row,
+            post_count=post_count if is_main else len(members),
+            carried=carried,
             absences=absences,
             overrides=overrides,
             names=names,
-            fillers=fillers,
             acks=acks,
         )
-        blocking = _blocking_issues(members)
+        blocking = _blocking_issues(members) + (_overflow_issues(rows, carried) if is_main else [])
         closed_at, closed_by = None, None
 
     warnings = _warning_issues(
@@ -1326,12 +1335,10 @@ def _require_open(db: Session, year: int, month: int) -> None:
 
 
 def _require_employee(db: Session, employee_id: str) -> Employee:
-    """The employee every writer in this module edits on behalf of.
+    """The employee a per-employee writer in this module edits on behalf of.
 
-    Shared by all three so they answer the same way: ``timesheet_stat_fillers``
-    has a foreign key and would otherwise surface an ``IntegrityError`` as a 500,
-    and ``timesheet_start_acks`` deliberately has none, so an unchecked write
-    there is a silent orphan row no grid will ever read.
+    ``timesheet_start_acks`` deliberately has no foreign key, so an unchecked
+    write there is a silent orphan row no grid will ever read.
     """
 
     employee = db.get(Employee, employee_id)
@@ -1475,21 +1482,6 @@ def _derived_cell_code(
     return codes[day - 1]
 
 
-def _finish(db: Session, *, commit: bool) -> None:
-    """End a writer: own the transaction, or hand it back to the caller.
-
-    ``commit=False`` still flushes, so the write is visible to the rest of the
-    caller's transaction — a grid built immediately afterwards, or the document
-    pipeline's own later statements — while remaining a single unit of work that
-    one ``rollback`` undoes entirely.
-    """
-
-    if commit:
-        db.commit()
-    else:
-        db.flush()
-
-
 def set_cell(
     db: Session,
     year: int,
@@ -1600,21 +1592,14 @@ def set_cell(
     db.commit()
 
 
-def set_post_count(
-    db: Session, year: int, month: int, post_count: int, *, commit: bool = True
-) -> None:
-    """Set the contracted post count that splits the statistics into two blocks.
+def set_post_count(db: Session, year: int, month: int, post_count: int) -> None:
+    """Set the contracted post count: the line that splits the statistics in two.
 
     Refused on a closed month: every row's ``stat_block`` is frozen in the
     snapshot at the split computed when the seal went on, so moving the count
     afterwards would hand the page a ``post_count`` that disagrees with its own
     rows — and rule 8 promises a later re-download reproduces what the client
     already holds.
-
-    ``commit=False`` leaves the write in the caller's transaction — flushed, so a
-    grid built straight afterwards sees it — which is how the ``PATCH`` route
-    applies a post count and a set of fillers as one unit instead of committing
-    each and leaving a half-applied month behind on the first failure.
     """
 
     _require_open(db, year, month)
@@ -1623,43 +1608,7 @@ def set_post_count(
         db.add(TimesheetPeriod(year=year, month=month, post_count=post_count))
     else:
         period.post_count = post_count
-    _finish(db, commit=commit)
-
-
-def set_filler(
-    db: Session, year: int, month: int, employee_id: str, code: str, *, commit: bool = True
-) -> None:
-    """Choose the code block 2 prints for one employee, from this month forward.
-
-    Validated against the same set :func:`set_cell` accepts: the filler is printed
-    into a day cell of the client's sheet, so it has to be a code the legend
-    carries.
-
-    Deliberately **not** guarded by :func:`_require_open`, unlike the other two
-    writers. Rule 8 reads ``stat_filler`` live after the seal because it is
-    display-only there — ``stat_codes`` are already frozen — so the operator may
-    still record the choice against a closed month.
-
-    ``commit=False``: see :func:`set_post_count`.
-    """
-
-    if code not in CELL_CODES:
-        raise ValidationFailedError(
-            "TIMESHEET_BAD_CODE", f"{code!r} is not a time-sheet code.", day_code=code
-        )
-    _require_employee(db, employee_id)
-    row = db.execute(
-        select(TimesheetStatFiller).where(
-            TimesheetStatFiller.year == year,
-            TimesheetStatFiller.month == month,
-            TimesheetStatFiller.employee_id == employee_id,
-        )
-    ).scalar_one_or_none()
-    if row is None:
-        db.add(TimesheetStatFiller(year=year, month=month, employee_id=employee_id, code=code))
-    else:
-        row.code = code
-    _finish(db, commit=commit)
+    db.commit()
 
 
 def acknowledge_start(

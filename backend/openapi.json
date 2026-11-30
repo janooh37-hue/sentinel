@@ -6403,7 +6403,7 @@
           "timesheet"
         ],
         "summary": "Patch Month",
-        "description": "The post count and any filler choices, applied as one unit.\n\nBoth writers are handed ``commit=False`` and the transaction is closed once\nhere: each of them commits on its own by default, so a bad filler halfway\ndown the list would otherwise persist the post count and the fillers before\nit and still answer with a failure.",
+        "description": "The contracted post count: the line that splits the statistics.",
         "operationId": "patch_month_api_v1_timesheet__year___month__patch",
         "parameters": [
           {
@@ -75689,25 +75689,6 @@
         "title": "TimesheetDesignationUpdate",
         "description": "The two printable names changed by a catalog rename."
       },
-      "TimesheetFillerUpdate": {
-        "properties": {
-          "employee_id": {
-            "type": "string",
-            "title": "Employee Id"
-          },
-          "code": {
-            "type": "string",
-            "title": "Code"
-          }
-        },
-        "type": "object",
-        "required": [
-          "employee_id",
-          "code"
-        ],
-        "title": "TimesheetFillerUpdate",
-        "description": "The code statistics block 2 prints for one employee."
-      },
       "TimesheetGridResponse": {
         "properties": {
           "year": {
@@ -75812,6 +75793,17 @@
           "detail": {
             "type": "string",
             "title": "Detail"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
           }
         },
         "type": "object",
@@ -75821,7 +75813,7 @@
           "detail"
         ],
         "title": "TimesheetIssue",
-        "description": "One preflight finding. Blocking stops a download; a warning never does.\n\nReported per employee, never nested inside a row: ``warnings`` is recomputed\nlive even on a closed month, so an ``employee_id`` here may name someone with\nno row in the same response (a departure, or someone hired after the seal)."
+        "description": "One preflight finding. Blocking stops a download; a warning never does.\n\nReported per employee, never nested inside a row: ``warnings`` is recomputed\nlive even on a closed month, so an ``employee_id`` here may name someone with\nno row in the same response (a departure, or someone hired after the seal).\n``stat_overflow`` is about the whole month: its ``employee_id`` is ``\"\"`` and\n``count`` carries the leave days that did not fit below the post line, so the\npage can say it in either language. ``count`` is ``None`` for every other kind."
       },
       "TimesheetPeriodPatch": {
         "properties": {
@@ -75836,18 +75828,11 @@
               }
             ],
             "title": "Post Count"
-          },
-          "fillers": {
-            "items": {
-              "$ref": "#/components/schemas/TimesheetFillerUpdate"
-            },
-            "type": "array",
-            "title": "Fillers"
           }
         },
         "type": "object",
         "title": "TimesheetPeriodPatch",
-        "description": "The month's contracted post count and any block-2 filler choices."
+        "description": "The month's contracted post count."
       },
       "TimesheetRemoved": {
         "properties": {
@@ -76025,17 +76010,6 @@
             "type": "integer",
             "title": "Stat Block"
           },
-          "stat_filler": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stat Filler"
-          },
           "joined_day": {
             "anyOf": [
               {
@@ -76100,7 +76074,6 @@
           "codes",
           "stat_codes",
           "stat_block",
-          "stat_filler",
           "joined_day",
           "left_day",
           "start_confirmed",
