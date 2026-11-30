@@ -78,7 +78,8 @@ export function ItemDetail({ itemId, safeId, safes, onReceive }: Props) {
       <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />{t('assets.armory.stockHome')}
     </Link>
     <section aria-labelledby={headingId} className="min-w-0 overflow-hidden rounded-lg border border-border bg-surface">
-      {item.isError ? <div className="space-y-2 p-4">
+      {/* A failed background refetch keeps the cached item (and an open movement draft) mounted; a 401/403 masks `stock`. */}
+      {item.isError && !stock ? <div className="space-y-2 p-4">
         <h2 id={headingId} className="font-semibold">{t('assets.armory.itemDetails')}</h2>
         <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(item.error)}</p>
         <Button type="button" variant="outline" className="min-h-11" onClick={() => void item.refetch()}>{t('assets.armory.retry')}</Button>
@@ -86,6 +87,10 @@ export function ItemDetail({ itemId, safeId, safes, onReceive }: Props) {
         <h2 id={headingId} className="font-semibold">{t('assets.armory.itemDetails')}</h2>
         <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
       </div> : <>
+        {item.isError ? <div className="flex flex-wrap items-center gap-2 border-b border-hairline p-3 sm:px-4">
+          <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.refreshFailed')}</p>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => void item.refetch()}>{t('assets.armory.retry')}</Button>
+        </div> : null}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline p-3 sm:p-4">
           <div className="flex min-w-0 items-center gap-3">
             <ArmoryArt drawing={stock.drawing} className="h-12 w-[4.5rem] shrink-0" />
