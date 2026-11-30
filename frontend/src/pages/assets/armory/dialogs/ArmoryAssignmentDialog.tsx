@@ -48,16 +48,17 @@ interface Props {
  * Records a shift issue or a custody handover: one shared form. It records a
  * sign-out that is authorized elsewhere; it never authorizes release. The
  * draft lives in this component (outside the dialog content), so the shell can
- * suspend it with `open=false` while Guards corrects a qualification. A 401/403
- * on the form's reads or its write unmounts the form, so the chosen person and
- * the whole draft are dropped; only the error stays until the dialog closes.
+ * suspend it with `open=false` while Guards corrects a qualification. The form
+ * is keyed by the signed-in principal, so a change of account drops the draft.
+ * A 401/403 on the form's reads or its write unmounts the form, so the chosen
+ * person and the whole draft are dropped; only the error stays until the dialog closes.
  */
 export function ArmoryAssignmentDialog(props: Props): React.JSX.Element | null {
-  const { canEdit } = useArmoryAccess()
+  const { canEdit, principal, isLoading } = useArmoryAccess()
   const [denied, setDenied] = useState<unknown>(null)
-  if (!canEdit) return null
+  if (!canEdit || isLoading || principal === null) return null
   if (denied) return <DeniedDialog {...props} error={denied} onClose={() => { setDenied(null); props.onOpenChange(false) }} />
-  return <AssignmentForm {...props} onDenied={setDenied} />
+  return <AssignmentForm key={principal} {...props} onDenied={setDenied} />
 }
 
 function DeniedDialog({ open, mode, error, onClose, returnFocusRef }: Props & { error: unknown; onClose(): void }): React.JSX.Element {
@@ -480,17 +481,22 @@ function LineRow({ item, children }: { item: ArmoryItemRef; children: React.Reac
   </div>
 }
 
-/** Available serials of one item in the chosen safe; never pre-selected. */
+/**
+ * Available serials of one item in the chosen safe; never pre-selected. A picked
+ * serial that left the list stays shown (disabled) so the operator can replace or clear it.
+ */
 function SerialSelect({ itemId, safeId, label, value, onChange, required = false }: { itemId: number; safeId: number; label: string; value: number | null; onChange(serialId: number | null): void; required?: boolean }): React.JSX.Element {
   const { t } = useArmoryLocale()
   const detail = useArmoryItem(itemId, safeId)
   const id = useId()
   const serials = (detail.data?.serials ?? []).filter(serial => serial.state === 'in_safe' && serial.safe?.id === safeId)
+  const retained = detail.data && value !== null && !serials.some(serial => serial.id === value) ? detail.data.serials.find(serial => serial.id === value) ?? { serial_code: null } : null
   if (detail.isError) return <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.loadFailed')}</p>
   return <label htmlFor={id} className="flex flex-col gap-1 text-xs text-muted-foreground">{label}
     <select id={id} className="min-h-11 rounded-md border border-border bg-surface px-3 font-mono text-sm text-foreground" value={value ?? ''}
-      disabled={!detail.data || serials.length === 0} onChange={event => onChange(event.target.value ? Number(event.target.value) : null)}>
-      <option value="">{detail.isPending ? t('assets.armory.loadingText') : serials.length ? t(required ? 'assets.armory.chooseSerial' : 'assets.armory.none') : t('assets.armory.unavailableSerials')}</option>
+      disabled={!detail.data || (serials.length === 0 && !retained)} onChange={event => onChange(event.target.value ? Number(event.target.value) : null)}>
+      <option value="">{detail.isPending ? t('assets.armory.loadingText') : serials.length || retained ? t(required ? 'assets.armory.chooseSerial' : 'assets.armory.none') : t('assets.armory.unavailableSerials')}</option>
+      {retained && <option value={value ?? ''} disabled>{[retained.serial_code && `\u2066${retained.serial_code}\u2069`, t('assets.armory.assignment.serialTaken')].filter(Boolean).join(' · ')}</option>}
       {serials.map(serial => <option key={serial.id} value={serial.id}>{`\u2066${serial.serial_code}\u2069`}</option>)}
     </select>
   </label>
