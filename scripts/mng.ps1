@@ -429,8 +429,12 @@ function Invoke-MngServiceCommand([string] $Verb) {
     Assert-Admin $Verb
     Use-MngMutation {
         if ($Verb -eq 'stop') {
-            Invalidate-MngReceipt 'stop does not verify a release; run mng update to verify it.'
             Set-MngServiceRunning $false
+            try {
+                Invalidate-MngReceipt 'stop does not verify a release; run mng update to verify it.'
+            } catch {
+                Write-Warning 'Could not invalidate mng release metadata; inspect the private data directory before retrying.'
+            }
             Write-Host "  $Service stopped."
             return
         }

@@ -953,4 +953,28 @@ Describe 'mng active checkout safeguards' {
         $receipt.listener_pid | Should BeNullOrEmpty
         $receipt.listener_started_utc | Should BeNullOrEmpty
     }
+
+    It 'stops and warns without changing a malformed release receipt' {
+        [IO.File]::WriteAllText($script:ReceiptPath, '{"result":')
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($script:ReceiptPath))
+
+        $warnings = Invoke-MngServiceCommand stop 3>&1
+
+        Assert-MockCalled Set-MngServiceRunning -Scope It -Times 1 -Exactly -ParameterFilter { -not $Running }
+        ($warnings | Out-String) | Should Match 'Could not invalidate mng release metadata'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($script:ReceiptPath)) | Should BeExactly $before
+    }
+
+    It 'reports a service stop failure without changing the release receipt' {
+        Write-MngState $script:ReceiptPath @{
+            result = 'verified'; last_verified_sha = 'a' * 40
+            listener_pid = 44; listener_started_utc = [datetime]::UtcNow.ToString('o')
+            updated_utc = $null; detail = $null
+        }
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($script:ReceiptPath))
+        Mock Set-MngServiceRunning { throw 'Service controller could not stop.' }
+
+        { Invoke-MngServiceCommand stop } | Should Throw 'Service controller could not stop.'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($script:ReceiptPath)) | Should BeExactly $before
+    }
 }
