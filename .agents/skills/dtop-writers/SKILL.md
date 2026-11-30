@@ -30,7 +30,7 @@ Never base a writer on `dev`, and never merge a writer's branch into `dev` by ha
 
 - Reports are claims. `ssh dtop cat <worktree>/.tmp/handoff-<name>.md`, then on the laptop `git fetch desk` and read `git diff origin/main...desk/<branch>` before merging or previewing anything.
 - Small fixes go back to the same agent. Bigger follow-ups go to a fresh agent briefed with the handoff file, so no agent works with a full context.
-- When a branch is merged or abandoned: `herdr --machine dtop tab close <tab>`. A merged PR branch's worktree goes away 3 days later by itself (`dev-cycle`, "Worktrees on dtop"); for a sub-branch merged by hand or an abandoned branch, `ssh dtop ~/.local/bin/sentinel-wt mark <branch>` starts the same countdown.
+- When a branch is merged or abandoned: `herdr --machine dtop tab close <tab>`. A branch whose PR merged or closed loses its worktree 3 days later by itself (`dev-cycle`, "Worktrees on dtop"); for a sub-branch merged by hand or abandoned without a PR, `ssh dtop ~/.local/bin/sentinel-wt mark <branch>` starts the same countdown.
 
 ## Tests
 

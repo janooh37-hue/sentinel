@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Cheap feature worktrees on dtop, removed automatically after their PR merges.
+"""Cheap feature worktrees on dtop, removed automatically after their PR merges or closes.
 
 Subcommands:
   new <name> [-b BRANCH] [--base REF]   Create .worktrees/<name> from a reflink copy of the seed.
   seed                                  Create or refresh the seed (.worktrees/.seed) at origin/main.
-  gc [--apply] [--idle-days N]          Remove merged worktrees idle for N days (dry run by default).
-  mark <branch>...                      Start the merged countdown by hand (no PR needed).
-  serve-webhook                         Receive GitHub `pull_request` webhooks and mark merged branches.
+  gc [--apply] [--idle-days N]          Remove ended worktrees idle for N days (dry run by default).
+  mark <branch>...                      Start the countdown by hand (no PR needed).
+  serve-webhook                         Receive GitHub `pull_request` webhooks and mark ended branches.
 
 The seed is a clean checkout of origin/main with frontend dependencies installed. `new` copies it
 with `cp --reflink=always` (btrfs/XFS share the file data), reuses its index, and lets
 `git reset --hard` rewrite only the files that differ from the base. A new worktree then holds
 almost no data of its own. Without a usable seed, `new` falls back to a plain `git worktree add`.
 
-A merged PR writes a marker (webhook, or the GitHub reconcile in `gc`). `gc` removes a marked
-worktree once nothing touched it for --idle-days after the merge, it has no uncommitted or
-untracked changes, it is not locked, and no process runs inside it. The local branch is deleted
-only when origin/main contains its tip; otherwise it stays, so no commit is lost.
+A merged or closed PR writes a marker (webhook, or the GitHub reconcile in `gc`); reopening the
+PR, or opening a new one from the branch, removes it. `gc` removes a marked worktree once nothing
+touched it for --idle-days after the close, it has no uncommitted or untracked changes, it is not
+locked, and no process runs inside it. A merged branch with commits after the merge is kept. The
+local branch is deleted only when origin/main contains its tip; otherwise it stays, so no commit
+is lost.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 GITHUB_REPO = "janooh37-hue/sentinel"
@@ -212,14 +215,15 @@ def cmd_new(args: argparse.Namespace) -> int:
 @dataclass
 class Marker:
     branch: str
-    merged_at: float
+    closed_at: float
+    merged: bool
     pr: int | None
     head_sha: str | None
     source: str
 
 
 def marker_path(branch: str) -> Path:
-    return STATE_DIR / "merged" / f"{quote(branch, safe='')}.json"
+    return STATE_DIR / "closed" / f"{quote(branch, safe='')}.json"
 
 
 def write_marker(marker: Marker) -> None:
@@ -232,7 +236,7 @@ def write_marker(marker: Marker) -> None:
 
 def read_markers() -> dict[str, Marker]:
     out: dict[str, Marker] = {}
-    for path in (STATE_DIR / "merged").glob("*.json"):
+    for path in (STATE_DIR / "closed").glob("*.json"):
         try:
             data = json.loads(path.read_text())
             out[data["branch"]] = Marker(**data)
@@ -247,15 +251,14 @@ def parse_time(value: str) -> float:
 
 def cmd_mark(args: argparse.Namespace) -> int:
     for branch in args.branches:
-        write_marker(Marker(branch, time.time(), None, None, "manual"))
+        write_marker(Marker(branch, time.time(), False, None, None, "manual"))
         log(f"marked {branch}")
     return 0
 
 
 def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> None:
-    """Mark merged PRs whose webhook never arrived (dtop off, Funnel down)."""
-    missing = branches - markers.keys()
-    if not missing:
+    """Catch up on PR closes and reopens whose webhook never arrived (dtop off, Funnel down)."""
+    if not branches:
         return
     if shutil.which("gh") is None:
         log("github reconcile skipped: gh not on PATH")
@@ -268,11 +271,11 @@ def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> Non
             "-R",
             GITHUB_REPO,
             "--state",
-            "merged",
+            "all",
             "--limit",
-            "200",
+            "300",
             "--json",
-            "number,headRefName,headRefOid,mergedAt",
+            "number,headRefName,headRefOid,state,closedAt",
         ],
         capture_output=True,
         text=True,
@@ -281,15 +284,30 @@ def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> Non
     if proc.returncode != 0:
         log(f"github reconcile skipped: {proc.stderr.strip()}")
         return
+    latest: dict[str, dict[str, Any]] = {}
     for pr in json.loads(proc.stdout):
         branch = pr["headRefName"]
-        if branch in missing and branch not in markers:
+        if branch in branches and pr["number"] > latest.get(branch, {"number": 0})["number"]:
+            latest[branch] = pr
+    for branch, pr in latest.items():
+        marker = markers.get(branch)
+        if pr["state"] == "OPEN":
+            if marker is not None and marker.source != "manual":
+                marker_path(branch).unlink(missing_ok=True)
+                del markers[branch]
+                log(f"unmarked {branch}: PR #{pr['number']} is open")
+        elif marker is None:
             marker = Marker(
-                branch, parse_time(pr["mergedAt"]), pr["number"], pr["headRefOid"], "github"
+                branch,
+                parse_time(pr["closedAt"]),
+                pr["state"] == "MERGED",
+                pr["number"],
+                pr["headRefOid"],
+                "github",
             )
             write_marker(marker)
             markers[branch] = marker
-            log(f"marked {branch} from PR #{pr['number']}")
+            log(f"marked {branch} from PR #{pr['number']} ({pr['state'].lower()})")
 
 
 # ---------------------------------------------------------------- gc
@@ -351,6 +369,40 @@ def processes_inside(path: Path) -> list[int]:
     return pids
 
 
+def gc_one(repo: Path, wt: Worktree, marker: Marker, args: argparse.Namespace) -> None:
+    name = wt.path.name
+    if wt.locked:
+        log(f"keep   {name}: locked")
+        return
+    in_main = git_ok(repo, "merge-base", "--is-ancestor", wt.branch or "HEAD", "origin/main")
+    if not in_main and marker.merged and marker.source != "manual":
+        log(f"keep   {name}: commits after the merge")
+        return
+    if git(wt.path, "--no-optional-locks", "status", "--porcelain"):
+        log(f"keep   {name}: uncommitted or untracked changes")
+        return
+    pids = processes_inside(wt.path)
+    if pids:
+        log(f"keep   {name}: in use by pid {', '.join(map(str, pids[:5]))}")
+        return
+    idle = time.time() - max(marker.closed_at, last_activity(wt))
+    idle_limit = args.idle_days * 86400
+    if idle < idle_limit:
+        left = (idle_limit - idle) / 86400
+        log(f"wait   {name}: idle {idle / 86400:.1f}d, removed in {left:.1f}d")
+        return
+    if not args.apply:
+        log(f"remove {name} (dry run; idle {idle / 86400:.1f}d)")
+        return
+    git(repo, "worktree", "remove", str(wt.path))
+    marker_path(marker.branch).unlink(missing_ok=True)
+    if in_main:
+        git(repo, "branch", "-D", wt.branch or "")
+        log(f"remove {name}: worktree and branch {wt.branch} deleted (in origin/main)")
+    else:
+        log(f"remove {name}: worktree deleted; branch {wt.branch} kept (not in origin/main)")
+
+
 def cmd_gc(args: argparse.Namespace) -> int:
     repo = main_checkout(Path(args.repo) if args.repo else Path.cwd())
     git(repo, "fetch", "-q", "--prune", "origin")
@@ -358,49 +410,22 @@ def cmd_gc(args: argparse.Namespace) -> int:
     markers = read_markers()
     branches = {wt.branch for wt in worktrees if wt.branch}
     reconcile_from_github(branches, markers)
-    now = time.time()
-    idle_limit = args.idle_days * 86400
 
+    failures = 0
     for wt in worktrees:
         marker = markers.get(wt.branch or "")
-        name = wt.path.name
         if marker is None:
             continue
-        if wt.locked:
-            log(f"keep   {name}: locked")
-            continue
-        in_main = git_ok(repo, "merge-base", "--is-ancestor", wt.branch or "HEAD", "origin/main")
-        if not in_main and marker.source != "manual":
-            log(f"keep   {name}: commits after the merge")
-            continue
-        if git(wt.path, "--no-optional-locks", "status", "--porcelain"):
-            log(f"keep   {name}: uncommitted or untracked changes")
-            continue
-        pids = processes_inside(wt.path)
-        if pids:
-            log(f"keep   {name}: in use by pid {', '.join(map(str, pids[:5]))}")
-            continue
-        idle_since = max(marker.merged_at, last_activity(wt))
-        idle = now - idle_since
-        if idle < idle_limit:
-            left = (idle_limit - idle) / 86400
-            log(f"wait   {name}: idle {idle / 86400:.1f}d, removed in {left:.1f}d")
-            continue
-        if not args.apply:
-            log(f"remove {name} (dry run; idle {idle / 86400:.1f}d)")
-            continue
-        git(repo, "worktree", "remove", str(wt.path))
-        if in_main:
-            git(repo, "branch", "-D", wt.branch or "")
-            log(f"remove {name}: worktree and merged branch {wt.branch} deleted")
-        else:
-            log(f"remove {name}: worktree deleted; branch {wt.branch} kept (not in origin/main)")
-        marker_path(marker.branch).unlink(missing_ok=True)
+        try:
+            gc_one(repo, wt, marker, args)
+        except RuntimeError as exc:
+            failures += 1
+            log(f"error  {wt.path.name}: {exc}")
 
     for branch in markers.keys() - branches:
         marker_path(branch).unlink(missing_ok=True)
     git(repo, "worktree", "prune")
-    return 0
+    return 1 if failures else 0
 
 
 # ---------------------------------------------------------------- webhook
@@ -433,19 +458,29 @@ class WebhookHandler(BaseHTTPRequestHandler):
             return
         data = json.loads(payload)
         pr = data.get("pull_request") or {}
-        if (
-            data.get("action") != "closed"
-            or not pr.get("merged")
-            or data.get("repository", {}).get("full_name") != GITHUB_REPO
-        ):
+        action = data.get("action")
+        if data.get("repository", {}).get("full_name") != GITHUB_REPO or not pr:
             self._reply(202, "ignored")
             return
         branch = pr["head"]["ref"]
-        write_marker(
-            Marker(branch, parse_time(pr["merged_at"]), pr["number"], pr["head"]["sha"], "webhook")
-        )
-        log(f"marked {branch} from PR #{pr['number']}")
-        self._reply(202, f"marked {branch}")
+        if action == "closed":
+            marker = Marker(
+                branch,
+                parse_time(pr["closed_at"]),
+                bool(pr.get("merged")),
+                pr["number"],
+                pr["head"]["sha"],
+                "webhook",
+            )
+            write_marker(marker)
+            log(f"marked {branch} from PR #{pr['number']}")
+            self._reply(202, f"marked {branch}")
+        elif action in ("opened", "reopened"):
+            marker_path(branch).unlink(missing_ok=True)
+            log(f"unmarked {branch}: PR #{pr['number']} {action}")
+            self._reply(202, f"unmarked {branch}")
+        else:
+            self._reply(202, f"ignored {action}")
 
     def log_message(self, format: str, *args: object) -> None:
         log(f"{self.address_string()} {format % args}")
@@ -470,6 +505,11 @@ def cmd_seed(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    # Over a non-interactive ssh, PATH lacks the mise shims (pnpm) and ~/.local/bin.
+    path = os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep)
+    extra = [str(Path.home() / ".local/share/mise/shims"), str(Path.home() / ".local/bin")]
+    os.environ["PATH"] = os.pathsep.join([p for p in extra if p not in path] + path)
+
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -491,7 +531,7 @@ def main() -> int:
     gc.add_argument("--idle-days", type=float, default=3.0)
     gc.set_defaults(func=cmd_gc)
 
-    mark = sub.add_parser("mark", help="start the merged countdown for branches")
+    mark = sub.add_parser("mark", help="start the removal countdown for branches")
     mark.add_argument("branches", nargs="+")
     mark.set_defaults(func=cmd_mark)
 

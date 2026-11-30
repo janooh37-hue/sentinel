@@ -3,8 +3,7 @@ Description=Remove merged, idle Sentinel worktrees and refresh the worktree seed
 
 [Service]
 Type=oneshot
-Environment="PATH=%h/.local/share/mise/shims:%h/.local/bin:/usr/bin:/bin"
 Environment=GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
-ExecStart=/usr/bin/python3 %h/.local/lib/sentinel-worktree-gc/worktrees.py gc --apply --repo %h/Projects/sentinel
+ExecStart=-/usr/bin/python3 %h/.local/lib/sentinel-worktree-gc/worktrees.py gc --apply --repo %h/Projects/sentinel
 ExecStart=/usr/bin/python3 %h/.local/lib/sentinel-worktree-gc/worktrees.py seed --repo %h/Projects/sentinel
