@@ -144,6 +144,8 @@ describe('MonthlyCountDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save monthly count' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('This period already has a recorded check or count.')
     const restart = screen.getByRole('button', { name: 'Start over' })
+    expect(screen.queryByRole('button', { name: 'Keep observations' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/choose whether to keep your observations/)).not.toBeInTheDocument()
     await waitFor(() => expect(restart).toBeEnabled())
     await user.click(restart)
 
