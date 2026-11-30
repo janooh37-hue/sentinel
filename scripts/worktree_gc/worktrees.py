@@ -275,7 +275,7 @@ def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> Non
             "--limit",
             "300",
             "--json",
-            "number,headRefName,headRefOid,state,closedAt",
+            "number,headRefName,headRefOid,state,closedAt,isCrossRepository",
         ],
         capture_output=True,
         text=True,
@@ -287,27 +287,29 @@ def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> Non
     latest: dict[str, dict[str, Any]] = {}
     for pr in json.loads(proc.stdout):
         branch = pr["headRefName"]
-        if branch in branches and pr["number"] > latest.get(branch, {"number": 0})["number"]:
+        if pr["isCrossRepository"] or branch not in branches:
+            continue  # a fork's branch only shares its name with a local branch
+        if pr["number"] > latest.get(branch, {"number": 0})["number"]:
             latest[branch] = pr
     for branch, pr in latest.items():
         marker = markers.get(branch)
         if pr["state"] == "OPEN":
-            if marker is not None and marker.source != "manual":
+            if marker is not None:
                 marker_path(branch).unlink(missing_ok=True)
                 del markers[branch]
                 log(f"unmarked {branch}: PR #{pr['number']} is open")
-        elif marker is None:
-            marker = Marker(
-                branch,
-                parse_time(pr["closedAt"]),
-                pr["state"] == "MERGED",
-                pr["number"],
-                pr["headRefOid"],
-                "github",
-            )
-            write_marker(marker)
-            markers[branch] = marker
-            log(f"marked {branch} from PR #{pr['number']} ({pr['state'].lower()})")
+            continue
+        closed_at = parse_time(pr["closedAt"])
+        if marker is not None and (
+            marker.source == "manual" or (marker.pr, marker.closed_at) == (pr["number"], closed_at)
+        ):
+            continue
+        marker = Marker(
+            branch, closed_at, pr["state"] == "MERGED", pr["number"], pr["headRefOid"], "github"
+        )
+        write_marker(marker)
+        markers[branch] = marker
+        log(f"marked {branch} from PR #{pr['number']} ({pr['state'].lower()})")
 
 
 # ---------------------------------------------------------------- gc
@@ -459,8 +461,12 @@ class WebhookHandler(BaseHTTPRequestHandler):
         data = json.loads(payload)
         pr = data.get("pull_request") or {}
         action = data.get("action")
+        head_repo = (pr.get("head") or {}).get("repo") or {}
         if data.get("repository", {}).get("full_name") != GITHUB_REPO or not pr:
             self._reply(202, "ignored")
+            return
+        if head_repo.get("full_name") != GITHUB_REPO:
+            self._reply(202, "ignored fork")
             return
         branch = pr["head"]["ref"]
         if action == "closed":
