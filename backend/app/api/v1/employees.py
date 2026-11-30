@@ -136,6 +136,7 @@ def list_employees(
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("employees.view"))],
     q: str | None = None,
+    include_matches: bool = False,
     employee_status: Annotated[str | None, Query(alias="status")] = None,
     department: str | None = None,
     duty_unit: str | None = None,
@@ -158,9 +159,11 @@ def list_employees(
                 http_status=403,
                 details={"capability": capability},
             )
+    search_context = employee_service.EmployeeSearchContext()
     rows, total = employee_service.list_employees(
         db,
         q=q,
+        search_context=search_context,
         status=employee_status,
         department=department,
         duty_unit=duty_unit,
@@ -180,6 +183,11 @@ def list_employees(
     )
     former_ids = employee_service.former_ids_by_employee(db, [row.id for row in rows])
     return EmployeeListResponse(
+        matches=employee_service.search_matches(
+            db, rows, q, former_ids, search_context=search_context
+        )
+        if include_matches
+        else None,
         items=[
             EmployeeListItem.model_validate(r).model_copy(
                 update={"has_photo": r.id in photo_ids, "former_ids": former_ids[r.id]}

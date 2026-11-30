@@ -1544,6 +1544,7 @@ async function fetchAttachment(path: string, fallbackName: string): Promise<Down
 
 export interface ListEmployeesParams {
   q?: string
+  include_matches?: boolean
   status?: EmployeeStatus
   department?: string
   /** Only scheduled departures — Active or Loaned employees with a pending_status. */
