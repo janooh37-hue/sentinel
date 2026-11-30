@@ -64,7 +64,7 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
   const [pinnedDraft, setPinnedDraft] = useState<ArmoryMonthlyCountDraftRead | null>(null)
   const [observations, setObservations] = useState<Record<number, Observation>>({})
   const [witness, setWitness] = useState<ArmoryPersonCandidateRead | null>(null)
-  const [confirmDiscard, setDiscarding] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [denied, setDenied] = useState<unknown>(null)
   const [recordedPeriod, setRecordedPeriod] = useState<ApiError | null>(null)
   const keepEditingRef = useRef<HTMLButtonElement>(null)
@@ -77,7 +77,10 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
   const conflict = error instanceof ApiError && error.status === 409
     && (error.code === 'armory_stale_count' || error.code === 'armory_period_already_recorded') ? error : null
   const invalidWitness = mutation.error instanceof ApiError && mutation.error.code === 'armory_invalid_witness'
-  const accessError = denied ?? (isArmoryAccessError(draftQuery.error) ? draftQuery.error : isArmoryAccessError(error) ? error : null)
+  const draftAccessError = isArmoryAccessError(draftQuery.error) ? draftQuery.error : null
+  // A denied draft query is evicted; keep its denial until the dialog closes.
+  if (draftAccessError && !denied) setDenied(draftAccessError)
+  const accessError = denied ?? (isArmoryAccessError(error) ? error : null)
   const noAccess = Boolean(accessError)
   const discarding = confirmDiscard && !noAccess
   const pending = mutation.isPending
@@ -97,7 +100,7 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
   useEffect(() => { if (saved) successRef.current?.focus() }, [saved])
 
   function keepEditing() {
-    setDiscarding(false)
+    setConfirmDiscard(false)
     requestAnimationFrame(() => {
       const previous = lastFocus.current
       if (previous?.isConnected && previous !== document.body) previous.focus()
@@ -110,7 +113,7 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
     if (discarding) keepEditing()
     else if (!saved && !noAccess && dirty) {
       lastFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      setDiscarding(true)
+      setConfirmDiscard(true)
     } else onClose()
   }
 

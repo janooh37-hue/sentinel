@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { useEffect } from 'react'
+import { useEffect, useReducer } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, api, type ArmoryCountRead, type ArmoryMonthlyCountDraftRead } from '@/lib/api'
@@ -49,13 +49,18 @@ async function chooseWitness(user: UserEvent) {
 
 function renderCount(onClose: () => void) {
   let client!: QueryClient
+  let update!: () => void
   function CountWithClient() {
     const queryClient = useQueryClient()
-    useEffect(() => { client = queryClient }, [queryClient])
+    const [, forceRender] = useReducer((version: number) => version + 1, 0)
+    useEffect(() => {
+      client = queryClient
+      update = forceRender
+    }, [queryClient, forceRender])
     return <MonthlyCountDialog safeId={7} open onClose={onClose} />
   }
   renderAudit(<CountWithClient />)
-  return client
+  return { client, rerender: () => act(update) }
 }
 
 describe('MonthlyCountDialog', () => {
@@ -124,7 +129,7 @@ describe('MonthlyCountDialog', () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     const people = vi.mocked(api.listArmoryPeople)
-    const client = renderCount(onClose)
+    const { client } = renderCount(onClose)
     const witness = await screen.findByRole('button', { name: /Test Witness/ })
     let deny!: (error: Error) => void
     people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
@@ -147,12 +152,14 @@ describe('MonthlyCountDialog', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
-  it('replaces an open discard prompt when the count draft refresh returns 403', async () => {
+  it('keeps the draft and discard prompt hidden across renders after a count draft refresh returns 403', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    const client = renderCount(onClose)
+    const { client, rerender } = renderCount(onClose)
 
     await user.type(await screen.findByLabelText('Counted quantity'), '1')
+    await user.click(await screen.findByRole('button', { name: /Test Witness/ }))
+    expect(screen.getByText('Test Witness')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.getByRole('alertdialog', { name: 'Discard this count?' })).toBeVisible()
     vi.mocked(api.getArmoryMonthlyCountDraft).mockRejectedValueOnce(
@@ -161,6 +168,9 @@ describe('MonthlyCountDialog', () => {
     void client.invalidateQueries({ queryKey: ['armory'] })
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    rerender()
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(screen.queryByText('Test Witness')).not.toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Counted quantity')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save monthly count' })).not.toBeInTheDocument()
