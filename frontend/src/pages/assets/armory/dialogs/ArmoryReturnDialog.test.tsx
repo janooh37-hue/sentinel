@@ -243,16 +243,19 @@ describe('single Armory return', () => {
     expect(toast.success).toHaveBeenCalledWith('Custody ended.')
   })
 
-  it('keeps ammunition evidence after a stale return and posts it only after reconfirmation', async () => {
+  it('keeps ammunition evidence after a stale return, saves the unchanged radio, and posts the rounds only after reconfirmation', async () => {
     const user = userEvent.setup()
     // The project's ES2023 lib predates Promise.withResolvers.
     let finishRefresh!: (record: ArmoryAssignmentRead) => void
     const refresh = new Promise<ArmoryAssignmentRead>(resolve => { finishRefresh = resolve })
     const detail = vi.spyOn(api, 'getArmoryIssue').mockResolvedValueOnce(assignment([HELMETS, RADIO, AMMO])).mockReturnValue(refresh)
     vi.spyOn(api, 'listArmoryPeople').mockResolvedValue([WITNESS])
-    const result = returnResult(assignment([{ ...HELMETS, remaining_qty: 1 }, RADIO, { ...AMMO, remaining_qty: 0 }]), WITNESS.person)
+    const afterRadio = assignment([{ ...HELMETS, remaining_qty: 1 }, { ...RADIO, remaining_qty: 0 }, { ...AMMO, remaining_qty: 2 }])
+    const radioResult = returnResult(afterRadio)
+    const result = returnResult(assignment([{ ...HELMETS, remaining_qty: 1 }, { ...RADIO, remaining_qty: 0 }, { ...AMMO, remaining_qty: 0 }]), WITNESS.person)
     const post = vi.spyOn(api, 'createArmoryReturn')
       .mockRejectedValueOnce(new ApiError(409, 'armory_stale_return', 'Untranslated backend message'))
+      .mockResolvedValueOnce(radioResult)
       .mockResolvedValue(result)
     const { onSaved } = mount()
 
@@ -289,15 +292,27 @@ describe('single Armory return', () => {
     expect(screen.getByLabelText('Condition')).toHaveValue('repair')
     expect(screen.getByLabelText('Fault')).toHaveValue('Retain this note')
     expect(submit()).toBeEnabled()
-    await user.click(radioBox())
-    expect(submit()).toBeDisabled()
-    expect(post).toHaveBeenCalledTimes(1)
+    detail.mockResolvedValue(afterRadio)
+    await user.click(submit())
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    expect(post).toHaveBeenNthCalledWith(2, { assignment_id: 41, witness_employee_id: null, lines: [
+      { assignment_line_id: 22, expected_remaining_qty: 1, returned_qty: 1, condition: 'repair', fault_note: 'Retain this note' },
+    ] })
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Serial checked: TEST-R-001' })).not.toBeInTheDocument())
     expect(onSaved).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByLabelText('Rounds returned')).toHaveValue('1')
+    expect(screen.getByLabelText('Reason')).toHaveValue('other')
+    expect(screen.getByLabelText('Reference')).toHaveValue('TEST-INCIDENT')
+    expect(screen.getByLabelText('Describe the reason')).toHaveValue('Test count verified')
+    expect(counted).not.toBeChecked()
+    expect(submit()).toBeDisabled()
     await user.click(counted)
     expect(submit()).toBeEnabled()
     await user.click(submit())
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(result))
-    expect(post).toHaveBeenNthCalledWith(2, { assignment_id: 41, witness_employee_id: 'T-0004', lines: [
+    expect(post).toHaveBeenCalledTimes(3)
+    expect(post).toHaveBeenNthCalledWith(3, { assignment_id: 41, witness_employee_id: 'T-0004', lines: [
       { assignment_line_id: 23, expected_remaining_qty: 2, returned_qty: 1, shortfall: {
         reason: 'other', reference: 'TEST-INCIDENT', note: 'Test count verified',
       } },

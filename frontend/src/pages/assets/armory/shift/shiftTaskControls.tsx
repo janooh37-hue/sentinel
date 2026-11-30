@@ -89,9 +89,11 @@ export function ShiftScanner({ label, value, hint, onChange, onScan, feedback, e
   </form>
 }
 
-export function EvidenceCheckbox({ children, checked, onChange, label, className }: { children: ReactNode; checked: boolean; onChange: (value: boolean) => void; label?: string; className?: string }) {
+export function EvidenceCheckbox({ children, checked, onChange, label, describedBy, className }: {
+  children: ReactNode; checked: boolean; onChange: (value: boolean) => void; label?: string; describedBy?: string; className?: string
+}) {
   return <label className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm focus-within:ring-2 focus-within:ring-ring', className)}>
-    <input type="checkbox" checked={checked} onChange={event => onChange(event.currentTarget.checked)} aria-label={label}
+    <input type="checkbox" checked={checked} onChange={event => onChange(event.currentTarget.checked)} aria-label={label} aria-describedby={describedBy}
       className="size-4 shrink-0 accent-primary" />
     <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
   </label>

@@ -21,6 +21,7 @@ interface Props {
   assignmentId: number
   kind: 'shift' | 'custody'
   onOpenChange(open: boolean): void
+  /** Called when a successful save closes the dialog. */
   onSaved(result: ArmoryReturnRead): void
   returnFocusRef: React.RefObject<HTMLElement | null>
 }
@@ -69,6 +70,10 @@ function rebaseDraft(draft: ReturnDraft, source: readonly ArmoryAssignmentLineRe
     }
   }
   return { source, entries, witness: source.length ? draft.witness : null }
+}
+
+function holdsEvidence({ evidence }: LineDraft): boolean {
+  return Object.values(evidence ?? {}).some(value => value !== undefined && value !== '')
 }
 
 function countRounds(value: string, remaining: number): number | null {
@@ -329,6 +334,14 @@ function ReturnTask({ assignmentId, kind, onOpenChange, onSaved, returnFocusRef 
     }, {
       onSuccess: result => {
         toast.success(t(isCustody && result.assignment.state === 'ended' ? 'assets.armory.savedEnd' : 'assets.armory.savedReturn'))
+        // Clear only the posted lines. Evidence on an unposted line keeps the dialog open for review.
+        const posted = new Set(plan.lines.map(line => line.assignment_line_id))
+        const unposted = [...draft.entries].filter(([lineId]) => !posted.has(lineId))
+        if (unposted.some(([, entry]) => holdsEvidence(entry))) {
+          setDraft(current => ({ ...current, entries: new Map([...current.entries].filter(([lineId]) => !posted.has(lineId))) }))
+          mutation.reset()
+          return
+        }
         onSaved(result)
       },
       onError: error => {

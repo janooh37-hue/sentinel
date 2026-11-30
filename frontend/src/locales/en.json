@@ -3637,6 +3637,8 @@
       "recordReturnsN_one": "Record {{count}} return",
       "recordReturnsN_other": "Record {{count}} returns",
       "needReadyReturn": "Confirm at least one return line.",
+      "needLineReview": "A line changed. Review it and confirm it again.",
+      "confirmCountAgain": "Confirm this count",
       "discardReturn": "Discard this return draft?",
       "savedBulkReturn": "Confirmed returns recorded.",
       "ambiguousSerial": "More than one match. Enter the full serial.",
