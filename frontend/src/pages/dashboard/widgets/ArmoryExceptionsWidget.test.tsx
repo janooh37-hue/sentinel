@@ -115,7 +115,7 @@ describe('ArmoryExceptionsWidget', () => {
     for (let i = 1; i < ordered.length; i++) {
       expect(ordered[i - 1]!.compareDocumentPosition(ordered[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
-    expect(missing).toHaveAttribute('href', '/holdings/armory?tab=items&serial=3')
+    expect(missing).toHaveAttribute('href', '/holdings/armory?tab=items&item=2&serial=3')
     expect(late).toHaveAttribute('href', '/holdings/armory?tab=shift&issue=9')
     expect(decision).toHaveAttribute('href', '/holdings/armory?tab=audit&pane=decisions')
     expect(frame.getByRole('link', { name: 'View all: Armory exceptions' })).toHaveAttribute('href', '/holdings/armory')

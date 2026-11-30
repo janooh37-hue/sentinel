@@ -50,7 +50,7 @@ function MissingSerial({ serial }: { serial: ArmorySerialRead }): React.JSX.Elem
   const { name } = useArmoryLocale()
   return (
     <li>
-      <Link to={armoryLink('items', { serial: serial.id })} className={`${PEOPLE_ROW} min-h-11`}>
+      <Link to={armoryLink('items', { item: serial.item.id, serial: serial.id })} className={`${PEOPLE_ROW} min-h-11`}>
         <span className="min-w-0">
           <Ltr className={`${NUMBER} break-all text-[0.85em] font-medium text-primary-text`}>{serial.serial_code}</Ltr>
           <span className={`${PEOPLE_META} flex flex-wrap gap-x-2`}>
