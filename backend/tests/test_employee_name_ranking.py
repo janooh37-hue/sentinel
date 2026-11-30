@@ -90,6 +90,39 @@ def test_arabic_normalization_raw_tie_and_stable_id_tie(db_session):
 
 
 @pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("عبدالله سالم", ["SYN03", "SYN04", "SYN01", "SYN02"]),
+        ("عبد الله سالم", ["SYN04", "SYN03", "SYN01", "SYN02"]),
+        # An alias in the query penalizes every nonliteral match equally.
+        ("عبدلله سالم", ["SYN02", "SYN01", "SYN03", "SYN04"]),
+        ("عبد لله سالم", ["SYN01", "SYN02", "SYN03", "SYN04"]),
+        ("عبد، لله سالم", ["SYN05", "SYN06"]),
+        ("عبد خالد لله سالم", ["SYN06"]),
+    ],
+    ids=["canonical", "canonical-spaced", "joined-alias", "spaced-alias", "punctuation", "gap"],
+)
+def test_spaced_abd_alias_preserves_literal_and_alias_order(db_session, query, expected):
+    db_session.add_all(
+        Employee(id=employee_id, name_en="Synthetic", name_ar=name, status="Active")
+        for employee_id, name in [
+            ("SYN01", "عبد  لله سالم"),
+            ("SYN02", "عبدلله سالم"),
+            ("SYN03", "عبدالله سالم"),
+            ("SYN04", "عبد الله سالم"),
+            ("SYN05", "عبد، لله سالم"),
+            ("SYN06", "عبد خالد لله سالم"),
+        ]
+    )
+    db_session.commit()
+
+    rows, total = employee_service.list_employees(db_session, q=query)
+
+    assert total == len(expected)
+    assert [row.id for row in rows] == expected
+
+
+@pytest.mark.parametrize(
     ("folded_name", "raw_name"),
     [
         ("سامي خالد أحمد", "سامي خالد احمد"),

@@ -71,6 +71,7 @@ _NAME_FORMATTING = str.maketrans(
 class _ArabicName:
     words: tuple[str, ...]
     surface: tuple[str, ...]
+    surface_ends: tuple[int, ...]
     aliases: frozenset[int]
 
 
@@ -83,19 +84,24 @@ def _name_surface(text: str) -> str:
 
 
 def _arabic_fold(text: str) -> str:
+    return _fold_arabic_surface(_name_surface(text))
+
+
+def _fold_arabic_surface(surface: str) -> str:
     return "".join(
         char
-        for char in _name_surface(text).translate(_ARABIC_NAME_FOLDS)
+        for char in surface.translate(_ARABIC_NAME_FOLDS)
         if not "\u064b" <= char <= "\u0652" and char != "\u0670"
     ).casefold()
 
 
 def _arabic_components(
     folded: str, *, final_prefix: bool = False
-) -> tuple[list[tuple[str, int, int]], frozenset[int]]:
-    """Shared key/source grouping: only known whitespace-separated Abd pairs."""
+) -> tuple[list[tuple[str, int, int]], tuple[int, ...], frozenset[int]]:
+    """Group folded tokens and retain the exclusive surface token end of each group."""
     tokens = _name_word_spans(folded)
     components: list[tuple[str, int, int]] = []
+    surface_ends: list[int] = []
     aliases: set[int] = set()
     index = 0
     while index < len(tokens):
@@ -103,7 +109,7 @@ def _arabic_components(
         if word == "عبد" and index + 1 < len(tokens):
             following, next_start, next_end = tokens[index + 1]
             whitespace = folded[end:next_start].isspace()
-            complete = following in _ABD_SUFFIXES
+            complete = following in _ABD_SUFFIXES or following == "لله"
             partial = (
                 final_prefix
                 and bool(components)
@@ -111,21 +117,27 @@ def _arabic_components(
                 and any(suffix.startswith(following) for suffix in _ABD_SUFFIXES)
             )
             if whitespace and (complete or partial):
-                components.append((word + following, start, next_end))
-                index += 2
-                continue
+                word += following
+                end = next_end
+                index += 1
         if word == "عبدلله":
             aliases.add(len(components))
             word = "عبدالله"
         components.append((word, start, end))
         index += 1
-    return components, frozenset(aliases)
+        surface_ends.append(index)
+    return components, tuple(surface_ends), frozenset(aliases)
 
 
 def _arabic_name_key(text: str, *, final_prefix: bool = False) -> _ArabicName:
-    components, aliases = _arabic_components(_arabic_fold(text), final_prefix=final_prefix)
+    surface = _name_surface(text)
+    components, surface_ends, aliases = _arabic_components(
+        _fold_arabic_surface(surface), final_prefix=final_prefix
+    )
+    # Folding preserves surface token order: removed marks don't count as words
+    # on their own, and all letter folds stay within a word.
     return _ArabicName(
-        tuple(word for word, _, _ in components), _name_words(_name_surface(text)), aliases
+        tuple(word for word, _, _ in components), _name_words(surface), surface_ends, aliases
     )
 
 
@@ -189,8 +201,6 @@ def _arabic_name_alignment(
     if not query.words:
         return None
     best: tuple[tuple[int, int, int], tuple[int, ...]] | None = None
-    literal_checked = False
-    literal_match = None
     for allow_prefix in (False, True):
         if allow_prefix and best is not None and best[0][0] < 5:
             break
@@ -208,11 +218,11 @@ def _arabic_name_alignment(
                 tier = 3 if skipped == 0 else 4
             penalty = 0
             if tier in {0, 1, 3}:
-                if not literal_checked:
-                    literal_match = _word_match(query.surface, stored.surface)
-                    literal_checked = True
-                literal_tier = {0: 0, 1: 1, 3: 2}[tier]
-                if literal_match != (literal_tier, 0):
+                # Each contiguous candidate owns its literal spelling evidence,
+                # including both surface tokens of a spaced compound.
+                surface_start = stored.surface_ends[start - 1] if start else 0
+                surface_end = stored.surface_ends[consumed[-1]]
+                if stored.surface[surface_start:surface_end] != query.surface:
                     uses_alias = bool(query.aliases) or any(
                         index in stored.aliases for index in consumed
                     )
@@ -292,7 +302,7 @@ def _arabic_search_query(query: str) -> _ArabicName | None:
     # Presentation brackets/quotes are harmless boundaries; other unsupported
     # punctuation must not turn strict Arabic input into SQL or OCR rescue.
     shape = "".join(" " if char in '()[]{}«»“”"' else char for char in surface)
-    return key if _is_name_query(shape, key.words) else _ArabicName((), (), frozenset())
+    return key if _is_name_query(shape, key.words) else _ArabicName((), (), (), frozenset())
 
 
 def _word_match(query: tuple[str, ...], words: tuple[str, ...]) -> tuple[int, int] | None:
