@@ -1,11 +1,14 @@
 """Behavioral coverage for automatic backup allocation and retention."""
 
+import json
+import shutil
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
+from app.config import PROJECT_ROOT
 from app.services import backup_service
 
 
@@ -97,3 +100,113 @@ def test_cli_failure_keeps_completed_backups_and_removes_partial_copy(tmp_path, 
     }
     assert attempted_root
     assert attempted_root[0].exists() is False
+
+
+def test_backup_restores_referenced_durable_files_without_keys(tmp_path):
+    data = tmp_path / "source"
+    data.mkdir()
+    payloads = {
+        "book_packages/book.pdf": b"%PDF-1.7 synthetic signed book",
+        "signature_artifacts/source.png": b"synthetic retained signature source",
+        "book_templates/custom.docx": b"synthetic custom template",
+        "vehicle_files/evidence.jpg": b"synthetic vehicle attachment",
+    }
+    for name, payload in payloads.items():
+        file = data / name
+        file.parent.mkdir()
+        file.write_bytes(payload)
+    (data / ".email_key").write_text("must not be copied")
+    (data / ".vapid_key").write_text("must not be copied")
+    with sqlite3.connect(data / "gssg.db") as db:
+        db.execute("PRAGMA journal_mode = WAL")
+        db.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        db.execute("INSERT INTO alembic_version VALUES ('fixture_revision')")
+        db.execute("CREATE TABLE record (id INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE attachment (record_id REFERENCES record(id), path TEXT)")
+        db.execute("INSERT INTO record VALUES (1)")
+        db.executemany("INSERT INTO attachment VALUES (1, ?)", [(name,) for name in payloads])
+        db.commit()
+        backup = backup_service.create_backup(data, tmp_path / "backups")
+    db.close()
+
+    restored = shutil.copytree(backup, tmp_path / "restored")
+    with sqlite3.connect(restored / "gssg.db") as db:
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            ("fixture_revision",)
+        ]
+        references = [name for (name,) in db.execute("SELECT path FROM attachment")]
+        assert set(references) == set(payloads)
+        for name in references:
+            assert (restored / name).read_bytes() == payloads[name]
+    db.close()
+    assert not (restored / ".email_key").exists()
+    assert not (restored / ".vapid_key").exists()
+
+
+def test_migration_state_does_not_create_a_db(tmp_path, capsys):
+    data = tmp_path / "missing"
+    assert backup_service.run_cli(["--migration-state", "--data-dir", str(data)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["migration_needed"] is True
+    assert result["database_exists"] is False
+    assert len(result["candidate_revisions"]) == 1
+    assert not data.exists()
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_backup_and_migration_state_use_the_project_root(tmp_path, monkeypatch, capsys, explicit):
+    monkeypatch.chdir(tmp_path)
+    if explicit:
+        monkeypatch.setenv("GSSG_DATA_DIR", "unused-env-data")
+        options = ["--data-dir", "relative-backup-fixture"]
+    else:
+        monkeypatch.setenv("GSSG_DATA_DIR", "relative-backup-fixture")
+        options = []
+    assert backup_service.run_cli(["--migration-state", *options]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert Path(result["database"]) == PROJECT_ROOT / "relative-backup-fixture" / "gssg.db"
+    assert not (tmp_path / "relative-backup-fixture").exists()
+
+
+def test_migration_checkpoint_keeps_scheduled_history_even_on_failure(
+    tmp_path, monkeypatch, capsys
+):
+    data = tmp_path / "data"
+    scheduled = data / "backups" / "auto"
+    for day in range(10, 17):
+        _completed_backup(scheduled, f"202609{day}-020000")
+    history = _backup_names(scheduled)
+
+    db_path = data / "gssg.db"
+    with sqlite3.connect(db_path) as db:
+        db.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        db.execute("INSERT INTO alembic_version VALUES ('0001')")
+    db.close()
+    arguments = ["--migration-checkpoint", "--data-dir", str(data)]
+    assert backup_service.run_cli(arguments) == 0
+    result = json.loads(capsys.readouterr().out)
+    checkpoint = data / "backups" / "deploy-checkpoints" / result["checkpoint"]
+    with sqlite3.connect(checkpoint / "gssg.db") as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0001",)]
+    db.close()
+    assert _backup_names(scheduled) == history
+
+    def fail_copy(_source, _destination):
+        raise OSError("synthetic checkpoint failure")
+
+    monkeypatch.setattr(backup_service, "_copy_db", fail_copy)
+    assert backup_service.run_cli(arguments) == 1
+    assert checkpoint.is_dir()
+    assert _backup_names(checkpoint.parent) == {checkpoint.name}
+    assert _backup_names(scheduled) == history
+
+
+def test_migration_state_fails_closed_on_unrecognized_schema(tmp_path, capsys):
+    with sqlite3.connect(tmp_path / "gssg.db") as db:
+        db.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        db.execute("INSERT INTO alembic_version VALUES ('not_in_candidate')")
+    db.close()
+    assert backup_service.run_cli(["--migration-state", "--data-dir", str(tmp_path)]) == 1
+    assert "state unknown" in capsys.readouterr().err

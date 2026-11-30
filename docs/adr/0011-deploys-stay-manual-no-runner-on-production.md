@@ -19,14 +19,23 @@ recommends self-hosted runners only for private repositories.
 - Deploys stay manual. A person runs `mng update` on `GSSGIT`, directly or
   through the `deploy` skill. There is no runner of any kind on `GSSGIT`, no
   self-hosted runner elsewhere, and no deploy credential in GitHub.
-- A deploy refuses a commit that is not green. `mng update` fetches, then reads
-  the target commit's check runs and commit statuses from GitHub's public API
-  with no token, before the checkout moves. Green means at least one result and
-  every one concluded success, neutral or skipped. Failed, still running,
-  missing, or an API that does not answer: not green, and nothing changes. The
-  `deploy` skill makes the same check as its first step.
-- `mng update -Force` skips the check and prints a warning, so a hotfix is never
-  blocked by CI or GitHub being down.
+- `mng update` pins the freshly fetched canonical `origin/main` SHA. It
+  uses the public GitHub API without a token to approve that exact SHA before
+  changing the checkout. The canonical `checks.yml` run for the push to
+  `main` must complete successfully, and every required context from the
+  installed committed main ruleset must succeed under GitHub Actions in that
+  run's check suite. A partial rerun may reuse unaffected jobs; only the
+  newest job per required context counts. Missing, ambiguous, wrong-source,
+  pending, or unreachable evidence fails closed. Recovery with `mng deploy`
+  verifies the checked-out SHA is in fetched canonical `main` history, repeats
+  the gate for that SHA even if main advanced, and never advances Git.
+- Branch protection and release approval are intentionally different. The
+  Windows `mng-windows` job is not a required PR context, but its outcome affects
+  the canonical push workflow on commits that include it; earlier commits do
+  not need a job absent from their workflow.
+- `mng update -Force` (also accepted by `deploy`) is an explicit, recorded CI
+  exception. It does not bypass checkout, service registration, or activation
+  checks.
 
 ## Considered options
 
@@ -43,7 +52,12 @@ recommends self-hosted runners only for private repositories.
   `main`, and the `deploy` skill shows what will ship.
 - A red or still-running `main` commit cannot ship by accident. With CI or
   GitHub down, only `-Force` ships, and it says so on screen.
-- The check needs no GitHub credential on the server; the unauthenticated rate
-  limit (60 requests an hour) is far above what manual deploys use.
+- Approval is not activation. The local verified receipt is written only
+  after the approved checkout, candidate database revision, served bundle
+  and newly started Windows-service listener have been checked. Status can
+  attribute a live SHA only to that listener's PID and start time, not to
+  the checkout or its reflog.
+- The approval check needs no GitHub credential; Git transport authentication,
+  if configured, is independent.
 - Undoing this decision means revisiting the public-repository risk above, not
   just installing a runner.
