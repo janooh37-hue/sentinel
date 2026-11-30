@@ -44,7 +44,7 @@ function mount(overrides: Partial<ComponentProps<typeof AddItemDialog>> = {}) {
     <AddItemDialog open safes={[SAFE_A, SAFE_B]} onOpenChange={onOpenChange} onSaved={onSaved}
       onReceiveExisting={onReceiveExisting} returnFocusRef={{ current: null }} {...overrides} />
   </MemoryRouter></I18nextProvider></QueryClientProvider>)
-  return { onSaved, onReceiveExisting, onOpenChange }
+  return { client, onSaved, onReceiveExisting, onOpenChange }
 }
 
 async function fillDetails(user: ReturnType<typeof userEvent.setup>, kind = 'Equipment by count') {
@@ -96,6 +96,49 @@ describe('Add armory item', () => {
       category: value, drawing, optional_kit_ids: [],
       openings: [{ safe_id: 10, received_on: DAY, reference: 'TEST-OPEN-01', witness_employee_id: 'T-0002', entry }],
     })
+  })
+
+  it('drops the draft and the chosen witness when the witness list refresh returns 403', async () => {
+    const { client } = mount()
+    const user = userEvent.setup()
+    await fillDetails(user, 'Firearm')
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    const opening = within(screen.getByRole('group', { name: 'Test Safe A' }))
+    await user.type(opening.getByRole('textbox', { name: 'Serials to record' }), 'TEST-X-01')
+    fireEvent.change(opening.getByLabelText(/^Opening date/), { target: { value: DAY } })
+    await user.type(opening.getByRole('textbox', { name: 'Reference' }), 'TEST-OPEN-01')
+    const witness = await opening.findByRole('button', { name: /Test Witness One/ })
+    const people = vi.mocked(api.listArmoryPeople)
+    let deny!: (error: Error) => void
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.click(witness)
+    expect(screen.getByRole('button', { name: 'Save item' })).toBeEnabled()
+    deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('common.forbiddenError'))
+    expect(screen.queryByText('Test Witness One')).not.toBeInTheDocument()
+    expect(screen.queryByText('Test equipment')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('TEST-OPEN-01')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save item' })).not.toBeInTheDocument()
+    expect(api.createArmoryItem).not.toHaveBeenCalled()
+  })
+
+  it('drops the draft when the kit list refresh returns 403', async () => {
+    const { client } = mount()
+    const user = userEvent.setup()
+    await fillDetails(user)
+    await user.click(screen.getByText('Kit membership'))
+    await screen.findByRole('checkbox', { name: 'Test equipment kit' })
+    const kits = vi.mocked(api.listArmoryKits)
+    kits.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('common.forbiddenError'))
+    expect(screen.queryByDisplayValue('Test equipment')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('معدات اختبار')).not.toBeInTheDocument()
+    expect(api.createArmoryItem).not.toHaveBeenCalled()
   })
 
   it('omits a blank safe, sends counted zero, and saves ordinary kit membership', async () => {

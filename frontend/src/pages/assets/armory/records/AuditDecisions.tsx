@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
-import type { ArmoryDiscrepancyFilters, ArmoryDiscrepancyRead } from '@/lib/api'
+import type { ArmoryDiscrepancyFilters, ArmoryDiscrepancyPage, ArmoryDiscrepancyRead } from '@/lib/api'
 import { Ltr } from '../ArmoryLtr'
 import { useArmoryLocale } from '../armoryFormat'
-import { useArmoryDiscrepancies } from '../armoryQueries'
+import { isArmoryAccessError, useArmoryDiscrepancies } from '../armoryQueries'
 import { patchArmoryParams, readArmoryId } from '../armoryUrl'
 import { DecisionDialog } from './DecisionDialog'
 import { DecisionEvidence, DecisionHistory, DecisionSource } from './auditDecisionEvidence'
@@ -35,7 +35,17 @@ export function AuditDecisions({ safeId, canEdit }: { safeId: number | null; can
   const page = pages.status === status ? pages.page : 1
   const [target, setTarget] = useState<{ finding: ArmoryDiscrepancyRead; decisionId: number | null; status: Status } | null>(null)
   const [saved, setSaved] = useState(false)
-  if (target && (target.decisionId !== decisionId || target.status !== status)) setTarget(null)
+  const query = useArmoryDiscrepancies(decisionId === null
+    ? { ...(safeId !== null ? { safe_id: safeId } : {}), status, page }
+    : { discrepancy_id: decisionId, status: 'all' })
+  const scope = decisionId === null ? `${safeId}:${status}:${page}` : `decision:${decisionId}`
+  const [denial, setDenial] = useState<{ scope: string; error: Error } | null>(null)
+  const denied = denial?.scope === scope ? denial.error : null
+  // Keep showing the denial after the query removes its cached error.
+  if (!denied && query.error && isArmoryAccessError(query.error)) setDenial({ scope, error: query.error })
+  else if (denial && !denied) setDenial(null)
+  if (target && (denied || target.decisionId !== decisionId || target.status !== status)) setTarget(null)
+  const loadError = denied ?? query.error
 
   useEffect(() => {
     if (previousDetail.current === decisionId) return
@@ -52,6 +62,11 @@ export function AuditDecisions({ safeId, canEdit }: { safeId: number | null; can
     openerRef.current = opener
     setSaved(false)
     setTarget({ finding, decisionId, status })
+  }
+
+  function retry() {
+    setDenial(null)
+    void query.refetch()
   }
 
   return (
@@ -74,10 +89,10 @@ export function AuditDecisions({ safeId, canEdit }: { safeId: number | null; can
         )}
       </div>
       {saved && <p role="status" className="rounded-md bg-success-soft px-3 py-2 text-sm">{t('assets.armory.savedDecision')}</p>}
-      {decisionId === null ? (
-        <DecisionsList safeId={safeId} status={status} page={page} setPage={(next) => setPages({ status, page: next })} canEdit={canEdit} onRecord={startDecision} params={params} linkPrefix={id} />
+      {loadError ? <AuditLoadError error={loadError} onRetry={retry} /> : !query.data ? <AuditLoading /> : decisionId === null ? (
+        <DecisionsList data={query.data} setPage={(next) => setPages({ status, page: next })} canEdit={canEdit} onRecord={startDecision} params={params} linkPrefix={id} />
       ) : (
-        <DecisionDetail id={decisionId} canEdit={canEdit} onRecord={startDecision} />
+        <DecisionDetail data={query.data} id={decisionId} canEdit={canEdit} onRecord={startDecision} />
       )}
       {canEdit && target && (
         <DecisionDialog
@@ -96,10 +111,8 @@ export function AuditDecisions({ safeId, canEdit }: { safeId: number | null; can
   )
 }
 
-function DecisionsList({ safeId, status, page, setPage, canEdit, onRecord, params, linkPrefix }: {
-  safeId: number | null
-  status: Status
-  page: number
+function DecisionsList({ data, setPage, canEdit, onRecord, params, linkPrefix }: {
+  data: ArmoryDiscrepancyPage
   setPage(page: number): void
   canEdit: boolean
   onRecord: RecordAction
@@ -107,12 +120,9 @@ function DecisionsList({ safeId, status, page, setPage, canEdit, onRecord, param
   linkPrefix: string
 }) {
   const { t } = useTranslation()
-  const query = useArmoryDiscrepancies({ ...(safeId !== null ? { safe_id: safeId } : {}), status, page })
-  if (query.isError) return <AuditLoadError error={query.error} onRetry={() => void query.refetch()} />
-  if (!query.data) return <AuditLoading />
 
   const groups = new Map<string, ArmoryDiscrepancyRead[]>()
-  for (const finding of query.data.items) {
+  for (const finding of data.items) {
     const key = `${finding.source.id}:${finding.item.id}`
     const group = groups.get(key)
     if (group) group.push(finding)
@@ -126,17 +136,14 @@ function DecisionsList({ safeId, status, page, setPage, canEdit, onRecord, param
       ) : [...groups].map(([key, group]) => (
         <FindingGroup key={key} findings={group} canEdit={canEdit} onRecord={onRecord} params={params} linkPrefix={linkPrefix} />
       ))}
-      <AuditPageControls page={query.data.page} pageSize={query.data.page_size} total={query.data.total} onPage={setPage} />
+      <AuditPageControls page={data.page} pageSize={data.page_size} total={data.total} onPage={setPage} />
     </>
   )
 }
 
-function DecisionDetail({ id, canEdit, onRecord }: { id: number; canEdit: boolean; onRecord: RecordAction }) {
+function DecisionDetail({ data, id, canEdit, onRecord }: { data: ArmoryDiscrepancyPage; id: number; canEdit: boolean; onRecord: RecordAction }) {
   const { t } = useTranslation()
-  const query = useArmoryDiscrepancies({ discrepancy_id: id, status: 'all' })
-  if (query.isError) return <AuditLoadError error={query.error} onRetry={() => void query.refetch()} />
-  if (!query.data) return <AuditLoading />
-  const finding = query.data.items.find((row) => row.id === id)
+  const finding = data.items.find((row) => row.id === id)
   return finding ? (
     <FindingGroup findings={[finding]} canEdit={canEdit} onRecord={onRecord} />
   ) : <p className="rounded-md border border-border bg-surface p-4 text-sm text-muted-foreground">{t('assets.armory.errors.notFound.discrepancy')}</p>

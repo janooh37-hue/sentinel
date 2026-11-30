@@ -80,6 +80,12 @@ function ReceiveStockTask({ open, preset, safes, defaultSafeId, onOpenChange, on
   const [draft, setDraft] = useState(() => newReceiptDraft(preset, defaultSafeId))
   const [handledResume, setHandledResume] = useState<number | null>(null)
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
+  const [deniedRead, setDeniedRead] = useState<unknown>(null)
+  const dropDenied = useCallback((error: unknown) => {
+    setDeniedRead(error)
+    setDraft(newReceiptDraft({}, null))
+    setFocusRequest(null)
+  }, [])
   const appliedFocus = useRef<FocusRequest | null>(null)
   const addRef = useRef<HTMLButtonElement>(null)
   const missingRef = useRef<HTMLButtonElement>(null)
@@ -87,7 +93,9 @@ function ReceiveStockTask({ open, preset, safes, defaultSafeId, onOpenChange, on
   const suspending = useRef(false)
   const items = useArmoryItems()
   const mutation = useCreateArmoryReceipt()
-  const denied = isArmoryAccessError(mutation.error) || isArmoryAccessError(items.error)
+  const itemsDenied = isArmoryAccessError(items.error) ? items.error : null
+  if (itemsDenied && itemsDenied !== deniedRead) dropDenied(itemsDenied)
+  const denied = Boolean(deniedRead || itemsDenied) || isArmoryAccessError(mutation.error)
   const itemById = useMemo(() => new Map(items.data?.map(item => [item.id, item])), [items.data])
   const opening = draft.kind === 'opening'
   const safe = safes.find(row => row.id === draft.safeId)
@@ -271,7 +279,7 @@ function ReceiveStockTask({ open, preset, safes, defaultSafeId, onOpenChange, on
               {controlled && safe && <div className="col-span-full pt-1">
                 <ArmoryPersonPicker key={safe.id} purpose="witness" safeId={safe.id} label={t('assets.armory.witness')}
                   value={draft.witness} onChange={witness => changeDraft({ witness })} excludeIds={actorId ? [actorId] : undefined}
-                  disabled={mutation.isPending} />
+                  disabled={mutation.isPending} onDenied={dropDenied} />
               </div>}
             </section>
             <section className="min-w-0 space-y-2 md:col-start-1 md:row-start-1">

@@ -36,13 +36,13 @@ function mount() {
       <BulkReturnDialog open={open} safeId={testSafe.id} onOpenChange={setOpen} onSaved={onSaved} returnFocusRef={opener} />
     </>
   }
-  renderArmory(<ReturnHost />)
-  return onSaved
+  const { client } = renderArmory(<ReturnHost />)
+  return { onSaved, client }
 }
 
 it('rejects ambiguous suffixes and posts just the explicitly scanned line in a ready record', async () => {
   const post = vi.spyOn(api, 'createArmoryBulkReturn').mockResolvedValue(saved)
-  const onSaved = mount()
+  const { onSaved } = mount()
   const user = userEvent.setup()
   const scanner = await screen.findByRole('textbox', { name: 'Scan or type a return serial' })
   const first = screen.getByRole('checkbox', { name: /TEST-R-0001/ })
@@ -96,6 +96,35 @@ it('holds zero rounds until the shortfall and independent witness are fully reco
   }] }))
 })
 
+it('keeps shortfall evidence while the rounds count is cleared and holds the record until the count is entered again', async () => {
+  const post = vi.spyOn(api, 'createArmoryBulkReturn').mockResolvedValue(saved)
+  mount()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('checkbox', { name: /TEST-R-0001/ }))
+  const amount = screen.getByRole('spinbutton', { name: 'Rounds returned' })
+  await user.type(amount, '2')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'other')
+  await user.type(screen.getByRole('textbox', { name: 'Reference' }), 'TEST-INC-42')
+  await user.type(screen.getByRole('textbox', { name: 'Describe the reason' }), 'Test note')
+  await user.clear(amount)
+
+  expect(screen.getByRole('combobox', { name: 'Reason' })).toHaveValue('other')
+  expect(screen.getByRole('textbox', { name: 'Reference' })).toHaveValue('TEST-INC-42')
+  expect(screen.getByRole('textbox', { name: 'Describe the reason' })).toHaveValue('Test note')
+  expect(screen.getByRole('button', { name: 'Record returns' })).toBeDisabled()
+  expect(post).not.toHaveBeenCalled()
+
+  await user.type(amount, '3')
+  await user.click(await screen.findByRole('button', { name: /Test Witness/ }))
+  await user.click(screen.getByRole('button', { name: 'Record 1 return' }))
+  await waitFor(() => expect(post).toHaveBeenCalledExactlyOnceWith({ safe_id: 1, records: [{
+    assignment_id: 10, witness_employee_id: 'T-0003', lines: [
+      { assignment_line_id: 101, expected_remaining_qty: 1, returned_qty: 1, condition: 'ok', shortfall: null },
+      { assignment_line_id: 102, expected_remaining_qty: 9, returned_qty: 3, condition: null, shortfall: { reason: 'other', reference: 'TEST-INC-42', note: 'Test note' } },
+    ],
+  }] }))
+})
+
 it('records only the ready return and keeps the unfinished shortfall open after refresh', async () => {
   const load = vi.mocked(api.getArmoryShift)
   load.mockResolvedValueOnce(testShift).mockResolvedValue({ ...testShift, safes: [{
@@ -113,7 +142,7 @@ it('records only the ready return and keeps the unfinished shortfall open after 
       }],
     },
   }])
-  const onSaved = mount()
+  const { onSaved } = mount()
   const user = userEvent.setup()
   await user.click(await screen.findByRole('checkbox', { name: /TEST-S-0001/ }))
   await user.click(screen.getByRole('checkbox', { name: /TEST-R-0001/ }))
@@ -169,7 +198,7 @@ it('keeps staged shortfall evidence for review when the outstanding rounds chang
   const post = vi.spyOn(api, 'createArmoryBulkReturn')
     .mockRejectedValueOnce(new ApiError(409, 'armory_stale_return', 'Backend-only message'))
     .mockResolvedValueOnce(saved)
-  const onSaved = mount()
+  const { onSaved } = mount()
   const user = userEvent.setup()
   await user.type(await screen.findByRole('spinbutton', { name: 'Rounds returned' }), '1')
   await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'other')
@@ -221,6 +250,32 @@ it('does not open or fetch for an edit-only principal', () => {
   expect(api.getArmoryShift).not.toHaveBeenCalled()
 })
 
+it('drops the draft and the chosen witness when the witness list refresh returns 403', async () => {
+  const people = vi.mocked(api.listArmoryPeople)
+  const post = vi.spyOn(api, 'createArmoryBulkReturn')
+  let deny: (error: Error) => void = () => {}
+  const { client } = mount()
+  const user = userEvent.setup()
+  await user.type(await screen.findByRole('spinbutton', { name: 'Rounds returned' }), '0')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'other')
+  await user.type(screen.getByRole('textbox', { name: 'Reference' }), 'TEST-A1')
+  await user.type(screen.getByRole('textbox', { name: 'Describe the reason' }), 'Test note')
+  const witness = await screen.findByRole('button', { name: /Test Witness/ })
+  // A background refresh of the cached witness list is still open when the witness is chosen.
+  const calls = people.mock.calls.length
+  people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+  void client.invalidateQueries({ predicate: query => query.queryKey[2] === 'people' })
+  await waitFor(() => expect(people).toHaveBeenCalledTimes(calls + 1))
+  await user.click(witness)
+  deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+  expect(screen.queryByText('Test Witness')).not.toBeInTheDocument()
+  expect(screen.queryByRole('spinbutton', { name: 'Rounds returned' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Record/ })).not.toBeInTheDocument()
+  expect(post).not.toHaveBeenCalled()
+})
+
 it('requires reconfirmation when an unposted line changes after a successful partial return', async () => {
   const refreshed = { ...issue, lines: [firearmLine, { ...roundsLine, remaining_qty: 8 }, slingLine] }
   const returned = [{
@@ -245,7 +300,7 @@ it('requires reconfirmation when an unposted line changes after a successful par
       }],
     },
   }]).mockResolvedValueOnce(returned)
-  const onSaved = mount()
+  const { onSaved } = mount()
   const user = userEvent.setup()
   await user.click(await screen.findByRole('checkbox', { name: /TEST-S-0001/ }))
   await user.type(screen.getByRole('spinbutton', { name: 'Rounds returned' }), '2')

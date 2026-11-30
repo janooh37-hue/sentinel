@@ -1,5 +1,7 @@
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
+import { useEffect, useReducer } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, api, type ArmoryCountRead, type ArmoryMonthlyCountDraftRead } from '@/lib/api'
@@ -43,6 +45,22 @@ async function chooseWitness(user: UserEvent) {
   // A result is choosable only once the typed search settles.
   await waitFor(() => expect(screen.getByRole('button', { name: /Test Witness/ })).toBeEnabled())
   await user.click(screen.getByRole('button', { name: /Test Witness/ }))
+}
+
+function renderCount(onClose: () => void) {
+  let client!: QueryClient
+  let update!: () => void
+  function CountWithClient() {
+    const queryClient = useQueryClient()
+    const [, forceRender] = useReducer((version: number) => version + 1, 0)
+    useEffect(() => {
+      client = queryClient
+      update = forceRender
+    }, [queryClient, forceRender])
+    return <MonthlyCountDialog safeId={7} open onClose={onClose} />
+  }
+  renderAudit(<CountWithClient />)
+  return { client, rerender: () => act(update) }
 }
 
 describe('MonthlyCountDialog', () => {
@@ -105,6 +123,60 @@ describe('MonthlyCountDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Discard' }))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(api.createArmoryMonthlyCount).not.toHaveBeenCalled()
+  })
+
+  it('drops the observations and chosen witness when the witness list refresh returns 403', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const people = vi.mocked(api.listArmoryPeople)
+    const { client } = renderCount(onClose)
+    const witness = await screen.findByRole('button', { name: /Test Witness/ })
+    let deny!: (error: Error) => void
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.type(screen.getByLabelText('Counted quantity'), '1')
+    await user.click(witness)
+    expect(screen.getByText('Test Witness')).toBeVisible()
+    expect(screen.getByLabelText('Counted quantity')).toHaveValue('1')
+    deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(screen.queryByText('Test Witness')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Counted quantity')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Units without a serial number')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save monthly count' })).not.toBeInTheDocument()
+    expect(api.createArmoryMonthlyCount).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the draft and discard prompt hidden across renders after a count draft refresh returns 403', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const { client, rerender } = renderCount(onClose)
+
+    await user.type(await screen.findByLabelText('Counted quantity'), '1')
+    await user.click(await screen.findByRole('button', { name: /Test Witness/ }))
+    expect(screen.getByText('Test Witness')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('alertdialog', { name: 'Discard this count?' })).toBeVisible()
+    vi.mocked(api.getArmoryMonthlyCountDraft).mockRejectedValueOnce(
+      new ApiError(403, 'forbidden', 'Untranslated backend message'),
+    )
+    void client.invalidateQueries({ queryKey: ['armory'] })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    rerender()
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(screen.queryByText('Test Witness')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Counted quantity')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save monthly count' })).not.toBeInTheDocument()
+    expect(api.createArmoryMonthlyCount).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('refreshes a stale draft and retains observations only after a choice, without replaying the write', async () => {

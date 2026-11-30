@@ -35,8 +35,8 @@ function mount() {
       <ShiftCheckDialog open={open} safeId={testSafe.id} onOpenChange={setOpen} onPausedChange={onPausedChange} onSaved={onSaved} returnFocusRef={opener} />
     </>
   }
-  renderArmory(<CheckHost />)
-  return { onPausedChange, onSaved }
+  const { client } = renderArmory(<CheckHost />)
+  return { onPausedChange, onSaved, client }
 }
 
 async function chooseWitness(user: UserEvent) {
@@ -44,6 +44,30 @@ async function chooseWitness(user: UserEvent) {
   expect(screen.queryByRole('button', { name: /Test Armorer/ })).not.toBeInTheDocument()
   await user.click(witness)
 }
+
+it('drops the observations and the chosen witness when the witness list refresh returns 403', async () => {
+  const people = vi.mocked(api.listArmoryPeople)
+  const post = vi.spyOn(api, 'createArmoryShiftCheck')
+  let deny: (error: Error) => void = () => {}
+  const { client } = mount()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('checkbox', { name: 'TEST-R-0001' }))
+  await user.click(screen.getByRole('button', { name: 'Review check' }))
+  const witness = await screen.findByRole('button', { name: /Test Witness/ })
+  // A background refresh of the cached witness list is still open when the witness is chosen.
+  const calls = people.mock.calls.length
+  people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+  void client.invalidateQueries({ predicate: query => query.queryKey[2] === 'people' })
+  await waitFor(() => expect(people).toHaveBeenCalledTimes(calls + 1))
+  await user.click(witness)
+  deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+  expect(screen.queryByText('Test Witness')).not.toBeInTheDocument()
+  expect(screen.queryByText('TEST-S-0001')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument()
+  expect(post).not.toHaveBeenCalled()
+})
 
 it('observes only ticked serials and needs an explicit missing report to post', async () => {
   const post = vi.spyOn(api, 'createArmoryShiftCheck').mockResolvedValue(savedCount)

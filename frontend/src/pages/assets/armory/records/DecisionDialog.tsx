@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -32,6 +32,14 @@ export function DecisionDialog(props: DecisionDialogProps): React.JSX.Element {
   return <DecisionForm key={`${principal}:${props.discrepancy.id}`} {...props} />
 }
 
+function useDecisionItem(itemId: number | null, safeId: number | null, onDenied: (error: unknown) => void) {
+  const item = useArmoryItem(itemId, safeId)
+  const itemAccessError = isArmoryAccessError(item.error) ? item.error : null
+  // Report the denial after the item query commits its cache eviction.
+  useEffect(() => { if (itemAccessError) onDenied(itemAccessError) }, [itemAccessError, onDenied])
+  return { item, itemAccessError }
+}
+
 function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: DecisionDialogProps) {
   const { t, name } = useArmoryLocale()
   const { user } = useAuth()
@@ -40,11 +48,14 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
   const [note, setNote] = useState('')
   const [witness, setWitness] = useState<ArmoryPersonCandidateRead | null>(null)
   const [allocation, setAllocation] = useState<Record<number, string>>({})
+  const [denied, setDenied] = useState<unknown>(null)
   const mutation = useDecideArmoryDiscrepancy()
   const difference = discrepancy.observed_qty - discrepancy.expected_qty
   const needsBatches = discrepancy.kind === 'monthly_quantity' && discrepancy.item.kind === 'expiry'
     && ((difference > 0 && outcome === 'found') || (difference < 0 && outcome === 'lost'))
-  const item = useArmoryItem(needsBatches ? discrepancy.item.id : null, difference < 0 ? discrepancy.safe.id : null)
+  const { item, itemAccessError } = useDecisionItem(
+    needsBatches && !denied ? discrepancy.item.id : null, difference < 0 ? discrepancy.safe.id : null, setDenied,
+  )
   const knownBatches = new Map<number, ArmoryBatchRef>()
   if (needsBatches && !item.isError && item.data) {
     for (const { batch } of item.data.batches) knownBatches.set(batch.id, batch)
@@ -72,7 +83,9 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
   const batchError = needsBatches && error instanceof ApiError && code === 'armory_invalid_input'
     && typeof error.details.field === 'string' && /^batches(?:\.|$)/.test(error.details.field)
   const invalidWitness = code === 'armory_invalid_witness'
-  const noAccess = isArmoryAccessError(error)
+  const accessError = denied || itemAccessError || (isArmoryAccessError(error) ? error : null)
+  const noAccess = Boolean(accessError)
+  const formError = accessError || (!batchError && !invalidWitness ? error : null)
   const unavailable = noAccess || conflict || code === 'armory_second_user_required' || code === 'armory_actor_employee_required'
   const disabled = mutation.isPending || unavailable
   const hasRequired = outcome !== null && discrepancy.allowed_outcomes.includes(outcome) && note.trim() !== '' && witness !== null
@@ -115,9 +128,9 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
         </DialogHeader>
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
           <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4">
-            {error && !batchError && !invalidWitness && (
-              <p role="alert" className="rounded-md bg-accent-soft px-3 py-2 text-sm text-destructive-text">{armoryErrorMessage(error)}</p>
-            )}
+            {formError ? (
+              <p role="alert" className="rounded-md bg-accent-soft px-3 py-2 text-sm text-destructive-text">{armoryErrorMessage(formError)}</p>
+            ) : null}
             {!noAccess && (
               <>
                 <DecisionQuantities finding={discrepancy} />
@@ -192,6 +205,7 @@ function DecisionForm({ discrepancy, onClose, onSaved, onRestoreFocus }: Decisio
                   excludeIds={excluded}
                   disabled={disabled}
                   onChange={(next) => { setWitness(next); if (invalidWitness) mutation.reset() }}
+                  onDenied={setDenied}
                 />
                 {error && invalidWitness && <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(error)}</p>}
               </>

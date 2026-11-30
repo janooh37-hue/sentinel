@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
@@ -10,26 +10,27 @@ import { ARMORY_EDIT_CAP, ARMORY_VIEW_CAP } from '@/lib/armory'
 import i18n from '@/lib/i18n'
 
 import { GuardQualificationDialog } from './GuardQualificationDialog'
-import { testFormerGuard, testGuard } from './guardsFixtures'
+import { testCandidate, testEmployee, testFormerGuard, testGuard } from './guardsFixtures'
 
 vi.mock(import('@/lib/api'), async (importOriginal) => {
   const actual = await importOriginal()
-  return { ...actual, api: { ...actual.api, getArmoryGuard: vi.fn(), saveArmoryQualification: vi.fn() } }
+  return { ...actual, api: { ...actual.api, getArmoryGuard: vi.fn(), listArmoryPeople: vi.fn(), saveArmoryQualification: vi.fn() } }
 })
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ isLoading: false, has: (cap: string) => cap === ARMORY_VIEW_CAP || cap === ARMORY_EDIT_CAP }),
 }))
 vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ status: 'authed', user: { id: 21 } }) }))
 
-function mount(employeeId = 'T-0001') {
+function mount(employeeId: string | null = 'T-0001') {
   const onClose = vi.fn()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   function DialogUnderTest() {
     const [open, setOpen] = useState(true)
     return <GuardQualificationDialog employeeId={employeeId} open={open} onClose={(saved) => { onClose(saved); setOpen(false) }} />
   }
-  render(<QueryClientProvider client={client}><I18nextProvider i18n={i18n}><DialogUnderTest /></I18nextProvider></QueryClientProvider>)
-  return { onClose }
+  const ui = (session = 0) => <QueryClientProvider client={client}><I18nextProvider i18n={i18n}><DialogUnderTest key={session} /></I18nextProvider></QueryClientProvider>
+  const { rerender } = render(ui())
+  return { client, onClose, rerender: () => rerender(ui()), reopen: () => rerender(ui(1)) }
 }
 
 beforeEach(async () => {
@@ -40,6 +41,15 @@ beforeEach(async () => {
 })
 
 afterEach(() => { vi.useRealTimers() })
+
+async function expectDenied(personName: string) {
+  expect(await screen.findByRole('alert', { name: '' })).toHaveTextContent(/^Something went wrong$/)
+  expect(screen.queryByText(personName)).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Course round')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Licence security number')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Licence expiry')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+}
 
 describe('GuardQualificationDialog', () => {
   it('saves the qualification using the exact ETag from the guard read', async () => {
@@ -55,6 +65,65 @@ describe('GuardQualificationDialog', () => {
       course_round: 5, licence_number: 'TEST-LICENCE-B', licence_expires_on: '2032-06-01',
     }, '"3"')
     await waitFor(() => expect(onClose).toHaveBeenCalledExactlyOnceWith(true))
+  })
+
+  it('drops the draft and the chosen employee when the people list refresh returns 403', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getArmoryGuard).mockResolvedValue({ data: testEmployee, etag: '"0"' })
+    const people = vi.mocked(api.listArmoryPeople).mockResolvedValueOnce([testCandidate])
+    const { client, onClose } = mount(null)
+    const employee = await screen.findByRole('button', { name: /Test Employee Two/ })
+    let deny!: (error: Error) => void
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.click(employee)
+    const licence = await screen.findByLabelText('Licence security number')
+    await user.type(licence, 'UNSAVED-LICENCE')
+    fireEvent.change(screen.getByLabelText('Licence expiry'), { target: { value: '2032-06-01' } })
+    expect(licence).toHaveValue('UNSAVED-LICENCE')
+    expect(screen.getByText('Test Employee Two')).toBeVisible()
+    deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+
+    await expectDenied('Test Employee Two')
+    expect(api.saveArmoryQualification).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
+  it('keeps the draft hidden after a denied guard refresh until the dialog is reopened', async () => {
+    const user = userEvent.setup()
+    const guard = vi.mocked(api.getArmoryGuard).mockResolvedValue({ data: testEmployee, etag: '"0"' })
+    vi.mocked(api.listArmoryPeople).mockResolvedValue([testCandidate])
+    const { client, rerender, reopen } = mount(null)
+    await user.click(await screen.findByRole('button', { name: /Test Employee Two/ }))
+    await user.type(await screen.findByLabelText('Course round'), '5')
+    guard.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+
+    await expectDenied('Test Employee Two')
+    rerender()
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    await act(async () => { await client.invalidateQueries({ queryKey: ['armory'] }) })
+    await expectDenied('Test Employee Two')
+    expect(api.saveArmoryQualification).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    reopen()
+    await user.click(await screen.findByRole('button', { name: /Test Employee Two/ }))
+    expect(await screen.findByLabelText('Course round')).toHaveValue('')
+  })
+
+  it('drops the draft and the guard details when saving returns 403', async () => {
+    const user = userEvent.setup()
+    const save = vi.mocked(api.saveArmoryQualification).mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    mount()
+    const licence = await screen.findByLabelText('Licence security number')
+    fireEvent.change(licence, { target: { value: 'UNSAVED-LICENCE' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await expectDenied('Test Guard One')
+    expect(save).toHaveBeenCalledTimes(1)
   })
 
   async function conflictOnSave() {

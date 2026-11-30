@@ -1,13 +1,15 @@
-import { screen, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
+import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import { ARMORY_EDIT_CAP, ARMORY_VIEW_CAP } from '@/lib/armory'
 import i18n from '@/lib/i18n'
 import { AuditPane } from './AuditPane'
-import { renderAudit, testAccessory, testCount, testDiscrepancy, testSafe } from './auditTestFixtures'
+import { renderAudit, testAccessory, testCandidate, testCount, testDiscrepancy, testSafe, testWitness } from './auditTestFixtures'
 
 const caps = vi.hoisted(() => ({ view: true, edit: true }))
 vi.mock('@/lib/useCapabilities', () => ({
@@ -35,6 +37,30 @@ vi.mock(import('@/lib/api'), async (importOriginal) => {
 function LocationSearch() {
   const { search } = useLocation()
   return <output data-testid="search">{search}</output>
+}
+
+function mountDecisionAudit(href?: string) {
+  let client!: QueryClient
+  let rerender!: () => void
+  function Harness() {
+    const queryClient = useQueryClient()
+    useEffect(() => { client = queryClient }, [queryClient])
+    const [, setRevision] = useState(0)
+    useEffect(() => { rerender = () => setRevision((revision) => revision + 1) }, [])
+    return <AuditPane safeId={7} />
+  }
+  renderAudit(<Harness />, href)
+  return { client, rerender }
+}
+
+async function openDecisionDraft(user: UserEvent) {
+  await user.click(await screen.findByRole('button', { name: 'Record decision' }))
+  const dialog = screen.getByRole('dialog')
+  await user.click(screen.getByRole('radio', { name: 'Found' }))
+  fireEvent.change(screen.getByLabelText('Decision note'), { target: { value: 'Unsaved decision' } })
+  await user.click(await screen.findByRole('button', { name: /Test Witness/ }))
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  return dialog
 }
 
 beforeEach(async () => {
@@ -89,6 +115,49 @@ describe('AuditPane', () => {
     expect(screen.getByRole('link', { name: 'TEST-CHECK-01' })).toHaveAttribute(
       'href', '/holdings/armory?tab=audit&pane=counts&count=42',
     )
+  })
+
+  it.each([
+    ['list', '/holdings/armory?tab=audit'],
+    ['detail', '/holdings/armory?tab=audit&decision=51'],
+  ])('closes the decision draft when the discrepancies %s refresh returns 403', async (_, href) => {
+    const user = userEvent.setup()
+    vi.mocked(api.listArmoryPeople).mockResolvedValue([testCandidate(testWitness)])
+    const { client, rerender } = mountDecisionAudit(href)
+    const dialog = await openDecisionDraft(user)
+
+    vi.mocked(api.listArmoryDiscrepancies).mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+
+    expect(await screen.findByRole('alert', { hidden: true })).toHaveTextContent(/^Something went wrong$/)
+    expect(dialog).not.toBeInTheDocument()
+    act(rerender)
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(screen.queryByLabelText('Decision note')).not.toBeInTheDocument()
+    expect(screen.queryByText('Test Witness')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Record decision' })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the decision draft when the discrepancies list refresh returns 500', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listArmoryPeople).mockResolvedValue([testCandidate(testWitness)])
+    const { client, rerender } = mountDecisionAudit()
+    client.setQueryDefaults(['armory'], { retryDelay: 0 })
+    act(rerender)
+    const dialog = await openDecisionDraft(user)
+
+    vi.mocked(api.listArmoryDiscrepancies).mockRejectedValue(new ApiError(500, 'server_error', 'Untranslated backend message'))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+
+    expect(await screen.findByRole('alert', { hidden: true })).toHaveTextContent(/^Something went wrong$/)
+    expect(dialog).toBeVisible()
+    expect(screen.getByLabelText('Decision note')).toHaveValue('Unsaved decision')
+    expect(screen.getByText('Test Witness')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
   it('shows open evidence but no decision action to a viewer', async () => {
