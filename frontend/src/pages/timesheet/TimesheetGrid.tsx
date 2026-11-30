@@ -53,6 +53,7 @@ import type {
 import { cn } from '@/lib/utils'
 
 import { CodePicker } from './CodePicker'
+import { MissingNationality } from './NationalityPicker'
 import { RowTally } from './RowTally'
 import { CODES, type Code, type CodeSlug, isCode, slugOf } from './codes'
 import { DAYS, ID_COLUMNS, SPAN } from './columns'
@@ -258,6 +259,7 @@ interface GridRowProps {
   codes: readonly (string | null)[]
   daysInMonth: number
   designation: string | null
+  closed: boolean
   /** The whole sheet is read-only: cells keep the ring but lose the cursor. */
   locked: boolean
   selected: boolean
@@ -282,6 +284,7 @@ const GridRow = memo(function GridRow({
   codes,
   daysInMonth,
   designation,
+  closed,
   locked,
   selected,
   filterCode,
@@ -357,8 +360,14 @@ const GridRow = memo(function GridRow({
           </span>
         )}
       </td>
-      <td className="ts-c-nat" title={row.nationality_en ?? undefined}>
-        {row.nationality_en ?? '—'}
+      <td
+        className="ts-c-nat focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+        title={row.nationality_en ?? undefined}
+        data-ts-nationality-field
+        tabIndex={-1}
+      >
+        {row.nationality_en ??
+          (closed ? '—' : <MissingNationality employeeId={row.employee_id} compact />)}
         {flag}
       </td>
       {/* In roster edit mode the designation cell becomes the handle for the
@@ -1557,6 +1566,7 @@ export function TimesheetGrid({
                 codes={codesOf(line.row)}
                 daysInMonth={daysInMonth}
                 designation={statistics ? line.row.designation_ar : line.row.designation_en}
+                closed={closed}
                 locked={!editable}
                 selected={selected === line.row.employee_id}
                 filterCode={activeFilterCode}

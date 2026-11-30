@@ -514,9 +514,17 @@ def test_an_employee_without_a_designation_blocks_the_download(db_session, guard
 
 
 def test_an_unmapped_nationality_blocks_the_download(db_session, guards):
-    db_session.get(Employee, "G1001").nationality = "فرنسا"
+    db_session.get(Employee, "G1001").nationality = "غير معروف"
     db_session.commit()
     assert {i.kind for i in svc.build_month(db_session, 2026, 7).blocking} == {"no_nationality"}
+
+
+def test_a_variant_spelling_resolves_through_the_country_catalog(db_session, guards):
+    db_session.get(Employee, "G1001").nationality = "السعوديه"
+    db_session.commit()
+    grid = svc.build_month(db_session, 2026, 7)
+    assert grid.blocking == []
+    assert next(r for r in grid.rows if r.employee_id == "G1001").nationality_en == "KSA"
 
 
 @pytest.mark.parametrize("status", ["Active", "Loaned"])
@@ -675,9 +683,9 @@ def _guard(db, employee_id, *, doj=date(2024, 1, 1), end_date=None, rank=15):
     """One roster member on the main sheet, with the dates that make the edges.
 
     ``id`` is the Employee primary key (``models.py:60``) — there is no
-    ``employee_id`` attribute on Employee. ``nationality`` must be one of the
-    fifteen Arabic values ``NATIONALITY_EN`` maps, or every test using this
-    helper picks up a spurious ``no_nationality`` blocking issue.
+    ``employee_id`` attribute on Employee. ``nationality`` must be a country the
+    catalog resolves (``nationality_en``), or every test using this helper picks
+    up a spurious ``no_nationality`` blocking issue.
     """
     designation = db.query(TimesheetDesignation).filter_by(rank_order=rank).one()
     db.add(
@@ -1290,7 +1298,7 @@ def test_re_closing_a_month_reproduces_the_first_seal(db_session, guards):
 def test_a_closed_month_survives_live_drift(db_session, guards):
     svc.close_month(db_session, 2026, 7)
     _add_assignment(db_session, "G1001", None, date(2026, 8, 1))
-    db_session.get(Employee, "G1002").nationality = "فرنسا"
+    db_session.get(Employee, "G1002").nationality = "غير معروف"
     db_session.commit()
 
     grid = svc.build_month(db_session, 2026, 7)
@@ -1303,7 +1311,7 @@ def test_a_closed_month_survives_live_drift(db_session, guards):
 def test_a_gap_sealed_into_the_month_is_still_reported(db_session, guards):
     """The seal's preflight is the frozen row, not an empty list."""
     _add_assignment(db_session, "G1001", None, date(2026, 7, 1))
-    db_session.get(Employee, "G1002").nationality = "فرنسا"
+    db_session.get(Employee, "G1002").nationality = "غير معروف"
     db_session.commit()
     svc.close_month(db_session, 2026, 7)
 

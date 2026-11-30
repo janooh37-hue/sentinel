@@ -551,7 +551,7 @@ def test_export_preflights_both_sheets_before_sealing(client, db_session):
         Employee(
             id="G2000",
             name_en="UNKNOWN NATIONALITY DRIVER",
-            nationality="India",
+            nationality="غير معروف",  # India is a real catalog country now
             doj=date(2020, 1, 1),
         )
     )

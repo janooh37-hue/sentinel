@@ -27,6 +27,7 @@ import { Link } from 'react-router-dom'
 import type { TimesheetIssue, TimesheetRemoved } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
+import { NationalityRepairHint } from '../NationalityPicker'
 import type { RosterEdge } from '../useTimesheet'
 
 export interface ChecksPanelProps {
@@ -53,8 +54,8 @@ export interface ChecksPanelProps {
    */
   rosterEmployeeIds: ReadonlySet<string>
   onAcknowledge: (employeeId: string) => void
-  /** Clears any code filter, selects the row, scrolls to it, marks it. */
-  onShowRow: (employeeId: string) => void
+  /** Clears any code filter and jumps to the row or its nationality control. */
+  onShowRow: (employeeId: string, target?: 'nationality') => void
 }
 
 export function ChecksPanel({
@@ -110,6 +111,12 @@ export function ChecksPanel({
         ? t('timesheet.statOverflow', { count: item.count })
         : item.detail
     const jumpable = employeeId !== '' && rosterEmployeeIds.has(employeeId)
+    const openNationalityIssue = !closed && item.kind === 'no_nationality'
+    const repair = jumpable && openNationalityIssue
+    const showRow = () => {
+      if (repair) onShowRow(employeeId, 'nationality')
+      else onShowRow(employeeId)
+    }
     return (
       <div
         key={`${employeeId}|${item.kind}|${item.detail}|${ordinal}`}
@@ -125,33 +132,42 @@ export function ChecksPanel({
         >
           {stop ? t('timesheet.blocking') : t('timesheet.warning')}
         </span>
+        {/* The id is the shortest way to the row, for the operator who reads
+            the number before the sentence. A month-level finding names nobody. */}
         {employeeId &&
           (jumpable ? (
             <button
               type="button"
-              dir="ltr"
-              onClick={() => onShowRow(employeeId)}
+              dir={repair ? undefined : 'ltr'}
+              onClick={showRow}
               className={cn(
-                who,
+                repair ? 'inline-flex min-w-0 max-w-full items-baseline gap-2.5 text-start' : who,
                 'rounded-sm underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               )}
             >
-              {employeeId}
+              {repair ? (
+                <>
+                  <span dir="ltr" className={who}>{employeeId}</span>
+                  <span className="min-w-0 font-semibold">{kind}</span>
+                </>
+              ) : employeeId}
             </button>
           ) : (
             <span dir="ltr" className={who}>
               {employeeId}
             </span>
           ))}
-        <b className="shrink-0 font-semibold">{kind || detail}</b>
+        {!repair && <b className="min-w-0 max-w-full font-semibold">{kind || detail}</b>}
+        {openNationalityIssue && <NationalityRepairHint />}
         {kind !== '' && detail !== '' && <span className="min-w-0 text-muted-foreground">{detail}</span>}
         {employeeId && (
           <span className="ms-auto flex shrink-0 items-center gap-1.5">
             {jumpable && (
-              <button type="button" onClick={() => onShowRow(employeeId)} className={action}>
+              <button type="button" onClick={showRow} className={action}>
                 {t('timesheet.showRow')}
               </button>
             )}
+            {/* §9: the rows link to the employee that fixes it. */}
             <Link to={`/employees/${encodeURIComponent(employeeId)}`} className={action}>
               {t('timesheet.openRecord')}
             </Link>

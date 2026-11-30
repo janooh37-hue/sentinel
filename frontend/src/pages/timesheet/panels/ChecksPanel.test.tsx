@@ -12,7 +12,11 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
+import { useCapabilities } from '@/lib/useCapabilities'
+
 import { ChecksPanel } from './ChecksPanel'
+
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: vi.fn() }))
 
 function wrap(ui: React.ReactNode, qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   // The panels link to the employee record now (UI spec §9), so the wrapper
@@ -112,6 +116,38 @@ describe('ChecksPanel', () => {
     expect(issue.queryByText('Server detail')).not.toBeInTheDocument()
     expect(issue.queryByRole('link', { name: /open record/i })).not.toBeInTheDocument()
     expect(issue.queryByRole('button', { name: /show row/i })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { canEditEmployees: true, closed: false },
+    { canEditEmployees: false, closed: false },
+    { canEditEmployees: true, closed: true },
+    { canEditEmployees: false, closed: true },
+  ])('guides nationality repair only on open months (employee edit: $canEditEmployees, closed: $closed)', ({
+    canEditEmployees,
+    closed,
+  }) => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      capabilities: new Set(canEditEmployees ? ['employees.edit'] : []),
+      isLoading: false,
+      has: (cap) => canEditEmployees && cap === 'employees.edit',
+    })
+    const detail = 'NAWAF AL BALUSHI: nationality "unknown" is not a recognised country.'
+    renderPanel(
+      <ChecksPanel
+        {...props}
+        closed={closed}
+        blocking={[{ employee_id: 'G7099', kind: 'no_nationality', detail }]}
+      />,
+    )
+
+    const finding = within(screen.getByTestId('check-issue-G7099-no_nationality-0'))
+    expect(finding.getByText('Nationality not recognised')).toBeInTheDocument()
+    expect(finding.getByText(detail)).toBeInTheDocument()
+    expect(finding.queryByText("Choose this employee's country") !== null).toBe(!closed && canEditEmployees)
+    expect(finding.queryByText('Ask someone who can edit employees to set it') !== null).toBe(
+      !closed && !canEditEmployees,
+    )
   })
 
   it('keeps duplicate employee and issue kinds addressable by ordinal', async () => {

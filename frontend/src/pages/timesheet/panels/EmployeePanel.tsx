@@ -28,6 +28,7 @@ import { Link } from 'react-router-dom'
 import type { TimesheetRow, TimesheetVariant } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
+import { MissingNationality } from '../NationalityPicker'
 import { CODES, slugOf, tallyOf } from '../codes'
 import { employeeWorkbookName, spanMonthLabels } from '../useTimesheet'
 
@@ -315,9 +316,20 @@ export function EmployeePanel({
                 {target.employee_id}
               </Link>
             </div>
-            <div className="text-[0.74em] text-muted-foreground">
+            <div
+              className="text-[0.74em] text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+              data-ts-nationality-field
+              tabIndex={-1}
+            >
               {designationOf(target)}
-              {target.nationality_en ? ` · ${target.nationality_en}` : ''} ·{' '}
+              {target.nationality_en
+                ? ` · ${target.nationality_en}`
+                : target.nationality_en === null && !closed && (
+                    <>
+                      {' · '}
+                      <MissingNationality key={target.employee_id} employeeId={target.employee_id} />
+                    </>
+                  )}{' · '}
               <span className="[unicode-bidi:isolate]">
                 {t('timesheet.employee.printedRow', { no: target.row_no })}
               </span>

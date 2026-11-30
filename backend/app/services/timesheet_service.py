@@ -570,7 +570,7 @@ def _blocking_issues(
                     employee.id,
                     "no_nationality",
                     f"{employee.name_en}: nationality {employee.nationality or '(blank)'} "
-                    "has no English label.",
+                    "is not a recognised country.",
                 )
             )
     return issues

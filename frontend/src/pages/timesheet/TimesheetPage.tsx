@@ -130,9 +130,10 @@ const NO_ROWS: readonly TimesheetRow[] = []
  * at the 26px floor of `--cell`'s clamp under ~1406px, so the sheet scrolls
  * sideways whatever this column does; `xl` is the project's own stop nearest
  * that point, and it is the one the rest of the shell already switches on.
- * Read ONCE, at mount: after that the operator's own answer stands.
+ * The rail default is read at mount; after that the operator's own answer stands.
  */
 const NARROW = '(max-width: 1279px)'
+const PHONE = '(width < 48rem)'
 
 /**
  * The short structural pulse a filter match or a row jump lands with. Keyframed
@@ -195,7 +196,12 @@ export function TimesheetPage(): React.JSX.Element {
    * arrives from somewhere else on the page and has to announce where it
    * landed; clicking rows would otherwise flash the sheet all day.
    */
-  const [cue, setCue] = useState<{ id: string; tick: number; jumped: boolean } | null>(null)
+  const [cue, setCue] = useState<{
+    id: string
+    tick: number
+    jumped: boolean
+    nationality?: 'grid' | 'panel'
+  } | null>(null)
 
   const grid = useTimesheetGrid(params)
   /**
@@ -235,7 +241,9 @@ export function TimesheetPage(): React.JSX.Element {
 
   const rows = grid.rows
   const [filter, setFilter] = useState<{ code: CodeSlug; index: number } | null>(null)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const dockRef = useRef<HTMLDivElement | null>(null)
   const filterCode = filter?.code ?? null
   const filterBarRef = useRef<HTMLDivElement | null>(null)
   const focusedFilterCode = useRef<CodeSlug | null>(null)
@@ -599,11 +607,28 @@ export function TimesheetPage(): React.JSX.Element {
    * A finding's row, from the side glance. It clears the filter first: the man
    * a check names is not necessarily in the filtered set, and a jump that
    * lands on a hidden row is a jump to nothing.
+   * For a nationality check, narrow screens use the dock's employee preview:
+   * the pinned name columns can take up the entire width of the grid.
    */
-  const onShowRow = useCallback((employeeId: string) => {
+  const onShowRow = useCallback((employeeId: string, target?: 'nationality') => {
+    const openEmployee = target === 'nationality' && window.matchMedia(NARROW).matches
+    if (openEmployee) {
+      // The Checks action unmounts when the dock opens; leave a surviving
+      // trigger for the dock to restore when the preview is dismissed.
+      dockRef.current?.querySelector<HTMLElement>('[data-ts-employee-trigger]')?.focus()
+    }
     setFilter(null)
-    setUi((prev) => ({ ...prev, selected: employeeId }))
-    setCue((prev) => ({ id: employeeId, tick: (prev?.tick ?? 0) + 1, jumped: true }))
+    setUi((prev) => ({
+      ...prev,
+      selected: employeeId,
+      ...(openEmployee ? { panel: 'employee', query: '' } : {}),
+    }))
+    setCue((prev) => ({
+      id: employeeId,
+      tick: (prev?.tick ?? 0) + 1,
+      jumped: true,
+      nationality: target === 'nationality' ? (openEmployee ? 'panel' : 'grid') : undefined,
+    }))
   }, [])
 
   const onGlanceTab = useCallback((tab: GlanceTab) => {
@@ -623,6 +648,11 @@ export function TimesheetPage(): React.JSX.Element {
   const onOpenChecks = useCallback(() => {
     setUi((prev) => ({ ...prev, panel: null }))
     setGlance({ tab: 'checks', collapsed: false })
+    // The phone can scroll its wrapped toolbar above the view. Bring the
+    // sheet body (and the newly expanded checks) up above the sticky dock.
+    if (window.matchMedia(PHONE).matches) {
+      bodyRef.current?.scrollIntoView({ block: 'start', inline: 'nearest' })
+    }
   }, [])
 
 
@@ -823,7 +853,7 @@ export function TimesheetPage(): React.JSX.Element {
       }
     }
     if (cue && cue.id === ui.selected) {
-      return { id: cue.id, key: `cue:${cue.tick}`, mark: cue.jumped }
+      return { id: cue.id, key: `cue:${cue.tick}`, mark: cue.jumped, nationality: cue.nationality }
     }
     if (ui.selected) return { id: ui.selected, key: `selection:${ui.selected}`, mark: false }
     return null
@@ -835,14 +865,19 @@ export function TimesheetPage(): React.JSX.Element {
       return
     }
     if (scrollTarget.current === scrollIntent.key) return
-    const row = scrollRef.current?.querySelector<HTMLElement>(
-      `tr[data-employee="${CSS.escape(scrollIntent.id)}"]`,
-    )
+    const scroller = scrollRef.current
+    const row = scroller?.querySelector<HTMLElement>(`tr[data-employee="${CSS.escape(scrollIntent.id)}"]`)
     if (!row) return
     scrollTarget.current = scrollIntent.key
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (scrollIntent.mark) {
+      if (scrollIntent.nationality === 'grid' && scroller) scroller.scrollLeft = 0
       row.scrollIntoView({ block: 'center', inline: 'nearest' })
+      if (scrollIntent.nationality === 'grid') {
+        row.querySelector<HTMLElement>('[data-ts-nationality]')?.focus({ preventScroll: true })
+      } else if (scrollIntent.nationality === 'panel') {
+        dockRef.current?.querySelector<HTMLElement>('[data-ts-nationality]')?.focus()
+      }
       // The lasting mark is `data-selected` on the row itself; the pulse only
       // draws the eye to it, so reduced motion drops the pulse and loses
       // nothing permanent. jsdom implements no Web Animations API, which the
@@ -916,13 +951,13 @@ export function TimesheetPage(): React.JSX.Element {
     ? 'grid-cols-[minmax(0,1fr)_0px]'
     : glance.collapsed
       ? 'grid-cols-[minmax(0,1fr)_36px]'
-      : 'grid-cols-[minmax(0,1fr)_400px]'
+      : 'grid-cols-[minmax(0,1fr)_400px] max-md:grid-cols-[minmax(0,1fr)_min(400px,100%)]'
 
   return (
     <div
       data-testid="timesheet-shell"
       data-ts-density={ui.density}
-      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+      className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background md:overflow-hidden"
     >
       {/* The Employees switcher, at the foot of the same navy band the other
           three section pages carry. `shrink-0` because its sibling is a full
@@ -1085,13 +1120,13 @@ export function TimesheetPage(): React.JSX.Element {
           The tracks are the design's own numbers — 400px open, the 36px rail,
           and nothing at all while a bottom panel covers the grid — and
           `minmax(0, 1fr)` on the first is what stops the sheet's fixed
-          `inline-size` from blowing that track out. The row track is explicit
-          for the same reason the flex ancestors carry `min-h-0`: one implicit
-          `auto` row would size to the whole table and take the page's only
-          scroller with it. */}
+          `inline-size` from blowing that track out. Desktop puts the grid and
+          checks into the remaining height; on phones the wrapped chrome can
+          use it all, so the body keeps a minimum and the shell can scroll. */}
       <div
+        ref={bodyRef}
         data-testid="timesheet-body"
-        className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] px-4 md:px-6', sideTrack)}
+        className={cn('grid min-h-52 flex-1 grid-rows-[minmax(0,1fr)] px-4 md:min-h-0 md:px-6', sideTrack)}
       >
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-2xl border border-b-0 border-hairline bg-surface">
           {/* The quoted workbook header, INSIDE the card and above the scroll
@@ -1277,6 +1312,7 @@ export function TimesheetPage(): React.JSX.Element {
           four groups — contracted posts, codes, employee sheet, files and
           downloads — and its five panels are Task 9's `TimesheetDock`. */}
       <TimesheetDock
+        ref={dockRef}
         grid={grid.grid ?? PENDING_MONTH}
         canEdit={canEdit}
         index={codeIndex}

@@ -222,6 +222,7 @@ export type EmployeeLookupItem = components['schemas']['EmployeeLookupItem']
 export type EmployeeLookupRead = components['schemas']['EmployeeLookupRead']
 export type EmployeeLookupResponse = components['schemas']['EmployeeLookupResponse']
 export type EmployeeCreate = components['schemas']['EmployeeCreate']
+export type EmployeeNationality = components['schemas']['EmployeeNationalityOut']
 export type EmployeeUpdate = components['schemas']['EmployeeUpdate'] & {
   // Duty-location columns — accepted by PATCH ahead of `gen:api`.
   duty_unit?: string | null
@@ -1556,6 +1557,8 @@ export const api = {
     request<StatementPrint>('POST', `/employees/${encodeURIComponent(employeeId)}/statement/prints`, payload),
   getEmployeesCompleteness: () =>
     request<CompletenessSummaryOut>('GET', '/employees/completeness'),
+  listEmployeeNationalities: () =>
+    request<EmployeeNationality[]>('GET', '/employees/nationalities'),
   createEmployee: (payload: EmployeeCreate) =>
     request<EmployeeRead>('POST', '/employees', payload),
   updateEmployee: (id: string, payload: EmployeeUpdate) =>

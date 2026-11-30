@@ -31,6 +31,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     // The roster editor's gate (Task 6): the page reads the catalog to know
     // whether there is anything to drop onto, so every case here reaches it.
     listDesignations: vi.fn(),
+    listEmployeeNationalities: vi.fn(),
+    updateEmployee: vi.fn(),
   },
 }))
 // `useCapabilities` reads AuthContext, which throws outside <AuthProvider> —
@@ -58,7 +60,7 @@ vi.mock('@/components/employees/useAttendanceAttention', () => ({
 }))
 
 import { api } from '@/lib/api'
-import type { TimesheetGridResponse, TimesheetIssue, TimesheetRow } from '@/lib/api'
+import type { EmployeeNationality, EmployeeRead, TimesheetGridResponse, TimesheetIssue, TimesheetRow } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import i18n from '@/lib/i18n'
 
@@ -95,6 +97,59 @@ const ROW: TimesheetRow = {
   start_confirmed: false,
   notes: {},
   edits: {},
+}
+
+const NATIONALITY_MONTH: TimesheetGridResponse = {
+  ...EMPTY_MONTH,
+  rows: [{ ...ROW, nationality_en: null }],
+  blocking: [{ employee_id: ROW.employee_id, kind: 'no_nationality', detail: ROW.name_en }],
+}
+
+const COUNTRIES: EmployeeNationality[] = [
+  {
+    code: 'AE',
+    label_ar: 'الإمارات العربية المتحدة',
+    label_en: 'United Arab Emirates',
+    aliases: ['UAE', 'U.A.E'],
+  },
+  { code: 'JO', label_ar: 'الأردن', label_en: 'Jordan', aliases: [] },
+  {
+    code: 'SA',
+    label_ar: 'السعودية',
+    label_en: 'Saudi Arabia',
+    aliases: ['المملكة العربية السعودية', 'سعودي', 'KSA'],
+  },
+]
+
+const SAVED_EMPLOYEE: EmployeeRead = {
+  id: ROW.employee_id,
+  name_en: ROW.name_en,
+  name_ar: null,
+  dob: null,
+  doj: null,
+  doj_company: null,
+  status: 'Active',
+  end_date: null,
+  pending_status: null,
+  department: null,
+  position: null,
+  position_ar: null,
+  other: null,
+  duty_unit: null,
+  duty_post: null,
+  notes: null,
+  passport_no: null,
+  uae_id_no: null,
+  nationality: 'الأردن',
+  contact: null,
+  msg_language: 'ar',
+  passport_expiry: null,
+  uae_id_expiry: null,
+  iban: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-07-01T00:00:00Z',
+  has_photo: false,
+  has_passport_scan: false,
 }
 const filterRow = (
   employee_id: string,
@@ -214,11 +269,12 @@ beforeEach(() => {
 })
 
 describe('TimesheetPage shell', () => {
-  it('scrolls the grid and nothing else', async () => {
+  it('locks the desktop shell but allows the wrapped phone controls to scroll', async () => {
     renderPage()
     const page = await screen.findByTestId('timesheet-shell')
     const grid = await screen.findByTestId('timesheet-scroll')
-    expect(page.className).toContain('overflow-hidden')
+    expect(page).toHaveClass('md:overflow-hidden', 'overflow-y-auto')
+    expect(screen.getByTestId('timesheet-body')).toHaveClass('min-h-52', 'md:min-h-0')
     expect(grid.className).toContain('overflow-auto')
     expect(grid.className).toContain('flex-1')
     // A flex child only yields its intrinsic height when its min-size is
@@ -770,6 +826,134 @@ describe('TimesheetPage side glance', () => {
       scroll.mockRestore()
       if (descriptor) Object.defineProperty(HTMLElement.prototype, 'animate', descriptor)
       else Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+    }
+  })
+
+  it('jumps from a nationality check, saves a canonical country, and refreshes the export checks', async () => {
+    const catalog = vi.mocked(api.listEmployeeNationalities).mockResolvedValue(COUNTRIES)
+    let finishSave: (() => void) | undefined
+    const save = vi.mocked(api.updateEmployee)
+      .mockRejectedValueOnce(new Error('Network failure'))
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishSave = () => resolve(SAVED_EMPLOYEE)
+      }))
+    getTimesheet.mockResolvedValue(NATIONALITY_MONTH)
+    const user = userEvent.setup()
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    try {
+      renderPage()
+      const row = await screen.findByTestId('timesheet-row')
+      const trigger = within(row).getByRole('button', { name: 'Set nationality' })
+      const grid = screen.getByTestId('timesheet-scroll')
+      grid.scrollLeft = 320
+      const exportButton = within(screen.getByTestId('timesheet-dock')).getByRole('button', {
+        name: /^.*attendance$/i,
+      })
+      expect(exportButton).toBeDisabled()
+      await user.click(screen.getByRole('button', { name: /^checks/i }))
+      await user.click(screen.getByText(/nationality not recognised/i))
+
+      expect(row).toHaveAttribute('data-selected', '1')
+      expect(scroll.mock.contexts).toContain(row)
+      expect(grid.scrollLeft).toBe(0)
+      expect(trigger).toHaveFocus()
+      expect(catalog).not.toHaveBeenCalled()
+
+      await user.keyboard('{Enter}')
+      let search = screen.getByRole('combobox', { name: 'Search countries' })
+      expect(search).toHaveFocus()
+      await user.type(search, 'jordan')
+      expect(await screen.findAllByRole('option')).toHaveLength(1)
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('combobox', { name: 'Search countries' })).not.toBeInTheDocument()
+      expect(trigger).toHaveFocus()
+
+      await user.keyboard('{Enter}')
+      search = screen.getByRole('combobox', { name: 'Search countries' })
+      await user.type(search, 'الاردن')
+      const option = screen.getByRole('option', { name: /jordan/i })
+      expect(screen.queryByRole('option', { name: /emirates/i })).not.toBeInTheDocument()
+      expect(catalog).toHaveBeenCalledTimes(1)
+      await user.keyboard('{ArrowUp}')
+      expect(search).toHaveAttribute('aria-activedescendant', option.id)
+      expect(option).toHaveAttribute('aria-selected', 'true')
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+        'Could not save the nationality. Try choosing the country again.',
+      ))
+      expect(search).toHaveFocus()
+      expect(exportButton).toBeDisabled()
+
+      await user.click(option)
+      expect(await screen.findByText('Saving…')).toBeInTheDocument()
+      expect(option).toBeDisabled()
+      expect(save).toHaveBeenLastCalledWith('G1001', { nationality: 'الأردن' })
+      expect(getTimesheet).toHaveBeenCalledTimes(1)
+      getTimesheet.mockResolvedValue({
+        ...NATIONALITY_MONTH,
+        rows: [{ ...ROW, nationality_en: 'Jordan' }],
+        blocking: [],
+      })
+      await act(async () => { finishSave?.() })
+      expect(await within(row).findByRole('cell', { name: 'Jordan' })).toHaveFocus()
+      expect(getTimesheet).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText(/nationality not recognised/i)).not.toBeInTheDocument()
+      expect(trigger).not.toBeInTheDocument()
+      expect(exportButton).toBeEnabled()
+    } finally {
+      scroll.mockRestore()
+    }
+  })
+
+  it.each([
+    ['KSA', 'Saudi Arabia'],
+    ['u.a.e', 'United Arab Emirates'],
+  ])('finds %s in the country aliases and shows %s', async (alias, label) => {
+    vi.mocked(api.listEmployeeNationalities).mockResolvedValue(COUNTRIES)
+    getTimesheet.mockResolvedValue(NATIONALITY_MONTH)
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Set nationality' }))
+    await user.type(screen.getByRole('combobox', { name: 'Search countries' }), alias)
+
+    const options = await screen.findAllByRole('option')
+    expect(options).toHaveLength(1)
+    expect(within(options[0]).getByText(label)).toBeInTheDocument()
+  })
+
+  it('brings phone checks above the dock and focuses the selected employee preview in Arabic', async () => {
+    const restore = media(/max-width|width < 48rem/)
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    vi.mocked(api.listEmployeeNationalities).mockResolvedValue(COUNTRIES)
+    getTimesheet.mockResolvedValue(NATIONALITY_MONTH)
+    try {
+      await i18n.changeLanguage('ar')
+      const user = userEvent.setup()
+      renderPage()
+      const row = await screen.findByTestId('timesheet-row')
+      await user.click(screen.getByRole('button', { name: /يجب إصلاحه قبل التنزيل/ }))
+      expect(scroll.mock.contexts).toContain(screen.getByTestId('timesheet-body'))
+      expect(scroll).toHaveBeenCalledWith({ block: 'start', inline: 'nearest' })
+      expect(screen.getByText('اختر دولة هذا الموظف')).toBeInTheDocument()
+      await user.click(screen.getByText(/الجنسية غير معروفة/))
+
+      const panel = screen.getByRole('region', { name: 'كشف موظف' })
+      const trigger = within(panel).getByRole('button', { name: 'تحديد الجنسية' })
+      expect(row).toHaveAttribute('data-selected', '1')
+      expect(trigger).toHaveFocus()
+      await user.keyboard('{Enter}')
+      const dialog = screen.getByRole('dialog', { name: 'تحديد الجنسية' })
+      expect(dialog).toHaveAttribute('dir', 'rtl')
+      const option = await within(dialog).findByRole('option', { name: /الأردن.*Jordan/ })
+      expect(within(option).getByText('الأردن')).toHaveAttribute('lang', 'ar')
+      expect(within(option).getByText('Jordan')).toHaveAttribute('lang', 'en')
+      await user.keyboard('{Escape}')
+      expect(trigger).toHaveFocus()
+      expect(panel).toBeInTheDocument()
+    } finally {
+      scroll.mockRestore()
+      restore()
+      await act(async () => { await i18n.changeLanguage('en') })
     }
   })
   it('clears a stale row-jump cue when a code filter supersedes it', async () => {
