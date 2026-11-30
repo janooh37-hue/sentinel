@@ -46,7 +46,7 @@ const item: ArmoryItemDetailRead = {
 }
 
 function mount(search = 'item=31', safeId: number | null = null) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
   const onReceive = vi.fn()
   const tree = () => <QueryClientProvider client={client}><I18nextProvider i18n={i18n}>
     <MemoryRouter initialEntries={[`/holdings/armory?tab=items&${search}`]}>

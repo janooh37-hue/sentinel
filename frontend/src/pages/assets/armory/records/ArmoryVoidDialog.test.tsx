@@ -30,7 +30,7 @@ vi.mock('@/lib/useCapabilities', () => ({
 }))
 
 function movementClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 }, mutations: { retry: false } } })
 }
 
 async function openVoid(client = movementClient()) {
