@@ -3767,7 +3767,8 @@
         "recordCourse": "Record the course in Guards",
         "discardDraft": "Discard this record?",
         "serialGone": "Choose another serial for {{item}}. The chosen serial is no longer available.",
-        "noLongerAvailable": "No longer available"
+        "noLongerAvailable": "No longer available",
+        "batchNoLongerAvailable": "No longer available"
       },
       "intake": {
         "categoryFixed": "The kind determines the category.",

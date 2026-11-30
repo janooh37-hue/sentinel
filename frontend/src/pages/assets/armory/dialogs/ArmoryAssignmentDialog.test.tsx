@@ -461,6 +461,21 @@ describe('ArmoryAssignmentDialog', () => {
     expect(await screen.findByRole('combobox', { name: 'Serial number' })).toHaveValue('')
   })
 
+  it('drops the draft when a picked serial item refresh returns 403', async () => {
+    const user = userEvent.setup()
+    const { rerender } = mount()
+    await choosePerson(user)
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Serial number' }), '1000')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Issue' })).toBeEnabled())
+    vi.mocked(api.getArmoryItem).mockRejectedValue(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    rerender({ resumeSignal: 1 })
+    expect(await screen.findByText('Your armory access changed. Unsaved work was discarded.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(screen.queryByText('Test Guard One')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Serial number' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Issue' })).not.toBeInTheDocument()
+  })
+
   it('hides the guard and the form when the eligibility refresh returns 403', async () => {
     const user = userEvent.setup()
     const { rerender } = mount()

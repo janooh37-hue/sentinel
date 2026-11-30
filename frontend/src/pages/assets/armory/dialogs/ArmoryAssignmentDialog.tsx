@@ -410,7 +410,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
             <h3 id={`${id}-contents`} className="text-sm font-semibold">{t(firearm ? 'assets.armory.options' : 'assets.armory.extras')}</h3>
             {items.isError && <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.loadFailed')}</p>}
             {firearm && <LineRow item={firearm}>
-              <SerialSelect itemId={firearm.id} safeId={safeId} label={t('assets.armory.serialNumber')} required value={pick(firearm.id).serialId} onChange={serialId => setPick(firearm.id, { serialId })} />
+              <SerialSelect itemId={firearm.id} safeId={safeId} label={t('assets.armory.serialNumber')} required value={pick(firearm.id).serialId} onChange={serialId => setPick(firearm.id, { serialId })} onDenied={onDenied} />
             </LineRow>}
             {chosenSlots.map(({ slot, line }) => <LineRow key={slot.key} item={line.item}>
               {slot.options.length > 1 && <fieldset className="flex flex-wrap gap-3">
@@ -425,9 +425,9 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
                 </label>)}
               </fieldset>}
               {line.item.kind === 'serial' || line.item.kind === 'firearm'
-                ? <SerialSelect itemId={line.item.id} safeId={safeId} label={t('assets.armory.serialNumber')} value={pick(line.item.id).serialId} onChange={serialId => setPick(line.item.id, { serialId })} />
+                ? <SerialSelect itemId={line.item.id} safeId={safeId} label={t('assets.armory.serialNumber')} value={pick(line.item.id).serialId} onChange={serialId => setPick(line.item.id, { serialId })} onDenied={onDenied} />
                 : line.item.kind === 'expiry'
-                  ? <BatchSelect itemId={line.item.id} safeId={safeId} value={pick(line.item.id)} onChange={patch => setPick(line.item.id, patch)} itemName={name(line.item)} />
+                  ? <BatchSelect itemId={line.item.id} safeId={safeId} value={pick(line.item.id)} onChange={patch => setPick(line.item.id, patch)} itemName={name(line.item)} onDenied={onDenied} />
                   : <Quantity itemName={name(line.item)} value={picks[line.item.id]?.qty ?? (line.role === 'optional' ? '0' : String(line.default_qty))}
                     max={available(line.item.id)} onChange={qty => setPick(line.item.id, { qty })} />}
             </LineRow>)}
@@ -482,13 +482,21 @@ function LineRow({ item, children }: { item: ArmoryItemRef; children: React.Reac
   </div>
 }
 
+/** One item's detail for a line selector; a 401/403 drops the whole draft, like the form's other reads. */
+function useLineDetail(itemId: number, safeId: number, onDenied: (error: unknown) => void) {
+  const detail = useArmoryItem(itemId, safeId)
+  const denied = isArmoryAccessError(detail.error) ? detail.error : null
+  useEffect(() => { if (denied) onDenied(denied) }, [denied, onDenied])
+  return detail
+}
+
 /**
  * Available serials of one item in the chosen safe; never pre-selected. A picked
  * serial that left the list stays shown (disabled) so the operator can replace or clear it.
  */
-function SerialSelect({ itemId, safeId, label, value, onChange, required = false }: { itemId: number; safeId: number; label: string; value: number | null; onChange(serialId: number | null): void; required?: boolean }): React.JSX.Element {
+function SerialSelect({ itemId, safeId, label, value, onChange, onDenied, required = false }: { itemId: number; safeId: number; label: string; value: number | null; onChange(serialId: number | null): void; onDenied(error: unknown): void; required?: boolean }): React.JSX.Element {
   const { t } = useArmoryLocale()
-  const detail = useArmoryItem(itemId, safeId)
+  const detail = useLineDetail(itemId, safeId, onDenied)
   const id = useId()
   const serials = (detail.data?.serials ?? []).filter(serial => serial.state === 'in_safe' && serial.safe?.id === safeId)
   const retained = detail.data && value !== null && !serials.some(serial => serial.id === value) ? detail.data.serials.find(serial => serial.id === value) ?? { serial_code: null } : null
@@ -507,9 +515,9 @@ function SerialSelect({ itemId, safeId, label, value, onChange, required = false
  * Explicit unexpired batch with stock in the chosen safe, plus a bounded quantity.
  * A picked batch that left the list stays shown (disabled) so the operator can replace or clear it.
  */
-function BatchSelect({ itemId, safeId, value, onChange, itemName }: { itemId: number; safeId: number; value: Pick; onChange(patch: Partial<Pick>): void; itemName: string }): React.JSX.Element {
+function BatchSelect({ itemId, safeId, value, onChange, onDenied, itemName }: { itemId: number; safeId: number; value: Pick; onChange(patch: Partial<Pick>): void; onDenied(error: unknown): void; itemName: string }): React.JSX.Element {
   const { t } = useArmoryLocale()
-  const detail = useArmoryItem(itemId, safeId)
+  const detail = useLineDetail(itemId, safeId, onDenied)
   const id = useId()
   const batches = (detail.data?.batches ?? []).filter(row => row.safe.id === safeId && row.status !== 'expired' && row.on_hand > 0)
   const chosen = batches.find(row => row.batch.id === value.batchId)
@@ -523,7 +531,7 @@ function BatchSelect({ itemId, safeId, value, onChange, itemName }: { itemId: nu
       <select id={id} className="min-h-11 rounded-md border border-border bg-surface px-3 font-mono text-sm text-foreground" value={value.batchId ?? ''}
         disabled={batches.length === 0 && !retained} onChange={event => onChange({ batchId: event.target.value ? Number(event.target.value) : null })}>
         <option value="">{batches.length || retained ? t('assets.armory.none') : t('assets.armory.assignment.noBatches')}</option>
-        {retained && <option value={value.batchId ?? ''} disabled>{[label(retained), t('assets.armory.assignment.noLongerAvailable')].filter(Boolean).join(' · ')}</option>}
+        {retained && <option value={value.batchId ?? ''} disabled>{[label(retained), t('assets.armory.assignment.batchNoLongerAvailable')].filter(Boolean).join(' · ')}</option>}
         {batches.map(row => <option key={row.batch.id} value={row.batch.id}>{label(row.batch)}</option>)}
       </select>
     </label>
