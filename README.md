@@ -323,6 +323,8 @@ PowerShell installers under `scripts/`:
 - `scripts/install-backup-task.ps1` — schedule nightly backups
 - `scripts/secure_key_acls.ps1` — lock down credential key files
 
+See [the `mng` operator guide](docs/mng.md) for service status, health probes, and logs.
+
 HTTPS (required for PWA install + Web Push) is configured via `deploy/Caddyfile`;
 set `GSSG_SECURE_COOKIES=1` once TLS is terminated.
 
