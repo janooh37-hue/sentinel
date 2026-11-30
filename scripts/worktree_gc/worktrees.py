@@ -15,10 +15,10 @@ almost no data of its own. Without a usable seed, `new` falls back to a plain `g
 
 A merged or closed PR writes a marker (webhook, or the GitHub reconcile in `gc`); reopening the
 PR, or opening a new one from the branch, removes it. `gc` removes a marked worktree once nothing
-touched it for --idle-days after the close, it has no uncommitted or untracked changes, it is not
-locked, and no process runs inside it. A merged branch with commits after the merge is kept. The
-local branch is deleted only when origin/main contains its tip; otherwise it stays, so no commit
-is lost.
+touched it for --idle-days after the close, it has no uncommitted or untracked changes, its ignored
+files are only caches or `.tmp/` scratch, it is not locked, and no process runs inside it. A merged
+branch with commits after the merge is kept. The local branch is deleted only when origin/main
+contains its tip; otherwise it stays, so no commit is lost.
 """
 
 from __future__ import annotations
@@ -256,13 +256,11 @@ def cmd_mark(args: argparse.Namespace) -> int:
     return 0
 
 
-def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> None:
-    """Catch up on PR closes and reopens whose webhook never arrived (dtop off, Funnel down)."""
-    if not branches:
-        return
-    if shutil.which("gh") is None:
-        log("github reconcile skipped: gh not on PATH")
-        return
+PR_FIELDS = "number,headRefName,headRefOid,state,closedAt,isCrossRepository"
+
+
+def branch_prs(branch: str) -> list[dict[str, Any]] | None:
+    """Every PR from this repository whose head is `branch` (None when gh fails)."""
     proc = subprocess.run(
         [
             "gh",
@@ -270,12 +268,14 @@ def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> Non
             "list",
             "-R",
             GITHUB_REPO,
+            "--head",
+            branch,
             "--state",
             "all",
             "--limit",
-            "300",
+            "100",
             "--json",
-            "number,headRefName,headRefOid,state,closedAt,isCrossRepository",
+            PR_FIELDS,
         ],
         capture_output=True,
         text=True,
@@ -283,26 +283,41 @@ def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> Non
     )
     if proc.returncode != 0:
         log(f"github reconcile skipped: {proc.stderr.strip()}")
+        return None
+    # A fork's branch only shares its name with a local branch.
+    return [
+        pr
+        for pr in json.loads(proc.stdout)
+        if pr["headRefName"] == branch and not pr["isCrossRepository"]
+    ]
+
+
+def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> None:
+    """Catch up on PR closes and reopens whose webhook never arrived (dtop off, Funnel down).
+
+    An open PR on the branch cancels any marker. Otherwise the most recent close counts, and a
+    marker moves only forward to it, so the countdown never starts earlier than the last close.
+    """
+    if shutil.which("gh") is None:
+        log("github reconcile skipped: gh not on PATH")
         return
-    latest: dict[str, dict[str, Any]] = {}
-    for pr in json.loads(proc.stdout):
-        branch = pr["headRefName"]
-        if pr["isCrossRepository"] or branch not in branches:
-            continue  # a fork's branch only shares its name with a local branch
-        if pr["number"] > latest.get(branch, {"number": 0})["number"]:
-            latest[branch] = pr
-    for branch, pr in latest.items():
+    for branch in sorted(branches):
+        prs = branch_prs(branch)
+        if prs is None:
+            return
+        if not prs:
+            continue
         marker = markers.get(branch)
-        if pr["state"] == "OPEN":
+        open_pr = next((pr for pr in prs if pr["state"] == "OPEN"), None)
+        if open_pr is not None:
             if marker is not None:
                 marker_path(branch).unlink(missing_ok=True)
                 del markers[branch]
-                log(f"unmarked {branch}: PR #{pr['number']} is open")
+                log(f"unmarked {branch}: PR #{open_pr['number']} is open")
             continue
+        pr = max(prs, key=lambda p: parse_time(p["closedAt"]))
         closed_at = parse_time(pr["closedAt"])
-        if marker is not None and (
-            marker.source == "manual" or (marker.pr, marker.closed_at) == (pr["number"], closed_at)
-        ):
+        if marker is not None and marker.closed_at >= closed_at:
             continue
         marker = Marker(
             branch, closed_at, pr["state"] == "MERGED", pr["number"], pr["headRefOid"], "github"
@@ -371,6 +386,32 @@ def processes_inside(path: Path) -> list[int]:
     return pids
 
 
+# Ignored paths `gc` may delete with a worktree: dependency and tool caches anywhere, the
+# repository's `.tmp/` scratch dir (throwaway venvs, agent briefs and handoffs), and the app log a
+# local backend or test run writes to `data/logs/`. Any other ignored file (`data/gssg.db`, vault
+# files, `.env`, plan files) is local data and keeps the worktree. Empty dirs are never listed.
+DISPOSABLE_DIRS = {
+    "node_modules",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".vite",
+}
+DISPOSABLE_PREFIXES = (".tmp/", "data/logs/")
+
+
+def local_data(path: Path) -> list[str]:
+    """Ignored files in the worktree that are not inside a disposable cache, log or scratch dir."""
+    listing = git(path, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+    kept = []
+    for rel in filter(None, listing.split("\0")):
+        dirs = rel.split("/")[:-1]
+        if not rel.startswith(DISPOSABLE_PREFIXES) and DISPOSABLE_DIRS.isdisjoint(dirs):
+            kept.append(rel)
+    return kept
+
+
 def gc_one(repo: Path, wt: Worktree, marker: Marker, args: argparse.Namespace) -> None:
     name = wt.path.name
     if wt.locked:
@@ -382,6 +423,11 @@ def gc_one(repo: Path, wt: Worktree, marker: Marker, args: argparse.Namespace) -
         return
     if git(wt.path, "--no-optional-locks", "status", "--porcelain"):
         log(f"keep   {name}: uncommitted or untracked changes")
+        return
+    data = local_data(wt.path)
+    if data:
+        shown = ", ".join(data[:3]) + (f" (+{len(data) - 3} more)" if len(data) > 3 else "")
+        log(f"keep   {name}: ignored local data {shown}")
         return
     pids = processes_inside(wt.path)
     if pids:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import hmac
 import importlib.util
@@ -43,12 +44,88 @@ def wt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 
 def _fake_gh(monkeypatch: pytest.MonkeyPatch, wt: ModuleType, prs: list[dict[str, Any]]) -> None:
+    """`gh pr list` as GitHub answers it: newest first, `--head` filters, `--limit` cuts."""
     monkeypatch.setattr(wt.shutil, "which", lambda name: f"/usr/bin/{name}")
+    newest_first = sorted(prs, key=lambda pr: -pr["number"])
 
     def run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(prs), stderr="")
+        head = cmd[cmd.index("--head") + 1] if "--head" in cmd else None
+        limit = int(cmd[cmd.index("--limit") + 1])
+        rows = [pr for pr in newest_first if head in (None, pr["headRefName"])][:limit]
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(rows), stderr="")
 
     monkeypatch.setattr(wt.subprocess, "run", run)
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A checkout of a bare origin with a merged branch `feat/x` in `.worktrees/x`."""
+    for var in ("GIT_AUTHOR", "GIT_COMMITTER"):
+        monkeypatch.setenv(f"{var}_NAME", "test")
+        monkeypatch.setenv(f"{var}_EMAIL", "test@example.com")
+    origin, main = tmp_path / "origin.git", tmp_path / "main"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    _git(tmp_path, "clone", "-q", str(origin), str(main))
+    (main / ".gitignore").write_text(".worktrees/\ndata/\n.mypy_cache/\nnode_modules/\n.tmp/\n")
+    _git(main, "add", ".gitignore")
+    _git(main, "commit", "-q", "-m", "init")
+    _git(main, "push", "-q", "origin", "HEAD:main")
+    _git(main, "worktree", "add", "-q", "-b", "feat/x", ".worktrees/x", "origin/main")
+    return main
+
+
+def _gc(wt: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wt.shutil, "which", lambda name: None)  # no GitHub reconcile
+    wt.write_marker(wt.Marker("feat/x", 0.0, True, 1, None, "github"))
+    wt.cmd_gc(argparse.Namespace(repo=str(repo), apply=True, idle_days=0))
+
+
+def test_gc_keeps_a_worktree_holding_ignored_local_data(
+    wt: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = repo / ".worktrees" / "x" / "data" / "gssg.db"
+    db.parent.mkdir()
+    db.write_text("local rows")
+
+    _gc(wt, repo, monkeypatch)
+
+    assert db.exists(), "gc deleted ignored local data"
+
+
+def test_gc_removes_a_worktree_holding_only_caches_logs_and_scratch(
+    wt: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worktree = repo / ".worktrees" / "x"
+    (worktree / "data" / "vault").mkdir(parents=True)  # a test run leaves this empty dir
+    disposable = (
+        ".mypy_cache/x.json",
+        "frontend/node_modules/a/index.js",
+        ".tmp/brief.md",
+        "data/logs/gssg.log",
+    )
+    for rel in disposable:
+        (worktree / rel).parent.mkdir(parents=True, exist_ok=True)
+        (worktree / rel).write_text("x")
+
+    _gc(wt, repo, monkeypatch)
+
+    assert not worktree.exists()
+
+
+def test_reconcile_finds_a_closed_pr_older_than_the_newest_page(
+    wt: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    newer = [_pr(n, f"other-{n}", "OPEN") for n in range(1000, 1400)]
+    _fake_gh(monkeypatch, wt, [*newer, _pr(10, "old-branch", "CLOSED", "2026-11-01T00:00:00Z")])
+    markers: dict[str, Any] = {}
+
+    wt.reconcile_from_github({"old-branch"}, markers)
+
+    assert [marker.pr for marker in wt.read_markers().values()] == [10]
 
 
 def _pr(
@@ -155,3 +232,56 @@ def test_webhook_marks_a_closed_pr_from_this_repository(wt: ModuleType, webhook:
     _post_closed(webhook, "janooh37-hue/sentinel")
 
     assert wt.read_markers()["release-fix"].pr == 9
+
+
+def test_reconcile_counts_down_from_the_latest_close_not_the_highest_pr_number(
+    wt: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    late_close = wt.parse_time("2026-11-29T00:00:00Z")
+    wt.write_marker(wt.Marker("release-fix", late_close, False, 400, "sha400", "webhook"))
+    markers = wt.read_markers()
+    _fake_gh(
+        monkeypatch,
+        wt,
+        [
+            _pr(400, "release-fix", "CLOSED", "2026-11-29T00:00:00Z"),
+            _pr(502, "release-fix", "CLOSED", "2026-11-01T00:00:00Z"),
+        ],
+    )
+
+    wt.reconcile_from_github({"release-fix"}, markers)
+
+    marker = wt.read_markers()["release-fix"]
+    assert (marker.pr, marker.closed_at) == (400, late_close)
+
+
+def test_reconcile_open_pr_wins_over_a_later_numbered_closed_pr(
+    wt: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_gh(
+        monkeypatch,
+        wt,
+        [
+            _pr(400, "release-fix", "OPEN"),
+            _pr(502, "release-fix", "CLOSED", "2026-11-29T00:00:00Z"),
+        ],
+    )
+    markers: dict[str, Any] = {}
+
+    wt.reconcile_from_github({"release-fix"}, markers)
+
+    assert not wt.marker_path("release-fix").exists()
+
+
+def test_reconcile_later_close_restarts_a_manual_mark(
+    wt: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wt.write_marker(
+        wt.Marker("writer-fix", wt.parse_time("2026-11-01T00:00:00Z"), False, None, None, "manual")
+    )
+    markers = wt.read_markers()
+    _fake_gh(monkeypatch, wt, [_pr(600, "writer-fix", "CLOSED", "2026-11-29T00:00:00Z")])
+
+    wt.reconcile_from_github({"writer-fix"}, markers)
+
+    assert wt.read_markers()["writer-fix"].closed_at == wt.parse_time("2026-11-29T00:00:00Z")
