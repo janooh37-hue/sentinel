@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
@@ -28,8 +28,9 @@ function mount(employeeId: string | null = 'T-0001') {
     const [open, setOpen] = useState(true)
     return <GuardQualificationDialog employeeId={employeeId} open={open} onClose={(saved) => { onClose(saved); setOpen(false) }} />
   }
-  render(<QueryClientProvider client={client}><I18nextProvider i18n={i18n}><DialogUnderTest /></I18nextProvider></QueryClientProvider>)
-  return { client, onClose }
+  const ui = (session = 0) => <QueryClientProvider client={client}><I18nextProvider i18n={i18n}><DialogUnderTest key={session} /></I18nextProvider></QueryClientProvider>
+  const { rerender } = render(ui())
+  return { client, onClose, rerender: () => rerender(ui()), reopen: () => rerender(ui(1)) }
 }
 
 beforeEach(async () => {
@@ -90,18 +91,27 @@ describe('GuardQualificationDialog', () => {
     expect(onClose).toHaveBeenCalledExactlyOnceWith(false)
   })
 
-  it('drops the draft and the chosen employee when their guard details refresh returns 403', async () => {
+  it('keeps the draft hidden after a denied guard refresh until the dialog is reopened', async () => {
     const user = userEvent.setup()
     const guard = vi.mocked(api.getArmoryGuard).mockResolvedValue({ data: testEmployee, etag: '"0"' })
     vi.mocked(api.listArmoryPeople).mockResolvedValue([testCandidate])
-    const { client } = mount(null)
+    const { client, rerender, reopen } = mount(null)
     await user.click(await screen.findByRole('button', { name: /Test Employee Two/ }))
     await user.type(await screen.findByLabelText('Course round'), '5')
     guard.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Untranslated backend message'))
     void client.invalidateQueries({ queryKey: ['armory'] })
 
     await expectDenied('Test Employee Two')
+    rerender()
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    await act(async () => { await client.invalidateQueries({ queryKey: ['armory'] }) })
+    await expectDenied('Test Employee Two')
     expect(api.saveArmoryQualification).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    reopen()
+    await user.click(await screen.findByRole('button', { name: /Test Employee Two/ }))
+    expect(await screen.findByLabelText('Course round')).toHaveValue('')
   })
 
   it('drops the draft and the guard details when saving returns 403', async () => {

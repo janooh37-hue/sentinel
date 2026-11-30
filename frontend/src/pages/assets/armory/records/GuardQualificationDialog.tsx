@@ -63,9 +63,9 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
   const guardQuery = useArmoryGuard(selectedId)
   const mutation = useSaveArmoryQualification()
   const loadError = guardQuery.isError ? guardQuery.error : null
-  const accessError = denied
-    ?? (isArmoryAccessError(loadError) ? loadError : null)
-    ?? (isArmoryAccessError(mutation.error) ? mutation.error : null)
+  // The denied guard query is evicted; keep its denial for the lifetime of the dialog.
+  if (!denied && isArmoryAccessError(loadError)) setDenied(loadError)
+  const accessError = denied ?? (isArmoryAccessError(mutation.error) ? mutation.error : null)
   const versioned = accessError || guardQuery.isPlaceholderData ? undefined : guardQuery.data
   const guard = versioned?.data
   const showFields = guard !== undefined && !guard.person.is_former
