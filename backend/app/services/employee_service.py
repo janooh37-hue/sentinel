@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Any, Final, cast
+from typing import Any, Final, Literal, cast
 from unicodedata import category
 from unicodedata import name as unicode_name
 from unicodedata import normalize as unicode_normalize
@@ -37,6 +37,7 @@ from app.schemas.employee import (
     EMPLOYEE_STATUS_TRANSFERRED,
     WORKING_STATUSES,
     EmployeeCreate,
+    EmployeeSearchMatch,
     EmployeeUpdate,
     validate_status_end_date,
     validate_transfer_fields,
@@ -47,6 +48,8 @@ from app.services.extraction_service import _MATCH_THRESHOLD, _name_scores
 
 LIST_MAX_LIMIT = 500
 LIST_DEFAULT_LIMIT = 100
+_NAME_FIELDS: Final[tuple[Literal["name_en", "name_ar"], ...]] = ("name_en", "name_ar")
+_DOCUMENT_FIELDS: Final[tuple[Literal["passport", "uae_id"], ...]] = ("passport", "uae_id")
 
 # Search-only equivalences, never changes to the stored/displayed name. Compound
 # pairs must be adjacent whitespace-separated words, not arbitrary token joins.
@@ -79,40 +82,51 @@ def _name_surface(text: str) -> str:
     )
 
 
-def _arabic_name_key(text: str, *, final_prefix: bool = False) -> _ArabicName:
-    surface = _name_surface(text)
-    folded = surface.translate(_ARABIC_NAME_FOLDS)
-    folded = "".join(
-        char for char in folded if not "\u064b" <= char <= "\u0652" and char != "\u0670"
+def _arabic_fold(text: str) -> str:
+    return "".join(
+        char
+        for char in _name_surface(text).translate(_ARABIC_NAME_FOLDS)
+        if not "\u064b" <= char <= "\u0652" and char != "\u0670"
     ).casefold()
+
+
+def _arabic_components(
+    folded: str, *, final_prefix: bool = False
+) -> tuple[list[tuple[str, int, int]], frozenset[int]]:
+    """Shared key/source grouping: only known whitespace-separated Abd pairs."""
     tokens = _name_word_spans(folded)
-    words: list[str] = []
+    components: list[tuple[str, int, int]] = []
     aliases: set[int] = set()
     index = 0
     while index < len(tokens):
-        word, _, end = tokens[index]
+        word, start, end = tokens[index]
         if word == "عبد" and index + 1 < len(tokens):
-            following, next_start, _ = tokens[index + 1]
+            following, next_start, next_end = tokens[index + 1]
             whitespace = folded[end:next_start].isspace()
             complete = following in _ABD_SUFFIXES
-            # A partially typed spaced compound is joined only at the final
-            # query position and with earlier context; never in stored keys.
             partial = (
                 final_prefix
-                and bool(words)
+                and bool(components)
                 and index + 2 == len(tokens)
                 and any(suffix.startswith(following) for suffix in _ABD_SUFFIXES)
             )
             if whitespace and (complete or partial):
-                words.append(word + following)
+                components.append((word + following, start, next_end))
                 index += 2
                 continue
         if word == "عبدلله":
-            aliases.add(len(words))
+            aliases.add(len(components))
             word = "عبدالله"
-        words.append(word)
+        components.append((word, start, end))
         index += 1
-    return _ArabicName(tuple(words), _name_words(surface), frozenset(aliases))
+    return components, frozenset(aliases)
+
+
+def _arabic_name_key(text: str, *, final_prefix: bool = False) -> _ArabicName:
+    components, aliases = _arabic_components(_arabic_fold(text), final_prefix=final_prefix)
+    return _ArabicName(
+        tuple(word for word, _, _ in components), _name_words(_name_surface(text)), aliases
+    )
 
 
 def _is_arabic_name_query(surface: str) -> bool:
@@ -168,50 +182,57 @@ def _ordered_name_spans(
             yield start, tuple(consumed)
 
 
+def _arabic_name_alignment(
+    query: _ArabicName, stored: _ArabicName
+) -> tuple[tuple[int, int, int], tuple[int, ...]] | None:
+    """Return the winning rank and its exact consumed positions together."""
+    if not query.words:
+        return None
+    best: tuple[tuple[int, int, int], tuple[int, ...]] | None = None
+    literal_checked = False
+    literal_match = None
+    for allow_prefix in (False, True):
+        if allow_prefix and best is not None and best[0][0] < 5:
+            break
+        for start, consumed in _ordered_name_spans(
+            query.words, stored.words, prefix=_arabic_final_prefix if allow_prefix else None
+        ):
+            skipped = consumed[-1] - start + 1 - len(query.words)
+            if allow_prefix:
+                tier = 5 if start == 0 else 6
+            elif query.words == stored.words:
+                tier = 0
+            elif start == 0:
+                tier = 1 if skipped == 0 else 2
+            else:
+                tier = 3 if skipped == 0 else 4
+            penalty = 0
+            if tier in {0, 1, 3}:
+                if not literal_checked:
+                    literal_match = _word_match(query.surface, stored.surface)
+                    literal_checked = True
+                literal_tier = {0: 0, 1: 1, 3: 2}[tier]
+                if literal_match != (literal_tier, 0):
+                    uses_alias = bool(query.aliases) or any(
+                        index in stored.aliases for index in consumed
+                    )
+                    penalty = 2 if uses_alias else 1
+            rank = (tier, skipped, penalty)
+            if best is None or rank < best[0]:
+                best = (rank, consumed)
+    return best
+
+
 def _arabic_name_rank(
     query: _ArabicName, name_en: str, name_ar: str | None
 ) -> tuple[int, int, int] | None:
-    if not query.words:
-        return None
-    best: tuple[int, int, int] | None = None
-    for name in (name_en, name_ar):
-        if not name:
-            continue
-        stored = _arabic_name_key(name)
-        literal_checked = False
-        literal_match = None
-        for allow_prefix in (False, True):
-            if allow_prefix and best is not None and best[0] < 5:
-                break
-            for start, consumed in _ordered_name_spans(
-                query.words,
-                stored.words,
-                prefix=_arabic_final_prefix if allow_prefix else None,
-            ):
-                skipped = consumed[-1] - start + 1 - len(query.words)
-                if allow_prefix:
-                    tier = 5 if start == 0 else 6
-                elif query.words == stored.words:
-                    tier = 0
-                elif start == 0:
-                    tier = 1 if skipped == 0 else 2
-                else:
-                    tier = 3 if skipped == 0 else 4
-                penalty = 0
-                if tier in {0, 1, 3}:
-                    if not literal_checked:
-                        literal_match = _word_match(query.surface, stored.surface)
-                        literal_checked = True
-                    literal_tier = {0: 0, 1: 1, 3: 2}[tier]
-                    if literal_match != (literal_tier, 0):
-                        uses_alias = bool(query.aliases) or any(
-                            index in stored.aliases for index in consumed
-                        )
-                        penalty = 2 if uses_alias else 1
-                rank = (tier, skipped, penalty)
-                if best is None or rank < best:
-                    best = rank
-    return best
+    ranks = [
+        alignment[0]
+        for name in (name_en, name_ar)
+        if name
+        if (alignment := _arabic_name_alignment(query, _arabic_name_key(name))) is not None
+    ]
+    return min(ranks) if ranks else None
 
 
 @dataclass(slots=True)
@@ -263,6 +284,17 @@ def _is_name_query(text: str, normalized_words: tuple[str, ...]) -> bool:
     )
 
 
+def _arabic_search_query(query: str) -> _ArabicName | None:
+    surface = _name_surface(query)
+    if not _is_arabic_name_query(surface):
+        return None
+    key = _arabic_name_key(query, final_prefix=True)
+    # Presentation brackets/quotes are harmless boundaries; other unsupported
+    # punctuation must not turn strict Arabic input into SQL or OCR rescue.
+    shape = "".join(" " if char in '()[]{}«»“”"' else char for char in surface)
+    return key if _is_name_query(shape, key.words) else _ArabicName((), (), frozenset())
+
+
 def _word_match(query: tuple[str, ...], words: tuple[str, ...]) -> tuple[int, int] | None:
     """Tier and skipped words in the shortest ordered span; consume repeats."""
     if not query or not words:
@@ -309,6 +341,11 @@ def _name_rank(
     return min(ranks) if ranks else None
 
 
+@dataclass(slots=True)
+class EmployeeSearchContext:
+    fuzzy: bool = False
+
+
 def _ranked_name_page(
     db: Session,
     query: str,
@@ -318,6 +355,7 @@ def _ranked_name_page(
     filters: list[Any],
     *,
     arabic_query: _ArabicName | None = None,
+    search_context: EmployeeSearchContext | None = None,
     pending: bool,
     limit: int,
     offset: int,
@@ -347,6 +385,8 @@ def _ranked_name_page(
     page_ids = [employee_id for _, employee_id in ranked[offset : offset + limit]]
     total = len(ranked)
     if total == 0 and arabic_query is None:
+        if search_context is not None:
+            search_context.fuzzy = True
         # Preserve the existing OCR/typo fallback, but score projected names
         # rather than loading every Employee when the union has no matches.
         by_candidate_id = {candidate.id: candidate for candidate in candidates}
@@ -418,6 +458,7 @@ def list_employees(
     working: bool = False,
     on_leave: bool = False,
     identity_only: bool = False,
+    search_context: EmployeeSearchContext | None = None,
     limit: int = LIST_DEFAULT_LIMIT,
     offset: int = 0,
 ) -> tuple[list[Employee], int]:
@@ -443,6 +484,8 @@ def list_employees(
     without an Approved, nondeleted leave overlapping today in the organization timezone.
     ``on_leave=True`` is its inverse among Active staff; both together match nobody.
     """
+    if search_context is not None:
+        search_context.fuzzy = False
     limit = max(1, min(limit, LIST_MAX_LIMIT))
     offset = max(0, offset)
     stripped = q.strip() if q else ""
@@ -539,18 +582,7 @@ def list_employees(
     stmt = stmt.order_by(order).limit(limit).offset(offset)
 
     normalized_query = _name_words(normalize_ar(stripped))
-    surface = _name_surface(stripped)
-    arabic_query = None
-    if _is_arabic_name_query(surface):
-        arabic_query = _arabic_name_key(stripped, final_prefix=True)
-        # Presentation brackets/quotes are harmless boundaries, including a
-        # wrapped compound inside a longer query. The original separators still
-        # reach the key tokenizer, which joins compounds only across whitespace.
-        shape = "".join(" " if char in '()[]{}«»“”"' else char for char in surface)
-        if not _is_name_query(shape, arabic_query.words):
-            # Unsupported punctuation (notably SQL wildcards) must not turn
-            # Arabic name input into either a SQL substring or an OCR query.
-            arabic_query = _ArabicName((), (), frozenset())
+    arabic_query = _arabic_search_query(stripped)
     name_query = arabic_query is not None or _is_name_query(stripped, normalized_query)
     if name_query:
         assert raw_clause is not None
@@ -562,6 +594,7 @@ def list_employees(
             raw_clause,
             non_q_clauses,
             arabic_query=arabic_query,
+            search_context=search_context,
             pending=pending,
             limit=limit,
             offset=offset,
@@ -571,6 +604,8 @@ def list_employees(
         total = int(db.execute(count_stmt).scalar_one())
 
     if stripped and not name_query and total == 0 and not stripped.isdigit():
+        if search_context is not None:
+            search_context.fuzzy = True
         # ponytail: full-table scan below — fine at current employee-table size
         # (hundreds); add an indexed/trigram search if the roster grows into
         # the thousands.
@@ -591,6 +626,223 @@ def list_employees(
         rows = [emp for emp, _score in matches[offset : offset + limit]]
 
     return rows, total
+
+
+def _source_words(
+    text: str, transform: Callable[[str], str], *, arabic: bool
+) -> tuple[tuple[str, ...], list[tuple[int, int]], list[tuple[int, int]]]:
+    """Normalize units after removing formatting, retaining original boundaries.
+
+    A joiner between waw and combining hamza must be removed before composing
+    that unit. A presentation ligature may map several words to one source unit.
+    """
+    units: list[tuple[str, int, int]] = []
+    for index, char in enumerate(text):
+        if arabic:
+            char = char.translate(_NAME_FORMATTING).replace("ـ", "").replace("\u200b", " ")
+        if char:
+            units.append((char, index, index + 1))
+    normalized = ""
+    origins: list[tuple[int, int]] = []
+    index = 0
+    while index < len(units):
+        end = index + 1
+        while end < len(units) and category(units[end][0]).startswith("M"):
+            end += 1
+        value = "".join(char for char, _, _ in units[index:end])
+        # normalize_ar strips its input; preserve separators when mapping units.
+        part = " " if value.isspace() else transform(value).casefold()
+        normalized += part
+        origins.extend([(units[index][1], units[end - 1][2])] * len(part))
+        index = end
+    tokens = _arabic_components(normalized)[0] if arabic else _name_word_spans(normalized)
+    return (
+        tuple(word for word, _, _ in tokens),
+        [(origins[start][0], origins[end - 1][1]) for _, start, end in tokens],
+        origins,
+    )
+
+
+def _utf16_span(text: str, start: int, end: int) -> tuple[int, int]:
+    return (len(text[:start].encode("utf-16-le")) // 2, len(text[:end].encode("utf-16-le")) // 2)
+
+
+def _coalesced_spans(text: str, ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(ranges):
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return [_utf16_span(text, start, end) for start, end in merged]
+
+
+def _name_evidence(query: str, name: str) -> list[tuple[int, int]] | None:
+    key = _arabic_search_query(query)
+    if key is not None:
+        stored = _arabic_name_key(name)
+        alignment = _arabic_name_alignment(key, stored)
+        words, ranges, _ = _source_words(name, _arabic_fold, arabic=True)
+        if alignment is None or words != stored.words:
+            return None
+        return _coalesced_spans(name, [ranges[index] for index in alignment[1]])
+
+    query_words = _name_words(normalize_ar(query))
+    # Identifier-shaped queries stay raw-only, even if their components happen
+    # to occur in a name; admission used SQL, not ordered word matching.
+    if not _is_name_query(query, query_words):
+        return None
+    rank = _name_rank(query_words, _name_words(query), name, None)
+    if rank is None:
+        return None
+    words, ranges, _ = _source_words(name, normalize_ar, arabic=False)
+    if words != _name_words(normalize_ar(name)):
+        return None
+    prefix = (lambda token, word: word.startswith(token)) if rank[0] == 4 else None
+    for start, consumed in _ordered_name_spans(query_words, words, prefix=prefix):
+        skipped = consumed[-1] - start + 1 - len(query_words)
+        if prefix:
+            tier = 4
+        elif query_words == words:
+            tier = 0
+        elif skipped == 0:
+            tier = 1 if start == 0 else 2
+        else:
+            tier = 3
+        if (tier, skipped) != rank[:2]:
+            continue
+        selected = [ranges[index] for index in consumed]
+        if prefix:
+            begin, end = selected[-1]
+            _, _, origins = _source_words(name[begin:end], normalize_ar, arabic=False)
+            selected[-1] = (begin, begin + origins[len(query_words[-1]) - 1][1])
+        return _coalesced_spans(name, selected)
+    return None
+
+
+def _raw_text_evidence(
+    field: Literal["name_en", "name_ar", "id", "former_id"], value: str, query: str
+) -> EmployeeSearchMatch:
+    wildcard = any(char in query for char in "%_")
+    match: EmployeeSearchMatch = {"field": field, "kind": "wildcard" if wildcard else "text"}
+    # SQLite folds ASCII only; do not invent Unicode casefold hits.
+    at = _ascii_lower(value).find(_ascii_lower(query))
+    if not wildcard and at >= 0:
+        end = at + len(query)
+        # Keep accents, variation selectors and enclosing marks with their
+        # base even when the SQL match covers just part of the displayed glyph.
+        while at > 0 and category(value[at])[0] == "M":
+            at -= 1
+        while end < len(value) and category(value[end])[0] == "M":
+            end += 1
+        match["spans"] = [_utf16_span(value, at, end)]
+    if field == "former_id":
+        match["former_id"] = value
+    return match
+
+
+def search_matches(
+    db: Session,
+    rows: list[Employee],
+    query: str | None,
+    former_ids: dict[str, list[str]],
+    *,
+    search_context: EmployeeSearchContext,
+) -> dict[str, list[EmployeeSearchMatch]]:
+    """Explain only this eligible page; SQL booleans preserve SQLite LIKE semantics.
+
+    Hidden documents never leave SQL: evidence contains only their source enum.
+    This function cannot admit or order employees and never scans another roster.
+    """
+    stripped = query.strip() if query else ""
+    if not stripped or not rows:
+        return {}
+    result: dict[str, list[EmployeeSearchMatch]] = {row.id: [] for row in rows}
+    if search_context.fuzzy:
+        for row in rows:
+            scores: list[tuple[Literal["name_en", "name_ar"], float]] = []
+            for field in _NAME_FIELDS:
+                name = getattr(row, field)
+                if name:
+                    candidate = _SearchName(row.id, name, None, row.end_date)
+                    scores.append((field, _name_scores(stripped, [candidate])[0][1]))
+            best = max((score for _, score in scores), default=0)
+            result[row.id] = [
+                {"field": field, "kind": "similar"}
+                for field, score in scores
+                if score == best and score >= _MATCH_THRESHOLD
+            ]
+        return result
+
+    if _arabic_search_query(stripped) is not None:
+        # Strict Arabic admission uses only ordered name components. Raw ID and
+        # document fields cannot explain it, even if their SQL predicates match.
+        for row in rows:
+            for field in _NAME_FIELDS:
+                name = getattr(row, field)
+                spans = _name_evidence(stripped, name) if name else None
+                if spans:
+                    result[row.id].append({"field": field, "kind": "text", "spans": spans})
+        return result
+
+    needle = f"%{stripped}%"
+    fields = ("id", "name_en", "name_ar", "passport", "uae_id")
+    columns = (
+        Employee.id,
+        Employee.name_en,
+        Employee.name_ar,
+        Employee.passport_no,
+        Employee.uae_id_no,
+    )
+    raw = {
+        row[0]: dict(zip(fields, row[1:], strict=True))
+        for row in db.execute(
+            select(Employee.id, *(column.ilike(needle) for column in columns)).where(
+                Employee.id.in_(result)
+            )
+        )
+    }
+    former_hits = set(
+        db.execute(
+            select(EmployeeFormerId.employee_id, EmployeeFormerId.former_id).where(
+                EmployeeFormerId.employee_id.in_(raw), EmployeeFormerId.former_id.ilike(needle)
+            )
+        ).tuples()
+    )
+    wildcard = any(char in stripped for char in "%_")
+    for row in rows:
+        # A row may disappear between hydration and this query. Missing SQL
+        # evidence is neither a match nor proof of an OCR fallback.
+        raw_fields = raw.get(row.id)
+        if raw_fields is None:
+            continue
+        evidence = result[row.id]
+        for field in _NAME_FIELDS:
+            name = getattr(row, field)
+            if not name:
+                continue
+            spans = _name_evidence(stripped, name) if not wildcard else None
+            if spans:
+                evidence.append({"field": field, "kind": "text", "spans": spans})
+            elif raw_fields[field]:
+                evidence.append(_raw_text_evidence(field, name, stripped))
+        if raw_fields["id"]:
+            evidence.append(_raw_text_evidence("id", row.id, stripped))
+        for value in former_ids.get(row.id, []):
+            if (row.id, value) in former_hits:
+                evidence.append(_raw_text_evidence("former_id", value, stripped))
+        for document_field in _DOCUMENT_FIELDS:
+            if raw_fields[document_field]:
+                evidence.append(
+                    {"field": document_field, "kind": "wildcard" if wildcard else "document"}
+                )
+    return result
+
+
+def _ascii_lower(value: str) -> str:
+    return value.translate(
+        str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+    )
 
 
 def get_employee(db: Session, employee_id: str) -> Employee:

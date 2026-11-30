@@ -17,9 +17,10 @@ Two non-obvious rules enforced here so the route layer stays thin:
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Final, Literal
+from typing import Final, Literal, NotRequired
 
 from pydantic import BaseModel, Field, model_validator
+from typing_extensions import TypedDict
 
 from app.schemas._base import ORMBase
 
@@ -274,7 +275,16 @@ class EmployeeListItem(ORMBase):
     transfer_return_date: date | None = None
 
 
+class EmployeeSearchMatch(TypedDict):
+    field: Literal["name_en", "name_ar", "id", "former_id", "passport", "uae_id"]
+    kind: Literal["text", "wildcard", "similar", "document"]
+    # Half-open UTF-16 offsets into the original returned string; text only.
+    spans: NotRequired[list[tuple[int, int]]]
+    former_id: NotRequired[str]
+
+
 class EmployeeListResponse(BaseModel):
+    matches: dict[str, list[EmployeeSearchMatch]] | None = None
     items: list[EmployeeListItem]
     total: int
     limit: int

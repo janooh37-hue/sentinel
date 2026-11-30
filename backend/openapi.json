@@ -2493,6 +2493,16 @@
             }
           },
           {
+            "name": "include_matches",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Matches"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -50323,6 +50333,23 @@
       },
       "EmployeeListResponse": {
         "properties": {
+          "matches": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/EmployeeSearchMatch"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/EmployeeListItem"
@@ -50980,6 +51007,59 @@
           "updated_at"
         ],
         "title": "EmployeeRead"
+      },
+      "EmployeeSearchMatch": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "name_en",
+              "name_ar",
+              "id",
+              "former_id",
+              "passport",
+              "uae_id"
+            ],
+            "title": "Field"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "wildcard",
+              "similar",
+              "document"
+            ],
+            "title": "Kind"
+          },
+          "spans": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Spans"
+          },
+          "former_id": {
+            "type": "string",
+            "title": "Former Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "kind"
+        ],
+        "title": "EmployeeSearchMatch"
       },
       "EmployeeStatsRead": {
         "properties": {

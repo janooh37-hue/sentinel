@@ -31,6 +31,11 @@ G-number, former-number, and document searches retain their existing behavior.
 Filters, totals, pagination, and date-priority sorting for pending departures
 still apply.
 
+The employee search dropdown highlights matching parts of names and current or
+former employee numbers. A typo result is labeled as a similar name. Passport
+and Emirates ID results identify which document matched without revealing its
+stored number in the dropdown.
+
 Expanded leave details show the original filer's G-number beside the submission
 date in English and Arabic, including the mobile detail drawer. For generated
 leaves this comes from the first primary document's Record creator, not the
