@@ -12,7 +12,7 @@ PARENT = "0109_book_folder_shares"
 OUTCOME = "0110_step_outcome_seen"
 PRINTS = "0110_employee_statement_prints"
 RECONCILED = "0111_step_outcome_seen"
-HEAD = "0126_armory"
+HEAD = "0127_drop_timesheet_stat_fillers"
 
 
 def _config(database: Path) -> Config:

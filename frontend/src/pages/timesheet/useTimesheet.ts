@@ -534,7 +534,7 @@ export function useSetCell(params: TimesheetParams) {
   })
 }
 
-/** The month's contracted post count and any block-2 filler choices. */
+/** The month's contracted post count. */
 export function usePatchPeriod(params: TimesheetParams) {
   const qc = useQueryClient()
   return useMutation({

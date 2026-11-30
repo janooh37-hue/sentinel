@@ -1,11 +1,19 @@
-"""Inmate-only nationality registry for monthly conduct-violation statistics.
+"""Country/nationality registry shared by the inmate register and employee records.
 
 Labels in this registry are persisted identifiers: add a label or alias, but never
 edit one in place. Closed monthly registers keep their frozen labels and are never
 re-resolved through this registry.
+
+Two resolvers read it. ``resolve_nationality`` is the inmate register's strict
+lookup (unknown text becomes ``XX``). ``resolve_country`` is the forgiving one for
+free-text employee nationalities: it also folds ta marbuta, alef maqsura, the
+definite article, punctuation and leading state-form words, and returns ``None``
+for text it cannot place.
 """
 
+import re
 import unicodedata
+from collections import defaultdict
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final, NamedTuple
@@ -320,6 +328,7 @@ _HISTORICAL_ALIASES: Final[Mapping[str, str]] = MappingProxyType(
         "Emirates": "AE",
         "المملكة العربية السعودية": "SA",
         "سعودي": "SA",
+        "KSA": "SA",
         "سلطنة عُمان": "OM",
         "سلطنة عمان": "OM",
         "Oman, Sultanate of": "OM",
@@ -337,6 +346,7 @@ _HISTORICAL_ALIASES: Final[Mapping[str, str]] = MappingProxyType(
         "بنجلاديش": "BD",
         "Bangla Desh": "BD",
         "سورية": "SY",
+        "Syria": "SY",
         "Syrian Arab Republic": "SY",
         "Czech Republic": "CZ",
         "Swaziland": "SZ",
@@ -411,6 +421,70 @@ def resolve_nationality(raw: str | None) -> Nationality | None:
         return None
     code = NATIONALITY_ALIASES.get(normalized, NATIONALITY_CODE_UNSPECIFIED)
     return _NATIONALITIES_BY_CODE[code]
+
+
+_LOOSE_TRANSLATION: Final[Mapping[int, str | None]] = MappingProxyType(
+    {
+        ord("ة"): "\u0647",
+        ord("ى"): "\u064a",
+        ord("ٱ"): "\u0627",
+        ord("."): None,
+    }
+)
+_PUNCTUATION: Final = re.compile(r"[^\w\s]|_")
+#: Leading words naming the form of state ("Sultanate of", "دولة") rather than
+#: the country, compared after the definite article and ta marbuta are folded.
+_STATE_PREFIXES: Final = frozenset(
+    {"سلطنه", "دوله", "جمهوريه", "مملكه", "the", "republic", "kingdom", "sultanate", "state", "of"}
+)
+
+
+def _strip_article(word: str) -> str:
+    return word[2:] if word.startswith("ال") and len(word) > 3 else word
+
+
+def _loose_key(raw: str | None) -> str:
+    folded = _PUNCTUATION.sub(" ", normalize_nationality(raw).translate(_LOOSE_TRANSLATION))
+    words = [_strip_article(word) for word in folded.split()]
+    while len(words) > 1 and words[0] in _STATE_PREFIXES:
+        words.pop(0)
+    return " ".join(words)
+
+
+def _loose_aliases() -> Mapping[str, str]:
+    codes_by_key: defaultdict[str, set[str]] = defaultdict(set)
+    labels = [
+        (label, nationality.code)
+        for nationality in NATIONALITIES
+        for label in (nationality.label_ar, nationality.label_en)
+    ]
+    for label, code in [*labels, *_HISTORICAL_ALIASES.items()]:
+        codes_by_key[_loose_key(label)].add(code)
+    # A folded key two countries share would be a guess; leave it unresolved.
+    return MappingProxyType(
+        {key: next(iter(codes)) for key, codes in codes_by_key.items() if len(codes) == 1}
+    )
+
+
+_LOOSE_ALIASES: Final[Mapping[str, str]] = _loose_aliases()
+
+
+def resolve_country(raw: str | None) -> Nationality | None:
+    """Resolve free text to a registry entry, or ``None`` when blank or unplaceable.
+
+    An exact (normalized) label or alias wins; otherwise the loose key decides.
+    """
+
+    code = NATIONALITY_ALIASES.get(normalize_nationality(raw)) or _LOOSE_ALIASES.get(
+        _loose_key(raw)
+    )
+    return None if code is None else _NATIONALITIES_BY_CODE[code]
+
+
+def search_aliases(code: str) -> tuple[str, ...]:
+    """Other names a country is known by (``UAE``, ``KSA`` …), for pickers' search."""
+
+    return tuple(label for label, alias_code in _HISTORICAL_ALIASES.items() if alias_code == code)
 
 
 def is_citizen(code: str) -> bool:

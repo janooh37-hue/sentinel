@@ -42,7 +42,7 @@ import { cn } from '@/lib/utils'
 import { CODES, type CodeSlug } from './codes'
 import type { TimesheetCodeIndex } from './timesheetCodeIndex'
 import type { RosterEdge } from './useTimesheet'
-import { ChecksPanel } from './panels/ChecksPanel'
+import { ChecksPanel, type ChecksPanelProps } from './panels/ChecksPanel'
 
 /** The two views. `codes` is the printed tally; `checks` is what is wrong. */
 export type GlanceTab = 'codes' | 'checks'
@@ -78,7 +78,7 @@ export interface TimesheetGlanceProps {
   onTab: (tab: GlanceTab) => void
   onCollapse: (next: boolean) => void
   onFilterCode: (code: CodeSlug) => void
-  onShowRow: (employeeId: string) => void
+  onShowRow: ChecksPanelProps['onShowRow']
   onAcknowledge: (employeeId: string) => void
 }
 
