@@ -168,13 +168,8 @@ export function TimesheetDock({
    * derived sheet it sits in, and this reports the sheet the drift is a fact
    * about. They agree on the attendance variant, which is where they are read
    * together.
-   * The drift it feeds asks one question — "are block-2 rows still marked as
-   * working days?" — and that is a fact about the attendance sheet. The
-   * statistics sheet is the already-corrected view: block 1 is `row_no <=
-   * post_count` by construction, so its working-day count can never exceed
-   * `post_count * days` and `drift` would be mathematically unable to fire, in
-   * the one variant §9 actually places this readout in. The A3 mockup has the
-   * same dead flag; this is where it stops being dead.
+   * Compare actual average attendance with the contracted count, not the
+   * client statistics, where leave is redistributed below the line.
    */
   const impliedPosts = useMemo(() => {
     if (daysInMonth === 0) return 0

@@ -133,6 +133,12 @@ const KEYS = [
   'timesheet.fillRefused_few',
   'timesheet.fillRefused_many',
   'timesheet.fillRefused_other',
+  'timesheet.statOverflow_zero',
+  'timesheet.statOverflow_one',
+  'timesheet.statOverflow_two',
+  'timesheet.statOverflow_few',
+  'timesheet.statOverflow_many',
+  'timesheet.statOverflow_other',
   // The dock and its five panels (Task 9): the four group labels, the
   // two-block rule, the whole-workbook tally, every preflight `kind` the
   // backend can emit, the roster-movement sentences, the G-number picker with
@@ -243,10 +249,12 @@ const KEYS = [
   'timesheet.rosterEdit.staged_other',
   // `Issue.kind` is the stable machine string; the panel owns the words, so
   // every kind `timesheet_service` can emit needs a pair here. Blocking:
-  // no_designation, no_nationality. Warning: unknown_leave, overlapping_leave,
-  // departed_but_active, no_doj, duplicate_name, amended_leave, deleted_leave.
+  // no_designation, no_nationality, stat_overflow. Warning: unknown_leave,
+  // overlapping_leave, departed_but_active, no_doj, duplicate_name,
+  // amended_leave, deleted_leave.
   'timesheet.issues.no_designation',
   'timesheet.issues.no_nationality',
+  'timesheet.issues.stat_overflow',
   'timesheet.issues.unknown_leave',
   'timesheet.issues.overlapping_leave',
   'timesheet.issues.departed_but_active',
@@ -413,6 +421,30 @@ describe('timesheet i18n parity', () => {
       expect(i18n.t('timesheet.corrections', { count: 1 })).toBe('تصحيح واحد')
       expect(i18n.t('timesheet.corrections', { count: 2 })).toBe('تصحيحان')
       expect(i18n.t('timesheet.corrections', { count: 3 })).toBe('3 تصحيحات')
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('pluralizes the below-the-line overflow in both languages', async () => {
+    await i18n.changeLanguage('en')
+    try {
+      expect(i18n.t('timesheet.statOverflow', { count: 1 })).toBe(
+        '1 leave day does not fit below the line. Lower the post count.',
+      )
+      expect(i18n.t('timesheet.statOverflow', { count: 12 })).toBe(
+        '12 leave days do not fit below the line. Lower the post count.',
+      )
+      await i18n.changeLanguage('ar')
+      expect(i18n.t('timesheet.statOverflow', { count: 2 })).toBe(
+        'لا تتّسع الخلايا أسفل الخط ليومي إجازة. خفّض عدد النقاط التعاقدية.',
+      )
+      expect(i18n.t('timesheet.statOverflow', { count: 3 })).toBe(
+        'لا تتّسع الخلايا أسفل الخط لـ3 أيام إجازة. خفّض عدد النقاط التعاقدية.',
+      )
+      expect(i18n.t('timesheet.statOverflow', { count: 11 })).toBe(
+        'لا تتّسع الخلايا أسفل الخط لـ11 يوم إجازة. خفّض عدد النقاط التعاقدية.',
+      )
     } finally {
       await i18n.changeLanguage('en')
     }

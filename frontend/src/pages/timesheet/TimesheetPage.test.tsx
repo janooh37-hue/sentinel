@@ -90,7 +90,6 @@ const ROW: TimesheetRow = {
   codes: Array.from({ length: 31 }, () => 'P'),
   stat_codes: Array.from({ length: 31 }, () => 'P'),
   stat_block: 1,
-  stat_filler: null,
   joined_day: null,
   left_day: null,
   start_confirmed: false,
@@ -135,12 +134,13 @@ const FILTER_MONTH: TimesheetGridResponse = {
  */
 const CHECK_MONTH: TimesheetGridResponse = {
   ...FILTER_MONTH,
-  blocking: [{ employee_id: 'G7091', kind: 'no_designation', detail: 'G7091 SURESH DAS' }],
+  blocking: [{ employee_id: 'G7091', kind: 'no_designation', detail: 'G7091 SURESH DAS', count: null }],
   warnings: [
     {
       employee_id: 'G6001',
       kind: 'departed_but_active',
       detail: 'OMAR SAEED finished on 2026-05-31 but is still Active.',
+      count: null,
     },
   ],
 }
@@ -161,6 +161,7 @@ const ISSUE: TimesheetIssue = {
   employee_id: 'G1001',
   kind: 'unconfirmed_start',
   detail: 'Starting point not accepted.',
+  count: null,
 }
 
 const getTimesheet = vi.mocked(api.getTimesheet)
