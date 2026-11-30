@@ -95,5 +95,5 @@ export function renderArmory(ui: ReactNode, entry = '/holdings/armory?tab=shift&
     <MemoryRouter initialEntries={[entry]}>{child}</MemoryRouter>
   </I18nextProvider></QueryClientProvider>
   const view = render(frame(ui))
-  return { ...view, rerender: (child: ReactNode) => view.rerender(frame(child)) }
+  return { ...view, client, rerender: (child: ReactNode) => view.rerender(frame(child)) }
 }
