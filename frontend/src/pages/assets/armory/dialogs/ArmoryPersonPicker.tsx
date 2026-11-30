@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -7,7 +7,7 @@ import type { ArmoryPersonCandidateRead, ArmoryPeopleFilters } from '@/lib/api'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { Ltr } from '../ArmoryLtr'
 import { licenceStatusKey, useArmoryLocale } from '../armoryFormat'
-import { useArmoryPeople } from '../armoryQueries'
+import { isArmoryAccessError, useArmoryPeople } from '../armoryQueries'
 
 export type ArmoryPickerPurpose = ArmoryPeopleFilters['purpose']
 
@@ -24,6 +24,8 @@ interface Props {
   disabled?: boolean
   /** Extra state shown under a selected person (warnings live in the caller). */
   describeSelected?: (person: ArmoryPersonCandidateRead) => React.ReactNode
+  /** Receives a 401/403 on the people read, also while a person is selected, so the caller drops its draft. */
+  onDenied?: (error: unknown) => void
 }
 
 /**
@@ -31,7 +33,7 @@ interface Props {
  * ranks candidates (on duty here first for `issue`/`witness`); the picker never
  * re-sorts or infers duty from labels.
  */
-export function ArmoryPersonPicker({ purpose, safeId, label, value, onChange, excludeIds = [], inputRef, disabled = false, describeSelected }: Props): React.JSX.Element {
+export function ArmoryPersonPicker({ purpose, safeId, label, value, onChange, excludeIds = [], inputRef, disabled = false, describeSelected, onDenied }: Props): React.JSX.Element {
   const { t, name } = useArmoryLocale()
   const id = useId()
   const ownRef = useRef<HTMLInputElement>(null)
@@ -42,6 +44,8 @@ export function ArmoryPersonPicker({ purpose, safeId, label, value, onChange, ex
   const needsSafe = purpose === 'issue' || purpose === 'witness'
   const filters: ArmoryPeopleFilters = { purpose, ...(debounced ? { q: debounced } : {}), ...(safeId !== null ? { safe_id: safeId } : {}) }
   const people = useArmoryPeople(filters, !value && !disabled && (!needsSafe || safeId !== null))
+  const denied = isArmoryAccessError(people.error) ? people.error : null
+  useEffect(() => { if (denied) onDenied?.(denied) }, [denied, onDenied])
   const matches = (people.data ?? []).filter(row => !excludeIds.includes(row.person.employee_id))
   const showCourse = purpose === 'issue' || purpose === 'custody'
   const onDuty = matches.filter(row => row.on_duty_here)
