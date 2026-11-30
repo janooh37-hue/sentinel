@@ -29,7 +29,6 @@ from app.db.models import (
     TimesheetRosterAssignment,
     TimesheetSnapshotRow,
     TimesheetStartAck,
-    TimesheetStatFiller,
     User,
     UserPermission,
 )
@@ -178,12 +177,11 @@ def test_the_grid_response_loses_no_field(client, db_session):
 
     grid_fields = {f.name for f in fields(svc.MonthGrid)}
     row_fields = {f.name for f in fields(svc.GridRow)}
-    assert len(grid_fields) == 11 and len(row_fields) == 17
+    assert len(grid_fields) == 11 and len(row_fields) == 16
     assert set(body) == grid_fields
     row = body["rows"][0]
     assert set(row) == row_fields
     assert row["designation_id"] == db_session.query(TimesheetRosterAssignment).one().designation_id
-    assert row["stat_filler"] is None
     assert row["joined_day"] is None
     assert row["left_day"] is None
     assert row["start_confirmed"] is False
@@ -223,7 +221,8 @@ def test_a_warning_may_name_someone_with_no_row(client, db_session):
     assert [row["employee_id"] for row in body["rows"]] == []
     warning = next(item for item in body["warnings"] if item["kind"] == "departed_but_active")
     assert warning["employee_id"] == "G1002"
-    assert set(warning) == {"employee_id", "kind", "detail"}
+    assert set(warning) == {"employee_id", "kind", "detail", "count"}
+    assert warning["count"] is None
     removed = body["removed"][0]
     assert set(removed) == {f.name for f in fields(svc.Removed)}
     assert (removed["employee_id"], removed["last_day"], removed["month"], removed["year"]) == (
@@ -298,37 +297,54 @@ def test_a_cell_edit_for_an_unknown_employee_is_a_404(client, db_session):
     assert response.json()["error"]["code"] == "EMPLOYEE_NOT_FOUND"
 
 
-def test_patch_sets_the_post_count_and_a_driver_filler(client, db_session):
-    _driver(db_session)
-    response = client.patch(
-        "/api/v1/timesheet/2026/7?sheet=drivers",
-        json={"post_count": 0, "fillers": [{"employee_id": "G2000", "code": "SL "}]},
-    )
+def test_patch_sets_the_post_count(client, db_session):
+    _guard(db_session)
+    response = client.patch("/api/v1/timesheet/2026/7", json={"post_count": 0})
     assert response.status_code == 200
+    assert response.json()["post_count"] == 0
     row = response.json()["rows"][0]
     assert row["stat_block"] == 2
-    assert row["stat_codes"][0] == "SL "
+    assert row["stat_codes"][0] == "P"
 
 
-def test_a_patch_whose_filler_fails_changes_nothing(client, db_session):
-    """One unit of work: both writers commit on their own by default."""
-
-    _guard(db_session)
-    response = client.patch(
-        "/api/v1/timesheet/2026/7",
-        json={
-            "post_count": 240,
-            "fillers": [
-                {"employee_id": "G1001", "code": "SL "},
-                {"employee_id": "G9998", "code": "AL"},  # no such employee
-            ],
-        },
+def test_leave_that_does_not_fit_below_the_line_blocks_export_and_close(client, db_session):
+    _guard(db_session)  # the only row: post count 1 leaves no block 2 at all
+    db_session.add(
+        Leave(
+            employee_id="G1001",
+            leave_type="Annual Leave",
+            start_date=date(2026, 7, 1),
+            end_date=date(2026, 7, 3),
+            days=3,
+            status="Approved",
+        )
     )
-    assert response.status_code == 404
-    db_session.rollback()  # the route's failed transaction, seen from the test session
-    assert db_session.query(TimesheetPeriod).count() == 0
-    assert db_session.query(TimesheetStatFiller).count() == 0
-    assert client.get("/api/v1/timesheet/2026/7").json()["post_count"] == 249
+    db_session.commit()
+    grid = client.patch("/api/v1/timesheet/2026/7", json={"post_count": 1}).json()
+    assert grid["blocking"] == [
+        {
+            "employee_id": "",
+            "kind": "stat_overflow",
+            "detail": "3 leave days do not fit below the line. Lower the post count.",
+            "count": 3,
+        }
+    ]
+
+    for response in (
+        client.get("/api/v1/timesheet/2026/7/export?variant=statistics"),
+        client.post("/api/v1/timesheet/2026/7/close"),
+    ):
+        assert response.status_code == 422
+        assert response.json()["error"]["details"]["blocking"] == [
+            {
+                "sheet": "main",
+                "employee_id": "",
+                "kind": "stat_overflow",
+                "detail": "3 leave days do not fit below the line. Lower the post count.",
+                "count": 3,
+            }
+        ]
+    assert db_session.query(TimesheetSnapshotRow).count() == 0
 
 
 def test_a_closed_month_rejects_a_cell_edit(client, db_session):
@@ -535,7 +551,7 @@ def test_export_preflights_both_sheets_before_sealing(client, db_session):
         Employee(
             id="G2000",
             name_en="UNKNOWN NATIONALITY DRIVER",
-            nationality="India",
+            nationality="غير معروف",  # India is a real catalog country now
             doj=date(2020, 1, 1),
         )
     )

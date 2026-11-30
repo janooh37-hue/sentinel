@@ -81,7 +81,6 @@ def _impact(db: Session, employee_id: str) -> list[EmployeeIdChangeImpactRead]:
             _count(db, name, employee_id)
             for name in (
                 "timesheet_overrides",
-                "timesheet_stat_fillers",
                 "timesheet_start_acks",
                 "timesheet_roster_assignments",
             )

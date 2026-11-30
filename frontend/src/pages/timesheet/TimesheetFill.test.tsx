@@ -48,7 +48,6 @@ const ROW: TimesheetRow = {
   codes: Array.from({ length: 31 }, () => 'P'),
   stat_codes: Array.from({ length: 31 }, () => 'P'),
   stat_block: 1,
-  stat_filler: null,
   joined_day: null,
   left_day: null,
   start_confirmed: false,
