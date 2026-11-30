@@ -363,7 +363,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
             {isSite && <p className="text-xs text-muted-foreground">{t('assets.armory.supervisorHint')}</p>}
             <ArmoryPersonPicker purpose={purpose} safeId={safeId} label={personLabel} value={person} onChange={choosePerson} inputRef={searchRef}
               excludeIds={user?.employee_id ? [user.employee_id] : []} disabled={mutation.isPending || (purpose === 'issue' && safeId === null)}
-              describeSelected={candidate => mode === 'shift' && candidate.on_duty_here ? <p className="text-xs text-muted-foreground">{t('assets.armory.onDutyHere')}</p> : null} />
+              describeSelected={candidate => mode === 'shift' && candidate.on_duty_here ? <p className="text-xs text-muted-foreground">{t('assets.armory.onDutyHere')}</p> : null} onDenied={onDenied} />
           </div>}
 
           {person && needsPerson && <div className="flex flex-col gap-2" aria-live="polite">

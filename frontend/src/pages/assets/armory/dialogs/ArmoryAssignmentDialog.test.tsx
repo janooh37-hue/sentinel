@@ -475,6 +475,27 @@ describe('ArmoryAssignmentDialog', () => {
     expect(await screen.findByRole('combobox', { name: 'Serial number' })).toHaveValue('')
   })
 
+  it('drops the draft when the guard list refresh returns 403 after a cached guard is chosen', async () => {
+    const user = userEvent.setup()
+    let deny: (error: Error) => void = () => {}
+    let refreshing = false
+    vi.mocked(api.listArmoryPeople).mockImplementation(filters => {
+      if (refreshing && filters.q === undefined) return new Promise((_, reject) => { deny = reject })
+      return Promise.resolve(people.filter(row => !filters.q || row.person.employee_id === filters.q))
+    })
+    const { rerender } = mount()
+    const guard = await screen.findByRole('button', { name: /Test Guard One/ })
+    // A background refresh of the cached guard list is still open when the guard is chosen.
+    refreshing = true
+    rerender({ resumeSignal: 1 })
+    await waitFor(() => expect(api.listArmoryPeople).toHaveBeenCalledTimes(2))
+    await user.click(guard)
+    deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    expect(await screen.findByText('Your armory access changed. Unsaved work was discarded.')).toBeInTheDocument()
+    expect(screen.queryByText('Test Guard One')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Issue' })).not.toBeInTheDocument()
+  })
+
   it('drops the draft when a picked serial item refresh returns 403', async () => {
     const user = userEvent.setup()
     const { rerender } = mount()
