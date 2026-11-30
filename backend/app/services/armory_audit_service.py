@@ -526,10 +526,13 @@ def _count_balances(db: Session, safe_id: int) -> dict[int, int]:
 
 
 def _stock_evidence(db: Session, safe_id: int, item_ids: set[int]) -> dict[str, int]:
-    """An item/safe revision from immutable postings and the monotone void markers.
+    """An item/safe revision of the quantity a monthly count compares.
 
-    A matching effect always appends a greater posting ID. Voiding even an old
-    effect advances the revision too, so a net-zero sequence cannot pass.
+    Only quantity effects and opening attestations at the safe count. Serial-only
+    state changes leave the compared (unnumbered) balance alone; a serial
+    registration counts through its quantity line. A matching effect always
+    appends a greater posting ID. Voiding even an old effect advances the
+    revision too, so a net-zero sequence cannot pass.
     """
     if not item_ids:
         return {}
@@ -543,14 +546,8 @@ def _stock_evidence(db: Session, safe_id: int, item_ids: set[int]) -> dict[str, 
             .join(posting, posting.id == line.posting_id)
             .where(
                 line.item_id.in_(item_ids),
-                or_(
-                    and_(
-                        posting.safe_id == safe_id,
-                        or_(line.stock_delta != 0, posting.kind == "opening"),
-                    ),
-                    line.before_safe_id == safe_id,
-                    line.after_safe_id == safe_id,
-                ),
+                posting.safe_id == safe_id,
+                or_(line.stock_delta != 0, posting.kind == "opening"),
             )
             .group_by(line.item_id)
         )
