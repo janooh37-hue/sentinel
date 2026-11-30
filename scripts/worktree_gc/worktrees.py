@@ -1,0 +1,508 @@
+#!/usr/bin/env python3
+"""Cheap feature worktrees on dtop, removed automatically after their PR merges.
+
+Subcommands:
+  new <name> [-b BRANCH] [--base REF]   Create .worktrees/<name> from a reflink copy of the seed.
+  seed                                  Create or refresh the seed (.worktrees/.seed) at origin/main.
+  gc [--apply] [--idle-days N]          Remove merged worktrees idle for N days (dry run by default).
+  mark <branch>...                      Start the merged countdown by hand (no PR needed).
+  serve-webhook                         Receive GitHub `pull_request` webhooks and mark merged branches.
+
+The seed is a clean checkout of origin/main with frontend dependencies installed. `new` copies it
+with `cp --reflink=always` (btrfs/XFS share the file data), reuses its index, and lets
+`git reset --hard` rewrite only the files that differ from the base. A new worktree then holds
+almost no data of its own. Without a usable seed, `new` falls back to a plain `git worktree add`.
+
+A merged PR writes a marker (webhook, or the GitHub reconcile in `gc`). `gc` removes a marked
+worktree once nothing touched it for --idle-days after the merge, it has no uncommitted or
+untracked changes, it is not locked, and no process runs inside it. The local branch is deleted
+only when origin/main contains its tip; otherwise it stays, so no commit is lost.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import hmac
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote
+
+GITHUB_REPO = "janooh37-hue/sentinel"
+SEED_NAME = ".seed"
+STATE_DIR = (
+    Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "sentinel-worktree-gc"
+)
+SECRET_FILE = (
+    Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    / "sentinel-worktree-gc"
+    / "webhook-secret"
+)
+MAX_WEBHOOK_BYTES = 10 * 1024 * 1024
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def git(repo: Path, *args: str, check: bool = True) -> str:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=False
+    )
+    if check and proc.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed in {repo}: {proc.stderr.strip()}")
+    return proc.stdout.strip()
+
+
+def git_ok(repo: Path, *args: str) -> bool:
+    return (
+        subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False).returncode
+        == 0
+    )
+
+
+def main_checkout(start: Path) -> Path:
+    common = Path(git(start, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    return common.parent
+
+
+def admin_dir(worktree: Path) -> Path:
+    return Path(git(worktree, "rev-parse", "--path-format=absolute", "--git-dir"))
+
+
+@contextlib.contextmanager
+def seed_lock(repo: Path) -> Iterator[None]:
+    lock_path = repo / ".worktrees" / ".seed.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
+def install_frontend_deps(worktree: Path) -> None:
+    frontend = worktree / "frontend"
+    if not (frontend / "pnpm-lock.yaml").exists():
+        return
+    for mode in ("--offline", "--prefer-offline"):
+        proc = subprocess.run(
+            ["pnpm", "install", mode, "--frozen-lockfile", "--reporter=silent"],
+            cwd=frontend,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return
+    raise RuntimeError(f"pnpm install failed in {frontend}")
+
+
+# ---------------------------------------------------------------- seed
+
+
+def seed_path(repo: Path) -> Path:
+    return repo / ".worktrees" / SEED_NAME
+
+
+def refresh_seed(repo: Path, ref: str = "origin/main") -> None:
+    seed = seed_path(repo)
+    commit = git(repo, "rev-parse", f"{ref}^{{commit}}")
+    with seed_lock(repo):
+        if not (seed / ".git").exists():
+            if seed.exists():
+                shutil.rmtree(seed)
+            git(repo, "worktree", "prune")
+            git(repo, "worktree", "add", "-q", "--detach", str(seed), commit)
+            git(repo, "worktree", "lock", "--reason", "worktree seed", str(seed))
+        elif git(seed, "rev-parse", "HEAD") == commit:
+            log(f"seed already at {commit[:10]}")
+            return
+        else:
+            git(seed, "checkout", "-q", "--detach", "--force", commit)
+            git(seed, "clean", "-q", "-fd")
+        install_frontend_deps(seed)
+    log(f"seed at {commit[:10]}")
+
+
+def seed_entries(seed: Path) -> list[Path]:
+    """Top-level seed entries to copy: everything but .git and frontend/node_modules."""
+    entries = [p for p in seed.iterdir() if p.name not in (".git", "frontend")]
+    frontend = seed / "frontend"
+    if frontend.is_dir():
+        entries += [p for p in frontend.iterdir() if p.name != "node_modules"]
+    return entries
+
+
+def copy_from_seed(seed: Path, dest: Path) -> None:
+    top = [p for p in seed_entries(seed) if p.parent == seed]
+    front = [p for p in seed_entries(seed) if p.parent != seed]
+    subprocess.run(
+        ["cp", "-a", "--reflink=always", *map(str, top), f"{dest}/"],
+        check=True,
+        capture_output=True,
+    )
+    if front:
+        (dest / "frontend").mkdir(exist_ok=True)
+        subprocess.run(
+            ["cp", "-a", "--reflink=always", *map(str, front), f"{dest}/frontend/"],
+            check=True,
+            capture_output=True,
+        )
+
+
+# ---------------------------------------------------------------- new
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    repo = main_checkout(Path.cwd())
+    dest = repo / ".worktrees" / args.name
+    if dest.exists():
+        log(f"{dest} already exists")
+        return 1
+    if not args.no_fetch:
+        git(repo, "fetch", "-q", "origin")
+    base = git(repo, "rev-parse", f"{args.base}^{{commit}}")
+    branch_args = ["-b", args.branch] if args.branch else ["--detach"]
+    started = time.monotonic()
+    seed = seed_path(repo)
+
+    if not (seed / ".git").exists():
+        refresh_seed(repo)
+
+    with seed_lock(repo):
+        git(repo, "worktree", "add", "-q", "--no-checkout", *branch_args, str(dest), base)
+        try:
+            copy_from_seed(seed, dest)
+            shutil.copy2(admin_dir(seed) / "index", admin_dir(dest) / "index")
+            seeded = True
+        except (subprocess.CalledProcessError, OSError) as exc:
+            log(f"seed copy failed ({exc}); falling back to a full checkout")
+            for entry in dest.iterdir():
+                if entry.name == ".git":
+                    continue
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+            (admin_dir(dest) / "index").unlink(missing_ok=True)
+            seeded = False
+    # The copied index carries the seed's inode/ctime; compare mtime and size only, so reset
+    # rewrites just the files that differ between the seed commit and the base.
+    git(
+        dest, "-c", "core.checkStat=minimal", "-c", "core.trustctime=false", "reset", "-q", "--hard"
+    )
+    if not args.no_deps:
+        install_frontend_deps(dest)
+    how = "reflinked from seed" if seeded else "full checkout"
+    log(f"{dest} ({how}) in {time.monotonic() - started:.2f}s")
+    return 0
+
+
+# ---------------------------------------------------------------- markers
+
+
+@dataclass
+class Marker:
+    branch: str
+    merged_at: float
+    pr: int | None
+    head_sha: str | None
+    source: str
+
+
+def marker_path(branch: str) -> Path:
+    return STATE_DIR / "merged" / f"{quote(branch, safe='')}.json"
+
+
+def write_marker(marker: Marker) -> None:
+    path = marker_path(marker.branch)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(marker.__dict__, indent=2))
+    tmp.replace(path)
+
+
+def read_markers() -> dict[str, Marker]:
+    out: dict[str, Marker] = {}
+    for path in (STATE_DIR / "merged").glob("*.json"):
+        try:
+            data = json.loads(path.read_text())
+            out[data["branch"]] = Marker(**data)
+        except (OSError, ValueError, KeyError, TypeError):
+            log(f"ignoring unreadable marker {path}")
+    return out
+
+
+def parse_time(value: str) -> float:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
+def cmd_mark(args: argparse.Namespace) -> int:
+    for branch in args.branches:
+        write_marker(Marker(branch, time.time(), None, None, "manual"))
+        log(f"marked {branch}")
+    return 0
+
+
+def reconcile_from_github(branches: set[str], markers: dict[str, Marker]) -> None:
+    """Mark merged PRs whose webhook never arrived (dtop off, Funnel down)."""
+    missing = branches - markers.keys()
+    if not missing:
+        return
+    if shutil.which("gh") is None:
+        log("github reconcile skipped: gh not on PATH")
+        return
+    proc = subprocess.run(
+        [
+            "gh",
+            "pr",
+            "list",
+            "-R",
+            GITHUB_REPO,
+            "--state",
+            "merged",
+            "--limit",
+            "200",
+            "--json",
+            "number,headRefName,headRefOid,mergedAt",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        log(f"github reconcile skipped: {proc.stderr.strip()}")
+        return
+    for pr in json.loads(proc.stdout):
+        branch = pr["headRefName"]
+        if branch in missing and branch not in markers:
+            marker = Marker(
+                branch, parse_time(pr["mergedAt"]), pr["number"], pr["headRefOid"], "github"
+            )
+            write_marker(marker)
+            markers[branch] = marker
+            log(f"marked {branch} from PR #{pr['number']}")
+
+
+# ---------------------------------------------------------------- gc
+
+
+@dataclass
+class Worktree:
+    path: Path
+    branch: str | None
+    locked: bool
+
+
+def list_worktrees(repo: Path) -> list[Worktree]:
+    out: list[Worktree] = []
+    current: dict[str, str] = {}
+    for line in [*git(repo, "worktree", "list", "--porcelain").splitlines(), ""]:
+        if line:
+            key, _, value = line.partition(" ")
+            current[key] = value
+            continue
+        if current:
+            ref = current.get("branch")
+            out.append(
+                Worktree(
+                    Path(current["worktree"]),
+                    ref.removeprefix("refs/heads/") if ref else None,
+                    "locked" in current,
+                )
+            )
+        current = {}
+    return out
+
+
+def last_activity(wt: Worktree) -> float:
+    """Newest mtime of a tracked file or of the worktree's HEAD/reflog (commits, checkouts)."""
+    newest = 0.0
+    files = git(wt.path, "ls-files", "-z").split("\0")
+    for rel in files:
+        if rel:
+            with contextlib.suppress(OSError):
+                newest = max(newest, (wt.path / rel).lstat().st_mtime)
+    adm = admin_dir(wt.path)
+    for name in ("HEAD", "logs/HEAD"):
+        with contextlib.suppress(OSError):
+            newest = max(newest, (adm / name).stat().st_mtime)
+    return newest
+
+
+def processes_inside(path: Path) -> list[int]:
+    pids = []
+    prefix = str(path.resolve())
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        with contextlib.suppress(OSError):
+            cwd = os.readlink(proc / "cwd")
+            if cwd == prefix or cwd.startswith(prefix + "/"):
+                pids.append(int(proc.name))
+    return pids
+
+
+def cmd_gc(args: argparse.Namespace) -> int:
+    repo = main_checkout(Path(args.repo) if args.repo else Path.cwd())
+    git(repo, "fetch", "-q", "--prune", "origin")
+    worktrees = [wt for wt in list_worktrees(repo) if wt.path != repo and wt.path.name != SEED_NAME]
+    markers = read_markers()
+    branches = {wt.branch for wt in worktrees if wt.branch}
+    reconcile_from_github(branches, markers)
+    now = time.time()
+    idle_limit = args.idle_days * 86400
+
+    for wt in worktrees:
+        marker = markers.get(wt.branch or "")
+        name = wt.path.name
+        if marker is None:
+            continue
+        if wt.locked:
+            log(f"keep   {name}: locked")
+            continue
+        in_main = git_ok(repo, "merge-base", "--is-ancestor", wt.branch or "HEAD", "origin/main")
+        if not in_main and marker.source != "manual":
+            log(f"keep   {name}: commits after the merge")
+            continue
+        if git(wt.path, "--no-optional-locks", "status", "--porcelain"):
+            log(f"keep   {name}: uncommitted or untracked changes")
+            continue
+        pids = processes_inside(wt.path)
+        if pids:
+            log(f"keep   {name}: in use by pid {', '.join(map(str, pids[:5]))}")
+            continue
+        idle_since = max(marker.merged_at, last_activity(wt))
+        idle = now - idle_since
+        if idle < idle_limit:
+            left = (idle_limit - idle) / 86400
+            log(f"wait   {name}: idle {idle / 86400:.1f}d, removed in {left:.1f}d")
+            continue
+        if not args.apply:
+            log(f"remove {name} (dry run; idle {idle / 86400:.1f}d)")
+            continue
+        git(repo, "worktree", "remove", str(wt.path))
+        if in_main:
+            git(repo, "branch", "-D", wt.branch or "")
+            log(f"remove {name}: worktree and merged branch {wt.branch} deleted")
+        else:
+            log(f"remove {name}: worktree deleted; branch {wt.branch} kept (not in origin/main)")
+        marker_path(marker.branch).unlink(missing_ok=True)
+
+    for branch in markers.keys() - branches:
+        marker_path(branch).unlink(missing_ok=True)
+    git(repo, "worktree", "prune")
+    return 0
+
+
+# ---------------------------------------------------------------- webhook
+
+
+class WebhookHandler(BaseHTTPRequestHandler):
+    secret: bytes = b""
+
+    def _reply(self, code: int, text: str) -> None:
+        body = text.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_WEBHOOK_BYTES:
+            self._reply(413, "bad length")
+            return
+        payload = self.rfile.read(length)
+        expected = "sha256=" + hmac.new(self.secret, payload, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):
+            self._reply(401, "bad signature")
+            return
+        event = self.headers.get("X-GitHub-Event", "")
+        if event != "pull_request":
+            self._reply(202, f"ignored {event}")
+            return
+        data = json.loads(payload)
+        pr = data.get("pull_request") or {}
+        if (
+            data.get("action") != "closed"
+            or not pr.get("merged")
+            or data.get("repository", {}).get("full_name") != GITHUB_REPO
+        ):
+            self._reply(202, "ignored")
+            return
+        branch = pr["head"]["ref"]
+        write_marker(
+            Marker(branch, parse_time(pr["merged_at"]), pr["number"], pr["head"]["sha"], "webhook")
+        )
+        log(f"marked {branch} from PR #{pr['number']}")
+        self._reply(202, f"marked {branch}")
+
+    def log_message(self, format: str, *args: object) -> None:
+        log(f"{self.address_string()} {format % args}")
+
+
+def cmd_serve_webhook(args: argparse.Namespace) -> int:
+    WebhookHandler.secret = SECRET_FILE.read_text().strip().encode()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), WebhookHandler)
+    log(f"listening on 127.0.0.1:{args.port}")
+    server.serve_forever()
+    return 0
+
+
+# ---------------------------------------------------------------- cli
+
+
+def cmd_seed(args: argparse.Namespace) -> int:
+    repo = main_checkout(Path(args.repo) if args.repo else Path.cwd())
+    git(repo, "fetch", "-q", "origin")
+    refresh_seed(repo)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    new = sub.add_parser("new", help="create a worktree from the seed")
+    new.add_argument("name")
+    new.add_argument("-b", "--branch", help="new branch name (default: detached)")
+    new.add_argument("--base", default="origin/main")
+    new.add_argument("--no-fetch", action="store_true")
+    new.add_argument("--no-deps", action="store_true", help="skip pnpm install")
+    new.set_defaults(func=cmd_new)
+
+    seed = sub.add_parser("seed", help="create or refresh the seed at origin/main")
+    seed.add_argument("--repo")
+    seed.set_defaults(func=cmd_seed)
+
+    gc = sub.add_parser("gc", help="remove merged, idle worktrees")
+    gc.add_argument("--repo")
+    gc.add_argument("--apply", action="store_true")
+    gc.add_argument("--idle-days", type=float, default=3.0)
+    gc.set_defaults(func=cmd_gc)
+
+    mark = sub.add_parser("mark", help="start the merged countdown for branches")
+    mark.add_argument("branches", nargs="+")
+    mark.set_defaults(func=cmd_mark)
+
+    hook = sub.add_parser("serve-webhook", help="receive GitHub pull_request webhooks")
+    hook.add_argument("--port", type=int, default=3017)
+    hook.set_defaults(func=cmd_serve_webhook)
+
+    args = parser.parse_args()
+    result: int = args.func(args)
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

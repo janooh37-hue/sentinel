@@ -1,0 +1,10 @@
+[Unit]
+Description=Mark merged Sentinel PR branches for worktree cleanup (GitHub webhook)
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/sentinel-worktree-gc/worktrees.py serve-webhook --port 3017
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

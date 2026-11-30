@@ -20,7 +20,7 @@ Never base a writer on `dev`, and never merge a writer's branch into `dev` by ha
 
 ## Start a writer
 
-1. Worktree: `ssh dtop 'cd ~/Projects/sentinel && git fetch origin && git worktree add -b <branch> .worktrees/<name> <base>'` where `<base>` is `origin/main` or the feature branch.
+1. Worktree: `ssh dtop 'cd ~/Projects/sentinel && sentinel-wt new <name> -b <branch> --base <base>'` where `<base>` is `origin/main` or the feature branch.
 2. Brief: write it to `<worktree>/.tmp/brief-<name>.md` on dtop. Include the goal, owned files, whether edits are allowed, the check to run (`~/Projects/sentinel/venv/bin/python -m pytest <narrowest>`), "commit on this branch", and "write your report to `<worktree>/.tmp/handoff-<name>.md` and reply with the path only". Tell the agent to use subagents.
 3. Tab: `herdr --machine dtop tab create --workspace <id> --cwd <worktree> --label <name> --no-focus`.
 4. Agent: `herdr --machine dtop agent start <name> --kind omp --pane <returned-pane> -- --model <model> --goal "Read .tmp/brief-<name>.md in this worktree and complete it exactly, including the report step."` Cheap model to explore, strong model to write and review.
@@ -30,7 +30,7 @@ Never base a writer on `dev`, and never merge a writer's branch into `dev` by ha
 
 - Reports are claims. `ssh dtop cat <worktree>/.tmp/handoff-<name>.md`, then on the laptop `git fetch desk` and read `git diff origin/main...desk/<branch>` before merging or previewing anything.
 - Small fixes go back to the same agent. Bigger follow-ups go to a fresh agent briefed with the handoff file, so no agent works with a full context.
-- When a branch is merged or abandoned: `herdr --machine dtop tab close <tab>`, then remove its worktree and branch on dtop.
+- When a branch is merged or abandoned: `herdr --machine dtop tab close <tab>`. A merged PR branch's worktree goes away 3 days later by itself (`dev-cycle`, "Worktrees on dtop"); for a sub-branch merged by hand or an abandoned branch, `ssh dtop sentinel-wt mark <branch>` starts the same countdown.
 
 ## Tests
 
