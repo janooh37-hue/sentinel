@@ -125,7 +125,7 @@ describe('Audit movement records', () => {
     expect(detail.getByText('Test Witness Two')).toBeVisible()
     expect(detail.getAllByText('13/02/2026 18:05')).toHaveLength(2)
     expect(detail.getByRole('link', { name: 'Test Radio' })).toHaveAttribute('href', '/holdings/armory?tab=items&item=28')
-    expect(detail.getByRole('link', { name: 'TEST-SERIAL-019' })).toHaveAttribute('href', '/holdings/armory?tab=items&serial=19')
+    expect(detail.getByRole('link', { name: 'TEST-SERIAL-019' })).toHaveAttribute('href', '/holdings/armory?tab=items&item=28&serial=19')
     expect(detail.getByRole('link', { name: 'Related movement' })).toHaveAttribute('href', '/holdings/armory?tab=audit&pane=movements&movement=29')
     expect(detail.getByRole('link', { name: 'Discrepancy 34' })).toHaveAttribute('href', '/holdings/armory?tab=audit&pane=decisions&decision=34')
     expect(detail.queryByRole('button', { name: 'Void' })).not.toBeInTheDocument()

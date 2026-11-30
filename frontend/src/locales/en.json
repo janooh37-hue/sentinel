@@ -2835,6 +2835,7 @@
       "widgetTitle": "Armory exceptions",
       "retry": "Retry",
       "loadFailed": "Could not load this armory section.",
+      "refreshFailed": "Could not refresh. Showing the last loaded details.",
       "loadingText": "Loading armory records…",
       "save": "Save",
       "cancel": "Cancel",

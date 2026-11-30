@@ -1,11 +1,13 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, type ArmoryItemDetailRead, type ArmoryPersonCandidateRead, type ArmoryPostingRead, type ArmorySafeRead, type ArmorySerialDetailRead, type ArmoryStockTotals } from '@/lib/api'
+import { ApiError, api, type ArmoryItemDetailRead, type ArmoryPersonCandidateRead, type ArmoryPostingRead, type ArmorySafeRead, type ArmorySerialDetailRead, type ArmoryStockTotals } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { ItemsPane } from './ItemsPane'
 
@@ -44,7 +46,7 @@ const item: ArmoryItemDetailRead = {
 }
 
 function mount(search = 'item=31', safeId: number | null = null) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
   const onReceive = vi.fn()
   const tree = () => <QueryClientProvider client={client}><I18nextProvider i18n={i18n}>
     <MemoryRouter initialEntries={[`/holdings/armory?tab=items&${search}`]}>
@@ -52,7 +54,7 @@ function mount(search = 'item=31', safeId: number | null = null) {
     </MemoryRouter>
   </I18nextProvider></QueryClientProvider>
   const result = render(tree())
-  return { rerender: () => result.rerender(tree()), onReceive }
+  return { rerender: () => result.rerender(tree()), onReceive, client }
 }
 
 beforeEach(async () => {
@@ -160,6 +162,43 @@ describe('armory item detail', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Record serials' }))
     expect(within(await screen.findByRole('dialog')).getByRole('textbox', { name: 'Serials to record' })).toHaveValue('')
+  })
+
+  it.each([
+    { status: 503, keepsDraft: true },
+    { status: 403, keepsDraft: false },
+  ])('handles a $status item refetch with a dirty movement dialog open', async ({ status, keepsDraft }) => {
+    caps.edit = true
+    const user = userEvent.setup()
+    const { client } = mount('item=31&serial=51')
+    await user.click(await screen.findByRole('button', { name: 'Change state' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Change state' })
+    const movement = within(dialog)
+    await user.selectOptions(movement.getByRole('combobox', { name: 'Status' }), 'send_repair')
+    await user.click(await movement.findByRole('button', { name: /Test Witness/ }))
+    fireEvent.change(movement.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Test repair reason' } })
+
+    const load = vi.mocked(api.getArmoryItem)
+    load.mockClear()
+    load.mockRejectedValue(new ApiError(status, `HTTP_${status}`, 'Synthetic detail'))
+    await act(async () => {
+      await client.refetchQueries({ type: 'active' })
+      // React Query notifies its observers on the next timer turn.
+      await delay(0)
+    })
+    expect(load).toHaveBeenCalled()
+
+    if (keepsDraft) {
+      expect(dialog).toBeInTheDocument()
+      expect(movement.getByRole('combobox', { name: 'Status' })).toHaveValue('send_repair')
+      expect(movement.getByRole('textbox', { name: 'Reason' })).toHaveValue('Test repair reason')
+      expect(screen.getByRole('heading', { name: 'Test equipment', hidden: true })).toBeInTheDocument()
+      expect(screen.getByText('Could not refresh. Showing the last loaded details.')).toHaveAttribute('role', 'alert')
+    } else {
+      expect(await screen.findByText(i18n.t('errors.generic'))).toHaveAttribute('role', 'alert')
+      expect(dialog).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Test equipment', hidden: true })).not.toBeInTheDocument()
+    }
   })
 
   it('passes the current item and safe to Receive stock', async () => {

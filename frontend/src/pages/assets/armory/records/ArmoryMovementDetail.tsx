@@ -60,7 +60,7 @@ function MovementLine({ line, posting }: { line: ArmoryMovementLineRead; posting
         {line.serial_code !== null && (
           <Fact label={t('assets.armory.serialNumber')}>
             {line.serial_id === null ? <Ltr>{line.serial_code}</Ltr> : (
-              <Link className={linkClass} to={armoryLink('items', { serial: line.serial_id })}><Ltr>{line.serial_code}</Ltr></Link>
+              <Link className={linkClass} to={armoryLink('items', { item: line.item.id, serial: line.serial_id })}><Ltr>{line.serial_code}</Ltr></Link>
             )}
           </Fact>
         )}
@@ -106,7 +106,8 @@ export function ArmoryMovementDetail({ postingId, safeId, focusFallback }: {
   const { t } = useTranslation()
   const query = useArmoryMovement(postingId)
   const { principal } = useArmoryAccess()
-  if (query.error) return (
+  // A failed background refetch keeps the cached movement (and an open void draft) mounted; a 401/403 masks `data`.
+  if (query.error && !query.data) return (
     <div className="space-y-2 p-4 text-sm">
       <p role="alert" className="text-destructive-text">{armoryErrorMessage(query.error)}</p>
       <Button type="button" variant="outline" className="min-h-11" onClick={() => void query.refetch()}>{t('assets.armory.retry')}</Button>
@@ -119,7 +120,17 @@ export function ArmoryMovementDetail({ postingId, safeId, focusFallback }: {
       <Skeleton className="h-20 w-full" />
     </div>
   )
-  return <MovementEvidence key={`${principal}:${safeId}`} posting={query.data} focusFallback={focusFallback} />
+  return (
+    <>
+      {query.error && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border p-4 text-sm">
+          <p role="alert" className="text-destructive-text">{t('assets.armory.refreshFailed')}</p>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => void query.refetch()}>{t('assets.armory.retry')}</Button>
+        </div>
+      )}
+      <MovementEvidence key={`${principal}:${safeId}`} posting={query.data} focusFallback={focusFallback} />
+    </>
+  )
 }
 
 function MovementEvidence({ posting: queriedPosting, focusFallback }: {
