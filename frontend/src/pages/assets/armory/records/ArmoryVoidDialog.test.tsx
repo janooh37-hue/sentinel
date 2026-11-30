@@ -102,6 +102,49 @@ describe('Void movement', () => {
     expect(screen.getByRole('region', { name: 'Void details' })).toHaveTextContent('Test Witness Two')
   })
 
+  it('drops the draft and the chosen witness when the witness list refresh returns 403', async () => {
+    vi.mocked(api.getArmoryMovement).mockResolvedValue(movementFixture({ witness: movementWitness }))
+    const client = movementClient()
+    const people = vi.mocked(api.listArmoryPeople)
+    const dialog = await openVoid(client)
+    const witness = await dialog.findByRole('button', { name: /Test Witness Two/ })
+    let deny: (error: Error) => void = () => {}
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    fireEvent.click(witness)
+    expect(dialog.getByRole('button', { name: 'Change: New witness (required)' })).toBeVisible()
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Test correction reason' } })
+    deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(dialog.queryByText('Test Witness Two')).not.toBeInTheDocument()
+    expect(dialog.queryByLabelText('Reason')).not.toBeInTheDocument()
+    expect(dialog.queryByLabelText('New witness (required)')).not.toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: 'Confirm void' })).not.toBeInTheDocument()
+    expect(api.voidArmoryMovement).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Void movement' })).not.toBeInTheDocument()
+  })
+
+  it('drops the draft and the chosen witness when voiding returns 403', async () => {
+    vi.mocked(api.getArmoryMovement).mockResolvedValue(movementFixture({ witness: movementWitness }))
+    vi.mocked(api.voidArmoryMovement).mockRejectedValue(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    const dialog = await openVoid()
+    fireEvent.click(await dialog.findByRole('button', { name: /Test Witness Two/ }))
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Test correction reason' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Confirm void' }))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(dialog.queryByText('Test Witness Two')).not.toBeInTheDocument()
+    expect(dialog.queryByLabelText('Reason')).not.toBeInTheDocument()
+    expect(dialog.queryByLabelText('New witness (required)')).not.toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: 'Confirm void' })).not.toBeInTheDocument()
+    expect(api.voidArmoryMovement).toHaveBeenCalledExactlyOnceWith(31, { reason: 'Test correction reason', witness_employee_id: 'T-0002' })
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Void movement' })).not.toBeInTheDocument()
+  })
+
   it('displays the dependency conflict with its blocker link without retrying', async () => {
     vi.mocked(api.voidArmoryMovement).mockRejectedValue(new ApiError(409, 'armory_void_dependency', 'Raw test message', { posting_id: 31, blocking_posting_id: 32 }))
     const dialog = await openVoid()

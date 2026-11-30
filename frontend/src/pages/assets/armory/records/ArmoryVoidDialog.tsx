@@ -7,7 +7,7 @@ import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, type ArmoryPersonCandidateRead, type ArmoryPostingRead } from '@/lib/api'
 import { Ltr } from '../ArmoryLtr'
-import { armoryErrorMessage, useArmoryAccess, useVoidArmoryMovement } from '../armoryQueries'
+import { armoryErrorMessage, isArmoryAccessError, useArmoryAccess, useVoidArmoryMovement } from '../armoryQueries'
 import { armoryLink } from '../armoryUrl'
 import { ArmoryPersonPicker } from '../dialogs/ArmoryPersonPicker'
 
@@ -31,11 +31,13 @@ function VoidForm({ posting, onClose, returnFocusRef, focusFallback }: Omit<Void
   const [reason, setReason] = useState('')
   const [witness, setWitness] = useState<ArmoryPersonCandidateRead | null>(null)
   const [submitted, setSubmitted] = useState(false)
+  const [denied, setDenied] = useState<unknown>(null)
   const reasonInput = useRef<HTMLTextAreaElement>(null)
   const witnessInput = useRef<HTMLInputElement>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const voidSucceeded = useRef(false)
   const mutation = useVoidArmoryMovement()
+  const accessError = denied || (isArmoryAccessError(mutation.error) ? mutation.error : null)
   const witnessRequired = posting.witness !== null
   const trimmedReason = reason.trim()
   const reasonInvalid = submitted && trimmedReason.length < 3
@@ -48,7 +50,7 @@ function VoidForm({ posting, onClose, returnFocusRef, focusFallback }: Omit<Void
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (mutation.isPending || unavailable) return
+    if (mutation.isPending || unavailable || accessError) return
     setSubmitted(true)
     if (trimmedReason.length < 3) {
       reasonInput.current?.focus()
@@ -90,44 +92,48 @@ function VoidForm({ posting, onClose, returnFocusRef, focusFallback }: Omit<Void
             <p className="text-sm font-semibold"><Ltr>{posting.record_ref}</Ltr></p>
           </DialogHeader>
           <div className="min-h-0 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
-            <div className="space-y-1">
-              <label htmlFor={`${id}-reason`} className="text-sm font-medium">{t('assets.armory.reason')}</label>
-              <Textarea id={`${id}-reason`} ref={reasonInput} value={reason} dir="auto" required maxLength={500}
-                aria-invalid={reasonInvalid || undefined} aria-describedby={`${id}-reason-help`}
-                disabled={mutation.isPending || unavailable} onChange={(event) => setReason(event.target.value)} />
-              <p id={`${id}-reason-help`} role={reasonInvalid ? 'alert' : undefined} className={reasonInvalid ? 'text-xs text-destructive-text' : 'text-xs text-muted-foreground'}>
-                {t('assets.armory.movementsPane.voidReasonHelp')}
-              </p>
-            </div>
-            <fieldset className="min-w-0 space-y-1" aria-describedby={witnessInvalid ? `${id}-witness-error` : undefined}>
-              <ArmoryPersonPicker purpose="witness" safeId={posting.safe_id} value={witness} onChange={setWitness}
-                label={t(witnessRequired ? 'assets.armory.movementsPane.witnessRequired' : 'assets.armory.movementsPane.witnessOptional')}
-                excludeIds={exclusions} disabled={mutation.isPending || unavailable} inputRef={witnessInput} />
-              {witnessInvalid && <p id={`${id}-witness-error`} role="alert" className="text-xs text-destructive-text">{t('assets.armory.movementsPane.voidWitnessRequired')}</p>}
-            </fieldset>
-            {mutation.error && (
-              <div role="alert" className="space-y-1 rounded-md bg-destructive/10 p-3 text-sm text-destructive-text">
-                <p>{conflict?.code === 'armory_void_dependency' ? t('assets.armory.movementsPane.voidDependency')
-                  : armoryErrorMessage(mutation.error)}</p>
-                {typeof blocker === 'number' && Number.isSafeInteger(blocker) && blocker > 0 && (
-                  <Link className="inline-flex min-h-11 items-center text-primary-text underline underline-offset-4"
-                    to={armoryLink('audit', { pane: 'movements', movement: blocker })}>
-                    {t('assets.armory.movementsPane.viewBlocker')}
-                  </Link>
-                )}
+            {accessError ? <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(accessError)}</p> : <>
+              <div className="space-y-1">
+                <label htmlFor={`${id}-reason`} className="text-sm font-medium">{t('assets.armory.reason')}</label>
+                <Textarea id={`${id}-reason`} ref={reasonInput} value={reason} dir="auto" required maxLength={500}
+                  aria-invalid={reasonInvalid || undefined} aria-describedby={`${id}-reason-help`}
+                  disabled={mutation.isPending || unavailable} onChange={(event) => setReason(event.target.value)} />
+                <p id={`${id}-reason-help`} role={reasonInvalid ? 'alert' : undefined} className={reasonInvalid ? 'text-xs text-destructive-text' : 'text-xs text-muted-foreground'}>
+                  {t('assets.armory.movementsPane.voidReasonHelp')}
+                </p>
               </div>
-            )}
-            {unavailable && conflict?.code !== 'armory_already_voided' && (
-              <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.errors.alreadyVoided')}</p>
-            )}
+              <fieldset className="min-w-0 space-y-1" aria-describedby={witnessInvalid ? `${id}-witness-error` : undefined}>
+                <ArmoryPersonPicker purpose="witness" safeId={posting.safe_id} value={witness} onChange={setWitness}
+                  label={t(witnessRequired ? 'assets.armory.movementsPane.witnessRequired' : 'assets.armory.movementsPane.witnessOptional')}
+                  excludeIds={exclusions} disabled={mutation.isPending || unavailable} inputRef={witnessInput} onDenied={setDenied} />
+                {witnessInvalid && <p id={`${id}-witness-error`} role="alert" className="text-xs text-destructive-text">{t('assets.armory.movementsPane.voidWitnessRequired')}</p>}
+              </fieldset>
+              {mutation.error && (
+                <div role="alert" className="space-y-1 rounded-md bg-destructive/10 p-3 text-sm text-destructive-text">
+                  <p>{conflict?.code === 'armory_void_dependency' ? t('assets.armory.movementsPane.voidDependency')
+                    : armoryErrorMessage(mutation.error)}</p>
+                  {typeof blocker === 'number' && Number.isSafeInteger(blocker) && blocker > 0 && (
+                    <Link className="inline-flex min-h-11 items-center text-primary-text underline underline-offset-4"
+                      to={armoryLink('audit', { pane: 'movements', movement: blocker })}>
+                      {t('assets.armory.movementsPane.viewBlocker')}
+                    </Link>
+                  )}
+                </div>
+              )}
+              {unavailable && conflict?.code !== 'armory_already_voided' && (
+                <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.errors.alreadyVoided')}</p>
+              )}
+            </>}
           </div>
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-4 py-3 sm:px-6">
             <Button ref={cancelButton} type="button" variant="outline" className="min-h-11" disabled={mutation.isPending} onClick={close}>
-              {t(unavailable ? 'assets.armory.close' : 'assets.armory.cancel')}
+              {t(unavailable || accessError ? 'assets.armory.close' : 'assets.armory.cancel')}
             </Button>
-            <Button type="submit" variant="destructive" className="min-h-11" disabled={mutation.isPending || unavailable}>
-              {t(mutation.isPending ? 'assets.armory.movementsPane.voidPending' : 'assets.armory.movementsPane.confirmVoid')}
-            </Button>
+            {!accessError && (
+              <Button type="submit" variant="destructive" className="min-h-11" disabled={mutation.isPending || unavailable}>
+                {t(mutation.isPending ? 'assets.armory.movementsPane.voidPending' : 'assets.armory.movementsPane.confirmVoid')}
+              </Button>
+            )}
           </footer>
         </form>
       </DialogContent>
