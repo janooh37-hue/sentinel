@@ -48,6 +48,7 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
   const { t, name } = useArmoryLocale()
   const id = useId()
   const [person, setPerson] = useState<ArmoryPersonCandidateRead | null>(null)
+  const [denied, setDenied] = useState<unknown>(null)
   const selectedId = employeeId ?? person?.person.employee_id ?? null
   const [edited, setEdited] = useState<QualificationDraft | null>(null)
   // After a 412 the draft stays as typed; `saved` holds the refreshed server
@@ -62,11 +63,12 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
   const guardQuery = useArmoryGuard(selectedId)
   const mutation = useSaveArmoryQualification()
   const loadError = guardQuery.isError ? guardQuery.error : null
-  const accessDenied = isArmoryAccessError(loadError)
-  const versioned = accessDenied || guardQuery.isPlaceholderData ? undefined : guardQuery.data
+  const accessError = denied
+    ?? (isArmoryAccessError(loadError) ? loadError : null)
+    ?? (isArmoryAccessError(mutation.error) ? mutation.error : null)
+  const versioned = accessError || guardQuery.isPlaceholderData ? undefined : guardQuery.data
   const guard = versioned?.data
-  const saveDenied = isArmoryAccessError(mutation.error)
-  const showFields = guard !== undefined && !guard.person.is_former && !saveDenied
+  const showFields = guard !== undefined && !guard.person.is_former
   // Pin the ETag at the first edit. A background query refresh must not attach
   // a newer ETag to a draft based on older evidence.
   const draft = edited ?? (versioned ? draftFrom(versioned) : null)
@@ -163,7 +165,7 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
         </DialogHeader>
         <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-            {employeeId === null && !saveDenied && (
+            {employeeId === null && !accessError && (
               <ArmoryPersonPicker
                 purpose="qualification"
                 safeId={null}
@@ -177,19 +179,22 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
                   mutation.reset()
                   if (candidate !== null) cancel.current?.focus()
                 }}
+                onDenied={setDenied}
               />
             )}
-            {selectedId !== null && versioned === undefined && !loadError && (
+            {selectedId !== null && versioned === undefined && !loadError && !accessError && (
               <div role="status" className="space-y-2">
                 <span className="sr-only">{t('assets.armory.loadingText')}</span>
                 <Skeleton className="h-11 w-full" />
                 <Skeleton className="h-11 w-full" />
               </div>
             )}
-            {(loadError || conflict === 'failed') && (
+            {accessError ? (
+              <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(accessError)}</p>
+            ) : (loadError || conflict === 'failed') && (
               <div className="flex flex-wrap items-center gap-2">
                 <p role="alert" className="text-sm text-destructive-text">{loadError ? armoryErrorMessage(loadError) : t('assets.armory.loadFailed')}</p>
-                {!accessDenied && <Button type="button" variant="ghost" className="min-h-11" onClick={() => void (conflict === 'failed' && draft ? reloadAfterConflict(draft) : guardQuery.refetch())}>{t('assets.armory.retry')}</Button>}
+                <Button type="button" variant="ghost" className="min-h-11" onClick={() => void (conflict === 'failed' && draft ? reloadAfterConflict(draft) : guardQuery.refetch())}>{t('assets.armory.retry')}</Button>
               </div>
             )}
             {guard?.person.is_former && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.guardsPane.formerReadOnly')}</p>}
@@ -259,12 +264,12 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
                 )}
               </>
             )}
-            {mutation.isError && (
+            {!accessError && mutation.isError && (
               <p role="alert" className="rounded-md bg-accent-soft px-3 py-2 text-sm text-destructive-text">
                 {armoryErrorMessage(mutation.error)}
               </p>
             )}
-            {conflict === 'loading' && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
+            {!accessError && conflict === 'loading' && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
             {review && showFields && (
               <section aria-labelledby={`${id}-saved`} className="space-y-3 rounded-md bg-surface-raised p-3">
                 <h3 id={`${id}-saved`} className="text-sm font-semibold">{t('assets.armory.guardsPane.savedValues')}</h3>
