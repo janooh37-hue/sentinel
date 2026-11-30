@@ -33,7 +33,7 @@
  * appearance.
  */
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { TimesheetGridResponse, TimesheetVariant } from '@/lib/api'
@@ -49,6 +49,7 @@ import { ReleasePanel } from './panels/ReleasePanel'
 
 type Panel = TimesheetUiState['panel']
 export interface TimesheetDockProps {
+  ref?: Ref<HTMLDivElement>
   /** The whole GET payload, including `removed`. */
   grid: TimesheetGridResponse
   /** The operator holds `timesheet.edit` (amendment A3). */
@@ -82,6 +83,7 @@ const glyphOf = (slug: CodeSlug): string => (slug === '-' ? '–' : slug)
 
 
 export function TimesheetDock({
+  ref,
   grid,
   canEdit,
   index,
@@ -248,6 +250,7 @@ export function TimesheetDock({
 
   return (
     <div
+      ref={ref}
       data-testid="timesheet-dock"
       className="ts-panelhost shrink-0 border-t border-border bg-surface"
     >
@@ -335,6 +338,7 @@ export function TimesheetDock({
 
         <button
           type="button"
+          data-ts-employee-trigger
           aria-expanded={open === 'employee'}
           onClick={toggle('employee')}
           className={group}
