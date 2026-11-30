@@ -830,6 +830,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/nationalities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Employee Nationalities
+         * @description The country catalog an employee's nationality is chosen from (reference data).
+         */
+        get: operations["list_employee_nationalities_api_v1_employees_nationalities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/completeness": {
         parameters: {
             query?: never;
@@ -12532,6 +12552,18 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /**
+         * EmployeeNationalityOut
+         * @description One choosable country for an employee's nationality (canonical Arabic is stored).
+         */
+        EmployeeNationalityOut: {
+            /** Code */
+            code: string;
+            /** Label Ar */
+            label_ar: string;
+            /** Label En */
+            label_en: string;
+        };
         /** EmployeeRead */
         EmployeeRead: {
             /** Id */
@@ -21988,6 +22020,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeLookupRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_employee_nationalities_api_v1_employees_nationalities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeNationalityOut"][];
                 };
             };
             /** @description Validation Error */

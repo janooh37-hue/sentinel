@@ -29,6 +29,7 @@ from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.employee_completeness import TRACKED_FIELDS, missing_fields
+from app.core.nationalities import NATIONALITIES
 from app.core.vault_manager import Vault
 from app.db.models import Employee, User, VaultFile
 from app.db.repos._locking import begin_immediate_if_idle
@@ -52,6 +53,7 @@ from app.schemas.employee import (
     EmployeeLookupItem,
     EmployeeLookupRead,
     EmployeeLookupResponse,
+    EmployeeNationalityOut,
     EmployeeRead,
     EmployeeUpdate,
 )
@@ -249,6 +251,19 @@ def create_employee(
 ) -> EmployeeRead:
     row = employee_service.create_employee(db, payload, actor_user_id=user.id)
     return _employee_read(db, row)
+
+
+@router.get("/nationalities", response_model=list[EmployeeNationalityOut])
+def list_employee_nationalities(
+    _user: Annotated[User, Depends(get_current_user)],
+) -> list[EmployeeNationalityOut]:
+    """The country catalog an employee's nationality is chosen from (reference data)."""
+
+    return [
+        EmployeeNationalityOut(code=item.code, label_ar=item.label_ar, label_en=item.label_en)
+        for item in NATIONALITIES
+        if item.selectable
+    ]
 
 
 @router.get("/completeness", response_model=CompletenessSummaryOut)

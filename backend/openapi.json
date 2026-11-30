@@ -2859,6 +2859,60 @@
         }
       }
     },
+    "/api/v1/employees/nationalities": {
+      "get": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "List Employee Nationalities",
+        "description": "The country catalog an employee's nationality is chosen from (reference data).",
+        "operationId": "list_employee_nationalities_api_v1_employees_nationalities_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EmployeeNationalityOut"
+                  },
+                  "title": "Response List Employee Nationalities Api V1 Employees Nationalities Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/employees/completeness": {
       "get": {
         "tags": [
@@ -50618,6 +50672,30 @@
           "offset"
         ],
         "title": "EmployeeLookupResponse"
+      },
+      "EmployeeNationalityOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "label_ar": {
+            "type": "string",
+            "title": "Label Ar"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "label_ar",
+          "label_en"
+        ],
+        "title": "EmployeeNationalityOut",
+        "description": "One choosable country for an employee's nationality (canonical Arabic is stored)."
       },
       "EmployeeRead": {
         "properties": {

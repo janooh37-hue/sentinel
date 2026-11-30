@@ -249,6 +249,14 @@ class EmployeeLookupResponse(BaseModel):
     offset: int
 
 
+class EmployeeNationalityOut(BaseModel):
+    """One choosable country for an employee's nationality (canonical Arabic is stored)."""
+
+    code: str
+    label_ar: str
+    label_en: str
+
+
 class EmployeeListItem(ORMBase):
     """Minimal projection for the list endpoint — keep the wire small."""
 
