@@ -110,6 +110,25 @@ def test_gc_keeps_a_marked_worktree_when_github_cannot_confirm_the_pr_state(
     assert (repo / ".worktrees" / "x").exists(), "gc removed a worktree whose PR may be open"
 
 
+def test_gc_keeps_a_worktree_whose_pr_reopens_during_the_run(
+    wt: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_gh(monkeypatch, wt, [])
+    wt.write_marker(wt.Marker("feat/x", 0.0, False, 502, None, "github"))
+    reconcile = wt.reconcile_from_github
+
+    def reconcile_then_reopen(branches: set[str], markers: dict[str, Any]) -> set[str]:
+        verified: set[str] = reconcile(branches, markers)
+        wt.marker_path("feat/x").unlink()  # the "reopened" webhook lands meanwhile
+        return verified
+
+    monkeypatch.setattr(wt, "reconcile_from_github", reconcile_then_reopen)
+
+    wt.cmd_gc(argparse.Namespace(repo=str(repo), apply=True, idle_days=0))
+
+    assert (repo / ".worktrees" / "x").exists(), "gc removed a worktree whose PR reopened"
+
+
 @pytest.mark.parametrize(
     "local_file", ["data/gssg.db", ".impeccable/live/session.json", "backend/.env"]
 )

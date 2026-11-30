@@ -236,14 +236,22 @@ def write_marker(marker: Marker) -> None:
     tmp.replace(path)
 
 
+def read_marker(path: Path) -> Marker | None:
+    try:
+        data = json.loads(path.read_text())
+        return Marker(**data)
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def read_markers() -> dict[str, Marker]:
     out: dict[str, Marker] = {}
     for path in (STATE_DIR / "closed").glob("*.json"):
-        try:
-            data = json.loads(path.read_text())
-            out[data["branch"]] = Marker(**data)
-        except (OSError, ValueError, KeyError, TypeError):
+        marker = read_marker(path)
+        if marker is None:
             log(f"ignoring unreadable marker {path}")
+        else:
+            out[marker.branch] = marker
     return out
 
 
@@ -454,6 +462,10 @@ def gc_one(repo: Path, wt: Worktree, marker: Marker, args: argparse.Namespace) -
         return
     if not args.apply:
         log(f"remove {name} (dry run; idle {idle / 86400:.1f}d)")
+        return
+    # The webhook may have unmarked the branch (PR reopened) since this run read the markers.
+    if read_marker(marker_path(marker.branch)) != marker:
+        log(f"keep   {name}: its marker changed during this run")
         return
     git(repo, "worktree", "remove", str(wt.path))
     marker_path(marker.branch).unlink(missing_ok=True)
