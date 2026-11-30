@@ -160,6 +160,47 @@ it('refetches on 409 and retains only the still-matching confirmation without au
   }] }))
 })
 
+it('keeps staged shortfall evidence for review when the outstanding rounds change and posts it only after reconfirmation', async () => {
+  const staged = { ...issue, lines: [{ ...roundsLine, remaining_qty: 3 }] }
+  const refreshed = { ...staged, lines: [{ ...roundsLine, remaining_qty: 2 }] }
+  vi.mocked(api.getArmoryShift)
+    .mockResolvedValueOnce({ ...testShift, safes: [{ ...testShift.safes[0], out: [staged] }] })
+    .mockResolvedValue({ ...testShift, safes: [{ ...testShift.safes[0], out: [refreshed] }] })
+  const post = vi.spyOn(api, 'createArmoryBulkReturn')
+    .mockRejectedValueOnce(new ApiError(409, 'armory_stale_return', 'Backend-only message'))
+    .mockResolvedValueOnce(saved)
+  const onSaved = mount()
+  const user = userEvent.setup()
+  await user.type(await screen.findByRole('spinbutton', { name: 'Rounds returned' }), '1')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'other')
+  await user.type(screen.getByRole('textbox', { name: 'Reference' }), 'TEST-INCIDENT')
+  await user.type(screen.getByRole('textbox', { name: 'Describe the reason' }), 'Test count verified')
+  await user.click(await screen.findByRole('button', { name: /Test Witness/ }))
+  await user.click(screen.getByRole('button', { name: 'Record 1 return' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('This record changed since you opened it.')
+  await screen.findByRole('button', { name: 'All 2' })
+
+  expect(screen.getByRole('spinbutton', { name: 'Rounds returned' })).toHaveValue(1)
+  expect(screen.getByRole('combobox', { name: 'Reason' })).toHaveValue('other')
+  expect(screen.getByRole('textbox', { name: 'Reference' })).toHaveValue('TEST-INCIDENT')
+  expect(screen.getByRole('textbox', { name: 'Describe the reason' })).toHaveValue('Test count verified')
+  expect(screen.getByRole('spinbutton', { name: 'Rounds returned' })).toHaveAccessibleDescription(/confirm this line again/i)
+  expect(screen.getByText('A line changed. Review it and confirm it again.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Record returns' })).toBeDisabled()
+  expect(post).toHaveBeenCalledTimes(1)
+
+  await user.click(screen.getByRole('button', { name: 'Confirm this count' }))
+  await user.click(await screen.findByRole('button', { name: 'Record 1 return' }))
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved))
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(post).toHaveBeenLastCalledWith({ safe_id: 1, records: [{
+    assignment_id: 10, witness_employee_id: 'T-0003', lines: [{
+      assignment_line_id: 102, expected_remaining_qty: 2, returned_qty: 1, condition: null,
+      shortfall: { reason: 'other', reference: 'TEST-INCIDENT', note: 'Test count verified' },
+    }],
+  }] })
+})
+
 it('cannot scan active returns from a different safe', async () => {
   vi.mocked(api.getArmoryShift).mockResolvedValue({ ...testShift, safes: [testShift.safes[0], {
     ...testShift.safes[0], safe: otherSafe, out: [{ ...issue, id: 12, safe: otherSafe, lines: [{ ...firearmLine, id: 112, serial_id: 3, serial_code: 'TEST-B-0001' }] }],

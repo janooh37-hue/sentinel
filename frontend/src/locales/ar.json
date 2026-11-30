@@ -3863,6 +3863,8 @@
       "recordReturnsN_one": "تسجيل الإرجاع ({{count}})",
       "recordReturnsN_other": "تسجيل الإرجاع ({{count}})",
       "needReadyReturn": "أكّد إرجاع صنف واحد على الأقل.",
+      "needLineReview": "تغيّر أحد الأصناف. راجعه وأكّده من جديد.",
+      "confirmCountAgain": "تأكيد هذا العدد",
       "discardReturn": "هل تريد تجاهل مسودة الإرجاع؟",
       "savedBulkReturn": "سُجّلت عمليات الإرجاع المؤكّدة.",
       "ambiguousSerial": "يوجد أكثر من تطابق. أدخل الرقم كاملًا.",
