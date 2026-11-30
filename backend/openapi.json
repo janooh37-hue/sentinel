@@ -55454,7 +55454,8 @@
               "permits",
               "store_expiring",
               "store_low_stock",
-              "punch_log"
+              "punch_log",
+              "armory_exceptions"
             ],
             "title": "Id"
           },
