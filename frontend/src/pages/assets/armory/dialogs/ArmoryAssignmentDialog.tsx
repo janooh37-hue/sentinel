@@ -125,7 +125,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
   const live = useArmoryPeople({ purpose, q: chosen?.person.employee_id ?? '', ...(safeId !== null ? { safe_id: safeId } : {}), limit: 50 }, open && chosen !== null && (purpose !== 'issue' || safeId !== null))
   const deniedRead = [live.error, kits.error, items.error, shift.error].find(isArmoryAccessError)
   useEffect(() => { if (deniedRead) onDenied(deniedRead) }, [deniedRead, onDenied])
-  const person = deniedRead ? null : (chosen && live.data?.find(row => row.person.employee_id === chosen.person.employee_id)) ?? chosen
+  const person = (chosen && live.data?.find(row => row.person.employee_id === chosen.person.employee_id)) ?? chosen
 
   // The approved form opens on the rifle kit; serials are never pre-selected.
   const kitId = kitChoice ?? (kits.data?.find(entry => entry.code === 'rifle') ?? kits.data?.[0])?.id ?? null
@@ -203,7 +203,8 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
   // A serial taken meanwhile leaves the refreshed list but stays picked: Save waits until it is replaced.
   const serialItems = [...(firearm ? [firearm] : []), ...chosenSlots.map(({ line }) => line.item).filter(entry => entry.kind === 'serial' || entry.kind === 'firearm')]
   const serialDetails = useArmoryItemDetails(serialItems.map(entry => entry.id), safeId)
-  const goneSerial = mutation.isSuccess ? undefined : serialItems.find((entry, index) => {
+  // A pending write awaits its own refresh, which already shows the serial it is issuing as out.
+  const goneSerial = mutation.isPending || mutation.isSuccess ? undefined : serialItems.find((entry, index) => {
     const serialId = pick(entry.id).serialId
     const detail = serialDetails[index]
     return serialId !== null && detail !== undefined && !detail.serials.some(row => row.id === serialId && row.state === 'in_safe' && row.safe?.id === safeId)

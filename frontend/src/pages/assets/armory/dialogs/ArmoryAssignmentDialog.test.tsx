@@ -352,6 +352,32 @@ describe('ArmoryAssignmentDialog', () => {
     expect(create.mock.calls[1][0].lines[0]).toEqual({ item_id: 10, qty: 1, serial_id: 1001 })
   })
 
+  it('never shows the taken-serial notice for the serial it is issuing', async () => {
+    const user = userEvent.setup()
+    let issued = false
+    vi.mocked(api.getArmoryItem).mockImplementation(async (itemId: number) => {
+      if (itemId !== RIFLE.id) return serialsOf(RADIO, ['TEST-T-001'])
+      const rifles = serialsOf(RIFLE, ['TEST-R-001', 'TEST-R-002'])
+      return issued ? { ...rifles, serials: rifles.serials.map(row => (row.id === 1000 ? { ...row, state: 'signed_out' as const } : row)) } : rifles
+    })
+    // The post-save refresh of another read stays open, so the write is still pending.
+    vi.mocked(api.getArmoryShift).mockImplementation(() => (issued ? new Promise<ArmoryShiftRead>(() => {}) : Promise.resolve(SHIFT)))
+    vi.spyOn(api, 'createArmoryIssue').mockImplementation(async () => {
+      issued = true
+      return { id: 5 } as ArmoryAssignmentRead
+    })
+    const { onSaved } = mount()
+    await choosePerson(user)
+    const serial = await screen.findByRole('combobox', { name: 'Serial number' })
+    await user.selectOptions(serial, '1000')
+    const submit = screen.getByRole('button', { name: 'Issue' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    await user.click(submit)
+    await waitFor(() => expect(within(serial).getByRole('option', { name: /No longer available/ })).toBeInTheDocument())
+    expect(screen.queryByText(/Choose another serial/)).not.toBeInTheDocument()
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
   it('lets the operator clear a taken optional serial when no other serial is left', async () => {
     const user = userEvent.setup()
     let taken = false
