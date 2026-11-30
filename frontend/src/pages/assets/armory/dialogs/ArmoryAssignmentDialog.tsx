@@ -17,8 +17,8 @@ import { normalizeDigits } from '@/lib/utils'
 import { Ltr } from '../ArmoryLtr'
 import { displayDate, orgDateIso, orgDateTimeInput, orgInputToInstant, useArmoryLocale } from '../armoryFormat'
 import {
-  armoryErrorMessage, invalidateArmoryQueries, useArmoryAccess, useArmoryItem, useArmoryItemDetails, useArmoryItems, useArmoryKits,
-  useArmoryPeople, useArmoryShift, useCreateArmoryCustody, useCreateArmoryIssue,
+  armoryErrorMessage, invalidateArmoryQueries, isArmoryAccessError, useArmoryAccess, useArmoryItem, useArmoryItemDetails, useArmoryItems,
+  useArmoryKits, useArmoryPeople, useArmoryShift, useCreateArmoryCustody, useCreateArmoryIssue,
 } from '../armoryQueries'
 import { armoryLink } from '../armoryUrl'
 import { ArmoryArt } from '../items/ArmoryArt'
@@ -48,11 +48,25 @@ interface Props {
  * Records a shift issue or a custody handover: one shared form. It records a
  * sign-out that is authorized elsewhere; it never authorizes release. The
  * draft lives in this component (outside the dialog content), so the shell can
- * suspend it with `open=false` while Guards corrects a qualification.
+ * suspend it with `open=false` while Guards corrects a qualification. A 401/403
+ * on the form's reads or its write unmounts the form, so the chosen person and
+ * the whole draft are dropped; only the error stays until the dialog closes.
  */
 export function ArmoryAssignmentDialog(props: Props): React.JSX.Element | null {
   const { canEdit } = useArmoryAccess()
-  return canEdit ? <AssignmentForm {...props} /> : null
+  const [denied, setDenied] = useState<unknown>(null)
+  if (!canEdit) return null
+  if (denied) return <DeniedDialog {...props} error={denied} onClose={() => { setDenied(null); props.onOpenChange(false) }} />
+  return <AssignmentForm {...props} onDenied={setDenied} />
+}
+
+function DeniedDialog({ open, mode, error, onClose, returnFocusRef }: Props & { error: unknown; onClose(): void }): React.JSX.Element {
+  const { t } = useArmoryLocale()
+  return <DialogShell open={open} onOpenChange={next => { if (!next) onClose() }} title={t(mode === 'shift' ? 'assets.armory.signout' : 'assets.armory.handover')}
+    description={t('assets.armory.accessChanged')} returnFocusRef={returnFocusRef}>
+    <DialogBody><p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(error)}</p></DialogBody>
+    <DialogFooter><Button type="button" variant="secondary" className="min-h-11" onClick={onClose}>{t('assets.armory.cancel')}</Button></DialogFooter>
+  </DialogShell>
 }
 
 function whole(raw: string): number | null {
@@ -74,7 +88,7 @@ function kitSlots(kit: ArmoryKitRead | undefined): Slot[] {
   return slots
 }
 
-function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange, onSaved, onCorrectQualification, resumeSignal, returnFocusRef }: Props): React.JSX.Element {
+function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange, onSaved, onCorrectQualification, resumeSignal, returnFocusRef, onDenied }: Props & { onDenied(error: unknown): void }): React.JSX.Element {
   const { t, name } = useArmoryLocale()
   const { user } = useAuth()
   const client = useQueryClient()
@@ -108,7 +122,9 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
   const purpose = mode === 'shift' ? 'issue' : 'custody'
   // Eligibility is always read live for the chosen person (refreshed after a Guards correction).
   const live = useArmoryPeople({ purpose, q: chosen?.person.employee_id ?? '', ...(safeId !== null ? { safe_id: safeId } : {}), limit: 50 }, open && chosen !== null && (purpose !== 'issue' || safeId !== null))
-  const person = (chosen && live.data?.find(row => row.person.employee_id === chosen.person.employee_id)) ?? chosen
+  const deniedRead = [live.error, kits.error, items.error, shift.error].find(isArmoryAccessError)
+  useEffect(() => { if (deniedRead) onDenied(deniedRead) }, [deniedRead, onDenied])
+  const person = deniedRead ? null : (chosen && live.data?.find(row => row.person.employee_id === chosen.person.employee_id)) ?? chosen
 
   // The approved form opens on the rifle kit; serials are never pre-selected.
   const kitId = kitChoice ?? (kits.data?.find(entry => entry.code === 'rifle') ?? kits.data?.[0])?.id ?? null
@@ -183,6 +199,14 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
   const qtyOf = (line: ArmoryKitLineRead) => whole(picks[line.item.id]?.qty ?? (line.role === 'optional' ? '0' : String(line.default_qty)))
   const expirySlots = chosenSlots.filter(({ line }) => line.item.kind === 'expiry')
   const batchDetails = useArmoryItemDetails(expirySlots.map(({ line }) => line.item.id), safeId)
+  // A serial taken meanwhile leaves the refreshed list but stays picked: Save waits until it is replaced.
+  const serialItems = [...(firearm ? [firearm] : []), ...chosenSlots.map(({ line }) => line.item).filter(entry => entry.kind === 'serial' || entry.kind === 'firearm')]
+  const serialDetails = useArmoryItemDetails(serialItems.map(entry => entry.id), safeId)
+  const goneSerial = mutation.isSuccess ? undefined : serialItems.find((entry, index) => {
+    const serialId = pick(entry.id).serialId
+    const detail = serialDetails[index]
+    return serialId !== null && detail !== undefined && !detail.serials.some(row => row.id === serialId && row.state === 'in_safe' && row.safe?.id === safeId)
+  })
   // The units a line asks for; null = malformed input that blocks Save. A batch
   // line counts only with a chosen batch, and its field shows a blank as 0.
   function counted(line: ArmoryKitLineRead): number | null {
@@ -231,6 +255,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
     if (isOffDuty && offDuty === 'other' && offDutyNote.trim().length < 3) return t('assets.armory.needReasonDetail')
     if (requiresAck && !acknowledged) return t('assets.armory.needAck')
     if (firearm && pick(firearm.id).serialId === null) return t('assets.armory.needSerial')
+    if (goneSerial) return t('assets.armory.assignment.serialGone', { item: isolateBidi(name(goneSerial)) })
     if (badQty) return t('assets.armory.needStockQuantity')
     if (overStock) return t('assets.armory.onlyLeft', { count: limit(overStock.line) })
     if (excess && excessReason.trim().length < 3) return t('assets.armory.needExcess')
@@ -257,13 +282,14 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
       licence_warning_acknowledged: requiresAck && acknowledged,
     }
     const done = (record: ArmoryAssignmentRead) => { setDirty(false); onSaved(record) }
+    const denyWrite = (error: Error) => { if (isArmoryAccessError(error)) onDenied(error) }
     if (mode === 'shift') {
       const body: ArmoryShiftIssueCreate = {
         ...common, employee_id: person!.person.employee_id, due_at: dueInstant,
         off_duty_reason: isOffDuty ? offDuty as OffDutyReason : null,
         off_duty_note: isOffDuty && offDutyNote.trim() ? offDutyNote.trim() : null,
       }
-      issue.mutate(body, { onSuccess: done })
+      issue.mutate(body, { onSuccess: done, onError: denyWrite })
     } else {
       const body: ArmoryCustodyCreate = {
         ...common, holder_kind: holderKind,
@@ -272,7 +298,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
         supervisor_employee_id: isSite && firearm ? person!.person.employee_id : null,
         condition_note: conditionNote.trim() || null,
       }
-      custody.mutate(body, { onSuccess: done })
+      custody.mutate(body, { onSuccess: done, onError: denyWrite })
     }
   }
 

@@ -317,6 +317,66 @@ describe('ArmoryAssignmentDialog', () => {
     expect(screen.getByText('Test Guard One')).toBeInTheDocument()
   })
 
+  it('blocks Save until a serial taken meanwhile is replaced, and names the line to correct', async () => {
+    const user = userEvent.setup()
+    let taken = false
+    vi.mocked(api.getArmoryItem).mockImplementation(async (itemId: number) => {
+      if (itemId !== RIFLE.id) return serialsOf(RADIO, ['TEST-T-001'])
+      const rifles = serialsOf(RIFLE, ['TEST-R-001', 'TEST-R-002'])
+      return taken ? { ...rifles, serials: rifles.serials.filter(row => row.id !== 1000) } : rifles
+    })
+    const create = vi.spyOn(api, 'createArmoryIssue')
+      .mockImplementationOnce(async () => {
+        taken = true
+        throw new ApiError(409, 'armory_serial_unavailable', 'Serial gone', { serial_id: 1000 })
+      })
+      .mockResolvedValueOnce({ id: 8 } as ArmoryAssignmentRead)
+    mount()
+    await choosePerson(user)
+    const serial = await screen.findByRole('combobox', { name: 'Serial number' })
+    await user.selectOptions(serial, '1000')
+    const submit = screen.getByRole('button', { name: 'Issue' })
+    await user.click(submit)
+    await waitFor(() => expect(within(serial).getAllByRole('option')).toHaveLength(2))
+    expect(submit).toBeDisabled()
+    expect(screen.getByText('Choose another serial for \u2068Test rifle\u2069. The chosen serial is no longer available.')).toBeInTheDocument()
+    expect(screen.getByText('Test Guard One')).toBeInTheDocument()
+
+    await user.selectOptions(serial, '1001')
+    await waitFor(() => expect(submit).toBeEnabled())
+    await user.click(submit)
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
+    expect(create.mock.calls[1][0].lines[0]).toEqual({ item_id: 10, qty: 1, serial_id: 1001 })
+  })
+
+  it('hides the guard and the form when the eligibility refresh returns 403', async () => {
+    const user = userEvent.setup()
+    const { rerender } = mount()
+    await choosePerson(user)
+    await screen.findByRole('combobox', { name: 'Serial number' })
+    vi.mocked(api.listArmoryPeople).mockRejectedValue(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    rerender({ resumeSignal: 1 })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(screen.queryByText('Test Guard One')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Serial number' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Issue' })).not.toBeInTheDocument()
+  })
+
+  it('drops the draft and hides protected details when the issue returns 403', async () => {
+    const user = userEvent.setup()
+    const create = vi.spyOn(api, 'createArmoryIssue').mockRejectedValue(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    const { onSaved } = mount()
+    await choosePerson(user)
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Serial number' }), '1000')
+    await user.click(screen.getByRole('button', { name: 'Issue' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong$/)
+    expect(screen.queryByText('Test Guard One')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Serial number' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Issue' })).not.toBeInTheDocument()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
   it('renders nothing for a viewer', () => {
     caps.edit = false
     mount()
