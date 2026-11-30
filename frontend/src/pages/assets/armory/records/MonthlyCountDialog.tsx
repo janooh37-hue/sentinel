@@ -64,7 +64,8 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
   const [pinnedDraft, setPinnedDraft] = useState<ArmoryMonthlyCountDraftRead | null>(null)
   const [observations, setObservations] = useState<Record<number, Observation>>({})
   const [witness, setWitness] = useState<ArmoryPersonCandidateRead | null>(null)
-  const [discarding, setDiscarding] = useState(false)
+  const [confirmDiscard, setDiscarding] = useState(false)
+  const [denied, setDenied] = useState<unknown>(null)
   const [recordedPeriod, setRecordedPeriod] = useState<ApiError | null>(null)
   const keepEditingRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -76,7 +77,9 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
   const conflict = error instanceof ApiError && error.status === 409
     && (error.code === 'armory_stale_count' || error.code === 'armory_period_already_recorded') ? error : null
   const invalidWitness = mutation.error instanceof ApiError && mutation.error.code === 'armory_invalid_witness'
-  const noAccess = isArmoryAccessError(draftQuery.error) || isArmoryAccessError(mutation.error)
+  const accessError = denied ?? (isArmoryAccessError(draftQuery.error) ? draftQuery.error : isArmoryAccessError(error) ? error : null)
+  const noAccess = Boolean(accessError)
+  const discarding = confirmDiscard && !noAccess
   const pending = mutation.isPending
   const freshDraft = draftQuery.isError || draftQuery.isFetching ? undefined : draftQuery.data
   const total = draft?.items.length ?? 0
@@ -205,7 +208,7 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
         <form hidden={discarding} className={discarding ? 'hidden' : 'flex min-h-0 flex-1 flex-col'} onSubmit={submit}>
           <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4">
             {noAccess ? (
-              <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(mutation.error ?? draftQuery.error)}</p>
+              <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(accessError)}</p>
             ) : saved ? (
               <>
                 <p ref={successRef} role="status" tabIndex={-1} className="rounded-md bg-success-soft px-3 py-2 text-sm font-medium">{t('assets.armory.savedCount')}</p>
@@ -249,7 +252,8 @@ function MonthlyCountForm({ safeId, onClose }: Omit<Props, 'open'>) {
                     {!recordedPeriod && (
                       <ArmoryPersonPicker purpose="witness" label={t('assets.armory.countWitness')} safeId={safeId} value={witness}
                         excludeIds={user?.employee_id ? [user.employee_id] : undefined} disabled={pending}
-                        onChange={(next) => { if (!pinnedDraft) setPinnedDraft(draft); setWitness(next); if (invalidWitness) mutation.reset() }} />
+                        onChange={(next) => { if (!pinnedDraft) setPinnedDraft(draft); setWitness(next); if (invalidWitness) mutation.reset() }}
+                        onDenied={setDenied} />
                     )}
                     {invalidWitness && <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(mutation.error)}</p>}
                     <div className="grid items-start gap-3 lg:grid-cols-2">
