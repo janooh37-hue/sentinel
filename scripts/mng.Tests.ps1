@@ -340,8 +340,8 @@ server.serve_forever()
             $env:MNG_TEST_SERVER_ROOT = $TestDrive
             $env:MNG_TEST_SERVER_USERNAME = $username
             $env:MNG_TEST_SERVER_TOKEN = $token
-            $python = (Get-Command python.exe -ErrorAction Stop).Source
-            $server = Start-Process -FilePath $python -ArgumentList @($serverScript, $port) `
+            $fixturePythonExe = (Get-Command python.exe -ErrorAction Stop).Source
+            $server = Start-Process -FilePath $fixturePythonExe -ArgumentList @($serverScript, $port) `
                 -WorkingDirectory $TestDrive -RedirectStandardOutput $serverOutput `
                 -RedirectStandardError $serverError -PassThru
             $ready = $false
