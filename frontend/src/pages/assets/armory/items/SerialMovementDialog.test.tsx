@@ -46,7 +46,7 @@ function mount() {
   const ui = (refreshedSerial?: ArmorySerialDetailRead) =>
     <QueryClientProvider client={client}><I18nextProvider i18n={i18n}><Harness refreshedSerial={refreshedSerial} /></I18nextProvider></QueryClientProvider>
   const { rerender } = render(ui())
-  return { saved, refreshSerial: (latest: ArmorySerialDetailRead) => rerender(ui(latest)) }
+  return { client, saved, refreshSerial: (latest: ArmorySerialDetailRead) => rerender(ui(latest)) }
 }
 
 beforeEach(async () => {
@@ -196,5 +196,29 @@ describe('serial state records', () => {
     expect(dialog.queryByRole('textbox')).not.toBeInTheDocument()
     expect(dialog.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
     expect(saved).not.toHaveBeenCalled()
+  })
+
+  it('drops the draft and the chosen witness when the witness list refresh returns 403', async () => {
+    const user = userEvent.setup()
+    const { client } = mount()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change state' }))
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Status' }), 'send_repair')
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Test repair' } })
+    const candidate = await dialog.findByRole('button', { name: /Test Witness/ })
+    const people = vi.mocked(api.listArmoryPeople)
+    let deny!: (error: ApiError) => void
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.click(candidate)
+    expect(dialog.getByRole('button', { name: 'Change: Witness' })).toBeVisible()
+    deny(new ApiError(403, 'FORBIDDEN', 'Untranslated private text'))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(i18n.t('errors.generic'))
+    expect(dialog.queryByText('Test Witness')).not.toBeInTheDocument()
+    expect(dialog.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument()
+    expect(dialog.queryByRole('textbox', { name: 'Reason' })).not.toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(api.moveArmorySerial).not.toHaveBeenCalled()
   })
 })

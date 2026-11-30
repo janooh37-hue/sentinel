@@ -1,5 +1,5 @@
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, type RefObject, useCallback, useEffect, useId, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
@@ -57,7 +57,9 @@ function MovementForm({ open, serial, safes, onOpenChange, onSaved, returnFocusR
   const [refreshing, setRefreshing] = useState(false)
   const [entry, setEntry] = useState<{ draft: MovementDraft; basis: MovementBasis } | null>(null)
   const [refreshFailed, setRefreshFailed] = useState(false)
-  const denied = isArmoryAccessError(movement.error)
+  const [deniedRead, setDeniedRead] = useState<unknown>(null)
+  const accessError = deniedRead ?? (isArmoryAccessError(movement.error) ? movement.error : null)
+  const denied = accessError !== null
   const conflicted = movement.error instanceof ApiError && movement.error.status === 409
   const reviewingLatest = refreshing || (conflicted && fetchingSerial)
   const busy = reviewingLatest || movement.isPending
@@ -71,6 +73,11 @@ function MovementForm({ open, serial, safes, onOpenChange, onSaved, returnFocusR
   const reviewPending = entry !== null && (
     entry.basis.state !== state || entry.basis.safeId !== safeId || entry.basis.postingId !== postingId
   )
+
+  const handleDeniedRead = useCallback((error: unknown) => {
+    setDeniedRead(error)
+    setEntry(null)
+  }, [])
 
   function updateDraft(changes: Partial<MovementDraft>) {
     setEntry(previous => {
@@ -129,14 +136,14 @@ function MovementForm({ open, serial, safes, onOpenChange, onSaved, returnFocusR
       </DialogHeader>
       {denied || (!actions.length && entry === null) ? <>
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
-          {movement.isError ? <p role="alert" className="rounded bg-accent-soft p-2 text-sm text-destructive-text">{armoryErrorMessage(movement.error)}</p> : null}
+          {denied || movement.isError ? <p role="alert" className="rounded bg-accent-soft p-2 text-sm text-destructive-text">{armoryErrorMessage(accessError ?? movement.error)}</p> : null}
           {!denied ? <p className="text-sm text-muted-foreground">{t('assets.armory.items.noStateChanges')}</p> : null}
         </div>
         <div className="flex shrink-0 justify-end border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Button type="button" variant="outline" className="min-h-11" onClick={() => onOpenChange(false)}>{t('assets.armory.close')}</Button>
         </div>
       </> : <MovementFields
-        actions={actions} serial={serial} destinations={destinations} draft={draft} onDraftChange={updateDraft}
+        actions={actions} serial={serial} destinations={destinations} draft={draft} onDraftChange={updateDraft} onDenied={handleDeniedRead}
         error={movement.isError ? armoryErrorMessage(movement.error) : undefined} busy={busy} refreshing={reviewingLatest} refreshFailed={refreshFailed}
         reviewPending={reviewPending} onResolveReview={resolveReview}
         onRefresh={() => void refresh()} onClose={() => onOpenChange(false)} onSubmit={body => void submit(body)} />}
@@ -150,6 +157,7 @@ interface FieldsProps {
   destinations: ArmorySafeRead[]
   draft: MovementDraft
   onDraftChange(changes: Partial<MovementDraft>): void
+  onDenied(error: unknown): void
   error?: string
   busy: boolean
   refreshing: boolean
@@ -161,7 +169,7 @@ interface FieldsProps {
   onSubmit(body: ArmorySerialMovementCreate): void
 }
 
-function MovementFields({ actions, serial, destinations, draft, onDraftChange, error, busy, refreshing, refreshFailed, reviewPending, onResolveReview, onRefresh, onClose, onSubmit }: FieldsProps) {
+function MovementFields({ actions, serial, destinations, draft, onDraftChange, onDenied, error, busy, refreshing, refreshFailed, reviewPending, onResolveReview, onRefresh, onClose, onSubmit }: FieldsProps) {
   const { t, name } = useArmoryLocale()
   const { user } = useAuth()
   const id = useId()
@@ -246,7 +254,7 @@ function MovementFields({ actions, serial, destinations, draft, onDraftChange, e
           <Textarea required minLength={3} maxLength={500} dir="auto" value={reason} onChange={event => onDraftChange({ reason: event.currentTarget.value })} />
         </label>
         {actorId ? <ArmoryPersonPicker purpose="witness" safeId={safe?.id ?? null} label={t('assets.armory.witness')} value={witness} onChange={value => onDraftChange({ witness: value })}
-          excludeIds={[actorId, ...(serial.holder?.employee ? [serial.holder.employee.employee_id] : []), ...(serial.holder?.supervisor ? [serial.holder.supervisor.employee_id] : [])]} disabled={fieldsDisabled} /> : null}
+          excludeIds={[actorId, ...(serial.holder?.employee ? [serial.holder.employee.employee_id] : []), ...(serial.holder?.supervisor ? [serial.holder.supervisor.employee_id] : [])]} disabled={fieldsDisabled} onDenied={onDenied} /> : null}
       </fieldset>
     </div>
     <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
