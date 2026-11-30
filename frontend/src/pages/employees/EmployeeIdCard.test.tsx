@@ -251,6 +251,30 @@ describe('EmployeeIdCard — photo preview', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('refits the full view when the viewport narrows while it is open', async () => {
+    const initialWidth = window.innerWidth
+    try {
+      Object.defineProperty(window, 'innerWidth', { value: 844 })
+      wrap(WITH_PHOTO)
+      const tilePhoto = viewButton().querySelector('img')!
+      Object.defineProperties(tilePhoto, {
+        naturalWidth: { value: 1200 },
+        naturalHeight: { value: 800 },
+      })
+      fireEvent.load(tilePhoto)
+      fireEvent.click(viewButton())
+      const dialog = await screen.findByRole('dialog', { name: 'Rasel Miah' })
+      const photo = dialog.querySelector('img')!
+      expect(photo).toHaveStyle({ width: '560px' })
+
+      Object.defineProperty(window, 'innerWidth', { value: 390 })
+      act(() => window.dispatchEvent(new Event('resize')))
+      expect(photo).toHaveStyle({ width: '342px' })
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: initialWidth })
+    }
+  })
+
   it('opens the full view on a tap without the hover enlargement, and Escape dismisses it', async () => {
     wrap(WITH_PHOTO)
     fireEvent.pointerEnter(viewButton(), { pointerType: 'touch' })
@@ -290,6 +314,49 @@ describe('EmployeeIdCard — photo preview', () => {
     // Well past the crossing grace delay.
     await new Promise((resolve) => setTimeout(resolve, 400))
     expect(peek()).not.toBeNull()
+  })
+
+  it.each([
+    { destination: 'over the enlargement', pointerX: 300, staysOpen: true },
+    { destination: 'outside both surfaces', pointerX: 700, staysOpen: false },
+  ])('waits for the entrance to finish when the pointer lands $destination', ({ pointerX, staysOpen }) => {
+    vi.useFakeTimers()
+    const entrance = { onfinish: null as (() => void) | null, cancel: vi.fn() }
+    const exit = { onfinish: null as (() => void) | null, cancel: vi.fn() }
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'animate')
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      value: vi.fn().mockReturnValueOnce(entrance).mockReturnValueOnce(exit),
+    })
+    try {
+      wrap(WITH_PHOTO)
+      const tile = viewButton()
+      vi.spyOn(tile, 'getBoundingClientRect').mockReturnValue(new DOMRect(150, 230, 80, 80))
+      fireEvent.pointerEnter(tile, { pointerType: 'mouse' })
+      act(() => vi.advanceTimersByTime(120)) // Hover intent
+      const frame = peek()!
+      vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(242, 218, 360, 410))
+      expect(frame.style.pointerEvents).toBe('none')
+
+      fireEvent.pointerLeave(tile, { pointerType: 'mouse' })
+      fireEvent(document.body, new MouseEvent('pointermove', { bubbles: true, clientX: pointerX, clientY: 250 }))
+      act(() => vi.advanceTimersByTime(121)) // Crossing grace, before the entrance finishes
+      expect(peek()).toBeInTheDocument()
+      expect(entrance.cancel).not.toHaveBeenCalled()
+
+      act(() => entrance.onfinish!())
+      if (staysOpen) {
+        expect(peek()).toBeInTheDocument()
+        expect(frame).not.toHaveClass('pointer-events-none')
+        expect(frame.style.pointerEvents).toBe('')
+      } else {
+        act(() => exit.onfinish!())
+        expect(peek()).toBeNull()
+      }
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, 'animate', original)
+      else Reflect.deleteProperty(Element.prototype, 'animate')
+    }
   })
 
   it('closes the enlargement once the pointer has left both the tile and the enlargement', async () => {

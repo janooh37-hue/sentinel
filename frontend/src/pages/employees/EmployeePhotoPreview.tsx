@@ -11,12 +11,13 @@
  *   tile, so the camera button on the tile's corner stays reachable. The
  *   pointer may cross onto the peek and stay there (a click on it opens the
  *   full view); it shrinks back into the tile once the pointer has left both
- *   for a short grace delay, and on blur, Escape or scroll. It is a visual
- *   duplicate of the tile, so `aria-hidden`.
+ *   for a short grace delay (waiting for the entrance to settle if needed),
+ *   and on blur, Escape or scroll. It is a visual duplicate of the tile, so
+ *   `aria-hidden`.
  * - **Full view** — a click, Enter or a tap (touch has no hover). A modal
  *   `DialogContent` that grows from wherever the photo is on screen (the peek
  *   when it is showing, else the tile) to a centred, larger frame. Escape, a
- *   tap outside or the close control dismisses it.
+ *   tap outside or the close control dismisses it. It refits on resize.
  *
  * Both growths are one FLIP transform from the source rectangle, skipped under
  * `prefers-reduced-motion` (show/hide only). The camera upload button is a
@@ -66,6 +67,14 @@ interface Props {
 interface Size {
   width: number
   height: number
+}
+
+function readViewport(): Size {
+  return { width: window.innerWidth, height: window.innerHeight }
+}
+
+function containsPoint(rect: DOMRect, x: number, y: number): boolean {
+  return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
 /** The largest box of the photo's aspect that fits `max` (a square until it loads). */
@@ -160,6 +169,10 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
   const intentTimer = useRef<number | undefined>(undefined)
   /** Grace before the peek closes once the pointer has left both tile and peek. */
   const graceTimer = useRef<number | undefined>(undefined)
+  const lastPointer = useRef({ x: Number.NaN, y: Number.NaN })
+  const peekEntering = useRef(false)
+  /** Grace expired before the peek could take the pointer. */
+  const pendingPeekClose = useRef(false)
   /** Focus that a pointer press or the dialog's focus return caused shows no peek. */
   const skipFocusPeek = useRef(false)
   const [natural, setNatural] = useState<Size | null>(null)
@@ -168,6 +181,9 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
   /** The tile's box and direction when the peek opened; placement derives from it. */
   const [peekAnchor, setPeekAnchor] = useState<{ tile: DOMRect; rtl: boolean } | null>(null)
   const [fullFrom, setFullFrom] = useState<DOMRect | null>(null)
+  const [viewport, setViewport] = useState(readViewport)
+  const fullOpen = fullFrom !== null
+  const peekMounted = peek !== 'closed'
 
   const peekPlace = peekAnchor && placePeek(peekAnchor.tile, peekAnchor.rtl, natural)
 
@@ -182,18 +198,38 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
     setPeek('open')
   }
 
+  const clearGraceClose = useCallback((): void => {
+    window.clearTimeout(graceTimer.current)
+    pendingPeekClose.current = false
+  }, [])
+
+  const trackPointer = useCallback(({ clientX, clientY }: Pick<PointerEvent, 'clientX' | 'clientY'>): void => {
+    lastPointer.current.x = clientX
+    lastPointer.current.y = clientY
+  }, [])
+
+  useEffect(() => {
+    if (!peekMounted) return
+    document.addEventListener('pointermove', trackPointer)
+    return () => document.removeEventListener('pointermove', trackPointer)
+  }, [peekMounted, trackPointer])
+
   const closePeek = useCallback((): void => {
     window.clearTimeout(intentTimer.current)
-    window.clearTimeout(graceTimer.current)
+    clearGraceClose()
     const next = canAnimate(reducedMotion) ? 'closing' : 'closed'
     setPeek((state) => (state === 'open' ? next : state))
-  }, [reducedMotion])
+  }, [clearGraceClose, reducedMotion])
 
   /** The pointer left the tile or the peek: close unless it lands on the other. */
-  function closeAfterGrace(): void {
+  function closeAfterGrace(event: React.PointerEvent<HTMLElement>): void {
+    trackPointer(event)
     window.clearTimeout(intentTimer.current)
-    window.clearTimeout(graceTimer.current)
-    graceTimer.current = window.setTimeout(closePeek, PEEK_GRACE_MS)
+    clearGraceClose()
+    graceTimer.current = window.setTimeout(() => {
+      if (peekEntering.current) pendingPeekClose.current = true
+      else closePeek()
+    }, PEEK_GRACE_MS)
   }
 
   // Grow the peek out of the tile on open; shrink it back on close. While it
@@ -209,13 +245,31 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
     if (peek === 'closing') {
       animation.onfinish = () => setPeek('closed')
     } else {
+      peekEntering.current = true
       frame.style.pointerEvents = 'none'
       animation.onfinish = () => {
         frame.style.pointerEvents = ''
+        peekEntering.current = false
+        if (!pendingPeekClose.current) return
+        pendingPeekClose.current = false
+        // No pointerenter can arrive during the FLIP. Hit-test the settled
+        // rectangles before closing under a pointer that made the crossing.
+        const { x, y } = lastPointer.current
+        if (!containsPoint(frame.getBoundingClientRect(), x, y) && !containsPoint(tile.getBoundingClientRect(), x, y)) {
+          closePeek()
+        }
       }
     }
-    return () => animation.cancel()
-  }, [peek, reducedMotion])
+    return () => {
+      animation.onfinish = null
+      animation.cancel()
+      if (peek === 'open') {
+        peekEntering.current = false
+        pendingPeekClose.current = false
+        frame.style.pointerEvents = ''
+      }
+    }
+  }, [peek, reducedMotion, closePeek])
 
   // While the peek shows: Escape closes it, and a scroll or resize would leave
   // it floating away from its tile, so those close it too.
@@ -237,10 +291,17 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
   useEffect(
     () => () => {
       window.clearTimeout(intentTimer.current)
-      window.clearTimeout(graceTimer.current)
+      clearGraceClose()
     },
-    [],
+    [clearGraceClose],
   )
+
+  useEffect(() => {
+    if (!fullOpen) return
+    const onResize = () => setViewport(readViewport())
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [fullOpen])
 
   /**
    * Grow the full view from wherever the photo was when it was asked for. A ref
@@ -265,15 +326,16 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
     const source = peekRef.current?.querySelector('img') ?? tileRef.current
     if (!source) return
     window.clearTimeout(intentTimer.current)
-    window.clearTimeout(graceTimer.current)
+    clearGraceClose()
     skipFocusPeek.current = false
+    setViewport(readViewport())
     setFullFrom(source.getBoundingClientRect())
     setPeek('closed')
   }
 
   const fullMax = {
-    width: Math.min(560, window.innerWidth - 48),
-    height: Math.min(640, window.innerHeight - 160),
+    width: Math.min(560, viewport.width - 48),
+    height: Math.min(640, viewport.height - 160),
   }
   const fullBox = fitPhoto(natural, fullMax)
 
@@ -286,7 +348,7 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
         className="block cursor-zoom-in rounded-[14px] focus-visible:outline-white"
         onPointerEnter={(event) => {
           if (event.pointerType === 'touch') return
-          window.clearTimeout(graceTimer.current)
+          clearGraceClose()
           if (peek === 'open') return
           window.clearTimeout(intentTimer.current)
           intentTimer.current = window.setTimeout(openPeek, HOVER_INTENT_MS)
@@ -329,7 +391,7 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
               peek !== 'open' && 'pointer-events-none',
             )}
             style={{ left: peekPlace.left, top: peekPlace.top }}
-            onPointerEnter={() => window.clearTimeout(graceTimer.current)}
+            onPointerEnter={clearGraceClose}
             onPointerLeave={closeAfterGrace}
             // Keep focus where it is: a focused tile's blur would close the
             // peek before this click lands.
@@ -361,7 +423,7 @@ export function EmployeePhotoPreview({ src, name, altName, employeeId }: Props):
         )}
 
       <DialogRoot
-        open={fullFrom !== null}
+        open={fullOpen}
         onOpenChange={(open) => {
           if (open) return
           skipFocusPeek.current = true
