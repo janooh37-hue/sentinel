@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import type { TimesheetDesignationRead, TimesheetRemoved } from '@/lib/api'
 
 import type { RosterEdge } from '../useTimesheet'
+import { saveCheckFix } from './saveCheckFix'
 
 interface Props {
   employeeId: string
@@ -138,12 +139,14 @@ export function DesignationFix({ employeeId, designations, leaving, removed, onA
   }
 
   const pick = async (designationId: number): Promise<void> => {
+    const anchor = trigger.current
+    if (!anchor) return
     close(true)
     setPending(true)
     try {
-      await onAssignDesignation(employeeId, designationId)
+      await saveCheckFix(anchor, () => onAssignDesignation(employeeId, designationId))
     } catch {
-      // The roster mutation reports the refusal; the check remains available.
+      // The page reports the refusal; the check remains available.
     } finally {
       setPending(false)
     }

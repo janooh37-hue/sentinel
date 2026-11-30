@@ -1,9 +1,12 @@
 import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
+import { saveCheckFix } from './saveCheckFix'
+
 interface Props {
   suggested: number
   postCount: number
+  rowCount: number
   leaveDays?: number | null
   onSetPostCount: (postCount: number) => Promise<unknown>
   className: string
@@ -11,19 +14,19 @@ interface Props {
 
 const NUMERALS = { num: <span dir="ltr" className="[unicode-bidi:isolate]" /> }
 
-export function PostCountFix({ suggested, postCount, leaveDays, onSetPostCount, className }: Props): React.JSX.Element {
+export function PostCountFix({ suggested, postCount, rowCount, leaveDays, onSetPostCount, className }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const description = useId()
   const [pending, setPending] = useState(false)
   const firstRow = suggested + 1
-  const oneRow = firstRow === postCount
-  const rows = oneRow ? String(firstRow) : `${firstRow}–${postCount}`
+  const lastRow = Math.min(postCount, rowCount)
+  const rows = firstRow === lastRow ? String(firstRow) : `${firstRow}–${lastRow}`
 
-  const apply = async (): Promise<void> => {
+  const apply = async (trigger: HTMLButtonElement): Promise<void> => {
     if (pending) return
     setPending(true)
     try {
-      await onSetPostCount(suggested)
+      await saveCheckFix(trigger, () => onSetPostCount(suggested))
     } catch {
       // The period mutation reports the refusal; the check remains available.
     } finally {
@@ -39,7 +42,7 @@ export function PostCountFix({ suggested, postCount, leaveDays, onSetPostCount, 
         aria-disabled={pending}
         aria-describedby={description}
         className={className}
-        onClick={() => { void apply() }}
+        onClick={(event) => { void apply(event.currentTarget) }}
       >
         {pending ? t('common.saving') : (
           <Trans t={t} i18nKey="timesheet.fix.setPostCount" values={{ count: suggested }} components={NUMERALS} />
@@ -49,7 +52,7 @@ export function PostCountFix({ suggested, postCount, leaveDays, onSetPostCount, 
         <Trans
           t={t}
           i18nKey="timesheet.fix.moveRows"
-          count={postCount - suggested}
+          count={lastRow - suggested}
           values={{ rows }}
           components={NUMERALS}
         />

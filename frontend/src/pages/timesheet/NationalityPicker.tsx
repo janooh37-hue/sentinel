@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 const searchText = (value: string): string =>
   value.normalize('NFD').replace(/[.\p{M}\u0640]/gu, '').toLowerCase().trim()
 
-const EDIT_EMPLOYEES_CAP = 'employees.edit'
+export const EDIT_EMPLOYEES_CAP = 'employees.edit'
 
 const actionClass =
   'inline-block max-w-full rounded-sm font-semibold text-primary underline underline-offset-2 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'

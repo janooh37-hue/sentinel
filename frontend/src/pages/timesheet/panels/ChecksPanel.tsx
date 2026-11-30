@@ -8,9 +8,9 @@
  *
  * Which is why the row jump is CONDITIONAL rather than universal.
  * `rosterEmployeeIds` is the page handing over the ids the sheet is actually
- * printing, so a finding that names somebody with no row here is offered the
- * record and nothing else — a `Show row` that cannot honour itself is worse
- * than no control at all. Nothing in this file joins an issue to a row.
+ * printing, so a finding that names somebody with no row here does not offer
+ * a `Show row` that cannot honour itself. Nothing in this file joins an issue
+ * to a row.
  *
  * The jump and the record are separate CONTROLS. As a `<Link>` wrapping a
  * `Show row` button — which is what this panel used to be — one gesture fires
@@ -28,7 +28,7 @@ import type { TimesheetDesignationRead, TimesheetIssue, TimesheetRemoved } from 
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 
-import { NationalityPicker, NationalityRepairHint } from '../NationalityPicker'
+import { EDIT_EMPLOYEES_CAP, NationalityPicker, NationalityRepairHint } from '../NationalityPicker'
 import type { RosterEdge } from '../useTimesheet'
 import { DesignationFix } from './DesignationFix'
 import { PostCountFix } from './PostCountFix'
@@ -39,7 +39,7 @@ export interface ChecksFixes {
   /** Writes one roster assignment and triggers a grid refetch. */
   onAssignDesignation: (employeeId: string, designationId: number) => Promise<unknown>
   onSetPostCount: (postCount: number) => Promise<unknown>
-  /** The roster draft owns designation changes while it is open. */
+  /** Designation fixes need an active catalog and must not compete with a draft. */
   designationFixAvailable: boolean
 }
 
@@ -57,6 +57,7 @@ export interface ChecksPanelProps {
   year: number
   month: number
   postCount: number
+  rowCount: number
   /** Provided only to editors on an open month. */
   fixes?: ChecksFixes
   /**
@@ -85,6 +86,7 @@ export function ChecksPanel({
   year,
   month,
   postCount,
+  rowCount,
   fixes,
   closed,
   canEdit,
@@ -94,7 +96,7 @@ export function ChecksPanel({
 }: ChecksPanelProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
-  const canEditEmployees = has('employees.edit')
+  const canEditEmployees = has(EDIT_EMPLOYEES_CAP)
   const canViewLeaves = has('leaves.view')
 
   const monthName = (m: number, y: number): string =>
@@ -113,6 +115,10 @@ export function ChecksPanel({
     'text-xs text-primary hover:text-primary-hover aria-disabled:cursor-wait aria-disabled:opacity-60',
   )
 
+  // Only identical findings need a suffix; clearing a different one must not
+  // reset a neighbouring picker or an in-flight fix.
+  const occurrences = new Map<string, number>()
+
   /**
    * One finding: its level, who it is about, what is wrong, and any fixes or
    * navigation that apply. The actions are never nested.
@@ -128,6 +134,9 @@ export function ChecksPanel({
    */
   const issue = (item: TimesheetIssue, stop: boolean, ordinal: number): React.JSX.Element => {
     const employeeId = item.employee_id
+    const identity = JSON.stringify([employeeId, item.kind, item.leave_id ?? item.detail])
+    const occurrence = occurrences.get(identity) ?? 0
+    occurrences.set(identity, occurrence + 1)
     // Bound once. When no translation exists the `<b>` shows the server's
     // sentence, so rendering `detail` again beside it would print the same
     // sentence twice — in exactly the case the fallback exists for.
@@ -152,7 +161,8 @@ export function ChecksPanel({
     }
     return (
       <div
-        key={`${employeeId}|${item.kind}|${item.detail}|${ordinal}`}
+        key={occurrence === 0 ? identity : `${identity}:${occurrence}`}
+        data-ts-check-line
         data-testid={`check-issue-${employeeId || 'month'}-${item.kind}-${ordinal}`}
         className={cn(
           line,
@@ -174,7 +184,7 @@ export function ChecksPanel({
               dir={repair ? undefined : 'ltr'}
               onClick={showRow}
               className={cn(
-                repair ? 'inline-flex min-w-0 max-w-full items-baseline gap-2.5 text-start' : who,
+                repair ? 'inline-flex min-w-0 max-w-full items-baseline gap-2.5 text-start max-sm:items-center' : who,
                 'rounded-sm underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 'max-sm:min-h-11',
               )}
@@ -198,6 +208,7 @@ export function ChecksPanel({
           <PostCountFix
             suggested={suggested}
             postCount={postCount}
+            rowCount={rowCount}
             leaveDays={item.count}
             onSetPostCount={fixes.onSetPostCount}
             className={fixAction}
@@ -243,7 +254,14 @@ export function ChecksPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
+      <div
+        className="flex flex-col gap-1"
+        role="group"
+        aria-label={t('timesheet.panelChecks')}
+        tabIndex={-1}
+        data-ts-checks
+        data-ts-nationality-field
+      >
         {blocking.length === 0 && warnings.length === 0 ? (
           <p className="text-[0.8em] font-medium text-success">✓ {t('timesheet.allClear')}</p>
         ) : (

@@ -227,10 +227,10 @@ export function TimesheetPage(): React.JSX.Element {
   const monthFile = useTimesheetDownload()
   const employeeFile = useEmployeeSheetDownload()
   const catalog = useTimesheetDesignations()
-  // Quiet: the editor keeps the refused draft on screen and prints the reason
-  // beside it, so the hook's own toast would be the same sentence twice.
+  // Each roster surface reports its own refusal: an inline error for the
+  // draft editor, a toast for checks.
   const rosterWrite = useSetTimesheetRoster({ quiet: true })
-  const rosterFixWrite = useSetTimesheetRoster()
+  const rosterFixWrite = useSetTimesheetRoster({ quiet: true })
   // The switcher's badge: the same count the Attendance tab carries on every
   // other page in the section, so the number never depends on the way in.
   const attendance = useAttendanceAttention()
@@ -280,15 +280,33 @@ export function TimesheetPage(): React.JSX.Element {
         || a.rank_order - b.rank_order || a.id - b.id)
   }, [catalog.data])
 
+  const { refetch: refetchCatalog } = catalog
+  const { refetch: refetchGrid } = grid
+  const reportRosterError = useCallback((err: unknown, report: (message: string) => void) => {
+    const key = timesheetRosterErrorKey(err)
+    report(key === null ? apiErrorMessage(err) : t(key))
+    if (isStaleRosterError(err)) {
+      void refetchCatalog()
+      void refetchGrid()
+    }
+  }, [refetchCatalog, refetchGrid, t])
+
   const fixes: ChecksFixes | undefined = canEdit && !grid.closed ? {
     designations: activeDesignations,
-    onAssignDesignation: (employeeId, designationId) => rosterFixWrite.mutateAsync({
-      year: params.year,
-      month: params.month,
-      assignments: [{ employee_id: employeeId, designation_id: designationId }],
-    }),
+    onAssignDesignation: async (employeeId, designationId) => {
+      try {
+        await rosterFixWrite.mutateAsync({
+          year: params.year,
+          month: params.month,
+          assignments: [{ employee_id: employeeId, designation_id: designationId }],
+        })
+      } catch (err) {
+        reportRosterError(err, toast.error)
+        throw err
+      }
+    },
     onSetPostCount: (postCount) => period.mutateAsync({ post_count: postCount }),
-    designationFixAvailable: !roster.editing,
+    designationFixAvailable: !roster.editing && activeDesignations.length > 0,
   } : undefined
 
   /**
@@ -800,25 +818,10 @@ export function TimesheetPage(): React.JSX.Element {
       },
       {
         onSuccess: () => setRoster({ editing: false, draft: NO_DRAFT }),
-        onError: (err) => {
-          // A refusal this surface has words for is read in the interface's
-          // own language; anything else keeps the server's sentence, which at
-          // least says what happened.
-          const key = timesheetRosterErrorKey(err)
-          setRosterError(key === null ? apiErrorMessage(err) : t(key))
-          // A stale catalog or a vanished employee means the bands and the rows
-          // themselves were wrong, not just the write — and the sentence for
-          // each of them promises a reload — so both queries are refetched. The
-          // draft and the mode stay, because the operator's intent is still
-          // valid (design §"Failure and empty states").
-          if (isStaleRosterError(err)) {
-            void catalog.refetch()
-            void grid.refetch()
-          }
-        },
+        onError: (err) => reportRosterError(err, setRosterError),
       },
     )
-  }, [catalog, grid, params.month, params.year, roster.draft, rosterWrite, t])
+  }, [params.month, params.year, reportRosterError, roster.draft, rosterWrite])
 
   /** The rollback: the query result was never touched, so this is all it takes. */
   const onCancelRoster = useCallback(() => {
@@ -1321,6 +1324,7 @@ export function TimesheetPage(): React.JSX.Element {
           month={params.month}
           closed={grid.closed}
           postCount={grid.postCount}
+          rowCount={grid.rows.length}
           fixes={fixes}
           canEdit={canEdit}
           onTab={onGlanceTab}

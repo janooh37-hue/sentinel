@@ -61,6 +61,7 @@ const props = {
   month: 7,
   year: 2026,
   postCount: 249,
+  rowCount: 249,
   closed: false,
   canEdit: true,
   // Who has a row on the sheet on screen. A finding may name somebody who has
@@ -199,6 +200,7 @@ describe('ChecksPanel', () => {
     expect(onSetPostCount).toHaveBeenCalledTimes(1)
     await act(async () => finish())
     expect(fix).not.toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('group', { name: 'Checks' })).toHaveFocus()
   })
 
   it('does not offer an overflow fix without fix callbacks', () => {
@@ -283,7 +285,7 @@ describe('ChecksPanel', () => {
     await user.click(replacements.getByRole('menuitem', { name: 'Test departing driver · Test driver' }))
     expect(onAssignDesignation).toHaveBeenCalledWith('TEST-JOINER', DRIVER.id)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(trigger).toHaveFocus()
+    expect(screen.getByRole('group', { name: 'Checks' })).toHaveFocus()
   })
 
   it('opens and navigates the designation menu by arrow keys, then restores focus on Escape', async () => {
@@ -303,6 +305,27 @@ describe('ChecksPanel', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
+  })
+
+  it('keeps the focused designation menu open when an earlier issue clears', async () => {
+    const user = userEvent.setup()
+    const first = { ...MISSING_DESIGNATION, employee_id: 'TEST-FIRST' }
+    const fixes = checksFixes()
+    const qc = new QueryClient()
+    const { rerender } = render(wrap(
+      <ChecksPanel {...props} blocking={[first, MISSING_DESIGNATION, OVERFLOW]} fixes={fixes} />,
+      qc,
+    ))
+    const secondLine = within(screen.getByTestId('check-issue-TEST-JOINER-no_designation-1'))
+    await user.click(secondLine.getByRole('button', { name: 'Assign designation' }))
+    const menu = screen.getByRole('menu', { name: 'Assign designation' })
+    const choice = within(menu).getByRole('menuitem', { name: 'Test guard' })
+    expect(choice).toHaveFocus()
+
+    rerender(wrap(<ChecksPanel {...props} blocking={[MISSING_DESIGNATION, OVERFLOW]} fixes={fixes} />, qc))
+
+    expect(menu).toBeInTheDocument()
+    expect(choice).toHaveFocus()
   })
 
   it('shows Arabic subtitles for the catalog and both kinds of replacement in the RTL designation menu', async () => {

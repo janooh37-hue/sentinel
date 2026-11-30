@@ -66,6 +66,7 @@ function glanceProps(over: Partial<TimesheetGlanceProps> = {}): TimesheetGlanceP
     year: 2026,
     month: 7,
     postCount: 249,
+    rowCount: 2,
     closed: false,
     canEdit: true,
     onTab: vi.fn(),

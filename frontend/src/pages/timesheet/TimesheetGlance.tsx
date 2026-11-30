@@ -74,6 +74,7 @@ export interface TimesheetGlanceProps {
   year: number
   month: number
   postCount: number
+  rowCount: number
   fixes?: ChecksFixes
   closed: boolean
   canEdit: boolean
@@ -103,6 +104,7 @@ export function TimesheetGlance({
   year,
   month,
   postCount,
+  rowCount,
   fixes,
   closed,
   canEdit,
@@ -303,6 +305,7 @@ export function TimesheetGlance({
                 year={year}
                 month={month}
                 postCount={postCount}
+                rowCount={rowCount}
                 fixes={fixes}
                 closed={closed}
                 canEdit={canEdit}
