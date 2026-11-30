@@ -58,7 +58,7 @@ When the user says "put it on dev", "add this to the worktree too", or "make the
 
 `sentinel-wt` (source `scripts/worktree_gc/`, installed by its `install.sh`) keeps worktrees cheap and cleans them up:
 
-- **`new`** fetches `origin`, then copies `.worktrees/.seed` (a locked checkout of `origin/main` with frontend deps) with btrfs reflinks. A new worktree holds about 1 MiB of its own data instead of about 77 MiB. The hourly timer keeps the seed on `origin/main`.
+- **`new`** fetches `origin`, then copies `.worktrees/.seed` (a locked checkout of `origin/main`) with btrfs reflinks and installs frontend dependencies from the pnpm store (`--no-deps` skips that). A new worktree holds about 1 MiB of its own data instead of about 77 MiB. The hourly timer keeps the seed on `origin/main`.
 - **Cleanup:** a merged or closed PR (GitHub webhook, or the timer's GitHub check) starts a countdown; reopening it, or opening a new PR from the branch, stops it. The worktree is removed once nothing has touched it for 3 days. Its local branch is deleted when `origin/main` contains it and kept otherwise, so a closed PR's commits survive. A worktree stays while it has uncommitted or untracked changes, commits after a merge, a process running inside it (an open herdr tab), or a `git worktree lock`.
 - **`sentinel-wt gc`** shows what is waiting, kept, or due; `mark <branch>` starts the countdown for a branch that never had a PR.
 

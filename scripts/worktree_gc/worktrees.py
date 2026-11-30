@@ -8,7 +8,7 @@ Subcommands:
   mark <branch>...                      Start the countdown by hand (no PR needed).
   serve-webhook                         Receive GitHub `pull_request` webhooks and mark ended branches.
 
-The seed is a clean checkout of origin/main with frontend dependencies installed. `new` copies it
+The seed is a clean checkout of origin/main (no dependencies: `new` installs its own). `new` copies it
 with `cp --reflink=always` (btrfs/XFS share the file data), reuses its index, and lets
 `git reset --hard` rewrite only the files that differ from the base. A new worktree then holds
 almost no data of its own. Without a usable seed, `new` falls back to a plain `git worktree add`.
@@ -37,7 +37,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -53,6 +53,8 @@ SECRET_FILE = (
     / "webhook-secret"
 )
 MAX_WEBHOOK_BYTES = 10 * 1024 * 1024
+# A webhook client that stalls this long is dropped; the server handles one request at a time.
+REQUEST_TIMEOUT = 10.0
 
 
 def log(msg: str) -> None:
@@ -131,7 +133,6 @@ def refresh_seed(repo: Path, ref: str = "origin/main") -> None:
         else:
             git(seed, "checkout", "-q", "--detach", "--force", commit)
             git(seed, "clean", "-q", "-fd")
-        install_frontend_deps(seed)
     log(f"seed at {commit[:10]}")
 
 
@@ -482,6 +483,10 @@ def cmd_gc(args: argparse.Namespace) -> int:
 class WebhookHandler(BaseHTTPRequestHandler):
     secret: bytes = b""
 
+    def setup(self) -> None:
+        self.timeout = REQUEST_TIMEOUT
+        super().setup()
+
     def _reply(self, code: int, text: str) -> None:
         body = text.encode()
         self.send_response(code)
@@ -495,7 +500,11 @@ class WebhookHandler(BaseHTTPRequestHandler):
         if length <= 0 or length > MAX_WEBHOOK_BYTES:
             self._reply(413, "bad length")
             return
-        payload = self.rfile.read(length)
+        try:
+            payload = self.rfile.read(length)
+        except TimeoutError:
+            self.close_connection = True
+            return
         expected = "sha256=" + hmac.new(self.secret, payload, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):
             self._reply(401, "bad signature")
@@ -540,7 +549,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
 
 def cmd_serve_webhook(args: argparse.Namespace) -> int:
     WebhookHandler.secret = SECRET_FILE.read_text().strip().encode()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), WebhookHandler)
+    server = HTTPServer(("127.0.0.1", args.port), WebhookHandler)
     log(f"listening on 127.0.0.1:{args.port}")
     server.serve_forever()
     return 0

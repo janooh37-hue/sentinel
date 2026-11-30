@@ -7,11 +7,13 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import socket
 import subprocess
 import sys
 import threading
 import urllib.request
 from collections.abc import Iterator
+from http.server import HTTPServer
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -190,7 +192,7 @@ def test_reconcile_restarts_the_countdown_for_a_later_pr_on_the_same_branch(
 @pytest.fixture
 def webhook(wt: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setattr(wt.WebhookHandler, "secret", SECRET)
-    server = wt.ThreadingHTTPServer(("127.0.0.1", 0), wt.WebhookHandler)
+    server = HTTPServer(("127.0.0.1", 0), wt.WebhookHandler)
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
     try:
@@ -232,6 +234,37 @@ def test_webhook_marks_a_closed_pr_from_this_repository(wt: ModuleType, webhook:
     _post_closed(webhook, "janooh37-hue/sentinel")
 
     assert wt.read_markers()["release-fix"].pr == 9
+
+
+def test_webhook_drops_a_connection_that_never_sends_its_body(
+    wt: ModuleType, webhook: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(wt, "REQUEST_TIMEOUT", 0.5, raising=False)
+    port = int(webhook.split(":")[2].split("/")[0])
+    with socket.create_connection(("127.0.0.1", port)) as client:
+        client.sendall(b"POST /worktree-gc HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n")
+        client.settimeout(5)
+        try:
+            reply = client.recv(1)
+        except TimeoutError:
+            reply = None
+
+    assert reply == b"", "the server kept an incomplete request open"
+
+
+def test_seed_refresh_does_not_depend_on_the_package_registry(
+    wt: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def registry_down(path: Path) -> None:
+        raise RuntimeError("pnpm install failed")
+
+    monkeypatch.setattr(wt, "install_frontend_deps", registry_down)
+    try:
+        wt.refresh_seed(repo)
+    except RuntimeError:
+        pytest.fail("seed refresh failed on a package registry error")
+
+    assert (repo / ".worktrees" / ".seed" / ".gitignore").is_file()
 
 
 def test_reconcile_counts_down_from_the_latest_close_not_the_highest_pr_number(
