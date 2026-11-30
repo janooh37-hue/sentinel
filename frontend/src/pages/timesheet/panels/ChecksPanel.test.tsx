@@ -277,7 +277,7 @@ describe('ChecksPanel', () => {
     expect(replacements.getByRole('menuitem', { name: 'Test former guard · Test guard' })).toBeInTheDocument()
     expect(replacements.getByRole('menuitem', { name: 'Test departing driver · Test driver' })).toBeInTheDocument()
     expect(popover.queryByRole('menuitem', { name: /inactive|unknown/i })).not.toBeInTheDocument()
-    expect(within(popover.getByRole('group', { name: 'Main' })).getByRole('menuitem', { name: 'Test guard' })).toBeInTheDocument()
+    expect(within(popover.getByRole('group', { name: 'All staff' })).getByRole('menuitem', { name: 'Test guard' })).toBeInTheDocument()
     expect(within(popover.getByRole('group', { name: 'Drivers' })).getByRole('menuitem', { name: 'Test driver' })).toBeInTheDocument()
 
     await user.click(replacements.getByRole('menuitem', { name: 'Test departing driver · Test driver' }))
@@ -305,19 +305,37 @@ describe('ChecksPanel', () => {
     expect(trigger).toHaveFocus()
   })
 
-  it('shows the Arabic catalog subtitle in the RTL designation menu', async () => {
+  it('shows Arabic subtitles for the catalog and both kinds of replacement in the RTL designation menu', async () => {
     const originalDir = document.documentElement.dir
     try {
       await i18n.changeLanguage('ar')
       document.documentElement.dir = 'rtl'
       const user = userEvent.setup()
-      renderPanel(<ChecksPanel {...props} blocking={[MISSING_DESIGNATION]} fixes={checksFixes()} />)
+      renderPanel(
+        <ChecksPanel
+          {...props}
+          blocking={[MISSING_DESIGNATION]}
+          removed={[{
+            employee_id: 'TEST-REMOVED', name_en: 'Test former guard', last_day: 17,
+            month: 6, year: 2026, end_date: '2026-06-17',
+            designation_id: GUARD.id, designation_ar: 'حارس سابق',
+          }]}
+          leaving={[{
+            employee_id: 'TEST-LEAVING', name_en: 'Test departing driver', day: 17, confirmed: true,
+            designation_id: DRIVER.id, designation_ar: 'سائق مغادر',
+          }]}
+          fixes={checksFixes()}
+        />,
+      )
 
       const label = i18n.t('timesheet.fix.assignDesignation')
       await user.click(screen.getByRole('button', { name: label }))
       const menu = screen.getByRole('menu', { name: label })
       expect(menu).toHaveAttribute('dir', 'rtl')
       expect(within(menu).getByText('حارس')).toHaveAttribute('lang', 'ar')
+      const replacements = within(within(menu).getByRole('group', { name: i18n.t('timesheet.fix.replaceDesignation') }))
+      expect(replacements.getByText('حارس سابق')).toHaveAttribute('lang', 'ar')
+      expect(replacements.getByText('سائق مغادر')).toHaveAttribute('lang', 'ar')
     } finally {
       await act(async () => { await i18n.changeLanguage('en') })
       document.documentElement.dir = originalDir

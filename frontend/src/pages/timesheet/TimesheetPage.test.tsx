@@ -850,7 +850,7 @@ describe('TimesheetPage side glance', () => {
     await user.click(glance.getByRole('button', { name: 'Assign designation' }))
     const menu = within(screen.getByRole('menu', { name: 'Assign designation' }))
     expect(menu.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual([
-      'Replace someone who left', 'Main', 'Drivers',
+      'Replace someone who left', 'All staff', 'Drivers',
     ])
     expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       `${leaver.name_en} · ${leaver.designation_en}`,

@@ -48,7 +48,8 @@ export function PostCountFix({ suggested, postCount, leaveDays, onSetPostCount, 
       <p id={description} className="text-muted-foreground">
         <Trans
           t={t}
-          i18nKey={oneRow ? 'timesheet.fix.moveOneRow' : 'timesheet.fix.moveRows'}
+          i18nKey="timesheet.fix.moveRows"
+          count={postCount - suggested}
           values={{ rows }}
           components={NUMERALS}
         />

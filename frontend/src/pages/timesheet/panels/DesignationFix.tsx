@@ -33,6 +33,7 @@ function replacementsFor(
       name: person.name_en,
       designationId: designation.id,
       designationName: person.designation_en ?? designation.name_en,
+      designationAr: person.designation_ar ?? designation.name_ar,
     }] : []
   })
 }
@@ -204,6 +205,7 @@ export function DesignationFix({ employeeId, designations, leaving, removed, onA
                   <bdi dir="ltr" lang="en">{person.name}</bdi>
                   {' · '}
                   <bdi dir="ltr" lang="en">{person.designationName}</bdi>
+                  {ar && <bdi dir="rtl" lang="ar" className="block text-xs text-muted-foreground">{person.designationAr}</bdi>}
                 </button>
               ))}
             </div>
@@ -211,7 +213,7 @@ export function DesignationFix({ employeeId, designations, leaving, removed, onA
           {SHEETS.map((sheet) => {
             const options = catalog.filter((designation) => designation.sheet === sheet)
             if (options.length === 0) return null
-            const groupLabel = t(`timesheet.fix.${sheet}`)
+            const groupLabel = t(sheet === 'main' ? 'timesheet.sheetMain' : 'timesheet.sheetDrivers')
             return (
               <div key={sheet} role="group" aria-label={groupLabel}>
                 <p aria-hidden className={GROUP_LABEL}>{groupLabel}</p>

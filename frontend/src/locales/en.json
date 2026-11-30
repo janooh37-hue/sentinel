@@ -8204,8 +8204,12 @@
     "panelChecks": "Checks",
     "fix": {
       "setPostCount": "Set post count to <num>{{count}}</num>",
-      "moveOneRow": "Row <num>{{rows}}</num> moves below the line.",
-      "moveRows": "Rows <num>{{rows}}</num> move below the line.",
+      "moveRows_zero": "Rows <num>{{rows}}</num> move below the line.",
+      "moveRows_one": "Row <num>{{rows}}</num> moves below the line.",
+      "moveRows_two": "Rows <num>{{rows}}</num> move below the line.",
+      "moveRows_few": "Rows <num>{{rows}}</num> move below the line.",
+      "moveRows_many": "Rows <num>{{rows}}</num> move below the line.",
+      "moveRows_other": "Rows <num>{{rows}}</num> move below the line.",
       "postCountLeaveUnknown": "This makes room for the remaining leave days.",
       "postCountLeave_zero": "No additional leave days need space.",
       "postCountLeave_one": "This makes room for <num>{{count}}</num> more leave day.",
@@ -8221,8 +8225,6 @@
       "postCountNoFit_other": "<num>{{count}}</num> leave days still do not fit, even with no posts above the line.",
       "assignDesignation": "Assign designation",
       "replaceDesignation": "Replace someone who left",
-      "main": "Main",
-      "drivers": "Drivers",
       "noDesignations": "No active designations are available.",
       "openLeave": "Open leave"
     },
