@@ -55,10 +55,16 @@ export function stageLine(
   const next = new Map(staged)
   const draft = draftFor(staged, assignmentId, line)
   const evidence = { ...draft.evidence, ...patch }
-  const hasEntry = line.item.kind === 'ammunition' ? evidence.rounds !== '' || evidence.badCount : evidence.checked
+  // A cleared count keeps the line while it holds shortfall evidence, so retyping the count loses nothing.
+  const hasEntry = line.item.kind === 'ammunition' ? evidence.rounds !== '' || evidence.badCount || holdsShortfall(evidence) : evidence.checked
   if (hasEntry) next.set(line.id, { assignmentId, line, evidence, review: draft.review && !confirm })
   else next.delete(line.id)
   return next
+}
+
+/** The operator chose a shortfall reason or entered a reference. A note shows only under a reason, so the reason covers it. */
+export function holdsShortfall(evidence: LineEvidence): boolean {
+  return evidence.reason !== '' || evidence.reference !== ''
 }
 
 /** A changed outstanding line loses its confirmation, never its entered evidence. */
@@ -100,7 +106,8 @@ export function planReturn(record: ArmoryAssignmentSummary, staged: StagedLines)
     if (review) { error ??= 'needLineReview'; continue }
     const ids = { assignment_line_id: line.id, expected_remaining_qty: line.remaining_qty }
     if (line.item.kind === 'ammunition') {
-      if (!evidence.rounds && !evidence.badCount) continue
+      // Shortfall evidence without a count is unfinished: the record waits for the count.
+      if (!evidence.rounds && !evidence.badCount) { if (holdsShortfall(evidence)) error ??= 'countRoundsPrecisely'; continue }
       const qty = roundsCount(evidence, line.remaining_qty)
       if (qty === null) { error ??= 'countRoundsPrecisely'; continue }
       let shortfall: ArmoryShortfallInput | null = null
