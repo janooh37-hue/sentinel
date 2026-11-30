@@ -203,8 +203,9 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
   // A serial taken meanwhile leaves the refreshed list but stays picked: Save waits until it is replaced.
   const serialItems = [...(firearm ? [firearm] : []), ...chosenSlots.map(({ line }) => line.item).filter(entry => entry.kind === 'serial' || entry.kind === 'firearm')]
   const serialDetails = useArmoryItemDetails(serialItems.map(entry => entry.id), safeId)
-  // A pending write awaits its own refresh, which already shows the serial it is issuing as out.
-  const goneSerial = mutation.isPending || mutation.isSuccess ? undefined : serialItems.find((entry, index) => {
+  // A write awaits its own refresh, which already shows what it issues as out of the safe: no complaints while it saves.
+  const saving = mutation.isPending || mutation.isSuccess
+  const goneSerial = saving ? undefined : serialItems.find((entry, index) => {
     const serialId = pick(entry.id).serialId
     const detail = serialDetails[index]
     return serialId !== null && detail !== undefined && !detail.serials.some(row => row.id === serialId && row.state === 'in_safe' && row.safe?.id === safeId)
@@ -239,7 +240,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
       lines.push({ item_id: line.item.id, qty })
     }
   }
-  const overStock = chosenSlots.find(({ line }) => (counted(line) ?? 0) > limit(line))
+  const overStock = saving ? undefined : chosenSlots.find(({ line }) => (counted(line) ?? 0) > limit(line))
   const badQty = chosenSlots.find(({ line }) => counted(line) === null)
   const excess = firearm !== null && chosenSlots.some(({ line }) => line.item.kind === 'ammunition' && (qtyOf(line) ?? 0) > line.default_qty)
   const dueInstant = mode === 'shift' && /^([01]\d|2[0-3]):[0-5]\d$/.test(dueTimeText) ? orgInputToInstant(`${dueDate}T${dueTimeText}`, window?.time_zone) : null
@@ -410,7 +411,7 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
             <h3 id={`${id}-contents`} className="text-sm font-semibold">{t(firearm ? 'assets.armory.options' : 'assets.armory.extras')}</h3>
             {items.isError && <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.loadFailed')}</p>}
             {firearm && <LineRow item={firearm}>
-              <SerialSelect itemId={firearm.id} safeId={safeId} label={t('assets.armory.serialNumber')} required value={pick(firearm.id).serialId} onChange={serialId => setPick(firearm.id, { serialId })} onDenied={onDenied} />
+              <SerialSelect itemId={firearm.id} safeId={safeId} label={t('assets.armory.serialNumber')} required value={pick(firearm.id).serialId} onChange={serialId => setPick(firearm.id, { serialId })} onDenied={onDenied} saving={saving} />
             </LineRow>}
             {chosenSlots.map(({ slot, line }) => <LineRow key={slot.key} item={line.item}>
               {slot.options.length > 1 && <fieldset className="flex flex-wrap gap-3">
@@ -425,10 +426,10 @@ function AssignmentForm({ open, mode, safeId: initialSafeId, safes, onOpenChange
                 </label>)}
               </fieldset>}
               {line.item.kind === 'serial' || line.item.kind === 'firearm'
-                ? <SerialSelect itemId={line.item.id} safeId={safeId} label={t('assets.armory.serialNumber')} value={pick(line.item.id).serialId} onChange={serialId => setPick(line.item.id, { serialId })} onDenied={onDenied} />
+                ? <SerialSelect itemId={line.item.id} safeId={safeId} label={t('assets.armory.serialNumber')} value={pick(line.item.id).serialId} onChange={serialId => setPick(line.item.id, { serialId })} onDenied={onDenied} saving={saving} />
                 : line.item.kind === 'expiry'
-                  ? <BatchSelect itemId={line.item.id} safeId={safeId} value={pick(line.item.id)} onChange={patch => setPick(line.item.id, patch)} itemName={name(line.item)} onDenied={onDenied} />
-                  : <Quantity itemName={name(line.item)} value={picks[line.item.id]?.qty ?? (line.role === 'optional' ? '0' : String(line.default_qty))}
+                  ? <BatchSelect itemId={line.item.id} safeId={safeId} value={pick(line.item.id)} onChange={patch => setPick(line.item.id, patch)} itemName={name(line.item)} onDenied={onDenied} saving={saving} />
+                  : <Quantity itemName={name(line.item)} saving={saving} value={picks[line.item.id]?.qty ?? (line.role === 'optional' ? '0' : String(line.default_qty))}
                     max={available(line.item.id)} onChange={qty => setPick(line.item.id, { qty })} />}
             </LineRow>)}
           </section>}
@@ -494,12 +495,12 @@ function useLineDetail(itemId: number, safeId: number, onDenied: (error: unknown
  * Available serials of one item in the chosen safe; never pre-selected. A picked
  * serial that left the list stays shown (disabled) so the operator can replace or clear it.
  */
-function SerialSelect({ itemId, safeId, label, value, onChange, onDenied, required = false }: { itemId: number; safeId: number; label: string; value: number | null; onChange(serialId: number | null): void; onDenied(error: unknown): void; required?: boolean }): React.JSX.Element {
+function SerialSelect({ itemId, safeId, label, value, onChange, onDenied, saving, required = false }: { itemId: number; safeId: number; label: string; value: number | null; onChange(serialId: number | null): void; onDenied(error: unknown): void; saving: boolean; required?: boolean }): React.JSX.Element {
   const { t } = useArmoryLocale()
   const detail = useLineDetail(itemId, safeId, onDenied)
   const id = useId()
   const serials = (detail.data?.serials ?? []).filter(serial => serial.state === 'in_safe' && serial.safe?.id === safeId)
-  const retained = detail.data && value !== null && !serials.some(serial => serial.id === value) ? detail.data.serials.find(serial => serial.id === value) ?? { serial_code: null } : null
+  const retained = !saving && detail.data && value !== null && !serials.some(serial => serial.id === value) ? detail.data.serials.find(serial => serial.id === value) ?? { serial_code: null } : null
   if (detail.isError) return <p role="alert" className="text-sm text-destructive-text">{t('assets.armory.loadFailed')}</p>
   return <label htmlFor={id} className="flex flex-col gap-1 text-xs text-muted-foreground">{label}
     <select id={id} className="min-h-11 rounded-md border border-border bg-surface px-3 font-mono text-sm text-foreground" value={value ?? ''}
@@ -515,13 +516,13 @@ function SerialSelect({ itemId, safeId, label, value, onChange, onDenied, requir
  * Explicit unexpired batch with stock in the chosen safe, plus a bounded quantity.
  * A picked batch that left the list stays shown (disabled) so the operator can replace or clear it.
  */
-function BatchSelect({ itemId, safeId, value, onChange, onDenied, itemName }: { itemId: number; safeId: number; value: Pick; onChange(patch: Partial<Pick>): void; onDenied(error: unknown): void; itemName: string }): React.JSX.Element {
+function BatchSelect({ itemId, safeId, value, onChange, onDenied, saving, itemName }: { itemId: number; safeId: number; value: Pick; onChange(patch: Partial<Pick>): void; onDenied(error: unknown): void; saving: boolean; itemName: string }): React.JSX.Element {
   const { t } = useArmoryLocale()
   const detail = useLineDetail(itemId, safeId, onDenied)
   const id = useId()
   const batches = (detail.data?.batches ?? []).filter(row => row.safe.id === safeId && row.status !== 'expired' && row.on_hand > 0)
   const chosen = batches.find(row => row.batch.id === value.batchId)
-  const retained = detail.data && value.batchId !== null && !chosen
+  const retained = !saving && detail.data && value.batchId !== null && !chosen
     ? detail.data.batches.find(row => row.batch.id === value.batchId && row.safe.id === safeId)?.batch ?? { batch_ref: null, expires_on: null }
     : null
   const label = (batch: { batch_ref: string | null; expires_on: string | null }) =>
@@ -535,14 +536,14 @@ function BatchSelect({ itemId, safeId, value, onChange, onDenied, itemName }: { 
         {batches.map(row => <option key={row.batch.id} value={row.batch.id}>{label(row.batch)}</option>)}
       </select>
     </label>
-    {chosen && <Quantity itemName={itemName} value={value.qty || '0'} max={chosen.on_hand} onChange={qty => onChange({ qty })} />}
+    {chosen && <Quantity itemName={itemName} saving={saving} value={value.qty || '0'} max={chosen.on_hand} onChange={qty => onChange({ qty })} />}
   </div>
 }
 
-function Quantity({ itemName, value, max, onChange }: { itemName: string; value: string; max: number; onChange(qty: string): void }): React.JSX.Element {
+function Quantity({ itemName, saving, value, max, onChange }: { itemName: string; saving: boolean; value: string; max: number; onChange(qty: string): void }): React.JSX.Element {
   const { t } = useArmoryLocale()
   const n = whole(value)
-  const over = n !== null && n > max
+  const over = !saving && n !== null && n > max
   const step = (delta: number) => onChange(String(Math.max(0, Math.min(max, (n ?? 0) + delta))))
   return <div className="flex flex-col gap-1">
     <div className="flex w-fit items-center rounded-md border border-border">

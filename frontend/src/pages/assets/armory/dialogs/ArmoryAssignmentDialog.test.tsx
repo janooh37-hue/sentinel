@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -352,13 +352,21 @@ describe('ArmoryAssignmentDialog', () => {
     expect(create.mock.calls[1][0].lines[0]).toEqual({ item_id: 10, qty: 1, serial_id: 1001 })
   })
 
-  it('never shows the taken-serial notice for the serial it is issuing', async () => {
+  it('never flags the serial or stock it is issuing while the save refreshes', async () => {
     const user = userEvent.setup()
     let issued = false
+    let refreshed = 0
     vi.mocked(api.getArmoryItem).mockImplementation(async (itemId: number) => {
       if (itemId !== RIFLE.id) return serialsOf(RADIO, ['TEST-T-001'])
       const rifles = serialsOf(RIFLE, ['TEST-R-001', 'TEST-R-002'])
-      return issued ? { ...rifles, serials: rifles.serials.map(row => (row.id === 1000 ? { ...row, state: 'signed_out' as const } : row)) } : rifles
+      if (!issued) return rifles
+      refreshed += 1
+      return { ...rifles, serials: rifles.serials.map(row => (row.id === 1000 ? { ...row, state: 'signed_out' as const } : row)) }
+    })
+    // The refreshed stock no longer counts the 3 rounds being issued.
+    vi.mocked(api.listArmoryItems).mockImplementation(async () => {
+      if (issued) refreshed += 1
+      return [item(RIFLE, issued ? 1 : 2), item(MAG, 5), item(ROUNDS, issued ? 2 : 30)]
     })
     // The post-save refresh of another read stays open, so the write is still pending.
     vi.mocked(api.getArmoryShift).mockImplementation(() => (issued ? new Promise<ArmoryShiftRead>(() => {}) : Promise.resolve(SHIFT)))
@@ -373,8 +381,12 @@ describe('ArmoryAssignmentDialog', () => {
     const submit = screen.getByRole('button', { name: 'Issue' })
     await waitFor(() => expect(submit).toBeEnabled())
     await user.click(submit)
-    await waitFor(() => expect(within(serial).getByRole('option', { name: /No longer available/ })).toBeInTheDocument())
+    await waitFor(() => expect(refreshed).toBeGreaterThanOrEqual(2))
+    await waitFor(() => expect(within(serial).queryByRole('option', { name: '\u2066TEST-R-001\u2069' })).not.toBeInTheDocument())
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)))
+    expect(within(serial).queryByRole('option', { name: /No longer available/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/Choose another serial/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Only 2 left/)).not.toBeInTheDocument()
     expect(onSaved).not.toHaveBeenCalled()
   })
 
