@@ -192,6 +192,57 @@ describe('Receive armory stock', () => {
     })
   })
 
+  it('drops the draft and the chosen witness when the witness list refresh returns 403', async () => {
+    const { client, update } = mount({ preset: { itemId: 103 }, defaultSafeId: 10 })
+    const user = userEvent.setup()
+    await user.type(await screen.findByRole('textbox', { name: 'Quantity' }), '1')
+    fireEvent.change(screen.getByLabelText(/^Received date/), { target: { value: DAY } })
+    await user.type(screen.getByRole('textbox', { name: 'Reference' }), 'TEST-PRIVATE-01')
+    const witness = await screen.findByRole('button', { name: /Test Witness One/ })
+
+    let deny!: (error: Error) => void
+    const people = vi.mocked(api.listArmoryPeople)
+    people.mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    await waitFor(() => expect(people).toHaveBeenCalledTimes(2))
+    await user.click(witness)
+    expect(receiptSave()).toBeEnabled()
+    deny(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("You don't have permission for this")
+    expect(screen.queryByText('Test Witness One')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('TEST-PRIVATE-01')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Receive stock' })).not.toBeInTheDocument()
+    expect(api.createArmoryReceipt).not.toHaveBeenCalled()
+
+    update({ open: false })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    update({ open: true })
+    expect(await screen.findByRole('alert')).toHaveTextContent("You don't have permission for this")
+  })
+
+  it('drops the draft when the item list refresh returns 403', async () => {
+    const { client, update } = mount({ preset: { itemId: 100 }, defaultSafeId: 10 })
+    const user = userEvent.setup()
+    await user.type(await screen.findByRole('textbox', { name: 'Quantity' }), '2')
+    await user.type(screen.getByRole('textbox', { name: 'Reference' }), 'TEST-PRIVATE-ITEM-01')
+
+    const items = vi.mocked(api.listArmoryItems)
+    items.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Untranslated backend message'))
+    void client.invalidateQueries({ queryKey: ['armory'] })
+    expect(await screen.findByRole('alert')).toHaveTextContent("You don't have permission for this")
+
+    // The denied query is evicted; closing lets the still-mounted dialog observe it again.
+    update({ open: false })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => { await client.invalidateQueries({ queryKey: ['armory'] }) })
+    expect(items.mock.calls.length).toBeGreaterThanOrEqual(3)
+    update({ open: true })
+    expect(screen.queryByDisplayValue('TEST-PRIVATE-ITEM-01')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent("You don't have permission for this")
+    expect(api.createArmoryReceipt).not.toHaveBeenCalled()
+  })
+
   it('resumes Not listed with earlier lines and delivery details intact, then focuses the new line', async () => {
     const { client, onAddMissingItem, update } = mount({ preset: { itemId: 100 }, defaultSafeId: 10 })
     const user = userEvent.setup()
