@@ -2,6 +2,7 @@ import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, type RefObject, useCallback, useEffect, useId, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, type ArmoryPersonCandidateRead, type ArmorySafeRead, type ArmorySerialMovementCreate, type ArmorySerialRead } from '@/lib/api'
@@ -58,6 +59,9 @@ function MovementForm({ open, serial, safes, onOpenChange, onSaved, returnFocusR
   const [entry, setEntry] = useState<{ draft: MovementDraft; basis: MovementBasis } | null>(null)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [deniedRead, setDeniedRead] = useState<unknown>(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const dirty = entry !== null && hasEntries(entry.draft)
   const accessError = deniedRead ?? (isArmoryAccessError(movement.error) ? movement.error : null)
   const denied = accessError !== null
   const conflicted = movement.error instanceof ApiError && movement.error.status === 409
@@ -78,6 +82,12 @@ function MovementForm({ open, serial, safes, onOpenChange, onSaved, returnFocusR
     setDeniedRead(error)
     setEntry(null)
   }, [])
+
+  function requestClose() {
+    if (busy) return
+    if (dirty && !denied) setConfirmDiscard(true)
+    else onOpenChange(false)
+  }
 
   function updateDraft(changes: Partial<MovementDraft>) {
     setEntry(previous => {
@@ -123,7 +133,7 @@ function MovementForm({ open, serial, safes, onOpenChange, onSaved, returnFocusR
     onOpenChange(false)
   }
 
-  return <DialogRoot open={open} onOpenChange={next => { if (!busy) onOpenChange(next) }}>
+  return <><DialogRoot open={open} onOpenChange={next => { if (!next) requestClose() }}>
     <DialogContent hideClose dir={isAr ? 'rtl' : 'ltr'} returnFocusRef={returnFocusRef}
       onCloseAutoFocus={event => {
         if (!returnFocusRef.current?.isConnected && fallbackFocusRef?.current?.isConnected) { event.preventDefault(); fallbackFocusRef.current.focus() }
@@ -146,9 +156,14 @@ function MovementForm({ open, serial, safes, onOpenChange, onSaved, returnFocusR
         actions={actions} serial={serial} destinations={destinations} draft={draft} onDraftChange={updateDraft} onDenied={handleDeniedRead}
         error={movement.isError ? armoryErrorMessage(movement.error) : undefined} busy={busy} refreshing={reviewingLatest} refreshFailed={refreshFailed}
         reviewPending={reviewPending} onResolveReview={resolveReview}
-        onRefresh={() => void refresh()} onClose={() => onOpenChange(false)} onSubmit={body => void submit(body)} />}
+        onRefresh={() => void refresh()} cancelRef={cancelRef} onClose={requestClose} onSubmit={body => void submit(body)} />}
     </DialogContent>
   </DialogRoot>
+    <ConfirmDialog open={open && confirmDiscard && !denied} onOpenChange={setConfirmDiscard}
+      title={t('assets.armory.items.discardMovement')} description={t('assets.armory.intake.discardHint')}
+      confirmLabel={t('assets.armory.discard')} destructive returnFocusRef={cancelRef}
+      onConfirm={() => onOpenChange(false)} />
+  </>
 }
 
 interface FieldsProps {
@@ -165,17 +180,17 @@ interface FieldsProps {
   reviewPending: boolean
   onResolveReview(keep: boolean): void
   onRefresh(): void
+  cancelRef: RefObject<HTMLButtonElement | null>
   onClose(): void
   onSubmit(body: ArmorySerialMovementCreate): void
 }
 
-function MovementFields({ actions, serial, destinations, draft, onDraftChange, onDenied, error, busy, refreshing, refreshFailed, reviewPending, onResolveReview, onRefresh, onClose, onSubmit }: FieldsProps) {
+function MovementFields({ actions, serial, destinations, draft, onDraftChange, onDenied, error, busy, refreshing, refreshFailed, reviewPending, onResolveReview, onRefresh, cancelRef, onClose, onSubmit }: FieldsProps) {
   const { t, name } = useArmoryLocale()
   const { user } = useAuth()
   const id = useId()
   const keepEntries = useRef<HTMLButtonElement>(null)
   const actionInput = useRef<HTMLSelectElement>(null)
-  const cancel = useRef<HTMLButtonElement>(null)
   const { action, destinationId, reason, witness } = draft
   const { safe, state } = serial
   const reviewReady = reviewPending && !busy && !refreshFailed
@@ -194,7 +209,7 @@ function MovementFields({ actions, serial, destinations, draft, onDraftChange, o
   function resolve(keep: boolean) {
     onResolveReview(keep)
     requestAnimationFrame(() => {
-      const target = actions.length ? actionInput.current : cancel.current
+      const target = actions.length ? actionInput.current : cancelRef.current
       target?.focus()
     })
   }
@@ -259,7 +274,7 @@ function MovementFields({ actions, serial, destinations, draft, onDraftChange, o
     </div>
     <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <p id={`${id}-blocked`} role="status" className="me-auto basis-full text-xs text-muted-foreground">{refreshing ? t('assets.armory.loadingText') : busy ? t('common.saving') : refreshFailed ? t('assets.armory.loadFailed') : reviewPending ? '' : blocked}</p>
-      <Button ref={cancel} type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>{t('assets.armory.cancel')}</Button>
+      <Button ref={cancelRef} type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>{t('assets.armory.cancel')}</Button>
       <Button type="submit" className="min-h-11" disabled={fieldsDisabled || Boolean(blocked)} aria-describedby={`${id}-blocked`}>{t('assets.armory.save')}</Button>
     </footer>
   </form>
