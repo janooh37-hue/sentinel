@@ -17,6 +17,16 @@ application only. It is pulled to the office server.
 - Shared vehicle-photo library with reusable named images and lightweight WebP previews
 - Runs as an always-on Windows service on the office LAN
 
+Employee name search ranks normalized Arabic and English full names first,
+then leading phrases, other complete phrases, and ordered words (with fewer
+omitted middle words preferred). Final-word prefixes follow complete matches;
+raw substring and document/employee-number matches remain available afterward.
+Arabic matching handles diacritics, tatweel, alef variants and the shared letter
+folding. Each stored language is matched separately. G-number and other ID-like
+searches keep their existing behavior; pending departures still sort by date
+first. Filters, totals and pagination apply to the combined results, with the
+existing typo/OCR fallback used only when there are no matches.
+
 Expanded leave details show the original filer's G-number beside the submission
 date in English and Arabic, including the mobile detail drawer. For generated
 leaves this comes from the first primary document's Record creator, not the

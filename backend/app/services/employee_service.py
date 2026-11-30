@@ -15,13 +15,16 @@ is small (272 employees in live data) and the React side already wants a
 from __future__ import annotations
 
 from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Final, cast
+from unicodedata import category
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
+from app.core.book_text import normalize_ar
 from app.core.clock import organization_today
 from app.db.models import Employee, EmployeeFormerId, Leave, Violation
 from app.db.repos._locking import begin_immediate_if_idle
@@ -42,6 +45,163 @@ from app.services.extraction_service import _MATCH_THRESHOLD, _name_scores
 
 LIST_MAX_LIMIT = 500
 LIST_DEFAULT_LIMIT = 100
+
+
+@dataclass(slots=True)
+class _SearchName:
+    """Thin OCR scoring candidate; document identifiers are not name inputs."""
+
+    id: str
+    name_en: str
+    name_ar: str | None
+    end_date: date | None
+    uae_id_no: str | None = None
+    passport_no: str | None = None
+
+
+def _name_words(text: str) -> tuple[str, ...]:
+    """Alphanumeric/mark runs keep digit-adjacent letters inside their word."""
+    words: list[str] = []
+    word = ""
+    for char in text.casefold():
+        if category(char)[0] in {"L", "M", "N"}:
+            word += char
+        elif word:
+            if any(letter.isalnum() for letter in word):
+                words.append(word)
+            word = ""
+    if word and any(letter.isalnum() for letter in word):
+        words.append(word)
+    return tuple(words)
+
+
+def _is_name_query(text: str, normalized_words: tuple[str, ...]) -> bool:
+    # Digits (including Arabic digits) and ID punctuation stay on the SQL path.
+    # A bare G is the employee-number prefix, not an English name.
+    return (
+        bool(normalized_words)
+        and text.casefold() != "g"
+        and all(
+            category(char)[0] in {"L", "M"} or char.isspace() or char in "'\u2019-.،,"
+            for char in text
+        )
+    )
+
+
+def _word_match(query: tuple[str, ...], words: tuple[str, ...]) -> tuple[int, int] | None:
+    """Tier and skipped words in the shortest ordered span; consume repeats."""
+    if not query or not words:
+        return None
+    if query == words:
+        return (0, 0)
+    for start in range(len(words) - len(query) + 1):
+        if words[start : start + len(query)] == query:
+            return (1 if start == 0 else 2, 0)
+
+    for allow_prefix in (False, True):
+        best_span: int | None = None
+        for start in range(len(words)):
+            position = start
+            for index, token in enumerate(query):
+                match = False
+                while position < len(words):
+                    match = words[position] == token or (
+                        allow_prefix
+                        and index == len(query) - 1
+                        and words[position].startswith(token)
+                    )
+                    if match:
+                        break
+                    # Each attempted span starts on its first matching word.
+                    if index == 0:
+                        break
+                    position += 1
+                if position == len(words) or not match:
+                    break
+                position += 1
+            else:
+                skipped = position - start - len(query)
+                if best_span is None or skipped < best_span:
+                    best_span = skipped
+        if best_span is not None:
+            return (4 if allow_prefix else 3, best_span)
+    return None
+
+
+def _name_rank(
+    normalized_query: tuple[str, ...], raw_query: tuple[str, ...], name_en: str, name_ar: str | None
+) -> tuple[int, int, int] | None:
+    ranks = []
+    for name in (name_en, name_ar):
+        if not name:
+            continue
+        score = _word_match(normalized_query, _name_words(normalize_ar(name)))
+        if score is not None:
+            # Raw spelling only breaks ties for exact or contiguous complete
+            # phrases. Separated/prefix hits retain span and legacy name order.
+            raw_penalty = 0
+            if score[0] <= 2:
+                raw_score = _word_match(raw_query, _name_words(name))
+                raw_penalty = 0 if raw_score == score else 1
+            ranks.append((*score, raw_penalty))
+    return min(ranks) if ranks else None
+
+
+def _ranked_name_page(
+    db: Session,
+    query: str,
+    normalized_query: tuple[str, ...],
+    raw_query: tuple[str, ...],
+    raw_clause: ColumnElement[bool],
+    filters: list[Any],
+    *,
+    pending: bool,
+    limit: int,
+    offset: int,
+) -> tuple[list[Employee], int]:
+    # Evaluate the unchanged raw predicate alongside a thin filtered projection.
+    # Count/slice IDs before hydrating: large employee records stay off the scan.
+    projection = db.execute(
+        select(
+            Employee.id, Employee.name_en, Employee.name_ar, Employee.end_date, raw_clause
+        ).where(*filters)
+    ).tuples()
+    candidates = []
+    ranked = []
+    for employee_id, name_en, name_ar, end_date, raw_match in projection:
+        candidates.append(_SearchName(employee_id, name_en, name_ar, end_date))
+        rank = _name_rank(normalized_query, raw_query, name_en, name_ar)
+        if rank is None and not raw_match:
+            continue
+        key = (rank or (5, 0, 0), name_en, employee_id)
+        ranked.append(((end_date, key) if pending else (None, key), employee_id))
+    ranked.sort(key=lambda item: item[0])
+    page_ids = [employee_id for _, employee_id in ranked[offset : offset + limit]]
+    total = len(ranked)
+    if total == 0:
+        # Preserve the existing OCR/typo fallback, but score projected names
+        # rather than loading every Employee when the union has no matches.
+        by_candidate_id = {candidate.id: candidate for candidate in candidates}
+        matches = [
+            (by_candidate_id[candidate.id], score)
+            for candidate, score in _name_scores(query, candidates)
+            if score >= _MATCH_THRESHOLD
+        ]
+        if pending:
+            matches.sort(key=lambda item: (item[0].end_date, item[0].name_en, item[0].id))
+        else:
+            matches.sort(key=lambda item: (-item[1], item[0].name_en, item[0].id))
+        total = len(matches)
+        page_ids = [candidate.id for candidate, _ in matches[offset : offset + limit]]
+    if not page_ids:
+        return [], total
+    by_id = {
+        employee.id: employee
+        for employee in db.scalars(select(Employee).where(Employee.id.in_(page_ids), *filters))
+    }
+    # SQLite SELECTs may see different snapshots. Keep projection-time total
+    # and surviving page order if a row disappears or becomes ineligible.
+    return [by_id[employee_id] for employee_id in page_ids if employee_id in by_id], total
 
 
 def former_ids_by_employee(db: Session, employee_ids: Collection[str]) -> dict[str, list[str]]:
@@ -95,9 +255,12 @@ def list_employees(
 ) -> tuple[list[Employee], int]:
     """Filtered + paginated list. Returns ``(rows, total_count)``.
 
-    ``q`` also matches former IDs and ``uae_id_no``/``passport_no``; ``identity_only``
-    keeps it to the G number, former IDs and names. When the exact/ILIKE pass
-    returns zero rows and ``q`` isn't pure digits, falls back to rapidfuzz
+    Name-like queries union normalized whole-word ranks with all raw SQL hits;
+    pending departures keep date as the primary order. ID-like queries retain
+    the legacy SQL path. ``q`` also matches former IDs and document IDs;
+    ``identity_only`` keeps it to the G number, former IDs and names. When the
+    union (or legacy ILIKE pass) has zero matches and ``q`` isn't pure digits,
+    falls back to the existing rapidfuzz
     name matching (``token_sort_ratio`` >= ``extraction_service._MATCH_THRESHOLD``),
     ordered by score then name (or by ``end_date`` when ``pending=True``, to
     match the exact-match ordering below).
@@ -117,6 +280,7 @@ def list_employees(
     count_stmt = select(func.count()).select_from(Employee)
 
     non_q_clauses: list[Any] = []
+    raw_clause: ColumnElement[bool] | None = None
 
     if q:
         needle = f"%{stripped}%"
@@ -139,6 +303,7 @@ def list_employees(
             )
             .exists(),
         )
+        raw_clause = clause
         stmt = stmt.where(clause)
         count_stmt = count_stmt.where(clause)
     if status:
@@ -199,10 +364,26 @@ def list_employees(
     order = Employee.end_date if pending else Employee.name_en
     stmt = stmt.order_by(order).limit(limit).offset(offset)
 
-    rows = list(db.execute(stmt).scalars().all())
-    total = int(db.execute(count_stmt).scalar_one())
+    normalized_query = _name_words(normalize_ar(stripped))
+    name_query = _is_name_query(stripped, normalized_query)
+    if name_query:
+        assert raw_clause is not None
+        rows, total = _ranked_name_page(
+            db,
+            stripped,
+            normalized_query,
+            _name_words(stripped),
+            raw_clause,
+            non_q_clauses,
+            pending=pending,
+            limit=limit,
+            offset=offset,
+        )
+    else:
+        rows = list(db.execute(stmt).scalars().all())
+        total = int(db.execute(count_stmt).scalar_one())
 
-    if stripped and total == 0 and not stripped.isdigit():
+    if stripped and not name_query and total == 0 and not stripped.isdigit():
         # ponytail: full-table scan below — fine at current employee-table size
         # (hundreds); add an indexed/trigram search if the roster grows into
         # the thousands.
