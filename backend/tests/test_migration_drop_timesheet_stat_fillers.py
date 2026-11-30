@@ -1,4 +1,4 @@
-"""Migration 0126 removes obsolete filler choices and restores only their schema."""
+"""Migration 0127 removes obsolete filler choices and restores only their schema."""
 
 from pathlib import Path
 
@@ -7,8 +7,8 @@ from alembic.config import Config
 from sqlalchemy import create_engine, text
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = "0126_drop_timesheet_stat_fillers"
-PARENT = "0125_employee_added_source"
+REVISION = "0127_drop_timesheet_stat_fillers"
+PARENT = "0126_armory"
 TABLE_DDL = text("SELECT sql FROM sqlite_master WHERE name = 'timesheet_stat_fillers'")
 
 

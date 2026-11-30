@@ -6734,7 +6734,8 @@
         "store": "Store",
         "messages": "Messages",
         "workforce": "Workforce",
-        "inmate_statistics": "Inmate monthly reports"
+        "inmate_statistics": "Inmate monthly reports",
+        "armory": "Armory"
       }
     }
   },

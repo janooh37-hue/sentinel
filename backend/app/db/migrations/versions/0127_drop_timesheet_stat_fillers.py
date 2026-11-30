@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0126_drop_timesheet_stat_fillers"
-down_revision: str | Sequence[str] | None = "0125_employee_added_source"
+revision: str = "0127_drop_timesheet_stat_fillers"
+down_revision: str | Sequence[str] | None = "0126_armory"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

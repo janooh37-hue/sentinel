@@ -45,6 +45,6 @@ Six rows in a 30-day month, with the line after row 3 and no fixed cells in bloc
 
 ## Drivers, API, and sealed months
 
-Drivers statistics print `P` on every in-month day except the fixed cells (`NG`, `-`, `X`) and `None` past month end; every Drivers row reports `stat_block` 1. Their leave is not lost: it is counted into Main’s totals and packed below Main’s line (user decision, 2026-11-30, chosen over a separate Drivers post count). Migration 0126 drops the obsolete `timesheet_stat_fillers` table. `TimesheetPeriodPatch` no longer accepts `fillers`; the period PATCH body contains only `post_count`. `TimesheetRow` no longer exposes `stat_filler`, and `TimesheetFillerUpdate` is removed.
+Drivers statistics print `P` on every in-month day except the fixed cells (`NG`, `-`, `X`) and `None` past month end; every Drivers row reports `stat_block` 1. Their leave is not lost: it is counted into Main’s totals and packed below Main’s line (user decision, 2026-11-30, chosen over a separate Drivers post count). Migration 0127 drops the obsolete `timesheet_stat_fillers` table. `TimesheetPeriodPatch` no longer accepts `fillers`; the period PATCH body contains only `post_count`. `TimesheetRow` no longer exposes `stat_filler`, and `TimesheetFillerUpdate` is removed.
 
 The backend derives live `stat_codes` for the grid and XLSX. Sealed months keep their frozen `stat_codes`; the new derivation does not rewrite them.
