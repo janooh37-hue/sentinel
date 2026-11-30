@@ -33,13 +33,13 @@
  * appearance.
  */
 
-import { useEffect, useMemo, useRef, type Ref } from 'react'
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { TimesheetGridResponse } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-import { DownloadAnyway } from './DownloadAnyway'
+import { DownloadAnywayButton, DownloadAnywayDialog } from './DownloadAnyway'
 import { CODES, type CodeSlug } from './codes'
 import type { TimesheetCodeIndex } from './timesheetCodeIndex'
 import type { TimesheetUiState } from './TimesheetPage'
@@ -107,6 +107,26 @@ export function TimesheetDock({
   const closed = grid.closed_at !== null
   const blocked = grid.blocking.length > 0 && !closed
   const daysInMonth = grid.days_in_month
+  type DraftPeriod = Pick<TimesheetGridResponse, 'year' | 'month' | 'sheet'>
+  const [draftOffer, setDraftOffer] = useState<(DraftPeriod & { count: number }) | null>(null)
+  const draftTriggerRef = useRef<HTMLButtonElement>(null)
+  // Preflight can finish after the operator has switched months or sheets.
+  const activeDraft = canEdit && !closed
+    && draftOffer?.year === grid.year && draftOffer.month === grid.month && draftOffer.sheet === grid.sheet
+    ? draftOffer
+    : null
+
+  const offerDraft = (trigger: HTMLButtonElement, count: number, { year, month, sheet }: DraftPeriod): void => {
+    draftTriggerRef.current = trigger
+    setDraftOffer({ year, month, sheet, count })
+  }
+  const offerKnownDraft = (trigger: HTMLButtonElement): void => {
+    offerDraft(trigger, grid.blocking.length, grid)
+  }
+
+  const downloadStatistics = (trigger: HTMLButtonElement): void => {
+    onDownload('statistics', { onBlocked: (args, count) => offerDraft(trigger, count, args) })
+  }
 
   /**
    * On `document`, not on the panel: `Escape` has to close the panel from
@@ -393,16 +413,15 @@ export function TimesheetDock({
               <button
                 type="button"
                 disabled={blocked}
-                onClick={() => onDownload('statistics')}
+                onClick={(event) => downloadStatistics(event.currentTarget)}
                 className="min-h-[44px] shrink-0 rounded-full border border-border-strong bg-surface px-3 py-1.5 text-[0.76em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
               >
                 <span aria-hidden>↓ </span>
                 {t('timesheet.statistics')}
               </button>
               {blocked && (
-                <DownloadAnyway
-                  blockingCount={grid.blocking.length}
-                  onDownload={onDownload}
+                <DownloadAnywayButton
+                  onClick={offerKnownDraft}
                   className="px-3 py-1.5 text-[0.76em]"
                 />
               )}
@@ -490,13 +509,21 @@ export function TimesheetDock({
               closedBy={grid.closed_by}
               blocking={grid.blocking}
               canEdit={canEdit}
-              onDownload={onDownload}
+              onDownloadAttendance={() => onDownload('attendance')}
+              onDownloadStatistics={downloadStatistics}
+              onDownloadAnyway={offerKnownDraft}
               onClose={onClose}
               onReopen={onReopen}
             />
           )}
         </div>
       )}
+      <DownloadAnywayDialog
+        blockingCount={activeDraft?.count ?? null}
+        onClose={() => setDraftOffer(null)}
+        onConfirm={() => onDownload('statistics', { force: true })}
+        returnFocusRef={draftTriggerRef}
+      />
     </div>
   )
 }

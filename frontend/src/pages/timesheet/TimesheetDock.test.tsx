@@ -132,12 +132,14 @@ describe('TimesheetDock', () => {
     expect(screen.getByText(/fix before download/i)).toBeInTheDocument()
   })
 
-  it('downloads client statistics as a draft only after confirmation', async () => {
+  it.each(['dock', 'release panel'])('downloads client statistics as a draft only after confirmation from the %s', async (surface) => {
     const props = dockProps({ blocking: 2 })
     const user = userEvent.setup()
-    renderPanel(<TimesheetDock {...props} />)
+    const panel = surface === 'release panel' ? 'release' : null
+    renderPanel(<TimesheetDock {...props} ui={{ ...props.ui, panel }} />)
 
-    await user.click(screen.getByRole('button', { name: 'Download anyway' }))
+    const controls = panel ? within(screen.getByRole('region')) : screen
+    await user.click(controls.getByRole('button', { name: 'Download anyway' }))
     const dialog = screen.getByRole('dialog', { name: 'Download a draft of the client statistics?' })
     expect(dialog).toHaveAccessibleDescription(
       '2 issues are still open. This file is a draft for editing in Excel. The month is not sealed.',
@@ -149,11 +151,13 @@ describe('TimesheetDock', () => {
     expect(props.onDownload).toHaveBeenCalledExactlyOnceWith('statistics', { force: true })
   })
 
-  it('returns focus to the draft trigger on cancel without downloading', async () => {
+  it.each(['dock', 'release panel'])('returns focus to the %s draft trigger on cancel without downloading', async (surface) => {
     const props = dockProps({ blocking: 1 })
     const user = userEvent.setup()
-    renderPanel(<TimesheetDock {...props} />)
-    const trigger = screen.getByRole('button', { name: 'Download anyway' })
+    const panel = surface === 'release panel' ? 'release' : null
+    renderPanel(<TimesheetDock {...props} ui={{ ...props.ui, panel }} />)
+    const controls = panel ? within(screen.getByRole('region')) : screen
+    const trigger = controls.getByRole('button', { name: 'Download anyway' })
 
     await user.click(trigger)
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))

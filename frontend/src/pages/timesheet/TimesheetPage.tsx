@@ -693,12 +693,12 @@ export function TimesheetPage(): React.JSX.Element {
   )
 
   /**
-   * `download()` never rejects — `onError` has already shown the server's own
-   * message — so `void download(args)` is the whole call and a `.catch` would
-   * only be noise.
+   * `download()` reports failures itself, including offering a statistics draft
+   * when the server refuses the regular export.
    */
   const onDownload = useCallback<TimesheetDownloadHandler>(
-    (variant, options) => void monthFile.download({ ...params, variant, ...options }),
+    (variant, { onBlocked, ...options } = {}) =>
+      void monthFile.download({ ...params, variant, ...options }, onBlocked),
     [monthFile, params],
   )
 

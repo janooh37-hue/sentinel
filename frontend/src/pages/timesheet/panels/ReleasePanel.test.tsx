@@ -1,11 +1,11 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReleasePanel, type ReleasePanelProps } from './ReleasePanel'
 
 function renderRelease(overrides: Partial<ReleasePanelProps> = {}) {
-  const onDownload = vi.fn()
+  const onDownloadAnyway = vi.fn()
   render(
     <ReleasePanel
       year={2026}
@@ -15,46 +15,31 @@ function renderRelease(overrides: Partial<ReleasePanelProps> = {}) {
       closedBy={null}
       blocking={[{ employee_id: '', kind: 'stat_overflow', detail: '', count: 5 }]}
       canEdit
-      onDownload={onDownload}
+      onDownloadAttendance={vi.fn()}
+      onDownloadStatistics={vi.fn()}
+      onDownloadAnyway={onDownloadAnyway}
       onClose={vi.fn()}
       onReopen={vi.fn()}
       {...overrides}
     />,
   )
-  return onDownload
+  return onDownloadAnyway
 }
 
 const draftName = 'Download anyway'
 
 describe('ReleasePanel draft download', () => {
-  it('keeps the normal downloads blocked and downloads only a draft after confirmation', async () => {
+  it('keeps the normal downloads blocked and opens a draft offer', async () => {
     const user = userEvent.setup()
-    const onDownload = renderRelease()
+    const onDownloadAnyway = renderRelease()
 
     expect(screen.getByRole('button', { name: /download attendance/i })).toBeDisabled()
     expect(screen.getByRole('button', { name: /download client statistics/i })).toBeDisabled()
     expect(screen.getByText(/fix before download/i)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: draftName }))
+    const trigger = screen.getByRole('button', { name: draftName })
+    await user.click(trigger)
 
-    const dialog = screen.getByRole('dialog', { name: 'Download a draft of the client statistics?' })
-    expect(dialog).toHaveAccessibleDescription(
-      '1 issue is still open. This file is a draft for editing in Excel. The month is not sealed.',
-    )
-    expect(onDownload).not.toHaveBeenCalled()
-    await user.click(within(dialog).getByRole('button', { name: 'Download draft' }))
-
-    expect(onDownload).toHaveBeenCalledExactlyOnceWith('statistics', { force: true })
-  })
-
-  it('cancels without downloading', async () => {
-    const user = userEvent.setup()
-    const onDownload = renderRelease()
-
-    await user.click(screen.getByRole('button', { name: draftName }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
-
-    expect(onDownload).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(onDownloadAnyway).toHaveBeenCalledExactlyOnceWith(trigger)
   })
 
   it('hides the draft action when checks are clear', () => {
