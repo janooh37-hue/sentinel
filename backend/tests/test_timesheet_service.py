@@ -423,14 +423,39 @@ def test_leave_that_does_not_fit_below_the_line_blocks_the_month(db_session, gua
     ]
 
 
-def test_drivers_pack_their_own_month_totals_with_no_filler(db_session, guards):
-    svc.set_post_count(db_session, 2026, 7, 0)  # the one driver sits below the line
+def test_driver_leave_is_packed_below_mains_line_and_drivers_print_manned(db_session, guards):
+    svc.set_post_count(db_session, 2026, 7, 2)  # Main block 2 is G1002 alone
     _leave(db_session, "G2000", "Sick Leave", date(2026, 7, 20), date(2026, 7, 20))
     _leave(db_session, "G2000", "Annual Leave", date(2026, 7, 10), date(2026, 7, 12))
 
-    grid = svc.build_month(db_session, 2026, 7, sheet="drivers")
-    assert grid.rows[0].stat_codes == [AL, AL, AL, SL] + [P] * 27
-    assert grid.blocking == []
+    main = svc.build_month(db_session, 2026, 7)
+    assert next(r for r in main.rows if r.employee_id == "G1002").stat_codes == (
+        [AL, AL, AL, SL] + [P] * 27
+    )
+    assert main.blocking == []
+
+    drivers = svc.build_month(db_session, 2026, 7, sheet="drivers")
+    driver = drivers.rows[0]
+    assert driver.codes[9:12] == [AL] * 3  # the attendance sheet still tells the truth
+    assert driver.stat_block == 1
+    assert driver.stat_codes == [P] * 31
+    assert drivers.blocking == []
+
+
+def test_driver_leave_counts_toward_mains_overflow(db_session, guards):
+    svc.set_post_count(db_session, 2026, 7, 2)
+    _leave(db_session, "G1001", "Annual Leave", date(2026, 7, 1), date(2026, 7, 31))
+    _leave(db_session, "G2000", "Sick Leave", date(2026, 7, 1), date(2026, 7, 2))
+
+    assert svc.build_month(db_session, 2026, 7).blocking == [
+        svc.Issue(
+            "",
+            "stat_overflow",
+            "2 leave days do not fit below the line. Lower the post count.",
+            count=2,
+        )
+    ]
+    assert svc.build_month(db_session, 2026, 7, sheet="drivers").blocking == []
 
 
 def test_sealed_statistics_remain_frozen(db_session, guards):

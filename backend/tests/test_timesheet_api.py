@@ -298,8 +298,8 @@ def test_a_cell_edit_for_an_unknown_employee_is_a_404(client, db_session):
 
 
 def test_patch_sets_the_post_count(client, db_session):
-    _driver(db_session)
-    response = client.patch("/api/v1/timesheet/2026/7?sheet=drivers", json={"post_count": 0})
+    _guard(db_session)
+    response = client.patch("/api/v1/timesheet/2026/7", json={"post_count": 0})
     assert response.status_code == 200
     assert response.json()["post_count"] == 0
     row = response.json()["rows"][0]

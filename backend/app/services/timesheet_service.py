@@ -2,11 +2,13 @@
 
 Two deliverables come off the same grid. The HR attendance sheet prints
 ``GridRow.codes`` — the truth about each day — while the client statistics
-sheet (Main and Drivers alike) prints every day above the contracted post line
-as manned and packs the month's real ``AL``/``SL``/``AB``/``TR`` totals below
-it, in that order, row by row. The month's leave is neither invented nor
-hidden: each code's monthly total survives, and a total that does not fit below
-the line is a blocking issue rather than a silent loss.
+print every day above the contracted post line as manned and pack the month's
+real ``AL``/``SL``/``AB``/``TR`` totals below it, in that order, row by row.
+Drivers have no room below the line (two or three rows against one month-wide
+post count), so their statistics sheet prints every day as manned and their
+leave joins Main's totals instead. The month's leave is neither invented nor
+hidden: each code's monthly total survives on Main, and a total that does not
+fit below the line is a blocking issue rather than a silent loss.
 
 Day codes themselves are not decided here. :mod:`app.core.timesheet_codes` owns
 that as a pure function of dates, leave rows, absences and manual overrides; this
@@ -199,21 +201,27 @@ def _id_sort_key(employee_id: str) -> tuple[int, str]:
 
 
 def _statistics(
-    codes_by_row: Sequence[Sequence[str | None]], post_count: int
+    codes_by_row: Sequence[Sequence[str | None]],
+    post_count: int,
+    *,
+    carried: Iterable[Sequence[str | None]] = (),
 ) -> list[list[str | None]]:
     """The client variant of a whole sheet, rows in printed order.
 
     Above the line (``row_no <= post_count``) every day prints as a manned post.
     The month's real ``AL``/``SL``/``AB``/``TR`` days are counted over **every**
-    row and packed below the line in :data:`STAT_PACK_ORDER`, row by row, day 1
-    onward, then ``P`` once the totals run out. A block-2 row's own codes are
+    row, plus the ``carried`` rows of another sheet (the Drivers, on Main), and
+    packed below the line in :data:`STAT_PACK_ORDER`, row by row, day 1 onward,
+    then ``P`` once the totals run out. A block-2 row's own codes are
     overwritten: its leave is already in the totals. :data:`STAT_FIXED` cells
     and the days past month end keep their value in both blocks and are never a
     packing slot. Totals that outlast block 2 are not printed; see
     :func:`_overflow_issues`.
     """
 
-    owed = Counter(code for codes in codes_by_row for code in codes if code in STAT_PACK_ORDER)
+    owed = Counter(
+        code for codes in chain(codes_by_row, carried) for code in codes if code in STAT_PACK_ORDER
+    )
     packing = chain.from_iterable(repeat(code, owed[code]) for code in STAT_PACK_ORDER)
     result: list[list[str | None]] = []
     for row_no, codes in enumerate(codes_by_row, start=1):
@@ -230,19 +238,22 @@ def _statistics(
     return result
 
 
-def _overflow_issues(rows: Sequence[GridRow]) -> list[Issue]:
+def _overflow_issues(
+    rows: Sequence[GridRow], carried: Iterable[Sequence[str | None]] = ()
+) -> list[Issue]:
     """Leave days the statistics could not print below the line.
 
     The packing only ever moves a code, so the shortfall is the month's real
-    leave minus the leave the statistics print. Blocking, because a workbook
-    that silently drops leave bills the client for posts nobody manned.
+    leave — this sheet's plus the ``carried`` Drivers' — minus the leave the
+    statistics print. Blocking, because a workbook that silently drops leave
+    bills the client for posts nobody manned.
     """
 
     unplaced = sum(
         sum(code in STAT_PACK_ORDER for code in row.codes)
         - sum(code in STAT_PACK_ORDER for code in row.stat_codes)
         for row in rows
-    )
+    ) + sum(code in STAT_PACK_ORDER for codes in carried for code in codes)
     if unplaced <= 0:
         return []
     days = "1 leave day does" if unplaced == 1 else f"{unplaced} leave days do"
@@ -890,26 +901,18 @@ def _members(
     return members
 
 
-def _live_rows(
-    db: Session,
+def _member_codes(
     year: int,
     month: int,
-    *,
     members: Sequence[tuple[Employee, TimesheetDesignation | None]],
+    *,
     leaves_by_employee: Mapping[str, list[Leave]],
-    post_count: int,
     absences: Mapping[str, list[Absence]],
     overrides: Mapping[str, list[TimesheetOverride]],
-    names: Mapping[int, str],
-    acks: set[str],
-) -> list[GridRow]:
-    """Recompute the whole sheet from the live records.
+) -> list[list[str | None]]:
+    """Every member's attendance codes, in the order given, off the batched loads."""
 
-    The attendance codes of every row come first: the statistics are a function
-    of the whole sheet's month totals, never of one row alone.
-    """
-
-    codes_by_row = [
+    return [
         month_codes(
             year,
             month,
@@ -921,7 +924,29 @@ def _live_rows(
         )
         for employee, _designation in members
     ]
-    stat_codes_by_row = _statistics(codes_by_row, post_count)
+
+
+def _live_rows(
+    year: int,
+    month: int,
+    *,
+    members: Sequence[tuple[Employee, TimesheetDesignation | None]],
+    codes_by_row: Sequence[list[str | None]],
+    post_count: int,
+    carried: Sequence[Sequence[str | None]],
+    absences: Mapping[str, list[Absence]],
+    overrides: Mapping[str, list[TimesheetOverride]],
+    names: Mapping[int, str],
+    acks: set[str],
+) -> list[GridRow]:
+    """Recompute the whole sheet from the live records.
+
+    The attendance codes of every row come first: the statistics are a function
+    of the whole sheet's month totals (plus any ``carried`` sheet's), never of
+    one row alone.
+    """
+
+    stat_codes_by_row = _statistics(codes_by_row, post_count, carried=carried)
 
     rows: list[GridRow] = []
     for row_no, ((employee, designation), codes, stat_codes) in enumerate(
@@ -1081,19 +1106,50 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
         closed_at: datetime | None = period.closed_at
         closed_by = _display_name(db, period.closed_by)
     else:
+        codes_by_row = _member_codes(
+            year,
+            month,
+            members,
+            leaves_by_employee=leaves_by_employee,
+            absences=absences,
+            overrides=overrides,
+        )
+        # Drivers print every day as manned; their leave is packed below Main's
+        # line instead, because their own sheet has no rows below it.
+        is_main = sheet == SHEETS[0]
+        carried = (
+            _member_codes(
+                year,
+                month,
+                _members(
+                    db,
+                    month_start=month_start,
+                    month_end=month_end,
+                    assignments=assignments,
+                    designations=designations,
+                    departed_from_loaned=departed_from_loaned,
+                    sheet=SHEETS[1],
+                ),
+                leaves_by_employee=leaves_by_employee,
+                absences=absences,
+                overrides=overrides,
+            )
+            if is_main
+            else []
+        )
         rows = _live_rows(
-            db,
             year,
             month,
             members=members,
-            leaves_by_employee=leaves_by_employee,
-            post_count=post_count,
+            codes_by_row=codes_by_row,
+            post_count=post_count if is_main else len(members),
+            carried=carried,
             absences=absences,
             overrides=overrides,
             names=names,
             acks=acks,
         )
-        blocking = _blocking_issues(members) + _overflow_issues(rows)
+        blocking = _blocking_issues(members) + (_overflow_issues(rows, carried) if is_main else [])
         closed_at, closed_by = None, None
 
     warnings = _warning_issues(

@@ -7132,7 +7132,7 @@
     "impliedPosts": "Implied posts",
     "impliedOk": "at or below contract — correct",
     "impliedDrift": "above contract — average daily attendance exceeds the contracted post count",
-    "twoBlockRule": "Above the line, days print as manned (P). Below the line, the month's leave from the entire sheet is placed row by row, starting at day 1 in each row: annual leave, then sick leave, absence, and national service. Remaining cells print as P. In both blocks, red-blocked days (X), days before joining (NG), and off-roster days (–) keep their codes.",
+    "twoBlockRule": "On All staff, days above the line print as manned (P). Below the line, the month's leave from the whole sheet, drivers' leave included, is placed row by row, starting at day 1 in each row: annual leave, then sick leave, absence, and national service. Remaining cells print as P. The Drivers client statistics print every day as manned (P). On both sheets, red-blocked days (X), days before joining (NG), and off-roster days (–) keep their codes.",
     "needsEdit": "Reading only — this needs the time sheet edit permission.",
     "cellsByCode": "Cells by code",
     "panelChecks": "Checks",
