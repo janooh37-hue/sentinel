@@ -206,3 +206,5 @@ jobs:
               if ($result.PassedCount -eq 0 -or $result.FailedCount -gt 0) { $failed = $true }
           }
           if ($failed) { throw 'At least one mng suite failed or ran no passing tests.' }
+          # The Actions PowerShell wrapper would otherwise exit with a fixture's stale $LASTEXITCODE.
+          exit 0
