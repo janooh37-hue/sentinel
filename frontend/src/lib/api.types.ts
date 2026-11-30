@@ -14447,6 +14447,10 @@ export interface components {
         };
         /** EmployeeListResponse */
         EmployeeListResponse: {
+            /** Matches */
+            matches?: {
+                [key: string]: components["schemas"]["EmployeeSearchMatch"][];
+            } | null;
             /** Items */
             items: components["schemas"]["EmployeeListItem"][];
             /** Total */
@@ -14628,6 +14632,26 @@ export interface components {
              * @default false
              */
             has_passport_scan: boolean;
+        };
+        /** EmployeeSearchMatch */
+        EmployeeSearchMatch: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "name_en" | "name_ar" | "id" | "former_id" | "passport" | "uae_id";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "wildcard" | "similar" | "document";
+            /** Spans */
+            spans?: [
+                number,
+                number
+            ][];
+            /** Former Id */
+            former_id?: string;
         };
         /** EmployeeStatsRead */
         EmployeeStatsRead: {
@@ -23860,6 +23884,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string | null;
+                include_matches?: boolean;
                 status?: string | null;
                 department?: string | null;
                 duty_unit?: string | null;

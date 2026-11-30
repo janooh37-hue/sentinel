@@ -3,9 +3,9 @@
  * employee's activity. Keep the decorative clip separate from the results.
  */
 import { useId, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type EmployeeListItem, type ListEmployeesParams } from '@/lib/api'
+import { api, type EmployeeListItem, type EmployeeListResponse, type ListEmployeesParams } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
@@ -13,6 +13,32 @@ import { activityEmployeeKey } from '@/components/employees/employeeActivityMode
 import { PendingDepartureBadge } from '@/components/employees/PendingDepartureBadge'
 import { statusDetailText } from '@/components/employees/statusDetail'
 import { isWorkingStatus } from '@/components/employees/schema'
+
+type SearchMatch = NonNullable<EmployeeListResponse['matches']>[string][number]
+
+function markMatchedText(text: string, match: SearchMatch | undefined): React.ReactNode {
+  if (match?.kind !== 'text' || !match.spans?.length) return text
+  const parts: React.ReactNode[] = []
+  let cursor = 0
+  for (const [start, end] of match.spans) {
+    if (start > cursor) parts.push(text.slice(cursor, start))
+    parts.push(<mark key={start} className="rounded-[2px] bg-info-soft text-info">{text.slice(start, end)}</mark>)
+    cursor = end
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor))
+  return parts
+}
+
+function SearchResultName({ name, match }: { name: string; match?: SearchMatch }) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <bdi>{markMatchedText(name, match)}</bdi>
+      {match?.kind === 'similar' && <span className="ms-2 text-[12px] font-normal text-muted-foreground">{t('employees.lookup.match.similarName')}</span>}
+      {match?.kind === 'wildcard' && <span className="ms-2 text-[12px] font-normal text-muted-foreground">{t('employees.lookup.match.name')}</span>}
+    </>
+  )
+}
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface Props {
@@ -63,7 +89,7 @@ export function EmployeeSearchHero({
 
   const { data, isError, isPending } = useQuery({
     queryKey: ['employee-search', debounced, filters],
-    queryFn: () => api.listEmployees({ ...filters, q: debounced, limit: 30 }),
+    queryFn: () => api.listEmployees({ ...filters, q: debounced, limit: 30, include_matches: true }),
     enabled: showDropdown,
     staleTime: 30_000,
   })
@@ -242,6 +268,16 @@ export function EmployeeSearchHero({
                     // Avatar initials: first 2 chars after 'G-' / 'G'
                     const initials = row.id.replace(/^G-?/, '').slice(0, 2)
                     const pos = pickPosition(row, lang)
+                    const matches = data?.matches?.[row.id]
+                    const name = pickEmployeeName(row, lang)
+                    const primaryField = lang.startsWith('ar') && name === row.name_ar ? 'name_ar' : 'name_en'
+                    const alternateName = primaryField === 'name_ar' ? row.name_en : row.name_ar
+                    const otherMatch = matches?.find(match => match.field === (primaryField === 'name_ar' ? 'name_en' : 'name_ar'))
+                    const nameMatch = matches?.find(match => match.field === primaryField) ?? (alternateName === name ? otherMatch : undefined)
+                    const alternateMatch = !nameMatch && alternateName !== name ? otherMatch : undefined
+                    const numberMatch = matches?.find(match => match.field === 'id')
+                    const hasPendingDeparture = isWorkingStatus(row.status) && Boolean(row.pending_status && row.end_date)
+                    const nameOverflow = nameMatch ? '[overflow-wrap:anywhere]' : hasPendingDeparture ? '[overflow-wrap:anywhere] sm:truncate' : 'truncate'
 
                     return (
                       <button
@@ -250,7 +286,7 @@ export function EmployeeSearchHero({
                         role="option"
                         aria-selected={false}
                         onClick={() => selectEmployee(row)}
-                        className={`flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-[18px] py-[11px] text-start font-[inherit] transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${idx > 0 ? 'border-t border-hairline' : ''}`}
+                        className={`flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-[18px] py-[11px] text-start font-[inherit] transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${idx > 0 ? 'border-t border-hairline' : ''} ${hasPendingDeparture ? 'flex-wrap sm:flex-nowrap' : ''}`}
                       >
                         {/* Avatar */}
                         <span className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft">
@@ -272,12 +308,30 @@ export function EmployeeSearchHero({
 
                         {/* Name + meta */}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14.5px] font-semibold text-foreground">
-                            {pickEmployeeName(row, lang)}
+                          <span className={`block text-[14.5px] font-semibold text-foreground ${nameOverflow}`}>
+                            <SearchResultName name={name} match={nameMatch} />
                           </span>
+                          {alternateMatch && alternateName && (
+                            <span className="mt-0.5 block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                              <SearchResultName name={alternateName} match={alternateMatch} />
+                            </span>
+                          )}
                           <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
-                            <span className="font-mono text-[11.5px]">{row.id}</span>
-                            {row.former_ids?.map((id) => <span key={id}>{t('employees.idChangeActivity.formerly', { id })}</span>)}
+                            <span>
+                              <bdi dir="ltr" className="font-mono text-[11.5px]">{markMatchedText(row.id, numberMatch)}</bdi>
+                              {numberMatch?.kind === 'wildcard' && <span className="ms-2">{t('employees.lookup.match.id')}</span>}
+                            </span>
+                            {row.former_ids?.map(id => {
+                              const match = matches?.find(candidate => candidate.field === 'former_id' && candidate.former_id === id)
+                              return (
+                                <span key={id}>
+                                  <Trans i18nKey="employees.lookup.formerNumber" components={{ number: <bdi dir="ltr">{markMatchedText(id, match)}</bdi> }} />
+                                  {match?.kind === 'wildcard' && <span className="ms-2">{t('employees.lookup.match.formerId')}</span>}
+                                </span>
+                              )
+                            })}
+                            {matches?.some(match => match.field === 'passport') && <span>{t('employees.lookup.match.passport')}</span>}
+                            {matches?.some(match => match.field === 'uae_id') && <span>{t('employees.lookup.match.uaeId')}</span>}
                             {pos && (
                               <>
                                 <span aria-hidden className="text-faint">·</span>
@@ -287,24 +341,26 @@ export function EmployeeSearchHero({
                           </span>
                         </span>
 
-                        {/* Status pill */}
-                        <span
-                          className="inline-flex max-w-[45%] shrink-0 items-center gap-1.5 rounded-full px-[10px] py-[3px] text-[11.5px] font-bold"
-                          style={{ background: pillBg, color: pillFg }}
-                        >
+                        {/* Put the long pending chip below the name on narrow rows. */}
+                        <span className={`flex min-w-0 max-w-[45%] shrink-0 flex-wrap items-center gap-2 ${hasPendingDeparture ? 'max-sm:max-w-full max-sm:basis-full max-sm:ps-[50px] [&>span:last-child]:ms-0 [&>span:last-child]:min-w-0 [&>span:last-child]:max-w-full [&>span:last-child]:whitespace-normal [&>span:last-child]:[overflow-wrap:anywhere] rtl:[&>span:last-child]:tracking-normal' : ''}`}>
                           <span
-                            aria-hidden
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ background: pillFg }}
+                            className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-[10px] py-[3px] text-[11.5px] font-bold"
+                            style={{ background: pillBg, color: pillFg }}
+                          >
+                            <span
+                              aria-hidden
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ background: pillFg }}
+                            />
+                            <span className="truncate" title={pillLabel}>{pillLabel}</span>
+                          </span>
+                          <PendingDepartureBadge
+                            status={row.status}
+                            pendingStatus={row.pending_status}
+                            endDate={row.end_date}
+                            transferSite={row.transfer_site}
                           />
-                          <span className="truncate" title={pillLabel}>{pillLabel}</span>
                         </span>
-                        <PendingDepartureBadge
-                          status={row.status}
-                          pendingStatus={row.pending_status}
-                          endDate={row.end_date}
-                          transferSite={row.transfer_site}
-                        />
                       </button>
                     )
                   })

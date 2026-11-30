@@ -591,6 +591,15 @@
       "searchBtn": "Search",
       "results": "Results",
       "resultCount": "{{count}} results",
+      "formerNumber": "formerly <number/>",
+      "match": {
+        "similarName": "Similar name",
+        "name": "Name matched",
+        "id": "Employee number matched",
+        "formerId": "Former employee number matched",
+        "passport": "Passport number matched",
+        "uaeId": "Emirates ID number matched"
+      },
       "allStatusesShown": "All statuses appear in results",
       "noResults": "No matches — try part of the name or the employee ID",
       "createNew": "+ Create a new employee file",

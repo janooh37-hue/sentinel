@@ -17,6 +17,25 @@ application only. It is pulled to the office server.
 - Shared vehicle-photo library with reusable named images and lightweight WebP previews
 - Runs as an always-on Windows service on the office LAN
 
+Arabic employee search matches name components in order within one stored name.
+You can search for a first name with a second, third, or last name, or search by
+surname alone. Matches starting with the stored first component rank above
+matches found only later in the name. Autocomplete can match a prefix of the
+final query component; it cannot match text inside a word.
+
+Search tolerates common alef spellings, diacritics, and spacing, including
+explicit variants of common Abd compounds such as `عبد الله` and `عبدالله`.
+Displayed names stay unchanged. Arabic name searches do not use raw substring
+or fuzzy matching. English keeps its existing raw and typo fallback, and
+G-number, former-number, and document searches retain their existing behavior.
+Filters, totals, pagination, and date-priority sorting for pending departures
+still apply.
+
+The employee search dropdown highlights matching parts of names and current or
+former employee numbers. A typo result is labeled as a similar name. Passport
+and Emirates ID results identify which document matched without revealing its
+stored number in the dropdown.
+
 Expanded leave details show the original filer's G-number beside the submission
 date in English and Arabic, including the mobile detail drawer. For generated
 leaves this comes from the first primary document's Record creator, not the
