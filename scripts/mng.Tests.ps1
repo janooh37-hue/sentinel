@@ -518,19 +518,25 @@ Describe 'mng canonical release and recovery' {
             run_attempt = 2; check_suite_id = 77
             status = 'completed'; conclusion = 'success'
         }
+        $script:checkJobs = @{}
         $script:jobs = @(
-            $id = 100
+            $jobId = 100
+            $checkRunId = 600
             foreach ($name in 'backend-static', 'frontend-static', 'backend-tests', 'frontend-tests', 'api-contract') {
-                $id++
-                [pscustomobject]@{
-                    id = $id; name = $name; run_id = 42; run_attempt = 2; head_sha = $script:gateTarget
+                $jobId++
+                $checkRunId++
+                $job = [pscustomobject]@{
+                    id = $jobId; name = $name; run_id = 42; run_attempt = 2; head_sha = $script:gateTarget
                     status = 'completed'; conclusion = 'success'
-                    check_run_url = "https://api.github.com/repos/janooh37-hue/sentinel/check-runs/$id"
+                    check_run_url = "https://api.github.com/repos/janooh37-hue/sentinel/check-runs/$checkRunId"
                 }
+                $script:checkJobs[$checkRunId] = $job
+                $job
             }
         )
         $script:apiDown = $false
         $script:appId = 15368
+        $script:wrongCheckRunId = $false
         $script:partialJobs = $false
         $script:newAttempt = $false
         $script:activationFails = $false
@@ -547,10 +553,13 @@ Describe 'mng canonical release and recovery' {
                     $count = $script:jobs.Count + [int]$script:partialJobs
                     return [pscustomobject]@{ total_count = $count; jobs = $script:jobs }
                 }
-                '/check-runs/(\d+)$' {
-                    $job = $script:jobs | Where-Object { $_.id -eq [int]$Matches[1] }
+                '/check-runs/([0-9]+)$' {
+                    $checkRunId = [int]$Matches[1]
+                    $job = $script:checkJobs[$checkRunId]
+                    if (-not $job) { throw "unexpected fixture check run: $Uri" }
                     return [pscustomobject]@{
-                        id = $job.id; name = $job.name; head_sha = $job.head_sha; app = @{ id = $script:appId }
+                        id = $(if ($script:wrongCheckRunId) { $job.id } else { $checkRunId })
+                        name = $job.name; head_sha = $job.head_sha; app = @{ id = $script:appId }
                         check_suite = @{ id = 77 }; status = $job.status; conclusion = $job.conclusion
                     }
                 }
@@ -613,7 +622,8 @@ Describe 'mng canonical release and recovery' {
         $oldJob.id = 999
         $oldJob.run_attempt = 1
         $oldJob.conclusion = 'failure'
-        $oldJob.check_run_url = 'https://api.github.com/repos/janooh37-hue/sentinel/check-runs/999'
+        $oldJob.check_run_url = 'https://api.github.com/repos/janooh37-hue/sentinel/check-runs/1999'
+        $script:checkJobs[1999] = $oldJob
         foreach ($job in $script:jobs | Select-Object -Skip 1) { $job.run_attempt = 1 }
         $script:jobs = @($oldJob) + $script:jobs
         Invoke-GateUpdate | Out-Null
@@ -646,6 +656,11 @@ Describe 'mng canonical release and recovery' {
         @{ Case = 'the rollup is missing'; Reason = 'backend-tests is missing' },
         @{ Case = 'a required job is still running'; Reason = 'backend-static has not succeeded' },
         @{ Case = 'a required job was skipped'; Reason = 'backend-static has not succeeded' },
+        @{ Case = 'the check-run URL points to another repository'; Reason = 'backend-static is missing or has the wrong source' },
+        @{ Case = 'the check-run URL has a trailing newline'; Reason = 'backend-static is missing or has the wrong source' },
+        @{ Case = 'the check-run URL has a non-ASCII digit'; Reason = 'backend-static is missing or has the wrong source' },
+        @{ Case = 'the check-run URL has a zero ID'; Reason = 'backend-static is missing or has the wrong source' },
+        @{ Case = 'the check response returns the job ID'; Reason = 'successful GitHub Actions result' },
         @{ Case = 'the check is from another app'; Reason = 'successful GitHub Actions result' },
         @{ Case = 'this is a pull request run'; Reason = 'unexpected workflow' },
         @{ Case = 'the job list is truncated'; Reason = 'incomplete job list' },
@@ -660,6 +675,11 @@ Describe 'mng canonical release and recovery' {
             'the rollup is missing' { $script:jobs = @($script:jobs | Where-Object { $_.name -ne 'backend-tests' }) }
             'a required job is still running' { $script:jobs[0].status = 'in_progress' }
             'a required job was skipped' { $script:jobs[0].conclusion = 'skipped' }
+            'the check-run URL points to another repository' { $script:jobs[0].check_run_url = $script:jobs[0].check_run_url.Replace('/sentinel/', '/other/') }
+            'the check-run URL has a trailing newline' { $script:jobs[0].check_run_url += "`n" }
+            'the check-run URL has a non-ASCII digit' { $script:jobs[0].check_run_url += [char]0x0661 }
+            'the check-run URL has a zero ID' { $script:jobs[0].check_run_url = 'https://api.github.com/repos/janooh37-hue/sentinel/check-runs/0' }
+            'the check response returns the job ID' { $script:wrongCheckRunId = $true }
             'the check is from another app' { $script:appId = 12345 }
             'this is a pull request run' { $script:run.event = 'pull_request' }
             'the job list is truncated' { $script:partialJobs = $true }
@@ -863,6 +883,7 @@ Describe 'mng active checkout safeguards' {
         New-Item -ItemType Directory -Path $script:ReleaseDir -Force | Out-Null
         $script:registration = New-TestRegistration
         $script:registrationUnreadable = $false
+        $script:invalidConfig = $false
         Mock Get-MngNssmRegistration {
             if ($script:registrationUnreadable) { throw 'installed NSSM service registration could not be read' }
             return $script:registration
@@ -908,5 +929,28 @@ Describe 'mng active checkout safeguards' {
         Assert-MockCalled Set-MngServiceRunning -Scope It -Times 0 -Exactly
         Invoke-MngServiceCommand stop
         Assert-MockCalled Set-MngServiceRunning -Scope It -Times 1 -Exactly -ParameterFilter { -not $Running }
+    }
+
+    It 'stops with invalid release configuration without inspecting the listener or discarding release history' {
+        $script:invalidConfig = $true
+        $lastVerified = 'a' * 40
+        Write-MngState $script:ReceiptPath @{
+            result = 'verified'; last_verified_sha = $lastVerified
+            listener_pid = 44; listener_started_utc = [datetime]::UtcNow.ToString('o')
+            updated_utc = $null; detail = $null
+        }
+        Mock Wait-Healthy { throw 'Stop should not wait for readiness.' }
+
+        Invoke-MngServiceCommand stop
+
+        Assert-MockCalled Set-MngServiceRunning -Scope It -Times 1 -Exactly -ParameterFilter { -not $Running }
+        Assert-MockCalled Get-MngNssmRegistration -Scope It -Times 0 -Exactly
+        Assert-MockCalled Get-MngServiceIdentity -Scope It -Times 0 -Exactly
+        Assert-MockCalled Wait-Healthy -Scope It -Times 0 -Exactly
+        $receipt = Read-MngState $script:ReceiptPath
+        $receipt.result | Should Be 'verified'
+        $receipt.last_verified_sha | Should Be $lastVerified
+        $receipt.listener_pid | Should BeNullOrEmpty
+        $receipt.listener_started_utc | Should BeNullOrEmpty
     }
 }

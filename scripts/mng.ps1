@@ -428,21 +428,24 @@ function Test-MngSameListener($First, $Second) {
 function Invoke-MngServiceCommand([string] $Verb) {
     Assert-Admin $Verb
     Use-MngMutation {
+        if ($Verb -eq 'stop') {
+            Invalidate-MngReceipt 'stop does not verify a release; run mng update to verify it.'
+            Set-MngServiceRunning $false
+            Write-Host "  $Service stopped."
+            return
+        }
+
         $config = Get-MngReleaseConfig
-        if ($Verb -ne 'stop' -and (Read-MngState $ReceiptPath).result -in @('running', 'failed')) {
+        if ((Read-MngState $ReceiptPath).result -in @('running', 'failed')) {
             throw 'An unfinished deployment may have left an unsafe checkout. Recover it with mng deploy or mng update before starting the service.'
         }
         $before = Get-MngServiceIdentity -Service $Service -Port $config.Port
         Invalidate-MngReceipt "$Verb does not verify a release; run mng update to verify it."
-        if ($Verb -in @('stop', 'restart')) { Set-MngServiceRunning $false }
-        if ($Verb -ne 'stop') {
-            $notBefore = if ($Verb -eq 'restart') { [datetime]::UtcNow } else { [datetime]::MinValue }
-            Set-MngServiceRunning $true
-            $null = Wait-Healthy $config.Port $notBefore $before
-            Show-MngStatus -Root $Root -Service $Service
-        } else {
-            Write-Host "  $Service stopped."
-        }
+        if ($Verb -eq 'restart') { Set-MngServiceRunning $false }
+        $notBefore = if ($Verb -eq 'restart') { [datetime]::UtcNow } else { [datetime]::MinValue }
+        Set-MngServiceRunning $true
+        $null = Wait-Healthy $config.Port $notBefore $before
+        Show-MngStatus -Root $Root -Service $Service
     }
 }
 
@@ -796,6 +799,7 @@ function Assert-CommitGreen([string] $Commit, [string] $Before, [switch] $Force)
     }
     # A partial rerun reuses successful jobs from older attempts; only the
     # newest job for each required name contributes, never an older success.
+    $checkRunUrl = '\A' + [regex]::Escape("https://api.github.com/repos/$GitHubRepo/check-runs/") + '([1-9][0-9]*)\z'
     foreach ($check in $required) {
         $name = $check.context
         $candidates = @($list | Where-Object { $_.name -ceq $name })
@@ -814,15 +818,16 @@ function Assert-CommitGreen([string] $Commit, [string] $Before, [switch] $Force)
         if (-not $job -or $job.name -cne $name -or $job.run_id -ne $run.id -or
             $job.head_sha -cne $Commit -or
             [string]$job.id -notmatch '^[1-9]\d*$' -or
-            $job.check_run_url -cne "https://api.github.com/repos/$GitHubRepo/check-runs/$($job.id)") {
+            [string]$job.check_run_url -cnotmatch $checkRunUrl) {
             throw "${prefix}: required job $name is missing or has the wrong source."
         }
+        $checkRunId = $Matches[1]
         if ($job.status -cne 'completed' -or $job.conclusion -cne 'success') {
             throw "${prefix}: required job $name has not succeeded."
         }
-        try { $result = Get-MngGitHub "check-runs/$($job.id)" }
+        try { $result = Get-MngGitHub "check-runs/$checkRunId" }
         catch { throw "${prefix}: GitHub could not identify the source for required job $name." }
-        if ($result.id -ne $job.id -or $result.name -cne $name -or $result.head_sha -cne $Commit -or
+        if ([string]$result.id -cne $checkRunId -or $result.name -cne $name -or $result.head_sha -cne $Commit -or
             $result.app.id -ne $check.integration_id -or $result.check_suite.id -ne $run.check_suite_id -or
             $result.status -cne 'completed' -or $result.conclusion -cne 'success') {
             throw "${prefix}: required check $name lacks a successful GitHub Actions result for this attempt."
