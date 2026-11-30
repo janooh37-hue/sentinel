@@ -525,36 +525,40 @@ def _count_balances(db: Session, safe_id: int) -> dict[int, int]:
     }
 
 
-def _stock_evidence(db: Session, safe_id: int, item_ids: set[int]) -> dict[str, int]:
-    """An item/safe revision from immutable postings and the monotone void markers.
+def _stock_evidence(
+    db: Session, safe_id: int, item_ids: set[int], *, reconsidered: int | None = None
+) -> dict[str, int]:
+    """An item/safe revision of the quantity a monthly count compares.
 
-    A matching effect always appends a greater posting ID. Voiding even an old
-    effect advances the revision too, so a net-zero sequence cannot pass.
+    Only quantity effects and opening attestations at the safe count. Serial-only
+    state changes leave the compared (unnumbered) balance alone; a serial
+    registration counts through its quantity line. A matching effect always
+    appends a greater posting ID. Voiding even an old effect advances the
+    revision too, so a net-zero sequence cannot pass. A voided decision on the
+    ``reconsidered`` discrepancy is skipped: its void restored exactly what it
+    changed, so that discrepancy can be decided again.
     """
     if not item_ids:
         return {}
     line = ArmoryPostingLine
     posting = ArmoryPosting
     voided_ids = case((posting.voided_at.is_not(None), posting.id))
-    return {
-        str(item_id): latest + voids
-        for item_id, latest, voids in db.execute(
-            select(line.item_id, func.max(posting.id), func.count(func.distinct(voided_ids)))
-            .join(posting, posting.id == line.posting_id)
-            .where(
-                line.item_id.in_(item_ids),
-                or_(
-                    and_(
-                        posting.safe_id == safe_id,
-                        or_(line.stock_delta != 0, posting.kind == "opening"),
-                    ),
-                    line.before_safe_id == safe_id,
-                    line.after_safe_id == safe_id,
-                ),
-            )
-            .group_by(line.item_id)
+    query = (
+        select(line.item_id, func.max(posting.id), func.count(func.distinct(voided_ids)))
+        .join(posting, posting.id == line.posting_id)
+        .where(
+            line.item_id.in_(item_ids),
+            posting.safe_id == safe_id,
+            or_(line.stock_delta != 0, posting.kind == "opening"),
         )
-    }
+        .group_by(line.item_id)
+    )
+    if reconsidered is not None:
+        own_voided = select(ArmoryDecision.posting_id).where(
+            ArmoryDecision.discrepancy_id == reconsidered
+        )
+        query = query.where(or_(posting.voided_at.is_(None), posting.id.not_in(own_voided)))
+    return {str(item_id): latest + voids for item_id, latest, voids in db.execute(query)}
 
 
 def _record_monthly_item(
@@ -947,7 +951,9 @@ def decide(
         if delta and finding.kind == "monthly_quantity":
             item_key = str(item.id)
             stored = (source.count_context or {}).get("stock_evidence", {}).get(item_key)
-            current = _stock_evidence(db, source.safe_id, {item.id}).get(item_key, 0)
+            current = _stock_evidence(
+                db, source.safe_id, {item.id}, reconsidered=discrepancy_id
+            ).get(item_key, 0)
             if stored != current:
                 raise _stale_decision(discrepancy_id)
         allocations = _decision_allocations(db, item, payload.batches, delta)
