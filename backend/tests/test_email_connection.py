@@ -105,3 +105,29 @@ def test_connection_propagates_auth_failure_before_session_acquisition(
     assert server.connection_accounts == [account]
     assert server.connections == []
     assert server.operations == []
+
+
+def test_connect_imap_logs_in_with_stored_username_trimmed(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Rows saved before the schema trimmed login fields keep a stray space.
+    # imaplib sends the user unquoted, so IONOS answers "LOGIN ... BAD".
+    account = _account(db_session)
+    account.username = " connection@gssg.ae "
+    logins: list[tuple[str, str]] = []
+
+    class RecordingImap:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def login(self, user: str, password: str) -> tuple[str, list[bytes]]:
+            logins.append((user, password))
+            return "OK", [b"LOGIN completed"]
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", RecordingImap)
+    monkeypatch.setattr(email_service.crypto, "decrypt", lambda _token: " secret ")
+
+    email_service.connect_imap(account)
+
+    assert logins == [("connection@gssg.ae", " secret ")]

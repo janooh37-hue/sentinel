@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 from dataclasses import fields
 from datetime import date
 from typing import get_args
@@ -562,12 +563,130 @@ def test_the_statistics_variant_is_a_second_workbook(client, db_session):
     _guard(db_session)
     response = client.get("/api/v1/timesheet/2026/7/export?variant=statistics")
     assert response.status_code == 200
+    assert "X-Timesheet-Draft" not in response.headers
     assert quote("الاحصائية شهر") in response.headers["content-disposition"]
 
 
 def test_an_unknown_variant_is_refused(client, db_session):
     _guard(db_session)
     assert client.get("/api/v1/timesheet/2026/7/export?variant=nonsense").status_code == 422
+
+
+def test_force_is_rejected_for_attendance_without_sealing(client, db_session):
+    _guard(db_session)
+
+    response = client.get("/api/v1/timesheet/2026/7/export?variant=attendance&force=true")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "TIMESHEET_FORCE_STATISTICS_ONLY"
+    assert client.get("/api/v1/timesheet/2026/7").json()["closed_at"] is None
+
+
+def test_force_is_a_boolean_query_and_still_seals_a_clean_month(client, db_session):
+    _guard(db_session)
+    export = "/api/v1/timesheet/2026/7/export?variant=statistics"
+
+    assert client.get(f"{export}&force=invalid").status_code == 422
+    assert client.get("/api/v1/timesheet/2026/7").json()["closed_at"] is None
+    response = client.get(f"{export}&force=true")
+    assert response.status_code == 200
+    assert "X-Timesheet-Draft" not in response.headers
+    assert client.get("/api/v1/timesheet/2026/7").json()["closed_at"] is not None
+
+
+def test_force_on_a_blocked_sealed_snapshot_does_not_mark_it_as_a_draft(client, db_session, caplog):
+    _guard(db_session)
+    month = "/api/v1/timesheet/2026/7"
+    closed = client.post(f"{month}/close").json()["closed_at"]
+    assert closed is not None
+
+    # A historical snapshot can already be sealed with an incomplete row.
+    snapshot = db_session.query(TimesheetSnapshotRow).one()
+    snapshot.designation_en = snapshot.designation_ar = None
+    db_session.commit()
+    assert [issue["kind"] for issue in client.get(month).json()["blocking"]] == ["no_designation"]
+
+    with caplog.at_level(logging.INFO, logger="app.api.v1.timesheet"):
+        response = client.get(f"{month}/export?variant=statistics&force=true")
+
+    assert response.status_code == 200
+    assert "X-Timesheet-Draft" not in response.headers
+    assert "Statistics draft downloaded" not in caplog.text
+    assert client.get(month).json()["closed_at"] == closed
+
+
+@pytest.mark.parametrize(
+    ("kind", "export_sheet"),
+    [
+        ("no_designation", "main"),
+        ("no_nationality", "drivers"),
+        ("stat_overflow", "main"),
+        pytest.param("no_nationality", "main", id="blocked-other-sheet"),
+    ],
+)
+def test_force_returns_a_statistics_draft_for_a_blocked_month(
+    client, db_session, caplog, kind, export_sheet
+):
+    _guard(db_session)
+    month = "/api/v1/timesheet/2026/7"
+    blocked_sheet = "main"
+    if kind == "no_designation":
+        assignment = (
+            db_session.query(TimesheetRosterAssignment).filter_by(employee_id="G1001").one()
+        )
+        assignment.designation_id = None
+        db_session.commit()
+    elif kind == "no_nationality":
+        _driver(db_session)
+        db_session.get(Employee, "G2000").nationality = "غير معروف"
+        db_session.commit()
+        blocked_sheet = "drivers"
+    else:
+        db_session.add(
+            Leave(
+                employee_id="G1001",
+                leave_type="Annual Leave",
+                start_date=date(2026, 7, 1),
+                end_date=date(2026, 7, 3),
+                days=3,
+                status="Approved",
+            )
+        )
+        db_session.commit()
+        assert client.patch(month, json={"post_count": 1}).status_code == 200
+
+    blocked_grid = client.get(f"{month}?sheet={blocked_sheet}").json()
+    assert [issue["kind"] for issue in blocked_grid["blocking"]] == [kind]
+    export = f"{month}/export?variant=statistics&sheet={export_sheet}"
+    refused = client.get(export)
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "TIMESHEET_BLOCKED"
+
+    logger = "app.api.v1.timesheet"
+    with caplog.at_level(logging.INFO, logger=logger):
+        response = client.get(f"{export}&force=true")
+
+    assert response.status_code == 200
+    assert response.headers.get("X-Timesheet-Draft") == "true"
+    assert response.headers["content-type"] == f"{XLSX_PREFIX}.sheet"
+    workbook = load_workbook(io.BytesIO(response.content))
+    sheet = workbook.active
+    employee_id = "G2000" if export_sheet == "drivers" else "G1001"
+    assert any(
+        row[0] == employee_id for row in sheet.iter_rows(min_col=2, max_col=2, values_only=True)
+    )
+    workbook.close()
+    assert client.get(f"{month}?sheet={export_sheet}").json()["closed_at"] is None
+
+    (message,) = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == logger and record.levelno == logging.INFO
+    ]
+    assert f"user_id={client.user_id}" in message.split()
+    assert "2026-07" in message
+    assert "blocking_count=1" in message.split()
+    assert all(row["name_en"] not in message for row in blocked_grid["rows"])
 
 
 def test_export_blocks_when_an_employee_has_no_designation(client, db_session):
