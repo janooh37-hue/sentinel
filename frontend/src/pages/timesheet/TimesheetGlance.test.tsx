@@ -65,6 +65,7 @@ function glanceProps(over: Partial<TimesheetGlanceProps> = {}): TimesheetGlanceP
     dockOpen: false,
     year: 2026,
     month: 7,
+    sheet: 'main',
     postCount: 249,
     rowCount: 2,
     closed: false,

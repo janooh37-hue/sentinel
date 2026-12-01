@@ -220,7 +220,7 @@ export function TimesheetPage(): React.JSX.Element {
   }, [params])
   const sibling = useTimesheetGrid(siblingParams, roster.editing)
   const setCell = useSetCell(params)
-  const period = usePatchPeriod(params)
+  const period = usePatchPeriod()
   const closeMonth = useCloseMonth(params)
   const reopenMonth = useReopenMonth(params)
   const acknowledge = useAcknowledgeStart(params)
@@ -305,7 +305,7 @@ export function TimesheetPage(): React.JSX.Element {
         throw err
       }
     },
-    onSetPostCount: (postCount) => period.mutateAsync({ post_count: postCount }),
+    onSetPostCount: (postCount) => period.mutateAsync({ params, payload: { post_count: postCount } }),
     designationFixAvailable: !roster.editing && activeDesignations.length > 0,
   } : undefined
 
@@ -718,8 +718,8 @@ export function TimesheetPage(): React.JSX.Element {
   )
 
   const onSetPostCount = useCallback(
-    (postCount: number) => period.mutate({ post_count: postCount }),
-    [period],
+    (postCount: number) => period.mutate({ params, payload: { post_count: postCount } }),
+    [params, period],
   )
 
   /**
@@ -1322,6 +1322,7 @@ export function TimesheetPage(): React.JSX.Element {
           filterDisabled={roster.editing}
           year={params.year}
           month={params.month}
+          sheet={params.sheet}
           closed={grid.closed}
           postCount={grid.postCount}
           rowCount={grid.rows.length}

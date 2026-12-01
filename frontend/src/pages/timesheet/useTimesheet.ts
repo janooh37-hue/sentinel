@@ -153,7 +153,7 @@ const EMPTY_REMOVED: TimesheetRemoved[] = []
 
 export const TIMESHEET_DESIGNATIONS_KEY = ['timesheet-designations'] as const
 
-export const timesheetMonthKey = (p: TimesheetParams) =>
+export const timesheetMonthKey = (p: Pick<TimesheetGridResponse, 'year' | 'month' | 'sheet'>) =>
   ['timesheet', p.year, p.month, p.sheet] as const
 
 const keyOf = timesheetMonthKey
@@ -296,25 +296,37 @@ export function useUpdateTimesheetDesignation(options: DesignationMutationOption
 
 type TimesheetRosterInput = { year: number; month: number } & TimesheetRosterBatch
 
+function invalidateTimesheetGrids(
+  qc: QueryClient,
+  { year, month }: Pick<TimesheetParams, 'year' | 'month'>,
+  range: 'month' | 'fromMonth' = 'month',
+) {
+  return qc.invalidateQueries({
+    queryKey: ['timesheet'],
+    predicate: ({ queryKey }) => {
+      const [, gridYear, gridMonth, sheet] = queryKey
+      if (queryKey.length !== 4 || typeof gridYear !== 'number' || typeof gridMonth !== 'number'
+        || (sheet !== 'main' && sheet !== 'drivers')) return false
+      if (range === 'month') return gridYear === year && gridMonth === month
+      return gridYear > year || (gridYear === year && gridMonth >= month)
+    },
+  })
+}
+
 export function useSetTimesheetRoster(options: DesignationMutationOptions = {}) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: TimesheetRosterInput) => api.setTimesheetRoster(input),
-    onSuccess: (_result, input) =>
-      Promise.all([
-        qc.invalidateQueries({
-          queryKey: timesheetMonthKey({ year: input.year, month: input.month, sheet: 'main' }),
-        }),
-        qc.invalidateQueries({
-          queryKey: timesheetMonthKey({ year: input.year, month: input.month, sheet: 'drivers' }),
-        }),
-      ]),
+    // An assignment takes effect in the submitted month and carries forward.
+    onSuccess: (_result, input) => invalidateTimesheetGrids(qc, input, 'fromMonth'),
     // Quiet like the catalog writes, and for the same reason: the roster editor
     // keeps the refused draft on screen and prints the reason beside it, so a
     // toast would say the same thing a second time — and say it for four
     // seconds, next to a draft that stays until the operator deals with it.
-    onError: (err) => {
+    onError: (err, input) => {
       if (!options.quiet) toast.error(apiErrorMessage(err))
+      if (codeOf(err) === 'TIMESHEET_CLOSED') return invalidateTimesheetGrids(qc, input)
+      return undefined
     },
   })
 }
@@ -541,12 +553,25 @@ export function useSetCell(params: TimesheetParams) {
 }
 
 /** The month's contracted post count. */
-export function usePatchPeriod(params: TimesheetParams) {
+export function usePatchPeriod() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (payload: TimesheetPeriodPatch) => api.patchTimesheetPeriod(params, payload),
-    onSuccess: (grid) => qc.setQueryData(keyOf(params), grid),
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    mutationFn: ({ params, payload }: { params: TimesheetParams; payload: TimesheetPeriodPatch }) =>
+      api.patchTimesheetPeriod(params, payload),
+    onSuccess: (grid) => {
+      qc.setQueryData(keyOf(grid), grid)
+      // The post count is shared, but the response contains only one workbook.
+      const { year, month, sheet } = grid
+      return qc.invalidateQueries({
+        queryKey: keyOf({ year, month, sheet: sheet === 'main' ? 'drivers' : 'main' }),
+        exact: true,
+      })
+    },
+    onError: (err, { params }) => {
+      toast.error(apiErrorMessage(err))
+      if (codeOf(err) === 'TIMESHEET_CLOSED') return invalidateTimesheetGrids(qc, params)
+      return undefined
+    },
   })
 }
 

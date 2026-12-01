@@ -68,7 +68,7 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import i18n from '@/lib/i18n'
 
 import { TimesheetPage } from './TimesheetPage'
-import { useSetCell, useTimesheetGrid } from './useTimesheet'
+import { currentMonth, previousMonth, timesheetMonthKey, useSetCell, useTimesheetGrid } from './useTimesheet'
 
 const EMPTY_MONTH: TimesheetGridResponse = {
   year: 2026,
@@ -266,10 +266,10 @@ function makeQc(): QueryClient {
   })
 }
 
-function renderPage() {
+function renderPage(qc = makeQc()) {
   return render(
     <MemoryRouter>
-      <QueryClientProvider client={makeQc()}>
+      <QueryClientProvider client={qc}>
         <TimesheetPage />
       </QueryClientProvider>
     </MemoryRouter>,
@@ -695,6 +695,35 @@ describe('TimesheetPage side glance', () => {
     getTimesheet.mockResolvedValue(CHECK_MONTH)
   })
 
+  function checksPeriods() {
+    const current = currentMonth()
+    const following = new Date(current.year, current.month, 1)
+    return {
+      original: { ...current, sheet: 'main' } as const,
+      previous: { ...previousMonth(current.year, current.month), sheet: 'main' } as const,
+      next: { year: following.getFullYear(), month: following.getMonth() + 1, sheet: 'main' } as const,
+    }
+  }
+
+  function renderCachedTimesheets(...grids: TimesheetGridResponse[]): QueryClient {
+    const qc = makeQc()
+    qc.setQueryDefaults(['timesheet'], { staleTime: Infinity })
+    for (const grid of grids) qc.setQueryData(timesheetMonthKey(grid), grid)
+    renderPage(qc)
+    return qc
+  }
+
+  // The ES2023 lib predates Promise.withResolvers.
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<T>((fulfill, refuse) => {
+      resolve = fulfill
+      reject = refuse
+    })
+    return { promise, resolve, reject }
+  }
+
   it('seats the glance beside the sheet at 400px, on the codes view', async () => {
     renderPage()
     await screen.findByText('MOHAMMED ASLAM')
@@ -873,7 +902,7 @@ describe('TimesheetPage side glance', () => {
     const user = userEvent.setup()
     getTimesheet.mockResolvedValue(CHECK_FIX_MONTH)
     const patch = vi.mocked(api.patchTimesheetPeriod)
-    patch.mockResolvedValue({ ...CHECK_FIX_MONTH, post_count: 0, blocking: [] })
+    patch.mockImplementationOnce(async (params) => ({ ...CHECK_FIX_MONTH, ...params, post_count: 0, blocking: [] }))
     renderPage()
 
     await screen.findByText(CHECK_FIX_ROW.name_en)
@@ -883,6 +912,168 @@ describe('TimesheetPage side glance', () => {
     expect(patch).toHaveBeenCalledWith(getTimesheet.mock.calls[0][0], { post_count: 0 })
     await waitFor(() => expect(glance.queryByText('Leave does not fit below the line')).not.toBeInTheDocument())
     expect(glance.getByRole('group', { name: 'Checks' })).toHaveFocus()
+  })
+
+  it.each(['Previous month', 'Drivers'])('keeps the destination sealed when a Checks save completes after selecting %s', async (navigation) => {
+    const user = userEvent.setup()
+    const { original, previous } = checksPeriods()
+    const destination = navigation === 'Drivers' ? { ...original, sheet: 'drivers' } as const : previous
+    const originalGrid = { ...CHECK_FIX_MONTH, ...original }
+    const destinationGrid = {
+      ...CHECK_FIX_MONTH,
+      ...destination,
+      closed_at: '2026-07-31T12:00:00Z',
+      rows: [{ ...CHECK_FIX_ROW, name_en: 'Employee on the closed sheet' }],
+    }
+    const savedGrid = { ...originalGrid, post_count: 0, blocking: [] }
+    const refreshedSibling = { ...destinationGrid, post_count: 0 }
+    getTimesheet.mockResolvedValue(refreshedSibling)
+    const response = deferred<TimesheetGridResponse>()
+    const patch = vi.mocked(api.patchTimesheetPeriod)
+    patch.mockReturnValueOnce(response.promise)
+    const qc = renderCachedTimesheets(originalGrid, destinationGrid)
+
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(glance.getByRole('button', { name: 'Set post count to 0' }))
+    expect(patch).toHaveBeenCalledWith(original, { post_count: 0 })
+
+    await user.click(screen.getByRole('button', { name: navigation }))
+    expect(await screen.findByText('Employee on the closed sheet')).toBeInTheDocument()
+    expect(glance.queryByRole('button', { name: 'Set post count to 0' })).not.toBeInTheDocument()
+    await act(async () => response.resolve(savedGrid))
+    await waitFor(() => expect(qc.isMutating()).toBe(0))
+
+    if (navigation === 'Drivers') {
+      expect(getTimesheet).toHaveBeenCalledExactlyOnceWith(destination)
+      expect(qc.getQueryData(timesheetMonthKey(destination))).toEqual(refreshedSibling)
+    } else {
+      expect(getTimesheet).not.toHaveBeenCalled()
+      expect(qc.getQueryData<TimesheetGridResponse>(timesheetMonthKey(destination))?.closed_at).toBe(destinationGrid.closed_at)
+    }
+    expect(qc.getQueryData(timesheetMonthKey(original))).toEqual(savedGrid)
+    expect(screen.getByText('Employee on the closed sheet')).toBeInTheDocument()
+  })
+
+  it('keeps an identical designation check actionable in the next month while the first save is pending', async () => {
+    const user = userEvent.setup()
+    const { original, next } = checksPeriods()
+    listDesignations.mockResolvedValue([DESIGNATION])
+    const response = deferred<void>()
+    const save = vi.mocked(api.setTimesheetRoster)
+    save.mockReturnValueOnce(response.promise)
+    // A later month can still lack a designation after refreshing, for example
+    // when its own effective-dated assignment clears an earlier one.
+    const nextGrid = { ...CHECK_FIX_MONTH, ...next, rows: [{ ...CHECK_FIX_ROW, name_en: 'Employee in the next month' }] }
+    getTimesheet.mockResolvedValue(nextGrid)
+    const qc = renderCachedTimesheets({ ...CHECK_FIX_MONTH, ...original }, nextGrid)
+
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(await glance.findByRole('button', { name: 'Assign designation' }))
+    await user.click(screen.getByRole('menuitem', { name: DESIGNATION.name_en }))
+    expect(save).toHaveBeenCalledWith({
+      year: original.year,
+      month: original.month,
+      assignments: [{ employee_id: CHECK_FIX_ROW.employee_id, designation_id: DESIGNATION.id }],
+    })
+    expect(glance.getByRole('button', { name: /^saving/i })).toHaveAttribute('aria-busy', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Next month' }))
+    expect(screen.getByText('Employee in the next month')).toBeInTheDocument()
+    const nextFix = glance.getByRole('button', { name: 'Assign designation' })
+    expect(nextFix).toHaveAttribute('aria-busy', 'false')
+    nextFix.focus()
+
+    await act(async () => response.resolve())
+    await waitFor(() => expect(qc.isMutating()).toBe(0))
+    expect(nextFix).toHaveFocus()
+    await user.click(nextFix)
+    expect(screen.getByRole('menuitem', { name: DESIGNATION.name_en })).toBeInTheDocument()
+  })
+
+  it('refreshes a cached future designation check after a roster fix without invalidating earlier or other data', async () => {
+    const user = userEvent.setup()
+    const { original, previous, next } = checksPeriods()
+    const futureDrivers = { ...next, sheet: 'drivers' } as const
+    const monthOnlyIssue = {
+      ...CHECK_FIX_MONTH,
+      blocking: CHECK_FIX_MONTH.blocking.filter(({ kind }) => kind === 'no_designation'),
+      warnings: [],
+    }
+    getTimesheet.mockImplementation(async (params) => ({
+      ...monthOnlyIssue,
+      ...params,
+      rows: [{ ...CHECK_FIX_ROW, designation_id: DESIGNATION.id }],
+      blocking: [],
+    }))
+    listDesignations.mockResolvedValue([DESIGNATION])
+    vi.mocked(api.setTimesheetRoster).mockResolvedValueOnce(undefined)
+    const qc = renderCachedTimesheets(
+      { ...monthOnlyIssue, ...previous },
+      { ...monthOnlyIssue, ...original },
+      { ...monthOnlyIssue, ...next },
+      { ...monthOnlyIssue, ...futureDrivers },
+    )
+    const otherKey = ['timesheet', 'overview']
+    qc.setQueryData(otherKey, {})
+
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(await glance.findByRole('button', { name: 'Assign designation' }))
+    await user.click(screen.getByRole('menuitem', { name: DESIGNATION.name_en }))
+    const allClear = '✓ Every check passed. Both workbooks are ready.'
+    expect(await glance.findByText(allClear)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next month' }))
+    expect(await glance.findByText(allClear)).toBeInTheDocument()
+    expect(glance.queryByRole('button', { name: 'Assign designation' })).not.toBeInTheDocument()
+    expect(qc.getQueryState(timesheetMonthKey(futureDrivers))?.isInvalidated).toBe(true)
+    expect(qc.getQueryState(timesheetMonthKey(previous))?.isInvalidated).toBe(false)
+    expect(qc.getQueryState(otherKey)?.isInvalidated).toBe(false)
+  })
+
+  it.each([
+    { action: 'Set post count to 0', navigate: false },
+    { action: 'Assign designation', navigate: false },
+    { action: 'Set post count to 0', navigate: true },
+    { action: 'Assign designation', navigate: true },
+  ])('refreshes the sealed submission after refusing "$action" (navigates: $navigate)', async ({ action, navigate }) => {
+    const user = userEvent.setup()
+    const { original, next } = checksPeriods()
+    const originalGrid = { ...CHECK_FIX_MONTH, ...original }
+    const sealed = { ...originalGrid, closed_at: '2026-07-31T12:00:00Z' }
+    getTimesheet.mockResolvedValue(sealed)
+    listDesignations.mockResolvedValue([DESIGNATION])
+    const rosterResponse = deferred<void>()
+    const patchResponse = deferred<TimesheetGridResponse>()
+    const isRoster = action === 'Assign designation'
+    if (isRoster) vi.mocked(api.setTimesheetRoster).mockReturnValueOnce(rosterResponse.promise)
+    else vi.mocked(api.patchTimesheetPeriod).mockReturnValueOnce(patchResponse.promise)
+    const activeResponse = isRoster ? rosterResponse : patchResponse
+    const qc = renderCachedTimesheets(originalGrid, { ...CHECK_FIX_MONTH, ...next })
+
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(await glance.findByRole('button', { name: action }))
+    if (isRoster) await user.click(screen.getByRole('menuitem', { name: DESIGNATION.name_en }))
+    expect(glance.getByRole('button', { name: /^saving/i })).toHaveAttribute('aria-busy', 'true')
+
+    if (navigate) await user.click(screen.getByRole('button', { name: 'Next month' }))
+    await act(async () => activeResponse.reject(new ApiError(409, 'TIMESHEET_CLOSED', 'The submitted month is sealed.')))
+    await waitFor(() => expect(qc.isMutating()).toBe(0))
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(isRoster
+      ? 'This month is closed — the grid is frozen as printed.'
+      : 'The submitted month is sealed.')
+
+    if (navigate) {
+      expect(getTimesheet).not.toHaveBeenCalled()
+      expect(glance.getByRole('button', { name: action })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Previous month' }))
+    }
+    await waitFor(() => expect(getTimesheet).toHaveBeenCalledExactlyOnceWith(original))
+    await waitFor(() => expect(glance.queryByRole('button', { name: action })).not.toBeInTheDocument())
+    expect(qc.getQueryData<TimesheetGridResponse>(timesheetMonthKey(original))?.closed_at).toBe(sealed.closed_at)
   })
 
   it('offers ranked active designations from both sheets and saves one assignment outside the roster draft', async () => {

@@ -36,7 +36,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { TimesheetIssue, TimesheetRemoved } from '@/lib/api'
+import type { TimesheetIssue, TimesheetRemoved, TimesheetSheet } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 import { CODES, type CodeSlug } from './codes'
@@ -73,6 +73,7 @@ export interface TimesheetGlanceProps {
   filterDisabled?: boolean
   year: number
   month: number
+  sheet: TimesheetSheet
   postCount: number
   rowCount: number
   fixes?: ChecksFixes
@@ -103,6 +104,7 @@ export function TimesheetGlance({
   filterDisabled = false,
   year,
   month,
+  sheet,
   postCount,
   rowCount,
   fixes,
@@ -297,6 +299,7 @@ export function TimesheetGlance({
               </div>
             ) : (
               <ChecksPanel
+                key={`${year}-${month}-${sheet}`}
                 blocking={blocking}
                 warnings={warnings}
                 joined={joined}
