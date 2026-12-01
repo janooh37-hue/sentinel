@@ -29,13 +29,56 @@ export function PermitFilterBar({
   value,
   onSelect,
   className,
+  layout = 'grid',
 }: {
   label: string
   tiles: FilterTile[]
   value: string
   onSelect: (key: string | null) => void
   className?: string
+  layout?: 'grid' | 'strip'
 }): React.JSX.Element {
+  if (layout === 'strip') {
+    return (
+      <div
+        role="group"
+        aria-label={label}
+        className={cn(
+          'flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          className,
+        )}
+      >
+        {tiles.map((tile) => {
+          const active = value === tile.key
+          return (
+            <button
+              key={tile.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onSelect(active ? null : tile.key)}
+              className={cn(
+                'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-start transition-colors',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
+                'motion-reduce:transition-none',
+                active
+                  ? 'border-primary bg-primary-soft font-semibold'
+                  : 'border-border bg-surface hover:border-border-strong',
+              )}
+            >
+              <span className={cn('font-mono text-sm font-bold tabular-nums', toneCls[tile.tone ?? 'neutral'])}>
+                <bdi>{tile.count ?? '—'}</bdi>
+              </span>
+              <span className="text-xs text-muted-foreground">{tile.label}</span>
+              {active && (
+                <Check className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={2.5} aria-hidden />
+              )}
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
     <div role="group" aria-label={label} className={cn('grid gap-2', className)}>
       {tiles.map((tile) => {

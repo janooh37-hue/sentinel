@@ -83,3 +83,30 @@ test('selection survives switching units and the tray drops an off-screen pick',
   )
   expect(screen.getByRole('button', { name: /2 selected/ })).toBeInTheDocument()
 })
+
+test('renders mobile roster cards with always-visible 44px edit targets below md', async () => {
+  const spy = vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) =>
+      ({
+        matches: query === '(max-width: 767px)',
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }) as unknown as MediaQueryList,
+  )
+  try {
+    renderPage()
+    const checkbox = await screen.findByLabelText('Select Mohammed Saeed')
+    expect(checkbox).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    const editButtons = screen.getAllByRole('button', { name: /assign \/ edit duty location/i })
+    expect(editButtons.length).toBeGreaterThan(0)
+    expect(editButtons[0]).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+  } finally {
+    spy.mockRestore()
+  }
+})

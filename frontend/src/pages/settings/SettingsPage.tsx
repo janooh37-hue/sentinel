@@ -1,11 +1,11 @@
 /** Roomy settings workspace: grouped category rail, focused controls, editor. */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { useTranslation } from 'react-i18next'
-import { Loader2, Copy as CopyIcon, ArrowRight } from 'lucide-react'
+import { Loader2, Copy as CopyIcon, ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react'
 
 import {
   api,
@@ -17,6 +17,7 @@ import {
 import { CapabilityGate } from '@/components/shell/CapabilityGate'
 import { useAuth } from '@/lib/authContext'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { TEMPLATES_CAP } from '@/lib/messageTemplates'
 import { copyToClipboard } from '@/lib/clipboard'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -781,7 +782,10 @@ export function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const { has } = useCapabilities()
+  const isMobile = useIsMobile()
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [activePanel, setActivePanel] = useState<SettingsPanelId>('account')
+  const [mobileDrilled, setMobileDrilled] = useState(false)
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ['settings'],
@@ -983,8 +987,113 @@ export function SettingsPage(): React.JSX.Element {
     }
   }
 
+  if (isMobile) {
+    if (mobileDrilled) {
+      return (
+        <div ref={scrollRef} className="flex flex-1 flex-col overflow-auto bg-background">
+          <div className="sticky top-0 z-10 flex items-center gap-2.5 border-b border-hairline bg-surface/95 px-3 py-2 backdrop-blur-sm">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileDrilled(false)
+                if (scrollRef.current) scrollRef.current.scrollTop = 0
+              }}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-surface-tinted px-3.5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ArrowLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={1.8} aria-hidden />
+              {t('ledger.outlook.back')}
+            </button>
+            <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+              {panels[selectedPanelId].title}
+            </h1>
+          </div>
+          <section
+            aria-label={panels[selectedPanelId].title}
+            className="mx-auto w-full flex-1 px-3 pb-10 pt-4"
+          >
+            {isLoading && selectedPanelId !== 'account' && selectedPanelId !== 'system'
+              ? settingsSkeleton
+              : renderSelectedPanel()}
+          </section>
+        </div>
+      )
+    }
+
+    return (
+      <div ref={scrollRef} className="flex flex-1 flex-col overflow-auto bg-background">
+        <div className="mx-auto w-full flex-1 px-4 pb-10 pt-5">
+          <header className="mb-5">
+            <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+              {t('settings.eyebrow')}
+            </div>
+            <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
+              {t('settings.title')}
+            </h1>
+            <p className="mt-1 text-[0.86em] text-muted-foreground">
+              {t('settings.subtitle')}
+            </p>
+          </header>
+
+          <nav aria-label={t('settings.navigation.categories')} className="space-y-6">
+            {groups.map((group) => {
+              const groupCategories = categories.filter(
+                (category) => category.group === group.id,
+              )
+              if (groupCategories.length === 0) return null
+              return (
+                <div key={group.id} className="space-y-3">
+                  <div className="px-1 text-[0.72em] font-bold uppercase tracking-[0.14em] text-muted-foreground rtl:tracking-normal">
+                    {group.label}
+                  </div>
+                  {groupCategories.map((category) => (
+                    <div
+                      key={category.id}
+                      className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-sm"
+                    >
+                      <div className="border-b border-hairline bg-surface-raised px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+                        {category.label}
+                      </div>
+                      <div className="divide-y divide-hairline">
+                        {category.panels.map((panel) => (
+                          <button
+                            key={panel.id}
+                            type="button"
+                            onClick={() => {
+                              setActivePanel(panel.id)
+                              setMobileDrilled(true)
+                              if (scrollRef.current) scrollRef.current.scrollTop = 0
+                            }}
+                            className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors hover:bg-surface-tinted active:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm font-semibold text-foreground">
+                                {panel.title}
+                              </span>
+                              <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
+                                {panel.description}
+                              </span>
+                            </span>
+                            <ChevronRight
+                              className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                              strokeWidth={1.8}
+                              aria-hidden
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            })}
+          </nav>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="flex flex-1 flex-col overflow-auto bg-background">
+    <div ref={scrollRef} className="flex flex-1 flex-col overflow-auto bg-background">
       <div className="mx-auto w-full max-w-[1240px] flex-1 px-4 pb-10 pt-6 sm:px-8">
         {/* TAMM page header */}
         <header className="mb-5">

@@ -647,7 +647,7 @@ export function OutlookComposePage({
             <button
               type="button"
               onClick={handleClose}
-              className="inline-flex flex-none items-center gap-1.5 rounded-full px-3 py-1 text-sm text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex flex-none items-center justify-center gap-1.5 rounded-full px-3 py-1 text-sm text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
             >
               <ArrowLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={1.5} />
               <span className="sr-only sm:not-sr-only">{t('ledger.outlook.back')}</span>
@@ -661,7 +661,11 @@ export function OutlookComposePage({
               {title}
               {source && ` — ${source.subject}`}
             </h2>
-            <Button type="submit" className="flex-none rounded-full" disabled={handoffMutation.isPending}>
+            <Button
+              type="submit"
+              className="flex-none rounded-full pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+              disabled={handoffMutation.isPending}
+            >
               {handoffMutation.isPending ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
@@ -674,7 +678,7 @@ export function OutlookComposePage({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-4 p-3 sm:p-6 lg:h-full lg:grid-cols-[minmax(0,1fr)_340px]">
               {/* ── The message ─────────────────────────────────────────── */}
-              <div className="flex min-h-[640px] flex-col gap-2.5 rounded-2xl border border-hairline bg-surface p-4 sm:p-5 lg:min-h-0">
+              <div className="flex flex-col gap-2.5 rounded-2xl border border-hairline bg-surface p-3.5 sm:p-5 md:min-h-[640px] lg:min-h-0">
                 {/* To row — chips + inline Cc / Lists ▾ / ＋ Ref controls */}
                 <div className="flex flex-col gap-1">
                   <div className="flex flex-wrap items-start gap-x-2 gap-y-1.5">
@@ -856,11 +860,9 @@ export function OutlookComposePage({
                 <RichEditor
                   name="body"
                   variant="full"
-                  // A phone wraps the toolbar to ~7 rows, so filling the card
-                  // would leave no room to write: give it a tall fixed frame.
                   fillHeight={!isMobile}
-                  height={isMobile ? 760 : undefined}
-                  minHeightPx={440}
+                  height={isMobile ? 280 : undefined}
+                  minHeightPx={isMobile ? 240 : 440}
                   label_en={t('compose.body', { defaultValue: 'Message' })}
                   label_ar={t('compose.body', { defaultValue: 'Message' })}
                   defaultValue={initial.body}
