@@ -402,8 +402,8 @@ test('uses a localized Arabic day unit for the leaves tab count instead of Engli
   expect(chips.dataset.leaves).toContain('5')
 })
 
-test('below lg shows a compact mobile identity strip and expands full ID and gaps details on tap', async () => {
-  const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+function mockBelowLg() {
+  return vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     matches: query === '(max-width: 1023px)',
     media: query,
     onchange: null,
@@ -413,6 +413,10 @@ test('below lg shows a compact mobile identity strip and expands full ID and gap
     removeEventListener: vi.fn(),
     dispatchEvent: () => false,
   }))
+}
+
+test('below lg shows a compact mobile identity strip and expands full ID and gaps details on tap', async () => {
+  const matchMedia = mockBelowLg()
   try {
     vi.mocked(api.getEmployeeDetail).mockResolvedValue({
       ...detail,
@@ -430,6 +434,77 @@ test('below lg shows a compact mobile identity strip and expands full ID and gap
 
     expect(screen.getByText('card-timesheet')).toBeInTheDocument()
     expect(screen.getByText('employee.field.nationality')).toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
+})
+
+test('mobile collapsed identity card hides document and leave actions and empty wrapper when user only has employees.view', async () => {
+  const matchMedia = mockBelowLg()
+  const granted = new Set(['employees.view'])
+  mockHasCapability.mockImplementation((cap) => granted.has(cap))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-identity')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.createDoc' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.addLeave' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('employee-mobile-actions')).not.toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
+})
+
+test('mobile collapsed identity card requires both documents.generate and books.view for Create document', async () => {
+  const matchMedia = mockBelowLg()
+  const granted = new Set(['employees.view', 'documents.generate'])
+  mockHasCapability.mockImplementation((cap) => granted.has(cap))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-identity')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.createDoc' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.addLeave' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('employee-mobile-actions')).not.toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
+})
+
+test('mobile collapsed identity card shows Create document without Add leave when Leave Application Form service cap is missing', async () => {
+  const matchMedia = mockBelowLg()
+  const granted = new Set(['employees.view', 'documents.generate', 'books.view'])
+  mockHasCapability.mockImplementation((cap) => granted.has(cap))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-actions')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'employee.card.createDoc' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.addLeave' })).not.toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
+})
+
+test('mobile collapsed identity card shows both Create document and Add leave when all required capabilities are granted', async () => {
+  const matchMedia = mockBelowLg()
+  const granted = new Set([
+    'employees.view',
+    'documents.generate',
+    'books.view',
+    'books.service.Leave Application Form',
+  ])
+  mockHasCapability.mockImplementation((cap) => granted.has(cap))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-actions')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'employee.card.createDoc' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'employee.card.addLeave' })).toBeInTheDocument()
   } finally {
     matchMedia.mockRestore()
   }

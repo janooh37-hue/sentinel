@@ -102,3 +102,65 @@ it('keeps a mobile form sheet and its submit footer above the keyboard, restorin
   expect(dialog.style.bottom).toBe('')
   expect(dialog.style.maxHeight).toBe('')
 })
+
+describe('DialogContent keyboardPosition', () => {
+  it('anchors full-screen dialogs to visualViewport offsetTop and caps height when keyboardPosition="top"', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 450, offsetTop: 12, scale: 1 })
+    vi.stubGlobal('visualViewport', viewport)
+    vi.stubGlobal('innerHeight', 800)
+    render(
+      <DialogRoot open>
+        <DialogContent keyboardPosition="top" aria-describedby={undefined}>
+          <DialogTitle>Full screen</DialogTitle>
+        </DialogContent>
+      </DialogRoot>,
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.style.top).toBe('12px')
+    expect(dialog.style.bottom).toBe('auto')
+    expect(dialog.style.height).toBe('450px')
+    expect(dialog.style.maxHeight).toBe('450px')
+    act(() => {
+      viewport.height = 800
+      viewport.offsetTop = 0
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    expect(dialog.style.top).toBe('')
+    expect(dialog.style.bottom).toBe('')
+    expect(dialog.style.height).toBe('')
+    expect(dialog.style.maxHeight).toBe('')
+  })
+
+  it('centers ordinary dialogs within the visible viewport by default', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 450, offsetTop: 12, scale: 1 })
+    vi.stubGlobal('visualViewport', viewport)
+    vi.stubGlobal('innerHeight', 800)
+    render(
+      <DialogRoot open>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Centered</DialogTitle>
+        </DialogContent>
+      </DialogRoot>,
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.style.top).toBe('237px')
+    expect(dialog.style.height).toBe('')
+  })
+
+  it('applies no keyboard inline style when keyboardPosition="none"', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 450, offsetTop: 12, scale: 1 })
+    vi.stubGlobal('visualViewport', viewport)
+    vi.stubGlobal('innerHeight', 800)
+    render(
+      <DialogRoot open>
+        <DialogContent keyboardPosition="none" aria-describedby={undefined}>
+          <DialogTitle>Unadjusted</DialogTitle>
+        </DialogContent>
+      </DialogRoot>,
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.style.top).toBe('')
+    expect(dialog.style.height).toBe('')
+    expect(dialog.style.maxHeight).toBe('')
+  })
+})

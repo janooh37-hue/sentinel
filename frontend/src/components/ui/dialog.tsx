@@ -63,6 +63,7 @@ export function DialogContent({
   children,
   /** Hide the built-in top-end close button (the modal supplies its own). */
   hideClose = false,
+  keyboardPosition = 'center',
   returnFocusRef,
   onOpenAutoFocus,
   onCloseAutoFocus,
@@ -70,13 +71,24 @@ export function DialogContent({
   ...props
 }: React.ComponentPropsWithoutRef<typeof Dialog.Content> & {
   hideClose?: boolean
+  /** How the dialog repositions when the mobile software keyboard shrinks visualViewport. */
+  keyboardPosition?: 'center' | 'top' | 'none'
   /** Use for tap-opened dialogs or openers removed/replaced while the dialog is open. */
   returnFocusRef?: React.RefObject<HTMLElement | null>
 }): React.JSX.Element {
   const { t } = useTranslation()
   const [mounted, setMounted] = React.useState(false)
   const contentRef = React.useCallback((node: HTMLDivElement | null) => setMounted(node !== null), [])
-  const { viewportHeight, keyboardOffset } = useVisualViewportInset(mounted)
+  const { viewportHeight, keyboardOffset, offsetTop } = useVisualViewportInset(mounted)
+  const keyboardStyle: React.CSSProperties | undefined =
+    keyboardPosition !== 'none' && keyboardOffset > 0 && viewportHeight !== null
+      ? keyboardPosition === 'top'
+        ? { top: offsetTop, bottom: 'auto', height: viewportHeight, maxHeight: viewportHeight }
+        : {
+            top: offsetTop + viewportHeight / 2,
+            maxHeight: `min(${viewportHeight - 16}px, calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom)))`,
+          }
+      : undefined
   const openerRef = React.useRef<HTMLElement | null>(null)
   return (
     <Dialog.Portal>
@@ -93,13 +105,7 @@ export function DialogContent({
           className,
         )}
         {...props}
-        style={{
-          ...(keyboardOffset > 0 && viewportHeight !== null ? {
-            top: window.innerHeight - keyboardOffset - viewportHeight / 2,
-            maxHeight: `min(${viewportHeight - 16}px, calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom)))`,
-          } : {}),
-          ...style,
-        }}
+        style={keyboardStyle || style ? { ...keyboardStyle, ...style } : undefined}
         onOpenAutoFocus={(event) => {
           openerRef.current = document.activeElement instanceof HTMLElement
             ? document.activeElement

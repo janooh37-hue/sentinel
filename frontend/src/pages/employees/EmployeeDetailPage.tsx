@@ -26,6 +26,7 @@ import { ApiError, api } from '@/lib/api'
 import type { EmployeeStatus } from '@/lib/api'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
 import { AuthContext } from '@/lib/authContext'
+import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { recordRecentEmployee } from '@/lib/employeeRecents'
@@ -263,6 +264,9 @@ export function EmployeeDetailPage(): React.JSX.Element {
   const name = pickEmployeeName(data.employee, i18n.language)
   const canEdit = has('employees.edit')
   const canChangeId = has('employees.change_id')
+  const canCreateDoc = has('documents.generate') && has('books.view')
+  const canAddLeave = isQuickActionAllowed('Leave Application Form', has)
+  const hasMobileActions = canCreateDoc || canAddLeave || canEdit || canChangeId
   const statusText = statusDetailText(t, data.employee)
   const photoSrc = `/api/v1/employees/${encodeURIComponent(data.employee.id)}/photo?v=${data.employee.photo_version ?? ''}`
   const leavesBadge = formatCompactDays(data.stats.leaves_taken_days, i18n.language)
@@ -415,23 +419,30 @@ export function EmployeeDetailPage(): React.JSX.Element {
                   </button>
                 </div>
 
-                {!mobileDetailsOpen && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={handleGenerate}
-                      className="flex min-h-[40px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-[0.78em] font-semibold shadow-sm transition-colors hover:bg-white/90 pointer-coarse:min-h-[44px]"
-                      style={{ color: 'var(--primary)' }}
-                    >
-                      {t('employee.card.createDoc')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleAddLeave}
-                      className="flex min-h-[40px] flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-3 py-1.5 text-[0.78em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px]"
-                    >
-                      {t('employee.card.addLeave')}
-                    </button>
+                {!mobileDetailsOpen && hasMobileActions && (
+                  <div
+                    data-testid="employee-mobile-actions"
+                    className="mt-3 flex flex-wrap gap-2"
+                  >
+                    {canCreateDoc && (
+                      <button
+                        type="button"
+                        onClick={handleGenerate}
+                        className="flex min-h-[40px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-[0.78em] font-semibold shadow-sm transition-colors hover:bg-white/90 pointer-coarse:min-h-[44px]"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        {t('employee.card.createDoc')}
+                      </button>
+                    )}
+                    {canAddLeave && (
+                      <button
+                        type="button"
+                        onClick={handleAddLeave}
+                        className="flex min-h-[40px] flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-3 py-1.5 text-[0.78em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px]"
+                      >
+                        {t('employee.card.addLeave')}
+                      </button>
+                    )}
                     {(canEdit || canChangeId) && (
                       <button
                         type="button"

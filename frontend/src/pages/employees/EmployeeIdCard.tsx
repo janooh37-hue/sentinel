@@ -11,6 +11,9 @@
  * click or tap opens it full size. The initials tile has nothing to enlarge.
  * Gate: profile edit & camera need `employees.edit`; number correction needs
  * `employees.change_id`. The time sheet is hidden without `timesheet.view`.
+ * Create document needs `documents.generate` + `books.view`, and Add leave
+ * additionally needs `books.service.Leave Application Form` (via
+ * `isQuickActionAllowed`).
  *
  * This card is the record's ONLY action surface — `EmployeeDetailPage` has no
  * `isMobile`, no `DropdownMenu` and no `md:hidden` / `hidden md:` pair — and the
@@ -24,6 +27,7 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { EmployeeRead, EmployeeStatus } from '@/lib/api'
+import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -113,9 +117,13 @@ export function EmployeeIdCard({
   const statusText = statusDetailText(t, employee)
   const { has } = useCapabilities()
   const canEdit = has('employees.edit')
+  const canChangeId = has('employees.change_id')
+  const canCreateDoc = has('documents.generate') && has('books.view')
+  const canAddLeave = isQuickActionAllowed('Leave Application Form', has)
   // The per-employee export freezes nothing, so an operator holding only
   // `timesheet.view` may take it (amendment A3, and the route agrees).
   const canSeeTimesheet = has('timesheet.view')
+  const hasActions = canCreateDoc || canAddLeave || canSeeTimesheet || canEdit || canChangeId
   const { upload } = useEmployeePhoto(employee.id)
   const fileRef = useRef<HTMLInputElement>(null)
   const photoSrc = `/api/v1/employees/${encodeURIComponent(employee.id)}/photo?v=${employee.photo_version ?? ''}`
@@ -278,44 +286,53 @@ export function EmployeeIdCard({
       {/* `flex-wrap`: four `whitespace-nowrap` pills cannot shrink below their
           own text (`min-width: auto` is min-content), so in a 350px sidebar the
           fourth has to be allowed onto a second line instead of overflowing. */}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={onGenerate}
-          className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-2 py-2 text-[0.75em] font-semibold shadow-sm transition-colors hover:bg-white/90 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
-          style={{ color: 'var(--primary)' }}
+      {hasActions && (
+        <div
+          data-testid="employee-card-actions"
+          className="mt-4 flex flex-wrap gap-2"
         >
-          {t('employee.card.createDoc')}
-        </button>
-        <button
-          type="button"
-          onClick={onAddLeave}
-          className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
-        >
-          {t('employee.card.addLeave')}
-        </button>
-        {canSeeTimesheet && (
-          <button
-            type="button"
-            onClick={() => onTimesheet(span)}
-            title={timesheetTitle}
-            className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
-          >
-            {span.months === 2
-              ? t('timesheet.record.actionTwo')
-              : t('timesheet.record.action', { month: monthName(span.year, span.month) })}
-          </button>
-        )}
-        {(canEdit || has('employees.change_id')) && (
-          <button
-            type="button"
-            onClick={onEdit}
-            className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:px-3"
-          >
-            {t(canEdit ? 'employee.card.edit' : 'employees.idChange.correct')}
-          </button>
-        )}
-      </div>
+          {canCreateDoc && (
+            <button
+              type="button"
+              onClick={onGenerate}
+              className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-2 py-2 text-[0.75em] font-semibold shadow-sm transition-colors hover:bg-white/90 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
+              style={{ color: 'var(--primary)' }}
+            >
+              {t('employee.card.createDoc')}
+            </button>
+          )}
+          {canAddLeave && (
+            <button
+              type="button"
+              onClick={onAddLeave}
+              className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
+            >
+              {t('employee.card.addLeave')}
+            </button>
+          )}
+          {canSeeTimesheet && (
+            <button
+              type="button"
+              onClick={() => onTimesheet(span)}
+              title={timesheetTitle}
+              className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
+            >
+              {span.months === 2
+                ? t('timesheet.record.actionTwo')
+                : t('timesheet.record.action', { month: monthName(span.year, span.month) })}
+            </button>
+          )}
+          {(canEdit || canChangeId) && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:px-3"
+            >
+              {t(canEdit ? 'employee.card.edit' : 'employees.idChange.correct')}
+            </button>
+          )}
+        </div>
+      )}
       {canSeeTimesheet && timesheetSpanLine && (
         <p className="mt-2 text-[0.72em] leading-snug opacity-70">{timesheetSpanLine}</p>
       )}

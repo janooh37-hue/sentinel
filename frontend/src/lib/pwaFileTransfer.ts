@@ -156,9 +156,16 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   }
 }
 
+function hasWebShareFilesApi(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function'
+  )
+}
+
 function canShareFiles(file: File): boolean {
-  if (typeof navigator === 'undefined') return false
-  if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false
+  if (!hasWebShareFilesApi()) return false
   try {
     return navigator.canShare({ files: [file] })
   } catch {
@@ -175,7 +182,7 @@ function errorName(err: unknown): string {
 
 async function shareFileDirectly(file: File): Promise<void> {
   if (!canShareFiles(file)) {
-    triggerBlobDownload(file, file.name)
+    toast.error(i18n.t('common.shareUnavailablePwa'))
     return
   }
   try {
@@ -185,13 +192,13 @@ async function shareFileDirectly(file: File): Promise<void> {
   } catch (err) {
     const name = errorName(err)
     if (name === 'AbortError' || name === 'InvalidStateError') return
-    triggerBlobDownload(file, file.name)
+    toast.error(i18n.t('common.downloadFailed'))
   }
 }
 
 async function shareOrPromptFile(file: File): Promise<void> {
   if (!canShareFiles(file)) {
-    triggerBlobDownload(file, file.name)
+    toast.error(i18n.t('common.shareUnavailablePwa'))
     return
   }
   try {
@@ -216,7 +223,7 @@ async function shareOrPromptFile(file: File): Promise<void> {
       })
       return
     }
-    triggerBlobDownload(file, file.name)
+    toast.error(i18n.t('common.downloadFailed'))
   }
 }
 
@@ -263,6 +270,11 @@ export function downloadOrShareUrl(url: string, fallbackFilename?: string): void
     document.body.append(anchor)
     anchor.click()
     anchor.remove()
+    return
+  }
+
+  if (!hasWebShareFilesApi()) {
+    toast.error(i18n.t('common.shareUnavailablePwa'))
     return
   }
 

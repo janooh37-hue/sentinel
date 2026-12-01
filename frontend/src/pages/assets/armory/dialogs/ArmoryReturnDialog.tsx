@@ -382,6 +382,7 @@ function ReturnTask({ assignmentId, kind, onOpenChange, onSaved, returnFocusRef 
   return <>
     <DialogRoot open onOpenChange={open => { if (!open) requestClose() }}>
       <DialogContent dir={isAr ? 'rtl' : 'ltr'} returnFocusRef={returnFocusRef}
+        keyboardPosition="top"
         className="inset-0 start-auto end-0 h-dvh max-h-dvh max-w-[35rem] translate-x-0 translate-y-0 rounded-none"
         onOpenAutoFocus={event => { event.preventDefault(); headerRef.current?.focus() }}>
         <DialogHeader className="pe-14 sm:ps-5">

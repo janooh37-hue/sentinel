@@ -404,3 +404,76 @@ describe('EmployeeIdCard — photo preview', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
+
+describe('EmployeeIdCard — document & leave action capabilities', () => {
+  it('hides Create document, Add leave, and the empty action bar for a user with only employees.view', () => {
+    caps.add('employees.view')
+    wrap(EMPLOYEE)
+
+    expect(screen.queryByRole('button', { name: 'Create document' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add leave' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('employee-card-actions')).not.toBeInTheDocument()
+  })
+
+  it('requires both documents.generate and books.view for Create document', () => {
+    caps.add('employees.view')
+    caps.add('documents.generate')
+    wrap(EMPLOYEE)
+
+    expect(screen.queryByRole('button', { name: 'Create document' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add leave' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('employee-card-actions')).not.toBeInTheDocument()
+  })
+
+  it('shows Create document and hides Add leave without books.service.Leave Application Form', () => {
+    caps.add('documents.generate')
+    caps.add('books.view')
+    const onGenerate = vi.fn()
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <EmployeeIdCard
+          employee={EMPLOYEE}
+          onEdit={vi.fn()}
+          onAddLeave={vi.fn()}
+          onGenerate={onGenerate}
+          onTimesheet={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByTestId('employee-card-actions')).toBeInTheDocument()
+    const createDoc = screen.getByRole('button', { name: 'Create document' })
+    expect(createDoc).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add leave' })).not.toBeInTheDocument()
+
+    fireEvent.click(createDoc)
+    expect(onGenerate).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows both Create document and Add leave when all required capabilities are granted', () => {
+    caps.add('documents.generate')
+    caps.add('books.view')
+    caps.add('books.service.Leave Application Form')
+    const onGenerate = vi.fn()
+    const onAddLeave = vi.fn()
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <EmployeeIdCard
+          employee={EMPLOYEE}
+          onEdit={vi.fn()}
+          onAddLeave={onAddLeave}
+          onGenerate={onGenerate}
+          onTimesheet={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByTestId('employee-card-actions')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Create document' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add leave' }))
+    expect(onGenerate).toHaveBeenCalledTimes(1)
+    expect(onAddLeave).toHaveBeenCalledTimes(1)
+  })
+})

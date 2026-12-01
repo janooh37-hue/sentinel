@@ -236,4 +236,82 @@ describe('pwaFileTransfer', () => {
     expect(toastFn).not.toHaveBeenCalled()
     expect(toastError).not.toHaveBeenCalled()
   })
+
+  it('shows localized error toast without anchor/blob fallback when Web Share is unavailable on iOS standalone PWA', async () => {
+    setEnvironment({ ua: IPHONE_UA, standalone: true })
+    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true })
+    Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true })
+
+    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock')
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+
+    // English: saveOrShareBlob & downloadOrShareUrl in insecure HTTP context
+    saveOrShareBlob(new Blob(['%PDF-1.7'], { type: 'application/pdf' }), 'report.pdf')
+    expect(toastError).toHaveBeenCalledWith('Open in Safari or use HTTPS to save or share files')
+
+    toastError.mockClear()
+    downloadOrShareUrl('/api/v1/books/1/versions/2/signed-document', 'signed.pdf')
+    expect(toastError).toHaveBeenCalledWith('Open in Safari or use HTTPS to save or share files')
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Arabic: localized copy, still no anchor navigation or object URL
+    toastError.mockClear()
+    await i18n.changeLanguage('ar')
+    saveOrShareBlob(new Blob(['%PDF-1.7'], { type: 'application/pdf' }), 'تقرير.pdf')
+    expect(toastError).toHaveBeenCalledWith('افتح التطبيق في Safari أو عبر HTTPS لحفظ الملفات أو مشاركتها')
+
+    toastError.mockClear()
+    downloadOrShareUrl('/api/v1/books/1/versions/2/signed-document', 'تقرير.pdf')
+    expect(toastError).toHaveBeenCalledWith('افتح التطبيق في Safari أو عبر HTTPS لحفظ الملفات أو مشاركتها')
+
+    // Also verify when navigator.canShare exists but rejects the file type
+    toastError.mockClear()
+    await i18n.changeLanguage('en')
+    const share = vi.fn().mockResolvedValue(undefined)
+    const canShare = vi.fn().mockReturnValue(false)
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    Object.defineProperty(navigator, 'canShare', { value: canShare, configurable: true })
+    getCachedPdfBlobMock.mockReturnValue(new Blob(['%PDF-1.7'], { type: 'application/pdf' }))
+
+    downloadOrShareUrl('/api/v1/books/1/versions/2/signed-document', 'signed.pdf')
+    expect(toastError).toHaveBeenCalledWith('Open in Safari or use HTTPS to save or share files')
+    expect(share).not.toHaveBeenCalled()
+
+    expect(createObjectUrlSpy).not.toHaveBeenCalled()
+    expect(anchorClickSpy).not.toHaveBeenCalled()
+  })
+
+  it('shows downloadFailed toast without anchor/blob fallback when navigator.share rejects unexpectedly', async () => {
+    setEnvironment({ ua: IPHONE_UA, standalone: true })
+    const share = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Unknown failure'))
+      .mockRejectedValueOnce(new DOMException('Gesture expired', 'NotAllowedError'))
+      .mockRejectedValueOnce(new Error('Retry failure'))
+    const canShare = vi.fn().mockReturnValue(true)
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    Object.defineProperty(navigator, 'canShare', { value: canShare, configurable: true })
+
+    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock')
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    // Unexpected failure in shareOrPromptFile
+    saveOrShareBlob(new Blob(['%PDF-1.7'], { type: 'application/pdf' }), 'signed.pdf')
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith('Could not download the file')
+
+    // Unexpected failure on the one-tap retry button (shareFileDirectly)
+    toastError.mockClear()
+    saveOrShareBlob(new Blob(['%PDF-1.7'], { type: 'application/pdf' }), 'retry.pdf')
+    await vi.waitFor(() => expect(toastFn).toHaveBeenCalledTimes(1))
+    const [, opts] = toastFn.mock.calls[0] as [string, { action: { onClick: () => void } }]
+    opts.action.onClick()
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith('Could not download the file')
+
+    expect(createObjectUrlSpy).not.toHaveBeenCalled()
+    expect(anchorClickSpy).not.toHaveBeenCalled()
+  })
 })
