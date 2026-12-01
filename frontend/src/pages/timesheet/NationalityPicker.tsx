@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 const searchText = (value: string): string =>
   value.normalize('NFD').replace(/[.\p{M}\u0640]/gu, '').toLowerCase().trim()
 
-const EDIT_EMPLOYEES_CAP = 'employees.edit'
+export const EDIT_EMPLOYEES_CAP = 'employees.edit'
 
 const actionClass =
   'inline-block max-w-full rounded-sm font-semibold text-primary underline underline-offset-2 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
@@ -53,7 +53,7 @@ export function NationalityRepairHint(): React.JSX.Element {
   )
 }
 
-function NationalityPicker({ employeeId, compact, className }: Props & { className: string }): React.JSX.Element {
+export function NationalityPicker({ employeeId, compact, className }: Props & { className: string }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const ar = i18n.language.startsWith('ar')
   const rtl = (document.documentElement.dir || i18n.dir()) === 'rtl'

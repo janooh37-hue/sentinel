@@ -7,14 +7,16 @@
  * same payload. Nothing here joins an issue to a row.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
+import i18n from 'i18next'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { TimesheetDesignationRead } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 
-import { ChecksPanel } from './ChecksPanel'
+import { ChecksPanel, type ChecksFixes } from './ChecksPanel'
 
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: vi.fn() }))
 
@@ -58,6 +60,8 @@ const props = {
   ],
   month: 7,
   year: 2026,
+  postCount: 249,
+  rowCount: 249,
   closed: false,
   canEdit: true,
   // Who has a row on the sheet on screen. A finding may name somebody who has
@@ -67,7 +71,67 @@ const props = {
   onShowRow: vi.fn(),
 }
 
+const OVERFLOW = {
+  employee_id: '',
+  kind: 'stat_overflow',
+  detail: 'Sample overflow',
+  count: 38,
+  suggested_post_count: 247,
+}
+const MISSING_DESIGNATION = {
+  employee_id: 'TEST-JOINER',
+  kind: 'no_designation',
+  detail: 'The test joiner needs a designation.',
+}
+const MISSING_NATIONALITY = {
+  employee_id: 'TEST-NATIONALITY',
+  kind: 'no_nationality',
+  detail: 'The test nationality is not recognised.',
+}
+const LEAVE_WARNING = {
+  employee_id: 'TEST-LEAVE',
+  kind: 'overlapping_leave',
+  detail: 'Sample overlapping leave.',
+  leave_id: 42,
+}
+const GUARD: TimesheetDesignationRead = {
+  id: 21,
+  name_en: 'Test guard',
+  name_ar: 'حارس',
+  rank_order: 2,
+  sheet: 'main',
+  active: true,
+  system_key: null,
+}
+const DRIVER: TimesheetDesignationRead = {
+  ...GUARD, id: 22, name_en: 'Test driver', name_ar: 'سائق', rank_order: 1, sheet: 'drivers',
+}
+const INACTIVE: TimesheetDesignationRead = {
+  ...GUARD, id: 23, name_en: 'Inactive designation', active: false,
+}
+
+function checksFixes(overrides: Partial<ChecksFixes> = {}): ChecksFixes {
+  return {
+    designations: [GUARD, DRIVER],
+    designationFixAvailable: true,
+    onAssignDesignation: vi.fn().mockResolvedValue(undefined),
+    onSetPostCount: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  }
+}
+
+function grant(...ids: string[]): void {
+  const capabilities = new Set(ids)
+  vi.mocked(useCapabilities).mockReturnValue({
+    capabilities,
+    isLoading: false,
+    has: (id) => capabilities.has(id),
+  })
+}
+
 describe('ChecksPanel', () => {
+  beforeEach(() => grant())
+
   it('states the starting point of a mid-month joiner and acknowledges it', async () => {
     const onAcknowledge = vi.fn()
     renderPanel(<ChecksPanel {...props} onAcknowledge={onAcknowledge} />)
@@ -118,6 +182,250 @@ describe('ChecksPanel', () => {
     expect(issue.queryByRole('button', { name: /show row/i })).not.toBeInTheDocument()
   })
 
+  it('sets the suggested post count from the issue and waits for the change to finish', async () => {
+    let finish!: () => void
+    const onSetPostCount = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    const user = userEvent.setup()
+    renderPanel(<ChecksPanel {...props} blocking={[OVERFLOW]} fixes={checksFixes({ onSetPostCount })} />)
+
+    const finding = within(screen.getByTestId('check-issue-month-stat_overflow-0'))
+    const fix = finding.getByRole('button', { name: 'Set post count to 247' })
+    expect(fix).toHaveAccessibleDescription(
+      'Rows 248–249 move below the line. This makes room for 38 more leave days.',
+    )
+    await user.click(fix)
+    expect(onSetPostCount).toHaveBeenCalledWith(247)
+    expect(fix).toHaveAttribute('aria-busy', 'true')
+    await user.click(fix)
+    expect(onSetPostCount).toHaveBeenCalledTimes(1)
+    await act(async () => finish())
+    expect(fix).not.toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('group', { name: 'Checks' })).toHaveFocus()
+  })
+
+  it('does not offer an overflow fix without fix callbacks', () => {
+    renderPanel(<ChecksPanel {...props} blocking={[OVERFLOW]} />)
+    expect(screen.queryByRole('button', { name: /set post count/i })).not.toBeInTheDocument()
+  })
+
+  it.each([undefined, null, 249, 250])('does not offer a post count of %s', (suggestion) => {
+    renderPanel(
+      <ChecksPanel
+        {...props}
+        fixes={checksFixes()}
+        blocking={[{ ...OVERFLOW, suggested_post_count: suggestion }]}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: /set post count/i })).not.toBeInTheDocument()
+  })
+
+  it('explains when even zero posts above the line cannot fit the leave', () => {
+    renderPanel(
+      <ChecksPanel
+        {...props}
+        fixes={checksFixes()}
+        blocking={[{ ...OVERFLOW, suggested_post_count: null }]}
+      />,
+    )
+    expect(screen.getByTestId('check-issue-month-stat_overflow-0')).toHaveTextContent(
+      '38 leave days do not fit below the line. Lowering the post count, even to 0, cannot make room for all of them.',
+    )
+  })
+
+  it('offers a zero post count and describes the single row that moves', async () => {
+    const onSetPostCount = vi.fn().mockResolvedValue(undefined)
+    renderPanel(
+      <ChecksPanel
+        {...props}
+        postCount={1}
+        fixes={checksFixes({ onSetPostCount })}
+        blocking={[{ ...OVERFLOW, count: 1, suggested_post_count: 0 }]}
+      />,
+    )
+    const fix = screen.getByRole('button', { name: 'Set post count to 0' })
+    expect(fix).toHaveAccessibleDescription(
+      'Row 1 moves below the line. This makes room for 1 more leave day.',
+    )
+    await userEvent.click(fix)
+    expect(onSetPostCount).toHaveBeenCalledWith(0)
+  })
+
+  it('offers both kinds of replacement and the active catalog, and assigns the chosen designation', async () => {
+    const user = userEvent.setup()
+    const onAssignDesignation = vi.fn().mockResolvedValue(undefined)
+    const removed = {
+      employee_id: 'TEST-REMOVED', name_en: 'Test former guard', last_day: 17,
+      month: 6, year: 2026, end_date: '2026-06-17', designation_id: GUARD.id, designation_en: GUARD.name_en,
+    }
+    const leaving = {
+      employee_id: 'TEST-LEAVING', name_en: 'Test departing driver', day: 17,
+      confirmed: true, designation_id: DRIVER.id, designation_en: DRIVER.name_en,
+    }
+    renderPanel(
+      <ChecksPanel
+        {...props}
+        blocking={[MISSING_DESIGNATION]}
+        removed={[removed, { ...removed, employee_id: 'TEST-INACTIVE', name_en: 'Test inactive', designation_id: INACTIVE.id }]}
+        leaving={[leaving, { ...leaving, employee_id: 'TEST-UNKNOWN', name_en: 'Test unknown', designation_id: 99 }]}
+        fixes={checksFixes({ designations: [GUARD, INACTIVE, DRIVER], onAssignDesignation })}
+      />,
+    )
+
+    const trigger = screen.getByRole('button', { name: 'Assign designation' })
+    await user.click(trigger)
+    const popover = within(screen.getByRole('menu', { name: 'Assign designation' }))
+    const replacements = within(popover.getByRole('group', { name: 'Replace someone who left' }))
+    expect(replacements.getAllByRole('menuitem')).toHaveLength(2)
+    expect(replacements.getByRole('menuitem', { name: 'Test former guard · Test guard' })).toBeInTheDocument()
+    expect(replacements.getByRole('menuitem', { name: 'Test departing driver · Test driver' })).toBeInTheDocument()
+    expect(popover.queryByRole('menuitem', { name: /inactive|unknown/i })).not.toBeInTheDocument()
+    expect(within(popover.getByRole('group', { name: 'All staff' })).getByRole('menuitem', { name: 'Test guard' })).toBeInTheDocument()
+    expect(within(popover.getByRole('group', { name: 'Drivers' })).getByRole('menuitem', { name: 'Test driver' })).toBeInTheDocument()
+
+    await user.click(replacements.getByRole('menuitem', { name: 'Test departing driver · Test driver' }))
+    expect(onAssignDesignation).toHaveBeenCalledWith('TEST-JOINER', DRIVER.id)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Checks' })).toHaveFocus()
+  })
+
+  it('opens and navigates the designation menu by arrow keys, then restores focus on Escape', async () => {
+    const user = userEvent.setup()
+    renderPanel(<ChecksPanel {...props} blocking={[MISSING_DESIGNATION]} fixes={checksFixes()} />)
+
+    const trigger = screen.getByRole('button', { name: 'Assign designation' })
+    trigger.focus()
+    await user.keyboard('{ArrowDown}')
+    const guard = screen.getByRole('menuitem', { name: 'Test guard' })
+    const driver = screen.getByRole('menuitem', { name: 'Test driver' })
+    expect(guard).toHaveFocus()
+    await user.keyboard('{ArrowUp}')
+    expect(driver).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(guard).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
+  it('keeps the focused designation menu open when an earlier issue clears', async () => {
+    const user = userEvent.setup()
+    const first = { ...MISSING_DESIGNATION, employee_id: 'TEST-FIRST' }
+    const fixes = checksFixes()
+    const qc = new QueryClient()
+    const { rerender } = render(wrap(
+      <ChecksPanel {...props} blocking={[first, MISSING_DESIGNATION, OVERFLOW]} fixes={fixes} />,
+      qc,
+    ))
+    const secondLine = within(screen.getByTestId('check-issue-TEST-JOINER-no_designation-1'))
+    await user.click(secondLine.getByRole('button', { name: 'Assign designation' }))
+    const menu = screen.getByRole('menu', { name: 'Assign designation' })
+    const choice = within(menu).getByRole('menuitem', { name: 'Test guard' })
+    expect(choice).toHaveFocus()
+
+    rerender(wrap(<ChecksPanel {...props} blocking={[MISSING_DESIGNATION, OVERFLOW]} fixes={fixes} />, qc))
+
+    expect(menu).toBeInTheDocument()
+    expect(choice).toHaveFocus()
+  })
+
+  it('keeps the post-count fix pending when the overflow count changes mid-save', async () => {
+    const user = userEvent.setup()
+    const onSetPostCount = vi.fn(() => new Promise(() => {}))
+    const fixes = checksFixes({ onSetPostCount })
+    const qc = new QueryClient()
+    const { rerender } = render(wrap(<ChecksPanel {...props} blocking={[OVERFLOW]} fixes={fixes} />, qc))
+    await user.click(screen.getByRole('button', { name: 'Set post count to 247' }))
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
+
+    rerender(wrap(
+      <ChecksPanel
+        {...props}
+        blocking={[{ ...OVERFLOW, detail: 'Other overflow', count: 30, suggested_post_count: 248 }]}
+        fixes={fixes}
+      />,
+      qc,
+    ))
+
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
+  })
+
+  it('shows Arabic subtitles for the catalog and both kinds of replacement in the RTL designation menu', async () => {
+    const originalDir = document.documentElement.dir
+    try {
+      await i18n.changeLanguage('ar')
+      document.documentElement.dir = 'rtl'
+      const user = userEvent.setup()
+      renderPanel(
+        <ChecksPanel
+          {...props}
+          blocking={[MISSING_DESIGNATION]}
+          removed={[{
+            employee_id: 'TEST-REMOVED', name_en: 'Test former guard', last_day: 17,
+            month: 6, year: 2026, end_date: '2026-06-17',
+            designation_id: GUARD.id, designation_ar: 'حارس سابق',
+          }]}
+          leaving={[{
+            employee_id: 'TEST-LEAVING', name_en: 'Test departing driver', day: 17, confirmed: true,
+            designation_id: DRIVER.id, designation_ar: 'سائق مغادر',
+          }]}
+          fixes={checksFixes()}
+        />,
+      )
+
+      const label = i18n.t('timesheet.fix.assignDesignation')
+      await user.click(screen.getByRole('button', { name: label }))
+      const menu = screen.getByRole('menu', { name: label })
+      expect(menu).toHaveAttribute('dir', 'rtl')
+      expect(within(menu).getByText('حارس')).toHaveAttribute('lang', 'ar')
+      const replacements = within(within(menu).getByRole('group', { name: i18n.t('timesheet.fix.replaceDesignation') }))
+      expect(replacements.getByText('حارس سابق')).toHaveAttribute('lang', 'ar')
+      expect(replacements.getByText('سائق مغادر')).toHaveAttribute('lang', 'ar')
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en') })
+      document.documentElement.dir = originalDir
+    }
+  })
+
+  it.each([undefined, checksFixes({ designationFixAvailable: false })])(
+    'hides the designation action with unavailable fixes (%#)',
+    (fixes) => {
+      renderPanel(<ChecksPanel {...props} blocking={[MISSING_DESIGNATION]} fixes={fixes} />)
+      expect(screen.queryByRole('button', { name: 'Assign designation' })).not.toBeInTheDocument()
+    },
+  )
+
+  it('offers the inline nationality picker with employee edit access even without a row to jump to', () => {
+    grant('employees.edit')
+    renderPanel(<ChecksPanel {...props} blocking={[MISSING_NATIONALITY]} fixes={checksFixes()} />)
+    const finding = within(screen.getByTestId('check-issue-TEST-NATIONALITY-no_nationality-0'))
+    expect(finding.getByRole('button', { name: 'Set nationality' })).toBeInTheDocument()
+    expect(finding.queryByRole('button', { name: 'Show row' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the nationality hint instead of a picker without employee edit access', () => {
+    renderPanel(<ChecksPanel {...props} blocking={[MISSING_NATIONALITY]} fixes={checksFixes()} />)
+    expect(screen.queryByRole('button', { name: 'Set nationality' })).not.toBeInTheDocument()
+    expect(screen.getByText('Ask someone who can edit employees to set it')).toBeInTheDocument()
+  })
+
+  it('links a live leave warning even on a closed read-only month with leave view access', () => {
+    grant('leaves.view')
+    renderPanel(
+      <ChecksPanel
+        {...props}
+        closed
+        canEdit={false}
+        warnings={[LEAVE_WARNING, { ...LEAVE_WARNING, kind: 'deleted_leave', leave_id: null }]}
+      />,
+    )
+    expect(screen.getByRole('link', { name: 'Open leave' })).toHaveAttribute('href', '/leaves?open=42')
+  })
+
+  it('does not link a leave without leave view access', () => {
+    renderPanel(<ChecksPanel {...props} warnings={[LEAVE_WARNING]} fixes={checksFixes()} />)
+    expect(screen.queryByRole('link', { name: 'Open leave' })).not.toBeInTheDocument()
+  })
+
   it.each([
     { canEditEmployees: true, closed: false },
     { canEditEmployees: false, closed: false },
@@ -127,11 +435,7 @@ describe('ChecksPanel', () => {
     canEditEmployees,
     closed,
   }) => {
-    vi.mocked(useCapabilities).mockReturnValue({
-      capabilities: new Set(canEditEmployees ? ['employees.edit'] : []),
-      isLoading: false,
-      has: (cap) => canEditEmployees && cap === 'employees.edit',
-    })
+    if (canEditEmployees) grant('employees.edit')
     const detail = 'NAWAF AL BALUSHI: nationality "unknown" is not a recognised country.'
     renderPanel(
       <ChecksPanel

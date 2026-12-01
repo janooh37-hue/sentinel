@@ -32,6 +32,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     // The roster editor's gate (Task 6): the page reads the catalog to know
     // whether there is anything to drop onto, so every case here reaches it.
     listDesignations: vi.fn(),
+    patchTimesheetPeriod: vi.fn(),
+    setTimesheetRoster: vi.fn(),
     listEmployeeNationalities: vi.fn(),
     updateEmployee: vi.fn(),
   },
@@ -61,12 +63,12 @@ vi.mock('@/components/employees/useAttendanceAttention', () => ({
 }))
 
 import { api, ApiError } from '@/lib/api'
-import type { EmployeeNationality, EmployeeRead, TimesheetGridResponse, TimesheetIssue, TimesheetRow } from '@/lib/api'
+import type { EmployeeNationality, EmployeeRead, TimesheetDesignationRead, TimesheetGridResponse, TimesheetIssue, TimesheetRow } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import i18n from '@/lib/i18n'
 
 import { TimesheetPage } from './TimesheetPage'
-import { useSetCell, useTimesheetGrid } from './useTimesheet'
+import { currentMonth, previousMonth, timesheetMonthKey, useSetCell, useTimesheetGrid } from './useTimesheet'
 
 const EMPTY_MONTH: TimesheetGridResponse = {
   year: 2026,
@@ -210,6 +212,30 @@ const DESIGNATION = {
   system_key: null,
 }
 
+const CHECK_FIX_ROW: TimesheetRow = {
+  ...ROW,
+  employee_id: 'TEST-CHECKS',
+  name_en: 'Sample checks employee',
+  designation_id: null,
+  designation_en: null,
+  designation_ar: null,
+  rank_order: null,
+  nationality_en: null,
+}
+const CHECK_FIX_MONTH: TimesheetGridResponse = {
+  ...EMPTY_MONTH,
+  post_count: 3,
+  rows: [CHECK_FIX_ROW],
+  blocking: [
+    { employee_id: '', kind: 'stat_overflow', detail: 'Sample overflow', count: 1, suggested_post_count: 0 },
+    { employee_id: CHECK_FIX_ROW.employee_id, kind: 'no_designation', detail: 'Sample missing designation' },
+    { employee_id: CHECK_FIX_ROW.employee_id, kind: 'no_nationality', detail: 'Sample missing nationality' },
+  ],
+  warnings: [
+    { employee_id: CHECK_FIX_ROW.employee_id, kind: 'amended_leave', detail: 'Sample amended leave', leave_id: 42 },
+  ],
+}
+
 
 
 /** A recomputed blocking check — the kind of fact only the server can supply. */
@@ -240,10 +266,10 @@ function makeQc(): QueryClient {
   })
 }
 
-function renderPage() {
+function renderPage(qc = makeQc()) {
   return render(
     <MemoryRouter>
-      <QueryClientProvider client={makeQc()}>
+      <QueryClientProvider client={qc}>
         <TimesheetPage />
       </QueryClientProvider>
     </MemoryRouter>,
@@ -669,6 +695,35 @@ describe('TimesheetPage side glance', () => {
     getTimesheet.mockResolvedValue(CHECK_MONTH)
   })
 
+  function checksPeriods() {
+    const current = currentMonth()
+    const following = new Date(current.year, current.month, 1)
+    return {
+      original: { ...current, sheet: 'main' } as const,
+      previous: { ...previousMonth(current.year, current.month), sheet: 'main' } as const,
+      next: { year: following.getFullYear(), month: following.getMonth() + 1, sheet: 'main' } as const,
+    }
+  }
+
+  function renderCachedTimesheets(...grids: TimesheetGridResponse[]): QueryClient {
+    const qc = makeQc()
+    qc.setQueryDefaults(['timesheet'], { staleTime: Infinity })
+    for (const grid of grids) qc.setQueryData(timesheetMonthKey(grid), grid)
+    renderPage(qc)
+    return qc
+  }
+
+  // The ES2023 lib predates Promise.withResolvers.
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<T>((fulfill, refuse) => {
+      resolve = fulfill
+      reject = refuse
+    })
+    return { promise, resolve, reject }
+  }
+
   it('seats the glance beside the sheet at 400px, on the codes view', async () => {
     renderPage()
     await screen.findByText('MOHAMMED ASLAM')
@@ -784,6 +839,351 @@ describe('TimesheetPage side glance', () => {
       'true',
     )
     expect(screen.getByText('G7091 SURESH DAS')).toBeInTheDocument()
+  })
+
+  it.each([
+    { reason: 'a viewer has no timesheet edit access', timesheetEdit: false, closedAt: null },
+    { reason: 'the month is closed', timesheetEdit: true, closedAt: '2026-07-31T12:00:00Z' },
+  ])('hides inline mutations but keeps the leave link when $reason', async ({ timesheetEdit, closedAt }) => {
+    const user = userEvent.setup()
+    const capabilities = new Set(['timesheet.view', 'employees.edit', 'leaves.view'])
+    if (timesheetEdit) capabilities.add('timesheet.edit')
+    mockCapabilities.mockReturnValue({
+      capabilities,
+      isLoading: false,
+      has: (cap) => capabilities.has(cap),
+    })
+    getTimesheet.mockResolvedValue({ ...CHECK_FIX_MONTH, closed_at: closedAt })
+    listDesignations.mockResolvedValue([DESIGNATION])
+    renderPage()
+
+    await screen.findByText(CHECK_FIX_ROW.name_en)
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    expect(glance.getByText('No designation')).toBeInTheDocument()
+    expect(glance.queryByRole('button', { name: /set post count|assign designation|set nationality/i })).not.toBeInTheDocument()
+    expect(glance.getByRole('link', { name: 'Open leave' })).toHaveAttribute('href', '/leaves?open=42')
+  })
+
+  it('hides the designation fix until the active catalog arrives', async () => {
+    let finishCatalog!: (catalog: TimesheetDesignationRead[]) => void
+    listDesignations.mockImplementationOnce(() => new Promise((resolve) => { finishCatalog = resolve }))
+    getTimesheet.mockResolvedValue({
+      ...CHECK_FIX_MONTH,
+      blocking: CHECK_FIX_MONTH.blocking.filter(({ kind }) => kind === 'no_designation'),
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText(CHECK_FIX_ROW.name_en)
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    expect(glance.getByText('No designation')).toBeInTheDocument()
+    expect(glance.queryByRole('button', { name: 'Assign designation' })).not.toBeInTheDocument()
+
+    await act(async () => finishCatalog([DESIGNATION]))
+    expect(await glance.findByRole('button', { name: 'Assign designation' })).toBeInTheDocument()
+  })
+
+  it('describes only existing rows when the post count exceeds the roster', async () => {
+    getTimesheet.mockResolvedValue(CHECK_FIX_MONTH)
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText(CHECK_FIX_ROW.name_en)
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    expect(glance.getByRole('button', { name: 'Set post count to 0' })).toHaveAccessibleDescription(
+      'Row 1 moves below the line. This makes room for 1 more leave day.',
+    )
+  })
+
+  it('patches the month from Checks and clears overflow from the returned grid', async () => {
+    const user = userEvent.setup()
+    getTimesheet.mockResolvedValue(CHECK_FIX_MONTH)
+    const patch = vi.mocked(api.patchTimesheetPeriod)
+    patch.mockImplementationOnce(async (params) => ({ ...CHECK_FIX_MONTH, ...params, post_count: 0, blocking: [] }))
+    renderPage()
+
+    await screen.findByText(CHECK_FIX_ROW.name_en)
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(glance.getByRole('button', { name: 'Set post count to 0' }))
+    expect(patch).toHaveBeenCalledWith(getTimesheet.mock.calls[0][0], { post_count: 0 })
+    await waitFor(() => expect(glance.queryByText('Leave does not fit below the line')).not.toBeInTheDocument())
+    expect(glance.getByRole('group', { name: 'Checks' })).toHaveFocus()
+  })
+
+  it.each(['Previous month', 'Drivers'])('keeps the destination sealed when a Checks save completes after selecting %s', async (navigation) => {
+    const user = userEvent.setup()
+    const { original, previous } = checksPeriods()
+    const destination = navigation === 'Drivers' ? { ...original, sheet: 'drivers' } as const : previous
+    const originalGrid = { ...CHECK_FIX_MONTH, ...original }
+    const destinationGrid = {
+      ...CHECK_FIX_MONTH,
+      ...destination,
+      closed_at: '2026-07-31T12:00:00Z',
+      rows: [{ ...CHECK_FIX_ROW, name_en: 'Employee on the closed sheet' }],
+    }
+    const savedGrid = { ...originalGrid, post_count: 0, blocking: [] }
+    const refreshedSibling = { ...destinationGrid, post_count: 0 }
+    getTimesheet.mockResolvedValue(refreshedSibling)
+    const response = deferred<TimesheetGridResponse>()
+    const patch = vi.mocked(api.patchTimesheetPeriod)
+    patch.mockReturnValueOnce(response.promise)
+    const qc = renderCachedTimesheets(originalGrid, destinationGrid)
+
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(glance.getByRole('button', { name: 'Set post count to 0' }))
+    expect(patch).toHaveBeenCalledWith(original, { post_count: 0 })
+
+    await user.click(screen.getByRole('button', { name: navigation }))
+    expect(await screen.findByText('Employee on the closed sheet')).toBeInTheDocument()
+    expect(glance.queryByRole('button', { name: 'Set post count to 0' })).not.toBeInTheDocument()
+    await act(async () => response.resolve(savedGrid))
+    await waitFor(() => expect(qc.isMutating()).toBe(0))
+
+    if (navigation === 'Drivers') {
+      expect(getTimesheet).toHaveBeenCalledExactlyOnceWith(destination)
+      expect(qc.getQueryData(timesheetMonthKey(destination))).toEqual(refreshedSibling)
+    } else {
+      expect(getTimesheet).not.toHaveBeenCalled()
+      expect(qc.getQueryData<TimesheetGridResponse>(timesheetMonthKey(destination))?.closed_at).toBe(destinationGrid.closed_at)
+    }
+    expect(qc.getQueryData(timesheetMonthKey(original))).toEqual(savedGrid)
+    expect(screen.getByText('Employee on the closed sheet')).toBeInTheDocument()
+  })
+
+  it('keeps an identical designation check actionable in the next month while the first save is pending', async () => {
+    const user = userEvent.setup()
+    const { original, next } = checksPeriods()
+    listDesignations.mockResolvedValue([DESIGNATION])
+    const response = deferred<void>()
+    const save = vi.mocked(api.setTimesheetRoster)
+    save.mockReturnValueOnce(response.promise)
+    // A later month can still lack a designation after refreshing, for example
+    // when its own effective-dated assignment clears an earlier one.
+    const nextGrid = { ...CHECK_FIX_MONTH, ...next, rows: [{ ...CHECK_FIX_ROW, name_en: 'Employee in the next month' }] }
+    getTimesheet.mockResolvedValue(nextGrid)
+    const qc = renderCachedTimesheets({ ...CHECK_FIX_MONTH, ...original }, nextGrid)
+
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(await glance.findByRole('button', { name: 'Assign designation' }))
+    await user.click(screen.getByRole('menuitem', { name: DESIGNATION.name_en }))
+    expect(save).toHaveBeenCalledWith({
+      year: original.year,
+      month: original.month,
+      assignments: [{ employee_id: CHECK_FIX_ROW.employee_id, designation_id: DESIGNATION.id }],
+    })
+    expect(glance.getByRole('button', { name: /^saving/i })).toHaveAttribute('aria-busy', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Next month' }))
+    expect(screen.getByText('Employee in the next month')).toBeInTheDocument()
+    const nextFix = glance.getByRole('button', { name: 'Assign designation' })
+    expect(nextFix).toHaveAttribute('aria-busy', 'false')
+    nextFix.focus()
+
+    await act(async () => response.resolve())
+    await waitFor(() => expect(qc.isMutating()).toBe(0))
+    expect(nextFix).toHaveFocus()
+    await user.click(nextFix)
+    expect(screen.getByRole('menuitem', { name: DESIGNATION.name_en })).toBeInTheDocument()
+  })
+
+  it('refreshes a cached future designation check after a roster fix without invalidating earlier or other data', async () => {
+    const user = userEvent.setup()
+    const { original, previous, next } = checksPeriods()
+    const futureDrivers = { ...next, sheet: 'drivers' } as const
+    const monthOnlyIssue = {
+      ...CHECK_FIX_MONTH,
+      blocking: CHECK_FIX_MONTH.blocking.filter(({ kind }) => kind === 'no_designation'),
+      warnings: [],
+    }
+    getTimesheet.mockImplementation(async (params) => ({
+      ...monthOnlyIssue,
+      ...params,
+      rows: [{ ...CHECK_FIX_ROW, designation_id: DESIGNATION.id }],
+      blocking: [],
+    }))
+    listDesignations.mockResolvedValue([DESIGNATION])
+    vi.mocked(api.setTimesheetRoster).mockResolvedValueOnce(undefined)
+    const qc = renderCachedTimesheets(
+      { ...monthOnlyIssue, ...previous },
+      { ...monthOnlyIssue, ...original },
+      { ...monthOnlyIssue, ...next },
+      { ...monthOnlyIssue, ...futureDrivers },
+    )
+    const otherKey = ['timesheet', 'overview']
+    qc.setQueryData(otherKey, {})
+
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(await glance.findByRole('button', { name: 'Assign designation' }))
+    await user.click(screen.getByRole('menuitem', { name: DESIGNATION.name_en }))
+    const allClear = '✓ Every check passed. Both workbooks are ready.'
+    expect(await glance.findByText(allClear)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next month' }))
+    expect(await glance.findByText(allClear)).toBeInTheDocument()
+    expect(glance.queryByRole('button', { name: 'Assign designation' })).not.toBeInTheDocument()
+    expect(qc.getQueryState(timesheetMonthKey(futureDrivers))?.isInvalidated).toBe(true)
+    expect(qc.getQueryState(timesheetMonthKey(previous))?.isInvalidated).toBe(false)
+    expect(qc.getQueryState(otherKey)?.isInvalidated).toBe(false)
+  })
+
+  it.each([
+    { action: 'Set post count to 0', navigate: false },
+    { action: 'Assign designation', navigate: false },
+    { action: 'Set post count to 0', navigate: true },
+    { action: 'Assign designation', navigate: true },
+  ])('refreshes the sealed submission after refusing "$action" (navigates: $navigate)', async ({ action, navigate }) => {
+    const user = userEvent.setup()
+    const { original, next } = checksPeriods()
+    const originalGrid = { ...CHECK_FIX_MONTH, ...original }
+    const sealed = { ...originalGrid, closed_at: '2026-07-31T12:00:00Z' }
+    getTimesheet.mockResolvedValue(sealed)
+    listDesignations.mockResolvedValue([DESIGNATION])
+    const rosterResponse = deferred<void>()
+    const patchResponse = deferred<TimesheetGridResponse>()
+    const isRoster = action === 'Assign designation'
+    if (isRoster) vi.mocked(api.setTimesheetRoster).mockReturnValueOnce(rosterResponse.promise)
+    else vi.mocked(api.patchTimesheetPeriod).mockReturnValueOnce(patchResponse.promise)
+    const activeResponse = isRoster ? rosterResponse : patchResponse
+    const qc = renderCachedTimesheets(originalGrid, { ...CHECK_FIX_MONTH, ...next })
+
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(await glance.findByRole('button', { name: action }))
+    if (isRoster) await user.click(screen.getByRole('menuitem', { name: DESIGNATION.name_en }))
+    expect(glance.getByRole('button', { name: /^saving/i })).toHaveAttribute('aria-busy', 'true')
+
+    if (navigate) await user.click(screen.getByRole('button', { name: 'Next month' }))
+    await act(async () => activeResponse.reject(new ApiError(409, 'TIMESHEET_CLOSED', 'The submitted month is sealed.')))
+    await waitFor(() => expect(qc.isMutating()).toBe(0))
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(isRoster
+      ? 'This month is closed — the grid is frozen as printed.'
+      : 'The submitted month is sealed.')
+
+    if (navigate) {
+      expect(getTimesheet).not.toHaveBeenCalled()
+      expect(glance.getByRole('button', { name: action })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Previous month' }))
+    }
+    await waitFor(() => expect(getTimesheet).toHaveBeenCalledExactlyOnceWith(original))
+    await waitFor(() => expect(glance.queryByRole('button', { name: action })).not.toBeInTheDocument())
+    expect(qc.getQueryData<TimesheetGridResponse>(timesheetMonthKey(original))?.closed_at).toBe(sealed.closed_at)
+  })
+
+  it('offers ranked active designations from both sheets and saves one assignment outside the roster draft', async () => {
+    const user = userEvent.setup()
+    const driver = { ...DESIGNATION, id: 2, name_en: 'Test driving post', sheet: 'drivers', rank_order: 2 }
+    const extraMain = { ...DESIGNATION, id: 3, name_en: 'Test alternate post', rank_order: 3 }
+    const inactive = { ...DESIGNATION, id: 4, name_en: 'Test retired post', active: false }
+    const firstDriver = { ...driver, id: 5, name_en: 'Test lead driver', rank_order: 1 }
+    const leaver = {
+      ...CHECK_FIX_ROW,
+      employee_id: 'TEST-LEAVER',
+      name_en: 'Sample departing employee',
+      nationality_en: 'India',
+      designation_id: DESIGNATION.id,
+      designation_en: DESIGNATION.name_en,
+      designation_ar: DESIGNATION.name_ar,
+      rank_order: DESIGNATION.rank_order,
+      left_day: 17,
+      row_no: 2,
+    }
+    listDesignations.mockResolvedValue([driver, extraMain, inactive, firstDriver, DESIGNATION])
+    getTimesheet.mockResolvedValue({
+      ...CHECK_FIX_MONTH,
+      rows: [CHECK_FIX_ROW, leaver],
+      blocking: CHECK_FIX_MONTH.blocking.filter(({ kind }) => kind === 'no_designation'),
+    })
+    const save = vi.mocked(api.setTimesheetRoster)
+    save.mockImplementation(async () => {
+      getTimesheet.mockResolvedValue({ ...CHECK_FIX_MONTH, rows: [leaver], blocking: [] })
+    })
+    renderPage()
+
+    await screen.findByText(CHECK_FIX_ROW.name_en)
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(screen.getByRole('button', { name: 'Edit roster' }))
+    expect(glance.queryByRole('button', { name: 'Assign designation' })).not.toBeInTheDocument()
+    await user.click(within(screen.getByRole('group', { name: 'Edit roster' })).getByRole('button', { name: 'Cancel' }))
+    await user.click(glance.getByRole('button', { name: 'Assign designation' }))
+    const menu = within(screen.getByRole('menu', { name: 'Assign designation' }))
+    expect(menu.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual([
+      'Replace someone who left', 'All staff', 'Drivers',
+    ])
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      `${leaver.name_en} · ${leaver.designation_en}`,
+      DESIGNATION.name_en,
+      extraMain.name_en,
+      firstDriver.name_en,
+      driver.name_en,
+    ])
+    await user.click(menu.getByRole('menuitem', { name: driver.name_en }))
+    const { year, month } = getTimesheet.mock.calls[0][0]
+    expect(save).toHaveBeenCalledWith({
+      year,
+      month,
+      assignments: [{ employee_id: CHECK_FIX_ROW.employee_id, designation_id: driver.id }],
+    })
+    await waitFor(() => expect(glance.queryByText('No designation')).not.toBeInTheDocument())
+    expect(glance.getByRole('group', { name: 'Checks' })).toHaveFocus()
+  })
+
+  it('reports an inactive designation once in local copy and reloads the catalog and month', async () => {
+    const user = userEvent.setup()
+    listDesignations.mockResolvedValueOnce([DESIGNATION]).mockResolvedValue([])
+    getTimesheet.mockResolvedValue({
+      ...CHECK_FIX_MONTH,
+      blocking: CHECK_FIX_MONTH.blocking.filter(({ kind }) => kind === 'no_designation'),
+    })
+    vi.mocked(api.setTimesheetRoster).mockRejectedValueOnce(
+      new ApiError(422, 'DESIGNATION_INACTIVE', 'Roster assignments require active designations.'),
+    )
+    renderPage()
+
+    await screen.findByText(CHECK_FIX_ROW.name_en)
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(await glance.findByRole('button', { name: 'Assign designation' }))
+    await user.click(screen.getByRole('menuitem', { name: DESIGNATION.name_en }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'That designation no longer takes new assignments — the catalog has been reloaded.',
+    ))
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(listDesignations).toHaveBeenCalledTimes(2)
+    expect(getTimesheet).toHaveBeenCalledTimes(2)
+    expect(glance.getByText('No designation')).toBeInTheDocument()
+    await waitFor(() => expect(glance.queryByRole('button', { name: 'Assign designation' })).not.toBeInTheDocument())
+  })
+
+  it('returns focus to Checks after saving nationality from its inline picker', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listEmployeeNationalities).mockResolvedValue(COUNTRIES)
+    getTimesheet.mockResolvedValue(NATIONALITY_MONTH)
+    vi.mocked(api.updateEmployee).mockImplementationOnce(async () => {
+      getTimesheet.mockResolvedValue({ ...EMPTY_MONTH, rows: [{ ...ROW, nationality_en: 'Jordan' }] })
+      return SAVED_EMPLOYEE
+    })
+    renderPage()
+
+    await screen.findByTestId('timesheet-row')
+    const glance = within(screen.getByTestId('timesheet-glance'))
+    await user.click(glance.getByRole('button', { name: /^checks/i }))
+    await user.click(glance.getByRole('button', { name: 'Set nationality' }))
+    const search = screen.getByRole('combobox', { name: 'Search countries' })
+    await user.type(search, 'jordan')
+    await screen.findByRole('option', { name: /jordan/i })
+    await user.keyboard('{ArrowDown}{Enter}')
+
+    expect(await glance.findByText(/every check passed/i)).toBeInTheDocument()
+    expect(glance.getByRole('group', { name: 'Checks' })).toHaveFocus()
   })
 
   it('filters from the bottom panel and the side through one page filter', async () => {
@@ -973,8 +1373,9 @@ describe('TimesheetPage side glance', () => {
       await user.click(screen.getByRole('button', { name: /يجب إصلاحه قبل التنزيل/ }))
       expect(scroll.mock.contexts).toContain(screen.getByTestId('timesheet-body'))
       expect(scroll).toHaveBeenCalledWith({ block: 'start', inline: 'nearest' })
-      expect(screen.getByText('اختر دولة هذا الموظف')).toBeInTheDocument()
-      await user.click(screen.getByText(/الجنسية غير معروفة/))
+      const glance = within(screen.getByTestId('timesheet-glance'))
+      expect(glance.getByRole('button', { name: 'تحديد الجنسية' })).toBeInTheDocument()
+      await user.click(glance.getByText(/الجنسية غير معروفة/))
 
       const panel = screen.getByRole('region', { name: 'كشف موظف' })
       const trigger = within(panel).getByRole('button', { name: 'تحديد الجنسية' })

@@ -53,6 +53,7 @@ import { TimesheetGlance, type GlanceTab } from './TimesheetGlance'
 import { DesignationRenameControl, TimesheetRosterEditor } from './TimesheetRosterEditor'
 import { MonthStepper, TimesheetToolbar, type TimesheetDensity } from './TimesheetToolbar'
 import { type Code, type CodeSlug, isCode, slugOf } from './codes'
+import type { ChecksFixes } from './panels/ChecksPanel'
 import { TimesheetCodeFilterBar } from './TimesheetCodeFilterBar'
 import { buildTimesheetCodeIndex } from './timesheetCodeIndex'
 import { applyRosterDraft, type RosterDraft } from './rosterDraft'
@@ -219,16 +220,17 @@ export function TimesheetPage(): React.JSX.Element {
   }, [params])
   const sibling = useTimesheetGrid(siblingParams, roster.editing)
   const setCell = useSetCell(params)
-  const period = usePatchPeriod(params)
+  const period = usePatchPeriod()
   const closeMonth = useCloseMonth(params)
   const reopenMonth = useReopenMonth(params)
   const acknowledge = useAcknowledgeStart(params)
   const monthFile = useTimesheetDownload()
   const employeeFile = useEmployeeSheetDownload()
   const catalog = useTimesheetDesignations()
-  // Quiet: the editor keeps the refused draft on screen and prints the reason
-  // beside it, so the hook's own toast would be the same sentence twice.
+  // Each roster surface reports its own refusal: an inline error for the
+  // draft editor, a toast for checks.
   const rosterWrite = useSetTimesheetRoster({ quiet: true })
+  const rosterFixWrite = useSetTimesheetRoster({ quiet: true })
   // The switcher's badge: the same count the Attendance tab carries on every
   // other page in the section, so the number never depends on the way in.
   const attendance = useAttendanceAttention()
@@ -268,6 +270,45 @@ export function TimesheetPage(): React.JSX.Element {
     [filterMatches],
   )
 
+  // Checks can resolve a designation into either workbook; draft drop targets
+  // below are still restricted to the workbook being edited.
+  const activeDesignations = useMemo(() => {
+    if (!catalog.data) return NO_DESIGNATIONS
+    return catalog.data
+      .filter((designation) => designation.active)
+      .sort((a, b) => Number(a.sheet !== 'main') - Number(b.sheet !== 'main')
+        || a.rank_order - b.rank_order || a.id - b.id)
+  }, [catalog.data])
+
+  const { refetch: refetchCatalog } = catalog
+  const { refetch: refetchGrid } = grid
+  const reportRosterError = useCallback((err: unknown, report: (message: string) => void) => {
+    const key = timesheetRosterErrorKey(err)
+    report(key === null ? apiErrorMessage(err) : t(key))
+    if (isStaleRosterError(err)) {
+      void refetchCatalog()
+      void refetchGrid()
+    }
+  }, [refetchCatalog, refetchGrid, t])
+
+  const fixes: ChecksFixes | undefined = canEdit && !grid.closed ? {
+    designations: activeDesignations,
+    onAssignDesignation: async (employeeId, designationId) => {
+      try {
+        await rosterFixWrite.mutateAsync({
+          year: params.year,
+          month: params.month,
+          assignments: [{ employee_id: employeeId, designation_id: designationId }],
+        })
+      } catch (err) {
+        reportRosterError(err, toast.error)
+        throw err
+      }
+    },
+    onSetPostCount: (postCount) => period.mutateAsync({ params, payload: { post_count: postCount } }),
+    designationFixAvailable: !roster.editing && activeDesignations.length > 0,
+  } : undefined
+
   /**
    * The valid targets: active designations of the workbook on screen, in
    * printed rank order (design §"Draft and save" — "Only designations
@@ -279,12 +320,10 @@ export function TimesheetPage(): React.JSX.Element {
    * done while the Drivers sheet is selected, because a Drivers designation is
    * a target only then.
    */
-  const designations = useMemo(() => {
-    const all = catalog.data ?? NO_DESIGNATIONS
-    return all
-      .filter((each) => each.active && each.sheet === params.sheet)
-      .sort((a, b) => a.rank_order - b.rank_order || a.id - b.id)
-  }, [catalog.data, params.sheet])
+  const designations = useMemo(
+    () => activeDesignations.filter((designation) => designation.sheet === params.sheet),
+    [activeDesignations, params.sheet],
+  )
 
   /**
    * Roster editing needs all three: the permission, an open month, and a
@@ -679,8 +718,8 @@ export function TimesheetPage(): React.JSX.Element {
   )
 
   const onSetPostCount = useCallback(
-    (postCount: number) => period.mutate({ post_count: postCount }),
-    [period],
+    (postCount: number) => period.mutate({ params, payload: { post_count: postCount } }),
+    [params, period],
   )
 
   /**
@@ -779,25 +818,10 @@ export function TimesheetPage(): React.JSX.Element {
       },
       {
         onSuccess: () => setRoster({ editing: false, draft: NO_DRAFT }),
-        onError: (err) => {
-          // A refusal this surface has words for is read in the interface's
-          // own language; anything else keeps the server's sentence, which at
-          // least says what happened.
-          const key = timesheetRosterErrorKey(err)
-          setRosterError(key === null ? apiErrorMessage(err) : t(key))
-          // A stale catalog or a vanished employee means the bands and the rows
-          // themselves were wrong, not just the write — and the sentence for
-          // each of them promises a reload — so both queries are refetched. The
-          // draft and the mode stay, because the operator's intent is still
-          // valid (design §"Failure and empty states").
-          if (isStaleRosterError(err)) {
-            void catalog.refetch()
-            void grid.refetch()
-          }
-        },
+        onError: (err) => reportRosterError(err, setRosterError),
       },
     )
-  }, [catalog, grid, params.month, params.year, roster.draft, rosterWrite, t])
+  }, [params.month, params.year, reportRosterError, roster.draft, rosterWrite])
 
   /** The rollback: the query result was never touched, so this is all it takes. */
   const onCancelRoster = useCallback(() => {
@@ -1298,7 +1322,11 @@ export function TimesheetPage(): React.JSX.Element {
           filterDisabled={roster.editing}
           year={params.year}
           month={params.month}
+          sheet={params.sheet}
           closed={grid.closed}
+          postCount={grid.postCount}
+          rowCount={grid.rows.length}
+          fixes={fixes}
           canEdit={canEdit}
           onTab={onGlanceTab}
           onCollapse={onGlanceCollapse}

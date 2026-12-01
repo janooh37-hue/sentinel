@@ -222,8 +222,17 @@ def test_a_warning_may_name_someone_with_no_row(client, db_session):
     assert [row["employee_id"] for row in body["rows"]] == []
     warning = next(item for item in body["warnings"] if item["kind"] == "departed_but_active")
     assert warning["employee_id"] == "G1002"
-    assert set(warning) == {"employee_id", "kind", "detail", "count"}
+    assert set(warning) == {
+        "employee_id",
+        "kind",
+        "detail",
+        "count",
+        "suggested_post_count",
+        "leave_id",
+    }
     assert warning["count"] is None
+    assert warning["suggested_post_count"] is None
+    assert warning["leave_id"] is None
     removed = body["removed"][0]
     assert set(removed) == {f.name for f in fields(svc.Removed)}
     assert (removed["employee_id"], removed["last_day"], removed["month"], removed["year"]) == (
@@ -232,6 +241,34 @@ def test_a_warning_may_name_someone_with_no_row(client, db_session):
         6,
         2026,
     )
+    assert (removed["designation_id"], removed["designation_en"], removed["designation_ar"]) == (
+        designation.id,
+        designation.name_en,
+        designation.name_ar,
+    )
+
+
+def test_grid_returns_the_overflow_fix_and_the_live_leave_id(client, db_session):
+    _guard(db_session)
+    leave = Leave(
+        employee_id="G1001",
+        leave_type="Unknown",
+        start_date=date(2026, 7, 1),
+        end_date=date(2026, 7, 1),
+        days=1,
+        status="Approved",
+    )
+    db_session.add(leave)
+    db_session.commit()
+
+    grid = client.get("/api/v1/timesheet/2026/7").json()
+    (blocking,) = grid["blocking"]
+    assert blocking["kind"] == "stat_overflow"
+    assert blocking["suggested_post_count"] == 0
+    assert blocking["detail"] == "1 leave day does not fit below the line. Set the post count to 0."
+    (warning,) = grid["warnings"]
+    assert warning["kind"] == "unknown_leave"
+    assert warning["leave_id"] == leave.id
 
 
 def test_an_impossible_month_is_refused_not_a_500(client):
@@ -326,8 +363,10 @@ def test_leave_that_does_not_fit_below_the_line_blocks_export_and_close(client, 
         {
             "employee_id": "",
             "kind": "stat_overflow",
-            "detail": "3 leave days do not fit below the line. Lower the post count.",
+            "detail": "3 leave days do not fit below the line. Set the post count to 0.",
             "count": 3,
+            "suggested_post_count": 0,
+            "leave_id": None,
         }
     ]
 
@@ -341,7 +380,7 @@ def test_leave_that_does_not_fit_below_the_line_blocks_export_and_close(client, 
                 "sheet": "main",
                 "employee_id": "",
                 "kind": "stat_overflow",
-                "detail": "3 leave days do not fit below the line. Lower the post count.",
+                "detail": "3 leave days do not fit below the line. Set the post count to 0.",
                 "count": 3,
             }
         ]

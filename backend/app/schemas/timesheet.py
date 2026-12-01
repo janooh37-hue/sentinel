@@ -40,13 +40,19 @@ class TimesheetIssue(ORMBase):
     no row in the same response (a departure, or someone hired after the seal).
     ``stat_overflow`` is about the whole month: its ``employee_id`` is ``""`` and
     ``count`` carries the leave days that did not fit below the post line, so the
-    page can say it in either language. ``count`` is ``None`` for every other kind.
+    page can say it in either language. ``suggested_post_count`` is the largest
+    count that fits all the leave, or ``None`` if even zero posts cannot fit it.
+    Both fields are ``None`` for every other kind. ``leave_id`` points to the
+    live leave behind an unknown, overlapping or amended leave warning; a
+    deleted leave cannot be opened.
     """
 
     employee_id: str
     kind: str
     detail: str
     count: int | None = None
+    suggested_post_count: int | None = None
+    leave_id: int | None = None
 
 
 class TimesheetCellEdit(ORMBase):
@@ -58,7 +64,7 @@ class TimesheetCellEdit(ORMBase):
 
 
 class TimesheetRemoved(ORMBase):
-    """Someone who finished last month and is therefore off this roster."""
+    """Someone off this roster, with the designation held in their departure month."""
 
     employee_id: str
     name_en: str
@@ -66,6 +72,9 @@ class TimesheetRemoved(ORMBase):
     last_day: int
     month: int
     year: int
+    designation_id: int | None = None
+    designation_en: str | None = None
+    designation_ar: str | None = None
 
 
 class TimesheetRow(ORMBase):

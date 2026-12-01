@@ -160,6 +160,30 @@ const KEYS = [
   'timesheet.statOverflow_few',
   'timesheet.statOverflow_many',
   'timesheet.statOverflow_other',
+  'timesheet.fix.setPostCount',
+  'timesheet.fix.moveRows_zero',
+  'timesheet.fix.moveRows_one',
+  'timesheet.fix.moveRows_two',
+  'timesheet.fix.moveRows_few',
+  'timesheet.fix.moveRows_many',
+  'timesheet.fix.moveRows_other',
+  'timesheet.fix.postCountLeaveUnknown',
+  'timesheet.fix.postCountLeave_zero',
+  'timesheet.fix.postCountLeave_one',
+  'timesheet.fix.postCountLeave_two',
+  'timesheet.fix.postCountLeave_few',
+  'timesheet.fix.postCountLeave_many',
+  'timesheet.fix.postCountLeave_other',
+  'timesheet.fix.postCountNoFit_zero',
+  'timesheet.fix.postCountNoFit_one',
+  'timesheet.fix.postCountNoFit_two',
+  'timesheet.fix.postCountNoFit_few',
+  'timesheet.fix.postCountNoFit_many',
+  'timesheet.fix.postCountNoFit_other',
+  'timesheet.fix.assignDesignation',
+  'timesheet.fix.replaceDesignation',
+  'timesheet.fix.noDesignations',
+  'timesheet.fix.openLeave',
   // The dock and its five panels (Task 9): the four group labels, the
   // two-block rule, the whole-workbook tally, every preflight `kind` the
   // backend can emit, the roster-movement sentences, the G-number picker with
@@ -470,6 +494,20 @@ describe('timesheet i18n parity', () => {
       await i18n.changeLanguage('en')
     }
   })
+
+  it('uses the Arabic dual for exactly two moved rows', () => {
+    expect(i18n.t('timesheet.fix.moveRows', { lng: 'ar', count: 2, rows: '248–249' })).toBe(
+      'ينتقل الصفّان <num>248–249</num> إلى أسفل الخط.',
+    )
+  })
+
+  it.each(['zero', 'one', 'two', 'few', 'many', 'other'])(
+    'isolates the Arabic moved row numbers in the %s form',
+    (form) => {
+      const value = get(ar as unknown as Rec, `timesheet.fix.moveRows_${form}`)
+      expect(value).toContain('<num>{{rows}}</num>')
+    },
+  )
 
   /**
    * The two cross-workbook sentences an Arabic reviewer corrected. Both were
