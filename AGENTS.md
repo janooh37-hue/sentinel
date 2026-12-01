@@ -60,7 +60,7 @@ Reviewer prompts live in `.codex/agents/<name>.toml` (outside Codex, pass `devel
 
 ## Pointers
 
-- **Skills:** author in `.agents/skills/<name>/SKILL.md`, then run `scripts/sync_claude_skills.py` to keep `.claude/skills/` in sync (CI checks `--check`).
+- **Skills:** author in `.agents/skills/<name>/SKILL.md`. `.claude/skills/<name>/SKILL.md` is a generated pointer file holding only that skill's front matter; run `scripts/sync_claude_skills.py` after adding a skill or changing its front matter (CI checks `--check`). A body-only edit leaves the pointer files unchanged.
 - **Plans:** keep planning docs in `mockups/plan/`.
 - **Sentinel quality campaign:** read `mockups/plan/sentinel-quality-campaign.md` (or issue #203 if missing) before campaign work.
 - **Product & UI tokens:** read `PRODUCT.md` and `DESIGN.md` when present.
