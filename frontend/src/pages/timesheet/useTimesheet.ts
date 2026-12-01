@@ -31,6 +31,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import type {
   TimesheetDesignationCreate,
   TimesheetDesignationUpdate,
@@ -710,18 +711,7 @@ export const employeeWorkbookName = (
  * name, which is how the wrong file gets sent to a client.
  */
 function saveBlob(file: { blob: Blob; filename: string }): void {
-  const url = URL.createObjectURL(file.blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = file.filename
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  // Deferred one task: Firefox CANCELS the download when the blob URL is
-  // revoked before the download's own fetch has begun, and the operator gets
-  // neither a file nor an error. Chrome tolerates the synchronous revoke, which
-  // is exactly why this would have shipped unnoticed.
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  saveOrShareBlob(file.blob, file.filename)
 }
 
 type TimesheetDownloadArgs = TimesheetParams & { variant: TimesheetVariant; force?: boolean }

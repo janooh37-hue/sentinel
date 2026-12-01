@@ -30,6 +30,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { downloadOrShareUrl, isIosStandalonePwa, saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { currentVersionOf, paperUrl } from '@/pages/books/recordPapers'
 import { PermitAccessBadge } from './PermitAccessBadge'
 import {
@@ -279,22 +280,20 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
       toast.error(apiErrorMessage(err), { id: toastId, reference: permit?.permit_no ?? undefined }),
   })
 
-  const openBlob = async (fetcher: () => Promise<Blob>): Promise<void> => {
+  const openBlob = async (fetcher: () => Promise<Blob>, fallbackName: string): Promise<void> => {
     try {
       const blob = await fetcher()
-      const url = URL.createObjectURL(blob)
-      window.open(url, '_blank', 'noopener')
-      // Reclaim the blob once the new tab has had time to load it.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      saveOrShareBlob(blob, fallbackName, { openInTab: true, revokeAfterMs: 60_000 })
     } catch (err) {
       onErr(err)
     }
   }
-  const previewDoc = (): Promise<void> => openBlob(() => api.fetchPermitDocumentBlob(permitId))
+  const permitSlug = permit?.permit_no ?? `permit-${permitId}`
+  const previewDoc = (): Promise<void> => openBlob(() => api.fetchPermitDocumentBlob(permitId), `${permitSlug}.pdf`)
   const previewPersonDoc = (personId: number): Promise<void> =>
-    openBlob(() => api.fetchPersonDocumentBlob(permitId, personId))
+    openBlob(() => api.fetchPersonDocumentBlob(permitId, personId), `${permitSlug}-person-${personId}.pdf`)
   const previewVehicleDoc = (vehicleId: number): Promise<void> =>
-    openBlob(() => api.fetchVehicleDocumentBlob(permitId, vehicleId))
+    openBlob(() => api.fetchVehicleDocumentBlob(permitId, vehicleId), `${permitSlug}-vehicle-${vehicleId}.pdf`)
 
   const handleScanId = async (file: File): Promise<void> => {
     try {
@@ -332,7 +331,11 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
         ? paperUrl({ documentId: latest.document_id, signed: Boolean(latest.signed_pdf_url) })
         : null
       if (pdfUrl) {
-        window.open(pdfUrl, '_blank', 'noopener')
+        if (isIosStandalonePwa()) {
+          downloadOrShareUrl(pdfUrl, `${book.ref_number}${latest?.signed_pdf_url ? '-signed' : ''}.pdf`)
+        } else {
+          window.open(pdfUrl, '_blank', 'noopener')
+        }
       } else {
         toast.error(t('permits.printNoPdf'))
       }

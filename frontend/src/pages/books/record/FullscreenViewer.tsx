@@ -14,6 +14,7 @@ import { Download, Minus, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { DocumentState } from '@/components/books/DocumentState'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { useFocusTrap } from '@/lib/useFocusTrap'
 import { cn } from '@/lib/utils'
 
@@ -160,7 +161,14 @@ export function FullscreenViewer({
           </>
         ) : null}
         {paper ? (
-          <a href={paper.downloadUrl} download={paper.filename} className={barBtn}>
+          <a
+            href={paper.downloadUrl}
+            download={paper.filename}
+            onClick={(e) => {
+              interceptPwaFileClick(e, paper.downloadUrl, paper.filename)
+            }}
+            className={barBtn}
+          >
             <Download className="h-4 w-4" aria-hidden />
             {t('books.paper.download')}
           </a>

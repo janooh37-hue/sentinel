@@ -9,6 +9,7 @@
  */
 import { api, type ApprovalLogItem } from '@/lib/api'
 import { currentBookDocId } from '@/lib/bookDocument'
+import { downloadOrShareUrl } from '@/lib/pwaFileTransfer'
 
 export type PaperKind = 'generated' | 'signed' | 'scan' | 'imported'
 
@@ -262,14 +263,9 @@ export function paperResetSignature(book: Pick<BookLike, 'id' | 'approval_state'
   return `${book.id}:${book.approval_state}:${papers.map(paperKey).join()}`
 }
 
-/** Saves a paper through a transient anchor (the same `download` the viewer uses). */
+/** Saves a paper through a transient anchor (or native Share Sheet on iOS standalone PWA). */
 export function downloadPaper(paper: Paper): void {
-  const a = document.createElement('a')
-  a.href = paper.downloadUrl
-  a.download = paper.filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
+  downloadOrShareUrl(paper.downloadUrl, paper.filename)
 }
 
 /**

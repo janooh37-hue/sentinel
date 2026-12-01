@@ -33,6 +33,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import { WordSessionActions } from '@/components/books/BookWordActions'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 import type { ActionId, ReasonKey } from '../recordNextStep'
 import type { RecordPieceProps } from './recordActions'
@@ -61,6 +62,7 @@ interface DockAction {
   fullLabel?: string
   onClick?: () => void
   href?: string
+  downloadName?: string
   disabled?: boolean
   pending?: boolean
   /** Why it cannot run: the button stays focusable and the reason prints above the dock. */
@@ -262,6 +264,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           icon: <Download className={ICON} aria-hidden="true" />,
           label: t('books.record.downloadSigned'),
           href: current?.signed_pdf_url ?? undefined,
+          downloadName: book?.ref_number ? `${book.ref_number}-signed.pdf` : 'signed-document.pdf',
         }
       case 'reroute':
         return {
@@ -322,13 +325,17 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
       </>
     )
     if (a.href && !a.disabled) {
+      const href = a.href
       return (
         <a
           key={a.id}
           data-dock-primary={a === primary ? '' : undefined}
-          href={a.href}
+          href={href}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(e) => {
+            interceptPwaFileClick(e, href, a.downloadName)
+          }}
           className={className}
           {...hiddenProps}
         >

@@ -34,6 +34,7 @@ import { api, apiErrorMessage } from '@/lib/api'
 import type { EmployeeLookupItem, LedgerEntryRead } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { base64PdfToFile, desiredRefPdfDocIds, mergeFiles } from '@/lib/refPdfAttachments'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useIdentity } from '@/lib/useIdentity'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -202,16 +203,10 @@ const PREVIEWABLE_TYPES: Record<string, true> = {
 /** Let the operator check an attachment before handoff: passive types open in
  *  a new tab; anything else is downloaded, never rendered in the app's origin. */
 function openFile(file: File): void {
-  const url = URL.createObjectURL(file)
-  if (Object.hasOwn(PREVIEWABLE_TYPES, file.type)) {
-    window.open(url, '_blank', 'noopener')
-  } else {
-    const link = document.createElement('a')
-    link.href = url
-    link.download = file.name
-    link.click()
-  }
-  window.setTimeout(() => URL.revokeObjectURL(url), PREVIEW_URL_TTL_MS)
+  saveOrShareBlob(file, file.name, {
+    openInTab: Object.hasOwn(PREVIEWABLE_TYPES, file.type),
+    revokeAfterMs: PREVIEW_URL_TTL_MS,
+  })
 }
 
 // ─── component ───────────────────────────────────────────────────────────────

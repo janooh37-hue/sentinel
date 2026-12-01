@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage } from '@/lib/api'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { Button } from '@/components/ui/button'
 
 import { addDays } from './report/fmt'
@@ -98,9 +99,7 @@ export function NsControls({
 
   function handleViewCert(): void {
     void api.fetchLeaveCertificateBlob(row.id).then((blob) => {
-      const url = URL.createObjectURL(blob)
-      window.open(url)
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      saveOrShareBlob(blob, `leave-certificate-${row.id}.pdf`, { openInTab: true, revokeAfterMs: 1000 })
     })
   }
 

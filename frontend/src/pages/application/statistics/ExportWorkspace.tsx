@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api, apiErrorMessage, type InmatePopulation, type InmateRegisterMonth } from '@/lib/api'
 import { copyTable } from '@/lib/copyTable'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 
 import { RegisterDocument } from './RegisterDocument'
@@ -23,15 +24,7 @@ const MM_IN_PX = 96 / 25.4
 const ZOOM_STEPS = [50, 75, 100] as const
 
 function saveBlob(file: { blob: Blob; filename: string }): void {
-  const url = URL.createObjectURL(file.blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = file.filename
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  // Firefox must get one task to begin the download before its object URL dies.
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  saveOrShareBlob(file.blob, file.filename)
 }
 
 function Choice({

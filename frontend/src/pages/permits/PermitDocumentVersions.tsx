@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { WordReopenButton, WordSessionActions } from '@/components/books/BookWordActions'
 import { permitBookQuery } from './permitUtils'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -44,6 +45,9 @@ export function PermitDocumentVersions({ bookId }: { bookId: number }): React.JS
                   <a
                     className={linkClass}
                     href={version.docx_url}
+                    onClick={(e) => {
+                      interceptPwaFileClick(e, version.docx_url!, `${book.ref_number}-v${version.version_no}.docx`)
+                    }}
                     aria-label={t('permits.versionDocxLabel', { n: version.version_no })}
                   >
                     {t('permits.documentVersions.docx')}
@@ -55,6 +59,13 @@ export function PermitDocumentVersions({ bookId }: { bookId: number }): React.JS
                     href={pdfUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={(e) => {
+                      interceptPwaFileClick(
+                        e,
+                        pdfUrl,
+                        `${book.ref_number}-v${version.version_no}${signed ? '-signed' : ''}.pdf`,
+                      )
+                    }}
                     aria-label={t('permits.versionPdfLabel', { n: version.version_no })}
                   >
                     {t('permits.documentVersions.pdf')}

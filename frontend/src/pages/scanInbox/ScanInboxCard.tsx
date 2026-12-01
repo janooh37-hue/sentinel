@@ -17,6 +17,7 @@ import { ChevronDown, ChevronUp, ExternalLink, TriangleAlert } from 'lucide-reac
 import { api, apiErrorMessage } from '@/lib/api'
 import type { ScanInboxItem } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ScanMatchDialog } from './ScanMatchDialog'
@@ -196,7 +197,15 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
                 </dl>
               </>
             )}
-            <a href={url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[0.9em] text-muted-foreground hover:text-foreground">
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => {
+                interceptPwaFileClick(e, url, item.filename || `scan-${item.id}.pdf`)
+              }}
+              className="mt-2 inline-flex items-center gap-1 text-[0.9em] text-muted-foreground hover:text-foreground"
+            >
               {t('scanInbox.openFullDoc')}
               <ExternalLink className="h-3 w-3" aria-hidden />
             </a>
