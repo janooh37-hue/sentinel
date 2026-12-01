@@ -1023,7 +1023,7 @@ export function SettingsPage(): React.JSX.Element {
       <div ref={scrollRef} className="flex flex-1 flex-col overflow-auto bg-background">
         <div className="mx-auto w-full flex-1 px-4 pb-10 pt-5">
           <header className="mb-5">
-            <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground rtl:normal-case rtl:tracking-normal">
               {t('settings.eyebrow')}
             </div>
             <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">

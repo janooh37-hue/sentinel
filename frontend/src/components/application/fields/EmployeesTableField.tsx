@@ -159,8 +159,8 @@ export function EmployeesTableField({
                   <input type="hidden" {...register(`${name}.${idx}.name`)} />
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="font-mono text-xs font-semibold tabular-nums text-muted-foreground" dir="ltr">
-                        {r.employee_id}
+                      <div className="font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                        <bdi dir="ltr">{r.employee_id}</bdi>
                       </div>
                       <div className="mt-0.5 text-sm font-medium text-foreground">
                         <bdi>{r.name}</bdi>

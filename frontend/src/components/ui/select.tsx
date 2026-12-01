@@ -30,7 +30,14 @@ export function Select(
   props: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Root>,
 ): React.JSX.Element {
   const { i18n } = useTranslation()
-  return <SelectPrimitive.Root {...props} dir={props.dir ?? (i18n.dir() as 'ltr' | 'rtl')} />
+  const resolvedDir: 'ltr' | 'rtl' =
+    props.dir ??
+    (typeof i18n?.dir === 'function'
+      ? (i18n.dir() as 'ltr' | 'rtl')
+      : i18n?.language?.startsWith('ar') || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl')
+        ? 'rtl'
+        : 'ltr')
+  return <SelectPrimitive.Root {...props} dir={resolvedDir} />
 }
 
 export const SelectGroup = React.forwardRef<

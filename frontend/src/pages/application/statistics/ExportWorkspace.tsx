@@ -400,7 +400,7 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
               onClick={() => setMobilePreviewOpen((open) => !open)}
               className="min-h-10 gap-1.5 pointer-coarse:min-h-[44px] md:hidden"
             >
-              {t(mobilePreviewOpen ? 'books.inbox.collapse' : 'books.inbox.expand')}
+              {t(mobilePreviewOpen ? 'access.pending.collapse' : 'access.pending.expand')}
               <ChevronDown
                 className={cn('h-3.5 w-3.5 transition-transform', mobilePreviewOpen && 'rotate-180')}
                 aria-hidden

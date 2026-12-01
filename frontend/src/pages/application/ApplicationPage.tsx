@@ -1369,12 +1369,12 @@ function StandardApplicationPage(): React.JSX.Element {
                   <button
                     type="button"
                     aria-expanded={mobileDetailsOpen}
-                    aria-label={t('books.inbox.details')}
+                    aria-label={t('ledger.booksDesk.details')}
                     onClick={() => setMobileDetailsOpen((open) => !open)}
                     className="inline-flex min-h-9 items-center gap-1 rounded-full border border-hairline bg-surface px-2.5 text-[0.76em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
                   >
                     <Info className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
-                    {t('books.inbox.details')}
+                    {t('ledger.booksDesk.details')}
                   </button>
                 </div>
               </div>

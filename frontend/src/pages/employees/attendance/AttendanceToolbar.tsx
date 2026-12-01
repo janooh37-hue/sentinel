@@ -205,7 +205,7 @@ export function AttendanceToolbar({
 
                   {shifts.length > 0 && (
                     <div className="flex flex-col gap-2">
-                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:normal-case rtl:tracking-normal">
                         {t('attendance.print.colShift')}
                       </div>
                       <div role="group" aria-label={t('attendance.title')} className="flex flex-wrap gap-2">
@@ -236,7 +236,7 @@ export function AttendanceToolbar({
                   )}
 
                   <div className="flex flex-col gap-1.5">
-                    <label htmlFor={companyId} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <label htmlFor={companyId} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:normal-case rtl:tracking-normal">
                       {t('attendance.toolbar.company')}
                     </label>
                     <select
@@ -254,7 +254,7 @@ export function AttendanceToolbar({
                   </div>
 
                   <div className="flex flex-col gap-2">
-                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:normal-case rtl:tracking-normal">
                       {t('attendance.toolbar.print')}
                     </div>
                     <div role="group" aria-label={t('attendance.toolbar.print')} className="flex flex-col gap-2">

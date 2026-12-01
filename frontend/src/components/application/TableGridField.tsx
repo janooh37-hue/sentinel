@@ -44,7 +44,7 @@ export function TableGridField({ name, columns }: Props): React.JSX.Element {
         </Button>
       </div>
       {isMobile ? (
-        <div dir="rtl" className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2.5">
           {fields.length === 0 ? (
             <div className="rounded-xl border border-hairline bg-surface-tinted px-3 py-4 text-center text-sm text-muted-foreground">
               {t('books.word.tableGrid.empty', {
@@ -58,7 +58,7 @@ export function TableGridField({ name, columns }: Props): React.JSX.Element {
                 className="space-y-2 rounded-xl border border-hairline bg-surface-tinted p-3"
               >
                 <div className="font-mono text-xs font-semibold tabular-nums text-muted-foreground">
-                  #{rowIdx + 1}
+                  <bdi dir="ltr">#{rowIdx + 1}</bdi>
                 </div>
                 {columns.map((col, colIdx) => {
                   const colLabel =
@@ -69,10 +69,11 @@ export function TableGridField({ name, columns }: Props): React.JSX.Element {
                     })
                   return (
                     <label key={colIdx} className="flex flex-col gap-1">
-                      <span className="text-xs font-medium text-muted-foreground">{colLabel}</span>
+                      <span className="text-xs font-medium text-muted-foreground" dir="auto">{colLabel}</span>
                       <Input
                         {...register(`${name}.${rowIdx}.c${colIdx}`)}
                         aria-label={colLabel}
+                        dir="auto"
                         className="min-h-[44px] bg-surface px-3"
                       />
                     </label>

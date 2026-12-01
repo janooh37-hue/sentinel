@@ -531,7 +531,7 @@ export function AbsencesPage(): React.JSX.Element {
                           <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
                             <span className="inline-flex items-center gap-1 rounded-lg bg-surface-tinted px-2 py-1 font-mono text-foreground">
                               <bdi dir="ltr">{displayStart}</bdi>
-                              <span aria-hidden className="text-faint">→</span>
+                              <span aria-hidden className="inline-block text-faint rtl:rotate-180">→</span>
                               <bdi dir="ltr">{displayEnd}</bdi>
                             </span>
                             {upToDate && (

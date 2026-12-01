@@ -104,7 +104,7 @@ export function RosterTable({
                       <div className={cn('min-w-0 flex-1 py-0.5', departed && 'ps-2')}>
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                           <span className="font-mono text-xs font-semibold text-primary">
-                            {e.id}
+                            <bdi dir="ltr">{e.id}</bdi>
                           </span>
                           <span className="truncate text-sm font-medium text-foreground" dir="auto">
                             {name}

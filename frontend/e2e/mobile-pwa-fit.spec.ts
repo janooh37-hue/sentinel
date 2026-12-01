@@ -206,6 +206,7 @@ function stubs(lang: Lang, aa: number, theme: Theme): Record<string, unknown> {
     '/permits/summary': { active: 4, expiring: 1, expired: 0, revoked: 0 },
     '/item-permits/summary': { none: 0, pending: 1, awaiting_scan: 0, approved: 3, returned: 0, rejected: 0 },
     '/inmate-violations/statistics/awaiting-close': { months: [], count: 0 },
+    '/notifications/decisions': { items: [], total: 0 },
     '/books/approval-summary': {
       can_view_sent: true,
       available_received_kinds: ['approver'],

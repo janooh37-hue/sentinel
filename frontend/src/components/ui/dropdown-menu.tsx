@@ -39,7 +39,14 @@ export function DropdownMenu(
   props: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Root>,
 ): React.JSX.Element {
   const { i18n } = useTranslation()
-  return <DropdownMenuPrimitive.Root {...props} dir={props.dir ?? (i18n.dir() as 'ltr' | 'rtl')} />
+  const resolvedDir: 'ltr' | 'rtl' =
+    props.dir ??
+    (typeof i18n?.dir === 'function'
+      ? (i18n.dir() as 'ltr' | 'rtl')
+      : i18n?.language?.startsWith('ar') || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl')
+        ? 'rtl'
+        : 'ltr')
+  return <DropdownMenuPrimitive.Root {...props} dir={resolvedDir} />
 }
 
 export const DropdownMenuTrigger = React.forwardRef<
