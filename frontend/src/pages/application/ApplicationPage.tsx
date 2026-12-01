@@ -37,7 +37,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Eye, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, Info, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { effectiveNotify, notifyEmployeeField } from '@/lib/notifyChoice'
@@ -146,7 +146,7 @@ const PAPER_LANGUAGES = [
 
 /** Segmented tab: the shared underline trigger reshaped into a pill (as on Permits). */
 const paperTabCls =
-  'mb-0 h-11 rounded-md border-0 px-4 focus-visible:ring-offset-0 motion-reduce:transition-none md:h-8 md:text-[0.86em] ' +
+  'mb-0 h-9 rounded-md border-0 px-3 text-[0.82em] pointer-coarse:min-h-[44px] focus-visible:ring-offset-0 motion-reduce:transition-none md:h-8 md:px-4 md:text-[0.86em] ' +
   'data-[state=inactive]:hover:bg-surface/60 ' +
   'data-[state=active]:bg-surface data-[state=active]:font-semibold data-[state=active]:text-primary data-[state=active]:shadow-sm ' +
   '[[data-theme=dark]_&]:data-[state=active]:bg-surface-tinted [[data-theme=dark]_&]:data-[state=active]:text-foreground [[data-theme=dark]_&]:data-[state=active]:shadow-none'
@@ -298,6 +298,7 @@ function StandardApplicationPage(): React.JSX.Element {
       : null
   const hydratedStatsNavigationRef = useRef<string | null>(null)
   const [inmateEntryMode, setInmateEntryMode] = useState<InmateEntryMode>('create')
+  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false)
   const [approvedImport, setApprovedImport] = useState<ApprovedViolationImportRead | null>(null)
   const [approvedImportBusy, setApprovedImportBusy] = useState(false)
   const approvedImportSuccessRef = useRef<HTMLHeadingElement | null>(null)
@@ -835,6 +836,7 @@ function StandardApplicationPage(): React.JSX.Element {
     setPreviewJobStatus(null)
     setLastSaved(null)
     setInmateEntryMode('create')
+    setMobileDetailsOpen(false)
     setApprovedImport(null)
     pendingNotificationRef.current = undefined
     // Per-book notify switch is not remembered — each newly-picked form starts at its default.
@@ -1007,6 +1009,7 @@ function StandardApplicationPage(): React.JSX.Element {
     setPreviewJobStatus(null)
     setLastSaved(null)
     setInmateEntryMode('create')
+    setMobileDetailsOpen(false)
     setApprovedImport(null)
     pendingNotificationRef.current = undefined
     // Per-book notify switch is not remembered — each newly-picked form starts at its default.
@@ -1241,25 +1244,25 @@ function StandardApplicationPage(): React.JSX.Element {
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
       <h1 className="sr-only">{t('nav.services')}</h1>
-      <div className="mx-auto w-full max-w-[1320px] flex-1 px-4 pb-10 pt-6 sm:px-8">
+      <div className="mx-auto w-full max-w-[1320px] flex-1 px-3 pb-10 pt-3 sm:px-8 sm:pt-6">
         {selectedTemplate === null ? (
           /* ───────────────── Services gallery ───────────────── */
           <div className="anim-fade-up" key="gallery">
-            <header className="mb-5">
-              <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            <header className="mb-3 sm:mb-5">
+              <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:block">
                 {t('application.eyebrow')}
               </div>
-              <h2 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
+              <h2 className="text-[1.35em] font-bold tracking-tight text-foreground sm:mt-1 sm:text-[1.7em]">
                 {t('application.servicesTitle')}
               </h2>
-              <div className="mt-1 text-[0.86em] text-muted-foreground">
+              <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
                 {t('application.meta', { count: galleryTemplates.length })}
               </div>
             </header>
 
             <div className="w-full">
               {/* Search */}
-              <label className="mb-6 flex items-center gap-2.5 rounded-2xl bg-surface px-4 py-2.5 ring-1 ring-hairline focus-within:ring-2 focus-within:ring-primary">
+              <label className="mb-4 flex items-center gap-2.5 rounded-2xl bg-surface px-3.5 py-2.5 ring-1 ring-hairline focus-within:ring-2 focus-within:ring-primary sm:mb-6 sm:px-4">
                 <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
                 <input
                   type="search"
@@ -1332,23 +1335,52 @@ function StandardApplicationPage(): React.JSX.Element {
         ) : (
           /* ───────────────── Form detail ───────────────── */
           <div className="anim-fade-up" key="form">
-            <header className="mb-5">
-              <button
-                type="button"
-                onClick={openGallery}
-                disabled={approvedImportBusy}
-                className="mb-2.5 inline-flex items-center gap-1.5 text-[0.86em] font-medium text-primary transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {isAr ? (
-                  <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                ) : (
-                  <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                )}
-                {t('application.servicesTitle')}
-              </button>
-              <div className="flex items-center gap-3">
+            <header className="mb-3 sm:mb-5">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 sm:mb-2.5">
+                <button
+                  type="button"
+                  onClick={openGallery}
+                  disabled={approvedImportBusy}
+                  className="inline-flex min-h-9 items-center gap-1.5 text-[0.86em] font-medium text-primary transition-colors hover:underline pointer-coarse:min-h-[44px] sm:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {isAr ? (
+                    <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+                  ) : (
+                    <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+                  )}
+                  {t('application.servicesTitle')}
+                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {paperChoice && selectedTemplate && (
+                    <Tabs value={selectedTemplate} onValueChange={(id) => void switchPaper(id)}>
+                      <TabsList
+                        aria-label={t('application.paperLanguage')}
+                        className="inline-flex gap-1 rounded-lg border border-border bg-surface-tinted p-0.5 sm:p-1 [[data-theme=dark]_&]:bg-background"
+                      >
+                        <TabsTrigger value={paperChoice.en} lang="en" className={paperTabCls}>
+                          English
+                        </TabsTrigger>
+                        <TabsTrigger value={paperChoice.ar} lang="ar" className={paperTabCls}>
+                          العربية
+                        </TabsTrigger>
+                      </TabsList>
+                    </Tabs>
+                  )}
+                  <button
+                    type="button"
+                    aria-expanded={mobileDetailsOpen}
+                    aria-label={t('books.inbox.details')}
+                    onClick={() => setMobileDetailsOpen((open) => !open)}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-full border border-hairline bg-surface px-2.5 text-[0.76em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+                  >
+                    <Info className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
+                    {t('books.inbox.details')}
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
                 <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-[1.5em] leading-none ring-1 ring-hairline"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface text-[1.25em] leading-none ring-1 ring-hairline sm:h-11 sm:w-11 sm:text-[1.5em]"
                   aria-hidden
                 >
                   {selectedTemplateArtwork ? (
@@ -1357,38 +1389,28 @@ function StandardApplicationPage(): React.JSX.Element {
                     emojiForTemplate(selectedTemplate)
                   )}
                 </span>
-                <div className="min-w-0">
-                  <h2 className="truncate text-[1.4em] font-bold leading-snug tracking-tight text-foreground">
+                <div className="min-w-0 flex-1">
+                  <h2 className="break-words text-[1.15em] font-bold leading-snug tracking-tight text-foreground sm:truncate sm:text-[1.4em]">
                     {selectedTemplateName || t('application.formCard.fallbackTitle')}
                   </h2>
-                  <p className="mt-0.5 text-[0.82em] text-muted-foreground">
+                  <p className="mt-0.5 hidden text-[0.82em] text-muted-foreground sm:block">
                     {t('application.formCard.description')}
                   </p>
+                  {mobileDetailsOpen && (
+                    <p className="mt-1 text-[0.8em] leading-relaxed text-muted-foreground sm:hidden">
+                      {t('application.formCard.description')}
+                    </p>
+                  )}
                 </div>
               </div>
             </header>
 
-            {paperChoice && selectedTemplate && (
-              <Tabs value={selectedTemplate} onValueChange={(id) => void switchPaper(id)} className="mb-4">
-                <TabsList
-                  aria-label={t('application.paperLanguage')}
-                  className="inline-flex gap-1 rounded-lg border border-border bg-surface-tinted p-1 [[data-theme=dark]_&]:bg-background"
-                >
-                  <TabsTrigger value={paperChoice.en} lang="en" className={paperTabCls}>
-                    English
-                  </TabsTrigger>
-                  <TabsTrigger value={paperChoice.ar} lang="ar" className={paperTabCls}>
-                    العربية
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-            )}
-
             {isInmateService && (
-              <div data-print-hide className="mb-4 inline-flex rounded-xl border border-border bg-surface-tinted p-1">
+              <div data-print-hide className="mb-3 flex max-w-full flex-wrap gap-1 rounded-xl border border-border bg-surface-tinted p-1 sm:mb-4 sm:inline-flex">
                 <Button
                   type="button"
                   size="sm"
+                  className="pointer-coarse:min-h-[44px]"
                   variant={inmateEntryMode === 'create' ? 'default' : 'ghost'}
                   aria-pressed={inmateEntryMode === 'create'}
                   disabled={approvedImportBusy}
@@ -1403,6 +1425,7 @@ function StandardApplicationPage(): React.JSX.Element {
                 <Button
                   type="button"
                   size="sm"
+                  className="pointer-coarse:min-h-[44px]"
                   variant={inmateEntryMode === 'upload' ? 'default' : 'ghost'}
                   aria-pressed={inmateEntryMode === 'upload'}
                   disabled={approvedImportBusy}
@@ -1418,6 +1441,7 @@ function StandardApplicationPage(): React.JSX.Element {
                   <Button
                     type="button"
                     size="sm"
+                    className="pointer-coarse:min-h-[44px]"
                     variant={inmateEntryMode === 'stats' ? 'default' : 'ghost'}
                     aria-pressed={inmateEntryMode === 'stats'}
                     disabled={approvedImportBusy}
@@ -1435,7 +1459,7 @@ function StandardApplicationPage(): React.JSX.Element {
             {isInmateService && has('messages.broadcast') && <InmateViolationGroupPicker />}
 
             {isInmateService && inmateEntryMode === 'upload' && (
-              <section className="rounded-2xl bg-surface px-4 py-6 sm:px-7">
+              <section className="rounded-2xl bg-surface px-3 py-4 sm:px-7 sm:py-6">
                 {approvedImport ? (
                   <div data-testid="approved-import-success" className="space-y-4">
                     <h3
@@ -1478,16 +1502,16 @@ function StandardApplicationPage(): React.JSX.Element {
               </section>
             )}
             {isInmateService && inmateEntryMode === 'stats' && has('books.view') && (
-              <section className="rounded-2xl bg-surface px-4 py-6 sm:px-7">
+              <section className="rounded-2xl bg-surface px-3 py-4 sm:px-7 sm:py-6">
                 <StatisticsTab />
               </section>
             )}
             <section
               hidden={isInmateService && inmateEntryMode !== 'create'}
-              className="rounded-2xl bg-surface px-4 py-6 sm:px-7"
+              className="rounded-2xl bg-surface px-3 py-3.5 sm:px-7 sm:py-6"
             >
               {/* Service tabs share the form's horizontally scrollable strip. */}
-              <div className="mb-5 flex items-center gap-1 overflow-x-auto border-b border-hairline pb-4">
+              <div className="mb-3 flex items-center gap-1 overflow-x-auto border-b border-hairline pb-2.5 sm:mb-5 sm:pb-4">
                 <TabButton
                   active={activeTab === 'fields'}
                   onClick={() => setActiveTab('fields')}

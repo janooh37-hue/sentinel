@@ -81,7 +81,7 @@ function ExpiryRow({ item, language, onClick }: ExpiryRowProps): React.JSX.Eleme
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="flex min-h-[44px] w-full items-center gap-3 px-3 py-2.5 text-start transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4 sm:py-3"
     >
       {/* Urgency icon */}
       <Icon className={cn('h-4 w-4 shrink-0', colorClass)} aria-hidden />
@@ -152,35 +152,35 @@ export function ExpiryPage(): React.JSX.Element {
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
-      <div className="mx-auto w-full max-w-[1180px] flex-1 px-4 pb-10 pt-6 md:px-8">
+      <div className="mx-auto w-full max-w-[1180px] flex-1 px-3 pb-10 pt-3 sm:px-6 sm:pt-6 md:px-8">
         {/* ───── Header ───── */}
-        <header className="mb-5">
-          <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+        <header className="mb-3 sm:mb-5">
+          <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:block">
             {t('expiry.eyebrow')}
           </div>
-          <h2 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
+          <h2 className="text-[1.3em] font-bold tracking-tight text-foreground sm:mt-1 sm:text-[1.7em]">
             {t('expiry.title')}
           </h2>
-          <div className="mt-1 text-[0.86em] text-muted-foreground">
+          <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
             {t('expiry.subtitle')}
           </div>
         </header>
 
         {/* ───── Filter bar ───── */}
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-4 py-3">
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
           {/* Search */}
           <Input
             placeholder={t('expiry.filters.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-9 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0 md:max-w-xs md:flex-none"
+            className="h-9 min-w-[10rem] flex-1 border-0 bg-transparent shadow-none pointer-coarse:min-h-[44px] focus-visible:ring-0 md:max-w-xs md:flex-none"
           />
 
           {/* Document type */}
           <Select value={docType} onValueChange={(v) => setDocType(v as DocTypeFilter)}>
             <SelectTrigger
               aria-label={t('expiry.filters.type')}
-              className="h-8 w-[160px] text-[0.82em]"
+              className="h-8 min-w-[130px] flex-1 text-[0.82em] pointer-coarse:min-h-[44px] sm:w-[160px] sm:flex-none"
             >
               <SelectValue />
             </SelectTrigger>
@@ -195,7 +195,7 @@ export function ExpiryPage(): React.JSX.Element {
           <Select value={windowKey} onValueChange={setWindowKey}>
             <SelectTrigger
               aria-label={t('expiry.filters.window')}
-              className="h-8 w-[200px] text-[0.82em]"
+              className="h-8 min-w-[150px] flex-1 text-[0.82em] pointer-coarse:min-h-[44px] sm:w-[200px] sm:flex-none"
             >
               <SelectValue />
             </SelectTrigger>

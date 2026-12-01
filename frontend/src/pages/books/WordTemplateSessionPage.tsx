@@ -58,31 +58,31 @@ export function WordTemplateSessionPage(): React.JSX.Element {
   } else if (lastPutAt && !saveHistory.times.includes(lastPutAt)) {
     setSaveHistory({ ...saveHistory, times: [...saveHistory.times, lastPutAt] })
   }
-  if (sessionQuery.error) return <p role="alert" className="p-6 text-destructive">{apiErrorMessage(sessionQuery.error)}</p>
-  if (!session) return <p className="p-6 text-muted-foreground">{t('common.loading')}</p>
+  if (sessionQuery.error) return <p role="alert" className="p-3 text-destructive sm:p-6">{apiErrorMessage(sessionQuery.error)}</p>
+  if (!session) return <p className="p-3 text-muted-foreground sm:p-6">{t('common.loading')}</p>
   const busy = finishMutation.isPending || discardMutation.isPending
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background lg:overflow-hidden" dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'}>
       <div className="h-2 shrink-0 bg-[#0d2845]" aria-hidden />
-      <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-b border-hairline bg-surface px-4 py-3 sm:px-6">
-        <h1 className="min-w-0 text-lg font-semibold"><bdi dir="auto">{session.name.replace(/\.docx$/i, '')}</bdi></h1>
+      <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline bg-surface px-3 py-2.5 sm:gap-x-6 sm:gap-y-3 sm:px-6 sm:py-3">
+        <h1 className="min-w-0 text-base font-semibold sm:text-lg"><bdi dir="auto">{session.name.replace(/\.docx$/i, '')}</bdi></h1>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center lg:ms-auto">
           {/* Word launches from a REAL anchor (user gesture), never a location.href write: Chrome's protocol prompt can otherwise swallow clicks. */}
-          <a href={session.word_url} onClick={() => setOpened(true)} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#185abd] px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('books.word.openInWord')}</a>
-          <Button variant="commit" size="commit" disabled={!lastPutAt || busy} onClick={() => finishMutation.mutate()}>{t('books.word.finishTemplate')}</Button>
-          <Button variant="ghost" disabled={busy} className="col-span-2 border border-accent/50 text-accent hover:bg-accent/10" onClick={() => setDiscardOpen(true)}>{t('books.word.discard')}</Button>
+          <a href={session.word_url} onClick={() => setOpened(true)} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#185abd] px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10">{t('books.word.openInWord')}</a>
+          <Button variant="commit" size="commit" className="pointer-coarse:min-h-[44px]" disabled={!lastPutAt || busy} onClick={() => finishMutation.mutate()}>{t('books.word.finishTemplate')}</Button>
+          <Button variant="ghost" disabled={busy} className="col-span-2 border border-accent/50 text-accent hover:bg-accent/10 pointer-coarse:min-h-[44px]" onClick={() => setDiscardOpen(true)}>{t('books.word.discard')}</Button>
         </div>
       </header>
       <div className="grid flex-1 lg:min-h-0 lg:grid-cols-[minmax(300px,360px)_1fr]">
-        <section className="space-y-5 border-hairline px-4 py-5 sm:px-6 lg:overflow-auto lg:border-e" aria-label={t('books.word.details')}>
+        <section className="space-y-4 border-hairline px-3 py-3 sm:space-y-5 sm:px-6 sm:py-5 lg:overflow-auto lg:border-e" aria-label={t('books.word.details')}>
           <div className="space-y-1">
             <p className="text-sm">{t('books.word.templateSessionHint')}</p>
             <p className="text-xs text-muted-foreground">{t('books.word.createdAt')}: <bdi dir="auto">{new Date(session.created_at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</bdi></p>
           </div>
           <WordSteps opened={opened} saveTimes={saveHistory.times} finishLabel={t('books.word.finishTemplate')} />
         </section>
-        <section aria-label={t('books.word.preview')} className={`${lastPutAt ? 'h-[75vh] min-h-[400px]' : 'h-40'} p-3 sm:p-4 lg:h-auto lg:min-h-0`}>
+        <section aria-label={t('books.word.preview')} className={`${lastPutAt ? 'h-[65dvh] min-h-[360px] sm:h-[75vh] sm:min-h-[400px]' : 'h-40'} p-3 sm:p-4 lg:h-auto lg:min-h-0`}>
           {lastPutAt ? (
             <Suspense fallback={<p className="p-4">{t('common.loading')}</p>}>
               <DocPdfCanvas key={lastPutAt} pdfUrl={api.templateSessionPreviewUrl(id, lastPutAt)} />

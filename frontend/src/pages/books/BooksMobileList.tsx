@@ -184,7 +184,7 @@ export function BooksMobileList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {search || mine || showSelectToggle ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pb-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-2 sm:px-6">
           {search}
           {mine && <MineChip {...mine} variant="chip" />}
           {showSelectToggle ? (
@@ -207,7 +207,7 @@ export function BooksMobileList({
 
       <div ref={hostRef} className="min-h-0 flex-1">
         <PullToRefresh>
-          <div className="px-6 pb-6">
+          <div className="px-3 pb-6 sm:px-6">
             {isPending ? (
               <div className="flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface">
                 {Array.from({ length: 6 }).map((_, i) => (

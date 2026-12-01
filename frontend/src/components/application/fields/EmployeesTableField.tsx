@@ -18,6 +18,7 @@ import { X } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import type { components } from '@/lib/api.types'
 import { formatDmy } from '@/lib/formatDmy'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -67,6 +68,7 @@ export function EmployeesTableField({
 }: FieldProps & { columns?: Column[] }): React.JSX.Element {
   const { i18n, t } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
+  const isMobile = useIsMobile()
   const label = isAr ? label_ar : label_en
 
   const {
@@ -144,71 +146,129 @@ export function EmployeesTableField({
 
       {/* Resolved rows */}
       {fields.length > 0 && (
-        <div className="overflow-x-auto rounded-md border border-hairline bg-surface-tinted">
-          <table className="w-full border-collapse text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-hairline">
-            <thead>
-              <tr className="border-b border-hairline text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground rtl:tracking-normal [&_th]:text-start">
-                <th scope="col" className="w-24">
-                  {t('application.employeesTable.id', { defaultValue: 'ID' })}
-                </th>
-                <th scope="col">
-                  {t('application.employeesTable.name', { defaultValue: 'Name' })}
-                </th>
-                {columns.map((col) => (
-                  <th key={col.key} scope="col" className="w-36">
-                    {isAr ? col.label_ar : col.label_en}
+        isMobile ? (
+          <div className="flex flex-col gap-2.5">
+            {fields.map((row, idx) => {
+              const r = row as unknown as Row
+              return (
+                <div
+                  key={row.id}
+                  className="space-y-2.5 rounded-xl border border-hairline bg-surface-tinted p-3"
+                >
+                  <input type="hidden" {...register(`${name}.${idx}.employee_id`)} />
+                  <input type="hidden" {...register(`${name}.${idx}.name`)} />
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-mono text-xs font-semibold tabular-nums text-muted-foreground" dir="ltr">
+                        {r.employee_id}
+                      </div>
+                      <div className="mt-0.5 text-sm font-medium text-foreground">
+                        <bdi>{r.name}</bdi>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => remove(idx)}
+                      aria-label={`${t('common.delete', { defaultValue: 'Delete' })} ${r.employee_id}`}
+                      className="min-h-10 min-w-10 shrink-0 text-destructive pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+                    >
+                      <X className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </div>
+                  {columns.length > 0 && (
+                    <div className="grid grid-cols-1 gap-2">
+                      {columns.map((col) => {
+                        const ltr = LTR_KEYS[col.key] === true
+                        const colLabel = isAr ? col.label_ar : col.label_en
+                        return (
+                          <label key={col.key} className="flex flex-col gap-1">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              {colLabel}
+                            </span>
+                            <Input
+                              {...register(`${name}.${idx}.${col.key}`)}
+                              aria-label={`${colLabel} · ${r.employee_id}`}
+                              className={`min-h-[44px] bg-surface px-3${ltr ? ' tabular-nums' : ''}`}
+                              dir={ltr ? 'ltr' : 'auto'}
+                            />
+                          </label>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-md border border-hairline bg-surface-tinted">
+            <table className="w-full border-collapse text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-hairline">
+              <thead>
+                <tr className="border-b border-hairline text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground rtl:tracking-normal [&_th]:text-start">
+                  <th scope="col" className="w-24">
+                    {t('application.employeesTable.id', { defaultValue: 'ID' })}
                   </th>
-                ))}
-                <th scope="col" className="w-10">
-                  <span className="sr-only">{t('common.delete', { defaultValue: 'Delete' })}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {fields.map((row, idx) => {
-                const r = row as unknown as Row
-                return (
-                  <tr key={row.id}>
-                    <td className="font-medium tabular-nums">
-                      <input type="hidden" {...register(`${name}.${idx}.employee_id`)} />
-                      {r.employee_id}
-                    </td>
-                    <td className="min-w-[9rem]">
-                      <input type="hidden" {...register(`${name}.${idx}.name`)} />
-                      {/* Isolated, but aligned to the page like its header. */}
-                      <bdi>{r.name}</bdi>
-                    </td>
-                    {columns.map((col) => {
-                      const ltr = LTR_KEYS[col.key] === true
-                      return (
-                        <td key={col.key}>
-                          <Input
-                            {...register(`${name}.${idx}.${col.key}`)}
-                            aria-label={`${isAr ? col.label_ar : col.label_en} · ${r.employee_id}`}
-                            className={`h-8 px-2 ${CELL_MIN_WIDTH[col.key] ?? TEXT_CELL_MIN_WIDTH}${ltr ? ' tabular-nums' : ''}`}
-                            dir={ltr ? 'ltr' : 'auto'}
-                          />
-                        </td>
-                      )
-                    })}
-                    <td>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => remove(idx)}
-                        aria-label={`${t('common.delete', { defaultValue: 'Delete' })} ${r.employee_id}`}
-                        className="text-destructive"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden />
-                      </Button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                  <th scope="col">
+                    {t('application.employeesTable.name', { defaultValue: 'Name' })}
+                  </th>
+                  {columns.map((col) => (
+                    <th key={col.key} scope="col" className="w-36">
+                      {isAr ? col.label_ar : col.label_en}
+                    </th>
+                  ))}
+                  <th scope="col" className="w-10">
+                    <span className="sr-only">{t('common.delete', { defaultValue: 'Delete' })}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {fields.map((row, idx) => {
+                  const r = row as unknown as Row
+                  return (
+                    <tr key={row.id}>
+                      <td className="font-medium tabular-nums">
+                        <input type="hidden" {...register(`${name}.${idx}.employee_id`)} />
+                        {r.employee_id}
+                      </td>
+                      <td className="min-w-[9rem]">
+                        <input type="hidden" {...register(`${name}.${idx}.name`)} />
+                        {/* Isolated, but aligned to the page like its header. */}
+                        <bdi>{r.name}</bdi>
+                      </td>
+                      {columns.map((col) => {
+                        const ltr = LTR_KEYS[col.key] === true
+                        return (
+                          <td key={col.key}>
+                            <Input
+                              {...register(`${name}.${idx}.${col.key}`)}
+                              aria-label={`${isAr ? col.label_ar : col.label_en} · ${r.employee_id}`}
+                              className={`h-8 px-2 ${CELL_MIN_WIDTH[col.key] ?? TEXT_CELL_MIN_WIDTH}${ltr ? ' tabular-nums' : ''}`}
+                              dir={ltr ? 'ltr' : 'auto'}
+                            />
+                          </td>
+                        )
+                      })}
+                      <td>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => remove(idx)}
+                          aria-label={`${t('common.delete', { defaultValue: 'Delete' })} ${r.employee_id}`}
+                          className="text-destructive"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden />
+                        </Button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
       )}
 
       {error && (

@@ -463,7 +463,7 @@ export function TemplateForm({
 
       {/* Scan-to-fill — only rendered for salary-transfer and sick-leave templates */}
       {scanConfig && (
-        <div className="mb-4 space-y-3">
+        <div className="mb-3 space-y-2.5 sm:mb-4 sm:space-y-3">
           <ExtractionDropzone
             expectedType={scanConfig.expectedType}
             onExtracted={setExtractionResult}
@@ -482,7 +482,7 @@ export function TemplateForm({
               {/* Save IBAN to employee record — salary transfer only, employees.edit gated */}
               {isSalaryTransfer && employeeId && (
                 <CapabilityGate cap="employees.edit">
-                  <label className="flex cursor-pointer items-center gap-2 text-[0.82em] text-muted-foreground">
+                  <label className="flex cursor-pointer items-center gap-2 text-[0.82em] text-muted-foreground pointer-coarse:min-h-[44px]">
                     <input
                       type="checkbox"
                       checked={saveIbanToEmployee}
@@ -522,7 +522,7 @@ export function TemplateForm({
 
       {/* General Book: template picker + manage button — only in word mode */}
       {wordMode && onTemplateNameChange && (
-        <div className="mb-3">
+        <div className="mb-2.5 sm:mb-3">
           <label className="mb-1 block text-[0.78em] font-medium text-muted-foreground">
             {t('books.word.templatePicker')}
           </label>
@@ -530,7 +530,7 @@ export function TemplateForm({
             <select
               value={templateName ?? ''}
               onChange={(e) => onTemplateNameChange(e.target.value || null)}
-              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-[0.85em]"
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-[0.85em] pointer-coarse:min-h-[44px]"
               aria-label={t('books.word.templatePicker')}
             >
               <option value="">{t('books.word.templateNone')}</option>
@@ -562,7 +562,7 @@ export function TemplateForm({
               onClick={() => setTplManagerOpen(true)}
               aria-label={t('books.word.manageTemplates')}
               title={t('books.word.manageTemplates')}
-              className="shrink-0 rounded-lg border border-border px-2.5 py-2 text-[0.85em] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="shrink-0 rounded-lg border border-border px-2.5 py-2 text-[0.85em] text-muted-foreground hover:text-foreground pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               ⚙
             </button>
@@ -602,7 +602,7 @@ export function TemplateForm({
 
       {/* General Book: classification picker + Word-mode body panel */}
       {isGeneralBook && onClassificationChange && (
-        <div className="mb-4">
+        <div className="mb-3 sm:mb-4">
           <ClassificationField
             name="classification_code"
             label_en={t('books.word.classification')}
@@ -617,11 +617,11 @@ export function TemplateForm({
         </div>
       )}
 
-      <div className="space-y-6">
+      <div className="space-y-4 sm:space-y-6">
         {Array.from(groups.entries()).map(([groupKey, groupFields]) => {
           if (groupKey === '_default') {
             return (
-              <div key="_default" className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div key="_default" className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
                 {groupFields.map((f) => renderField(f, schema.fields, employeeId, templateId))}
               </div>
             )
@@ -630,11 +630,11 @@ export function TemplateForm({
           const groupLabel = t(`application.groups.${groupKey}`, { defaultValue: groupKey })
 
           return (
-            <fieldset key={groupKey} className="rounded-md border border-border p-4">
+            <fieldset key={groupKey} className="rounded-md border border-border p-3 sm:p-4">
               <legend className="px-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {groupLabel}
               </legend>
-              <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="mt-2 grid grid-cols-1 gap-3 sm:mt-3 sm:grid-cols-2 sm:gap-4">
                 {groupFields.map((f) => renderField(f, schema.fields, employeeId, templateId))}
               </div>
             </fieldset>
