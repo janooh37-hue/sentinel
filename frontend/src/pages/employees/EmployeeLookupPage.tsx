@@ -236,7 +236,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
               extraCard={<AttendanceHeroCard onOpen={() => navigate('/employees/attendance')} />}
             />
             {/* The lookup band is centre-composed, so the strip sits on its axis. */}
-            <div className="mt-7 flex justify-center">
+            <div className="mt-4 flex justify-center md:mt-7">
               <EmployeesSectionTabs attentionCount={attendance.attention} />
             </div>
           </>

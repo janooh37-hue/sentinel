@@ -7,11 +7,14 @@
  * `seen/due`, so switching is a decision, not a probe.
  */
 
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { FilterSheet } from '@/components/ui/filter-sheet'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { UNASSIGNED } from '@/lib/dutyUnits'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 
 import type { PrintLayout } from './AttendancePrintSheet'
@@ -87,146 +90,290 @@ export function AttendanceToolbar({
   onPrint,
 }: Props): React.JSX.Element {
   const { t } = useTranslation()
+  const isMobile = useIsMobile()
   const companyId = useId()
   const counts = useMemo(() => shiftCounts(shiftCountRows, { now }), [shiftCountRows, now])
   const shifts = useMemo(() => orderedShifts(dayRows), [dayRows])
+  const activeFilterCount = (shiftCode ? 1 : 0) + (company ? 1 : 0)
+
+  const dateStepper = (
+    <div className="flex items-stretch overflow-hidden rounded-xl border border-border">
+      <button
+        type="button"
+        aria-label={t('attendance.toolbar.previousDay')}
+        onClick={() => onDateChange(shiftIsoDate(operationalDate, -1))}
+        className="inline-flex items-center justify-center px-2.5 py-1.5 text-muted-foreground hover:bg-surface-tinted pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+      >
+        <ChevronLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />
+      </button>
+      {/* The native control: WebView2 draws its calendar, and it already
+          speaks to the keyboard and screen readers. No min: any recorded
+          day is fair game. Max today: there is no register for tomorrow. */}
+      <input
+        type="date"
+        dir="ltr"
+        value={operationalDate}
+        max={today}
+        aria-label={t('attendance.toolbar.chooseDay')}
+        onChange={(event) => {
+          const picked = event.target.value
+          if (picked && picked <= today) onDateChange(picked)
+        }}
+        className="min-h-[44px] min-w-0 border-x border-border bg-transparent px-2.5 py-1.5 font-mono text-[0.82em] font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-3 lg:min-h-0"
+      />
+      <button
+        type="button"
+        aria-label={t('attendance.toolbar.nextDay')}
+        disabled={operationalDate >= today}
+        onClick={() => onDateChange(shiftIsoDate(operationalDate, 1))}
+        className="inline-flex items-center justify-center px-2.5 py-1.5 text-muted-foreground enabled:hover:bg-surface-tinted disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+      >
+        <ChevronRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+      </button>
+    </div>
+  )
+
+  const viewSwitcher = (
+    <div
+      role="group"
+      aria-label={t('attendance.toolbar.viewsHint')}
+      className={cn(
+        'flex gap-0.5 rounded-xl bg-surface-tinted p-[3px]',
+        isMobile ? 'w-full' : 'ms-auto',
+      )}
+    >
+      {VIEWS.map((candidate) => (
+        <button
+          key={candidate}
+          type="button"
+          aria-pressed={view === candidate}
+          onClick={() => onViewChange(candidate)}
+          className={cn(
+            'rounded-lg px-2.5 py-1 text-[0.78em] pointer-coarse:min-h-[40px]',
+            isMobile && 'flex-1',
+            view === candidate
+              ? 'bg-surface font-bold text-primary shadow-sm'
+              : 'text-muted-foreground',
+          )}
+        >
+          {t(`attendance.views.${candidate}`)}
+        </button>
+      ))}
+    </div>
+  )
 
   return (
     <div data-print-hide>
-      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 rounded-2xl border border-hairline bg-surface p-2.5 shadow-[0_10px_26px_-22px_rgba(13,40,69,.4)]">
-        <div className="flex items-stretch overflow-hidden rounded-xl border border-border">
-          <button
-            type="button"
-            aria-label={t('attendance.toolbar.previousDay')}
-            onClick={() => onDateChange(shiftIsoDate(operationalDate, -1))}
-            className="px-2.5 py-1.5 text-muted-foreground hover:bg-surface-tinted"
-          >
-            ‹
-          </button>
-          {/* The native control: WebView2 draws its calendar, and it already
-              speaks to the keyboard and screen readers. No min: any recorded
-              day is fair game. Max today: there is no register for tomorrow. */}
-          <input
-            type="date"
-            dir="ltr"
-            value={operationalDate}
-            max={today}
-            aria-label={t('attendance.toolbar.chooseDay')}
-            onChange={(event) => {
-              const picked = event.target.value
-              if (picked && picked <= today) onDateChange(picked)
-            }}
-            className="min-h-[44px] border-x border-border bg-transparent px-3 py-1.5 font-mono text-[0.82em] font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-0"
-          />
-          <button
-            type="button"
-            aria-label={t('attendance.toolbar.nextDay')}
-            disabled={operationalDate >= today}
-            onClick={() => onDateChange(shiftIsoDate(operationalDate, 1))}
-            className="px-2.5 py-1.5 text-muted-foreground enabled:hover:bg-surface-tinted disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            ›
-          </button>
-        </div>
+      <div
+        data-testid="attendance-toolbar"
+        className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-hairline bg-surface p-2.5 shadow-[0_10px_26px_-22px_rgba(13,40,69,.4)] md:gap-2.5"
+      >
+        {dateStepper}
 
-        <button
-          type="button"
-          onClick={() => onDateChange(today)}
-          className="rounded-xl border border-border px-3 py-1.5 text-[0.78em] font-semibold text-primary hover:bg-primary-soft"
-        >
-          {t('attendance.toolbar.today')}
-        </button>
-
-        <div role="group" aria-label={t('attendance.title')} className="flex overflow-hidden rounded-xl border border-border">
-          {shifts.map((code) => {
-            const count = counts[code]
-            const active = shiftCode === code
-            return (
-              <button
-                key={code}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onShiftChange(active ? null : code)}
-                className={`flex items-center gap-1.5 border-e border-border px-3 py-1.5 text-[0.78em] last:border-e-0 ${
-                  active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-surface-tinted'
-                }`}
+        {isMobile ? (
+          <>
+            <div className="ms-auto">
+              <FilterSheet
+                title={t('attendance.filter.button')}
+                triggerLabel={t('attendance.filter.button')}
+                activeCount={activeFilterCount}
+                footer={
+                  activeFilterCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onShiftChange(null)
+                        onCompanyChange(null)
+                      }}
+                      className="min-h-[44px] w-full rounded-xl border border-border bg-surface-tinted px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-surface"
+                    >
+                      {t('leaves.filters.clear')}
+                    </button>
+                  ) : undefined
+                }
               >
-                {t(`attendance.shift.${code}`, code)}
-                <span className="font-mono text-[0.88em] font-bold opacity-75">
-                  {count?.due ? `${count.seen}/${count.due}` : '—'}
-                </span>
-              </button>
-            )
-          })}
-        </div>
+                <div className="flex flex-col gap-5">
+                  {operationalDate !== today && (
+                    <button
+                      type="button"
+                      onClick={() => onDateChange(today)}
+                      className="min-h-[44px] w-full rounded-xl border border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-primary-soft"
+                    >
+                      {t('attendance.toolbar.today')}
+                    </button>
+                  )}
 
-        <div className="flex w-full min-w-0 flex-col gap-1.5 lg:w-auto lg:flex-row lg:items-center lg:gap-2">
-          <label htmlFor={companyId} className="text-[0.75em] text-muted-foreground">
-            {t('attendance.toolbar.company')}
-          </label>
-          <select
-            id={companyId}
-            value={company ?? ''}
-            onChange={(event) => onCompanyChange(event.target.value || null)}
-            className={cn(NATIVE_SELECT, 'min-h-[44px] w-full lg:min-h-9 lg:w-auto lg:max-w-[200px]')}
-          >
-            <option value="">{t('leaves.report.allCompanies')}</option>
-            {companies.filter((candidate) => candidate !== UNASSIGNED).map((candidate) => (
-              <option key={candidate} value={candidate}>{candidate}</option>
-            ))}
-            <option value={UNASSIGNED}>{t('dutyLocations.unassigned')}</option>
-          </select>
-        </div>
+                  {shifts.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {t('attendance.print.colShift')}
+                      </div>
+                      <div role="group" aria-label={t('attendance.title')} className="flex flex-wrap gap-2">
+                        {shifts.map((code) => {
+                          const count = counts[code]
+                          const active = shiftCode === code
+                          return (
+                            <button
+                              key={code}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => onShiftChange(active ? null : code)}
+                              className={`flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium ${
+                                active
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-border bg-surface text-muted-foreground hover:bg-surface-tinted'
+                              }`}
+                            >
+                              {t(`attendance.shift.${code}`, code)}
+                              <span className="font-mono text-[0.88em] font-bold opacity-75">
+                                {count?.due ? `${count.seen}/${count.due}` : '—'}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
 
-        <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-border px-2.5 py-1.5 md:max-w-[280px]">
-          <span aria-hidden>🔍</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder={t('attendance.toolbar.search')}
-            aria-label={t('attendance.toolbar.search')}
-            className="min-w-0 flex-1 border-0 bg-transparent text-[0.82em] outline-none placeholder:text-faint"
-          />
-          <kbd className="rounded border border-border px-1 font-mono text-[0.7em] text-faint">/</kbd>
-        </label>
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor={companyId} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {t('attendance.toolbar.company')}
+                    </label>
+                    <select
+                      id={companyId}
+                      value={company ?? ''}
+                      onChange={(event) => onCompanyChange(event.target.value || null)}
+                      className={cn(NATIVE_SELECT, 'min-h-[44px] w-full')}
+                    >
+                      <option value="">{t('leaves.report.allCompanies')}</option>
+                      {companies.filter((candidate) => candidate !== UNASSIGNED).map((candidate) => (
+                        <option key={candidate} value={candidate}>{candidate}</option>
+                      ))}
+                      <option value={UNASSIGNED}>{t('dutyLocations.unassigned')}</option>
+                    </select>
+                  </div>
 
-        <div role="group" aria-label={t('attendance.toolbar.viewsHint')} className="ms-auto flex gap-0.5 rounded-xl bg-surface-tinted p-[3px]">
-          {VIEWS.map((candidate) => (
+                  <div className="flex flex-col gap-2">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {t('attendance.toolbar.print')}
+                    </div>
+                    <div role="group" aria-label={t('attendance.toolbar.print')} className="flex flex-col gap-2">
+                      {PRINT_LAYOUTS.map(([layout, label]) => (
+                        <button
+                          key={layout}
+                          type="button"
+                          onClick={() => onPrint(layout)}
+                          className="min-h-[44px] w-full rounded-xl border border-border px-3.5 py-2 text-start text-sm font-semibold text-primary hover:bg-primary-soft"
+                        >
+                          {t(label)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </FilterSheet>
+            </div>
+
+            <label className="flex min-h-[44px] w-full min-w-0 items-center gap-2 rounded-xl border border-border px-3 py-1.5">
+              <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => onSearchChange(event.target.value)}
+                placeholder={t('attendance.toolbar.search')}
+                aria-label={t('attendance.toolbar.search')}
+                className="min-w-0 flex-1 border-0 bg-transparent text-base outline-none placeholder:text-faint"
+              />
+            </label>
+
+            {viewSwitcher}
+          </>
+        ) : (
+          <>
             <button
-              key={candidate}
               type="button"
-              aria-pressed={view === candidate}
-              onClick={() => onViewChange(candidate)}
-              className={`rounded-lg px-2.5 py-1 text-[0.78em] ${
-                view === candidate
-                  ? 'bg-surface font-bold text-primary shadow-sm'
-                  : 'text-muted-foreground'
-              }`}
+              onClick={() => onDateChange(today)}
+              className="rounded-xl border border-border px-3 py-1.5 text-[0.78em] font-semibold text-primary hover:bg-primary-soft"
             >
-              {t(`attendance.views.${candidate}`)}
+              {t('attendance.toolbar.today')}
             </button>
-          ))}
-        </div>
 
-        {/* Three sheets, three buttons. The choice belongs to the print run, not
-            to a mode the toolbar has to hold and the operator has to remember,
-            so each button prints its own layout in one click. */}
-        <div role="group" aria-label={t('attendance.toolbar.print')} className="flex overflow-hidden rounded-xl border border-border">
-          {PRINT_LAYOUTS.map(([layout, label]) => (
-            <button
-              key={layout}
-              type="button"
-              onClick={() => onPrint(layout)}
-              className="border-e border-border px-3 py-1.5 text-[0.78em] font-semibold text-primary last:border-e-0 hover:bg-primary-soft"
-            >
-              {t(label)}
-            </button>
-          ))}
-        </div>
+            <div role="group" aria-label={t('attendance.title')} className="flex overflow-hidden rounded-xl border border-border">
+              {shifts.map((code) => {
+                const count = counts[code]
+                const active = shiftCode === code
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onShiftChange(active ? null : code)}
+                    className={`flex items-center gap-1.5 border-e border-border px-3 py-1.5 text-[0.78em] last:border-e-0 ${
+                      active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-surface-tinted'
+                    }`}
+                  >
+                    {t(`attendance.shift.${code}`, code)}
+                    <span className="font-mono text-[0.88em] font-bold opacity-75">
+                      {count?.due ? `${count.seen}/${count.due}` : '—'}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="flex w-full min-w-0 flex-col gap-1.5 lg:w-auto lg:flex-row lg:items-center lg:gap-2">
+              <label htmlFor={companyId} className="text-[0.75em] text-muted-foreground">
+                {t('attendance.toolbar.company')}
+              </label>
+              <select
+                id={companyId}
+                value={company ?? ''}
+                onChange={(event) => onCompanyChange(event.target.value || null)}
+                className={cn(NATIVE_SELECT, 'min-h-[44px] w-full lg:min-h-9 lg:w-auto lg:max-w-[200px]')}
+              >
+                <option value="">{t('leaves.report.allCompanies')}</option>
+                {companies.filter((candidate) => candidate !== UNASSIGNED).map((candidate) => (
+                  <option key={candidate} value={candidate}>{candidate}</option>
+                ))}
+                <option value={UNASSIGNED}>{t('dutyLocations.unassigned')}</option>
+              </select>
+            </div>
+
+            <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-border px-2.5 py-1.5 md:max-w-[280px]">
+              <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => onSearchChange(event.target.value)}
+                placeholder={t('attendance.toolbar.search')}
+                aria-label={t('attendance.toolbar.search')}
+                className="min-w-0 flex-1 border-0 bg-transparent text-[0.82em] outline-none placeholder:text-faint"
+              />
+              <kbd className="rounded border border-border px-1 font-mono text-[0.7em] text-faint pointer-coarse:hidden">/</kbd>
+            </label>
+
+            {viewSwitcher}
+
+            {/* Three sheets, three buttons. The choice belongs to the print run, not
+                to a mode the toolbar has to hold and the operator has to remember,
+                so each button prints its own layout in one click. */}
+            <div role="group" aria-label={t('attendance.toolbar.print')} className="flex overflow-hidden rounded-xl border border-border">
+              {PRINT_LAYOUTS.map(([layout, label]) => (
+                <button
+                  key={layout}
+                  type="button"
+                  onClick={() => onPrint(layout)}
+                  className="border-e border-border px-3 py-1.5 text-[0.78em] font-semibold text-primary last:border-e-0 hover:bg-primary-soft"
+                >
+                  {t(label)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
-      <div className="mt-2 grid grid-cols-4 gap-1.5 md:grid-cols-7">
+      <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-7 md:overflow-visible md:pb-0">
         {dayStrip.map((day) => {
           const active = day.iso === operationalDate
           const ratio = day.exceptions === null || day.total === 0 ? 0 : day.exceptions / day.total
@@ -236,7 +383,7 @@ export function AttendanceToolbar({
               type="button"
               onClick={() => onDateChange(day.iso)}
               aria-current={active ? 'date' : undefined}
-              className={`rounded-xl border bg-surface px-2 py-1.5 text-start ${
+              className={`min-w-[78px] shrink-0 rounded-xl border bg-surface px-2 py-1.5 text-start md:min-w-0 ${
                 active ? 'border-primary shadow-[0_0_0_2px_var(--primary-soft)]' : 'border-hairline'
               } ${day.exceptions === null ? 'opacity-50' : ''}`}
             >
@@ -255,7 +402,7 @@ export function AttendanceToolbar({
         })}
       </div>
 
-      <div className="mt-2 flex flex-wrap gap-3.5 px-1 text-[0.7em] text-faint">
+      <div className="mt-2 hidden flex-wrap gap-3.5 px-1 text-[0.7em] text-faint md:flex pointer-coarse:hidden">
         <span>
           <Kbd>←</Kbd> <Kbd>→</Kbd> {t('attendance.toolbar.keyboardDay')}
         </span>

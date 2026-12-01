@@ -188,9 +188,9 @@ export function EmployeeIdCard({
                 onClick={() => fileRef.current?.click()}
                 disabled={upload.isPending}
                 aria-label={t('employees.photo.change')}
-                className="absolute -bottom-0.5 -end-0.5 grid h-7 w-7 place-items-center rounded-full bg-white text-foreground shadow ring-1 ring-black/10 transition hover:bg-white/90 disabled:opacity-60 motion-reduce:transition-none"
+                className="absolute -bottom-0.5 -end-0.5 grid h-7 w-7 place-items-center rounded-full bg-white text-foreground shadow ring-1 ring-black/10 transition hover:bg-white/90 disabled:opacity-60 motion-reduce:transition-none pointer-coarse:-bottom-2 pointer-coarse:-end-2 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
               >
-                <Camera className="h-3.5 w-3.5" aria-hidden />
+                <Camera className="h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4" aria-hidden />
               </button>
             </>
           )}
@@ -228,7 +228,7 @@ export function EmployeeIdCard({
                   type="button"
                   onClick={onChangeStatus}
                   aria-label={t('employees.statusDialog.title')}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-start text-[0.75em] font-semibold transition-colors hover:bg-white/25"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-start text-[0.75em] font-semibold transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:px-3"
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLS[employee.status] ?? 'bg-muted'}`}
@@ -282,7 +282,7 @@ export function EmployeeIdCard({
         <button
           type="button"
           onClick={onGenerate}
-          className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-2 py-2 text-[0.75em] font-semibold shadow-sm transition-colors hover:bg-white/90"
+          className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-2 py-2 text-[0.75em] font-semibold shadow-sm transition-colors hover:bg-white/90 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
           style={{ color: 'var(--primary)' }}
         >
           {t('employee.card.createDoc')}
@@ -290,7 +290,7 @@ export function EmployeeIdCard({
         <button
           type="button"
           onClick={onAddLeave}
-          className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25"
+          className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
         >
           {t('employee.card.addLeave')}
         </button>
@@ -299,7 +299,7 @@ export function EmployeeIdCard({
             type="button"
             onClick={() => onTimesheet(span)}
             title={timesheetTitle}
-            className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25"
+            className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
           >
             {span.months === 2
               ? t('timesheet.record.actionTwo')
@@ -310,7 +310,7 @@ export function EmployeeIdCard({
           <button
             type="button"
             onClick={onEdit}
-            className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25"
+            className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:px-3"
           >
             {t(canEdit ? 'employee.card.edit' : 'employees.idChange.correct')}
           </button>

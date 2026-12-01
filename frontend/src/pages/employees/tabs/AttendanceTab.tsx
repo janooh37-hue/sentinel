@@ -366,14 +366,14 @@ function AttendanceTabContent({
               {t('attendance.tab.wholeRecordHint')}
             </p>
           </header>
-          <ul className="mt-2 flex flex-wrap gap-1.5" data-testid="attendance-record-band">
+          <ul className="mt-2 flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible md:pb-0" data-testid="attendance-record-band">
             {recordMonths.map((entry) => (
-              <li key={entry.iso}>
+              <li key={entry.iso} className="shrink-0">
                 <button
                   type="button"
                   onClick={() => setMonth(`${entry.iso}-01`)}
                   aria-current={entry.iso === month.slice(0, 7) ? 'true' : undefined}
-                  className={`rounded-lg border px-2 py-1 text-[0.72em] ${
+                  className={`rounded-lg border px-2.5 py-1 text-[0.72em] pointer-coarse:min-h-[44px] ${
                     entry.iso === month.slice(0, 7)
                       ? 'border-primary bg-primary-soft text-primary'
                       : 'border-border text-muted-foreground hover:bg-surface-muted'
@@ -427,10 +427,10 @@ function AttendanceTabContent({
               year: 'numeric',
             })}
           </h3>
-          <div className="ms-auto flex gap-1.5">
+          <div className="ms-auto flex items-center gap-1.5">
             <Link
               to={attendancePrintPath(employeeId, `mode=month&y=${bounds.year}&m=${bounds.month}`)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1 text-[0.78em] text-primary hover:bg-primary-soft"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[0.78em] text-primary hover:bg-primary-soft pointer-coarse:min-h-[44px]"
             >
               <Printer className="size-3.5" aria-hidden="true" />
               {t('statementPrint.attendanceAction')}
@@ -441,7 +441,7 @@ function AttendanceTabContent({
               aria-label={t('attendance.tab.previousMonth')}
               className="min-h-11 min-w-11 rounded-lg border border-border px-2 py-1 text-[0.78em] text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8 sm:min-w-8"
             >
-              <span aria-hidden="true">‹</span>
+              <span aria-hidden="true" className="inline-block rtl:rotate-180">‹</span>
             </button>
             <button
               type="button"
@@ -449,7 +449,7 @@ function AttendanceTabContent({
               aria-label={t('attendance.tab.nextMonth')}
               className="min-h-11 min-w-11 rounded-lg border border-border px-2 py-1 text-[0.78em] text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8 sm:min-w-8"
             >
-              <span aria-hidden="true">›</span>
+              <span aria-hidden="true" className="inline-block rtl:rotate-180">›</span>
             </button>
           </div>
         </header>
@@ -470,7 +470,7 @@ function AttendanceTabContent({
               * these labels sit over the same columns the day cells land in
               * without a single directional override. */}
             <div
-              className="grid grid-cols-7 gap-1.5 px-3 pt-3"
+              className="grid grid-cols-7 gap-1 px-2 pt-3 md:gap-1.5 md:px-3"
               data-testid="attendance-month-weekdays"
             >
               {weekdays.map((name) => (
@@ -486,7 +486,7 @@ function AttendanceTabContent({
             </div>
 
             <div
-              className="grid grid-cols-7 gap-1.5 px-3 pb-3 pt-1.5"
+              className="grid grid-cols-7 gap-1 px-2 pb-3 pt-1.5 md:gap-1.5 md:px-3"
               data-testid="attendance-month-grid"
             >
               {Array.from({ length: firstWeekday }, (_, index) => (
@@ -525,35 +525,41 @@ function AttendanceTabContent({
                     aria-label={`${iso} · ${description}`}
                     disabled={entries.length === 0 && seen === undefined}
                     onClick={() => setSelected(iso)}
-                    className={`min-h-[90px] min-w-0 rounded-xl border p-1 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-2 ${CELL[outcome]} ${
-                      selected === iso ? 'outline outline-2 outline-primary' : ''
+                    className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center rounded-xl border p-1 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:block md:min-h-[90px] md:p-2 ${CELL[outcome]} ${
+                      selected === iso ? 'outline outline-2 outline-primary ring-2 ring-primary/30' : ''
                     }`}
                   >
-                    <span className="flex items-center justify-between gap-1">
-                      <bdi dir="ltr" className="font-mono text-[0.72em] text-muted-foreground">{dayNumber}</bdi>
-                      {outcome !== 'seen' && <AttendanceStatusDot state={outcome} onSite={details.some((detail) => detail.state === outcome && detail.onSite)} corrected={entries.some((day) => day.corrected)} />}
+                    <span className="flex flex-col items-center gap-1 md:flex-row md:justify-between">
+                      <bdi dir="ltr" className="font-mono text-[0.78em] font-semibold text-foreground md:text-[0.72em] md:font-normal md:text-muted-foreground">{dayNumber}</bdi>
+                      {outcome !== 'seen' ? (
+                        <AttendanceStatusDot state={outcome} onSite={details.some((detail) => detail.state === outcome && detail.onSite)} corrected={entries.some((day) => day.corrected)} />
+                      ) : (
+                        <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-info md:hidden" />
+                      )}
                     </span>
-                    {details.map(({ day, label, inAt, outAt }) => (
-                      <span key={day.case_id ?? day.shift_code} className="mt-1 block text-[0.68em]">
-                        {details.length > 1 && <span className="block text-muted-foreground">{t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')}</span>}
-                        <span className="block break-words font-semibold">{label}</span>
-                        <span className="mt-1 flex flex-wrap justify-between gap-x-1 font-mono tabular-nums">
-                          <bdi dir="ltr">{siteTime(inAt)}</bdi>
-                          <bdi dir="ltr">{siteTime(outAt)}</bdi>
+                    <span className="hidden md:block">
+                      {details.map(({ day, label, inAt, outAt }) => (
+                        <span key={day.case_id ?? day.shift_code} className="mt-1 block text-[0.68em]">
+                          {details.length > 1 && <span className="block text-muted-foreground">{t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')}</span>}
+                          <span className="block break-words font-semibold">{label}</span>
+                          <span className="mt-1 flex flex-wrap justify-between gap-x-1 font-mono tabular-nums">
+                            <bdi dir="ltr">{siteTime(inAt)}</bdi>
+                            <bdi dir="ltr">{siteTime(outAt)}</bdi>
+                          </span>
                         </span>
-                      </span>
-                    ))}
-                    {details.length === 0 && (
-                      <span className="mt-1 block text-[0.68em] font-semibold">
-                        {seen ? (
-                          <>
-                            <span className="block">{t('attendance.tab.seenCount', { count: seen.punch_count })}</span>
-                            <bdi dir="ltr" className="mt-1 block font-mono">{siteTime(seen.first_seen_at)}</bdi>
-                            <bdi dir="ltr" className="block font-mono">{siteTime(seen.last_seen_at)}</bdi>
-                          </>
-                        ) : t('attendance.state.off')}
-                      </span>
-                    )}
+                      ))}
+                      {details.length === 0 && (
+                        <span className="mt-1 block text-[0.68em] font-semibold">
+                          {seen ? (
+                            <>
+                              <span className="block">{t('attendance.tab.seenCount', { count: seen.punch_count })}</span>
+                              <bdi dir="ltr" className="mt-1 block font-mono">{siteTime(seen.first_seen_at)}</bdi>
+                              <bdi dir="ltr" className="block font-mono">{siteTime(seen.last_seen_at)}</bdi>
+                            </>
+                          ) : t('attendance.state.off')}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 )
               })}
@@ -723,7 +729,7 @@ function DayTimeline({ day, now, correctionTarget }: {
           <dd className="font-mono font-semibold"><bdi dir="ltr">{siteTime(outAt)}</bdi></dd>
         </div>
       </dl>
-      <div className="px-12 pb-2 pt-4">
+      <div className="overflow-x-auto px-6 pb-2 pt-4 sm:px-12">
         <div className="relative h-[86px]">
           <i aria-hidden className="absolute top-[52px] h-3 rounded-full bg-surface-tinted" style={{ insetInline: 0 }} />
           {start !== null && end !== null && (
