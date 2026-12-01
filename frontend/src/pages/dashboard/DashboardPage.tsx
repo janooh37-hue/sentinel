@@ -322,7 +322,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
           <div
             ref={canvasRef}
             data-canvas-width={activeLayout.canvas_width}
-            className={`w-full px-4 pb-12 pt-6 md:px-7 ${editing ? 'max-sm:pb-24' : ''} ${
+            className={`w-full px-3 pb-10 pt-3.5 sm:px-4 md:px-7 md:pb-12 md:pt-6 ${editing ? 'max-sm:pb-24' : ''} ${
               activeLayout.canvas_width === 'wide' ? '' : 'mx-auto max-w-[1180px]'
             }`}
           >
@@ -391,10 +391,10 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
                 ref={boardRef}
                 data-testid="widget-grid"
                 data-columns={cols}
-                className="grid w-full min-w-0 flex-1 gap-3.5"
+                className="grid w-full min-w-0 flex-1 gap-2.5 sm:gap-3.5"
                 style={{
                   gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                  gridAutoRows: '9.25rem',
+                  gridAutoRows: isMobile ? 'minmax(9.25rem, auto)' : '9.25rem',
                 }}
               >
                 {packed.placed.map((box, index) => {
@@ -599,9 +599,9 @@ function DashboardHero({
           {greeting}
         </span>
         {isLoading && !name ? (
-          <Skeleton className="h-7 w-72 bg-white/20" />
+          <Skeleton className="h-7 w-72 max-w-full bg-white/20" />
         ) : (
-          <h2 className="m-0 text-[1.2em] font-semibold leading-tight tracking-tight [hyphens:none] [word-break:keep-all] md:text-[1.5em]">{headline}</h2>
+          <h2 className="m-0 text-[1.2em] font-semibold leading-tight tracking-tight [hyphens:none] [overflow-wrap:anywhere] [word-break:keep-all] md:text-[1.5em]">{headline}</h2>
         )}
 
         {/* Date + status strip */}

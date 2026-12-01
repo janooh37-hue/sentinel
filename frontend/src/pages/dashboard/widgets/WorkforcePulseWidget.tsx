@@ -85,18 +85,18 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
           <p className={`${WIDGET_SUPPORT} text-muted-foreground`}>{message.detail}</p>
         </div>
       ) : state?.kind === 'aggregate' ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5" role="status">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5" role="status">
           {state.snapshot.aggregate?.on_site != null && (
-            <p className="flex items-baseline gap-2"><strong className="text-3xl font-semibold tabular-nums">{state.snapshot.aggregate.on_site}</strong><span className={WIDGET_SUPPORT}>{t('dashboard.workforcePulse.metrics.onSite')}</span></p>
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5"><strong className="text-3xl font-semibold leading-none tabular-nums">{state.snapshot.aggregate.on_site}</strong><span className={`${WIDGET_SUPPORT} min-w-0`}>{t('dashboard.workforcePulse.metrics.onSite')}</span></p>
           )}
           {tier === 'glance' ? (
             <>
-              <p className="text-3xl font-semibold tabular-nums text-foreground">{state.snapshot.current_shift.verified_coverage_percent == null ? unknown : `${state.snapshot.current_shift.verified_coverage_percent}%`}<span className="ms-2 text-xs font-normal text-muted-foreground">{t('dashboard.workforcePulse.metrics.coverage')}</span></p>
+              <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-3xl font-semibold leading-none tabular-nums text-foreground"><span>{state.snapshot.current_shift.verified_coverage_percent == null ? unknown : `${state.snapshot.current_shift.verified_coverage_percent}%`}</span><span className="min-w-0 text-xs font-normal leading-snug text-muted-foreground">{t('dashboard.workforcePulse.metrics.coverage')}</span></p>
               <p className={`${WIDGET_SUPPORT} text-muted-foreground`}>{state.snapshot.current_shift.working == null ? unknown : t('dashboard.widgets.workforce_pulse.onDutyOf', { working: state.snapshot.current_shift.working, scheduled: state.snapshot.current_shift.scheduled })}</p>
             </>
           ) : (
             <>
-              <dl className="grid grid-cols-3 gap-2">
+              <dl className="grid grid-cols-2 gap-2 @[17rem]/widget:grid-cols-3">
                 {[
                   [t('dashboard.workforcePulse.metrics.scheduled'), state.snapshot.current_shift.scheduled],
                   [t('dashboard.workforcePulse.metrics.working'), state.snapshot.current_shift.working ?? unknown],
@@ -114,11 +114,11 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
           <button type="button" className={`${actionClass} mt-auto`} onClick={onOpenCoverage}>{t('dashboard.workforcePulse.openCoverage')}</button>
         </div>
       ) : state?.kind === 'self' ? (
-        <div className="flex min-h-0 flex-col gap-1" role="status">
+        <div className="flex min-h-0 min-w-0 flex-col gap-1" role="status">
           <p className="sr-only">{t('dashboard.workforcePulse.self.heading')}</p>
-          <p className="flex items-center gap-2 text-[0.9em] font-semibold text-foreground">
+          <p className="flex min-w-0 items-center gap-2 text-[0.9em] font-semibold text-foreground">
             {self && <AttendanceStatusDot state={self.state} onSite={self.onSite} corrected={self.corrected} />}
-            {state.snapshot.self?.presence_state === 'unknown' || !state.snapshot.self?.presence_state ? unknown : selfLabel}
+            <span className="min-w-0">{state.snapshot.self?.presence_state === 'unknown' || !state.snapshot.self?.presence_state ? unknown : selfLabel}</span>
           </p>
           <p className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t([
             `dashboard.workforcePulse.reasons.${state.snapshot.self?.reason_code?.toLowerCase()}`,
@@ -126,9 +126,9 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
             `attendance.review.reasons.${state.snapshot.self?.reason_code?.toLowerCase()}`,
             'dashboard.widgets.workforce_pulse.reasonUnknown',
           ])}</p>
-          <dl className="grid grid-cols-2 gap-3">
-            <div><dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('dashboard.workforcePulse.self.punchIn')}</dt><dd className="font-mono text-[1.1em] font-semibold tabular-nums"><bdi dir="ltr">{formatShiftTime(self?.in, i18n.language, state.snapshot.timezone)}</bdi></dd></div>
-            <div><dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('dashboard.workforcePulse.self.punchOut')}</dt><dd className="font-mono text-[1.1em] font-semibold tabular-nums"><bdi dir="ltr">{formatShiftTime(self?.out, i18n.language, state.snapshot.timezone)}</bdi></dd></div>
+          <dl className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="min-w-0"><dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('dashboard.workforcePulse.self.punchIn')}</dt><dd className="font-mono text-[1.1em] font-semibold tabular-nums"><bdi dir="ltr">{formatShiftTime(self?.in, i18n.language, state.snapshot.timezone)}</bdi></dd></div>
+            <div className="min-w-0"><dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('dashboard.workforcePulse.self.punchOut')}</dt><dd className="font-mono text-[1.1em] font-semibold tabular-nums"><bdi dir="ltr">{formatShiftTime(self?.out, i18n.language, state.snapshot.timezone)}</bdi></dd></div>
           </dl>
           {tier !== 'glance' && (
             <p className={`${WIDGET_SUPPORT} mt-1 text-muted-foreground`}>
