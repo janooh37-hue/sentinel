@@ -63,6 +63,11 @@ def _build_engine(url: str | None = None) -> Engine:
 
     is_memory = url.endswith(":memory:") or "mode=memory" in url
     connect_args: dict[str, Any] = {"check_same_thread": False}
+    # A file DB gets a QueuePool sized to the 40-thread AnyIO worker pool that
+    # runs sync endpoints: the dashboard fires ~28 requests at once, and the
+    # default 5 + 10 left the rest queued for a connection behind slow ones.
+    # SQLite connections are cheap; 20 stay open, the overflow closes on return.
+    pool_args: dict[str, Any] = {} if is_memory else {"pool_size": 20, "max_overflow": 20}
 
     eng = create_engine(
         url,
@@ -71,6 +76,7 @@ def _build_engine(url: str | None = None) -> Engine:
         # In-memory DBs lose state across connections — pin to a single one
         # so the schema survives between calls.
         poolclass=None,
+        **pool_args,
     )
     attach_sqlite_pragmas(eng, wal=not is_memory)
     return eng
