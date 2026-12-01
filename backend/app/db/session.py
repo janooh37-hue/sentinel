@@ -96,9 +96,7 @@ def init_engine(url: str) -> Engine:
     """
     global engine, SessionLocal
     engine = _build_engine(url)
-    SessionLocal = sessionmaker(
-        bind=engine, autoflush=False, expire_on_commit=False, future=True
-    )
+    SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
     return engine
 
 

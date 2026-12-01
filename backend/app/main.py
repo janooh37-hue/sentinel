@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -72,6 +73,11 @@ from app.logging import configure_logging
 from app.services import _certificate_executor, scheduler_service, vehicle_evg_jobs
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# Windows' registry, which ``mimetypes`` reads, has no entry for these on the
+# production host, so built fonts and images went out as ``text/plain``.
+for _type, _ext in (("font/woff2", ".woff2"), ("font/woff", ".woff"), ("image/webp", ".webp")):
+    mimetypes.add_type(_type, _ext)
 
 # Reject request bodies larger than this before buffering them into RAM. Sits
 # slightly above the 25 MiB per-attachment cap so legitimate uploads pass while
