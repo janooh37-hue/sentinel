@@ -248,7 +248,7 @@ export function PermitsWidget({ tier, rows }: WidgetProps): React.JSX.Element {
           aria-label={t('permits.filters.zone')}
           value={selected}
           onChange={(event) => setZone(event.target.value as ZoneFilter)}
-          className="mb-1 h-6 w-full shrink-0 rounded-sm border border-border bg-surface text-[0.75em] text-foreground"
+          className="mb-1 min-h-7 w-full shrink-0 rounded-sm border border-border bg-surface px-1 py-0.5 text-[0.75em] text-foreground"
         >
           {ZONES.map((option) => (
             <option key={option} value={option}>
@@ -314,20 +314,20 @@ export function PermitsWidget({ tier, rows }: WidgetProps): React.JSX.Element {
         </div>
       ) : tier === 'glance' ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between gap-1">
-          <Link to={to({ state: 'active' })} className={cn(linkCls, 'flex min-w-0 items-baseline gap-1 text-foreground')} title={`${summary?.active} ${t('permits.summary.active')}`}>
+          <Link to={to({ state: 'active' })} className={cn(linkCls, 'flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-foreground')} title={`${summary?.active} ${t('permits.summary.active')}`}>
             <b className="shrink-0 font-mono text-[1.65em] leading-none tabular-nums">{summary?.active}</b>
-            <span className="truncate text-[0.75em]">{t('permits.summary.active')}</span>
+            <span className="min-w-0 text-[0.75em]">{t('permits.summary.active')}</span>
           </Link>
-          <div className={`flex min-w-0 justify-between gap-x-2 ${WIDGET_SUPPORT}`}>
-            <Link to={to({ state: 'expiring' })} className={cn(linkCls, 'min-w-0 flex-1 truncate text-warning')} title={`${summary?.expiring} ${t('permits.summary.expiring')}`}>
+          <div className={`flex min-w-0 flex-wrap justify-between gap-x-2 gap-y-0.5 ${WIDGET_SUPPORT}`}>
+            <Link to={to({ state: 'expiring' })} className={cn(linkCls, 'min-w-0 text-warning')} title={`${summary?.expiring} ${t('permits.summary.expiring')}`}>
               {summary?.expiring} {t('permits.summary.expiring')}
             </Link>
-            <Link to={to({ tab: 'items' })} className={cn(linkCls, 'min-w-0 flex-1 truncate')} title={t('dashboard.widgets.permits.itemCount', { count: itemTotal })}>{t('dashboard.widgets.permits.itemCount', { count: itemTotal })}</Link>
+            <Link to={to({ tab: 'items' })} className={cn(linkCls, 'min-w-0')} title={t('dashboard.widgets.permits.itemCount', { count: itemTotal })}>{t('dashboard.widgets.permits.itemCount', { count: itemTotal })}</Link>
           </div>
         </div>
       ) : (
         <>
-          <div className={cn('grid shrink-0 gap-1 leading-tight', tier === 'tall' ? 'grid-cols-1' : 'grid-cols-2 gap-x-3')}>
+          <div className={cn('grid shrink-0 gap-1.5 leading-tight', tier === 'tall' ? 'grid-cols-1' : 'grid-cols-1 @[18rem]/widget:grid-cols-2 @[18rem]/widget:gap-x-3')}>
             <div role="group" aria-label={t('permits.tabs.security')} className="grid grid-cols-2 gap-x-2 gap-y-0.5">
               {STATUSES.map((state) => (
                 <Link key={state} to={to({ state })} title={`${summary?.[state]} ${t(`permits.summary.${state}`)}`} className={cn(linkCls, WIDGET_SUPPORT, 'flex min-w-0 items-baseline gap-1')}>
@@ -336,7 +336,7 @@ export function PermitsWidget({ tier, rows }: WidgetProps): React.JSX.Element {
                 </Link>
               ))}
             </div>
-            <div role="group" aria-label={t('permits.tabs.items')} className="grid grid-cols-2 gap-x-2 gap-y-0.5 border-s border-hairline ps-2">
+            <div role="group" aria-label={t('permits.tabs.items')} className={cn('grid grid-cols-2 gap-x-2 gap-y-0.5 border-hairline', tier === 'tall' ? 'border-t pt-1' : 'border-t pt-1 @[18rem]/widget:border-s @[18rem]/widget:border-t-0 @[18rem]/widget:ps-2 @[18rem]/widget:pt-0')}>
               {APPROVALS.map((state) => (
                 <Link key={state} to={to({ tab: 'items', istatus: state })} title={`${itemSummary?.[state]} ${state === 'awaiting_scan' ? t('dashboard.widgets.permits.awaitingScan') : t(`permits.approval.${state}`)}`} className={cn(linkCls, WIDGET_SUPPORT, 'flex min-w-0 items-baseline gap-1')}>
                   <b className="font-mono tabular-nums">{itemSummary?.[state]}</b>

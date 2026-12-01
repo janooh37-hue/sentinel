@@ -455,8 +455,8 @@ export function VehicleDetailPage(): React.JSX.Element {
           </>,
         }}
         counter={vehicle && canMutate ? (
-          <section aria-labelledby="vehicle-requests-title" className={cn('rounded-md border border-border bg-surface p-4 md:p-6', SERVICE_LIFT)}>
-            <h2 id="vehicle-requests-title" className="mb-4 text-[1.1rem] font-bold text-primary-text md:text-[1.3rem]">{t('vehicles.newForVehicle')}</h2>
+          <section aria-labelledby="vehicle-requests-title" className={cn('rounded-md border border-border bg-surface p-3 md:p-6', SERVICE_LIFT)}>
+            <h2 id="vehicle-requests-title" className="mb-2.5 text-[1rem] font-bold text-primary-text md:mb-4 md:text-[1.3rem]">{t('vehicles.newForVehicle')}</h2>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11.5rem,1fr))] sm:gap-3">
               {([
                 { action: 'accident', art: 'vehicle-accident', label: 'vehicles.newReport' },
@@ -466,7 +466,7 @@ export function VehicleDetailPage(): React.JSX.Element {
                 { action: 'renew', art: 'vehicle-licence-renewal', label: 'vehicles.renew' },
               ] as const).map((request) => (
                 <button key={request.action} type="button" onClick={() => actionOverlay.open(request.action)} className={cn(
-                  'grid min-h-[3.25rem] grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-md border px-3 py-2 text-start text-[0.78rem] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 sm:text-sm [&:last-child:nth-child(odd)]:col-span-full sm:[&:last-child:nth-child(odd)]:col-span-1',
+                  'grid min-h-11 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-md border px-2.5 py-1.5 text-start text-[0.78rem] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-[3.25rem] sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 sm:px-3 sm:py-2 sm:text-sm [&:last-child:nth-child(odd)]:col-span-full sm:[&:last-child:nth-child(odd)]:col-span-1',
                   request.action === 'renew' && vehicle.expiry_status !== 'valid' ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover' : 'border-border-strong bg-surface text-primary-text hover:border-primary hover:bg-primary-soft',
                 )}>
                   <ServiceArtwork artwork={request.art} className="h-8 w-8 rounded-md bg-surface p-0.5" /><span>{t(request.label)}</span><Plus className="hidden h-4 w-4 sm:block" aria-hidden />
@@ -510,7 +510,7 @@ export function VehicleDetailPage(): React.JSX.Element {
             />
 
             <RegisterTabs<VehicleTab>
-              className="mt-6"
+              className="mt-4 md:mt-6"
               label={t('vehicles.vehicleDetail')}
               value={tab}
               onChange={selectTab}

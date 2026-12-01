@@ -32,8 +32,8 @@ function ReportSection({ state, role }: { state: ReportState; role: ScopedRoleNa
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
-      <header className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-4">
-        <div>
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 sm:gap-3 sm:px-5 sm:py-4">
+        <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground">
             {t(`${copy}.${titleKey}`)}
           </h2>
@@ -41,7 +41,7 @@ function ReportSection({ state, role }: { state: ReportState; role: ScopedRoleNa
             {t(`${copy}.${titleKey}Hint`)}
           </p>
         </div>
-        <span className="rounded-full bg-primary-soft px-3 py-1 font-mono text-sm font-bold text-primary tabular-nums">
+        <span className="shrink-0 rounded-full bg-primary-soft px-3 py-1 font-mono text-sm font-bold text-primary tabular-nums">
           {query.data ? total : '–'}
         </span>
       </header>
@@ -95,7 +95,7 @@ function ReportSection({ state, role }: { state: ReportState; role: ScopedRoleNa
       )}
 
       {total > PAGE_SIZE ? (
-        <footer className="flex items-center justify-between gap-3 border-t border-hairline px-5 py-3 text-xs">
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-3 text-xs sm:gap-3 sm:px-5">
           <button
             type="button"
             disabled={offset === 0}
@@ -148,8 +148,8 @@ export function ScopedReporterDashboard({ role }: { role: ScopedRoleName }): Rea
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-background">
-      <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        <header className="rounded-2xl bg-primary px-6 py-7 text-primary-foreground shadow-sm">
+      <div className="mx-auto w-full max-w-6xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
+        <header className="rounded-2xl bg-primary px-4 py-5 text-primary-foreground shadow-sm sm:px-6 sm:py-7">
           <p className="text-sm font-medium text-primary-foreground/75">
             {t(`${copy}.eyebrow`)}
           </p>
@@ -196,12 +196,12 @@ export function ScopedReporterDashboard({ role }: { role: ScopedRoleName }): Rea
               <Link
                 key={state}
                 to={`/books?status=${state}${fleet ? '&mine=1' : ''}`}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-5 py-4 shadow-sm transition-colors hover:border-primary/35 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-14 min-w-0 items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3.5 shadow-sm transition-colors hover:border-primary/35 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-5 sm:py-4"
               >
-                <span className="text-sm font-semibold text-foreground">
+                <span className="min-w-0 text-sm font-semibold text-foreground">
                   {t(`dashboard.inmateReporter.${state}`)}
                 </span>
-                <span className="font-mono text-xl font-bold text-primary tabular-nums">
+                <span className="shrink-0 font-mono text-xl font-bold text-primary tabular-nums">
                   {facetsQuery.isSuccess ? count : '–'}
                 </span>
               </Link>

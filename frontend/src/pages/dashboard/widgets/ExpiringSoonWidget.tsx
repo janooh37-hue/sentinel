@@ -35,8 +35,8 @@ export function ExpiringSoonWidget({ tier, rows }: WidgetProps): React.JSX.Eleme
         </>
       ) : (
         <>
-          <Link to="/expiry" className={`${PEOPLE_LINK} flex items-baseline gap-2`}><span className={PEOPLE_BIG}>{all.length}</span><span className="text-[0.75em] text-muted-foreground">{t('dashboard.widgets.expiring_soon.within90')}</span></Link>
-          <div className="flex flex-wrap gap-x-2 pt-2 text-[0.75em] leading-tight"><span className="text-accent">{t('dashboard.widgets.expiring_soon.expired', { count: expired })}</span><span className="text-warning">{t('dashboard.widgets.expiring_soon.critical', { count: critical })}</span></div>
+          <Link to="/expiry" className={`${PEOPLE_LINK} flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}><span className={PEOPLE_BIG}>{all.length}</span><span className="min-w-0 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.expiring_soon.within90')}</span></Link>
+          <div className="flex flex-wrap gap-x-2 gap-y-0.5 pt-2 text-[0.75em] leading-tight"><span className="text-accent">{t('dashboard.widgets.expiring_soon.expired', { count: expired })}</span><span className="text-warning">{t('dashboard.widgets.expiring_soon.critical', { count: critical })}</span></div>
         </>
       )}
     </WidgetFrame>

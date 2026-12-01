@@ -115,7 +115,7 @@ export function ArmoryExceptionsWidget({ tier, rows }: WidgetProps): React.JSX.E
       {query.isError || !data ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : !hasAlerts ? (
         <p className={PEOPLE_META} role="status">{t('assets.armory.noAlerts')}</p>
       ) : (
-        <ul className={`min-h-0 flex-1 overflow-y-auto ${tier === 'summary' ? 'grid grid-cols-2 content-start gap-x-2' : 'divide-y divide-hairline'}`}>
+        <ul className={`min-h-0 flex-1 overflow-y-auto ${tier === 'summary' ? 'grid grid-cols-1 content-start gap-x-2 @[19rem]/widget:grid-cols-2' : 'divide-y divide-hairline'}`}>
           <ExceptionGroup count={data.missing_firearm_count} message="assets.armory.missingFirearmN" to={SHIFT_TO} urgent>
             {showRecords && rows > 0 && data.missing_firearms.length > 0 && (
               <ul className="ms-2">
