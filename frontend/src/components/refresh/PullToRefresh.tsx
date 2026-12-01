@@ -50,6 +50,11 @@ export function PullToRefresh({ children, scrollerClassName = '' }: { children: 
   const settle = useCallback(
     (to: number, then?: () => void) => {
       cancelAnimationFrame(rafRef.current)
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        applyOffset(to)
+        then?.()
+        return
+      }
       let x = offsetRef.current
       let v = 0
       let last = performance.now()
@@ -87,6 +92,7 @@ export function PullToRefresh({ children, scrollerClassName = '' }: { children: 
 
   useEffect(() => {
     const sc = scrollerRef.current
+    const gesture = st.current
     if (!sc || !enabled) return
 
     const onScroll = () => {
@@ -171,16 +177,30 @@ export function PullToRefresh({ children, scrollerClassName = '' }: { children: 
       }
     }
 
+    const onCancel = () => {
+      const s = st.current
+      s.dragging = false
+      s.axis = null
+      clearTimeout(s.holdTimer)
+      s.holdTimer = undefined
+      cancelAnimationFrame(rafRef.current)
+      setStage((s.stage = 'idle'))
+      applyOffset(0)
+    }
+
     sc.addEventListener('scroll', onScroll, { passive: true })
     sc.addEventListener('touchstart', onDown, { passive: true })
     sc.addEventListener('touchmove', onMove, { passive: false })
     window.addEventListener('touchend', onUp)
+    window.addEventListener('touchcancel', onCancel)
     return () => {
       cancelAnimationFrame(rafRef.current)
       sc.removeEventListener('scroll', onScroll)
       sc.removeEventListener('touchstart', onDown)
       sc.removeEventListener('touchmove', onMove)
       window.removeEventListener('touchend', onUp)
+      window.removeEventListener('touchcancel', onCancel)
+      clearTimeout(gesture.holdTimer)
     }
   }, [enabled, rested, settle, startRefresh, applyOffset])
 

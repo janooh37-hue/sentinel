@@ -18,6 +18,8 @@ import * as React from 'react'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { useVisualViewportInset } from '@/lib/useVisualViewportInset'
+
 import { cn } from '@/lib/utils'
 
 export function DialogRoot(
@@ -64,6 +66,7 @@ export function DialogContent({
   returnFocusRef,
   onOpenAutoFocus,
   onCloseAutoFocus,
+  style,
   ...props
 }: React.ComponentPropsWithoutRef<typeof Dialog.Content> & {
   hideClose?: boolean
@@ -71,13 +74,17 @@ export function DialogContent({
   returnFocusRef?: React.RefObject<HTMLElement | null>
 }): React.JSX.Element {
   const { t } = useTranslation()
+  const [mounted, setMounted] = React.useState(false)
+  const contentRef = React.useCallback((node: HTMLDivElement | null) => setMounted(node !== null), [])
+  const { viewportHeight, keyboardOffset } = useVisualViewportInset(mounted)
   const openerRef = React.useRef<HTMLElement | null>(null)
   return (
     <Dialog.Portal>
       <DialogOverlay />
       <Dialog.Content
+        ref={contentRef}
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-3.5rem)] w-full max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col',
+          'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] w-[calc(100%-1.5rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col',
           'overflow-hidden rounded-2xl border border-hairline bg-surface shadow-xl',
           'focus-visible:outline-none',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:duration-200',
@@ -86,6 +93,13 @@ export function DialogContent({
           className,
         )}
         {...props}
+        style={{
+          ...(keyboardOffset > 0 && viewportHeight !== null ? {
+            top: window.innerHeight - keyboardOffset - viewportHeight / 2,
+            maxHeight: `min(${viewportHeight - 16}px, calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom)))`,
+          } : {}),
+          ...style,
+        }}
         onOpenAutoFocus={(event) => {
           openerRef.current = document.activeElement instanceof HTMLElement
             ? document.activeElement

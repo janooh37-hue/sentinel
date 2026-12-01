@@ -243,7 +243,7 @@ describe('AppToaster + toast adapter', () => {
       const viewport = document.querySelector<HTMLElement>('[data-sileo-viewport]')!
       expect(viewport).toHaveAttribute('data-position', mobile ? 'top-center' : 'bottom-center')
       if (mobile) {
-        expect(viewport).toHaveStyle({ top: 'calc((12px + env(safe-area-inset-top)) / 1.05)' })
+        expect(viewport).toHaveStyle({ top: 'calc((58px + env(safe-area-inset-top)) / 1.05)' })
       } else {
         expect(viewport.style.bottom).toBe(`${90 / 1.1}px`)
       }

@@ -10,6 +10,9 @@
 
 import type { Theme } from './api'
 
+export const LIGHT_THEME_COLOR = '#f5f4f1'
+export const DARK_THEME_COLOR = '#0a0e18'
+
 export type FontScale = number
 
 /**
@@ -40,6 +43,10 @@ export function snapFontScale(value: number): FontScale {
 
 export function applyTheme(theme: Theme): void {
   document.documentElement.dataset.theme = theme
+  document.documentElement.style.colorScheme = theme
+  document.querySelector('meta[name="theme-color"]')?.setAttribute(
+    'content', theme === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR,
+  )
 }
 
 export function getStoredTheme(): Theme | null {

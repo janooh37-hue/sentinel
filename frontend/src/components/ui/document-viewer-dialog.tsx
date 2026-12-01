@@ -104,7 +104,7 @@ export function DocumentViewerDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex flex-col bg-black/80 p-4"
+      className="fixed inset-0 z-[90] flex flex-col bg-black/80 pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] ps-[max(1rem,var(--safe-left),var(--safe-right))] pe-[max(1rem,var(--safe-left),var(--safe-right))]"
       role="dialog"
       aria-modal="true"
       aria-label={t('viewer.title', { defaultValue: 'Preview' })}

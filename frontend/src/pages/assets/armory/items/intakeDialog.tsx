@@ -39,8 +39,8 @@ export function IntakeDialog({ open, title, description, dirty, busy, discardTit
     <DialogRoot open={open} onOpenChange={next => { if (!next) requestClose() }}>
       <DialogContent dir={isAr ? 'rtl' : 'ltr'} hideClose={busy} returnFocusRef={returnFocusRef}
         onOpenAutoFocus={onOpenAutoFocus} onCloseAutoFocus={onCloseAutoFocus}
-        className="inset-0 h-[100dvh] max-h-[100dvh] max-w-none translate-x-0 translate-y-0 rounded-none border-0 rtl:[&_label]:tracking-normal sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:max-w-[1050px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border">
-        <DialogHeader className="pe-16">
+        className="inset-0 w-full h-[100dvh] [&_[data-dialog-close]]:top-[calc(var(--safe-top)+0.75rem)] [&_[data-dialog-close]]:end-[max(0.875rem,var(--safe-left),var(--safe-right))] sm:[&_[data-dialog-close]]:top-3.5 max-h-[100dvh] max-w-none translate-x-0 translate-y-0 rounded-none border-0 rtl:[&_label]:tracking-normal sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:max-w-[1050px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border">
+        <DialogHeader className="pt-[calc(var(--safe-top)+0.75rem)] sm:pt-4 ps-[max(1rem,var(--safe-left),var(--safe-right))] pe-[max(1rem,var(--safe-left),var(--safe-right))] [&>h2]:pe-12 [&>p]:pe-12">
           <DialogTitle className="text-lg">{title}</DialogTitle>
           <DialogDescription className="text-sm">{description}</DialogDescription>
         </DialogHeader>

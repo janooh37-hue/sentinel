@@ -365,8 +365,8 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           dir={isAr ? 'rtl' : 'ltr'}
           data-print-hide
           className={cn(
-            'fixed inset-x-0 bottom-[calc(5.5rem+var(--safe-bottom))] z-40 border-t border-hairline bg-surface/95 px-3 pt-2 backdrop-blur md:hidden',
-            'pb-[max(0.5rem,var(--safe-bottom))]',
+            'fixed inset-x-0 bottom-[var(--mobile-dock-h)] z-40 border-t border-hairline bg-surface/95 px-3 pt-2 backdrop-blur md:hidden',
+            'pb-2',
           )}
         >
           {reasonKeys.map((key) => (

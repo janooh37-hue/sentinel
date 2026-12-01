@@ -100,6 +100,8 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  --mobile-dock-h: calc(3.5rem + var(--safe-bottom));
+  --mobile-dock-clearance: var(--safe-bottom);
   --bg: #f5f4f1;
   --surface: #ffffff;
   --shelf: #c9c3b4;
@@ -827,29 +829,6 @@
   display: block;
 }
 
-/* MobileTopBar: the light theme's navy in both themes. Dark theme's
-   --primary is a mid-blue that the wordmark's red swoosh vibrates against
-   (~1.4:1), with near-black controls. The bar is pinned here rather than
-   the token, because its account and notification panels render inside
-   it and read --primary too. */
-[data-theme="dark"] [data-mobile-topbar] {
-  background-color: #0d2845;
-  color: #ffffff;
-}
-[data-theme="dark"] [data-mobile-topbar] > button {
-  color: #ffffff;
-}
-/* The account chip (header > controls > AccountMenu root > trigger >
-   Avatar; the bell trigger's spans are all aria-hidden): dark theme's
-   --primary-soft chip and border ring sink into the navy, so it takes the
-   bar's white instead, as the light bar's pale chip does. The panels open
-   deeper in the tree and keep their tokens. */
-[data-theme="dark"] [data-mobile-topbar] > div > div > button > span:not([aria-hidden]) {
-  background-color: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  --tw-ring-color: rgba(255, 255, 255, 0.3);
-}
-
 /* TopNav adaptation (UI-02). The header is a dense single row: logo + brand
    copy, up to 7 destinations, then AaSlider + language + theme + intake +
    baskets + gateway + bell + settings + avatar. Measured on main before this
@@ -1095,10 +1074,10 @@ body {
    focusing a field (e.g. the approval return/reject reason box) visually
    "breaks" the layout — the page scales up and the field you're typing in
    scrolls out of view until you tap Done. Pin form controls to a 16px floor on
-   phone-width viewports to suppress the zoom; the designed em sizing is kept on
-   larger screens, and the 1rem term lets the accessibility font-scale still
+   phone-width and coarse-pointer viewports to suppress zoom, including landscape;
+   the designed em sizing is kept on larger mouse screens, and the 1rem term lets the accessibility font-scale still
    grow controls past 16px. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   textarea,
   select {
@@ -3124,4 +3103,23 @@ body {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+}
+
+@media (max-width: 767px) {
+  :root { --mobile-dock-clearance: var(--mobile-dock-h); }
+}
+
+button, a, [role="button"], [role="tab"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.safe-fullscreen-top {
+  padding-top: calc(var(--safe-top) + 0.5rem);
+  padding-inline-start: max(0.75rem, var(--safe-left), var(--safe-right));
+  padding-inline-end: max(0.75rem, var(--safe-left), var(--safe-right));
+}
+.safe-fullscreen-bottom {
+  padding-bottom: calc(0.5rem + var(--safe-bottom));
+  padding-inline-start: max(0.75rem, var(--safe-left), var(--safe-right));
+  padding-inline-end: max(0.75rem, var(--safe-left), var(--safe-right));
 }

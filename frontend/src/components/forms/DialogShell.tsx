@@ -24,6 +24,8 @@ import {
 } from '@/components/ui/dialog'
 import { FileUploadZone } from '@/components/ui/file-upload-zone'
 import { Label } from '@/components/ui/label'
+import { useVisualViewportInset } from '@/lib/useVisualViewportInset'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 
 const SIZES = {
@@ -57,6 +59,8 @@ export function DialogShell({
   returnFocusRef,
   onOpenAutoFocus,
 }: ShellProps): React.JSX.Element {
+  const { viewportHeight, keyboardOffset } = useVisualViewportInset(open)
+  const isMobile = useIsMobile()
   return (
     <DialogRoot
       open={open}
@@ -66,10 +70,13 @@ export function DialogShell({
       }}
     >
       <DialogContent
+        style={isMobile && keyboardOffset > 0 && viewportHeight !== null ? {
+          top: 'auto', bottom: keyboardOffset, maxHeight: viewportHeight - 16,
+        } : undefined}
         returnFocusRef={returnFocusRef}
         onOpenAutoFocus={onOpenAutoFocus}
         className={cn(
-          'bottom-sheet inset-x-0 bottom-0 top-auto max-h-[92dvh] max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl',
+          'bottom-sheet w-full inset-x-0 bottom-0 top-auto max-h-[92dvh] max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl',
           'md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[88dvh] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl',
           SIZES[size],
         )}
@@ -98,7 +105,7 @@ export function DialogBody({
   className?: string
 }): React.JSX.Element {
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-4', className)}>
+    <div className={cn('flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-4 py-4 last:pb-[calc(1rem+var(--safe-bottom))] md:last:pb-4 [&:has(+[data-dialog-close])]:pb-[calc(1rem+var(--safe-bottom))] md:[&:has(+[data-dialog-close])]:pb-4', className)}>
       {children}
     </div>
   )
@@ -107,7 +114,7 @@ export function DialogBody({
 /** The pinned action row. Actions read end-aligned in both directions. */
 export function DialogFooter({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
+    <div className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-border px-4 pt-3 pb-[calc(0.75rem+var(--safe-bottom))] md:pb-3">
       {children}
     </div>
   )
@@ -221,7 +228,7 @@ export function UploadSlot({
           disabled={disabled}
           aria-label={clearLabel}
           title={clearLabel}
-          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] rounded-md p-1 text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           <X className="h-4 w-4" aria-hidden />
         </button>

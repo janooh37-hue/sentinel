@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DialogShell } from '@/components/forms/DialogShell'
 import i18n from '@/lib/i18n'
@@ -83,4 +83,22 @@ describe('Controlled overlay focus return', () => {
     expect(onCloseAutoFocus).toHaveBeenCalledOnce()
     target.remove()
   })
+})
+
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('keeps a mobile form sheet and its submit footer above the keyboard, restoring after dismissal', () => {
+  const viewport = Object.assign(new EventTarget(), { height: 500, offsetTop: 0, scale: 1 })
+  vi.stubGlobal('visualViewport', viewport)
+  vi.stubGlobal('innerHeight', 800)
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  render(<DialogShell open onOpenChange={vi.fn()} title="Editor" description="Edit record"><form><input aria-label="Name" /><button type="submit">Save</button></form></DialogShell>)
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.style.bottom).toBe('300px')
+  expect(dialog.style.top).toBe('auto')
+  expect(dialog.style.maxHeight).toBe('484px')
+  act(() => { viewport.height = 800; viewport.dispatchEvent(new Event('resize')) })
+  expect(dialog.style.bottom).toBe('')
+  expect(dialog.style.maxHeight).toBe('')
 })

@@ -36,7 +36,7 @@ export function ShiftTaskDialog({ open, title, subtitle, onClose, busy, children
   const dismiss = discard?.keep ?? onClose
   return <DialogRoot open={open} onOpenChange={next => { if (!next && !busy) dismiss() }}>
     <DialogContent hideClose returnFocusRef={returnFocusRef}
-      className="h-dvh max-h-dvh max-w-none rounded-none sm:h-auto sm:max-h-[calc(100dvh-3.5rem)] sm:max-w-3xl sm:rounded-2xl"
+      className="w-full h-dvh max-h-dvh max-w-none rounded-none sm:h-auto sm:max-h-[calc(100dvh-3.5rem)] sm:max-w-3xl sm:rounded-2xl"
       {...(!description ? { 'aria-describedby': undefined } : {})}
       onOpenAutoFocus={event => {
         event.preventDefault()
@@ -44,7 +44,7 @@ export function ShiftTaskDialog({ open, title, subtitle, onClose, busy, children
         initial?.focus()
         if (document.activeElement !== initial) heading.current?.focus()
       }}>
-      <DialogHeader className="flex shrink-0 flex-row items-start justify-between gap-2 space-y-0 border-b border-hairline p-4 text-start">
+      <DialogHeader className="flex shrink-0 flex-row items-start justify-between gap-2 space-y-0 border-b border-hairline p-4 pt-[calc(var(--safe-top)+0.75rem)] sm:pt-4 ps-[max(1rem,var(--safe-left),var(--safe-right))] pe-[max(1rem,var(--safe-left),var(--safe-right))] text-start">
         <div ref={heading} tabIndex={-1} className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
           <DialogTitle>{discard?.title ?? title}</DialogTitle>
           {description && <DialogDescription asChild><div>{description}</div></DialogDescription>}

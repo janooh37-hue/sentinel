@@ -57,7 +57,7 @@ export function TabsList({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'flex items-center gap-6 border-b border-border',
+        'flex min-w-0 max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden items-center gap-6 border-b border-border',
         className,
       )}
     >
@@ -82,7 +82,7 @@ export function TabsTrigger({ value, className, ...props }: TabsTriggerProps): R
       onClick={() => onChange(value)}
       className={cn(
         // ponytail: underline is a pseudo-element because the unlayered `* { border-color }` in index.css overrides border-color utilities.
-        'relative flex h-10 items-center whitespace-nowrap text-sm font-medium leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
+        'relative flex h-10 shrink-0 pointer-coarse:min-h-[44px] items-center whitespace-nowrap text-sm font-medium leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
         active && 'text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-primary',
         className,
       )}

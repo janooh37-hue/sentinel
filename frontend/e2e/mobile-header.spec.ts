@@ -86,7 +86,7 @@ const NO_INSETS: Insets = { top: 0, bottom: 0, left: 0, right: 0 }
 const MD = 768
 // WCAG 2.5.5 / Apple HIG minimum touch target, CSS px.
 const TARGET = 44
-// Breathing room required between the safe inset (or screen edge) and the header's controls.
+// Desktop breathing room; compact phone controls use 0.25rem above and below.
 const BREATHING = 12
 // Sub-pixel layout rounding.
 const EPS = 0.75
@@ -191,6 +191,8 @@ function stubs(lang: Lang, aa: number, rich: boolean, fullDesktop: boolean, them
       inmate_reporter_manager_user_id: null,
     },
     '/email/account': null,
+    '/notifications/decisions': { items: [], total: 0 },
+    '/expiry': [],
     '/notifications/counts': { approvals: 3, leaves: 0, scans: 0, emails: 0, monthly_reviews: 0, monthly_approvals: 0 },
     '/scan-inbox/count': rich
       ? { awaiting_confirmation: 2, unrouted: 1, total: 3 }
@@ -623,7 +625,7 @@ async function expectHeaderGeometry(h: Harness): Promise<void> {
 
   if (!isPhoneHeader(c)) {
     // The desktop TopNav (landscape phones and tablets >= 768px land here): same inset + 44px contract for every
-    // control, and the same top breathing room as the phone bar. The status-bar / notch inset applies to this tier
+    // control, and the desktop top breathing room. The status-bar / notch inset applies to this tier
     // too (a standalone iPad is 768px+ with a top inset), then >= 12px on top of it; with no inset the row keeps its
     // desktop geometry (0.875rem padding, so the controls start 14px down).
     await expectControls(h, hdr, 'TopNav control')
@@ -638,11 +640,11 @@ async function expectHeaderGeometry(h: Harness): Promise<void> {
     return
   }
 
-  // The header's own height is arithmetic the popover height cap mirrors (headerPopover.ts): top inset + 0.75rem +
-  // the 44px controls + 0.75rem + 1px border. Nothing inside it (a wordmark line box at 200% text, a glyph) may
+  // The header's own height is arithmetic the popover height cap mirrors (headerPopover.ts): top inset + 0.25rem +
+  // the 44px controls + 0.25rem + 1px border. Nothing inside it (a wordmark line box at 200% text, a glyph) may
   // stretch it.
-  const expectedH = c.insets.top + 1.5 * root + TARGET + 1
-  expect(hb.h, `phone header is ${expectedH}px tall (inset ${c.insets.top} + 1.5 x ${root}px + ${TARGET} + 1), got ${hb.h}`).toBeCloseTo(
+  const expectedH = c.insets.top + 0.5 * root + TARGET + 1
+  expect(hb.h, `phone header is ${expectedH}px tall (inset ${c.insets.top} + 0.5 x ${root}px + ${TARGET} + 1), got ${hb.h}`).toBeCloseTo(
     expectedH,
     0,
   )
@@ -659,9 +661,9 @@ async function expectHeaderGeometry(h: Harness): Promise<void> {
     expect(b.h, `control ${i} height`).toBeGreaterThanOrEqual(TARGET - 0.01)
     expect(
       b.y - c.insets.top,
-      `control ${i} sits >= ${BREATHING}px below the status bar / notch inset (y=${b.y}, inset=${c.insets.top})`,
-    ).toBeGreaterThanOrEqual(BREATHING - EPS)
-    expect(hb.b - b.b, `control ${i} has >= ${BREATHING}px below it inside the header`).toBeGreaterThanOrEqual(BREATHING - EPS)
+      `control ${i} sits >= ${0.25 * root}px below the status bar / notch inset (y=${b.y}, inset=${c.insets.top})`,
+    ).toBeGreaterThanOrEqual(0.25 * root - EPS)
+    expect(hb.b - b.b, `control ${i} has >= ${0.25 * root}px below it inside the header`).toBeGreaterThanOrEqual(0.25 * root - EPS)
     expect(b.x, `control ${i} start edge on screen`).toBeGreaterThanOrEqual(-EPS)
     expect(b.r, `control ${i} end edge on screen`).toBeLessThanOrEqual(vw + EPS)
     expect(await hitsAt(ctl, b.x + b.w / 2, b.y + b.h / 2), `header control ${i}: centre must hit the control`).toBe(true)
@@ -872,6 +874,7 @@ const PHONES: Array<[string, Cell]> = [
   ['390x844 en Aa24', cell(390, 844, { aa: 24, insets: portrait(47, 34) })],
   ['390x844 ar Aa24', cell(390, 844, { lang: 'ar', aa: 24, insets: portrait(47, 34) })],
   ['430x932 en Aa16 (island 59/34)', cell(430, 932, { insets: portrait(59, 34) })],
+  ['390x844 ar dark theme Aa24', cell(390, 844, { lang: 'ar', aa: 24, theme: 'dark', insets: portrait(47, 34) })],
   ['430x932 ar Aa22', cell(430, 932, { lang: 'ar', aa: 22, insets: portrait(59, 34) })],
   ['667x375 en landscape (notch 47/47)', cell(667, 375, { insets: landscape(47, 47) })],
   ['667x375 ar landscape (notch 47/47)', cell(667, 375, { lang: 'ar', insets: landscape(47, 47) })],
@@ -1650,5 +1653,43 @@ test.describe('keyboard: Tab order and focus in the header panels', () => {
         await h.ctx.close()
       }
     })
+  }
+})
+
+// The tab bar, its anchored More sheet, and main clearance share one measured height.
+test.describe('native bottom dock', () => {
+  for (const lang of ['en', 'ar'] as const) {
+    for (const aa of [16, 24]) {
+      test(`safe-area geometry and swipe dismissal — ${lang} Aa${aa}`, async ({ browser }) => {
+        const h = await openApp(browser, cell(320, 568, { lang, aa, insets: portrait(20, 34) }))
+        try {
+          await h.page.evaluate(() => localStorage.setItem('gssg.nav.slots', JSON.stringify({ v: 1, ids: ['sig:scanback', 'sec:/settings', 'sig:ledgerUnread', 'sig:inbox'] })))
+          await h.page.reload()
+          const dock = h.page.locator('nav').filter({ has: h.page.locator('[aria-haspopup="dialog"]') }).last()
+          await expect(dock).toBeVisible()
+          const { root, vh, vw } = await viewportInfo(h.page)
+          const box = await rectOf(dock)
+          expect(box.x).toBeCloseTo(0, 0)
+          expect(box.w).toBeCloseTo(vw, 0)
+          expect(box.b).toBeCloseTo(vh, 0)
+          expect(box.h).toBeCloseTo(3.5 * root + 34, 0)
+          const main = h.page.locator('#main-content')
+          expect(await main.evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom))).toBeCloseTo(box.h, 0)
+          await dock.locator('button[aria-haspopup="dialog"]').click()
+          const sheet = h.page.getByRole('dialog')
+          await expect(sheet).toBeVisible()
+          await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+          expect((await rectOf(sheet)).b).toBeCloseTo(box.y, 0)
+          expect(await main.evaluate((el) => el.style.overflow)).toBe('hidden')
+          const header = sheet.locator('header')
+          await header.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientX: 100, clientY: 100 }] })
+          await header.dispatchEvent('touchend', { changedTouches: [{ identifier: 1, clientX: 100, clientY: 180 }] })
+          await expect(sheet).toBeHidden()
+          expect(await main.evaluate((el) => el.style.overflow)).toBe('')
+          if (process.env.HEADER_SHOTS) await h.page.screenshot({ path: `${process.env.HEADER_SHOTS}/dock-${lang}-aa${aa}.png` })
+          expect(h.unmocked).toEqual([])
+        } finally { await h.ctx.close() }
+      })
+    }
   }
 })

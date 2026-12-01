@@ -167,7 +167,7 @@ export function PermitQuickView({
             </section>
           </div>
 
-          <footer className="flex flex-wrap items-center gap-2.5 border-t border-hairline px-5 py-4">
+          <footer className="flex flex-wrap items-center gap-2.5 border-t border-hairline px-5 pt-3 pb-[calc(0.75rem+var(--safe-bottom))] sm:pb-3">
             {pdfUrl && (
               <a
                 href={pdfUrl}
