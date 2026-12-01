@@ -62,6 +62,12 @@ export default defineConfig({
             return 'vendor-i18n'
           if (/[\\/]node_modules[\\/]@radix-ui[\\/]/.test(id))
             return 'vendor-radix'
+          // lucide-react ships one module per icon, and Rolldown otherwise
+          // emits each shared icon as its own ~850-byte chunk: about 25 extra
+          // requests on the first dashboard load, each a full round trip to
+          // the origin on a Cloudflare cache miss.
+          if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id))
+            return 'vendor-icons'
           return undefined
         },
       },
