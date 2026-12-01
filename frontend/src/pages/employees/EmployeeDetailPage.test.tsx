@@ -15,8 +15,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, beforeEach, vi, test, expect } from 'vitest'
 import { AuthContext } from '@/lib/authContext'
 
-const { mockHasCapability } = vi.hoisted(() => ({
+const { mockHasCapability, mockLanguage } = vi.hoisted(() => ({
   mockHasCapability: vi.fn<(cap: string) => boolean>(() => true),
+  mockLanguage: { current: 'en' },
 }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: mockHasCapability }),
@@ -38,7 +39,7 @@ function LocationProbe() {
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTranslation: () => ({ t: (k: string) => k, i18n: { language: 'en' } }),
+  useTranslation: () => ({ t: (k: string) => k, i18n: { language: mockLanguage.current } }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn() } }))
 vi.mock('@/lib/api', () => ({
@@ -84,13 +85,14 @@ vi.mock('./EmployeeGapsCard', () => ({
   ),
 }))
 vi.mock('./EmployeeTabChips', () => ({
-  EmployeeTabChips: ({ active, onChange, showArmory }: {
+  EmployeeTabChips: ({ active, counts, onChange, showArmory }: {
     active: string
+    counts: { leaves: string }
     onChange: (tab: string) => void
     showArmory?: boolean
   }) => (
     <>
-      <div data-testid="tab-chips" data-active={active} data-show-armory={showArmory} />
+      <div data-testid="tab-chips" data-active={active} data-leaves={counts.leaves} data-show-armory={showArmory} />
       <button type="button" onClick={() => onChange('documents')}>change-tab</button>
     </>
   ),
@@ -210,6 +212,7 @@ function renderPage(initialEntry = '/employees/G100', previous: string[] = [], l
 // The save-as path builds an object URL and clicks a real anchor; jsdom has
 // neither, and a real anchor click navigates.
 beforeEach(() => {
+  mockLanguage.current = 'en'
   mockHasCapability.mockReturnValue(true)
   vi.mocked(api.getArmoryEmployee).mockReset()
 
@@ -387,4 +390,47 @@ test('the card time-sheet action exports that employee, with the span the card c
       expect.stringContaining('G100'),
     ),
   )
+})
+
+test('uses a localized Arabic day unit for the leaves tab count instead of English d', async () => {
+  mockLanguage.current = 'ar'
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  renderPage()
+
+  const chips = await screen.findByTestId('tab-chips')
+  expect(chips.dataset.leaves).not.toContain('d')
+  expect(chips.dataset.leaves).toContain('5')
+})
+
+test('below lg shows a compact mobile identity strip and expands full ID and gaps details on tap', async () => {
+  const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    matches: query === '(max-width: 1023px)',
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: () => false,
+  }))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue({
+      ...detail,
+      missing_fields: ['nationality'],
+    } as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-identity')).toBeInTheDocument()
+    expect(screen.queryByText('card-timesheet')).not.toBeInTheDocument()
+    expect(screen.queryByText('employee.field.nationality')).not.toBeInTheDocument()
+
+    const expandButton = screen.getByRole('button', { name: 'activityStatement.expand' })
+    expect(expandButton).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(expandButton)
+
+    expect(screen.getByText('card-timesheet')).toBeInTheDocument()
+    expect(screen.getByText('employee.field.nationality')).toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
 })

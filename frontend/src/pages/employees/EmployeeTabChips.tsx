@@ -66,7 +66,7 @@ export function EmployeeTabChips({
 
   return (
     <div
-      className="mb-4 flex flex-wrap gap-2 overflow-x-auto [-webkit-overflow-scrolling:touch]"
+      className="mb-4 flex flex-nowrap gap-2 overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible md:pb-0"
       role="tablist"
     >
       {ORDER.filter((tab) => (tab !== 'uniform' || showUniform) && (tab !== 'armory' || showArmory)).map((tab) => {
@@ -89,7 +89,7 @@ export function EmployeeTabChips({
             aria-selected={isActive}
             type="button"
             onClick={() => onChange(tab)}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-[0.82em] font-semibold transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-[0.82em] font-semibold transition-colors pointer-coarse:min-h-[44px] ${
               isActive
                 ? 'bg-primary text-primary-foreground'
                 : 'border border-border bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground'
