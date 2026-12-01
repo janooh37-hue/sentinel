@@ -156,11 +156,11 @@ export function DutyLocationsPage(): React.JSX.Element {
   }
 
   return (
-    <div className="flex flex-1 flex-col overflow-auto bg-background">
-      <div className="mx-auto w-full max-w-[1240px] flex-1 px-4 pb-24 pt-6 sm:px-6">
+    <div className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background">
+      <div className="mx-auto w-full max-w-[1240px] flex-1 px-3 pb-24 pt-4 sm:px-6 sm:pt-6">
         {/* Header */}
         <header className="mb-5">
-          <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+          <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground rtl:normal-case rtl:tracking-normal">
             {t('dutyLocations.tile.category')}
           </div>
           <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
@@ -187,7 +187,7 @@ export function DutyLocationsPage(): React.JSX.Element {
           <Skeleton className="h-[520px] w-full rounded-2xl" />
         ) : (
           <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
-            <div className="grid md:grid-cols-[268px_1fr]">
+            <div className="grid grid-cols-1 md:grid-cols-[268px_minmax(0,1fr)]">
               <UnitRail
                 units={railItems}
                 activeKey={resolvedActiveKey ?? ''}
@@ -197,7 +197,7 @@ export function DutyLocationsPage(): React.JSX.Element {
                 onSelect={selectUnit}
               />
 
-              <section className="flex min-h-[420px] flex-col">
+              <section className="flex min-h-[420px] min-w-0 flex-col">
                 {/* Detail head */}
                 <div className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3.5 sm:px-5">
                   <div>
@@ -237,7 +237,7 @@ export function DutyLocationsPage(): React.JSX.Element {
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder={t('dutyLocations.roster.searchPlaceholder')}
                       aria-label={t('dutyLocations.roster.searchPlaceholder')}
-                      className="h-9 w-full rounded-full border border-border bg-surface ps-9 pe-3 text-sm text-foreground placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                      className="min-h-[44px] w-full rounded-full border border-border bg-surface ps-9 pe-3 text-sm text-foreground placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:h-9 sm:min-h-0"
                     />
                   </label>
                 </div>

@@ -631,7 +631,7 @@ export function TemplateForm({
 
           return (
             <fieldset key={groupKey} className="rounded-md border border-border p-3 sm:p-4">
-              <legend className="px-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <legend className="px-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:normal-case rtl:tracking-normal">
                 {groupLabel}
               </legend>
               <div className="mt-2 grid grid-cols-1 gap-3 sm:mt-3 sm:grid-cols-2 sm:gap-4">

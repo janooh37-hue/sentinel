@@ -59,7 +59,7 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
   if (showPicker) {
     return (
       <div className="mb-5">
-        <label className="mb-1.5 block text-[0.75em] font-semibold uppercase tracking-wider text-muted-foreground">
+        <label className="mb-1.5 block text-[0.75em] font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
           {t('application.employeeHeader.title', { defaultValue: 'Employee' })}{' '}
           <span className="text-accent">*</span>
         </label>
@@ -79,7 +79,7 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
 
   return (
     <div className="mb-5">
-      <label className="mb-1.5 block text-[0.75em] font-semibold uppercase tracking-wider text-muted-foreground">
+      <label className="mb-1.5 block text-[0.75em] font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
         {t('application.employeeHeader.title', { defaultValue: 'Employee' })}{' '}
         <span className="text-accent">*</span>
       </label>

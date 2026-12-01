@@ -41,13 +41,13 @@ export function UnitRail({
   const { t } = useTranslation()
 
   return (
-    <nav className="border-b border-hairline bg-surface-raised p-2.5 md:border-b-0 md:border-e">
-      <h2 className="mx-2 mb-2.5 mt-1.5 text-[0.69em] font-bold uppercase tracking-[0.12em] text-faint">
+    <nav className="min-w-0 border-b border-hairline bg-surface-raised p-2.5 md:border-b-0 md:border-e">
+      <h2 className="mx-2 mb-2.5 mt-1.5 text-[0.69em] font-bold uppercase tracking-[0.12em] text-faint rtl:normal-case rtl:tracking-normal">
         {t('dutyLocations.rail.units')}
       </h2>
 
       {/* Vertical list (wide) / horizontal chip-strip (≤720px via flex + scroll) */}
-      <div className="flex gap-2 overflow-x-auto md:flex-col md:gap-0.5 md:overflow-visible">
+      <div className="flex max-w-full gap-2 overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-col md:gap-0.5 md:overflow-visible md:pb-0">
         {units.map((u, index) => {
           const active = u.key === activeKey
           const departed = isDepartedKey(u.key)
@@ -64,7 +64,7 @@ export function UnitRail({
                 type="button"
                 onClick={() => onSelect(u.key)}
                 className={cn(
-                  'flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2.5 text-start text-sm transition-colors md:w-full md:shrink',
+                  'flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-start text-sm transition-colors md:min-h-0 md:w-full md:shrink md:py-2.5',
                   active
                     ? 'bg-primary text-primary-foreground'
                     : 'text-foreground hover:bg-surface-tinted',

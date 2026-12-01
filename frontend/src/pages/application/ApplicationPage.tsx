@@ -1249,7 +1249,7 @@ function StandardApplicationPage(): React.JSX.Element {
           /* ───────────────── Services gallery ───────────────── */
           <div className="anim-fade-up" key="gallery">
             <header className="mb-3 sm:mb-5">
-              <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:block">
+              <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground rtl:normal-case rtl:tracking-normal sm:block">
                 {t('application.eyebrow')}
               </div>
               <h2 className="text-[1.35em] font-bold tracking-tight text-foreground sm:mt-1 sm:text-[1.7em]">
@@ -1510,41 +1510,45 @@ function StandardApplicationPage(): React.JSX.Element {
               hidden={isInmateService && inmateEntryMode !== 'create'}
               className="rounded-2xl bg-surface px-3 py-3.5 sm:px-7 sm:py-6"
             >
-              {/* Service tabs share the form's horizontally scrollable strip. */}
-              <div className="mb-3 flex items-center gap-1 overflow-x-auto border-b border-hairline pb-2.5 sm:mb-5 sm:pb-4">
-                <TabButton
-                  active={activeTab === 'fields'}
-                  onClick={() => setActiveTab('fields')}
-                >
-                  {t('application.tabs.fields')}
-                </TabButton>
-                <TabButton
-                  active={activeTab === 'preview'}
-                  onClick={() => setActiveTab('preview')}
-                  disabled={!activeJobId}
-                >
-                  {previewTabLabel}
-                </TabButton>
-                {hasNotificationTab && (
+              {/* Service tabs share the form's horizontally scrollable strip;
+                  preview actions drop cleanly onto their own row on phones so
+                  labels are never chopped at the viewport edge. */}
+              <div className="mb-3 flex flex-col gap-2 border-b border-hairline pb-2.5 sm:mb-5 sm:flex-row sm:items-center sm:pb-4">
+                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   <TabButton
-                    active={activeTab === 'notification'}
-                    onClick={() => setActiveTab('notification')}
+                    active={activeTab === 'fields'}
+                    onClick={() => setActiveTab('fields')}
                   >
-                    {t('msgTemplates.tabs.notification')}
+                    {t('application.tabs.fields')}
                   </TabButton>
-                )}
-                {hasDraftTab && (
                   <TabButton
-                    active={activeTab === 'email-draft'}
-                    onClick={() => setActiveTab('email-draft')}
+                    active={activeTab === 'preview'}
+                    onClick={() => setActiveTab('preview')}
+                    disabled={!activeJobId}
                   >
-                    {t('msgTemplates.tabs.emailDraft')}
+                    {previewTabLabel}
                   </TabButton>
-                )}
+                  {hasNotificationTab && (
+                    <TabButton
+                      active={activeTab === 'notification'}
+                      onClick={() => setActiveTab('notification')}
+                    >
+                      {t('msgTemplates.tabs.notification')}
+                    </TabButton>
+                  )}
+                  {hasDraftTab && (
+                    <TabButton
+                      active={activeTab === 'email-draft'}
+                      onClick={() => setActiveTab('email-draft')}
+                    >
+                      {t('msgTemplates.tabs.emailDraft')}
+                    </TabButton>
+                  )}
+                </div>
 
-                {/* Preview-only actions on the right of the tab strip */}
+                {/* Preview-only actions on the right of the tab strip (below on mobile) */}
                 {activeTab === 'preview' && activeJobId && (
-                  <div className="ms-auto flex items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 sm:ms-auto sm:flex-nowrap">
                     <PreviewActions
                       onEditFields={() => setActiveTab('fields')}
                       onNewForm={() => {
@@ -1906,13 +1910,13 @@ function FolderCell({
           )}
         </span>
       </span>
-      <span className="mt-2.5 line-clamp-2 text-[0.95em] font-semibold leading-snug text-foreground">
+      <span className="mt-2.5 line-clamp-2 pb-0.5 text-[0.95em] font-semibold leading-snug text-foreground rtl:leading-normal">
         {name}
       </span>
-      <span className="mt-1 block w-full line-clamp-2 text-[0.72em] leading-relaxed text-muted-foreground">
+      <span className="mt-1 block w-full line-clamp-2 pb-0.5 text-[0.72em] leading-relaxed text-muted-foreground">
         {description}
       </span>
-      <span className="mt-auto pt-1.5 text-[0.68em] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+      <span className="mt-auto pt-1.5 text-[0.68em] font-medium uppercase tracking-[0.06em] text-muted-foreground rtl:normal-case rtl:tracking-normal">
         {count}
       </span>
     </button>
@@ -1962,12 +1966,12 @@ function ServiceCell({
           {emoji}
         </span>
       )}
-      <span className="mt-2.5 line-clamp-2 pb-0.5 text-[0.84em] font-semibold leading-snug text-foreground">
+      <span className="mt-2.5 line-clamp-2 pb-0.5 text-[0.84em] font-semibold leading-snug text-foreground rtl:leading-normal">
         {name}
       </span>
       <span className="mt-auto flex w-full items-center gap-2.5 pt-1.5">
         {basketCount !== undefined && <BasketMarker count={basketCount} />}
-        <span className="min-w-0 truncate text-[0.68em] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+        <span className="min-w-0 truncate text-[0.68em] font-medium uppercase tracking-[0.06em] text-muted-foreground rtl:normal-case rtl:tracking-normal">
           {category}
         </span>
       </span>
@@ -2084,17 +2088,17 @@ function PreviewActions({
       <button
         type="button"
         onClick={onEditFields}
-        className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1.5 text-[0.78em] font-medium text-muted-foreground hover:bg-surface-tinted hover:text-foreground"
+        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-surface px-3 py-1.5 text-[0.78em] font-medium text-muted-foreground hover:bg-surface-tinted hover:text-foreground md:min-h-0"
       >
-        <Pencil className="h-3 w-3" />
+        <Pencil className="h-3 w-3 shrink-0" />
         {t('application.editFields')}
       </button>
       <button
         type="button"
         onClick={onNewForm}
-        className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1.5 text-[0.78em] font-medium text-muted-foreground hover:bg-surface-tinted hover:text-foreground"
+        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-surface px-3 py-1.5 text-[0.78em] font-medium text-muted-foreground hover:bg-surface-tinted hover:text-foreground md:min-h-0"
       >
-        <RotateCcw className="h-3 w-3" />
+        <RotateCcw className="h-3 w-3 shrink-0" />
         {t('application.newForm')}
       </button>
     </>

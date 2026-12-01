@@ -51,7 +51,7 @@ export function SectionCard({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <section className="rounded-2xl bg-surface p-4 sm:p-6">
+    <section className="min-w-0 overflow-hidden rounded-2xl bg-surface p-4 sm:p-6">
       <div className="mb-4 border-b border-hairline pb-4">
         <h3 className="text-[1.05em] font-semibold tracking-tight text-foreground">
           {title}
@@ -990,7 +990,7 @@ export function SettingsPage(): React.JSX.Element {
   if (isMobile) {
     if (mobileDrilled) {
       return (
-        <div ref={scrollRef} className="flex flex-1 flex-col overflow-auto bg-background">
+        <div ref={scrollRef} className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background">
           <div className="sticky top-0 z-10 flex items-center gap-2.5 border-b border-hairline bg-surface/95 px-3 py-2 backdrop-blur-sm">
             <button
               type="button"
@@ -1009,7 +1009,7 @@ export function SettingsPage(): React.JSX.Element {
           </div>
           <section
             aria-label={panels[selectedPanelId].title}
-            className="mx-auto w-full flex-1 px-3 pb-10 pt-4"
+            className="mx-auto w-full min-w-0 flex-1 px-3 pb-10 pt-4"
           >
             {isLoading && selectedPanelId !== 'account' && selectedPanelId !== 'system'
               ? settingsSkeleton
@@ -1020,7 +1020,7 @@ export function SettingsPage(): React.JSX.Element {
     }
 
     return (
-      <div ref={scrollRef} className="flex flex-1 flex-col overflow-auto bg-background">
+      <div ref={scrollRef} className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background">
         <div className="mx-auto w-full flex-1 px-4 pb-10 pt-5">
           <header className="mb-5">
             <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground rtl:normal-case rtl:tracking-normal">

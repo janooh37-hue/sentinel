@@ -81,10 +81,11 @@
   --radius-lg: 16px;
   --radius-pill: 99px;
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  /* Keep Noto Sans Arabic as the mono fallback: Plex Mono has no Arabic
-     glyphs, while Lenos uses proportional Arabic-Indic digits. IDs, dates,
-     counts, and mixed Arabic captions therefore keep stable mono metrics. */
-  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Consolas, "Noto Sans Arabic", monospace;
+  /* Keep Noto Sans Arabic right after IBM Plex Mono (before ui-monospace /
+     SF Mono / Consolas): Plex Mono has no Arabic glyphs, and listing system
+     monospace fonts first causes iOS WebKit to fall back to Courier monospace
+     Arabic (disjointed letters) instead of bundled Noto Sans Arabic. */
+  --font-mono: "IBM Plex Mono", "Noto Sans Arabic", ui-monospace, "SF Mono", Consolas, monospace;
   --font-arabic: "Lenos", "Noto Sans Arabic", "Inter Variable", system-ui, sans-serif;
 }
 
@@ -1045,6 +1046,19 @@ body {
   font-family: var(--font-arabic);
 }
 
+/* iOS WebKit renders <input type="password"> dots with U+25CF inside the
+   primary font without falling back across @font-face unicode-range. Both
+   Inter Variable and Lenos omit U+25CF, causing Safari/iOS WebKit to draw
+   Inter's vertical "NO GLYPH" .notdef box. Pin masked password inputs to the
+   native system UI face; toggling Reveal switches to type="text" and restores
+   the app font automatically. */
+input[type="password"],
+:lang(ar) input[type="password"],
+[dir="rtl"] input[type="password"] {
+  font-family: -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: normal;
+}
+
 /* Email bodies render in the SENDER's own fonts ("as sent"), never the app UI
    font. The reading pane wraps Arabic mail in `dir="rtl"`, which would otherwise
    pull `--font-arabic` (our Naskh UI face) into the message — so un-styled email
@@ -1082,6 +1096,11 @@ body {
   textarea,
   select {
     font-size: max(16px, 1rem);
+  }
+  /* Native <select> sizes to its longest <option>, which at 16px can punch
+     past card and viewport boundaries on phones unless capped. */
+  select {
+    max-width: 100%;
   }
 }
 
