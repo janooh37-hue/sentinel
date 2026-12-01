@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { StorePickerItem } from '@/lib/api'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { StoreItemSummary } from '@/pages/assets/store/components/RecordParts'
 import { useStorePickerItems } from '@/pages/assets/store/storeUtils'
 import type { FieldProps, TemplateField } from '../types'
@@ -71,6 +72,7 @@ export function ItemsTableField({
 }: ItemsTableFieldProps): React.JSX.Element {
   const { i18n, t } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
+  const isMobile = useIsMobile()
   const label = isAr ? label_ar : label_en
 
   const {
@@ -94,7 +96,7 @@ export function ItemsTableField({
 
   return (
     <div className="col-span-1 sm:col-span-2 flex flex-col gap-2">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <Label>
           {label}
           {required && <span className="ms-0.5 text-destructive">*</span>}
@@ -103,108 +105,231 @@ export function ItemsTableField({
           type="button"
           size="xs"
           variant="secondary"
+          className="pointer-coarse:min-h-[44px]"
           disabled={atCap}
           onClick={() => append(blankRow(fields.length + 1))}
         >
           {t('application.itemsTable.addRow', { defaultValue: '+ Add row' })}
         </Button>
       </div>
-      <div className="overflow-x-auto rounded-md border border-hairline bg-surface-tinted">
-        <table aria-label={label} className="w-full border-collapse text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-hairline">
-          <thead>
-            <tr className="border-b border-hairline text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground [&_th]:text-start">
-              <th scope="col" className="w-12">#</th>
-              {columns ? (
-                columns.map((col) => (
-                  <th scope="col" key={col.key}>
-                    {isAr ? col.label_ar : col.label_en}
-                  </th>
-                ))
-              ) : (
-                <>
-                  <th scope="col" className="w-28">{t('application.itemsTable.code', { defaultValue: 'Code' })}</th>
-                  <th scope="col">{t('application.itemsTable.description', { defaultValue: 'Description' })}</th>
-                  <th scope="col" className="w-24">{t('application.itemsTable.unit', { defaultValue: 'Unit' })}</th>
-                  <th scope="col" className="w-20">{t('application.itemsTable.qty', { defaultValue: 'Qty' })}</th>
-                  <th scope="col">{t('application.itemsTable.remarks', { defaultValue: 'Remarks' })}</th>
-                </>
-              )}
-              <th scope="col" className="w-10">{t('common.delete')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {fields.length === 0 && (
-              <tr>
-                <td colSpan={(columns?.length ?? 5) + 2} className="py-4 text-center text-muted-foreground">
-                  {t('application.itemsTable.empty', { defaultValue: 'No items — add a row to begin.' })}
-                </td>
-              </tr>
-            )}
+      {isMobile ? (
+        fields.length === 0 ? (
+          <div className="rounded-xl border border-hairline bg-surface-tinted px-3 py-4 text-center text-sm text-muted-foreground">
+            {t('application.itemsTable.empty', { defaultValue: 'No items — add a row to begin.' })}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5" aria-label={label}>
             {fields.map((row, idx) => (
-              <tr key={row.id}>
-                <td>
-                  <Input
-                    {...register(`${name}.${idx}.sno`)}
-                    aria-label={rowLabel('#', idx)}
-                    defaultValue={String(idx + 1)}
-                    className="h-8 px-2"
-                  />
-                </td>
-                {columns ? (
-                  columns.map((col) => (
-                    <td key={col.key}>
-                      <Input {...register(`${name}.${idx}.${col.key}`)} aria-label={rowLabel(isAr ? col.label_ar : col.label_en, idx)} className="h-8 px-2" />
-                    </td>
-                  ))
-                ) : (
-                  <>
-                    <td>
-                      {itemCatalog === 'store' ? (
-                        <StoreItemCodeInput name={name} index={idx} />
-                      ) : (
-                        <Input {...register(`${name}.${idx}.code`)} aria-label={rowLabel(t('application.itemsTable.code'), idx)} className="h-8 px-2" />
-                      )}
-                    </td>
-                    <td>
-                      <Input {...register(`${name}.${idx}.description`)} aria-label={rowLabel(t('application.itemsTable.description'), idx)} dir="auto" className="h-8 px-2" />
-                    </td>
-                    <td>
-                      <Input {...register(`${name}.${idx}.unit`)} aria-label={rowLabel(t('application.itemsTable.unit'), idx)} dir="auto" className="h-8 px-2" />
-                    </td>
-                    <td>
-                      <Input
-                        type="text"
-                        inputMode="numeric"
-                        aria-label={rowLabel(t('application.itemsTable.qty'), idx)}
-                        defaultValue={
-                          (getValues(`${name}.${idx}.qty`) as string | undefined) ??
-                          (getValues(`${name}.${idx}.quantity`) as string | undefined) ??
-                          ''
-                        }
-                        onChange={(e) => onQtyChange(idx, e.target.value)}
-                        className="h-8 px-2"
-                      />
-                    </td>
-                    <td>
-                      <Input {...register(`${name}.${idx}.remarks`)} aria-label={rowLabel(t('application.itemsTable.remarks'), idx)} className="h-8 px-2" />
-                    </td>
-                  </>
-                )}
-                <td>
+              <div
+                key={row.id}
+                className="space-y-2.5 rounded-xl border border-hairline bg-surface-tinted p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-muted-foreground">#</span>
+                    <Input
+                      {...register(`${name}.${idx}.sno`)}
+                      aria-label={rowLabel('#', idx)}
+                      defaultValue={String(idx + 1)}
+                      className="min-h-[44px] w-16 bg-surface px-2.5 text-center tabular-nums"
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => remove(idx)}
                     aria-label={t('common.delete', { defaultValue: 'Delete' })}
-                    className="text-base leading-none text-destructive hover:underline"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-lg leading-none text-destructive hover:bg-destructive/10"
                   >
                     ×
                   </button>
-                </td>
-              </tr>
+                </div>
+                {columns ? (
+                  <div className="grid grid-cols-1 gap-2">
+                    {columns.map((col) => {
+                      const colLabel = isAr ? col.label_ar : col.label_en
+                      return (
+                        <label key={col.key} className="flex flex-col gap-1">
+                          <span className="text-xs font-medium text-muted-foreground">{colLabel}</span>
+                          <Input
+                            {...register(`${name}.${idx}.${col.key}`)}
+                            aria-label={rowLabel(colLabel, idx)}
+                            className="min-h-[44px] bg-surface px-3"
+                          />
+                        </label>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2">
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t('application.itemsTable.code', { defaultValue: 'Code' })}
+                      </span>
+                      {itemCatalog === 'store' ? (
+                        <StoreItemCodeInput name={name} index={idx} mobile />
+                      ) : (
+                        <Input
+                          {...register(`${name}.${idx}.code`)}
+                          aria-label={rowLabel(t('application.itemsTable.code'), idx)}
+                          className="min-h-[44px] bg-surface px-3"
+                        />
+                      )}
+                    </div>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t('application.itemsTable.description', { defaultValue: 'Description' })}
+                      </span>
+                      <Input
+                        {...register(`${name}.${idx}.description`)}
+                        aria-label={rowLabel(t('application.itemsTable.description'), idx)}
+                        dir="auto"
+                        className="min-h-[44px] bg-surface px-3"
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {t('application.itemsTable.unit', { defaultValue: 'Unit' })}
+                        </span>
+                        <Input
+                          {...register(`${name}.${idx}.unit`)}
+                          aria-label={rowLabel(t('application.itemsTable.unit'), idx)}
+                          dir="auto"
+                          className="min-h-[44px] bg-surface px-3"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {t('application.itemsTable.qty', { defaultValue: 'Qty' })}
+                        </span>
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          aria-label={rowLabel(t('application.itemsTable.qty'), idx)}
+                          defaultValue={
+                            (getValues(`${name}.${idx}.qty`) as string | undefined) ??
+                            (getValues(`${name}.${idx}.quantity`) as string | undefined) ??
+                            ''
+                          }
+                          onChange={(e) => onQtyChange(idx, e.target.value)}
+                          className="min-h-[44px] bg-surface px-3"
+                        />
+                      </label>
+                    </div>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t('application.itemsTable.remarks', { defaultValue: 'Remarks' })}
+                      </span>
+                      <Input
+                        {...register(`${name}.${idx}.remarks`)}
+                        aria-label={rowLabel(t('application.itemsTable.remarks'), idx)}
+                        className="min-h-[44px] bg-surface px-3"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </div>
+        )
+      ) : (
+        <div className="overflow-x-auto rounded-md border border-hairline bg-surface-tinted">
+          <table aria-label={label} className="w-full border-collapse text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-hairline">
+            <thead>
+              <tr className="border-b border-hairline text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground [&_th]:text-start">
+                <th scope="col" className="w-12">#</th>
+                {columns ? (
+                  columns.map((col) => (
+                    <th scope="col" key={col.key}>
+                      {isAr ? col.label_ar : col.label_en}
+                    </th>
+                  ))
+                ) : (
+                  <>
+                    <th scope="col" className="w-28">{t('application.itemsTable.code', { defaultValue: 'Code' })}</th>
+                    <th scope="col">{t('application.itemsTable.description', { defaultValue: 'Description' })}</th>
+                    <th scope="col" className="w-24">{t('application.itemsTable.unit', { defaultValue: 'Unit' })}</th>
+                    <th scope="col" className="w-20">{t('application.itemsTable.qty', { defaultValue: 'Qty' })}</th>
+                    <th scope="col">{t('application.itemsTable.remarks', { defaultValue: 'Remarks' })}</th>
+                  </>
+                )}
+                <th scope="col" className="w-10">{t('common.delete')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {fields.length === 0 && (
+                <tr>
+                  <td colSpan={(columns?.length ?? 5) + 2} className="py-4 text-center text-muted-foreground">
+                    {t('application.itemsTable.empty', { defaultValue: 'No items — add a row to begin.' })}
+                  </td>
+                </tr>
+              )}
+              {fields.map((row, idx) => (
+                <tr key={row.id}>
+                  <td>
+                    <Input
+                      {...register(`${name}.${idx}.sno`)}
+                      aria-label={rowLabel('#', idx)}
+                      defaultValue={String(idx + 1)}
+                      className="h-8 px-2"
+                    />
+                  </td>
+                  {columns ? (
+                    columns.map((col) => (
+                      <td key={col.key}>
+                        <Input {...register(`${name}.${idx}.${col.key}`)} aria-label={rowLabel(isAr ? col.label_ar : col.label_en, idx)} className="h-8 px-2" />
+                      </td>
+                    ))
+                  ) : (
+                    <>
+                      <td>
+                        {itemCatalog === 'store' ? (
+                          <StoreItemCodeInput name={name} index={idx} />
+                        ) : (
+                          <Input {...register(`${name}.${idx}.code`)} aria-label={rowLabel(t('application.itemsTable.code'), idx)} className="h-8 px-2" />
+                        )}
+                      </td>
+                      <td>
+                        <Input {...register(`${name}.${idx}.description`)} aria-label={rowLabel(t('application.itemsTable.description'), idx)} dir="auto" className="h-8 px-2" />
+                      </td>
+                      <td>
+                        <Input {...register(`${name}.${idx}.unit`)} aria-label={rowLabel(t('application.itemsTable.unit'), idx)} dir="auto" className="h-8 px-2" />
+                      </td>
+                      <td>
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          aria-label={rowLabel(t('application.itemsTable.qty'), idx)}
+                          defaultValue={
+                            (getValues(`${name}.${idx}.qty`) as string | undefined) ??
+                            (getValues(`${name}.${idx}.quantity`) as string | undefined) ??
+                            ''
+                          }
+                          onChange={(e) => onQtyChange(idx, e.target.value)}
+                          className="h-8 px-2"
+                        />
+                      </td>
+                      <td>
+                        <Input {...register(`${name}.${idx}.remarks`)} aria-label={rowLabel(t('application.itemsTable.remarks'), idx)} className="h-8 px-2" />
+                      </td>
+                    </>
+                  )}
+                  <td>
+                    <button
+                      type="button"
+                      onClick={() => remove(idx)}
+                      aria-label={t('common.delete', { defaultValue: 'Delete' })}
+                      className="text-base leading-none text-destructive hover:underline"
+                    >
+                      ×
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {error && (
         <span role="alert" className="text-xs text-destructive">
           {error}
@@ -214,7 +339,15 @@ export function ItemsTableField({
   )
 }
 
-function StoreItemCodeInput({ name, index }: { name: string; index: number }): React.JSX.Element {
+function StoreItemCodeInput({
+  name,
+  index,
+  mobile = false,
+}: {
+  name: string
+  index: number
+  mobile?: boolean
+}): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const { register, control, setValue } = useFormContext()
@@ -302,7 +435,13 @@ function StoreItemCodeInput({ name, index }: { name: string; index: number }): R
         placeholder={isSuccess ? t('application.itemsTable.picker.placeholder') : undefined}
         autoComplete={isSuccess ? 'off' : undefined}
         dir={isSuccess ? 'ltr' : undefined}
-        className={isSuccess ? 'min-h-11 px-2 font-mono tabular-nums' : 'h-8 px-2'}
+        className={
+          isSuccess
+            ? `min-h-11 font-mono tabular-nums ${mobile ? 'bg-surface px-3' : 'px-2'}`
+            : mobile
+              ? 'min-h-[44px] bg-surface px-3'
+              : 'h-8 px-2'
+        }
         onFocus={() => {
           setOpen(true)
           setActive(-1)

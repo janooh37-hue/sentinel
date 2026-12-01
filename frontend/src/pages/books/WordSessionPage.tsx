@@ -123,23 +123,23 @@ export function WordSessionPage(): React.JSX.Element {
     setTemplateAction(action)
   }
   const error = bookQuery.error ?? (!noActiveSession ? sessionQuery.error : null)
-  if (error) return <p role="alert" className="p-6 text-destructive">{apiErrorMessage(error)}</p>
-  if (!book || (!session && !finishedBook)) return <p className="p-6 text-muted-foreground">{t('common.loading')}</p>
+  if (error) return <p role="alert" className="p-3 text-destructive sm:p-6">{apiErrorMessage(error)}</p>
+  if (!book || (!session && !finishedBook)) return <p className="p-3 text-muted-foreground sm:p-6">{t('common.loading')}</p>
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background lg:overflow-hidden" dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'}>
       <div className="h-2 shrink-0 bg-[#0d2845]" aria-hidden />
-      <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-b border-hairline bg-surface px-4 py-3 sm:px-6">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <h1 className="text-lg font-semibold">{t(finishedBook ? 'books.word.finishedPageTitle' : 'books.word.sessionTitle')}</h1>
-          <bdi dir="ltr" className="rounded-lg border border-red-600/30 bg-red-50 px-3 py-0.5 font-mono text-xl font-black tracking-tight text-red-600 dark:bg-red-950/30">{session?.ref_number ?? book.ref_number}</bdi>
+      <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline bg-surface px-3 py-2.5 sm:gap-x-6 sm:gap-y-3 sm:px-6 sm:py-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-4">
+          <h1 className="text-base font-semibold sm:text-lg">{t(finishedBook ? 'books.word.finishedPageTitle' : 'books.word.sessionTitle')}</h1>
+          <bdi dir="ltr" className="rounded-lg border border-red-600/30 bg-red-50 px-2.5 py-0.5 font-mono text-lg font-black tracking-tight text-red-600 dark:bg-red-950/30 sm:px-3 sm:text-xl">{session?.ref_number ?? book.ref_number}</bdi>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center lg:ms-auto">
           {!finishedBook && <>
             {/* Word launches from a REAL anchor (user gesture), never a location.href write: Chrome's protocol prompt can otherwise swallow clicks. */}
-            <a href={session!.word_url} onClick={() => setOpened(true)} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#185abd] px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('books.word.openInWord')}</a>
-            <Button variant="commit" size="commit" disabled={!hasSave || finishMutation.isPending || discardMutation.isPending} onClick={() => finishMutation.mutate()}>{t('books.word.finish')}</Button>
-            <Button variant="ghost" disabled={finishMutation.isPending || discardMutation.isPending} className="col-span-2 border border-accent/50 text-accent hover:bg-accent/10" onClick={() => setDiscardOpen(true)}>{t('books.word.discard')}</Button>
+            <a href={session!.word_url} onClick={() => setOpened(true)} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#185abd] px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10">{t('books.word.openInWord')}</a>
+            <Button variant="commit" size="commit" className="pointer-coarse:min-h-[44px]" disabled={!hasSave || finishMutation.isPending || discardMutation.isPending} onClick={() => finishMutation.mutate()}>{t('books.word.finish')}</Button>
+            <Button variant="ghost" disabled={finishMutation.isPending || discardMutation.isPending} className="col-span-2 border border-accent/50 text-accent hover:bg-accent/10 pointer-coarse:min-h-[44px]" onClick={() => setDiscardOpen(true)}>{t('books.word.discard')}</Button>
             {has('books.templates') && <span className="mx-1 hidden h-6 w-px bg-hairline sm:block" aria-hidden />}
           </>}
           {/* Templates are desk work: hidden on phones to keep the bar to the session's own actions. */}
@@ -149,12 +149,12 @@ export function WordSessionPage(): React.JSX.Element {
       </header>
       {/* DOM order is the phone order (status → paper → details); lg places status and details in one side column. */}
       <div className="grid flex-1 lg:min-h-0 lg:grid-cols-[minmax(300px,360px)_1fr] lg:grid-rows-[auto_1fr]">
-        <section aria-label={t(finishedBook ? 'books.word.finishedPageTitle' : 'books.word.sessionTitle')} className="border-hairline px-4 pb-2 pt-5 sm:px-6 lg:col-start-1 lg:row-start-1 lg:border-e lg:pb-5">
+        <section aria-label={t(finishedBook ? 'books.word.finishedPageTitle' : 'books.word.sessionTitle')} className="border-hairline px-3 pb-2 pt-3 sm:px-6 sm:pt-5 lg:col-start-1 lg:row-start-1 lg:border-e lg:pb-5">
           {finishedBook
             ? <SavedRecordActions bookId={bookId} refNumber={book.ref_number} detail={book.subject ?? undefined} />
             : <WordSteps opened={opened} saveTimes={saveHistory.times} finishLabel={t('books.word.finish')} />}
         </section>
-        <section aria-label={t('books.word.preview')} className={`${(finishedBook ? pdfUrl : lastPutAt) ? 'h-[75vh] min-h-[400px]' : 'h-40'} p-3 sm:p-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-auto lg:min-h-0`}>
+        <section aria-label={t('books.word.preview')} className={`${(finishedBook ? pdfUrl : lastPutAt) ? 'h-[65dvh] min-h-[360px] sm:h-[75vh] sm:min-h-[400px]' : 'h-40'} p-3 sm:p-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-auto lg:min-h-0`}>
           {finishedBook ? (
             pdfUrl ? (
               <Suspense fallback={<p className="p-4">{t('common.loading')}</p>}>
@@ -174,7 +174,7 @@ export function WordSessionPage(): React.JSX.Element {
             <p className="flex h-full items-center justify-center rounded-md border border-dashed border-hairline p-6 text-center text-sm text-muted-foreground">{t('books.word.previewAfterSave')}</p>
           )}
         </section>
-        <section aria-labelledby="word-details-heading" className="border-t border-hairline px-4 pb-8 pt-5 sm:px-6 lg:col-start-1 lg:row-start-2 lg:overflow-auto lg:border-e">
+        <section aria-labelledby="word-details-heading" className="border-t border-hairline px-3 pb-8 pt-4 sm:px-6 sm:pt-5 lg:col-start-1 lg:row-start-2 lg:overflow-auto lg:border-e">
           <h2 id="word-details-heading" className="mb-3 text-xs font-semibold text-muted-foreground">{t('books.word.details')}</h2>
           <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm [&_dt]:text-muted-foreground">
             <div className="contents"><dt>{t('books.word.subject')}</dt><dd className="font-semibold"><bdi dir="auto">{(finishedBook ? book.subject : session?.subject) || '—'}</bdi></dd></div>

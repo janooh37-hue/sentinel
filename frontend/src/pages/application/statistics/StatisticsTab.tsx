@@ -120,11 +120,11 @@ export function StatisticsTab(): React.JSX.Element {
 
   return (
     <div className="w-full space-y-4 bg-background pb-10 text-foreground">
-      <header className="rounded-xl border border-hairline bg-surface p-4 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <header className="rounded-xl border border-hairline bg-surface p-3 shadow-sm sm:p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
           <div>
-            <h2 className="text-xl font-semibold">{t('inmateStats.title')}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t('inmateStats.subtitle')}</p>
+            <h2 className="text-lg font-semibold sm:text-xl">{t('inmateStats.title')}</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground sm:mt-1 sm:text-sm">{t('inmateStats.subtitle')}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <MonthSwitcher
@@ -164,7 +164,7 @@ export function StatisticsTab(): React.JSX.Element {
         </div>
 
         {month ? (
-          <dl className="mt-4 grid gap-px overflow-hidden rounded-lg border border-hairline bg-hairline sm:grid-cols-2 xl:grid-cols-4">
+          <dl className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-hairline bg-hairline sm:mt-4 xl:grid-cols-4">
             <div className="bg-surface-raised px-4 py-3">
               <dt className="text-xs font-medium text-muted-foreground">
                 {t('inmateStats.populations.citizens')} — {t('inmateStats.counts.perTable')}
@@ -295,7 +295,7 @@ export function StatisticsTab(): React.JSX.Element {
             {shownGroups.map((group) => (
               <TabsContent key={group.key} value={group.key} className="m-0">
                 <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
-                  <div className="min-w-0 p-4">
+                  <div className="min-w-0 p-3 sm:p-4">
                     <RegisterIndex
                       entries={group.entries}
                       population={group.key}

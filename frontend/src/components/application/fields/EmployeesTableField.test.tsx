@@ -11,6 +11,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useForm, FormProvider } from 'react-hook-form'
 
+const mobileViewport = { value: false }
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => mobileViewport.value }))
+
 vi.mock('@/lib/api', () => ({
   api: {
     lookupEmployees: vi.fn(),
@@ -81,6 +84,7 @@ async function pickFirstEmployee() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mobileViewport.value = false
   vi.mocked(api.lookupEmployees).mockResolvedValue({ items: [EMP] } as never)
   vi.mocked(api.getEmployeeLookup).mockResolvedValue(EMP as never)
 })
@@ -142,5 +146,26 @@ describe('EmployeesTableField', () => {
     )
     await pickFirstEmployee()
     await waitFor(() => expect(screen.getByDisplayValue('حارس أمن')).toBeInTheDocument())
+  })
+
+  it('renders stacked mobile row cards below md and submits the same payload', async () => {
+    mobileViewport.value = true
+    render(<Host />)
+    await pickFirstEmployee()
+    await waitFor(() => expect(screen.getByText('G1234')).toBeInTheDocument())
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByText('علي حسن')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('A1112223')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'submit' }))
+    await waitFor(() =>
+      expect(onItems).toHaveBeenCalledWith([
+        {
+          employee_id: 'G1234',
+          name: 'علي حسن',
+          nationality: 'Egyptian',
+          passport_no: 'A1112223',
+        },
+      ]),
+    )
   })
 })

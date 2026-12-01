@@ -261,16 +261,16 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                 /* Linked manager chip — read-only, with a "Change" escape hatch */
                 <div>
                   <div
-                    className="flex items-center justify-between rounded-lg border border-hairline bg-surface-tinted px-3 py-2"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-tinted px-3 py-2"
                     data-testid="linked-manager-chip"
                   >
-                    <span className="text-[0.84em] font-medium text-foreground">
+                    <span className="min-w-0 break-words text-[0.84em] font-medium text-foreground" dir="auto">
                       {docManagerName}
                     </span>
                     <button
                       type="button"
                       onClick={() => setPickedUserId('')}
-                      className="ml-3 text-[0.76em] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      className="ms-3 shrink-0 rounded text-[0.76em] font-medium text-primary hover:underline pointer-coarse:min-h-[44px] pointer-coarse:px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {t('books.approval.changeManager')}
                     </button>
@@ -383,7 +383,7 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
           </div>
 
           {/* footer */}
-          <footer className="border-t border-hairline px-5 py-4">
+          <footer className="border-t border-hairline px-5 pb-[calc(1rem+var(--safe-bottom))] pt-4 md:pb-4">
             <div className="flex flex-wrap items-center justify-end gap-2.5">
               {showSubmitReason && (
                 <span
@@ -396,7 +396,7 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg border border-hairline px-4 py-2 text-[0.84em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-lg border border-hairline px-4 py-2 text-[0.84em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {t('common.cancel')}
               </button>
@@ -410,7 +410,7 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                     if (!canSubmit || submitMutation.isPending) return
                     submitMutation.mutate()
                   }}
-                  className="rounded-lg bg-primary px-4 py-2 text-[0.84em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-40"
+                  className="rounded-lg bg-primary px-4 py-2 text-[0.84em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-40"
                 >
                   {sendLabel}
                 </button>
