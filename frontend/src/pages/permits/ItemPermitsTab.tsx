@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { EmptyState } from '@/components/ui/empty-state'
+import { FilterSheet } from '@/components/ui/filter-sheet'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
@@ -177,47 +178,129 @@ export function ItemPermitsTab(): React.JSX.Element {
 
   return (
     <>
-      <PermitFilterBar
-        label={t('permits.items.approvalFilters')}
-        tiles={tiles}
-        value={status}
-        onSelect={setStatus}
-        className="mb-3 grid-cols-3 sm:grid-cols-6"
-      />
+      {isMobile ? (
+        <>
+          <PermitFilterBar
+            label={t('permits.items.approvalFilters')}
+            tiles={tiles}
+            value={status}
+            onSelect={setStatus}
+            layout="strip"
+            className="mb-2.5"
+          />
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <input
-          className={searchCls}
-          placeholder={t('permits.items.search')}
-          aria-label={t('permits.items.search')}
-          value={q}
-          dir="auto"
-          onChange={(e) => setQ(e.target.value || null)}
-        />
-        <select
-          aria-label={t('permits.filters.zone')}
-          value={zone ?? ''}
-          onChange={(event) => setZone(event.target.value || null)}
-          className="h-11 rounded-md border border-input bg-surface px-2.5 text-sm text-foreground md:h-9"
-        >
-          <option value="">{t('permits.filters.all')}</option>
-          {(['red', 'green', 'work_residence'] as const).map((option) => (
-            <option key={option} value={option}>{t(`permits.zone.${option}`)}</option>
-          ))}
-        </select>
-        {filtered && (
-          <Button type="button" variant="ghost" size="sm" className="h-11 md:h-8" onClick={clearFilters}>
-            <X className="me-1.5 h-4 w-4" aria-hidden />
-            {t('permits.filters.clear')}
-          </Button>
-        )}
-        {canCreate && (
-          <Button type="button" size="sm" className="ms-auto h-11 md:h-8" onClick={openNew}>
-            <Plus className="me-1.5 h-4 w-4" aria-hidden />
-            {t('permits.items.new')}
-          </Button>
-        )}
-      </div>
+          <div className="mb-2.5 flex items-center gap-2">
+            <input
+              className="h-11 min-w-0 flex-1 rounded-md border border-input bg-surface px-2.5 text-sm text-foreground transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none"
+              placeholder={t('permits.items.search')}
+              aria-label={t('permits.items.search')}
+              value={q}
+              dir="auto"
+              onChange={(e) => setQ(e.target.value || null)}
+            />
+            <FilterSheet
+              title={t('leaves.filters.title')}
+              triggerLabel={t('leaves.filters.button')}
+              activeCount={(zone ? 1 : 0) + (status ? 1 : 0)}
+              footer={
+                filtered ? (
+                  <Button type="button" variant="ghost" className="h-11 w-full" onClick={clearFilters}>
+                    <X className="me-1.5 h-4 w-4" aria-hidden />
+                    {t('permits.filters.clear')}
+                  </Button>
+                ) : undefined
+              }
+            >
+              <div className="flex flex-col gap-4">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
+                    {t('permits.filters.zone')}
+                  </span>
+                  <select
+                    aria-label={t('permits.filters.zone')}
+                    value={zone ?? ''}
+                    onChange={(event) => setZone(event.target.value || null)}
+                    className="h-11 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-foreground"
+                  >
+                    <option value="">{t('permits.filters.all')}</option>
+                    {(['red', 'green', 'work_residence'] as const).map((option) => (
+                      <option key={option} value={option}>{t(`permits.zone.${option}`)}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
+                    {t('permits.items.approvalFilters')}
+                  </span>
+                  <PermitFilterBar
+                    label={t('permits.items.approvalFilters')}
+                    tiles={tiles}
+                    value={status}
+                    onSelect={setStatus}
+                    className="grid-cols-2"
+                  />
+                </div>
+              </div>
+            </FilterSheet>
+            {canCreate && (
+              <Button
+                type="button"
+                size="sm"
+                className="h-11 shrink-0 px-3"
+                aria-label={t('permits.items.new')}
+                onClick={openNew}
+              >
+                <Plus className="h-4 w-4 sm:me-1.5" aria-hidden />
+                <span className="sr-only sm:not-sr-only">{t('permits.items.new')}</span>
+              </Button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <PermitFilterBar
+            label={t('permits.items.approvalFilters')}
+            tiles={tiles}
+            value={status}
+            onSelect={setStatus}
+            className="mb-3 grid-cols-3 sm:grid-cols-6"
+          />
+
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <input
+              className={searchCls}
+              placeholder={t('permits.items.search')}
+              aria-label={t('permits.items.search')}
+              value={q}
+              dir="auto"
+              onChange={(e) => setQ(e.target.value || null)}
+            />
+            <select
+              aria-label={t('permits.filters.zone')}
+              value={zone ?? ''}
+              onChange={(event) => setZone(event.target.value || null)}
+              className="h-11 rounded-md border border-input bg-surface px-2.5 text-sm text-foreground md:h-9"
+            >
+              <option value="">{t('permits.filters.all')}</option>
+              {(['red', 'green', 'work_residence'] as const).map((option) => (
+                <option key={option} value={option}>{t(`permits.zone.${option}`)}</option>
+              ))}
+            </select>
+            {filtered && (
+              <Button type="button" variant="ghost" size="sm" className="h-11 md:h-8" onClick={clearFilters}>
+                <X className="me-1.5 h-4 w-4" aria-hidden />
+                {t('permits.filters.clear')}
+              </Button>
+            )}
+            {canCreate && (
+              <Button type="button" size="sm" className="ms-auto h-11 md:h-8" onClick={openNew}>
+                <Plus className="me-1.5 h-4 w-4" aria-hidden />
+                {t('permits.items.new')}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
 
       <p aria-live="polite" className="mb-2 min-h-4 text-xs text-muted-foreground">
         {listQuery.isSuccess && (

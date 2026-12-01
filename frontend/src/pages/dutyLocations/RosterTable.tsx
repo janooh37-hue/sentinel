@@ -18,6 +18,7 @@ import { Pencil } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { EmployeeLookupItem } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { useIsMobile } from '@/lib/useIsMobile'
 
 export interface RosterTableProps {
   /** Active unit's employees, grouped by post (already filtered by search). */
@@ -37,6 +38,7 @@ export function RosterTable({
   departed = false,
 }: RosterTableProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
+  const isMobile = useIsMobile()
 
   const posts = [...groupedByPost.keys()]
   const isEmpty = posts.every((p) => (groupedByPost.get(p)?.length ?? 0) === 0)
@@ -56,7 +58,7 @@ export function RosterTable({
         if (rows.length === 0) return null
         return (
           <div key={post || '__none__'} className="pb-1">
-            <div className="flex items-center gap-2.5 px-5 pb-1.5 pt-2.5">
+            <div className="flex items-center gap-2.5 px-4 pb-1.5 pt-2.5 md:px-5">
               <span
                 className={cn(
                   'h-[7px] w-[7px] shrink-0 rounded-full',
@@ -72,71 +74,131 @@ export function RosterTable({
               <span className="font-mono text-[0.72em] text-faint">{rows.length}</span>
             </div>
 
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr>
-                  {!departed && <th className="w-9 px-5 py-1.5" />}
-                  <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
-                    {t('dutyLocations.column.id')}
-                  </th>
-                  <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
-                    {t('dutyLocations.column.name')}
-                  </th>
-                  <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
-                    {t('dutyLocations.column.position')}
-                  </th>
-                  {!departed && <th className="w-9 px-5 py-1.5" />}
-                </tr>
-              </thead>
-              <tbody>
+            {isMobile ? (
+              <div className="flex flex-col gap-2 px-3 pb-2">
                 {rows.map((e) => {
                   const isSel = selected.has(e.id)
+                  const name = pickEmployeeName(e, i18n.language)
+                  const position = (i18n.language === 'ar' && e.position_ar) || e.position || '—'
                   return (
-                    <tr
+                    <div
                       key={e.id}
                       className={cn(
-                        'group border-t border-hairline transition-colors',
-                        isSel ? 'bg-primary-soft' : 'hover:bg-surface-raised',
+                        'flex items-center gap-2 rounded-xl border px-2 py-2 transition-colors',
+                        isSel
+                          ? 'border-primary/40 bg-primary-soft'
+                          : 'border-hairline bg-surface',
                       )}
                     >
                       {!departed && (
-                        <td className="px-5 py-2">
+                        <label className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg">
                           <input
                             type="checkbox"
                             checked={isSel}
-                            aria-label={t('dutyLocations.roster.selectRow', {
-                              name: pickEmployeeName(e, i18n.language),
-                            })}
+                            aria-label={t('dutyLocations.roster.selectRow', { name })}
                             onChange={(ev) => onToggle(e.id, ev.target.checked)}
                             className="h-4 w-4 cursor-pointer accent-primary"
                           />
-                        </td>
+                        </label>
                       )}
-                      <td className="px-5 py-2 font-mono font-semibold text-primary">{e.id}</td>
-                      <td className="px-5 py-2" dir="auto">
-                        {pickEmployeeName(e, i18n.language)}
-                      </td>
-                      <td className="px-5 py-2 text-[0.92em] text-muted-foreground" dir="auto">
-                        {(i18n.language === 'ar' && e.position_ar) || e.position || '—'}
-                      </td>
+                      <div className={cn('min-w-0 flex-1 py-0.5', departed && 'ps-2')}>
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="font-mono text-xs font-semibold text-primary">
+                            {e.id}
+                          </span>
+                          <span className="truncate text-sm font-medium text-foreground" dir="auto">
+                            {name}
+                          </span>
+                        </div>
+                        <div
+                          className="mt-0.5 truncate text-xs text-muted-foreground"
+                          dir="auto"
+                        >
+                          {position}
+                        </div>
+                      </div>
                       {!departed && (
-                        <td className="px-5 py-2">
-                          <button
-                            type="button"
-                            onClick={() => onAssign(e)}
-                            aria-label={t('dutyLocations.assign.edit')}
-                            title={t('dutyLocations.assign.edit')}
-                            className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-surface-tinted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 group-hover:opacity-100"
-                          >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden />
-                          </button>
-                        </td>
+                        <button
+                          type="button"
+                          onClick={() => onAssign(e)}
+                          aria-label={t('dutyLocations.assign.edit')}
+                          title={t('dutyLocations.assign.edit')}
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-hairline bg-surface-raised text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden />
+                        </button>
                       )}
-                    </tr>
+                    </div>
                   )
                 })}
-              </tbody>
-            </table>
+              </div>
+            ) : (
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr>
+                    {!departed && <th className="w-9 px-5 py-1.5" />}
+                    <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
+                      {t('dutyLocations.column.id')}
+                    </th>
+                    <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
+                      {t('dutyLocations.column.name')}
+                    </th>
+                    <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
+                      {t('dutyLocations.column.position')}
+                    </th>
+                    {!departed && <th className="w-9 px-5 py-1.5" />}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((e) => {
+                    const isSel = selected.has(e.id)
+                    return (
+                      <tr
+                        key={e.id}
+                        className={cn(
+                          'group border-t border-hairline transition-colors',
+                          isSel ? 'bg-primary-soft' : 'hover:bg-surface-raised',
+                        )}
+                      >
+                        {!departed && (
+                          <td className="px-5 py-2">
+                            <input
+                              type="checkbox"
+                              checked={isSel}
+                              aria-label={t('dutyLocations.roster.selectRow', {
+                                name: pickEmployeeName(e, i18n.language),
+                              })}
+                              onChange={(ev) => onToggle(e.id, ev.target.checked)}
+                              className="h-4 w-4 cursor-pointer accent-primary"
+                            />
+                          </td>
+                        )}
+                        <td className="px-5 py-2 font-mono font-semibold text-primary">{e.id}</td>
+                        <td className="px-5 py-2" dir="auto">
+                          {pickEmployeeName(e, i18n.language)}
+                        </td>
+                        <td className="px-5 py-2 text-[0.92em] text-muted-foreground" dir="auto">
+                          {(i18n.language === 'ar' && e.position_ar) || e.position || '—'}
+                        </td>
+                        {!departed && (
+                          <td className="px-5 py-2">
+                            <button
+                              type="button"
+                              onClick={() => onAssign(e)}
+                              aria-label={t('dutyLocations.assign.edit')}
+                              title={t('dutyLocations.assign.edit')}
+                              className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-surface-tinted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 group-hover:opacity-100 pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:opacity-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         )
       })}

@@ -52,7 +52,7 @@ export function SelectionTray({
   const grouped = groupByUnit(employees)
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40">
+    <div className="fixed inset-x-0 bottom-[var(--mobile-dock-h,calc(3.5rem+var(--safe-bottom)))] z-40 md:bottom-0">
       {open && (
         <div
           id="duty-selection-panel"
@@ -93,7 +93,7 @@ export function SelectionTray({
                         type="button"
                         onClick={() => onRemove(e.id)}
                         aria-label={t('dutyLocations.selection.remove', { name })}
-                        className="ms-auto rounded-md p-1 text-faint hover:bg-accent-soft hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                        className="ms-auto rounded-md p-1 text-faint hover:bg-accent-soft hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:items-center pointer-coarse:justify-center"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden />
                       </button>
@@ -106,15 +106,15 @@ export function SelectionTray({
         </div>
       )}
 
-      <div className="border-t border-primary/40 bg-primary px-4 py-3 text-primary-foreground shadow-lg sm:px-6">
-        <div className="mx-auto flex w-full max-w-[1240px] flex-wrap items-center gap-3">
+      <div className="border-t border-primary/40 bg-primary px-4 py-3 text-primary-foreground shadow-lg sm:px-6 md:pb-[max(0.75rem,var(--safe-bottom))]">
+        <div className="mx-auto flex w-full max-w-[1240px] flex-wrap items-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
             aria-controls="duty-selection-panel"
             title={t('dutyLocations.selection.trayToggle')}
-            className="inline-flex items-center gap-2 rounded-md border border-white/40 px-3 py-1.5 font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+            className="inline-flex items-center gap-2 rounded-md border border-white/40 px-3 py-1.5 font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 pointer-coarse:min-h-[44px]"
           >
             <ChevronUp
               className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')}
@@ -128,7 +128,7 @@ export function SelectionTray({
           <button
             type="button"
             onClick={onClear}
-            className="inline-flex items-center gap-1 rounded-md border border-white/40 px-3 py-1.5 text-sm font-medium hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+            className="inline-flex items-center gap-1 rounded-md border border-white/40 px-3 py-1.5 text-sm font-medium hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 pointer-coarse:min-h-[44px]"
           >
             <X className="h-3.5 w-3.5" aria-hidden />
             {t('dutyLocations.selection.clear')}
@@ -136,7 +136,7 @@ export function SelectionTray({
           <button
             type="button"
             onClick={onTransfer}
-            className="ms-auto rounded-md bg-white px-4 py-1.5 text-sm font-semibold text-primary hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+            className="ms-auto rounded-md bg-white px-4 py-1.5 text-sm font-semibold text-primary hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 pointer-coarse:min-h-[44px]"
           >
             {t('dutyLocations.selection.transfer')}
           </button>
