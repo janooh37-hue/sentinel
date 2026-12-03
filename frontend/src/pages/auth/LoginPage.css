@@ -357,6 +357,13 @@
    ────────────────────────────────────────────────────────────────────────── */
 @media (max-width: 767px) {
 
+  /* Anchor the floating language pill to the login page, not the viewport,
+     so content shown above the page (the Home Screen icon notice) never sits
+     under it. */
+  .gssg-login {
+    position: relative;
+  }
+
   /* 1. Top-chrome: collapse to a transparent overlay so only the lang pill
         is visible; it floats at the end of the hero header area. */
   .gssg-login .top-chrome {
