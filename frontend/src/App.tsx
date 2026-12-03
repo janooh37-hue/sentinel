@@ -314,7 +314,7 @@ function Shell(): React.JSX.Element {
                 shared fade-up so every page gets a consistent enter motion
                 (reduced-motion guarded in index.css). /services/* shares one key
                 so the catalog stays mounted under its forms. */}
-            <main id="main-content" tabIndex={-1} key={normalizedPath.startsWith('/services/') ? '/services' : location.pathname} className="anim-fade-up flex flex-1 overflow-hidden pb-[calc(5rem+var(--safe-bottom))] md:pb-0">
+            <main id="main-content" tabIndex={-1} key={normalizedPath.startsWith('/services/') ? '/services' : location.pathname} className="anim-fade-up flex flex-1 overflow-hidden pb-[var(--mobile-dock-clearance)]">
             {waitingForScopedCapabilities ? <PageSuspenseFallback /> : !routeAllowed ? (
               <Navigate to="/" replace />
             ) : (

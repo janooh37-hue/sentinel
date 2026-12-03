@@ -49,7 +49,7 @@ export function ViolationMonthsWidget({ tier, rows }: WidgetProps): React.JSX.El
         <WidgetEmpty message={t('dashboard.widgets.violation_months.empty')} to={viewAllTo} action={t('dashboard.widgets.violation_months.emptyAction')} />
       ) : !list ? (
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
-          <p className="flex min-w-0 shrink-0 items-baseline gap-2 text-3xl font-semibold text-foreground"><span className="tabular-nums">{total}</span><span className="min-w-0 truncate text-xs font-normal text-muted-foreground" title={t('dashboard.widgets.violation_months.monthsOpen', { count: total })}>{t('dashboard.widgets.violation_months.monthsOpen', { count: total })}</span></p>
+          <p className="flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-3xl font-semibold leading-none text-foreground"><span className="tabular-nums">{total}</span><span className="min-w-0 text-xs font-normal leading-snug text-muted-foreground" title={t('dashboard.widgets.violation_months.monthsOpen', { count: total })}>{t('dashboard.widgets.violation_months.monthsOpen', { count: total })}</span></p>
           {readyMonth ? (
             <Link className={`${linkClass} block w-full min-w-0 shrink-0 truncate text-success`} title={t('dashboard.widgets.violation_months.readyMonth', { month: bidi(formatRegisterMonth(readyMonth.year, readyMonth.month, locale)) })} to={inmateRegisterHref(readyMonth.year, readyMonth.month)}>
               {t('dashboard.widgets.violation_months.readyMonth', { month: bidi(formatRegisterMonth(readyMonth.year, readyMonth.month, locale)) })}

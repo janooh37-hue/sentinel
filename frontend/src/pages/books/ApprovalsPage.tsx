@@ -354,7 +354,7 @@ export function ApprovalsPage(): React.JSX.Element {
 
   if (summaryQuery.isPending) {
     return (
-      <div className="flex h-full w-full flex-col overflow-y-auto px-6 pb-6 pt-5">
+      <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
         <div className="flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface">
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonRow key={i} cols={3} />
@@ -366,7 +366,7 @@ export function ApprovalsPage(): React.JSX.Element {
 
   if (summaryQuery.isError || !summary) {
     return (
-      <div className="flex h-full w-full flex-col overflow-y-auto px-6 pb-6 pt-5">
+      <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
         <div className="rounded-2xl border border-hairline bg-surface py-12">
           <EmptyState
             icon={Inbox}
@@ -381,9 +381,9 @@ export function ApprovalsPage(): React.JSX.Element {
 
   if (!context) {
     return (
-      <div className="flex h-full w-full flex-col overflow-y-auto px-6 pb-6 pt-5">
-        <header className="mb-3 flex shrink-0 items-end justify-between gap-4">
-          <h1 className="text-[1.45em] font-bold tracking-tight text-foreground">
+      <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
+        <header className="mb-2.5 flex shrink-0 items-center justify-between gap-3 sm:mb-3 sm:items-end sm:gap-4">
+          <h1 className="text-[1.25em] font-bold tracking-tight text-foreground sm:text-[1.45em]">
             {t('books.approvals.title')}
           </h1>
           <RefreshButton />
@@ -407,12 +407,12 @@ export function ApprovalsPage(): React.JSX.Element {
     context.tab === 'sent' ? SENT_STATUSES : context.kind === 'review' ? REVIEW_STATUSES : RECEIVED_STATUSES
 
   return (
-    <div className="flex h-full w-full flex-col overflow-y-auto px-6 pb-6 pt-5">
-      <header className="mb-3 flex shrink-0 items-end justify-between gap-4">
+    <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
+      <header className="mb-2.5 flex shrink-0 items-center justify-between gap-3 sm:mb-3 sm:items-end sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-[1.45em] font-bold tracking-tight text-foreground">{heading}</h1>
+          <h1 className="text-[1.25em] font-bold tracking-tight text-foreground sm:text-[1.45em]">{heading}</h1>
           {!logQuery.isPending && !logQuery.isError && (
-            <div className="mt-0.5 text-[0.8em] text-muted-foreground">
+            <div className="mt-0.5 text-[0.78em] text-muted-foreground sm:text-[0.8em]">
               {t('books.approvals.count', { count: total })}
             </div>
           )}
@@ -457,7 +457,7 @@ export function ApprovalsPage(): React.JSX.Element {
                   )
                 }
                 className={cn(
-                  'rounded-full px-3.5 py-1.5 text-[0.8em] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'rounded-full px-3.5 py-1.5 text-[0.8em] font-semibold transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   context.tab === entry.id
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:text-foreground',
@@ -493,7 +493,7 @@ export function ApprovalsPage(): React.JSX.Element {
                   )
                 }
                 className={cn(
-                  'rounded-full px-3 py-1 text-[0.75em] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'rounded-full px-3 py-1 text-[0.75em] font-semibold transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   context.kind === k
                     ? 'bg-primary/10 text-primary'
                     : 'text-muted-foreground hover:text-foreground',
@@ -519,7 +519,7 @@ export function ApprovalsPage(): React.JSX.Element {
                 data-testid={`approvals-filter-${filter}`}
                 onClick={() => updateContext(resetPage({ ...context, status: filter }))}
                 className={cn(
-                  'rounded-full border px-2.5 py-1 text-[0.75em] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'rounded-full border px-2.5 py-1 text-[0.75em] font-semibold transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   context.status === filter
                     ? 'border-primary/40 bg-primary/10 text-primary'
                     : 'border-hairline bg-surface-tinted text-muted-foreground hover:bg-border hover:text-foreground',
@@ -537,7 +537,7 @@ export function ApprovalsPage(): React.JSX.Element {
                 resetPage({ ...context, sort: (context.sort === 'oldest' ? 'newest' : 'oldest') as ApprovalSort }),
               )
             }
-            className="rounded-full border border-hairline bg-surface-tinted px-2.5 py-1 text-[0.75em] font-semibold text-muted-foreground transition-colors hover:bg-border hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full border border-hairline bg-surface-tinted px-2.5 py-1 text-[0.75em] font-semibold text-muted-foreground transition-colors hover:bg-border hover:text-foreground pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {context.sort === 'oldest' ? t('books.approvals.sortOldest') : t('books.approvals.sortNewest')}
           </button>
@@ -598,7 +598,7 @@ export function ApprovalsPage(): React.JSX.Element {
               type="button"
               disabled={context.page <= 1}
               onClick={() => updateContext({ ...context, page: context.page - 1 })}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground disabled:pointer-events-none disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={t('books.approvals.pagePrev')}
             >
               {isAr ? <ChevronRight className="h-4 w-4" aria-hidden /> : <ChevronLeft className="h-4 w-4" aria-hidden />}
@@ -610,7 +610,7 @@ export function ApprovalsPage(): React.JSX.Element {
               type="button"
               disabled={context.page >= pageCount}
               onClick={() => updateContext({ ...context, page: context.page + 1 })}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground disabled:pointer-events-none disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={t('books.approvals.pageNext')}
             >
               {isAr ? <ChevronLeft className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}

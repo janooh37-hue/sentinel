@@ -16,6 +16,7 @@ import { WordSessionBanner } from '@/components/books/WordSessionBanner'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { api } from '@/lib/api'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { cn } from '@/lib/utils'
@@ -278,6 +279,9 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
           <a
             href={book.imported_doc.download_url}
             download={book.imported_doc.filename}
+            onClick={(e) => {
+              interceptPwaFileClick(e, book.imported_doc!.download_url, book.imported_doc!.filename)
+            }}
             className={buttonVariants({ size: 'sm' })}
           >
             {t('books.record.downloadImported', { format: book.imported_doc.format.toUpperCase() })}

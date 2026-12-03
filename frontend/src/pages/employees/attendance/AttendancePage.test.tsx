@@ -844,4 +844,32 @@ describe('AttendancePage', () => {
 
     expect(await screen.findByText(/No attendance rows/i)).toBeInTheDocument()
   })
+
+  it('consolidates secondary toolbar filters inside FilterSheet on mobile', async () => {
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query === '(max-width: 767px)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => false,
+    }))
+    try {
+      const user = userEvent.setup()
+      listAttendanceDay.mockResolvedValue({ items: FILTER_ROWS, next_cursor: null })
+      renderPage()
+      await screen.findAllByTestId('attendance-register-unit')
+
+      expect(screen.queryByRole('combobox', { name: 'Company' })).not.toBeInTheDocument()
+      await user.click(within(screen.getByTestId('attendance-toolbar')).getByRole('button', { name: 'Filters' }))
+
+      const sheet = await screen.findByRole('dialog')
+      await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Company' }), 'Alpha')
+      expect(routeParams().get('company')).toBe('Alpha')
+    } finally {
+      matchMedia.mockRestore()
+    }
+  })
 })

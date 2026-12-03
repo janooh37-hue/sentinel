@@ -12,8 +12,8 @@ export function NotFoundPage(): React.JSX.Element {
   const { t } = useTranslation()
   const { has } = useCapabilities()
   return (
-    <div className="flex flex-1 items-center justify-center p-8">
-      <div className="flex max-w-sm flex-col items-center gap-4 rounded-2xl border border-hairline bg-surface p-8 text-center shadow-sm">
+    <div className="flex flex-1 items-center justify-center p-4 sm:p-8">
+      <div className="flex max-w-sm flex-col items-center gap-4 rounded-2xl border border-hairline bg-surface p-4 text-center shadow-sm sm:p-8">
         <SearchX className="h-8 w-8 text-muted-foreground" aria-hidden />
         <h1 className="text-lg font-semibold text-foreground">{t('notFound.title')}</h1>
         <p className="text-sm text-muted-foreground">{t('notFound.body')}</p>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { ClipboardCopy, FileSpreadsheet, Printer, ScanSearch } from 'lucide-react'
+import { ChevronDown, ClipboardCopy, FileSpreadsheet, Printer, ScanSearch } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api, apiErrorMessage, type InmatePopulation, type InmateRegisterMonth } from '@/lib/api'
 import { copyTable } from '@/lib/copyTable'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
+import { cn } from '@/lib/utils'
 
 import { RegisterDocument } from './RegisterDocument'
 import {
@@ -22,15 +24,7 @@ const MM_IN_PX = 96 / 25.4
 const ZOOM_STEPS = [50, 75, 100] as const
 
 function saveBlob(file: { blob: Blob; filename: string }): void {
-  const url = URL.createObjectURL(file.blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = file.filename
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  // Firefox must get one task to begin the download before its object URL dies.
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  saveOrShareBlob(file.blob, file.filename)
 }
 
 function Choice({
@@ -47,7 +41,7 @@ function Choice({
   onChange: () => void
 }): React.JSX.Element {
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-2 text-xs font-medium transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:checked]:text-primary">
+    <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-2 text-xs font-medium transition-colors pointer-coarse:min-h-[44px] has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:checked]:text-primary">
       <input
         type="radio"
         name={name}
@@ -71,7 +65,7 @@ function ScopeChoice({
   onChange: () => void
 }): React.JSX.Element {
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-2 text-xs font-medium transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:checked]:text-primary">
+    <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-2 text-xs font-medium transition-colors pointer-coarse:min-h-[44px] has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:checked]:text-primary">
       <input
         type="checkbox"
         checked={checked}
@@ -93,7 +87,7 @@ function ToggleOption({
   onChange: (checked: boolean) => void
 }): React.JSX.Element {
   return (
-    <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-hairline bg-surface px-3 py-2.5">
+    <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-hairline bg-surface px-3 py-2.5 pointer-coarse:min-h-[44px]">
       <input
         type="checkbox"
         checked={checked}
@@ -119,7 +113,7 @@ function MethodCard({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <article className="flex min-h-56 flex-col border-b border-hairline p-4 last:border-b-0 lg:border-b-0 lg:border-e lg:last:border-e-0">
+    <article className="flex flex-col border-b border-hairline p-3.5 last:border-b-0 sm:p-4 lg:min-h-56 lg:border-b-0 lg:border-e lg:last:border-e-0">
       <span className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft text-primary">
         {icon}
       </span>
@@ -143,6 +137,7 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
   const [fit, setFit] = useState(true)
   const [fitScale, setFitScale] = useState(0.5)
   const [paperHeight, setPaperHeight] = useState(1)
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false)
   const deskRef = useRef<HTMLDivElement>(null)
   const paperRef = useRef<HTMLDivElement>(null)
   usePrintFilename(
@@ -181,7 +176,8 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
     const desk = deskRef.current
     if (desk === null) return
     const measure = (): void => {
-      const availableWidth = Math.max(1, desk.clientWidth - 48)
+      const padding = desk.clientWidth < 640 ? 24 : 48
+      const availableWidth = Math.max(1, desk.clientWidth - padding)
       setFitScale(Math.min(1, availableWidth / paperWidthPx))
     }
     measure()
@@ -189,7 +185,7 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
     const observer = new ResizeObserver(measure)
     observer.observe(desk)
     return () => observer.disconnect()
-  }, [paperWidthPx])
+  }, [paperWidthPx, mobilePreviewOpen])
 
   useEffect(() => {
     const paper = paperRef.current
@@ -202,7 +198,7 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
     })
     observer.observe(paper)
     return () => observer.disconnect()
-  }, [effectiveScale, options])
+  }, [effectiveScale, options, mobilePreviewOpen])
 
   const toggleScope = (key: InmatePopulation): void => {
     setOptions((current) => {
@@ -384,13 +380,30 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
         </section>
 
         <section className="overflow-hidden rounded-xl border border-hairline bg-surface shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
             <div className="flex items-center gap-2">
               <ScanSearch className="h-4 w-4 text-primary" aria-hidden />
               <h3 className="text-sm font-semibold">{t('inmateStats.export.preview')}</h3>
             </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-expanded={mobilePreviewOpen}
+              onClick={() => setMobilePreviewOpen((open) => !open)}
+              className="min-h-10 gap-1.5 pointer-coarse:min-h-[44px] md:hidden"
+            >
+              {t(mobilePreviewOpen ? 'access.pending.collapse' : 'access.pending.expand')}
+              <ChevronDown
+                className={cn('h-3.5 w-3.5 transition-transform', mobilePreviewOpen && 'rotate-180')}
+                aria-hidden
+              />
+            </Button>
             <div
-              className="flex flex-wrap items-center gap-1.5"
+              className={cn(
+                'flex flex-wrap items-center gap-1.5',
+                !mobilePreviewOpen && 'hidden md:flex',
+              )}
               aria-label={t('inmateStats.export.zoom')}
             >
               {ZOOM_STEPS.map((step) => (
@@ -398,6 +411,7 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
                   key={step}
                   type="button"
                   size="xs"
+                  className="pointer-coarse:min-h-[44px]"
                   variant={!fit && zoom === step ? 'default' : 'outline'}
                   aria-pressed={!fit && zoom === step}
                   onClick={() => {
@@ -411,6 +425,7 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
               <Button
                 type="button"
                 size="xs"
+                className="pointer-coarse:min-h-[44px]"
                 variant={fit ? 'default' : 'outline'}
                 aria-pressed={fit}
                 onClick={() => setFit(true)}
@@ -421,7 +436,13 @@ export function ExportWorkspace({ month }: { month: InmateRegisterMonth }): Reac
             </div>
           </div>
 
-          <div ref={deskRef} className="min-h-[38rem] overflow-auto bg-[#d8dade] p-6">
+          <div
+            ref={deskRef}
+            className={cn(
+              'overflow-auto bg-[#d8dade] p-3 md:block md:min-h-[38rem] md:p-6',
+              mobilePreviewOpen ? 'max-h-[60dvh] min-h-[16rem]' : 'hidden',
+            )}
+          >
             <div
               className="relative"
               style={{

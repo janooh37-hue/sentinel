@@ -23,7 +23,7 @@ export function QuickActionsWidget({ tier }: WidgetProps): React.JSX.Element {
         <p className="text-[0.78em] text-muted-foreground">{t('dashboard.widgets.quickActions.empty')}</p>
       ) : (
         <div
-          className="grid min-h-0 flex-1 auto-rows-fr gap-x-2 gap-y-1"
+          className="grid min-h-0 flex-1 auto-rows-fr gap-x-2 gap-y-1.5"
           style={{ gridTemplateColumns: `repeat(${tier === 'glance' ? 1 : Math.min(columns, actions.length)}, minmax(0, 1fr))` }}
         >
           {actions.map((action) => {
@@ -33,7 +33,7 @@ export function QuickActionsWidget({ tier }: WidgetProps): React.JSX.Element {
                 key={action.id}
                 to={meta.href}
                 className={cn(
-                  'flex min-h-0 min-w-0 items-center rounded-md px-2 py-0.5 text-[0.8em] font-semibold leading-normal text-foreground transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none',
+                  'flex min-h-[2.75rem] min-w-0 items-center rounded-md px-1.5 py-1 text-[0.8em] font-semibold leading-snug text-foreground transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none sm:px-2',
                   tier === 'glance' ? 'gap-2 text-start' : 'flex-col justify-center gap-1 text-center',
                 )}
               >

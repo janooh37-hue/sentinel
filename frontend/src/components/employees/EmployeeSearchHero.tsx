@@ -148,25 +148,25 @@ export function EmployeeSearchHero({
       {/* ── Main content column ─────────────────────────────────────────── */}
       {/* z-[30]: must out-stack the sibling info-cards wrapper (z-[2]) or the
           results dropdown paints beneath the cards' backdrop-blur. */}
-      <div className={`relative z-[30] mx-auto max-w-[720px] px-4 text-center sm:px-8 ${compact ? 'py-3' : 'pb-2 pt-[46px]'}`}>
+      <div className={`relative z-[30] mx-auto max-w-[720px] px-3 text-center sm:px-6 md:px-8 ${compact ? 'py-2.5 md:py-3' : 'pb-1 pt-5 md:pb-2 md:pt-[46px]'}`}>
         {!compact && (
-          <div className="text-[11px] font-semibold uppercase tracking-[.22em] opacity-65 rtl:tracking-normal">
+          <div className="hidden text-[11px] font-semibold uppercase tracking-[.22em] opacity-65 rtl:tracking-normal md:block">
             {t('employees.lookup.eyebrow')}
           </div>
         )}
-        <h1 className={compact ? 'sr-only' : 'mb-1 mt-2 text-[27px] font-bold tracking-[-0.01em] rtl:tracking-normal'}>
+        <h1 className={compact ? 'sr-only' : 'mb-1 mt-0 text-[20px] font-bold tracking-[-0.01em] rtl:tracking-normal md:mt-2 md:text-[27px]'}>
           {t('employees.lookup.title')}
         </h1>
-        {!compact && <p className="text-[13.5px] opacity-75">{t('employees.lookup.subtitle')}</p>}
+        {!compact && <p className="hidden text-[13.5px] opacity-75 md:block">{t('employees.lookup.subtitle')}</p>}
 
         {/* Positioning anchors the results below the search pill. */}
         <form
           role="search"
           onSubmit={submitSearch}
           onKeyDown={handleSearchKey}
-          className={`relative text-start ${compact ? '' : 'mt-[22px]'}`}
+          className={`relative text-start ${compact ? '' : 'mt-3 md:mt-[22px]'}`}
         >
-          <div className="flex h-14 items-center gap-2 rounded-full bg-surface ps-4 pe-2 shadow-[0_18px_44px_-18px_rgba(0,0,0,.5)] transition-shadow focus-within:ring-2 focus-within:ring-white/70 focus-within:ring-offset-2 focus-within:ring-offset-primary sm:gap-3 sm:ps-5">
+          <div className="flex h-12 items-center gap-2 rounded-full bg-surface ps-4 pe-1.5 shadow-[0_18px_44px_-18px_rgba(0,0,0,.5)] transition-shadow focus-within:ring-2 focus-within:ring-white/70 focus-within:ring-offset-2 focus-within:ring-offset-primary sm:gap-3 sm:ps-5 md:h-14 md:pe-2">
             {/* Search icon */}
             <svg
               aria-hidden
@@ -392,11 +392,11 @@ export function EmployeeSearchHero({
         </form>
 
         {!compact && (
-          <div className="mt-4 flex justify-center">
+          <div className="mt-3 flex justify-center md:mt-4">
             <button
               type="button"
               onClick={onCreate}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 bg-white/10 px-5 py-[9px] font-[inherit] text-[13px] font-semibold text-white transition-colors hover:bg-white/[.18]"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 bg-white/10 px-5 py-[9px] font-[inherit] text-[13px] font-semibold text-white transition-colors hover:bg-white/[.18] pointer-coarse:min-h-[44px]"
             >
               <span
                 aria-hidden
@@ -411,7 +411,7 @@ export function EmployeeSearchHero({
       </div>
 
       {!compact && children != null && (
-        <div className="relative z-[2] mx-auto max-w-[1020px] px-8 pb-[46px]">
+        <div className="relative z-[2] mx-auto max-w-[1020px] px-3 pb-6 sm:px-6 md:px-8 md:pb-[46px]">
           {children}
         </div>
       )}

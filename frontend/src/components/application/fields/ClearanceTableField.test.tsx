@@ -9,8 +9,11 @@
  */
 
 import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useForm, FormProvider, useWatch } from 'react-hook-form'
+
+const mobileViewport = { value: false }
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => mobileViewport.value }))
 
 import { ClearanceTableField } from './ClearanceTableField'
 
@@ -35,12 +38,27 @@ function markKeys(): string[] {
   return Object.keys(JSON.parse(screen.getByTestId('v').textContent || '{}')).sort()
 }
 
+beforeEach(() => {
+  mobileViewport.value = false
+})
+
 describe('ClearanceTableField — alignment', () => {
   it('keeps each status radio at a fixed box (shrink-0) so labels do not squish it', () => {
     render(<Host />)
     const radios = screen.getAllByRole('radio')
     expect(radios.length).toBeGreaterThan(0)
     for (const radio of radios) expect(radio.className).toContain('shrink-0')
+  })
+
+  it('renders stacked mobile cards below md with shrink-0 radios and identical keys', () => {
+    mobileViewport.value = true
+    render(<Host />)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    const radios = screen.getAllByRole('radio')
+    expect(radios.length).toBe(70)
+    for (const radio of radios) expect(radio.className).toContain('shrink-0')
+    fireEvent.click(screen.getByRole('button', { name: 'All Cleared' }))
+    expect(markKeys()).toHaveLength(35)
   })
 })
 

@@ -252,7 +252,7 @@ describe('RecordDock', () => {
     const sign = within(dockEl()).getByRole('button', { name: 'Sign & approve' })
     expect(sign.className).toContain('min-h-[46px]')
     expect(sign.className).toContain('flex-1')
-    expect(dockEl().parentElement?.className).toContain('bottom-[calc(5.5rem+var(--safe-bottom))]')
+    expect(dockEl().parentElement?.className).toContain('bottom-[var(--mobile-dock-h)]')
   })
 
   it('sets the document direction from the language', () => {

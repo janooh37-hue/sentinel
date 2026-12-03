@@ -24,6 +24,7 @@
  */
 
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 
 import { Loader2 } from 'lucide-react'
@@ -37,7 +38,15 @@ import { Kbd } from './kbd'
 export function DropdownMenu(
   props: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Root>,
 ): React.JSX.Element {
-  return <DropdownMenuPrimitive.Root {...props} />
+  const { i18n } = useTranslation()
+  const resolvedDir: 'ltr' | 'rtl' =
+    props.dir ??
+    (typeof i18n?.dir === 'function'
+      ? (i18n.dir() as 'ltr' | 'rtl')
+      : i18n?.language?.startsWith('ar') || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl')
+        ? 'rtl'
+        : 'ltr')
+  return <DropdownMenuPrimitive.Root {...props} dir={resolvedDir} />
 }
 
 export const DropdownMenuTrigger = React.forwardRef<
@@ -56,7 +65,7 @@ export const DropdownMenuContent = React.forwardRef<
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 min-w-[12rem] overflow-hidden rounded-xl border border-border bg-surface p-1 text-foreground shadow-xl',
+        'z-50 min-w-[12rem] max-h-[min(var(--radix-dropdown-menu-content-available-height,70dvh),70dvh)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-1 text-foreground shadow-xl',
         'origin-[var(--radix-dropdown-menu-content-transform-origin)]',
         'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:duration-150',
         'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:duration-100',
@@ -124,7 +133,7 @@ export const DropdownMenuItem = React.forwardRef<
             }
           : null)}
         className={cn(
-          'flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-[0.84em] outline-none transition-colors motion-reduce:transition-none',
+          'flex pointer-coarse:min-h-[44px] cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-[0.84em] outline-none transition-colors motion-reduce:transition-none',
           'focus:bg-surface-tinted data-[highlighted]:bg-surface-tinted',
           'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
           blocked && 'cursor-not-allowed opacity-60',

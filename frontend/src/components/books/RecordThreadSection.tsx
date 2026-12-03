@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type BookRead, type BookThreadItem } from '@/lib/api'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { ConfidentialityChip } from './ConfidentialityChip'
 
@@ -65,16 +66,22 @@ export function RecordThreadSection({ book }: { book: BookRead }): React.JSX.Ele
             {references.map((item) => (
               <li key={item.book_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[0.78em] sm:px-5">
                 <RecordLink item={item} />
-                {item.current_document_id != null && (
-                  <a
-                    href={api.documentDownloadUrl(item.current_document_id, 'pdf')}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-9 items-center rounded-sm px-2 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {t('books.thread.pdf')}
-                  </a>
-                )}
+                {item.current_document_id != null && (() => {
+                  const pdfHref = api.documentDownloadUrl(item.current_document_id, 'pdf')
+                  return (
+                    <a
+                      href={pdfHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        interceptPwaFileClick(e, pdfHref, `${item.ref_number}.pdf`)
+                      }}
+                      className="inline-flex min-h-9 items-center rounded-sm px-2 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {t('books.thread.pdf')}
+                    </a>
+                  )
+                })()}
                 {canEdit && item.can_unlink && (
                   <button
                     type="button"

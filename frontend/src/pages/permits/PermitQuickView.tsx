@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { ExternalLink, Loader2, X } from 'lucide-react'
 
 import { currentVersionOf, paperUrl } from '@/pages/books/recordPapers'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 import { permitBookQuery } from './permitUtils'
 
@@ -167,12 +168,15 @@ export function PermitQuickView({
             </section>
           </div>
 
-          <footer className="flex flex-wrap items-center gap-2.5 border-t border-hairline px-5 py-4">
+          <footer className="flex flex-wrap items-center gap-2.5 border-t border-hairline px-5 pt-3 pb-[calc(0.75rem+var(--safe-bottom))] sm:pb-3">
             {pdfUrl && (
               <a
                 href={pdfUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  interceptPwaFileClick(e, pdfUrl, `${reference}.pdf`)
+                }}
                 className={cn(btnBase, 'border border-hairline text-foreground hover:bg-surface-tinted')}
               >
                 <ExternalLink className="h-3.5 w-3.5 rtl:-scale-x-100" strokeWidth={1.8} aria-hidden />

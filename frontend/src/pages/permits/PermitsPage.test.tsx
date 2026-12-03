@@ -332,6 +332,9 @@ describe('PermitsPage', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/select permit/i)).not.toBeInTheDocument()
     expect(screen.getAllByText('Acme Contracting')).toHaveLength(1)
+    // Secondary filters live behind the mobile FilterSheet trigger rather than inline selects.
+    expect(screen.getByRole('button', { name: /filters/i })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /zone/i })).not.toBeInTheDocument()
     await user.click(card)
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('preview=1'))
     expect(await screen.findByRole('dialog', { name: /PMT-0001/ })).toBeInTheDocument()

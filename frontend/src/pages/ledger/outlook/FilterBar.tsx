@@ -42,7 +42,7 @@ export function FilterBar({
     <div
       role="group"
       aria-label={t('ledger.filter.label')}
-      className="flex flex-wrap items-center gap-1.5 border-b border-border px-3.5 py-2"
+      className="flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-border px-3.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <Chip
         active={allActive}
@@ -94,7 +94,7 @@ function Chip({ active, onClick, label, emoji, disabled }: ChipProps): React.JSX
       disabled={disabled}
       aria-pressed={active}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.74em] font-medium transition-colors',
+        'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[0.74em] font-medium transition-colors pointer-coarse:min-h-[44px] pointer-coarse:px-3.5',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         'disabled:cursor-not-allowed disabled:opacity-40',
         active

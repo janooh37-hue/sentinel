@@ -81,10 +81,11 @@
   --radius-lg: 16px;
   --radius-pill: 99px;
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  /* Keep Noto Sans Arabic as the mono fallback: Plex Mono has no Arabic
-     glyphs, while Lenos uses proportional Arabic-Indic digits. IDs, dates,
-     counts, and mixed Arabic captions therefore keep stable mono metrics. */
-  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Consolas, "Noto Sans Arabic", monospace;
+  /* Keep Noto Sans Arabic right after IBM Plex Mono (before ui-monospace /
+     SF Mono / Consolas): Plex Mono has no Arabic glyphs, and listing system
+     monospace fonts first causes iOS WebKit to fall back to Courier monospace
+     Arabic (disjointed letters) instead of bundled Noto Sans Arabic. */
+  --font-mono: "IBM Plex Mono", "Noto Sans Arabic", ui-monospace, "SF Mono", Consolas, monospace;
   --font-arabic: "Lenos", "Noto Sans Arabic", "Inter Variable", system-ui, sans-serif;
 }
 
@@ -100,6 +101,8 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  --mobile-dock-h: calc(3.5rem + var(--safe-bottom));
+  --mobile-dock-clearance: var(--safe-bottom);
   --bg: #f5f4f1;
   --surface: #ffffff;
   --shelf: #c9c3b4;
@@ -827,29 +830,6 @@
   display: block;
 }
 
-/* MobileTopBar: the light theme's navy in both themes. Dark theme's
-   --primary is a mid-blue that the wordmark's red swoosh vibrates against
-   (~1.4:1), with near-black controls. The bar is pinned here rather than
-   the token, because its account and notification panels render inside
-   it and read --primary too. */
-[data-theme="dark"] [data-mobile-topbar] {
-  background-color: #0d2845;
-  color: #ffffff;
-}
-[data-theme="dark"] [data-mobile-topbar] > button {
-  color: #ffffff;
-}
-/* The account chip (header > controls > AccountMenu root > trigger >
-   Avatar; the bell trigger's spans are all aria-hidden): dark theme's
-   --primary-soft chip and border ring sink into the navy, so it takes the
-   bar's white instead, as the light bar's pale chip does. The panels open
-   deeper in the tree and keep their tokens. */
-[data-theme="dark"] [data-mobile-topbar] > div > div > button > span:not([aria-hidden]) {
-  background-color: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  --tw-ring-color: rgba(255, 255, 255, 0.3);
-}
-
 /* TopNav adaptation (UI-02). The header is a dense single row: logo + brand
    copy, up to 7 destinations, then AaSlider + language + theme + intake +
    baskets + gateway + bell + settings + avatar. Measured on main before this
@@ -1066,6 +1046,19 @@ body {
   font-family: var(--font-arabic);
 }
 
+/* iOS WebKit renders <input type="password"> dots with U+25CF inside the
+   primary font without falling back across @font-face unicode-range. Both
+   Inter Variable and Lenos omit U+25CF, causing Safari/iOS WebKit to draw
+   Inter's vertical "NO GLYPH" .notdef box. Pin masked password inputs to the
+   native system UI face; toggling Reveal switches to type="text" and restores
+   the app font automatically. */
+input[type="password"],
+:lang(ar) input[type="password"],
+[dir="rtl"] input[type="password"] {
+  font-family: -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: normal;
+}
+
 /* Email bodies render in the SENDER's own fonts ("as sent"), never the app UI
    font. The reading pane wraps Arabic mail in `dir="rtl"`, which would otherwise
    pull `--font-arabic` (our Naskh UI face) into the message — so un-styled email
@@ -1095,14 +1088,19 @@ body {
    focusing a field (e.g. the approval return/reject reason box) visually
    "breaks" the layout — the page scales up and the field you're typing in
    scrolls out of view until you tap Done. Pin form controls to a 16px floor on
-   phone-width viewports to suppress the zoom; the designed em sizing is kept on
-   larger screens, and the 1rem term lets the accessibility font-scale still
+   phone-width and coarse-pointer viewports to suppress zoom, including landscape;
+   the designed em sizing is kept on larger mouse screens, and the 1rem term lets the accessibility font-scale still
    grow controls past 16px. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   textarea,
   select {
     font-size: max(16px, 1rem);
+  }
+  /* Native <select> sizes to its longest <option>, which at 16px can punch
+     past card and viewport boundaries on phones unless capped. */
+  select {
+    max-width: 100%;
   }
 }
 
@@ -3124,4 +3122,23 @@ body {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+}
+
+@media (max-width: 767px) {
+  :root { --mobile-dock-clearance: var(--mobile-dock-h); }
+}
+
+button, a, [role="button"], [role="tab"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.safe-fullscreen-top {
+  padding-top: calc(var(--safe-top) + 0.5rem);
+  padding-inline-start: max(0.75rem, var(--safe-left), var(--safe-right));
+  padding-inline-end: max(0.75rem, var(--safe-left), var(--safe-right));
+}
+.safe-fullscreen-bottom {
+  padding-bottom: calc(0.5rem + var(--safe-bottom));
+  padding-inline-start: max(0.75rem, var(--safe-left), var(--safe-right));
+  padding-inline-end: max(0.75rem, var(--safe-left), var(--safe-right));
 }

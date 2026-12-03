@@ -592,7 +592,7 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
                 setSelectedId(null)
                 setPeopleSheetOpen(false)
               }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-surface-tinted px-3 py-1.5 text-[0.8em] font-medium text-foreground transition-colors hover:bg-border"
+              className="inline-flex items-center gap-1.5 rounded-full bg-surface-tinted px-3 py-1.5 text-[0.8em] font-medium text-foreground transition-colors hover:bg-border pointer-coarse:min-h-[44px] pointer-coarse:px-3.5"
             >
               <ArrowLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={1.8} aria-hidden />
               {t('ledger.outlook.back')}
@@ -604,7 +604,7 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
               <Sheet open={peopleSheetOpen} onOpenChange={setPeopleSheetOpen}>
                 <SheetTrigger
                   type="button"
-                  className="ms-auto inline-flex items-center gap-1.5 rounded-full bg-surface-tinted px-3 py-1.5 text-[0.8em] font-medium text-foreground transition-colors hover:bg-border"
+                  className="ms-auto inline-flex items-center gap-1.5 rounded-full bg-surface-tinted px-3 py-1.5 text-[0.8em] font-medium text-foreground transition-colors hover:bg-border pointer-coarse:min-h-[44px] pointer-coarse:px-3.5"
                 >
                   <Users className="h-4 w-4" strokeWidth={1.8} aria-hidden />
                   {t('ledger.outlook.peopleSheet', { count: peopleCount })}
@@ -641,7 +641,7 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
             <SheetTrigger
               type="button"
               aria-label={t('ledger.outlook.foldersTrigger')}
-              className="inline-flex items-center gap-1.5 rounded-full bg-surface-tinted px-3 py-1.5 text-[0.8em] font-medium text-foreground transition-colors hover:bg-border"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-tinted px-3 py-1.5 text-[0.8em] font-medium text-foreground transition-colors hover:bg-border pointer-coarse:min-h-[44px] pointer-coarse:px-3.5"
             >
               <FolderOpen className="h-4 w-4" strokeWidth={1.8} aria-hidden />
               {t('ledger.outlook.foldersTrigger')}

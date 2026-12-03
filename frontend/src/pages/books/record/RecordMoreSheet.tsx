@@ -31,6 +31,7 @@ import {
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 import { deleteBlockReason, deleteReasonKey } from '../recordDelete'
 import type { NextStep } from '../recordNextStep'
@@ -49,6 +50,7 @@ interface SheetRow {
   danger?: boolean
   pending?: boolean
   href?: string
+  downloadName?: string
   testId?: string
   onSelect?: () => void
 }
@@ -95,14 +97,18 @@ function Row({ row, close }: { row: SheetRow; close: () => void }): React.JSX.El
   )
 
   if (row.href && !blocked) {
+    const href = row.href
     return (
       <a
-        href={row.href}
+        href={href}
         target="_blank"
         rel="noopener noreferrer"
         data-testid={row.testId}
         aria-describedby={row.hint ? reasonId : undefined}
-        onClick={close}
+        onClick={(e) => {
+          interceptPwaFileClick(e, href, row.downloadName)
+          close()
+        }}
         className={className}
       >
         {body}
@@ -224,6 +230,7 @@ export function RecordMoreSheet({
       icon: iconOf(Check),
       label: t('books.record.downloadSigned'),
       href: current.signed_pdf_url,
+      downloadName: `${book.ref_number}-signed.pdf`,
     })
   }
 

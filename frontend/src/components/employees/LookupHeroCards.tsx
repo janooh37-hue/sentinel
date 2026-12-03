@@ -31,7 +31,7 @@ function twoChars(name: string): string {
 
 function HCard({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="rounded-2xl border border-white/[.14] bg-white/[.07] p-4 backdrop-blur-sm">
+    <div className="rounded-2xl border border-white/[.14] bg-white/[.07] p-3 backdrop-blur-sm md:p-4">
       {children}
     </div>
   )
@@ -227,7 +227,7 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <div
-      className={`mt-[26px] grid grid-cols-1 gap-3.5 text-start md:grid-cols-2 ${
+      className={`mt-4 grid grid-cols-1 gap-2.5 text-start md:mt-[26px] md:grid-cols-2 md:gap-3.5 ${
         extraCard ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
       }`}
     >

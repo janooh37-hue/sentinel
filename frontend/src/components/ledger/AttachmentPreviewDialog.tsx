@@ -16,6 +16,7 @@ import { api } from '@/lib/api'
 import type { LedgerAttachmentMeta } from '@/lib/api'
 import { FileTypeIcon } from '@/components/ledger/FileTypeIcon'
 import { fileKindFromName, fileMeta, formatBytes } from '@/lib/fileTypes'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 
 // Heavy renderers are lazy — pdf.js + the spreadsheet engine only load when a
 // preview of that type actually opens (kept out of the initial app chunk).
@@ -120,7 +121,10 @@ export function AttachmentPreviewDialog({
         </div>
         <a
           href={downloadUrl}
-          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/10 px-3 text-sm font-medium hover:bg-white/20"
+          onClick={(e) => {
+            interceptPwaFileClick(e, downloadUrl, current.name)
+          }}
+          className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white/10 px-3 text-sm font-medium hover:bg-white/20"
           download
         >
           <Download className="h-4 w-4" strokeWidth={1.7} />
@@ -171,7 +175,10 @@ export function AttachmentPreviewDialog({
             <a
               href={downloadUrl}
               download
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+              onClick={(e) => {
+                interceptPwaFileClick(e, downloadUrl, current.name)
+              }}
+              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
             >
               <Download className="h-4 w-4" strokeWidth={1.7} />
               {t('common.download')}
@@ -200,7 +207,10 @@ export function AttachmentPreviewDialog({
             <a
               href={downloadUrl}
               download
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+              onClick={(e) => {
+                interceptPwaFileClick(e, downloadUrl, current.name)
+              }}
+              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
             >
               <Download className="h-4 w-4" strokeWidth={1.7} />
               {t('common.download')}

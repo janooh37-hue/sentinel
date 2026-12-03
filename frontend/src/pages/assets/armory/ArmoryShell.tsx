@@ -38,8 +38,8 @@ export function ArmoryShell({ tab, params, safes, safeId, onScopeChange, onFind,
   for (const key of ARMORY_DETAIL_KEYS) next.delete(key)
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-background">
-      <section className="shrink-0 pt-4 text-white print:hidden" style={{ background: 'var(--hero-grad)' }}>
-        <div className="mx-auto max-w-[1400px] px-4 pb-3 md:px-8">
+      <section className="shrink-0 pt-1.5 text-white print:hidden md:pt-4" style={{ background: 'var(--hero-grad)' }}>
+        <div className="mx-auto hidden max-w-[1400px] px-4 pb-3 md:block md:px-8">
           <p className="text-[0.72em] font-semibold uppercase tracking-[0.14em] text-white/70 rtl:tracking-normal">{t('assets.title')}</p>
           <p className="mt-0.5 text-[0.84em] text-white/80">{t('assets.armory.tagline')}</p>
         </div>
@@ -47,8 +47,11 @@ export function ArmoryShell({ tab, params, safes, safeId, onScopeChange, onFind,
       </section>
 
       <div className="shrink-0 border-b border-border bg-surface print:hidden">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-x-4 px-4 md:px-8">
-          <nav aria-label={t('assets.armory.armoryPages')} className="grid w-full grid-cols-5 sm:w-auto sm:gap-1">
+        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-2 px-3 sm:px-6 md:gap-x-4 md:px-8">
+          <nav
+            aria-label={t('assets.armory.armoryPages')}
+            className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-none"
+          >
             {ARMORY_TABS.map(value => {
               const active = value === tab
               if (!active) next.set('tab', value)
@@ -59,17 +62,17 @@ export function ArmoryShell({ tab, params, safes, safeId, onScopeChange, onFind,
                   to={{ search: search ? `?${search}` : '' }}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'flex min-h-11 min-w-0 items-center justify-center px-0.5 text-center text-[0.82em] leading-snug motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-3',
+                    'inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap px-2.5 text-center text-[0.84em] leading-snug motion-safe:transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-11 md:px-3',
                     active ? 'font-semibold text-primary-text shadow-[inset_0_-2px_0_var(--primary)]' : 'font-medium text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{t(`assets.armory.${TAB_LABELS[value]}`)}</span>
+                  {t(`assets.armory.${TAB_LABELS[value]}`)}
                 </Link>
               )
             })}
           </nav>
           {safes.length > 0 && (
-            <Button ref={findButtonRef} type="button" variant="secondary" aria-keyshortcuts="/" className="my-2 min-h-11 gap-2" onClick={onFind}>
+            <Button ref={findButtonRef} type="button" variant="secondary" aria-keyshortcuts="/" className="my-1.5 min-h-10 shrink-0 gap-1.5 px-2.5 pointer-coarse:min-h-[44px] md:my-2 md:min-h-11 md:gap-2 md:px-4" onClick={onFind}>
               <Search className="size-4" aria-hidden />
               {t('assets.armory.find')}
               <kbd dir="ltr" aria-hidden className="ms-2 hidden rounded border border-border px-1.5 text-xs text-muted-foreground md:inline">/</kbd>
@@ -78,10 +81,10 @@ export function ArmoryShell({ tab, params, safes, safeId, onScopeChange, onFind,
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-[1400px] px-4 pb-8 md:px-8">
-        <header className="flex flex-wrap items-center justify-between gap-3 py-4 md:py-5 print:hidden">
-          <div className="min-w-0 space-y-2">
-            <h1 id="armory-title" tabIndex={-1} className="text-xl font-bold tracking-tight text-foreground md:text-[1.55em] rtl:tracking-normal">
+      <div className="mx-auto w-full max-w-[1400px] px-3 pb-8 sm:px-6 md:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-2 py-2.5 md:gap-3 md:py-5 print:hidden">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 md:block md:space-y-2">
+            <h1 id="armory-title" tabIndex={-1} className="text-lg font-bold tracking-tight text-foreground md:text-[1.55em] rtl:tracking-normal">
               {t(`assets.armory.${PAGE_TITLES[tab]}`)}
             </h1>
             {safes.length > 0 && (
@@ -89,7 +92,7 @@ export function ArmoryShell({ tab, params, safes, safeId, onScopeChange, onFind,
                 ref={scopeRef}
                 value={safeId ?? 'all'}
                 aria-label={t('assets.armory.scopeLabel')}
-                className={`${NATIVE_SELECT} min-h-11 max-w-full`}
+                className={`${NATIVE_SELECT} min-h-10 max-w-full pointer-coarse:min-h-[44px] md:min-h-11`}
                 onChange={event => onScopeChange(event.target.value === 'all' ? null : Number(event.target.value))}
               >
                 <option value="all">{t('assets.armory.allSafes')}</option>
@@ -102,7 +105,7 @@ export function ArmoryShell({ tab, params, safes, safeId, onScopeChange, onFind,
         <div role="status" aria-live="polite" className={cn('print:hidden', status && 'rounded-md bg-surface-tinted px-3 py-2 text-sm text-foreground')}>
           {status}
         </div>
-        <div className={cn('flex min-w-0 flex-col gap-4', status && 'mt-3')}>{children}</div>
+        <div className={cn('flex min-w-0 flex-col gap-3 md:gap-4', status && 'mt-3')}>{children}</div>
       </div>
     </div>
   )

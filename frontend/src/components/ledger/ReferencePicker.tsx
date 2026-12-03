@@ -32,6 +32,7 @@ import { api } from '@/lib/api'
 import type { BookRead, EmployeeLookupItem } from '@/lib/api'
 import { currentBookDocId } from '@/lib/bookDocument'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 
 /** A reference attached to a compose — links the sent entry + a body token. */
@@ -314,6 +315,9 @@ export function ReferencePicker({
               href={pdfUrl}
               target="_blank"
               rel="noreferrer"
+              onClick={(e) => {
+                interceptPwaFileClick(e, pdfUrl, `${b.ref_number}.pdf`)
+              }}
               className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground"
             >
               {t('ledger.outlook.ref.open', { defaultValue: 'Open' })}

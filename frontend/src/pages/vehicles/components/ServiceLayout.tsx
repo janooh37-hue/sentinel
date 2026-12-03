@@ -63,9 +63,9 @@ export function ServiceBand({
     <header
       className={cn(
         'shrink-0 bg-primary text-primary-foreground',
-        big ? 'pt-6 md:pt-8' : 'pt-4',
+        big ? 'pt-3 md:pt-8' : 'pt-2.5 md:pt-4',
         // Room for the counter, which rides up over the band's lower edge.
-        withCounter ? 'pb-[4.5rem] md:pb-[4.5rem]' : 'pb-6',
+        withCounter ? 'pb-12 md:pb-[4.5rem]' : 'pb-3.5 md:pb-6',
       )}
     >
       <div className={SERVICE_WRAP}>
@@ -78,17 +78,17 @@ export function ServiceBand({
             {back.label}
           </Link>
         )}
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 md:gap-x-6 md:gap-y-3">
           <div className="min-w-0">
             {eyebrow && (
-              <p className="text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-primary-foreground/70 rtl:tracking-normal">
+              <p className="hidden text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-primary-foreground/70 md:block rtl:tracking-normal">
                 {eyebrow}
               </p>
             )}
             <h1
               className={cn(
-                'flex flex-wrap items-center gap-3 font-extrabold leading-tight tracking-tight rtl:tracking-normal',
-                big ? 'text-[1.7rem] md:text-[2.4rem] md:leading-[1.1] rtl:md:leading-[1.35]' : 'text-[1.3rem] md:text-[1.6rem]',
+                'flex flex-wrap items-center gap-2 font-extrabold leading-tight tracking-tight md:gap-3 rtl:tracking-normal',
+                big ? 'text-[1.45rem] md:text-[2.4rem] md:leading-[1.1] rtl:md:leading-[1.35]' : 'text-[1.2rem] md:text-[1.6rem]',
               )}
             >
               {title}
@@ -125,8 +125,8 @@ export function ServicePage({
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <ServiceBand {...band} withCounter={Boolean(counter)} />
-        <div className={cn(SERVICE_WRAP, 'pb-16')}>
-          {counter ? <div className="relative -mt-12 mb-6 md:mb-8">{counter}</div> : <div className="h-6" />}
+        <div className={cn(SERVICE_WRAP, 'pb-12 md:pb-16')}>
+          {counter ? <div className="relative -mt-9 mb-4 md:-mt-12 md:mb-8">{counter}</div> : <div className="h-4 md:h-6" />}
           {children}
         </div>
       </div>
@@ -187,22 +187,22 @@ export function ServiceCounter({
     <section
       aria-labelledby={titleId}
       className={cn(
-        'grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-4 rounded-md border border-border bg-surface p-4 md:gap-x-5 md:p-6',
+        'grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 rounded-md border border-border bg-surface p-3 md:gap-x-5 md:gap-y-4 md:p-6',
         'xl:grid-cols-[auto_minmax(0,1fr)_auto]',
         SERVICE_LIFT,
       )}
     >
-      <ServiceArtwork artwork={artwork} className="h-10 w-10 md:h-[3.25rem] md:w-[3.25rem]" />
+      <ServiceArtwork artwork={artwork} className="h-9 w-9 md:h-[3.25rem] md:w-[3.25rem]" />
       <div className="min-w-0">
         <h2
           id={titleId}
-          className="text-[1.1rem] font-bold leading-tight tracking-tight text-primary-text md:text-[1.3rem] rtl:tracking-normal"
+          className="text-[1rem] font-bold leading-tight tracking-tight text-primary-text md:text-[1.3rem] rtl:tracking-normal"
         >
           {title}
         </h2>
         <p className="mt-1 hidden text-[0.8rem] text-muted-foreground md:block">{description}</p>
       </div>
-      <div className="col-span-full flex flex-wrap items-end justify-end gap-3 xl:col-span-1">
+      <div className="col-span-full flex flex-wrap items-end justify-end gap-2 md:gap-3 xl:col-span-1">
         <div className="flex min-w-0 flex-[1_1_100%] flex-col gap-1.5 sm:flex-[1_1_14rem] xl:w-[17rem] xl:flex-none">
           {onRetry && !vehicles ? (
             <>
@@ -281,7 +281,7 @@ export function RegisterTabs<K extends string>({
       role="group"
       aria-label={label}
       className={cn(
-        'flex max-w-full gap-5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]',
+        'flex max-w-full gap-4 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:gap-5',
         className,
       )}
     >
@@ -294,7 +294,7 @@ export function RegisterTabs<K extends string>({
             aria-pressed={active}
             onClick={() => onChange(item.key)}
             className={cn(
-              'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 py-2 text-[0.84rem] font-semibold transition-colors',
+              'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 py-2 text-[0.84rem] font-semibold transition-colors pointer-coarse:min-h-[44px]',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none',
               active
                 ? 'border-primary text-primary-text'
@@ -382,9 +382,9 @@ export function RegisterHeading({
   tools?: React.ReactNode
 }): React.JSX.Element {
   return (
-    <header className="mb-3 mt-10 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 md:mt-12">
+    <header className="mb-2.5 mt-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 md:mb-3 md:mt-12 md:gap-x-5 md:gap-y-3">
       <div className="min-w-0">
-        <h2 id={id} className="text-[1.35rem] font-extrabold tracking-tight rtl:tracking-normal">
+        <h2 id={id} className="text-[1.2rem] font-extrabold tracking-tight md:text-[1.35rem] rtl:tracking-normal">
           {title}
         </h2>
         {description && <p className="text-[0.78rem] text-muted-foreground">{description}</p>}

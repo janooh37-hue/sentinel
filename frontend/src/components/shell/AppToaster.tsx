@@ -250,7 +250,7 @@ export function AppToaster(): React.JSX.Element {
       <Toaster
         position={isMobile ? 'top-center' : 'bottom-center'}
         offset={{
-          top: `calc((12px + env(safe-area-inset-top)) / ${scale})`,
+          top: `calc((58px + env(safe-area-inset-top)) / ${scale})`,
           bottom: 90 / scale,
         }}
         theme={theme}

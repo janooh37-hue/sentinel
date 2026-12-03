@@ -76,7 +76,7 @@ export function NotifyMessagePreview({ body, notifyEmployee, onDefaultEnabled }:
       </div>
       <div className={notifyEmployee ? undefined : 'opacity-60'}>
         <p
-          className="mt-2 whitespace-pre-wrap break-words text-start text-sm leading-relaxed tabular-nums [overflow-wrap:anywhere]"
+          className="mt-2 whitespace-pre-wrap break-words text-start text-sm leading-relaxed [overflow-wrap:anywhere]"
           dir={selectedLanguage === 'ar' ? 'rtl' : 'ltr'}
           lang={selectedLanguage}
         >

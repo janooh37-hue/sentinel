@@ -19,25 +19,25 @@ interface Props {
 export function UniformShell({ tab, tabs = ['stock'], description, actions, children }: Props): React.JSX.Element {
   const { t } = useTranslation()
   return <div className="flex flex-1 flex-col overflow-auto bg-background">
-    <section className="shrink-0 pt-4 text-white" style={{ background: 'var(--hero-grad)' }}>
-      <div className="mx-auto max-w-[1400px] px-4 pb-3 md:px-8">
+    <section className="shrink-0 pt-1.5 text-white md:pt-4" style={{ background: 'var(--hero-grad)' }}>
+      <div className="mx-auto hidden max-w-[1400px] px-4 pb-3 md:block md:px-8">
         <p className="text-[0.72em] font-semibold uppercase tracking-[0.14em] text-white/70 rtl:tracking-normal">{t('assets.title')}</p>
         <p className="mt-0.5 text-[0.84em] text-white/80">{t('assets.uniform.tagline')}</p>
       </div>
       <AssetsSectionTabs />
     </section>
-    <nav aria-label={t('assets.uniform.pages')} className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-4 md:px-6">
+    <nav aria-label={t('assets.uniform.pages')} className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-b border-border px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-6">
       {tabs.map(value => <Link key={value} to={`?tab=${value}`} aria-current={tab === value ? 'page' : undefined}
-        className={cn('inline-flex min-h-11 shrink-0 items-center border-b-2 px-3 text-[0.86em] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-safe:transition-colors', tab === value ? 'border-primary font-semibold text-primary-text' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+        className={cn('inline-flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 px-2.5 text-[0.86em] font-medium pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-safe:transition-colors md:min-h-11 md:px-3', tab === value ? 'border-primary font-semibold text-primary-text' : 'border-transparent text-muted-foreground hover:text-foreground')}>
         {t(`assets.uniform.${value === 'stock' ? 'tabStock' : value === 'received' ? 'tabReceived' : 'tabReturns'}`)}
       </Link>)}
     </nav>
-    <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 px-4 pb-4 pt-4 md:px-6">
-      <div className="min-w-0"><h1 id="uniform-title" tabIndex={-1} className="text-xl font-bold tracking-tight text-foreground outline-none md:text-[1.55em] rtl:tracking-normal">{t('assets.uniform.title')}</h1>
-        {description && <p className="mt-1 text-[0.84em] text-muted-foreground">{description}</p>}
+    <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-2.5 sm:px-6 md:items-start md:gap-3 md:pb-4 md:pt-4">
+      <div className="min-w-0"><h1 id="uniform-title" tabIndex={-1} className="text-lg font-bold tracking-tight text-foreground outline-none md:text-[1.55em] rtl:tracking-normal">{t('assets.uniform.title')}</h1>
+        {description && <p className="mt-0.5 text-[0.8em] text-muted-foreground md:mt-1 md:text-[0.84em]">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
-    <div className="flex shrink-0 flex-col gap-4 px-4 pb-8 md:px-6">{children}</div>
+    <div className="flex shrink-0 flex-col gap-3 px-3 pb-8 sm:px-6 md:gap-4">{children}</div>
   </div>
 }
