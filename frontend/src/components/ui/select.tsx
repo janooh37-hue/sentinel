@@ -18,6 +18,7 @@
  */
 
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { Check, ChevronDown } from 'lucide-react'
 
@@ -28,7 +29,15 @@ import { cn } from '@/lib/utils'
 export function Select(
   props: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Root>,
 ): React.JSX.Element {
-  return <SelectPrimitive.Root {...props} />
+  const { i18n } = useTranslation()
+  const resolvedDir: 'ltr' | 'rtl' =
+    props.dir ??
+    (typeof i18n?.dir === 'function'
+      ? (i18n.dir() as 'ltr' | 'rtl')
+      : i18n?.language?.startsWith('ar') || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl')
+        ? 'rtl'
+        : 'ltr')
+  return <SelectPrimitive.Root {...props} dir={resolvedDir} />
 }
 
 export const SelectGroup = React.forwardRef<
@@ -50,7 +59,7 @@ export const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'group flex h-9 w-full items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 text-sm text-foreground outline-none transition-[border,box-shadow] duration-150',
+      'group flex pointer-coarse:min-h-[44px] h-9 w-full items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 text-sm text-foreground outline-none transition-[border,box-shadow] duration-150',
       'hover:border-border-strong',
       'focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/20',
       'data-[state=open]:border-primary data-[state=open]:ring-[3px] data-[state=open]:ring-primary/20',
@@ -128,7 +137,7 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex w-full cursor-pointer select-none items-center rounded-sm py-1.5 pe-2 ps-8 text-sm text-foreground outline-none',
+      'relative flex pointer-coarse:min-h-[44px] w-full cursor-pointer select-none items-center rounded-sm py-1.5 pe-2 ps-8 text-sm text-foreground outline-none',
       'focus:bg-surface-tinted focus:text-foreground',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,

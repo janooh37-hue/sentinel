@@ -14,6 +14,7 @@ import { Download, Minus, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { DocumentState } from '@/components/books/DocumentState'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { useFocusTrap } from '@/lib/useFocusTrap'
 import { cn } from '@/lib/utils'
 
@@ -83,7 +84,7 @@ export function FullscreenViewer({
       tabIndex={-1}
       className="fixed inset-0 z-[80] flex flex-col bg-[#0f131b] text-[#e6e9f2] focus-visible:outline-none"
     >
-      <div className="flex flex-none items-center gap-2 px-3 py-2.5">
+      <div className="flex flex-none items-center gap-2 safe-fullscreen-top pb-2">
         <button type="button" data-fsv-close aria-label={t('common.close')} onClick={onClose} className={barBtn}>
           <X className="h-5 w-5" aria-hidden />
         </button>
@@ -105,7 +106,7 @@ export function FullscreenViewer({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto p-2.5">
+      <div className="min-h-0 flex-1 overflow-auto py-2.5 ps-[max(0.625rem,var(--safe-left),var(--safe-right))] pe-[max(0.625rem,var(--safe-left),var(--safe-right))]">
         {paper ? (
           <div className="mx-auto shrink-0" style={{ width: `${zoom * 100}%` }}>
             {paper.isPdf ? (
@@ -126,7 +127,7 @@ export function FullscreenViewer({
         ) : null}
       </div>
 
-      <div className="flex flex-none items-center gap-2 px-3 pb-[max(0.625rem,var(--safe-bottom))] pt-2.5">
+      <div className="flex flex-none items-center gap-2 safe-fullscreen-bottom pt-2">
         <span className={cn('min-w-0 flex-1 font-mono text-[0.8em] font-semibold text-[#cfd3dc]')}>
           {paper?.isPdf && page && page.total > 0 ? (
             <>
@@ -160,7 +161,14 @@ export function FullscreenViewer({
           </>
         ) : null}
         {paper ? (
-          <a href={paper.downloadUrl} download={paper.filename} className={barBtn}>
+          <a
+            href={paper.downloadUrl}
+            download={paper.filename}
+            onClick={(e) => {
+              interceptPwaFileClick(e, paper.downloadUrl, paper.filename)
+            }}
+            className={barBtn}
+          >
             <Download className="h-4 w-4" aria-hidden />
             {t('books.paper.download')}
           </a>

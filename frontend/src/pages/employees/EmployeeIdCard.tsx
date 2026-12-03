@@ -11,6 +11,9 @@
  * click or tap opens it full size. The initials tile has nothing to enlarge.
  * Gate: profile edit & camera need `employees.edit`; number correction needs
  * `employees.change_id`. The time sheet is hidden without `timesheet.view`.
+ * Create document needs `documents.generate` + `books.view`, and Add leave
+ * additionally needs `books.service.Leave Application Form` (via
+ * `isQuickActionAllowed`).
  *
  * This card is the record's ONLY action surface — `EmployeeDetailPage` has no
  * `isMobile`, no `DropdownMenu` and no `md:hidden` / `hidden md:` pair — and the
@@ -24,6 +27,7 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { EmployeeRead, EmployeeStatus } from '@/lib/api'
+import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -113,9 +117,13 @@ export function EmployeeIdCard({
   const statusText = statusDetailText(t, employee)
   const { has } = useCapabilities()
   const canEdit = has('employees.edit')
+  const canChangeId = has('employees.change_id')
+  const canCreateDoc = has('documents.generate') && has('books.view')
+  const canAddLeave = isQuickActionAllowed('Leave Application Form', has)
   // The per-employee export freezes nothing, so an operator holding only
   // `timesheet.view` may take it (amendment A3, and the route agrees).
   const canSeeTimesheet = has('timesheet.view')
+  const hasActions = canCreateDoc || canAddLeave || canSeeTimesheet || canEdit || canChangeId
   const { upload } = useEmployeePhoto(employee.id)
   const fileRef = useRef<HTMLInputElement>(null)
   const photoSrc = `/api/v1/employees/${encodeURIComponent(employee.id)}/photo?v=${employee.photo_version ?? ''}`
@@ -188,9 +196,9 @@ export function EmployeeIdCard({
                 onClick={() => fileRef.current?.click()}
                 disabled={upload.isPending}
                 aria-label={t('employees.photo.change')}
-                className="absolute -bottom-0.5 -end-0.5 grid h-7 w-7 place-items-center rounded-full bg-white text-foreground shadow ring-1 ring-black/10 transition hover:bg-white/90 disabled:opacity-60 motion-reduce:transition-none"
+                className="absolute -bottom-0.5 -end-0.5 grid h-7 w-7 place-items-center rounded-full bg-white text-foreground shadow ring-1 ring-black/10 transition hover:bg-white/90 disabled:opacity-60 motion-reduce:transition-none pointer-coarse:-bottom-2 pointer-coarse:-end-2 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
               >
-                <Camera className="h-3.5 w-3.5" aria-hidden />
+                <Camera className="h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4" aria-hidden />
               </button>
             </>
           )}
@@ -228,7 +236,7 @@ export function EmployeeIdCard({
                   type="button"
                   onClick={onChangeStatus}
                   aria-label={t('employees.statusDialog.title')}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-start text-[0.75em] font-semibold transition-colors hover:bg-white/25"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-start text-[0.75em] font-semibold transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:px-3"
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLS[employee.status] ?? 'bg-muted'}`}
@@ -278,44 +286,53 @@ export function EmployeeIdCard({
       {/* `flex-wrap`: four `whitespace-nowrap` pills cannot shrink below their
           own text (`min-width: auto` is min-content), so in a 350px sidebar the
           fourth has to be allowed onto a second line instead of overflowing. */}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={onGenerate}
-          className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-2 py-2 text-[0.75em] font-semibold shadow-sm transition-colors hover:bg-white/90"
-          style={{ color: 'var(--primary)' }}
+      {hasActions && (
+        <div
+          data-testid="employee-card-actions"
+          className="mt-4 flex flex-wrap gap-2"
         >
-          {t('employee.card.createDoc')}
-        </button>
-        <button
-          type="button"
-          onClick={onAddLeave}
-          className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25"
-        >
-          {t('employee.card.addLeave')}
-        </button>
-        {canSeeTimesheet && (
-          <button
-            type="button"
-            onClick={() => onTimesheet(span)}
-            title={timesheetTitle}
-            className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25"
-          >
-            {span.months === 2
-              ? t('timesheet.record.actionTwo')
-              : t('timesheet.record.action', { month: monthName(span.year, span.month) })}
-          </button>
-        )}
-        {(canEdit || has('employees.change_id')) && (
-          <button
-            type="button"
-            onClick={onEdit}
-            className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25"
-          >
-            {t(canEdit ? 'employee.card.edit' : 'employees.idChange.correct')}
-          </button>
-        )}
-      </div>
+          {canCreateDoc && (
+            <button
+              type="button"
+              onClick={onGenerate}
+              className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-2 py-2 text-[0.75em] font-semibold shadow-sm transition-colors hover:bg-white/90 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
+              style={{ color: 'var(--primary)' }}
+            >
+              {t('employee.card.createDoc')}
+            </button>
+          )}
+          {canAddLeave && (
+            <button
+              type="button"
+              onClick={onAddLeave}
+              className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
+            >
+              {t('employee.card.addLeave')}
+            </button>
+          )}
+          {canSeeTimesheet && (
+            <button
+              type="button"
+              onClick={() => onTimesheet(span)}
+              title={timesheetTitle}
+              className="flex flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
+            >
+              {span.months === 2
+                ? t('timesheet.record.actionTwo')
+                : t('timesheet.record.action', { month: monthName(span.year, span.month) })}
+            </button>
+          )}
+          {(canEdit || canChangeId) && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 bg-white/15 px-2 py-2 text-[0.75em] font-medium transition-colors hover:bg-white/25 pointer-coarse:px-3"
+            >
+              {t(canEdit ? 'employee.card.edit' : 'employees.idChange.correct')}
+            </button>
+          )}
+        </div>
+      )}
       {canSeeTimesheet && timesheetSpanLine && (
         <p className="mt-2 text-[0.72em] leading-snug opacity-70">{timesheetSpanLine}</p>
       )}

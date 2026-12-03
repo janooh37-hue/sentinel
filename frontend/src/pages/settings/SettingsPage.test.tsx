@@ -148,4 +148,35 @@ describe('SettingsPage capability alignment', () => {
     fireEvent.click(screen.getByRole('button', { name: /timesheet.designations.title/ }))
     expect(await screen.findByText('designation-catalog')).toBeInTheDocument()
   })
+
+  it('uses a full-screen drill-down list with sticky Back bar on mobile', async () => {
+    const spy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query === '(max-width: 767px)',
+          media: query,
+          onchange: null,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
+    try {
+      renderPage()
+      // Initially shows the full-screen panel list without rendering the panel content.
+      expect(screen.queryByText('signing-signature')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /settings.signingSignature.title/ }))
+      // Drilled into the panel with a Back button; category list is hidden.
+      expect(await screen.findByText('signing-signature')).toBeInTheDocument()
+      expect(screen.queryByRole('navigation', { name: 'settings.navigation.categories' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /ledger.outlook.back/ }))
+      // Returns to the full-screen list.
+      expect(screen.getByRole('navigation', { name: 'settings.navigation.categories' })).toBeInTheDocument()
+      expect(screen.queryByText('signing-signature')).not.toBeInTheDocument()
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

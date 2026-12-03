@@ -117,7 +117,7 @@ export function BooksFilterBar({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-3 py-2"
+      className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-surface px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2"
       data-testid="books-filter-bar"
     >
       {/* Category compact popover trigger */}
@@ -129,7 +129,7 @@ export function BooksFilterBar({
           aria-expanded={catOpen}
           onClick={() => setCatOpen((v) => !v)}
           className={cn(
-            'inline-flex h-8 items-center gap-1.5 rounded-full border border-hairline px-3 text-[0.78em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
+            'inline-flex h-8 items-center gap-1.5 rounded-full border border-hairline px-3 text-[0.78em] transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
             filters.categoryIds.length > 0
               ? 'bg-primary-soft font-semibold text-primary'
               : 'bg-surface-tinted text-muted-foreground hover:bg-border hover:text-foreground',
@@ -182,7 +182,7 @@ export function BooksFilterBar({
           aria-expanded={svcOpen}
           onClick={() => setSvcOpen((v) => !v)}
           className={cn(
-            'inline-flex h-8 items-center gap-1.5 rounded-full border border-hairline px-3 text-[0.78em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
+            'inline-flex h-8 items-center gap-1.5 rounded-full border border-hairline px-3 text-[0.78em] transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
             selectedServiceId !== 'all'
               ? 'bg-primary-soft font-semibold text-primary'
               : 'bg-surface-tinted text-muted-foreground hover:bg-border hover:text-foreground',
@@ -269,7 +269,7 @@ export function BooksFilterBar({
           aria-pressed={filters.mine}
           onClick={() => onChange({ ...filters, mine: !filters.mine })}
           className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[0.78em] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background max-md:min-h-[36px] max-md:py-1.5',
+            'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[0.78em] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background max-md:min-h-[36px] max-md:py-1.5 pointer-coarse:min-h-[44px]',
             filters.mine
               ? 'bg-primary-soft font-semibold text-primary'
               : 'bg-surface-tinted text-muted-foreground hover:bg-border hover:text-foreground',
@@ -295,7 +295,7 @@ export function BooksFilterBar({
         aria-pressed={!!filters.drafts}
         onClick={() => onChange({ ...filters, drafts: !filters.drafts })}
         className={cn(
-          'inline-flex shrink-0 items-center rounded-full px-3 py-1 text-[0.78em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background max-md:min-h-[36px] max-md:py-1.5',
+          'inline-flex shrink-0 items-center rounded-full px-3 py-1 text-[0.78em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background max-md:min-h-[36px] max-md:py-1.5 pointer-coarse:min-h-[44px]',
           filters.drafts
             ? 'bg-warning-soft font-semibold text-warning'
             : 'bg-surface-tinted text-muted-foreground hover:bg-border hover:text-foreground',
@@ -329,7 +329,7 @@ export function BooksFilterBar({
               <button key={val} type="button" aria-pressed={active}
                 onClick={() => onChange({ ...filters, status: val })}
                 className={cn(
-                  'inline-flex items-center rounded-full px-3 py-1 text-[0.78em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background max-md:min-h-[36px] max-md:py-1.5',
+                  'inline-flex items-center rounded-full px-3 py-1 text-[0.78em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background max-md:min-h-[36px] max-md:py-1.5 pointer-coarse:min-h-[44px]',
                   active ? 'bg-primary-soft font-semibold text-primary' : 'bg-surface-tinted text-muted-foreground hover:bg-border hover:text-foreground',
                 )}>
                 {label}

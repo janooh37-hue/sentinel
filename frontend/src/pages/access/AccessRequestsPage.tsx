@@ -418,7 +418,7 @@ function RequestCard({
           aria-label={open ? t('access.pending.collapse') : t('access.pending.expand')}
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground md:hidden"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] md:hidden"
         >
           <ChevronDown
             className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}
@@ -436,7 +436,7 @@ function RequestCard({
             type="button"
             disabled={approving}
             onClick={onReject}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1.5 text-[0.82em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground disabled:opacity-50 md:flex-none"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1.5 text-[0.82em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-[44px] md:flex-none"
           >
             <X className="h-3.5 w-3.5" strokeWidth={2} /> {t('access.pending.reject')}
           </button>
@@ -444,7 +444,7 @@ function RequestCard({
             type="button"
             disabled={approving || !canApprove}
             onClick={() => (open ? onApprove(role, noLink ? null : employeeId) : setOpen(true))}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-60 md:flex-none"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-60 pointer-coarse:min-h-[44px] md:flex-none"
           >
             {approving ? (
               <>
@@ -464,7 +464,7 @@ function RequestCard({
             aria-label={open ? t('access.pending.collapse') : t('access.pending.expand')}
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground md:flex"
+            className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] md:flex"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}
@@ -755,7 +755,7 @@ export function UsersTable({
                     <DropdownMenuTrigger
                       aria-label={t('access.active.rowActions')}
                       disabled={isBusy}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-surface-tinted data-[state=open]:text-foreground disabled:opacity-50"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-surface-tinted data-[state=open]:text-foreground disabled:opacity-50 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
                     >
                       <MoreVertical className="h-4 w-4" strokeWidth={1.8} />
                     </DropdownMenuTrigger>

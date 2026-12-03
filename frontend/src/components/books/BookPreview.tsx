@@ -23,6 +23,7 @@ import { scopedReporterActionFor, isFleetLetter } from './book-detail-drawer-uti
 import { deleteBlockReason } from '@/pages/books/recordDelete'
 import { paperUrl } from '@/pages/books/recordPapers'
 import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 import { serviceHref } from '@/lib/quickActions'
 
@@ -179,8 +180,15 @@ export function BookPreview({ bookId, onClose, onSubmitForApproval }: Props): Re
               ) : (
                 <>
                   {pdfUrl && (
-                    <a href={pdfUrl} target="_blank" rel="noopener noreferrer"
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-hairline px-3 text-[0.82em] font-medium text-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <a
+                      href={pdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        interceptPwaFileClick(e, pdfUrl, `${book?.ref_number ?? `book-${bookId}`}.pdf`)
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-hairline px-3 text-[0.82em] font-medium text-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
                       <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
                       {t('books.preview.openPdf')}
                     </a>

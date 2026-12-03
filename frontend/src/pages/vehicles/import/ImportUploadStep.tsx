@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { FileUploadZone } from '@/components/ui/file-upload-zone'
 import { api } from '@/lib/api'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 
 import { vehicleErrorMessage } from '../vehicleUtils'
 
@@ -18,14 +19,7 @@ interface ImportUploadStepProps {
 }
 
 function saveTemplate(blob: Blob): void {
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = 'vehicle-import-template.xlsx'
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  saveOrShareBlob(blob, 'vehicle-import-template.xlsx')
 }
 
 export function ImportUploadStep({

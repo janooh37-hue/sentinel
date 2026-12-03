@@ -28,6 +28,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { EmptyState } from '@/components/ui/empty-state'
+import { FilterSheet } from '@/components/ui/filter-sheet'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { cn } from '@/lib/utils'
@@ -277,82 +278,197 @@ export function PermitsPage(): React.JSX.Element {
           </TabsList>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-4 pb-24 pt-4 md:px-6 md:pt-5" data-print-hide>
+        <div className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:pt-5" data-print-hide>
           <TabsContent value="security" className="mt-0">
-            {/* Quick filters: count tiles bound to ?state= / ?zone= */}
-            <div className="mb-4 grid gap-2 lg:grid-cols-[4fr_3fr]">
-              <PermitFilterBar
-                label={t('permits.statusFilters')}
-                tiles={statusTiles}
-                value={state}
-                onSelect={setState}
-                className="grid-cols-4"
-              />
-              <PermitFilterBar
-                label={t('permits.zoneFilters')}
-                tiles={zoneTiles}
-                value={zone}
-                onSelect={setZone}
-                className="grid-cols-3"
-              />
-            </div>
-
-            {/* Toolbar */}
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <select className={selectCls} value={state} onChange={(e) => setState(e.target.value || null)} aria-label={t('permits.filters.state')}>
-                {STATE_OPTIONS.map((s) => (
-                  <option key={s || 'all'} value={s}>
-                    {s === '' ? t('permits.filters.all') : s === 'valid' ? t('permits.filters.valid') : t(`permits.status.${s}`)}
-                  </option>
-                ))}
-              </select>
-              <select className={selectCls} value={zone} onChange={(e) => setZone(e.target.value || null)} aria-label={t('permits.filters.zone')}>
-                {ZONE_OPTIONS.map((z) => (
-                  <option key={z || 'all'} value={z}>
-                    {z === '' ? t('permits.filters.all') : t(`permits.zone.${z}`)}
-                  </option>
-                ))}
-              </select>
-              <input
-                className={`${fieldCls} min-w-full sm:min-w-[12rem] sm:flex-1`}
-                placeholder={t('permits.filters.search')}
-                aria-label={t('permits.filters.search')}
-                value={q}
-                dir="auto"
-                onChange={(e) => setQ(e.target.value || null)}
-              />
-              {filtersActive && (
-                <Button type="button" variant="ghost" size="sm" className={actionCls} onClick={clearFilters}>
-                  <X className="me-1.5 h-4 w-4" aria-hidden />
-                  {t('permits.filters.clear')}
-                </Button>
-              )}
-
-              <div className="flex items-center gap-2 ms-auto">
-                {selected.size > 0 && (
-                  <span className="text-xs text-muted-foreground">
-                    {t('permits.selectedCount', { count: selected.size })}
-                    <button
-                      type="button"
-                      className="ms-1.5 font-medium text-primary hover:underline"
-                      onClick={() => setSelected(new Set())}
-                    >
-                      {t('permits.clearSelection')}
-                    </button>
-                  </span>
-                )}
-                <Button type="button" variant="outline" size="sm" className={actionCls} onClick={() => setPrinting(true)}>
-                  <Printer className="me-1.5 h-4 w-4" aria-hidden />
-                  {selected.size ? t('permits.printSelected', { count: selected.size }) : t('permits.print')}
-                </Button>
-                {canCreate && (
-                  <Button type="button" size="sm" className={actionCls} onClick={openNew}>
-                    <Plus className="me-1.5 h-4 w-4" aria-hidden />
-                    {t('permits.new')}
+            {isMobile ? (
+              <>
+                {/* Mobile: single horizontal scrollable status strip + compact search/filter row so cards appear above the fold */}
+                <PermitFilterBar
+                  label={t('permits.statusFilters')}
+                  tiles={statusTiles}
+                  value={state}
+                  onSelect={setState}
+                  layout="strip"
+                  className="mb-2.5"
+                />
+                <div className="mb-2.5 flex items-center gap-2">
+                  <input
+                    className={`${fieldCls} min-w-0 flex-1`}
+                    placeholder={t('permits.filters.search')}
+                    aria-label={t('permits.filters.search')}
+                    value={q}
+                    dir="auto"
+                    onChange={(e) => setQ(e.target.value || null)}
+                  />
+                  <FilterSheet
+                    title={t('leaves.filters.title')}
+                    triggerLabel={t('leaves.filters.button')}
+                    activeCount={(state ? 1 : 0) + (zone ? 1 : 0)}
+                    footer={
+                      filtersActive ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="h-11 w-full"
+                          onClick={clearFilters}
+                        >
+                          <X className="me-1.5 h-4 w-4" aria-hidden />
+                          {t('permits.filters.clear')}
+                        </Button>
+                      ) : undefined
+                    }
+                  >
+                    <div className="flex flex-col gap-4">
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
+                          {t('permits.filters.state')}
+                        </span>
+                        <select
+                          className={`${fieldCls} w-full`}
+                          value={state}
+                          onChange={(e) => setState(e.target.value || null)}
+                          aria-label={t('permits.filters.state')}
+                        >
+                          {STATE_OPTIONS.map((s) => (
+                            <option key={s || 'all'} value={s}>
+                              {s === '' ? t('permits.filters.all') : s === 'valid' ? t('permits.filters.valid') : t(`permits.status.${s}`)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
+                          {t('permits.filters.zone')}
+                        </span>
+                        <select
+                          className={`${fieldCls} w-full`}
+                          value={zone}
+                          onChange={(e) => setZone(e.target.value || null)}
+                          aria-label={t('permits.filters.zone')}
+                        >
+                          {ZONE_OPTIONS.map((z) => (
+                            <option key={z || 'all'} value={z}>
+                              {z === '' ? t('permits.filters.all') : t(`permits.zone.${z}`)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
+                          {t('permits.zoneFilters')}
+                        </span>
+                        <PermitFilterBar
+                          label={t('permits.zoneFilters')}
+                          tiles={zoneTiles}
+                          value={zone}
+                          onSelect={setZone}
+                          className="grid-cols-3"
+                        />
+                      </div>
+                    </div>
+                  </FilterSheet>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-11 shrink-0 px-3"
+                    aria-label={selected.size ? t('permits.printSelected', { count: selected.size }) : t('permits.print')}
+                    onClick={() => setPrinting(true)}
+                  >
+                    <Printer className="h-4 w-4" aria-hidden />
                   </Button>
-                )}
-              </div>
-            </div>
+                  {canCreate && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-11 shrink-0 px-3"
+                      aria-label={t('permits.new')}
+                      onClick={openNew}
+                    >
+                      <Plus className="h-4 w-4 sm:me-1.5" aria-hidden />
+                      <span className="sr-only sm:not-sr-only">{t('permits.new')}</span>
+                    </Button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Quick filters: count tiles bound to ?state= / ?zone= */}
+                <div className="mb-4 grid gap-2 lg:grid-cols-[4fr_3fr]">
+                  <PermitFilterBar
+                    label={t('permits.statusFilters')}
+                    tiles={statusTiles}
+                    value={state}
+                    onSelect={setState}
+                    className="grid-cols-4"
+                  />
+                  <PermitFilterBar
+                    label={t('permits.zoneFilters')}
+                    tiles={zoneTiles}
+                    value={zone}
+                    onSelect={setZone}
+                    className="grid-cols-3"
+                  />
+                </div>
+
+                {/* Toolbar */}
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <select className={selectCls} value={state} onChange={(e) => setState(e.target.value || null)} aria-label={t('permits.filters.state')}>
+                    {STATE_OPTIONS.map((s) => (
+                      <option key={s || 'all'} value={s}>
+                        {s === '' ? t('permits.filters.all') : s === 'valid' ? t('permits.filters.valid') : t(`permits.status.${s}`)}
+                      </option>
+                    ))}
+                  </select>
+                  <select className={selectCls} value={zone} onChange={(e) => setZone(e.target.value || null)} aria-label={t('permits.filters.zone')}>
+                    {ZONE_OPTIONS.map((z) => (
+                      <option key={z || 'all'} value={z}>
+                        {z === '' ? t('permits.filters.all') : t(`permits.zone.${z}`)}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className={`${fieldCls} min-w-full sm:min-w-[12rem] sm:flex-1`}
+                    placeholder={t('permits.filters.search')}
+                    aria-label={t('permits.filters.search')}
+                    value={q}
+                    dir="auto"
+                    onChange={(e) => setQ(e.target.value || null)}
+                  />
+                  {filtersActive && (
+                    <Button type="button" variant="ghost" size="sm" className={actionCls} onClick={clearFilters}>
+                      <X className="me-1.5 h-4 w-4" aria-hidden />
+                      {t('permits.filters.clear')}
+                    </Button>
+                  )}
+
+                  <div className="flex items-center gap-2 ms-auto">
+                    {selected.size > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {t('permits.selectedCount', { count: selected.size })}
+                        <button
+                          type="button"
+                          className="ms-1.5 font-medium text-primary hover:underline"
+                          onClick={() => setSelected(new Set())}
+                        >
+                          {t('permits.clearSelection')}
+                        </button>
+                      </span>
+                    )}
+                    <Button type="button" variant="outline" size="sm" className={actionCls} onClick={() => setPrinting(true)}>
+                      <Printer className="me-1.5 h-4 w-4" aria-hidden />
+                      {selected.size ? t('permits.printSelected', { count: selected.size }) : t('permits.print')}
+                    </Button>
+                    {canCreate && (
+                      <Button type="button" size="sm" className={actionCls} onClick={openNew}>
+                        <Plus className="me-1.5 h-4 w-4" aria-hidden />
+                        {t('permits.new')}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
 
             <p aria-live="polite" className="mb-2 min-h-4 text-xs text-muted-foreground">
               {listQuery.isSuccess && (

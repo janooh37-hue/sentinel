@@ -14,6 +14,7 @@ import { ChevronLeft, ChevronRight, Download, ExternalLink, Loader2, Maximize, R
 
 import { FileTypeIcon } from '@/components/ledger/FileTypeIcon'
 import type { FileKind } from '@/lib/fileTypes'
+import { downloadOrShareUrl, interceptPwaFileClick, isIosStandalonePwa } from '@/lib/pwaFileTransfer'
 
 const PdfViewer = lazy(() => import('@/components/ledger/PdfViewer'))
 
@@ -104,7 +105,7 @@ export function DocumentViewerDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex flex-col bg-black/80 p-4"
+      className="fixed inset-0 z-[90] flex flex-col bg-black/80 pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] ps-[max(1rem,var(--safe-left),var(--safe-right))] pe-[max(1rem,var(--safe-left),var(--safe-right))]"
       role="dialog"
       aria-modal="true"
       aria-label={t('viewer.title', { defaultValue: 'Preview' })}
@@ -167,7 +168,11 @@ export function DocumentViewerDialog({
           </button>
           <button
             type="button"
-            onClick={() => window.open(current.openUrl ?? current.downloadUrl, '_blank', 'noopener')}
+            onClick={() => {
+              const targetUrl = current.openUrl ?? current.downloadUrl
+              if (isIosStandalonePwa()) downloadOrShareUrl(targetUrl, current.name)
+              else window.open(targetUrl, '_blank', 'noopener')
+            }}
             aria-label={t('viewer.openNewTab', { defaultValue: 'Open in new tab' })}
             className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-white/20"
           >
@@ -177,6 +182,9 @@ export function DocumentViewerDialog({
         )}
         <a
           href={current.downloadUrl}
+          onClick={(e) => {
+            interceptPwaFileClick(e, current.downloadUrl, current.name)
+          }}
           className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white/10 px-3 text-sm font-medium hover:bg-white/20"
           download
         >

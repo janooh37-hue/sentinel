@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Hint } from '@/components/ui/hint'
 import { IconAction } from '@/components/ui/icon-action'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 
 import { paperKey, type Paper, type PaperKey } from '../recordPapers'
@@ -120,6 +121,9 @@ function LinkAction({
         href={href}
         download={download}
         {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : null)}
+        onClick={(e) => {
+          interceptPwaFileClick(e, href, download)
+        }}
         aria-label={label}
         className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-surface text-primary transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       >

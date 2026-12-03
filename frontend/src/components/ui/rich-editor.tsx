@@ -21,10 +21,12 @@ import { Controller, useFormContext } from 'react-hook-form'
 import { Editor as HugeRTEEditor } from '@hugerte/hugerte-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage } from '@/lib/api'
 import type { EditorTemplateListItem, EditorTemplateRead } from '@/lib/api'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
@@ -388,6 +390,11 @@ function LoadTemplateDialog({ open, onOpenChange, onLoad }: LoadTemplateDialogPr
   )
 }
 
+// Single-row compact toolbar used on narrow (< md) screens so the editor
+// toolbar never wraps into 7 vertical rows above the onscreen keyboard.
+const MOBILE_COMPACT_TOOLBAR =
+  'bold italic | bullist numlist | link | alignleft alignright | ltr rtl'
+
 // ─── RichEditor ───────────────────────────────────────────────────────────────
 
 export function RichEditor({
@@ -405,6 +412,7 @@ export function RichEditor({
   const { i18n, t } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const label = (isAr ? label_ar : label_en) ?? ''
+  const isMobile = useIsMobile()
 
   const {
     control,
@@ -416,6 +424,7 @@ export function RichEditor({
   const editorRef = useRef<HugeRTEEditorLike | null>(null)
   const [saveOpen, setSaveOpen] = useState(false)
   const [loadOpen, setLoadOpen] = useState(false)
+  const [toolbarExpanded, setToolbarExpanded] = useState(false)
   // When the self-hosted HugeRTE bundle fails to load (e.g. offline asset
   // missing), fall back to a plain textarea bound to the same field so the
   // form stays usable instead of rendering nothing.
@@ -423,6 +432,7 @@ export function RichEditor({
 
   const isDark = document.documentElement.dataset.theme === 'dark'
   const isFull = variant === 'full'
+  const isCompactMobile = isMobile && !toolbarExpanded
   // When filling, HugeRTE takes a CSS '100%' height (resolves against the
   // flex-1 wrapper); otherwise a fixed pixel height as before.
   const editorHeight: number | string = fillHeight
@@ -466,11 +476,19 @@ export function RichEditor({
     () => ({
       base_url: '/hugerte',
       suffix: '.min',
-      menubar: isFull ? ('file edit view insert format table tools' as const) : false,
+      menubar: isCompactMobile
+        ? false
+        : isFull
+          ? ('file edit view insert format table tools' as const)
+          : false,
       plugins: isFull ? FULL_PLUGINS : MINIMAL_PLUGINS,
-      toolbar: isFull ? FULL_TOOLBAR_ROWS : MINIMAL_TOOLBAR,
-      toolbar_mode: 'wrap' as const,
-      statusbar: isFull,
+      toolbar: isCompactMobile
+        ? MOBILE_COMPACT_TOOLBAR
+        : isFull
+          ? FULL_TOOLBAR_ROWS
+          : MINIMAL_TOOLBAR,
+      toolbar_mode: (isCompactMobile ? 'scrolling' : 'wrap') as 'scrolling' | 'wrap',
+      statusbar: isCompactMobile ? false : isFull,
       elementpath: false,
       branding: false,
       promotion: false,
@@ -489,7 +507,7 @@ export function RichEditor({
       skin: 'oxide',
       setup,
     }),
-    [isAr, isFull, editorHeight, fillHeight, minHeightPx, contentStyle, setup],
+    [isAr, isCompactMobile, isFull, editorHeight, fillHeight, minHeightPx, contentStyle, setup],
   )
 
   return (
@@ -505,11 +523,41 @@ export function RichEditor({
             fillHeight ? 'min-h-0 flex-1 [&_.tox-tinymce]:!h-full' : ''
           }`}
         >
-          {label && (
-            <label className="text-sm font-medium leading-none">
-              {label}
-              {required && <span className="ms-0.5 text-destructive">*</span>}
-            </label>
+          {(label || (isMobile && !scriptFailed)) && (
+            <div className="flex items-center justify-between gap-2">
+              {label ? (
+                <label className="text-sm font-medium leading-none">
+                  {label}
+                  {required && <span className="ms-0.5 text-destructive">*</span>}
+                </label>
+              ) : (
+                <span />
+              )}
+              {isMobile && !scriptFailed && (
+                <button
+                  type="button"
+                  aria-expanded={toolbarExpanded}
+                  onClick={() => {
+                    const currentHtml = editorRef.current?.getContent()
+                    if (currentHtml !== undefined) field.onChange(currentHtml)
+                    setToolbarExpanded((v) => !v)
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface-tinted px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px] pointer-coarse:px-3.5"
+                >
+                  {toolbarExpanded ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" aria-hidden />
+                      {t('timesheet.zoomCompact')}
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                      {t('nav.tools.title')}
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           )}
           {scriptFailed ? (
             <textarea
@@ -521,6 +569,7 @@ export function RichEditor({
             />
           ) : (
             <HugeRTEEditor
+              key={isCompactMobile ? 'compact' : 'full'}
               hugerteScriptSrc="/hugerte/hugerte.min.js"
               value={(field.value as string | undefined) ?? ''}
               onEditorChange={(html) => field.onChange(html)}

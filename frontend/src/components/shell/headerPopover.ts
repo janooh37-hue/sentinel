@@ -16,10 +16,10 @@
  * not add a second scroller).
  *
  * The phone cap mirrors MobileTopBar's header height exactly, so a change to one needs the other:
- *   header      = safe-top + 0.75rem + 44px control + 0.75rem + 1px border
+ *   header      = safe-top + 0.25rem + 44px control + 0.25rem + 1px border
  *   panel gap   = 0.5rem (`mt-2`)
  *   bottom gap  = 0.75rem
- *   => safe-top + safe-bottom + 2.75rem + 45px
+ *   => safe-top + safe-bottom + 1.75rem + 45px
  *
  * TopNav: the trigger wrapper is `relative` and the panel is anchored to its trigger with `end-0` at a fixed
  * width. Its cap is the same arithmetic as the phone's, from the TopNav row's real geometry (the row's height
@@ -33,7 +33,7 @@
 const PHONE_PANEL = [
   'absolute top-full z-50 mt-2',
   'inset-x-[max(0.75rem,var(--safe-left),var(--safe-right))] ms-auto',
-  'max-h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-2.75rem-45px)] overflow-y-auto overflow-x-hidden overscroll-contain',
+  'max-h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-1.75rem-45px)] overflow-y-auto overflow-x-hidden overscroll-contain',
 ].join(' ')
 
 const TOPNAV_PANEL = [

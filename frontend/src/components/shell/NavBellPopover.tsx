@@ -293,6 +293,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
         }
         onClick={() => setOpen((v) => !v)}
         expanded={open}
+        className={phone ? 'text-foreground' : undefined}
       />
 
       {open && (

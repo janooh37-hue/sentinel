@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { InmateNationality } from '@/lib/api'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { resolveNationalityCode, WINGS } from '@/pages/application/statistics/registerModel'
 import { useInmateNationalities } from '@/pages/application/statistics/useInmateRegister'
 import type { FieldProps } from '../types'
@@ -43,6 +44,7 @@ interface NationalityComboboxProps {
   isError: boolean
   isAr: boolean
   unresolved: boolean
+  mobile?: boolean
 }
 
 function NationalityCombobox({
@@ -52,6 +54,7 @@ function NationalityCombobox({
   isError,
   isAr,
   unresolved,
+  mobile = false,
 }: NationalityComboboxProps): React.JSX.Element {
   const { t } = useTranslation()
   const { control } = useFormContext()
@@ -148,7 +151,7 @@ function NationalityCombobox({
             aria-describedby={unresolved ? unresolvedId : undefined}
             autoComplete="off"
             dir="auto"
-            className="flex h-8 w-full rounded-md border border-input bg-surface px-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+            className={`flex w-full rounded-md border border-input bg-surface text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background ${mobile ? 'min-h-[44px] px-3' : 'h-8 px-2'}`}
             placeholder={t(
               open
                 ? 'inmateStats.nationalityPicker.search'
@@ -178,7 +181,7 @@ function NationalityCombobox({
             <div
               id={listboxId}
               role="listbox"
-              className="mt-1 max-h-56 min-w-64 overflow-auto rounded-md border border-border bg-surface py-1 shadow-md"
+              className={`mt-1 max-h-56 overflow-auto rounded-md border border-border bg-surface py-1 shadow-md ${mobile ? 'w-full' : 'min-w-64'}`}
             >
               {isLoading ? (
                 <div className="px-3 py-2 text-sm text-muted-foreground">
@@ -201,7 +204,7 @@ function NationalityCombobox({
                     role="option"
                     aria-selected={field.value === nationality.label_ar}
                     dir="auto"
-                    className={`flex w-full px-3 py-1.5 text-start text-sm hover:bg-muted focus-visible:bg-muted ${
+                    className={`flex w-full items-center px-3 py-1.5 text-start text-sm hover:bg-muted focus-visible:bg-muted pointer-coarse:min-h-[44px] ${
                       index === activeIndex ? 'bg-muted' : ''
                     }`}
                     onPointerDown={(event) => {
@@ -222,7 +225,7 @@ function NationalityCombobox({
             type="button"
             size="xs"
             variant="ghost"
-            className="h-8 w-8 shrink-0 p-0"
+            className={`shrink-0 p-0 ${mobile ? 'min-h-[44px] min-w-[44px]' : 'h-8 w-8'}`}
             aria-label={t('inmateStats.nationalityPicker.clear')}
             onClick={() => {
               field.onChange('')
@@ -250,6 +253,7 @@ export function InmatesTableField({
 }: FieldProps): React.JSX.Element {
   const { i18n, t } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
+  const isMobile = useIsMobile()
   const label = isAr ? label_ar : label_en
   const {
     control,
@@ -335,48 +339,63 @@ export function InmatesTableField({
 
   return (
     <div className="col-span-1 sm:col-span-2 flex flex-col gap-2">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <Label>
           {label}
           {required && <span className="ms-0.5 text-destructive">*</span>}
         </Label>
-        <Button type="button" size="xs" variant="secondary" onClick={() => append(blankRow())}>
+        <Button
+          type="button"
+          size="xs"
+          variant="secondary"
+          className="pointer-coarse:min-h-[44px]"
+          onClick={() => append(blankRow())}
+        >
           {t('application.inmatesTable.addRow')}
         </Button>
       </div>
-      <div className="overflow-x-auto rounded-md border border-hairline bg-surface-tinted">
-        <table className="w-full border-collapse text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-hairline">
-          <thead>
-            <tr className="border-b border-hairline text-xs font-semibold tracking-[0.04em] text-muted-foreground [&_th]:text-start">
-              <th scope="col" className="w-10">{t('application.inmatesTable.serial')}</th>
-              <th scope="col">{t('application.inmatesTable.name')}</th>
-              <th scope="col" className="w-28">{t('application.inmatesTable.nationality')}</th>
-              <th scope="col" className="w-24">{t('application.inmatesTable.wing')}</th>
-              <th scope="col" className="w-32">{t('application.inmatesTable.uid')}</th>
-              <th scope="col" className="w-32">{t('application.inmatesTable.holdingNo')}</th>
-              <th scope="col" className="w-10" />
-            </tr>
-          </thead>
-          <tbody>
-            {fields.length === 0 && (
-              <tr>
-                <td colSpan={7} className="py-4 text-center text-muted-foreground">
-                  {t('application.inmatesTable.empty')}
-                </td>
-              </tr>
-            )}
+      {isMobile ? (
+        fields.length === 0 ? (
+          <div className="rounded-xl border border-hairline bg-surface-tinted px-3 py-4 text-center text-sm text-muted-foreground">
+            {t('application.inmatesTable.empty')}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">
             {fields.map((row, idx) => (
-              <tr key={row.id}>
-                <td className="text-center text-muted-foreground">{idx + 1}</td>
-                <td>
+              <div
+                key={row.id}
+                className="space-y-2.5 rounded-xl border border-hairline bg-surface-tinted p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                    {t('application.inmatesTable.serial')} {idx + 1}
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="min-h-10 min-w-10 text-destructive pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+                    onClick={() => remove(idx)}
+                    aria-label={t('application.inmatesTable.removeRow')}
+                  >
+                    <X className="h-4 w-4" aria-hidden />
+                  </Button>
+                </div>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t('application.inmatesTable.name')}
+                  </span>
                   <Input
                     {...register(`${name}.${idx}.name`)}
-                    className="h-8 px-2"
+                    className="min-h-[44px] bg-surface px-3"
                     aria-label={t('application.inmatesTable.name')}
                     dir="auto"
                   />
-                </td>
-                <td>
+                </label>
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t('application.inmatesTable.nationality')}
+                  </span>
                   <NationalityCombobox
                     fieldName={`${name}.${idx}.nationality`}
                     nationalities={nationalities}
@@ -384,55 +403,147 @@ export function InmatesTableField({
                     isError={nationalitiesQuery.isError}
                     isAr={isAr}
                     unresolved={unresolvedRows[idx] ?? false}
+                    mobile
                   />
-                </td>
-                <td>
-                  <select
-                    {...register(`${name}.${idx}.wing`)}
-                    aria-label={t('application.inmatesTable.wing')}
-                    className="h-8 w-full rounded-md border border-hairline bg-surface px-2 text-sm"
-                  >
-                    <option value="">{t('application.noSelection')}</option>
-                    {WINGS.map((w) => (
-                      <option key={w} value={w}>
-                        {w}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t('application.inmatesTable.wing')}
+                    </span>
+                    <select
+                      {...register(`${name}.${idx}.wing`)}
+                      aria-label={t('application.inmatesTable.wing')}
+                      className="min-h-[44px] w-full rounded-md border border-hairline bg-surface px-3 text-sm"
+                    >
+                      <option value="">{t('application.noSelection')}</option>
+                      {WINGS.map((w) => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t('application.inmatesTable.holdingNo')}
+                    </span>
+                    <Input
+                      {...register(`${name}.${idx}.holding_no`)}
+                      className="min-h-[44px] bg-surface px-3"
+                      inputMode="numeric"
+                      aria-label={t('application.inmatesTable.holdingNo')}
+                      dir="auto"
+                    />
+                  </label>
+                </div>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t('application.inmatesTable.uid')}
+                  </span>
                   <Input
                     {...register(`${name}.${idx}.uid`)}
-                    className="h-8 px-2"
+                    className="min-h-[44px] bg-surface px-3"
                     inputMode="numeric"
                     aria-label={t('application.inmatesTable.uid')}
                     dir="auto"
                   />
-                </td>
-                <td>
-                  <Input
-                    {...register(`${name}.${idx}.holding_no`)}
-                    className="h-8 px-2"
-                    inputMode="numeric"
-                    aria-label={t('application.inmatesTable.holdingNo')}
-                    dir="auto"
-                  />
-                </td>
-                <td>
-                  <Button
-                    type="button"
-                    size="xs"
-                    onClick={() => remove(idx)}
-                    aria-label={t('application.inmatesTable.removeRow')}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                </td>
-              </tr>
+                </label>
+              </div>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </div>
+        )
+      ) : (
+        <div className="overflow-x-auto rounded-md border border-hairline bg-surface-tinted">
+          <table className="w-full border-collapse text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-hairline">
+            <thead>
+              <tr className="border-b border-hairline text-xs font-semibold tracking-[0.04em] text-muted-foreground [&_th]:text-start">
+                <th scope="col" className="w-10">{t('application.inmatesTable.serial')}</th>
+                <th scope="col">{t('application.inmatesTable.name')}</th>
+                <th scope="col" className="w-28">{t('application.inmatesTable.nationality')}</th>
+                <th scope="col" className="w-24">{t('application.inmatesTable.wing')}</th>
+                <th scope="col" className="w-32">{t('application.inmatesTable.uid')}</th>
+                <th scope="col" className="w-32">{t('application.inmatesTable.holdingNo')}</th>
+                <th scope="col" className="w-10" />
+              </tr>
+            </thead>
+            <tbody>
+              {fields.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-4 text-center text-muted-foreground">
+                    {t('application.inmatesTable.empty')}
+                  </td>
+                </tr>
+              )}
+              {fields.map((row, idx) => (
+                <tr key={row.id}>
+                  <td className="text-center text-muted-foreground">{idx + 1}</td>
+                  <td>
+                    <Input
+                      {...register(`${name}.${idx}.name`)}
+                      className="h-8 px-2"
+                      aria-label={t('application.inmatesTable.name')}
+                      dir="auto"
+                    />
+                  </td>
+                  <td>
+                    <NationalityCombobox
+                      fieldName={`${name}.${idx}.nationality`}
+                      nationalities={nationalities}
+                      isLoading={nationalitiesQuery.isLoading}
+                      isError={nationalitiesQuery.isError}
+                      isAr={isAr}
+                      unresolved={unresolvedRows[idx] ?? false}
+                    />
+                  </td>
+                  <td>
+                    <select
+                      {...register(`${name}.${idx}.wing`)}
+                      aria-label={t('application.inmatesTable.wing')}
+                      className="h-8 w-full rounded-md border border-hairline bg-surface px-2 text-sm"
+                    >
+                      <option value="">{t('application.noSelection')}</option>
+                      {WINGS.map((w) => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <Input
+                      {...register(`${name}.${idx}.uid`)}
+                      className="h-8 px-2"
+                      inputMode="numeric"
+                      aria-label={t('application.inmatesTable.uid')}
+                      dir="auto"
+                    />
+                  </td>
+                  <td>
+                    <Input
+                      {...register(`${name}.${idx}.holding_no`)}
+                      className="h-8 px-2"
+                      inputMode="numeric"
+                      aria-label={t('application.inmatesTable.holdingNo')}
+                      dir="auto"
+                    />
+                  </td>
+                  <td>
+                    <Button
+                      type="button"
+                      size="xs"
+                      onClick={() => remove(idx)}
+                      aria-label={t('application.inmatesTable.removeRow')}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {error && (
         <span role="alert" className="text-xs text-destructive">
           {error}

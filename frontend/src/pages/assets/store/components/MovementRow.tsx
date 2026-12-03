@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api, type StoreMovementRead } from '@/lib/api'
 import { localized } from '@/lib/language'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
@@ -75,7 +76,7 @@ export function MovementDetailDialog({ movement, open, onOpenChange }: { movemen
       {movement.reason && <div><dt className="text-xs text-muted-foreground">{t('assets.store.movements.reasonLabel')}</dt><dd>{t(`assets.store.movements.reason.${movement.reason}`)}</dd></div>}
       <div className="col-span-2"><dt className="text-xs text-muted-foreground">{t('assets.store.movements.recordedBy')}</dt><dd className="mt-1 [overflow-wrap:anywhere]"><Trans i18nKey="assets.store.movements.recordedAt" values={{ date: dateText(movement.created_at, i18n.language, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), name: recorder }} components={{ date: <bdi dir="ltr" />, name: <bdi /> }} /></dd></div>
       {movement.note && <div className="col-span-2"><dt className="text-xs text-muted-foreground">{t('assets.store.movements.note')}</dt><dd className="mt-1 whitespace-pre-wrap" dir="auto">{movement.note}</dd></div>}</dl>
-      {movement.note_file && <a className="flex min-h-11 items-center gap-2 text-sm text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={movement.note_file.url} download={movement.note_file.name}><FileText aria-hidden className="size-4" />{t('assets.store.movements.file')}: <bdi>{movement.note_file.name}</bdi></a>}
+      {movement.note_file && <a className="flex min-h-11 items-center gap-2 text-sm text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={movement.note_file.url} download={movement.note_file.name} onClick={(e) => { interceptPwaFileClick(e, movement.note_file!.url, movement.note_file!.name) }}><FileText aria-hidden className="size-4" />{t('assets.store.movements.file')}: <bdi>{movement.note_file.name}</bdi></a>}
       <h3 className="text-sm font-semibold">{t('assets.store.movements.lines')}</h3>
       <ul className="divide-y divide-border">{movement.lines.map(line => <li key={line.id} className="flex items-start gap-3 py-3">
         <div className="min-w-0 flex-1">

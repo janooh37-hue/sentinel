@@ -38,6 +38,7 @@ import type { RecordPieceProps } from './recordActions'
 import { useRecordPrint } from '../useRecordPrintMode'
 import { useReplyActions } from '@/components/books/useReplyActions'
 import { useInboxActions } from '@/components/books/useInboxActions'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 
 function GroupLabel({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
@@ -168,7 +169,14 @@ export function RecordToolsMenu({ book, caps, view, actions }: RecordPieceProps)
         )}
         {state === 'approved' && current?.signed_pdf_url && (
           <DropdownMenuItem asChild>
-            <a href={current.signed_pdf_url} target="_blank" rel="noopener noreferrer">
+            <a
+              href={current.signed_pdf_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                interceptPwaFileClick(e, current.signed_pdf_url!, `${book.ref_number}-signed.pdf`)
+              }}
+            >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {t('books.record.downloadSigned')}
             </a>

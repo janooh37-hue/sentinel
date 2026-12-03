@@ -8,6 +8,7 @@ import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTab
 import { siteToday, useAttendanceAttention } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { api, apiErrorMessage, type CompanyStats, type CompanyStatsParams } from '@/lib/api'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { toast } from '@/lib/toast'
 
 import { CompanyCards } from './CompanyCards'
@@ -126,18 +127,7 @@ function FilterBar({ filters, companies, closedThrough }: {
 async function downloadWorkbook(params: ExportParams): Promise<void> {
   const fallback = `company-statistics-${params.from_date}-${params.to_date}.xlsx`
   const { blob, filename } = await api.fetchCompanyStatsExport(params, fallback)
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  document.body.append(anchor)
-  try {
-    anchor.click()
-  } finally {
-    anchor.remove()
-    // Give the browser a task to begin the download before releasing its URL.
-    setTimeout(() => URL.revokeObjectURL(url), 0)
-  }
+  saveOrShareBlob(blob, filename)
 }
 
 export function CompanyStatsPage(): React.JSX.Element {

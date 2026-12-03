@@ -923,7 +923,8 @@ describe('PermissionsPage Mirror editor', () => {
       'flex',
       'flex-col',
       'z-[45]',
-      '[bottom:calc(4.875rem+var(--safe-bottom))]',
+      'bottom-[calc(var(--mobile-dock-h,calc(3.5rem+var(--safe-bottom)))+0.5rem)]',
+      'md:bottom-4',
     )
     expect(screen.queryByRole('button', { name: 'Open preview' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Close preview' })).not.toBeInTheDocument()

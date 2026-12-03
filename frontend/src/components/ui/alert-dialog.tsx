@@ -50,7 +50,7 @@ export function AlertDialogContent({
       <AlertDialogOverlay />
       <Dialog.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2',
+          'fixed left-1/2 top-1/2 z-50 w-[calc(100%-1.5rem)] max-w-sm max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] overflow-y-auto overscroll-contain -translate-x-1/2 -translate-y-1/2',
           'rounded-2xl border border-hairline bg-surface p-6 shadow-xl',
           'focus-visible:outline-none',
           className,

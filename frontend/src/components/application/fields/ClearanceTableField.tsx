@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useIsMobile } from '@/lib/useIsMobile'
 import type { FieldProps } from '../types'
 
 interface Row {
@@ -94,6 +95,7 @@ export function ClearanceTableField({
 }: FieldProps): React.JSX.Element {
   const { i18n, t } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
+  const isMobile = useIsMobile()
   const label = isAr ? label_ar : label_en
 
   const {
@@ -139,77 +141,150 @@ export function ClearanceTableField({
           return (
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button type="button" variant="secondary" size="sm" onClick={() => setAll(true)}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="pointer-coarse:min-h-[44px]"
+                  onClick={() => setAll(true)}
+                >
                   {t('application.clearance.allYes', { defaultValue: 'All Cleared' })}
                 </Button>
-                <Button type="button" variant="secondary" size="sm" onClick={() => setAll(false)}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="pointer-coarse:min-h-[44px]"
+                  onClick={() => setAll(false)}
+                >
                   {t('application.clearance.allNo', { defaultValue: 'All Not' })}
                 </Button>
               </div>
-              <div className="overflow-x-auto rounded-md border border-hairline bg-surface-tinted">
-                <table className="w-full border-collapse text-sm [&_td]:px-3 [&_td]:py-1.5 [&_th]:px-3 [&_th]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-hairline">
-                  <thead>
-                    <tr className="border-b border-hairline text-start text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground [&_th]:text-start">
-                      <th scope="col">{t('application.clearance.department', { defaultValue: 'Department' })}</th>
-                      <th scope="col">{t('application.clearance.item', { defaultValue: 'Item' })}</th>
-                      <th scope="col" className="w-32">{t('application.clearance.status', { defaultValue: 'Status' })}</th>
-                      <th scope="col">{t('application.clearance.remarks', { defaultValue: 'Remarks' })}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ROWS.map((r) => {
-                      const k = key(r)
-                      const mark = value.clearance_marks[k]
-                      const remark = value.clearance_remarks[k] ?? ''
-                      return (
-                        <tr key={k}>
-                          <td className="text-xs text-muted-foreground">
-                            {t(`application.clearance.departments.${slug(r.department)}`, {
-                              defaultValue: r.department,
-                            })}
-                          </td>
-                          <td className="text-foreground">
-                            {t(`application.clearance.items.${slug(r.item)}`, {
-                              defaultValue: r.item,
-                            })}
-                          </td>
-                          <td>
-                            <div className="flex items-center gap-3 text-xs">
-                              <label className="flex items-center gap-1 cursor-pointer">
-                                <input
-                                  type="radio"
-                                  name={`${name}-${k}`}
-                                  checked={mark === true}
-                                  onChange={() => setMark(k, true)}
-                                  className="h-3.5 w-3.5 shrink-0 accent-primary"
-                                />
-                                {t('application.clearance.yes', { defaultValue: 'Cleared' })}
-                              </label>
-                              <label className="flex items-center gap-1 cursor-pointer">
-                                <input
-                                  type="radio"
-                                  name={`${name}-${k}`}
-                                  checked={mark === false}
-                                  onChange={() => setMark(k, false)}
-                                  className="h-3.5 w-3.5 shrink-0 accent-primary"
-                                />
-                                {t('application.clearance.no', { defaultValue: 'Not' })}
-                              </label>
-                            </div>
-                          </td>
-                          <td>
-                            <Input
-                              value={remark}
-                              onChange={(e) => setRemark(k, e.target.value)}
-                              className="h-8 px-2"
+              {isMobile ? (
+                <div className="flex flex-col gap-2">
+                  {ROWS.map((r) => {
+                    const k = key(r)
+                    const mark = value.clearance_marks[k]
+                    const remark = value.clearance_remarks[k] ?? ''
+                    const departmentLabel = t(`application.clearance.departments.${slug(r.department)}`, {
+                      defaultValue: r.department,
+                    })
+                    const itemLabel = t(`application.clearance.items.${slug(r.item)}`, {
+                      defaultValue: r.item,
+                    })
+                    return (
+                      <div
+                        key={k}
+                        className="space-y-2.5 rounded-xl border border-hairline bg-surface-tinted p-3"
+                      >
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-sm font-medium text-foreground">{itemLabel}</span>
+                          <span className="rounded-full bg-surface px-2 py-0.5 text-xs text-muted-foreground">
+                            {departmentLabel}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <label className="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-hairline bg-surface px-3 font-medium transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:checked]:text-primary">
+                            <input
+                              type="radio"
+                              name={`${name}-${k}`}
+                              checked={mark === true}
+                              onChange={() => setMark(k, true)}
+                              className="h-4 w-4 shrink-0 accent-primary"
                             />
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            {t('application.clearance.yes', { defaultValue: 'Cleared' })}
+                          </label>
+                          <label className="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-hairline bg-surface px-3 font-medium transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:checked]:text-primary">
+                            <input
+                              type="radio"
+                              name={`${name}-${k}`}
+                              checked={mark === false}
+                              onChange={() => setMark(k, false)}
+                              className="h-4 w-4 shrink-0 accent-primary"
+                            />
+                            {t('application.clearance.no', { defaultValue: 'Not' })}
+                          </label>
+                        </div>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            {t('application.clearance.remarks', { defaultValue: 'Remarks' })}
+                          </span>
+                          <Input
+                            value={remark}
+                            onChange={(e) => setRemark(k, e.target.value)}
+                            className="min-h-[44px] bg-surface px-3"
+                          />
+                        </label>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-md border border-hairline bg-surface-tinted">
+                  <table className="w-full border-collapse text-sm [&_td]:px-3 [&_td]:py-1.5 [&_th]:px-3 [&_th]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-hairline">
+                    <thead>
+                      <tr className="border-b border-hairline text-start text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground [&_th]:text-start">
+                        <th scope="col">{t('application.clearance.department', { defaultValue: 'Department' })}</th>
+                        <th scope="col">{t('application.clearance.item', { defaultValue: 'Item' })}</th>
+                        <th scope="col" className="w-32">{t('application.clearance.status', { defaultValue: 'Status' })}</th>
+                        <th scope="col">{t('application.clearance.remarks', { defaultValue: 'Remarks' })}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ROWS.map((r) => {
+                        const k = key(r)
+                        const mark = value.clearance_marks[k]
+                        const remark = value.clearance_remarks[k] ?? ''
+                        return (
+                          <tr key={k}>
+                            <td className="text-xs text-muted-foreground">
+                              {t(`application.clearance.departments.${slug(r.department)}`, {
+                                defaultValue: r.department,
+                              })}
+                            </td>
+                            <td className="text-foreground">
+                              {t(`application.clearance.items.${slug(r.item)}`, {
+                                defaultValue: r.item,
+                              })}
+                            </td>
+                            <td>
+                              <div className="flex items-center gap-3 text-xs">
+                                <label className="flex items-center gap-1 cursor-pointer">
+                                  <input
+                                    type="radio"
+                                    name={`${name}-${k}`}
+                                    checked={mark === true}
+                                    onChange={() => setMark(k, true)}
+                                    className="h-3.5 w-3.5 shrink-0 accent-primary"
+                                  />
+                                  {t('application.clearance.yes', { defaultValue: 'Cleared' })}
+                                </label>
+                                <label className="flex items-center gap-1 cursor-pointer">
+                                  <input
+                                    type="radio"
+                                    name={`${name}-${k}`}
+                                    checked={mark === false}
+                                    onChange={() => setMark(k, false)}
+                                    className="h-3.5 w-3.5 shrink-0 accent-primary"
+                                  />
+                                  {t('application.clearance.no', { defaultValue: 'Not' })}
+                                </label>
+                              </div>
+                            </td>
+                            <td>
+                              <Input
+                                value={remark}
+                                onChange={(e) => setRemark(k, e.target.value)}
+                                className="h-8 px-2"
+                              />
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )
         }}

@@ -25,7 +25,7 @@ const STORE_TABS = [
 
 function subTabClass({ isActive }: { isActive: boolean }): string {
   return cn(
-    'inline-flex min-h-11 shrink-0 items-center border-b-2 px-3 text-[0.86em] font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+    'inline-flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 px-2.5 text-[0.86em] font-medium transition-colors motion-reduce:transition-none pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-11 md:px-3',
     isActive
       ? 'border-primary font-semibold text-primary'
       : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -37,7 +37,7 @@ export function StoreSubTabs(): React.JSX.Element {
   return (
     <nav
       aria-label={t('assets.store.tabs.aria')}
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-4 md:px-6"
+      className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-b border-border px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-6"
     >
       {STORE_TABS.map((tab) => (
         <NavLink key={tab.to} to={tab.to} end={tab.end} className={subTabClass}>
@@ -65,8 +65,8 @@ export function StoreShell({
   const { t } = useTranslation()
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
-      <section className="shrink-0 pt-4 text-white" style={{ background: 'var(--hero-grad)' }}>
-        <div className="mx-auto max-w-[1400px] px-4 pb-3 md:px-8">
+      <section className="shrink-0 pt-1.5 text-white md:pt-4" style={{ background: 'var(--hero-grad)' }}>
+        <div className="mx-auto hidden max-w-[1400px] px-4 pb-3 md:block md:px-8">
           <p className="text-[0.72em] font-semibold uppercase tracking-[0.14em] rtl:tracking-normal text-white/70">
             {t('assets.title')}
           </p>
@@ -77,19 +77,19 @@ export function StoreShell({
 
       <StoreSubTabs />
 
-      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 px-4 pb-2 pt-4 md:px-6">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pb-2 pt-2.5 sm:px-6 md:items-start md:gap-3 md:pt-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight rtl:tracking-normal text-foreground md:text-[1.55em]">
+          <h1 className="text-lg font-bold tracking-tight rtl:tracking-normal text-foreground md:text-[1.55em]">
             {title}
           </h1>
           {description && (
-            <p className="mt-1 text-[0.84em] text-muted-foreground">{description}</p>
+            <p className="mt-1 hidden text-[0.84em] text-muted-foreground md:block">{description}</p>
           )}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </header>
 
-      <div className="flex shrink-0 flex-col gap-4 px-4 pb-8 md:px-6">{children}</div>
+      <div className="flex shrink-0 flex-col gap-3 px-3 pb-8 sm:px-6 md:gap-4">{children}</div>
     </div>
   )
 }

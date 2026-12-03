@@ -10,16 +10,19 @@
  * On a coarse pointer the button is a real 44px target (a mouse keeps the compact box).
  */
 
+import { Bell } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
 
 interface Props {
+  className?: string
   count?: number
   onClick?: () => void
   /** Whether the notifications panel this button toggles is open. */
   expanded?: boolean
 }
 
-export function NavBell({ count, onClick, expanded }: Props): React.JSX.Element {
+export function NavBell({ count, onClick, expanded, className }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const showBadge = typeof count === 'number' && count > 0
   const label = showBadge ? (count > 99 ? '99+' : String(count)) : null
@@ -34,9 +37,9 @@ export function NavBell({ count, onClick, expanded }: Props): React.JSX.Element 
           ? t('appBar.notificationsUnread', { count, defaultValue: 'Notifications, {{count}} unread' })
           : t('appBar.notifications', { defaultValue: 'Notifications' })
       }
-      className="relative rounded-lg p-2 transition-colors hover:bg-surface-tinted pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:items-center pointer-coarse:justify-center"
+      className={cn("relative rounded-lg p-2 transition-colors hover:bg-surface-tinted pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:items-center pointer-coarse:justify-center", className)}
     >
-      <span className="text-[1.05em]" aria-hidden>🔔</span>
+      <Bell className="h-[20px] w-[20px]" strokeWidth={1.8} aria-hidden />
       {showBadge && (
         <span
           aria-hidden

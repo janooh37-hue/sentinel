@@ -180,20 +180,20 @@ function InlineFieldEditor({ employeeId, field, onDone }: InlineFieldEditorProps
           if (e.key === 'Escape') onDone()
         }}
         dir={isDate || isMono ? 'ltr' : undefined}
-        className="h-8 min-w-0 flex-1 basis-36 rounded-md border border-amber-300 bg-surface px-2 text-start text-[0.9em] text-foreground outline-none focus:ring-2 focus:ring-amber-400"
+        className="h-8 min-w-0 flex-1 basis-36 rounded-md border border-amber-300 bg-surface px-2 text-start text-[0.9em] text-foreground outline-none focus:ring-2 focus:ring-amber-400 pointer-coarse:min-h-[44px] pointer-coarse:px-3 pointer-coarse:text-base"
         aria-label={t(`employee.field.${field}`)}
       />
       <button
         type="submit"
         disabled={!canSave}
-        className="rounded-md bg-primary px-2.5 py-1 text-[0.78em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-50"
+        className="rounded-md bg-primary px-2.5 py-1 text-[0.78em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-50 pointer-coarse:min-h-[44px] pointer-coarse:px-4"
       >
         {t('common.save')}
       </button>
       <button
         type="button"
         onClick={onDone}
-        className="rounded-md px-2 py-1 text-[0.78em] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        className="rounded-md px-2 py-1 text-[0.78em] font-medium text-muted-foreground transition-colors hover:text-foreground pointer-coarse:min-h-[44px] pointer-coarse:px-3"
       >
         {t('common.cancel')}
       </button>
@@ -233,7 +233,8 @@ function FieldRow({
     <div
       data-field-row={field}
       className={cn(
-        'grid grid-cols-[120px_1fr] items-baseline gap-3 border-b border-hairline pb-3 pt-3 sm:grid-cols-[140px_1fr]',
+        'grid items-baseline gap-3 border-b border-hairline pb-3 pt-3 sm:grid-cols-[140px_1fr]',
+        isFixing ? 'grid-cols-1' : 'grid-cols-[120px_1fr]',
         isMiss && 'rounded-md bg-gradient-to-l from-transparent to-amber-50/60 rtl:bg-gradient-to-r',
       )}
     >
@@ -250,14 +251,14 @@ function FieldRow({
         {isFixing ? (
           <InlineFieldEditor employeeId={employee.id} field={field} onDone={onDoneFix} />
         ) : isMiss ? (
-          <span className="flex items-center gap-2.5">
+          <span className="flex flex-wrap items-center gap-2.5">
             <span className="text-[0.88em] font-semibold text-amber-600">
               {isFeminine ? t('employee.gaps.notSetF') : t('employee.gaps.notSet')}
             </span>
             {canEdit && (
               <button
                 type="button"
-                className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[0.75em] font-semibold text-amber-700 transition-colors hover:bg-amber-500/20"
+                className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[0.75em] font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
                 onClick={() => onStartFix(field)}
               >
                 {t('employee.gaps.addNow')}

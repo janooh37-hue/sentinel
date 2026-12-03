@@ -3,7 +3,7 @@
  * Transferred employee is out of the unit structure, so neither a unit count nor
  * the "Assigned x / total" line includes them.
  */
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import i18n from 'i18next'
@@ -12,8 +12,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from '@/lib/api'
 import { EmployeesOrgTreePage } from './EmployeesOrgTreePage'
 
-vi.mock('@/lib/api', () => ({ api: { listEmployees: vi.fn() } }))
-vi.mock('./OrgTreeView', () => ({ OrgTreeView: () => null }))
+vi.mock('@/lib/api', () => ({ api: { listEmployees: vi.fn(), listOrgTree: vi.fn() } }))
+vi.mock('./OrgTreeView', () => ({ OrgTreeView: ({ unit }: { unit: string }) => <div data-testid="org-tree-canvas">{unit}</div> }))
 vi.mock('@/components/employees/EmployeesSectionTabs', () => ({ EmployeesSectionTabs: () => null }))
 vi.mock('@/components/employees/useAttendanceAttention', () => ({
   useAttendanceAttention: () => ({ attention: 0 }),
@@ -31,6 +31,9 @@ const ROSTER = [
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   vi.mocked(api.listEmployees).mockResolvedValue({ items: ROSTER, total: ROSTER.length } as never)
+  vi.mocked(api.listOrgTree).mockResolvedValue([
+    { id: 'G1', name_en: 'Working One', name_ar: null, duty_unit: UNIT, duty_post: 'Gate', position: 'Guard', position_ar: null, supervisor_id: null, rank_order: 1, designation_en: null, designation_ar: null },
+  ] as never)
 })
 
 afterEach(() => {
@@ -51,4 +54,36 @@ test('a departed employee counts in neither the unit nor the total', async () =>
   expect(await screen.findByText('Assigned: 1 / 2')).toBeInTheDocument()
   const rail = screen.getByRole('navigation')
   expect(within(rail).getByRole('button', { name: new RegExp(UNIT) })).toHaveTextContent(`${UNIT}1`)
+})
+
+test('on mobile defaults to the scrollable hierarchy list and toggles to the org canvas', async () => {
+  const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    matches: query === '(max-width: 767px)',
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: () => false,
+  }))
+  try {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/employees/org-tree']}>
+          <EmployeesOrgTreePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const list = await screen.findByTestId('mobile-org-list')
+    expect(await within(list).findByRole('link', { name: /Working One/ })).toHaveAttribute('href', '/employees/G1')
+    expect(screen.queryByTestId('org-tree-canvas')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'ORG-tree' }))
+    expect(await screen.findByTestId('org-tree-canvas')).toHaveTextContent(UNIT)
+  } finally {
+    matchMedia.mockRestore()
+  }
 })

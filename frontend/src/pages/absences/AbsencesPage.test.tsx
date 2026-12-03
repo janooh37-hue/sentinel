@@ -527,3 +527,36 @@ describe('AbsencesPage', () => {
     ))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+
+  it('on mobile renders absence cards and moves creation behind a DialogShell sheet', async () => {
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query === '(max-width: 767px)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => false,
+    }))
+    try {
+      listAbsenceRegister.mockResolvedValue(REGISTER)
+      renderPage()
+      const user = userEvent.setup()
+
+      const mobileList = await screen.findByTestId('absences-mobile-list')
+      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('pick-employee')).not.toBeInTheDocument()
+
+      const checkboxes = within(mobileList).getAllByRole('checkbox', { name: /Select John Doe/ })
+      expect(checkboxes).toHaveLength(2)
+      await user.click(checkboxes[0])
+      expect(screen.getByRole('button', { name: 'Send by email (1)' })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Record absence' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByTestId('pick-employee')).toBeInTheDocument()
+    } finally {
+      matchMedia.mockRestore()
+    }
+  })

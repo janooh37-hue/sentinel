@@ -45,6 +45,47 @@ interface Entry {
 
 // Map insertion order = recency (oldest first); a touch re-inserts.
 const entries = new Map<string, Entry>()
+const cachedBlobs = new Map<string, Blob>()
+
+function rememberPdfBlob(key: string, blob: Blob): void {
+  cachedBlobs.delete(key)
+  cachedBlobs.set(key, blob)
+  while (cachedBlobs.size > PDF_DOC_CACHE_SIZE) {
+    const oldest = cachedBlobs.keys().next().value
+    if (oldest === undefined) break
+    cachedBlobs.delete(oldest)
+  }
+}
+
+function stripRevParam(url: string): string {
+  const qIndex = url.indexOf('?')
+  if (qIndex === -1) return url
+  const params = new URLSearchParams(url.slice(qIndex + 1))
+  params.delete('rev')
+  const rest = params.toString()
+  return rest ? `${url.slice(0, qIndex)}?${rest}` : url.slice(0, qIndex)
+}
+
+/**
+ * Return cached PDF bytes for a URL already loaded by `leasePdfUrl`, or
+ * `undefined` on a miss. Used by iOS standalone PWA downloads so `navigator.share`
+ * can open synchronously inside the tap gesture with zero network wait.
+ */
+export function getCachedPdfBlob(url: string): Blob | undefined {
+  const exact = cachedBlobs.get(url)
+  if (exact) return exact
+  // Callers like RecordDock hold the base `signed_pdf_url` while DocPdfCanvas
+  // leases the same endpoint with `?rev=<n>`. Only match when the caller itself
+  // carries no `rev` query param, and never across differing semantic params
+  // (`original=true`, `format=...`, `version_id=...`).
+  const qIndex = url.indexOf('?')
+  if (qIndex !== -1 && new URLSearchParams(url.slice(qIndex + 1)).has('rev')) return undefined
+  let matched: Blob | undefined
+  for (const [key, blob] of cachedBlobs) {
+    if (stripRevParam(key) === url) matched = blob
+  }
+  return matched
+}
 
 function destroyQuietly(target: { destroy: () => Promise<void> }): void {
   try {
@@ -70,6 +111,9 @@ function drop(entry: Entry): void {
  */
 export function invalidatePdfDocs(match: string | ((key: string) => boolean)): void {
   const matches = typeof match === 'string' ? (key: string) => key.startsWith(match) : match
+  for (const key of [...cachedBlobs.keys()]) {
+    if (matches(key)) cachedBlobs.delete(key)
+  }
   for (const entry of [...entries.values()]) {
     if (!matches(entry.key)) continue
     if (entry.refs === 0) {
@@ -221,7 +265,11 @@ export function leasePdfUrl(url: string, signal?: AbortSignal): Promise<PdfDocLe
     async (loadSignal) => {
       const res = await fetch(toBase64Url(url), { credentials: 'same-origin', signal: loadSignal })
       if (!res.ok) throw new PdfFetchError(res.status)
-      return base64ToBytes(await res.text())
+      const bytes = base64ToBytes(await res.text())
+      // Copy before pdf.js transfers `bytes.buffer` to its worker so iOS
+      // standalone PWA share/save can reuse the bytes synchronously on tap.
+      rememberPdfBlob(url, new Blob([bytes.slice()], { type: 'application/pdf' }))
+      return bytes
     },
     signal,
   )
@@ -240,4 +288,5 @@ export function leasePdfBase64(
 export function clearPdfDocCache(): void {
   for (const e of [...entries.values()]) drop(e)
   entries.clear()
+  cachedBlobs.clear()
 }

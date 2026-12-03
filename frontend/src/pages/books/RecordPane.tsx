@@ -91,6 +91,7 @@ import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { WordReopenButton, WordSessionActions } from '@/components/books/BookWordActions'
 import type { WordReopenTrigger } from '@/components/books/BookWordActions'
 import { WordSessionBanner } from '@/components/books/WordSessionBanner'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { reportReviewOf, sealDescriptor, signedSourceOf } from './bookStateLabel'
 import { IncludedPapersDialog } from './IncludedPapersDialog'
 import { isIncludedPapersOwner } from './includedPapersState'
@@ -507,6 +508,9 @@ export function RecordPane({
             <a
               href={book.imported_doc.download_url}
               download={book.imported_doc.filename}
+              onClick={(e) => {
+                interceptPwaFileClick(e, book.imported_doc!.download_url, book.imported_doc!.filename)
+              }}
               className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[0.85em] font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden />

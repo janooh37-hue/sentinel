@@ -413,19 +413,21 @@ function HealthTab({ ai }: { ai: Ai }): React.JSX.Element {
             ))}
           </dl>
         </section>
-        <section className="rounded-xl border border-border bg-surface p-4">
+        <section className="min-w-0 rounded-xl border border-border bg-surface p-4">
           <h2 className="mb-3 font-semibold">{t('debug.health.files')}</h2>
-          <table className={`w-full ${mono}`} dir="ltr">
-            <tbody>
-              {Object.entries(files).map(([k, f]) => (
-                <tr key={k} className="border-b border-hairline last:border-0">
-                  <td className="py-1 pe-3 text-muted-foreground">{k}</td>
-                  <td className="py-1 pe-3 text-end">{f.exists ? fmtBytes(f.size_bytes) : '—'}</td>
-                  <td className="py-1 text-muted-foreground">{f.modified ?? t('debug.missing')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className={`w-full ${mono}`} dir="ltr">
+              <tbody>
+                {Object.entries(files).map(([k, f]) => (
+                  <tr key={k} className="border-b border-hairline last:border-0">
+                    <td className="whitespace-nowrap py-1 pe-3 text-muted-foreground">{k}</td>
+                    <td className="whitespace-nowrap py-1 pe-3 text-end">{f.exists ? fmtBytes(f.size_bytes) : '—'}</td>
+                    <td className="whitespace-nowrap py-1 text-muted-foreground">{f.modified ?? t('debug.missing')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <h2 className="mb-2 mt-5 font-semibold">
             {t('debug.health.jobs')} {scheduler.running ? `(${scheduler.jobs.length})` : `— ${t('debug.health.stopped')}`}
           </h2>
@@ -552,7 +554,7 @@ function LogsTab(): React.JSX.Element {
   const sel = 'h-8 rounded-lg border border-border bg-surface px-2 text-[0.85em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label={t('debug.logs.source')} className={sel} value={source} onChange={(e) => setSource(e.target.value as DebugLogSource)}>
           <option value="app">{t('debug.logs.app')}</option>
@@ -564,7 +566,7 @@ function LogsTab(): React.JSX.Element {
             <option key={l} value={l}>{l}+</option>
           ))}
         </select>
-        <label className="relative min-w-48 flex-1">
+        <label className="relative min-w-0 w-full sm:min-w-48 sm:w-auto sm:flex-1">
           <span className="sr-only">{t('debug.logs.search')}</span>
           <Search className="pointer-events-none absolute start-2 top-2 h-4 w-4 text-muted-foreground" aria-hidden />
           <input
@@ -583,7 +585,7 @@ function LogsTab(): React.JSX.Element {
           {t('debug.logs.copyVisible')}
         </Button>
       </div>
-      <p className="text-[0.8em] text-muted-foreground" dir="ltr">
+      <p className="break-all text-[0.8em] text-muted-foreground" dir="ltr">
         {logs.data ? `${logs.data.path} · ${fmtBytes(logs.data.size_bytes)} · ${logs.data.entries.length} lines` : ' '}
       </p>
       <div
@@ -592,7 +594,7 @@ function LogsTab(): React.JSX.Element {
           const b = e.currentTarget
           stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40
         }}
-        className={`h-[65vh] overflow-auto rounded-xl border border-border bg-background p-3 ${mono}`}
+        className={`h-[65vh] max-w-full overflow-auto rounded-xl border border-border bg-background p-3 ${mono}`}
         dir="ltr"
         role="log"
         aria-live="off"
@@ -600,7 +602,7 @@ function LogsTab(): React.JSX.Element {
         {logs.error ? <p className="text-destructive">{apiErrorMessage(logs.error)}</p> : null}
         {logs.data?.entries.length === 0 ? <p className="text-muted-foreground">{t('debug.logs.empty')}</p> : null}
         {logs.data?.entries.map((e, i) => (
-          <div key={i} className="whitespace-pre-wrap break-words border-b border-hairline/50 py-0.5 hover:bg-surface-tinted">
+          <div key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere] border-b border-hairline/50 py-0.5 hover:bg-surface-tinted">
             <span className="text-faint">{e.ts?.slice(5, 19).replace('T', ' ') ?? ''} </span>
             <span className={LEVEL_CLS[e.level] ?? ''}>{e.level.padEnd(7)} </span>
             <span className="text-primary">{e.logger} </span>
@@ -622,7 +624,7 @@ function RequestsTab(): React.JSX.Element {
   const avg = all.length ? all.reduce((s, r) => s + r.ms, 0) / all.length : 0
   const p95 = all.length ? [...all].sort((a, b) => a.ms - b.ms)[Math.floor(all.length * 0.95)]?.ms ?? 0 : 0
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3 text-[0.9em]">
         <span className="rounded-lg bg-surface px-3 py-1.5" dir="ltr">n={all.length} · avg {avg.toFixed(0)} ms · p95 {p95.toFixed(0)} ms · 5xx {all.filter((r) => r.status >= 500).length}</span>
         <label className="flex items-center gap-2">
@@ -631,7 +633,7 @@ function RequestsTab(): React.JSX.Element {
         </label>
       </div>
       <p className="text-[0.85em] text-muted-foreground">{t('debug.requests.explain')}</p>
-      <div className="max-h-[65vh] overflow-auto rounded-xl border border-border bg-surface">
+      <div className="max-h-[65vh] max-w-full overflow-auto rounded-xl border border-border bg-surface">
         <table className={`w-full ${mono}`} dir="ltr">
           <thead className="sticky top-0 bg-surface text-start text-muted-foreground">
             <tr>
@@ -668,30 +670,30 @@ export function DebugConsolePage(): React.JSX.Element {
   const errCount = (issues.data ?? []).filter((i) => i.level === 'ERROR' || i.level === 'CRITICAL').length
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 md:p-6">
+    <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-4 p-4 md:p-6">
         <header className="flex items-center gap-3">
-          <Activity className="h-6 w-6 text-primary" aria-hidden />
-          <div>
+          <Activity className="h-6 w-6 shrink-0 text-primary" aria-hidden />
+          <div className="min-w-0">
             <h1 className="text-[1.4em] font-bold">{t('debug.title')}</h1>
             <p className="text-[0.9em] text-muted-foreground">{t('debug.subtitle')}</p>
           </div>
         </header>
         <DiagnosisPanel ai={ai} />
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList>
-            <TabsTrigger value="health">{t('debug.tabs.health')}</TabsTrigger>
-            <TabsTrigger value="issues">
+        <Tabs value={tab} onValueChange={setTab} className="min-w-0">
+          <TabsList className="flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <TabsTrigger value="health" className="shrink-0 pointer-coarse:min-h-[44px]">{t('debug.tabs.health')}</TabsTrigger>
+            <TabsTrigger value="issues" className="shrink-0 pointer-coarse:min-h-[44px]">
               {t('debug.tabs.issues')}
               {errCount ? <span className="ms-1.5 rounded-full bg-destructive px-1.5 text-[0.75em] text-destructive-foreground">{errCount}</span> : null}
             </TabsTrigger>
-            <TabsTrigger value="logs">{t('debug.tabs.logs')}</TabsTrigger>
-            <TabsTrigger value="requests">{t('debug.tabs.requests')}</TabsTrigger>
+            <TabsTrigger value="logs" className="shrink-0 pointer-coarse:min-h-[44px]">{t('debug.tabs.logs')}</TabsTrigger>
+            <TabsTrigger value="requests" className="shrink-0 pointer-coarse:min-h-[44px]">{t('debug.tabs.requests')}</TabsTrigger>
           </TabsList>
-          <TabsContent value="health" className="pt-4"><HealthTab ai={ai} /></TabsContent>
-          <TabsContent value="issues" className="pt-4"><IssuesTab ai={ai} /></TabsContent>
-          <TabsContent value="logs" className="pt-4"><LogsTab /></TabsContent>
-          <TabsContent value="requests" className="pt-4"><RequestsTab /></TabsContent>
+          <TabsContent value="health" className="min-w-0 pt-4"><HealthTab ai={ai} /></TabsContent>
+          <TabsContent value="issues" className="min-w-0 pt-4"><IssuesTab ai={ai} /></TabsContent>
+          <TabsContent value="logs" className="min-w-0 pt-4"><LogsTab /></TabsContent>
+          <TabsContent value="requests" className="min-w-0 pt-4"><RequestsTab /></TabsContent>
         </Tabs>
       </div>
     </div>
