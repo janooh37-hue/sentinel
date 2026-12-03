@@ -32,6 +32,8 @@ jobs:
         run: python scripts/check_numbering.py
       - name: Claude Code skill pointers match .agents/skills
         run: python scripts/sync_claude_skills.py --check
+      - name: Tracked backend/app/static copies match frontend/public
+        run: python scripts/check_static_sync.py
       - name: ruff check
         run: ruff check --output-format github .
       # ponytail: main still has ~190 unformatted files, so only files the PR
