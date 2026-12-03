@@ -351,6 +351,10 @@
     "toastServerError": "The request could not be completed",
     "forbiddenError": "You don't have permission for this"
   },
+  "homeScreenIcon": {
+    "title": "New GSSG logo",
+    "instructions": "If your Home Screen still shows the old icon, remove the app from your Home Screen, then open the site in Safari. Tap “Share,” then “Add to Home Screen.” Your saved records are kept. You may need to sign in again."
+  },
   "a11y": {
     "skipToContent": "Skip to main content"
   },

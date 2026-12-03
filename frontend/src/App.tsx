@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocati
 
 import { AppToaster } from '@/components/shell/AppToaster'
 import { BottomTabBar } from '@/components/shell/BottomTabBar'
+import { HomeScreenIconNotice } from '@/components/shell/HomeScreenIconNotice'
 import { LockOverlay } from '@/components/shell/LockOverlay'
 import { MobileTopBar } from '@/components/shell/MobileTopBar'
 import { NavDrawer } from '@/components/shell/NavDrawer'
@@ -25,6 +26,7 @@ import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { useHomeScreenIconNotice } from '@/lib/useHomeScreenIconNotice'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { ATTENDANCE_ROSTER_CAPS } from '@/lib/workforceAttendance'
 import { DEFAULT_IDLE_LOCK_SECONDS, useLockState } from '@/lib/useLockState'
@@ -221,6 +223,7 @@ function LegacyApplicationRedirect(): React.JSX.Element {
 function Shell(): React.JSX.Element {
   const { t } = useTranslation()
   const { status, logout, user } = useAuth()
+  const dismissIconNotice = useHomeScreenIconNotice()
   const lockTimeoutMs = (user?.idle_lock_seconds ?? DEFAULT_IDLE_LOCK_SECONDS) * 1000
   const { locked, lock, unlock } = useLockState(status === 'authed', lockTimeoutMs)
   const navigate = useNavigate()
@@ -269,6 +272,7 @@ function Shell(): React.JSX.Element {
   if (status === 'anon') {
     return (
       <>
+        {dismissIconNotice && <HomeScreenIconNotice onDismiss={dismissIconNotice} />}
         <LoginPage />
         <AppToaster />
       </>
@@ -308,6 +312,7 @@ function Shell(): React.JSX.Element {
             onSignOut={() => void logout()}
           />
         )}
+        {dismissIconNotice && <HomeScreenIconNotice onDismiss={dismissIconNotice} />}
         <div className="flex flex-1 overflow-hidden">
           <Suspense fallback={<PageSuspenseFallback />}>
             {/* Route-keyed entrance: remounting on pathname change replays the
