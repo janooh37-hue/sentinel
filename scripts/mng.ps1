@@ -455,6 +455,8 @@ function Invoke-MngServiceCommand([string] $Verb) {
 
 
 function Set-MngServiceRunning([bool] $Running) {
+    # Windows PowerShell 5.1 does not load this assembly in an ssh session.
+    Add-Type -AssemblyName System.ServiceProcess
     $controller = [System.ServiceProcess.ServiceController]::new($Service)
     try {
         $desired = if ($Running) { 'Running' } else { 'Stopped' }

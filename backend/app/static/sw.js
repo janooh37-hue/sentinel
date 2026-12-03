@@ -1,12 +1,17 @@
 // GSSG Manager service worker.
-// Task 1: install/activate skeleton.
-// Push handlers (Task 2) added below.
+const OFFLINE_CACHE = 'gssg-offline-v1'
 
-self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(OFFLINE_CACHE)
+    await cache.add('/offline.html')
+    await self.skipWaiting()
+  })())
+})
 
 // Hashed build assets (/assets/*) are content-addressed and immutable, so
 // they are cached cache-first under a versioned name. Everything else —
-// navigations, /api/ — falls through to the network untouched.
+// /api/ and HR data — is never cached. Navigations get a static offline fallback.
 const ASSETS_CACHE = 'gssg-assets-v1'
 
 self.addEventListener('activate', (e) =>
@@ -16,7 +21,8 @@ self.addEventListener('activate', (e) =>
       const keys = await caches.keys()
       await Promise.all(
         keys
-          .filter((k) => k.startsWith('gssg-assets-') && k !== ASSETS_CACHE)
+          .filter((k) => (k.startsWith('gssg-assets-') && k !== ASSETS_CACHE) ||
+            (k.startsWith('gssg-offline-') && k !== OFFLINE_CACHE))
           .map((k) => caches.delete(k)),
       )
       await self.clients.claim()
@@ -26,6 +32,21 @@ self.addEventListener('activate', (e) =>
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin ||
+      url.pathname === '/api' || url.pathname.startsWith('/api/')) return
+  if (event.request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        return await fetch(event.request)
+      } catch (error) {
+        const fallback = await caches.match('/offline.html')
+        if (fallback) return fallback
+        throw error
+      }
+    })())
+    return
+  }
+
   if (
     event.request.method !== 'GET' ||
     url.origin !== self.location.origin ||
