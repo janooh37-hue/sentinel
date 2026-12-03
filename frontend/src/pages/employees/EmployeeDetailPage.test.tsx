@@ -398,8 +398,8 @@ test('uses a localized Arabic day unit for the leaves tab count instead of Engli
   renderPage()
 
   const chips = await screen.findByTestId('tab-chips')
-  expect(chips.dataset.leaves).not.toContain('d')
-  expect(chips.dataset.leaves).toContain('5')
+  // Latin digit, then an Arabic day unit (CLDR's narrow form, e.g. "5 ي").
+  expect(chips.dataset.leaves).toMatch(/^5\s*[\u0600-\u06FF]+$/u)
 })
 
 function mockBelowLg() {

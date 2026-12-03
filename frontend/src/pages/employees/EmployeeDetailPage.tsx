@@ -91,10 +91,13 @@ function useIsBelowLg(): boolean {
 
 function formatCompactDays(days: number, language: string): string {
   try {
+    // Latin digits in Arabic too, like the rest of the app; the default
+    // numbering for 'ar' differs between ICU builds (5 vs ٥).
     return new Intl.NumberFormat(language || 'en', {
       style: 'unit',
       unit: 'day',
       unitDisplay: 'narrow',
+      numberingSystem: 'latn',
     }).format(days)
   } catch {
     return String(days)
