@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const STORAGE_KEY = 'gssg.locked'
-const ACTIVITY_KEY = 'gssg.lastActivity'
+export const ACTIVITY_KEY = 'gssg.lastActivity'
 
 export const DEFAULT_IDLE_LOCK_SECONDS = 1800
 export const LOCK_TIMER_OPTIONS = [30, 60, 120, 300, 900, 1800] as const
