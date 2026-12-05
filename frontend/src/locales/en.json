@@ -6637,7 +6637,22 @@
       "reviewLeave": "Review leave records",
       "seeAll": "See all",
       "calm": "Quiet day. {{n}} staff not on leave, nothing returning today.",
-      "calmUpcoming": "{{n}} returning later this week."
+      "calmUpcoming": "{{n}} returning later this week.",
+      "onDuty": {
+        "label": "On duty now",
+        "loading": "Checking company schedule…",
+        "empty": "No on-duty company in your scope",
+        "unavailable": "Company schedule unavailable"
+      },
+      "weather": {
+        "show": "Show local weather",
+        "hide": "Hide local weather",
+        "enable": "Enable weather",
+        "loading": "Checking weather…",
+        "temperature": "<reading>{{value}}°</reading>C",
+        "unavailable": "Weather unavailable",
+        "disclosure": "BigDataCloud estimates your location from your IP address. Open-Meteo receives the approximate coordinates for the forecast. No GPS is used. This choice applies only to your Dashboard in this browser."
+      }
     },
     "myWidgets": "My Widgets",
     "viewAll": "View All",

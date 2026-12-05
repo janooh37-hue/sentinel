@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from itertools import groupby
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -688,11 +689,13 @@ def _next_shift(
     if not eligible_employees:
         return empty
 
-    memberships = list(
-        db.scalars(
-            select(WorkCrewMembership).where(WorkCrewMembership.employee_id.in_(eligible_employees))
-        )
-    )
+    memberships_by_crew: dict[int, list[WorkCrewMembership]] = defaultdict(list)
+    for membership in db.scalars(
+        select(WorkCrewMembership).where(WorkCrewMembership.employee_id.in_(eligible_employees))
+    ):
+        memberships_by_crew[membership.crew_id].append(membership)
+    if not memberships_by_crew:
+        return empty
     occurrences = list(
         db.scalars(
             select(WorkShiftOccurrence)
@@ -701,38 +704,30 @@ def _next_shift(
             .limit(256)
         )
     )
-    if not occurrences:
-        return empty
-
-    shifts = {
-        shift.id: shift
-        for shift in db.scalars(
-            select(WorkShiftDefinition).where(
-                WorkShiftDefinition.id.in_({row.shift_definition_id for row in occurrences})
-            )
-        )
-    }
-
-    for start_at in dict.fromkeys(row.starts_at for row in occurrences):
-        group = [row for row in occurrences if row.starts_at == start_at]
-        scheduled_ids = {
-            membership.employee_id
-            for occurrence in group
-            for membership in memberships
-            if _membership_covers(membership, occurrence)
-        }
-        if not scheduled_ids:
+    for start_at, simultaneous in groupby(occurrences, key=lambda row: row.starts_at):
+        group: list[WorkShiftOccurrence] = []
+        scheduled_ids: set[str] = set()
+        for occurrence in simultaneous:
+            in_scope = False
+            for membership in memberships_by_crew.get(occurrence.crew_id, ()):
+                if _membership_covers(membership, occurrence):
+                    scheduled_ids.add(membership.employee_id)
+                    in_scope = True
+            if in_scope:
+                group.append(occurrence)
+        if not group:
             continue
+
         leave_by_employee = _live_leaves(
             db,
             operational_date=group[0].operational_date,
         )
         shift_codes = sorted(
-            {
-                shifts[row.shift_definition_id].code
-                for row in group
-                if row.shift_definition_id in shifts
-            }
+            db.scalars(
+                select(WorkShiftDefinition.code).where(
+                    WorkShiftDefinition.id.in_({row.shift_definition_id for row in group})
+                )
+            )
         )
         return {
             "starts_at": start_at,

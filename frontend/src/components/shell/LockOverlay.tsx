@@ -2,18 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import {
-  Cloud,
-  CloudFog,
-  CloudLightning,
-  CloudRain,
-  CloudSnow,
-  Eye,
-  EyeOff,
-  Loader2,
-  Moon,
-  Sun,
-} from 'lucide-react'
+import { Eye, EyeOff, Loader2 } from 'lucide-react'
+import { WeatherCondition, WeatherGlyph } from '@/components/WeatherCondition'
+import { WorkforceCrewNames } from '@/components/WorkforceCrewNames'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -22,16 +13,17 @@ import {
   type ApprovalSummaryResponse,
   type ExpirySummary,
   type UnreadRecentResponse,
-  type WorkforceCrewName,
   type WorkforceSnapshot,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
-import { loadLockWeather, weatherCategory, type LockWeather } from '@/lib/lockWeather'
+import { weatherCategory, type LockWeather } from '@/lib/lockWeather'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIdentity } from '@/lib/useIdentity'
+import { formatWeatherNumber, useLocalWeather } from '@/lib/useLocalWeather'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { DEFAULT_IDLE_LOCK_SECONDS, LOCK_LAYOUTS } from '@/lib/useLockState'
 import type { LockLayout } from '@/lib/useLockState'
+import { useWorkforceGlance } from '@/lib/workforceGlance'
 
 import './LockOverlay.css'
 
@@ -39,8 +31,6 @@ interface LockOverlayProps {
   onUnlocked: () => void
   onSignOut: () => void
 }
-
-const WEATHER_STALE_MS = 30 * 60_000
 
 function formatInstant(
   value: string | null | undefined,
@@ -51,7 +41,8 @@ function formatInstant(
   return new Intl.DateTimeFormat(locale, {
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
+    numberingSystem: 'latn',
     timeZone,
   }).format(new Date(value))
 }
@@ -64,24 +55,6 @@ function formatRange(
 ): string | null {
   if (!start || !end) return null
   return `${formatInstant(start, locale, timeZone)} – ${formatInstant(end, locale, timeZone)}`
-}
-
-function WeatherGlyph({ weather }: { weather: LockWeather }): React.JSX.Element {
-  const className = 'lock-weather-glyph'
-  switch (weatherCategory(weather.weatherCode)) {
-    case 'clear':
-      return weather.isDay ? <Sun className={className} /> : <Moon className={className} />
-    case 'fog':
-      return <CloudFog className={className} />
-    case 'rain':
-      return <CloudRain className={className} />
-    case 'snow':
-      return <CloudSnow className={className} />
-    case 'storm':
-      return <CloudLightning className={className} />
-    default:
-      return <Cloud className={className} />
-  }
 }
 
 function TimeBlock({ now, isAr }: { now: Date; isAr: boolean }): React.JSX.Element {
@@ -135,19 +108,15 @@ function DigestList({
   )
 }
 
-function crewNames(crews: readonly WorkforceCrewName[] | undefined, isAr: boolean): string[] {
-  return (crews ?? []).map(
-    (crew) => (isAr ? crew.name_ar || crew.name_en : crew.name_en || crew.name_ar) || crew.code,
-  )
-}
-
 function OperationsBlock({
   snapshot,
+  currentShiftEnded,
   weather,
   digest,
   isAr,
 }: {
   snapshot: WorkforceSnapshot | null
+  currentShiftEnded: boolean
   weather: LockWeather | null
   digest: Array<{ key: 'approvals' | 'inbox' | 'expiry'; count: number }>
   isAr: boolean
@@ -155,45 +124,32 @@ function OperationsBlock({
   const { t } = useTranslation()
   const locale = isAr ? 'ar-AE' : 'en-GB'
   const timeZone = snapshot?.timezone ?? 'Asia/Dubai'
-  const weatherNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
-  const currentShiftCode = snapshot?.self?.shift_code?.trim() || null
-  const currentCrewNames = crewNames(snapshot?.current_shift.crews, isAr)
-  const nextCrewNames = crewNames(snapshot?.next_shift.crews, isAr)
-  const nextShiftCodes = (snapshot?.next_shift.shift_code ?? '')
-    .split(',')
-    .map((code) => code.trim())
-    .filter((code) => code.length > 0)
-  const currentShiftLabel =
-    currentCrewNames.length > 0
-      ? currentCrewNames.join(' · ')
-      : currentShiftCode
-        ? t(`attendance.shift.${currentShiftCode}`, currentShiftCode)
-        : null
-  const nextShiftLabel =
-    nextCrewNames.length > 0
-      ? nextCrewNames.join(' · ')
-      : nextShiftCodes.length > 0
-        ? nextShiftCodes.map((code) => t(`attendance.shift.${code}`, code)).join(' · ')
-        : null
-  const currentRange = formatRange(
+  const category = weather ? weatherCategory(weather.weatherCode) : null
+  const currentCrews = snapshot?.current_shift.crews
+  const currentShiftCode = currentCrews?.length ? null : snapshot?.self?.shift_code?.trim()
+  const currentShiftLabel = currentShiftCode ? t(`attendance.shift.${currentShiftCode}`, currentShiftCode) : null
+  const currentRange = currentCrews?.length || currentShiftLabel ? null : formatRange(
     snapshot?.self?.scheduled_start_at ?? snapshot?.current_shift.starts_at,
     snapshot?.self?.scheduled_end_at ?? snapshot?.current_shift.ends_at,
     locale,
     timeZone,
   )
-  const nextRange = formatRange(
-    snapshot?.next_shift.starts_at,
-    snapshot?.next_shift.ends_at,
-    locale,
-    timeZone,
+  const nextShift = snapshot?.next_shift
+  const nextCrews = nextShift?.crews
+  const nextShiftLabel = !nextCrews?.length && nextShift?.shift_code
+    ? nextShift.shift_code.split(',').map((code) => code.trim()).filter(Boolean)
+      .map((code) => t(`attendance.shift.${code}`, code)).join(' · ')
+    : null
+  const hasNextLabel = Boolean(nextCrews?.length || nextShiftLabel)
+  const nextRange = hasNextLabel ? null : formatRange(
+    nextShift?.starts_at, nextShift?.ends_at, locale, timeZone,
   )
-  const nextStart = formatInstant(snapshot?.next_shift.starts_at, locale, timeZone)
-  const nextStartLabel =
-    nextShiftLabel && nextStart ? t('lockScreen.startsAt', { time: nextStart }) : null
-  const nextStartParts =
-    nextStartLabel && nextStart ? nextStartLabel.split(nextStart) : null
-  const hasCurrentShift = currentShiftLabel !== null || currentRange !== null
-  const hasNextShift = nextShiftLabel !== null || nextRange !== null
+  const nextStart = hasNextLabel ? formatInstant(nextShift?.starts_at, locale, timeZone) : null
+  const nextStartParts = nextStart
+    ? t('lockScreen.startsAt', { time: nextStart }).split(nextStart)
+    : null
+  const hasCurrentShift = !currentShiftEnded && Boolean(currentCrews?.length || currentShiftLabel || currentRange)
+  const hasNextShift = hasNextLabel || nextRange !== null
   const hasShift = hasCurrentShift || hasNextShift
   const sectionCount = Number(hasShift) + Number(digest.length > 0) + Number(weather !== null)
   if (!hasShift && !weather && digest.length === 0) return null
@@ -210,11 +166,10 @@ function OperationsBlock({
             <div className="lock-metric">
               <span className="lock-eyebrow">{t('lockScreen.onDutyNow')}</span>
               <strong>
-                {currentShiftLabel ? (
-                  <bdi>{currentShiftLabel}</bdi>
-                ) : (
-                  currentRange && <bdi dir="ltr">{currentRange}</bdi>
-                )}
+                {currentCrews?.length
+                  ? <WorkforceCrewNames crews={currentCrews} isAr={isAr} />
+                  : currentShiftLabel ? <bdi>{currentShiftLabel}</bdi>
+                    : <bdi dir="ltr">{currentRange}</bdi>}
               </strong>
               <small>{t('lockScreen.currentShift')}</small>
             </div>
@@ -223,11 +178,10 @@ function OperationsBlock({
             <div className="lock-metric">
               <span className="lock-eyebrow">{t('lockScreen.nextShift')}</span>
               <strong>
-                {nextShiftLabel ? (
-                  <bdi>{nextShiftLabel}</bdi>
-                ) : (
-                  nextRange && <bdi dir="ltr">{nextRange}</bdi>
-                )}
+                {nextCrews?.length
+                  ? <WorkforceCrewNames crews={nextCrews} isAr={isAr} />
+                  : nextShiftLabel ? <bdi>{nextShiftLabel}</bdi>
+                    : <bdi dir="ltr">{nextRange}</bdi>}
               </strong>
               {nextStartParts && nextStart && (
                 <small>
@@ -243,32 +197,32 @@ function OperationsBlock({
 
       <DigestList digest={digest} />
 
-      {weather && (
+      {weather && category && (
         <div className="lock-weather">
           <span className="lock-eyebrow">{t('lockScreen.weather.title')}</span>
           <div className="lock-weather-main">
             <strong>
-              <bdi dir="ltr">{weatherNumber.format(weather.temperatureC)}°</bdi>
+              <bdi dir="ltr">{formatWeatherNumber(weather.temperatureC)}°</bdi>
             </strong>
-            <WeatherGlyph weather={weather} />
+            <WeatherGlyph category={category} isDay={weather.isDay} className="lock-weather-glyph" />
           </div>
           <span className="lock-weather-condition">
-            {t(`lockScreen.weather.${weatherCategory(weather.weatherCode)}`)} · {weather.location}
+            <WeatherCondition category={category} location={weather.location} />
           </span>
           <small className="lock-weather-stats">
             <span>
               {t('lockScreen.weather.high')}{' '}
-              <bdi dir="ltr">{weatherNumber.format(weather.highC)}°</bdi>
+              <bdi dir="ltr">{formatWeatherNumber(weather.highC)}°</bdi>
             </span>
             <span aria-hidden="true">·</span>
             <span>
               {t('lockScreen.weather.low')}{' '}
-              <bdi dir="ltr">{weatherNumber.format(weather.lowC)}°</bdi>
+              <bdi dir="ltr">{formatWeatherNumber(weather.lowC)}°</bdi>
             </span>
             <span aria-hidden="true">·</span>
             <span>
               {t('lockScreen.weather.humidity')}{' '}
-              <bdi dir="ltr">{weatherNumber.format(weather.humidity)}%</bdi>
+              <bdi dir="ltr">{formatWeatherNumber(weather.humidity)}%</bdi>
             </span>
           </small>
         </div>
@@ -337,7 +291,6 @@ export function LockOverlay({ onUnlocked, onSignOut }: LockOverlayProps): React.
 function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
-  const locale = isAr ? 'ar' : 'en'
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -351,21 +304,16 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
   const queryClient = useQueryClient()
 
   const { user } = useAuth()
-  const fleet = scopedRoleOf(user) === 'fleet_reporter'
+  const scopedRole = scopedRoleOf(user)
+  const fleet = scopedRole === 'fleet_reporter'
   const layout: LockLayout = LOCK_LAYOUTS.includes(user?.lock_layout as LockLayout)
     ? (user?.lock_layout as LockLayout)
     : 'band'
   const { identity } = useIdentity()
-  const { has } = useCapabilities()
-  const canViewWorkforce = !fleet && (has('workforce.self.view') || has('workforce.dashboard.view'))
-
-  const workforceQuery = useQuery({
-    queryKey: ['workforce', 'snapshot'],
-    queryFn: api.getWorkforceSnapshot,
-    enabled: canViewWorkforce,
-    staleTime: 60_000,
-    retry: false,
-  })
+  const { has, isLoading: capabilitiesLoading } = useCapabilities()
+  const { snapshot, currentShiftEnded } = useWorkforceGlance(
+    scopedRole !== null || capabilitiesLoading ? null : user, has,
+  )
   const activityQuery = useQuery({
     queryKey: ['lock-screen', 'doc-activity'],
     queryFn: api.getMyDocumentActivity,
@@ -373,13 +321,7 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
     staleTime: 60_000,
     retry: false,
   })
-  const weatherQuery = useQuery({
-    queryKey: ['lock-screen', 'weather', locale],
-    queryFn: ({ signal }) => loadLockWeather(locale, signal),
-    staleTime: WEATHER_STALE_MS,
-    gcTime: WEATHER_STALE_MS * 2,
-    retry: false,
-  })
+  const weatherQuery = useLocalWeather(isAr)
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 30_000)
@@ -475,8 +417,8 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
                 : 'lockScreen.cheer.evening',
           )
   const cheerMilestone = documentsToday !== undefined && documentsToday >= 5
-  const shiftStart = workforceQuery.data?.self?.scheduled_start_at
-  const shiftEnd = workforceQuery.data?.self?.scheduled_end_at
+  const shiftStart = snapshot?.self?.scheduled_start_at
+  const shiftEnd = snapshot?.self?.scheduled_end_at
   let shiftRemainingMinutes: number | null = null
   if (shiftStart && shiftEnd) {
     const startMs = new Date(shiftStart).getTime()
@@ -591,7 +533,8 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
         </form>
 
         <OperationsBlock
-          snapshot={canViewWorkforce ? (workforceQuery.data ?? null) : null}
+          snapshot={snapshot ?? null}
+          currentShiftEnded={currentShiftEnded}
           weather={weatherQuery.data ?? null}
           digest={layout === 'console' ? [] : digest}
           isAr={isAr}

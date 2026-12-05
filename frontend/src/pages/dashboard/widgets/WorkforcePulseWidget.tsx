@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next'
 
 import { WidgetFrame, WIDGET_SUPPORT } from '@/components/dashboard/WidgetFrame'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { workforceAccessOptions, workforceSnapshotOptions } from '@/lib/workforceGlance'
 import { AttendanceStatusDot } from '@/pages/employees/attendance/AttendanceStatusDot'
 import { attendanceStatusLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import { useDashboardRuntime } from './dashboardWidgetContext'
@@ -33,17 +33,14 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const canView = has('workforce.self.view') || has('workforce.dashboard.view')
   const accessQuery = useQuery({
-    queryKey: ['workforce', 'access'],
-    queryFn: api.getWorkforceAccess,
+    ...workforceAccessOptions(),
     enabled: canView,
-    staleTime: 60_000,
   })
   const canRequestSnapshot = canView && accessQuery.data != null && accessQuery.data.workforce_access_tier !== 'none'
   const snapshotQuery = useQuery({
-    queryKey: ['workforce', 'snapshot'],
-    queryFn: api.getWorkforceSnapshot,
+    ...workforceSnapshotOptions(),
     enabled: canRequestSnapshot,
-    staleTime: 60_000,
+    select: ({ snapshot }) => snapshot,
   })
   const state: PulseState | null = !capabilitiesLoading && (!canView || accessQuery.data?.workforce_access_tier === 'none')
     ? { kind: 'no_scope' }
