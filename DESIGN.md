@@ -1820,12 +1820,11 @@ above it. While `isLoading && !name`:
   same scope, until a confirmed shift end. A failed refresh or scope change
   clears the old names; an empty scope result or unavailable schedule has
   its own neutral message.
-- Local weather is off on the Dashboard until enabled. The in-flow weather
-  disclosure names BigDataCloud (approximate IP location) and Open-Meteo
-  (coordinates for the forecast) before any Dashboard lookup. The preference
-  is account-specific in the current browser, independently of lock-screen
-  weather and workforce access. The badge shows temperature, condition and
-  place when available; its eye-off control hides Dashboard weather again.
+- The weather badge is display-only. Use the profile menu to show or hide
+  Dashboard weather. It starts off; before enabling it the menu explains
+  BigDataCloud's IP-based location estimate and the coordinates sent to
+  Open-Meteo. The choice is per account in the current browser and does not
+  change lock-screen weather or workforce access. Hiding removes the badge.
 
 **Dark theme:** hero gradient deepens (`--hero-grad` flips to its dark
 recipe). Text stays explicit `text-white`. Skeleton bar uses `bg-white/20`

@@ -6645,8 +6645,8 @@
         "unavailable": "Company schedule unavailable"
       },
       "weather": {
-        "show": "Show local weather",
-        "hide": "Hide local weather",
+        "show": "Show local weather on Dashboard",
+        "hide": "Hide local weather on Dashboard",
         "enable": "Enable weather",
         "loading": "Checking weather…",
         "temperature": "<reading>{{value}}°</reading>C",

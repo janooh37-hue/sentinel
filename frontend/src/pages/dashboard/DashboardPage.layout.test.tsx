@@ -9,6 +9,7 @@ import type { DashboardLayout, DashboardSummary, WorkforceAccess, WorkforceSnaps
 import type * as ApiModule from '@/lib/api'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
 import * as weather from '@/lib/lockWeather'
+import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
 import type { WidgetProps } from './widgets/types'
 import { DEFAULT_LAYOUT, packLayout } from '@/lib/dashboardLayout'
 import { DashboardPage } from './DashboardPage'
@@ -65,8 +66,11 @@ vi.mock('@/components/refresh/PullToRefresh', () => ({ PullToRefresh: ({ childre
 vi.mock('@/components/refresh/RefreshButton', () => ({ RefreshButton: () => null }))
 
 const mockedApi = vi.mocked(api)
-function renderPage(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
-  return { queryClient, ...render(<QueryClientProvider client={queryClient}><MemoryRouter><DashboardPage onNavigate={vi.fn()} /></MemoryRouter></QueryClientProvider>) }
+function renderPage(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }), withProfile = false) {
+  return { queryClient, ...render(<QueryClientProvider client={queryClient}><MemoryRouter>
+    {withProfile && state.user && <DashboardWeatherControl accountId={state.user.id} />}
+    <DashboardPage onNavigate={vi.fn()} />
+  </MemoryRouter></QueryClientProvider>) }
 }
 async function customize() {
   const button = await screen.findByRole('button', { name: 'Customize' })
@@ -311,32 +315,33 @@ describe('packed per-user dashboard', () => {
     state.denied.add('workforce.self.view')
     const loadWeather = vi.spyOn(weather, 'loadLockWeather').mockResolvedValue(LOCAL_WEATHER)
     try {
-      const first = renderPage()
-      await userEvent.click(screen.getByRole('button', { name: 'Show local weather' }))
+      const first = renderPage(undefined, true)
+      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
       expect(screen.getByText(/BigDataCloud.*IP address.*Open-Meteo/)).toBeVisible()
       expect(loadWeather).not.toHaveBeenCalled()
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
       expect(loadWeather).not.toHaveBeenCalled()
-      await userEvent.click(screen.getByRole('button', { name: 'Show local weather' }))
+      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
       await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
       expect(await screen.findByText('28°')).toBeVisible()
       expect(screen.getByText('Al Wathba')).toBeVisible()
       first.unmount()
 
       state.user = { id: 2 }
-      const second = renderPage(first.queryClient)
-      expect(screen.getByRole('button', { name: 'Show local weather' })).toBeVisible()
+      const second = renderPage(first.queryClient, true)
+      expect(screen.getByRole('button', { name: /Show local weather/ })).toBeVisible()
       expect(screen.queryByText('28°')).not.toBeInTheDocument()
       expect(loadWeather).toHaveBeenCalledTimes(1)
       second.unmount()
 
       state.user = { id: 1 }
-      const reloaded = renderPage()
+      const reloaded = renderPage(undefined, true)
       expect(await screen.findByText('28°')).toBeVisible()
-      await userEvent.click(screen.getByRole('button', { name: 'Hide local weather' }))
+      await userEvent.click(screen.getByRole('button', { name: /Hide local weather/ }))
+      expect(screen.queryByText('28°')).not.toBeInTheDocument()
       reloaded.unmount()
       renderPage()
-      expect(screen.getByRole('button', { name: 'Show local weather' })).toBeVisible()
+      expect(screen.queryByRole('button', { name: /local weather/ })).not.toBeInTheDocument()
       expect(screen.queryByText('28°')).not.toBeInTheDocument()
       expect(loadWeather).toHaveBeenCalledTimes(2)
     } finally {
@@ -353,14 +358,14 @@ describe('packed per-user dashboard', () => {
       }, { once: true })),
     )
     try {
-      renderPage()
-      await userEvent.click(screen.getByRole('button', { name: 'Show local weather' }))
+      renderPage(undefined, true)
+      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
       await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
       await waitFor(() => expect(loadWeather).toHaveBeenCalledTimes(1))
-      await userEvent.click(screen.getByRole('button', { name: 'Hide local weather' }))
+      await userEvent.click(screen.getByRole('button', { name: /Hide local weather/ }))
 
       expect(aborted).toHaveBeenCalledTimes(1)
-      expect(screen.getByRole('button', { name: 'Show local weather' })).toHaveFocus()
+      expect(screen.getByRole('button', { name: /Show local weather/ })).toHaveFocus()
     } finally {
       loadWeather.mockRestore()
     }
@@ -370,13 +375,13 @@ describe('packed per-user dashboard', () => {
     mockedApi.getWorkforceAccess.mockResolvedValue({ workforce_access_tier: 'organization', scopes: [] })
     const loadWeather = vi.spyOn(weather, 'loadLockWeather').mockResolvedValue(null)
     try {
-      renderPage()
-      await userEvent.click(screen.getByRole('button', { name: 'Show local weather' }))
+      renderPage(undefined, true)
+      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
       await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
 
       expect(await screen.findByText('Weather unavailable')).toBeVisible()
       expect(await screen.findByText('First Company')).toBeVisible()
-      expect(screen.getByRole('button', { name: 'Hide local weather' })).toBeVisible()
+      expect(screen.getByRole('button', { name: /Hide local weather/ })).toBeVisible()
     } finally {
       loadWeather.mockRestore()
     }
