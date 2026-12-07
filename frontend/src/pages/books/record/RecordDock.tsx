@@ -32,6 +32,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
+import { sendForApprovalLabelKey } from '@/components/books/book-detail-drawer-utils'
 import { WordSessionActions } from '@/components/books/BookWordActions'
 import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
@@ -214,7 +215,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           id,
           tone: 'primary',
           icon: <Send className={ICON} aria-hidden="true" />,
-          label: t(caps.isScopedRole && book.approval_state === 'returned' ? 'books.fleetReporter.resubmit' : review ? 'books.approval.sendForReview' : 'books.approval.submitForApproval'),
+          label: t(sendForApprovalLabelKey(book.approval_state, { isScopedRole: caps.isScopedRole, review })),
           onClick: () => {
             if (caps.isScopedRole) actions.submitReport(bookId)
             else actions.openOverlay('submit')
