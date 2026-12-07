@@ -268,6 +268,50 @@ export function downloadPaper(paper: Paper): void {
   downloadOrShareUrl(paper.downloadUrl, paper.filename)
 }
 
+/** Picks the primary PDF to download/print for a record (default paper if PDF, else first PDF). */
+export function pickDownloadPdf(
+  book: Pick<BookLike, 'approval_state'> & { service_id?: string },
+  papers: Paper[],
+): Paper | undefined {
+  const mainKey = defaultPaperKey(book, papers)
+  return papers.find((p) => paperKey(p) === mainKey && p.isPdf) ?? papers.find((p) => p.isPdf)
+}
+
+/** Papers for the currently displayed revision on the record page (pinned older revision vs live). */
+export function displayedPapersOf(
+  book: BookLike,
+  opts: {
+    isScopedRole: boolean
+    current?: VersionLike | null
+    liveVersion?: VersionLike | null
+    pdfUrl?: string | null
+  },
+): Paper[] {
+  const viewingLive = !opts.current || !opts.liveVersion || opts.current.version_no === opts.liveVersion.version_no
+  if (!viewingLive) {
+    return opts.pdfUrl
+      ? [{ kind: 'generated', url: opts.pdfUrl, downloadUrl: opts.pdfUrl, filename: `${book.ref_number}.pdf`, isPdf: true }]
+      : []
+  }
+  return papersOf(book, { isScopedRole: opts.isScopedRole })
+}
+
+/**
+ * Opens the record's paint-all-pages print mode in a new tab (falls back to
+ * in-tab navigation when pop-ups are blocked). Never call `useRecordPrint()`
+ * outside the record page — that would print the list.
+ */
+export function openRecordPrint(
+  bookId: number,
+  pdf: Pick<Paper, 'kind' | 'attachmentIndex'>,
+  navigate: (to: string) => void,
+): void {
+  const url = `/books/${bookId}?print=1&paper=${paperKey(pdf)}`
+  const opened = window.open(url, '_blank')
+  if (opened) opened.opener = null
+  else navigate(url)
+}
+
 /**
  * Count papers without building URL strings — for per-row chips in long lists.
  * Mirrors `papersOf`, including its `isScopedRole` rules, so every surface

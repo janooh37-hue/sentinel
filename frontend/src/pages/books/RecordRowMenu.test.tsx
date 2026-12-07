@@ -68,8 +68,13 @@ function setup(withMenu = true) {
           nav={() => ({ from: '/books', queue: [1], scrollY: 0 })}
           isScopedRole={false}
           rowMenu={withMenu ? () => [
-            { key: 'first', label: 'First action', icon: null, onSelect: onAction },
-            { key: 'second', label: 'Second action', icon: null, onSelect: onAction },
+            {
+              id: 'document',
+              items: [
+                { key: 'first', label: 'First action', icon: null, onSelect: onAction },
+                { key: 'second', label: 'Second action', icon: null, onSelect: onAction },
+              ],
+            },
           ] : undefined}
           onRowMenuOpen={onMenuOpen}
         />
