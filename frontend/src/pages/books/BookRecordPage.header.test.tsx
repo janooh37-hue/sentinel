@@ -17,6 +17,7 @@ import { RecordDeleteProvider } from './RecordDeleteProvider'
 
 const mockHas = vi.fn<(cap: string) => boolean>(() => false)
 const viewport = vi.hoisted(() => ({ mobile: false }))
+const authUser = vi.hoisted(() => ({ scoped_role: null as string | null }))
 
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof ApiModule>()
@@ -38,7 +39,7 @@ vi.mock('@/lib/api', async (orig) => {
 })
 vi.mock('@/lib/authContext', async (orig) => ({
   ...(await orig<typeof AuthContextModule>()),
-  useAuth: () => ({ status: 'authed', user: { id: 7 } }),
+  useAuth: () => ({ status: 'authed', user: { id: 7, scoped_role: authUser.scoped_role } }),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
@@ -163,6 +164,7 @@ describe('BookRecordPage — header', () => {
   })
   beforeEach(() => {
     viewport.mobile = false
+    authUser.scoped_role = null
     mockHas.mockImplementation(() => false)
     vi.mocked(api.getBook).mockReset()
     vi.mocked(api.markBookSeen).mockReset().mockResolvedValue(undefined)
@@ -237,6 +239,34 @@ describe('BookRecordPage — header', () => {
     expect(within(menu).queryByText('Link a record')).toBeNull()
     expect(within(menu).getByText('Reply')).toBeVisible()
     expect(within(menu).getByText('Create from')).toBeVisible()
+  })
+
+  it('hides View linked records from Tools and denies its URL overlay for a scoped role', async () => {
+    authUser.scoped_role = 'fleet_reporter'
+    mockHas.mockImplementation((cap) => cap === 'books.view')
+    vi.mocked(api.getBook).mockResolvedValue(fixture() as never)
+    renderRecord('/books/48?action=thread')
+    await screen.findByTestId('record-meta')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('menuitem', { name: 'Download PDF' })).toBeVisible()
+    expect(within(menu).queryByRole('menuitem', { name: /View linked records/ })).toBeNull()
+  })
+
+  it('offers one download for a signed record: Download signed, not a duplicate Download PDF', async () => {
+    const signed = fixture() as { versions: Record<string, unknown>[] }
+    vi.mocked(api.getBook).mockResolvedValue({
+      ...signed,
+      approval_state: 'approved',
+      versions: [{ ...signed.versions[0], status: 'approved', approval_steps: [], signed_pdf_url: '/api/v1/books/48/versions/5/signed-document' }],
+    } as never)
+    renderRecord('/books/48')
+    await screen.findByTestId('record-meta')
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('menuitem', { name: /Download signed/ })).toBeVisible()
+    expect(within(menu).queryByRole('menuitem', { name: 'Download PDF' })).toBeNull()
   })
 
   it('shows who created a non-Word record, with G number and date', async () => {

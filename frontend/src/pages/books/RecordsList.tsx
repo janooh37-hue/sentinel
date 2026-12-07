@@ -38,7 +38,8 @@ import { paperCountOf } from './recordPapers'
 import { openRecord, recordLinkProps, type RecordNavState } from './useRecordNavContext'
 import { serviceArtwork, serviceGlyph, useServiceLabel } from './serviceLabels'
 import { StateSeal } from './StateSeal'
-import { RecordContextMenu, RecordRowMenu, type RowMenuItem } from './RecordRowMenu'
+import type { RecordMenuGroup } from './recordMenu'
+import { RecordContextMenu, RecordRowMenu } from './RecordRowMenu'
 
 /** Parse `[token]` FTS snippet markers into React nodes with <mark>. */
 function SnippetLine({ text }: { text: string }): React.JSX.Element {
@@ -87,7 +88,7 @@ export function RecordsList({
   /** Inmate reporters see fewer papers per record; the count must match the pane. */
   isScopedRole: boolean
   /** Items for a row's ⋯ / context menu; omit to hide the menu. */
-  rowMenu?: (book: BookRead) => RowMenuItem[]
+  rowMenu?: (book: BookRead) => RecordMenuGroup[]
   /** Called as a row's menu opens (before its items render). */
   onRowMenuOpen?: (book: BookRead) => void
 }): React.JSX.Element {

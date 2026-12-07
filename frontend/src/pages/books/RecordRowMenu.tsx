@@ -2,7 +2,8 @@
  * Records page — the smart row menu (⋯ on hover/focus, right-click, Shift+F10 /
  * ContextMenu key), with the preview collapsed or open. The ⋯ and keyboard menu
  * hangs off the row's trigger; the right-click menu opens at the pointer. Items are
- * plain descriptors; the page-level hook owns the dialogs so they outlive the menu.
+ * shared descriptors (`RecordMenuGroup[]`); the page-level hook owns the dialogs so
+ * they outlive the menu.
  */
 import { useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -15,16 +16,10 @@ import { cn } from '@/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-
-export interface RowMenuItem {
-  key: string
-  label: string
-  icon: React.ReactNode
-  onSelect: () => void
-}
+import type { RecordMenuGroup } from './recordMenu'
+import { RecordMenuItems } from './RecordMenuItems'
 
 /** The menu's items; Escape returns focus to `returnFocusRef` when it is set. */
 function RowMenuContent({
@@ -34,7 +29,7 @@ function RowMenuContent({
   returnFocusRef,
 }: {
   book: BookRead
-  itemsFor: (book: BookRead) => RowMenuItem[]
+  itemsFor: (book: BookRead) => RecordMenuGroup[]
   align: 'start' | 'end'
   returnFocusRef?: React.RefObject<HTMLElement | null>
 }): React.JSX.Element {
@@ -56,12 +51,7 @@ function RowMenuContent({
         target.focus()
       }}
     >
-      {itemsFor(book).map((item) => (
-        <DropdownMenuItem key={item.key} onSelect={item.onSelect}>
-          {item.icon}
-          {item.label}
-        </DropdownMenuItem>
-      ))}
+      <RecordMenuItems groups={itemsFor(book)} />
     </DropdownMenuContent>
   )
 }
@@ -79,7 +69,7 @@ export function RecordContextMenu({
   returnFocusRef,
 }: {
   book: BookRead
-  itemsFor: (book: BookRead) => RowMenuItem[]
+  itemsFor: (book: BookRead) => RecordMenuGroup[]
   /** Viewport coordinates of the right-click. */
   point: { x: number; y: number }
   onClose: () => void
@@ -120,7 +110,7 @@ export function RecordRowMenu({
   returnFocusRef,
 }: {
   book: BookRead
-  itemsFor: (book: BookRead) => RowMenuItem[]
+  itemsFor: (book: BookRead) => RecordMenuGroup[]
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Set by the row before opening; omitted for the trigger's normal Radix restoration. */

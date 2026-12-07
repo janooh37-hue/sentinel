@@ -499,7 +499,28 @@ function BooksRegister(): React.JSX.Element {
     },
     [navigate, buildNav, cancelPendingPreview],
   )
-  const rowMenu = useRecordRowMenu({ open: openFromList, isScopedRole })
+  // After rows are scheduled for deletion the selection moves to the nearest
+  // surviving row (inline tiers) or the drawer closes.
+  const moveSelectionAfterDelete = (removed: ReadonlySet<number>): void => {
+    if (selectedId === null || !removed.has(selectedId)) return
+    if (drawerTier) {
+      cancelPendingPreview()
+      setPaneOpen(false)
+      setOpenParam(null)
+      return
+    }
+    const at = desktopRows.findIndex((row) => row.id === selectedId)
+    const remaining = desktopRows.filter((row) => !removed.has(row.id))
+    const next = remaining[Math.min(Math.max(at, 0), remaining.length - 1)]
+    setOpenParam(next ? String(next.id) : null)
+  }
+
+  const rowMenu = useRecordRowMenu({
+    open: openFromList,
+    isScopedRole,
+    onSubmit: submitBook,
+    onDeleted: (id) => moveSelectionAfterDelete(new Set([id])),
+  })
 
   // Back from a record: restore the scroll and select (inline) or flash (drawer)
   // the row, without expanding the preview in either tier.
@@ -548,22 +569,6 @@ function BooksRegister(): React.JSX.Element {
   )
   const skippedCount = selectedRows.length - deletableRows.length
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
-
-  // After rows are scheduled for deletion the selection moves to the nearest
-  // surviving row (inline tiers) or the drawer closes.
-  const moveSelectionAfterDelete = (removed: ReadonlySet<number>): void => {
-    if (selectedId === null || !removed.has(selectedId)) return
-    if (drawerTier) {
-      cancelPendingPreview()
-      setPaneOpen(false)
-      setOpenParam(null)
-      return
-    }
-    const at = desktopRows.findIndex((row) => row.id === selectedId)
-    const remaining = desktopRows.filter((row) => !removed.has(row.id))
-    const next = remaining[Math.min(Math.max(at, 0), remaining.length - 1)]
-    setOpenParam(next ? String(next.id) : null)
-  }
 
   const handleBulkDelete = (): void => {
     const removed = new Set(deletableRows.map((row) => row.id))

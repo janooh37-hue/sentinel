@@ -36,6 +36,7 @@ import {
   UserCog,
   X,
 } from 'lucide-react'
+import { sendForApprovalLabelKey } from '@/components/books/book-detail-drawer-utils'
 import { HeaderBtn, headerBtnClass } from '../HeaderBtn'
 import { MarkToggle } from '../MarkToggle'
 import { QueueNav } from '../QueueNav'
@@ -441,7 +442,7 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
           <HeaderBtn
             key={id}
             icon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
-            label={t(isScopedRole && state === 'returned' ? 'books.fleetReporter.resubmit' : review ? 'books.approval.sendForReview' : 'books.approval.submitForApproval')}
+            label={t(sendForApprovalLabelKey(state, { isScopedRole, review }))}
             tone="navy-solid"
             onClick={() => {
               if (isScopedRole) submitReport(bookId)

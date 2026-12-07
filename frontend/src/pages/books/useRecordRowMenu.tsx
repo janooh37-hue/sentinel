@@ -1,9 +1,8 @@
 /**
  * Records page — the row menu's items and the dialogs they open. The page owns
- * this hook so Send / Change level outlive the closed menu (and its row).
+ * this hook so dialogs outlive the closed menu (and its row).
  */
 import { useState } from 'react'
-import { Copy, Download, ExternalLink, Lock, Printer, Send, SquareArrowOutUpRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -11,125 +10,170 @@ import { toast } from '@/lib/toast'
 
 import { api } from '@/lib/api'
 import type { BookRead } from '@/lib/api'
+import { useAuth } from '@/lib/authContext'
 import { copyToClipboard } from '@/lib/clipboard'
-import { cn } from '@/lib/utils'
-import { ChangeConfidentialityDialog } from '@/components/books/ChangeConfidentialityDialog'
-import { SendRecordDialog } from '@/components/books/SendRecordDialog'
-import { useReplyActions } from '@/components/books/useReplyActions'
+import { scopedRoleOf } from '@/lib/scopedRole'
+import { useCapabilities } from '@/lib/useCapabilities'
+import {
+  scopedReporterActionFor,
+  shouldShowSendForApproval,
+} from '@/components/books/book-detail-drawer-utils'
+import { RecordActionDialogs, type RecordDialogKind } from '@/components/books/RecordActionDialogs'
+import { useEmailViaOutlook } from '@/components/books/useEmailViaOutlook'
 import { useInboxActions } from '@/components/books/useInboxActions'
-import type { RowMenuItem } from './RecordRowMenu'
-import { defaultPaperKey, downloadPaper, paperKey, papersOf } from './recordPapers'
+import { useReplyActions } from '@/components/books/useReplyActions'
+import {
+  AdjustSignatureAction,
+  type AdjustSignatureTrigger,
+} from '@/components/signature/AdjustSignatureAction'
+import { reportReviewOf } from './bookStateLabel'
+import { buildRecordMenu, type RecordMenuGroup } from './recordMenu'
+import { openRecordPrint, papersOf, pickDownloadPdf } from './recordPapers'
 
-const icon = 'h-3.5 w-3.5'
+function currentVersionInfo(book: BookRead) {
+  const versions = book.versions ?? []
+  const liveVersion = versions.length ? versions[versions.length - 1] : undefined
+  const current =
+    (book.selected_version_id != null
+      ? versions.find((v) => v.id === book.selected_version_id)
+      : undefined) ?? liveVersion
+  const isLiveCurrent = current != null && current.version_no === liveVersion?.version_no
+  const canMutateCurrent =
+    Boolean(book.can_write) && book.access_scope !== 'assigned_revision' && isLiveCurrent
+  return { current, canMutateCurrent }
+}
 
 /** Row-menu items for a record plus the dialogs they open (render `dialogs` once on the page). */
 export function useRecordRowMenu({
   open,
   isScopedRole,
-  extraItems,
+  onSubmit,
+  onDeleted,
 }: {
   open: (id: number) => void
   isScopedRole: boolean
-  /** Other features' items (Reply, Create from, Mark done, Archive …), appended last. */
-  extraItems?: (book: BookRead) => RowMenuItem[]
+  onSubmit?: (id: number) => void
+  onDeleted?: (id: number) => void
 }): {
-  itemsFor: (book: BookRead) => RowMenuItem[]
+  itemsFor: (book: BookRead) => RecordMenuGroup[]
   dialogs: React.ReactNode
   /** The row whose menu opened last (kept after it closes, so dialogs it started stay bound). */
   target: BookRead | null
   onMenuOpen: (book: BookRead) => void
 } {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<{ kind: 'send' | 'level'; book: BookRead } | null>(null)
+  const { user } = useAuth()
+  const { has } = useCapabilities()
+  const [dialog, setDialog] = useState<{ kind: RecordDialogKind; book: BookRead } | null>(null)
   const [menuBook, setMenuBook] = useState<BookRead | null>(null)
+  const [adjustSigTrigger, setAdjustSigTrigger] = useState<AdjustSignatureTrigger | null>(null)
+
   const detail = useQuery({
     queryKey: ['books', 'detail-peek', menuBook?.id],
     queryFn: () => api.getBook(menuBook!.id, undefined, { markRead: false }),
     enabled: menuBook !== null,
   })
   const target = detail.isError ? null : detail.data ?? menuBook
-  const reply = useReplyActions(target)
-  const inbox = useInboxActions(target)
+  const targetInfo = target ? currentVersionInfo(target) : null
 
-  const itemsFor = (row: BookRead): RowMenuItem[] => {
+  const reply = useReplyActions(target)
+  const inbox = useInboxActions(target, undefined, { markRead: true })
+  const emailViaOutlook = useEmailViaOutlook(target, { current: targetInfo?.current })
+
+  const itemsFor = (row: BookRead): RecordMenuGroup[] => {
     if (menuBook?.id === row.id && detail.isError) return []
     const book = target?.id === row.id ? target : row
+    const peekDetail = detail.data?.id === row.id ? detail.data : null
+    const isTarget = target?.id === row.id
     const papers = papersOf(book, { isScopedRole })
-    const mainKey = defaultPaperKey(book, papers)
-    const pdf = papers.find((p) => paperKey(p) === mainKey && p.isPdf) ?? papers.find((p) => p.isPdf)
-    const items: (RowMenuItem | false)[] = [
-      {
-        key: 'open',
-        label: t('books.pane.openRecord'),
-        icon: <ExternalLink className={cn(icon, 'rtl:-scale-x-100')} aria-hidden />,
-        onSelect: () => open(book.id),
+    const pdf = pickDownloadPdf(book, papers)
+    const { current, canMutateCurrent } = currentVersionInfo(book)
+    const canEdit = has('books.edit') && !!book.can_write
+    const canOverrideState = has('books.override_state') && !!book.can_write
+    const canManageRevisionAccess = has('users.manage')
+    const canSubmitBook = has('books.submit') && !!book.can_write
+    const reporterAction = scopedReporterActionFor(book, user?.id)
+    const isInmateReport =
+      scopedRoleOf(user) === 'inmate_reporter' &&
+      book.ref_number.startsWith('REPORT-') &&
+      reporterAction !== 'read-only'
+    const review = reportReviewOf(book)
+    const showSendForApproval = shouldShowSendForApproval(book, {
+      canMutateCurrent,
+      canSubmitBook,
+      isScopedRole,
+      isInmateReport,
+      reporterAction,
+      review,
+    })
+
+    return buildRecordMenu({
+      surface: 'row',
+      book,
+      t,
+      language: i18n.language,
+      navigate,
+      has,
+      isScopedRole,
+      canEdit,
+      canMutateCurrent,
+      canOverrideState,
+      canManageRevisionAccess,
+      // List rows carry no created_by_g; read strictly from the peek detail.
+      creatorG: peekDetail?.created_by_g ?? null,
+      downloadPdf: pdf,
+      showSendForApproval,
+      adjustSigTrigger: isTarget ? adjustSigTrigger : null,
+      emailViaOutlook: {
+        run: () => emailViaOutlook.run(book),
+        pending: emailViaOutlook.pending,
+        disabledReason: current?.document_id != null ? undefined : t('books.reason.emailNoDoc'),
       },
-      {
-        key: 'openNewTab',
-        label: t('books.list.openNewTab'),
-        icon: <SquareArrowOutUpRight className={cn(icon, 'rtl:-scale-x-100')} aria-hidden />,
-        onSelect: () => window.open(`/books/${book.id}`, '_blank', 'noopener'),
+      inboxActions: isTarget ? inbox : [],
+      replyActions: isTarget ? reply.actions : [],
+      onOpenFull: () => open(book.id),
+      onPrint: pdf ? () => openRecordPrint(book.id, pdf, navigate) : undefined,
+      onCopyRef: () => {
+        void copyToClipboard(book.ref_number).then((ok) => {
+          if (ok) toast.success(t('books.record.copiedRef'), { reference: book.ref_number })
+          else toast.error(t('common.copyFailed'))
+        })
       },
-      !isScopedRole && book.can_send === true && {
-        key: 'send',
-        label: t('books.send.menu'),
-        icon: <Send className={icon} aria-hidden />,
-        onSelect: () => setDialog({ kind: 'send', book }),
-      },
-      !isScopedRole && book.can_change_confidentiality === true && {
-        key: 'level',
-        label: t('books.confidentiality.menu'),
-        icon: <Lock className={icon} aria-hidden />,
-        onSelect: () => setDialog({ kind: 'level', book }),
-      },
-      pdf !== undefined && {
-        key: 'downloadPdf',
-        label: t('books.list.downloadPdf'),
-        icon: <Download className={icon} aria-hidden />,
-        onSelect: () => downloadPaper(pdf),
-      },
-      pdf !== undefined && {
-        key: 'print',
-        label: t('books.record.print'),
-        icon: <Printer className={icon} aria-hidden />,
-        onSelect: () => {
-          // Reuse the record's paint-all-pages print mode, never print the list.
-          const url = `/books/${book.id}?print=1&paper=${paperKey(pdf)}`
-          const opened = window.open(url, '_blank')
-          if (opened) opened.opener = null
-          else navigate(url)
-        },
-      },
-      {
-        key: 'copyRef',
-        label: t('books.record.copyRef'),
-        icon: <Copy className={icon} aria-hidden />,
-        onSelect: () => {
-          void copyToClipboard(book.ref_number).then((ok) => {
-            if (ok) toast.success(t('books.record.copiedRef'), { reference: book.ref_number })
-            else toast.error(t('common.copyFailed'))
-          })
-        },
-      },
-      ...(target?.id === row.id ? [...reply.actions, ...inbox] : []),
-      ...(extraItems?.(book) ?? []),
-    ]
-    return items.filter((item): item is RowMenuItem => item !== false)
+      onSend: () => setDialog({ kind: 'send', book }),
+      onTrackDelivery: () => setDialog({ kind: 'delivery', book }),
+      onLink: () => setDialog({ kind: 'link', book }),
+      onViewLinked: () => setDialog({ kind: 'thread', book }),
+      onFileInFolder: () => setDialog({ kind: 'folder', book }),
+      onChangeLevel: () => setDialog({ kind: 'level', book }),
+      onSendForApproval: onSubmit ? () => onSubmit(book.id) : undefined,
+      onOverrideState: () => setDialog({ kind: 'override', book }),
+      onRevisionAccess: () => setDialog({ kind: 'revision-access', book }),
+      onDelete: () => setDialog({ kind: 'delete', book }),
+    })
   }
 
-  const close = (o: boolean): void => {
-    if (!o) setDialog(null)
-  }
+  const showAdjustSigHost =
+    !isScopedRole &&
+    targetInfo?.canMutateCurrent === true &&
+    targetInfo.current?.document_id != null
+
   const dialogs = (
     <>
       {reply.dialog}
-      {dialog && (
-        <>
-          <SendRecordDialog book={dialog.book} open={dialog.kind === 'send'} onOpenChange={close} />
-          <ChangeConfidentialityDialog book={dialog.book} open={dialog.kind === 'level'} onOpenChange={close} />
-        </>
-      )}
+      {showAdjustSigHost && targetInfo?.current?.document_id != null ? (
+        <AdjustSignatureAction
+          documentId={targetInfo.current.document_id}
+          hideTrigger
+          onTriggerChange={setAdjustSigTrigger}
+        />
+      ) : null}
+      <RecordActionDialogs
+        kind={dialog?.kind ?? null}
+        book={dialog?.book ?? null}
+        onClose={() => setDialog(null)}
+        onDeleted={onDeleted}
+      />
     </>
   )
   return { itemsFor, dialogs, target, onMenuOpen: setMenuBook }

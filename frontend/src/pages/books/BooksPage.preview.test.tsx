@@ -412,4 +412,31 @@ describe('Records page row menu', () => {
     expect(await within(menu1).findByRole('menuitem', { name: 'Open full record' })).toBeInTheDocument()
     await waitFor(() => expect(within(menu1).queryByRole('menuitem', { name: /Send to/ })).toBeNull())
   })
+
+  it('deletes the selected draft row from the row menu and moves the pane selection', async () => {
+    const { api } = await import('@/lib/api')
+    const draftRows = rows.map((r) => ({
+      ...r,
+      approval_state: 'none',
+      is_draft: true,
+      access_scope: 'full',
+      can_write: true,
+    }))
+    vi.mocked(api.listBooks).mockResolvedValueOnce({ items: draftRows } as never)
+    vi.mocked(api.getBook).mockImplementation(((id: number) =>
+      Promise.resolve(draftRows.find((b) => b.id === id))) as never)
+    try {
+      renderPage()
+      await waitFor(() => expect(screen.getByTestId('pane')).toHaveTextContent('3'))
+      await userEvent.click(menuButton(3)!)
+      const menu = await screen.findByRole('menu')
+      await userEvent.click(await within(menu).findByRole('menuitem', { name: /^Delete draft/ }))
+      const dialog = await screen.findByRole('dialog')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete draft' }))
+      await waitFor(() => expect(screen.getByTestId('pane')).toHaveTextContent('2'))
+    } finally {
+      vi.mocked(api.getBook).mockImplementation(((id: number) =>
+        Promise.resolve(rows.find((b) => b.id === id))) as never)
+    }
+  })
 })

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, CheckCheck, Undo2 } from 'lucide-react'
+import { Archive, ArchiveRestore, CheckCheck, MailOpen, Undo2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
@@ -27,6 +27,7 @@ const methods = {
 export function useInboxActions(
   book: BookRead | null | undefined,
   onUpdated?: (id: number, inbox: BookInboxRead) => void,
+  opts?: { markRead?: boolean },
 ): InboxAction[] {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -41,25 +42,49 @@ export function useInboxActions(
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
+  const markReadMutation = useMutation({
+    mutationFn: (id: number) => api.getBook(id, undefined, { markRead: true }),
+    onSuccess: (updated) => {
+      if (updated.my_inbox) onUpdated?.(updated.id, updated.my_inbox)
+      void qc.invalidateQueries({ queryKey: ['books'] })
+      void qc.invalidateQueries({ queryKey: ['notifications', 'counts'] })
+      toast.success(t('books.inbox.toast.markRead'), { reference: updated.ref_number })
+    },
+    onError: (err) => toast.error(apiErrorMessage(err)),
+  })
 
   if (!book?.my_inbox) return []
+  const busy = mutation.isPending || markReadMutation.isPending
   const done = Boolean(book.my_inbox.done_at)
   const archived = Boolean(book.my_inbox.archived_at)
   const action = (key: Action, icon: React.ReactNode): InboxAction => ({
     key,
     label: t(`books.inbox.${key}`),
     icon,
-    pending: mutation.isPending,
+    pending: busy,
     onSelect: () => {
-      if (!mutation.isPending) mutation.mutate({ id: book.id, action: key })
+      if (!busy) mutation.mutate({ id: book.id, action: key })
     },
   })
-  return [
+  const actions: InboxAction[] = []
+  if (opts?.markRead && !book.my_inbox.read_at) {
+    actions.push({
+      key: 'markRead',
+      label: t('books.inbox.markRead'),
+      icon: <MailOpen className="h-3.5 w-3.5" aria-hidden />,
+      pending: busy,
+      onSelect: () => {
+        if (!busy) markReadMutation.mutate(book.id)
+      },
+    })
+  }
+  actions.push(
     action(done ? 'undoDone' : 'done', done
       ? <Undo2 className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden />
       : <CheckCheck className="h-3.5 w-3.5" aria-hidden />),
     action(archived ? 'unarchive' : 'archive', archived
       ? <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
       : <Archive className="h-3.5 w-3.5" aria-hidden />),
-  ]
+  )
+  return actions
 }

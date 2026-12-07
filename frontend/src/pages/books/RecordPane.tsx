@@ -22,18 +22,13 @@ import {
   CornerUpLeft,
   Download,
   ExternalLink,
-  FileStack,
   Inbox,
-  Link2,
   Loader2,
-  Lock,
-  Mail,
   PanelRightClose,
   PanelRightOpen,
   PenLine,
   RefreshCw,
   Send,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react'
@@ -57,8 +52,6 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Hint } from '@/components/ui/hint'
@@ -76,16 +69,23 @@ import { useFocusTrap } from '@/lib/useFocusTrap'
 import { useInlineReason } from '@/lib/useInlineReason'
 import { cn } from '@/lib/utils'
 
-import { scopedReporterActionFor } from '@/components/books/book-detail-drawer-utils'
+import {
+  scopedReporterActionFor,
+  sendForApprovalLabelKey,
+  shouldShowSendForApproval,
+} from '@/components/books/book-detail-drawer-utils'
 import { isApproverAssignee, myPendingReviewerStep } from '@/components/books/reviewers'
 import { BookStatusChips } from '@/components/books/BookStatusChips'
-import { ChangeConfidentialityDialog } from '@/components/books/ChangeConfidentialityDialog'
+import { RecordActionDialogs, type RecordDialogKind } from '@/components/books/RecordActionDialogs'
 import { RecordRecipientsPanel } from '@/components/books/RecordRecipientsPanel'
-import { SendRecordDialog } from '@/components/books/SendRecordDialog'
+import { useEmailViaOutlook } from '@/components/books/useEmailViaOutlook'
 import { useReplyActions } from '@/components/books/useReplyActions'
 import { useInboxActions } from '@/components/books/useInboxActions'
 import { useVehicleLetterRebuild } from '@/components/books/useVehicleLetterRebuild'
-import { LinkRecordDialog } from '@/components/books/LinkRecordDialog'
+import {
+  AdjustSignatureAction,
+  type AdjustSignatureTrigger,
+} from '@/components/signature/AdjustSignatureAction'
 import { DocumentState } from '@/components/books/DocumentState'
 import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { WordReopenButton, WordSessionActions } from '@/components/books/BookWordActions'
@@ -107,18 +107,21 @@ import {
 import {
   defaultPaperKey,
   downloadPaper,
+  openRecordPrint,
   paperKey,
   paperResetSignature,
   papersOf,
+  pickDownloadPdf,
   type Paper,
   type PaperKey,
 } from './recordPapers'
+import { buildRecordMenu } from './recordMenu'
+import { RecordMenuItems } from './RecordMenuItems'
 import { serviceArtwork, serviceGlyph, useServiceLabel } from './serviceLabels'
 import { StateSeal } from './StateSeal'
 import { useAddScan } from './useAddScan'
 import { useManagePaper } from './useManagePaper'
 import { openRecord, recordLinkProps, type RecordNavState } from './useRecordNavContext'
-import { useRecordDelete } from './RecordDeleteProvider'
 
 const RecordPaperViewer = lazy(() => import('./RecordPaperViewer'))
 
@@ -171,7 +174,6 @@ export function RecordPane({
   const navigate = useNavigate()
   const serviceLabel = useServiceLabel()
   const { has } = useCapabilities()
-  const { scheduleDelete } = useRecordDelete()
   const canEdit = has('books.edit') && !!book?.can_write
   const canScanCap = has('documents.scan') && !!book?.can_write
   const canScan = canScanCap && canEdit
@@ -187,13 +189,11 @@ export function RecordPane({
   const pagesRef = useRef<HTMLInputElement | null>(null)
   const [pagesTarget, setPagesTarget] = useState<Paper | null>(null)
   const [deletePageTarget, setDeletePageTarget] = useState<{ paper: Paper; page: number } | null>(null)
-  const [deleteRecordOpen, setDeleteRecordOpen] = useState(false)
-  const [sendOpen, setSendOpen] = useState(false)
-  const [levelOpen, setLevelOpen] = useState(false)
-  const [linkOpen, setLinkOpen] = useState(false)
+  const [dialog, setDialog] = useState<RecordDialogKind | null>(null)
   const reply = useReplyActions(book)
   const inboxActions = useInboxActions(book)
   const [wordTrigger, setWordTrigger] = useState<WordReopenTrigger | null>(null)
+  const [adjustSigTrigger, setAdjustSigTrigger] = useState<AdjustSignatureTrigger | null>(null)
   // Relative times ("2 days ago") are computed once per mounted pane; they need no ticking.
   const [now] = useState(() => Date.now())
   const { user } = useAuth()
@@ -213,6 +213,14 @@ export function RecordPane({
     queryFn: () => api.getBook(includedBookId!),
     enabled: includedBookId !== null,
   })
+  const actionBook = book && statusDetail.data?.id === book.id ? { ...book, ...statusDetail.data } : book
+  const versions = actionBook?.versions ?? []
+  const liveVersion = versions.length ? versions[versions.length - 1] : undefined
+  const currentVersion =
+    (actionBook?.selected_version_id != null
+      ? versions.find((v) => v.id === actionBook.selected_version_id)
+      : undefined) ?? liveVersion
+  const emailViaOutlook = useEmailViaOutlook(actionBook, { current: currentVersion })
 
   // Papers: signed → generated → imported → scans (shared with the record page
   // and the full-preview overlay, which receives this exact list).
@@ -249,9 +257,7 @@ export function RecordPane({
     setPrevBookKey(bookKey)
     setFullOpen(false)
     setIncludedPapersOpen(false)
-    setDeleteRecordOpen(false)
-    setSendOpen(false)
-    setLevelOpen(false)
+    setDialog(null)
   }
 
   useEffect(() => {
@@ -276,7 +282,7 @@ export function RecordPane({
       : 'rounded-2xl border border-hairline',
   )
 
-  if (!book) {
+  if (!book || !actionBook) {
     return (
       <aside
         {...dataAttrs}
@@ -294,7 +300,6 @@ export function RecordPane({
     )
   }
 
-  const actionBook = statusDetail.data?.id === book.id ? { ...book, ...statusDetail.data } : book
   const state = actionBook.approval_state
   const label = serviceLabel(book.service_id)
   const artwork = serviceArtwork(book.service_id)
@@ -386,12 +391,6 @@ export function RecordPane({
   // ── Next step: the one status sentence + the footer's workflow buttons ─────
   // Word-authored books and an inmate's own report never get "Continue editing":
   // `recordNextStep` leaves it out (BookWordActions carries the Word actions).
-  const versions = actionBook.versions ?? []
-  const liveVersion = versions.length ? versions[versions.length - 1] : undefined
-  const currentVersion =
-    (actionBook.selected_version_id != null
-      ? versions.find((v) => v.id === actionBook.selected_version_id)
-      : undefined) ?? liveVersion
   const isLiveCurrent = currentVersion != null && currentVersion.version_no === liveVersion?.version_no
   const canMutateCurrent = actionBook.can_write && actionBook.access_scope !== 'assigned_revision' && isLiveCurrent
   const reporterAction = scopedReporterActionFor(actionBook, user?.id)
@@ -437,7 +436,7 @@ export function RecordPane({
     const base = { id, disabled: false, reason: reasonOf(id) }
     switch (id) {
       case 'sendForApproval':
-        return { ...base, label: t(isScopedRole && state === 'returned' ? 'books.fleetReporter.resubmit' : review ? 'books.approval.sendForReview' : 'books.approval.submitForApproval'), icon: <Send className="h-3.5 w-3.5" aria-hidden />, onClick: () => onSubmit(book.id) }
+        return { ...base, label: t(sendForApprovalLabelKey(state, { isScopedRole, review })), icon: <Send className="h-3.5 w-3.5" aria-hidden />, onClick: () => onSubmit(book.id) }
       case 'rebuildVehicleLetter':
         return {
           ...base,
@@ -483,16 +482,62 @@ export function RecordPane({
   const hasWordReopen = !isScopedRole || canEditScopedWord
   const showScanSignedInMenu = ns.overflow.includes('scanSigned') && !scanSignedShown
   const showAddToPdf = canManageIncludedPapers
-  const showEmail = !isScopedRole && ns.overflow.includes('email')
+  const showBasket = !isScopedRole && ns.overflow.includes('email')
   const emailReason = reasonOf('email')
-  const deleteId = ns.overflow.find((id) => id === 'deleteDraft' || id === 'deleteRecord')
-  const showDelete = deleteId !== undefined
-  const deleteReason = deleteId ? reasonOf(deleteId) : undefined
-  const deleteLabel = state === 'none' ? t('books.record.deleteDraft') : t('books.record.delete')
-  const hasOtherMoreItems =
-    reply.actions.length > 0 || (canEdit && book.access_scope === 'full') || book.can_send || book.can_change_confidentiality ||
-    wordTrigger !== null || showScanSignedInMenu || showAddToPdf || showEmail || showDelete
-  const hasMoreItems = inboxActions.length > 0 || hasOtherMoreItems
+  const canOverrideState = has('books.override_state') && !!actionBook.can_write
+  const canManageRevisionAccess = has('users.manage')
+  const canSubmitBook = has('books.submit') && !!actionBook.can_write
+  const showSendForApproval = shouldShowSendForApproval(actionBook, {
+    canMutateCurrent,
+    canSubmitBook,
+    isScopedRole,
+    isInmateReport,
+    reporterAction,
+    review,
+  })
+  const downloadPdf = pickDownloadPdf(actionBook, papers)
+  const moreGroups = buildRecordMenu({
+    surface: 'pane',
+    book: actionBook,
+    t,
+    language: i18n.language,
+    navigate,
+    has,
+    isScopedRole,
+    canEdit,
+    canMutateCurrent,
+    canOverrideState,
+    canManageRevisionAccess,
+    creatorG,
+    downloadPdf,
+    canManageIncludedPapers: showAddToPdf,
+    addToPdfPending: includedDetail.isFetching,
+    canScanSigned: showScanSignedInMenu,
+    scanBusy: addScan.busy,
+    showSendForApproval,
+    sendForApprovalAlreadyShown: workflow.some((a) => a.id === 'sendForApproval'),
+    signedDownloadShown: workflow.some((a) => a.id === 'downloadSigned'),
+    wordReopenTrigger: wordTrigger,
+    adjustSigTrigger,
+    emailViaOutlook,
+    basket: showBasket ? { reason: emailReason, onSelect: () => onAddToEmail(book) } : undefined,
+    inboxActions,
+    replyActions: reply.actions,
+    onPrint: downloadPdf ? () => openRecordPrint(book.id, downloadPdf, navigate) : undefined,
+    onAddToPdf: () => setIncludedPapersOpen(true),
+    onSend: () => setDialog('send'),
+    onTrackDelivery: () => setDialog('delivery'),
+    onLink: () => setDialog('link'),
+    onViewLinked: () => setDialog('thread'),
+    onFileInFolder: () => setDialog('folder'),
+    onChangeLevel: () => setDialog('level'),
+    onSendForApproval: () => onSubmit(book.id),
+    onScanSigned: () => fileInput?.click(),
+    onOverrideState: () => setDialog('override'),
+    onRevisionAccess: () => setDialog('revision-access'),
+    onDelete: () => setDialog('delete'),
+  })
+  const hasMoreItems = moreGroups.some((g) => g.items.length > 0)
 
   const includedDocumentId = includedDetail.data ? currentBookDocId(includedDetail.data) : undefined
 
@@ -748,93 +793,20 @@ export function RecordPane({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="top">
-                {inbox && (
-                  <>
-                    <div role="presentation" className="max-w-64 px-2.5 pb-1.5 pt-1.5 text-[0.75em] leading-snug">
-                      <p className="font-semibold">{inboxFrom}</p>
-                      <p className="text-muted-foreground">{inboxPurpose}</p>
-                      {inbox.note && (
-                        <p className="mt-1 line-clamp-3 whitespace-pre-line" dir="auto">{inbox.note}</p>
-                      )}
-                    </div>
-                    {inboxActions.map((item) => (
-                      <DropdownMenuItem key={item.key} pending={item.pending} onSelect={item.onSelect}>
-                        {item.icon}{item.label}
-                      </DropdownMenuItem>
-                    ))}
-                    {hasOtherMoreItems && <DropdownMenuSeparator />}
-                  </>
-                )}
-                {!isScopedRole && book.can_send && (
-                  <DropdownMenuItem onSelect={() => setSendOpen(true)}>
-                    <Send className="h-3.5 w-3.5" aria-hidden />
-                    {t('books.send.menu')}
-                  </DropdownMenuItem>
-                )}
-                {reply.actions.map((item) => (
-                  <DropdownMenuItem key={item.key} onSelect={item.onSelect}>{item.icon}{item.label}</DropdownMenuItem>
-                ))}
-                {canEdit && book.access_scope === 'full' && (
-                  <DropdownMenuItem onSelect={() => { if (canEdit && book.access_scope === 'full') setLinkOpen(true) }}>
-                    <Link2 className="h-3.5 w-3.5" aria-hidden />{t('books.thread.linkRecord')}
-                  </DropdownMenuItem>
-                )}
-                {!isScopedRole && book.can_change_confidentiality && (
-                  <DropdownMenuItem onSelect={() => setLevelOpen(true)}>
-                    <Lock className="h-3.5 w-3.5" aria-hidden />
-                    {t('books.confidentiality.menu')}
-                  </DropdownMenuItem>
-                )}
-                {wordTrigger && (
-                  <DropdownMenuItem disabled={wordTrigger.disabled} onSelect={wordTrigger.onClick}>
-                    {wordTrigger.icon}
-                    {wordTrigger.label}
-                  </DropdownMenuItem>
-                )}
-                {showAddToPdf && (
-                  <DropdownMenuItem
-                    pending={includedDetail.isFetching}
-                    onSelect={() => setIncludedPapersOpen(true)}
-                  >
-                    <FileStack className="h-3.5 w-3.5" aria-hidden />
-                    {t('books.includedPapers.addToPdf')}
-                  </DropdownMenuItem>
-                )}
-                {showEmail && (
-                  <DropdownMenuItem reason={emailReason} onSelect={() => onAddToEmail(book)}>
-                    <Mail className="h-3.5 w-3.5" aria-hidden />
-                    {t('basket.add')}
-                  </DropdownMenuItem>
-                )}
-                {showScanSignedInMenu && (
-                  <DropdownMenuItem disabled={addScan.busy} onSelect={() => fileInput?.click()}>
-                    <Upload className="h-3.5 w-3.5" aria-hidden />
-                    {t('books.pane.scanSignedCopy')}
-                  </DropdownMenuItem>
-                )}
-                {showDelete && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      variant="danger"
-                      reason={deleteReason}
-                      onSelect={() => setDeleteRecordOpen(true)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                      {deleteLabel}
-                    </DropdownMenuItem>
-                  </>
-                )}
+                <RecordMenuItems groups={moreGroups} />
               </DropdownMenuContent>
             </DropdownMenu>
           </span>
         )}
       </div>
 
-      <SendRecordDialog book={book} open={sendOpen} onOpenChange={setSendOpen} />
       {reply.dialog}
-      <LinkRecordDialog book={book} open={linkOpen && canEdit && book.access_scope === 'full'} onOpenChange={setLinkOpen} />
-      <ChangeConfidentialityDialog book={book} open={levelOpen} onOpenChange={setLevelOpen} />
+      <RecordActionDialogs
+        kind={dialog}
+        book={actionBook}
+        onClose={() => setDialog(null)}
+        onDeleted={onDeleted}
+      />
 
       {/* Owns the "Edit in Word" mutation + inmate-reporter handoff dialog; the trigger renders in More. */}
       {hasWordReopen && (
@@ -843,6 +815,13 @@ export function RecordPane({
           hideTrigger
           onTriggerChange={setWordTrigger}
           onFinished={canEditScopedWord ? () => onSubmit(book.id) : undefined}
+        />
+      )}
+      {!isScopedRole && canMutateCurrent && currentVersion?.document_id != null && (
+        <AdjustSignatureAction
+          documentId={currentVersion.document_id}
+          hideTrigger
+          onTriggerChange={setAdjustSigTrigger}
         />
       )}
 
@@ -886,21 +865,6 @@ export function RecordPane({
           void addScan.fileToOther().then(() => {
             if (target !== undefined) onSelectBook(target)
           })
-        }}
-      />
-
-      {/* Delete the record: deferred 6 s with an Undo toast (RecordDeleteProvider). */}
-      <ConfirmDialog
-        open={deleteRecordOpen}
-        onOpenChange={setDeleteRecordOpen}
-        title={t('books.record.deleteTitle', { ref: bidi(book.ref_number) })}
-        description={t('books.record.deleteBody')}
-        confirmLabel={deleteLabel}
-        destructive
-        onConfirm={() => {
-          setDeleteRecordOpen(false)
-          scheduleDelete([{ id: book.id, ref: book.ref_number }])
-          onDeleted(book.id)
         }}
       />
 
