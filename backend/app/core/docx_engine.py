@@ -70,6 +70,7 @@ from app.core.constants import (
 )
 from app.core.dateutils import excel_date_to_datetime
 from app.core.docx_render import render
+from app.core.release_list_paper import paginate_release_list
 from app.core.signature_render import DEFAULT_SIG_BOLDNESS, DEFAULT_SIG_SIZE_MM
 
 log = logging.getLogger(__name__)
@@ -974,39 +975,6 @@ def _pp_material_request(doc: Any, ctx: dict[str, Any]) -> None:
         float_inline_images_in_cell(cell, bottom_align=True)
 
 
-# Release lists (Passport, Work ID, UAE ID): table-0 row index of item slot 0,
-# and the templates' slot capacity (mirrored by MAX_ROWS in
-# EmployeesTableField.tsx). All three papers share this geometry.
-_ITEM_ROW_0 = 7
-_ITEM_SLOTS = 15
-
-
-def _pp_release_list(doc: Any, ctx: dict[str, Any]) -> None:
-    """Drop the item rows nobody filled.
-
-    The template carries 15 fixed ``{{ item(n, ...) }}`` slots and the signature
-    block lives in the SAME table, below them. Rendered as-is, the unused slots
-    stay as blank bordered rows that shove the signature block onto page 2 — the
-    form was 2 pages even with a single employee. Deleting them bottom-up (so the
-    surviving indices don't shift) keeps the paper one page.
-
-    Rows ``_ITEM_ROW_0 + len(items)`` .. ``_ITEM_ROW_0 + 14`` go; a row is only
-    removed once confirmed empty, so a template edit that moves the block can't
-    silently eat data."""
-    items = ctx.get("items")
-    used = len(items) if isinstance(items, list) else 0
-    try:
-        rows = doc.tables[0].rows
-        stale = [rows[_ITEM_ROW_0 + slot] for slot in range(used, _ITEM_SLOTS)]
-    except IndexError:
-        log.warning("Release list: item rows missing — row trim skipped")
-        return
-    for row in reversed(stale):
-        if any(cell.text.strip() for cell in row.cells):
-            continue
-        row._tr.getparent().remove(row._tr)
-
-
 def _pp_general_book_cc(doc: Any, ctx: dict[str, Any]) -> None:
     """Render each CC recipient as its own right-aligned, bulleted line, each
     prefixed with the "نسخة إلى:" label (not just the first recipient).
@@ -1362,12 +1330,10 @@ _FORM_REGISTRY: dict[str, dict[str, Any]] = {
         "post_process": _pp_admin_leave,
     },
     "Warning Form": {"adapter": _adapt_common, "post_process": None},
-    # Multi-employee release lists — rows come from fields["items"], rendered by
-    # the item() Jinja global; no per-employee binding (admin category). The
-    # post-process trims the unfilled slots so the paper stays one page.
-    "Passport Release List": {"adapter": _adapt_common, "post_process": _pp_release_list},
-    "Work ID Release List": {"adapter": _adapt_common, "post_process": _pp_release_list},
-    "UAE ID Release List": {"adapter": _adapt_common, "post_process": _pp_release_list},
+    # The templates render every item, then paginate complete receipt sheets.
+    "Passport Release List": {"adapter": _adapt_common, "post_process": paginate_release_list},
+    "Work ID Release List": {"adapter": _adapt_common, "post_process": paginate_release_list},
+    "UAE ID Release List": {"adapter": _adapt_common, "post_process": paginate_release_list},
     # Report: no-classification, no-ref General Book paper; reuses the General
     # Book body + footer pipeline, submitter G-number included.
     "Report": {"adapter": _adapt_report, "post_process": _pp_general_book},
