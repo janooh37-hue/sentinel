@@ -27,21 +27,24 @@ export function RecordRecipientsPanel({
   bookId,
   bookRef,
   className,
+  variant = 'inline',
 }: {
   bookId: number
   bookRef: string | null
   className?: string
+  variant?: 'inline' | 'dialog'
 }): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
   const timestamp = (iso: string): string => new Intl.DateTimeFormat(i18n.language, {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', numberingSystem: 'latn',
   }).format(parseUtcMs(iso))
   const qc = useQueryClient()
   const [recallTarget, setRecallTarget] = useState<BookRecipientRead | null>(null)
-  const { data: rows = [] } = useQuery({
+  const recipientsQuery = useQuery({
     queryKey: ['books', 'recipients', bookId],
     queryFn: () => api.listBookRecipients(bookId),
   })
+  const rows = recipientsQuery.data ?? []
   const recall = useMutation({
     mutationFn: (recipientId: number) => api.recallBookRecipient(bookId, recipientId),
     onSuccess: () => {
@@ -51,25 +54,32 @@ export function RecordRecipientsPanel({
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
 
-  if (rows.length === 0) return null
+  if (variant === 'dialog') {
+    if (recipientsQuery.isPending) {
+      return <p className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">{t('common.loading')}</p>
+    }
+    if (recipientsQuery.isError) {
+      return (
+        <p role="alert" className="px-4 py-6 text-center text-[0.82em] text-destructive">
+          {apiErrorMessage(recipientsQuery.error)}
+        </p>
+      )
+    }
+    if (rows.length === 0) {
+      return (
+        <p className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
+          {t('books.send.noRecipients')}
+        </p>
+      )
+    }
+  } else if (rows.length === 0) {
+    return null
+  }
   const active = rows.filter((r) => !r.revoked_at)
   const opened = active.filter((r) => r.read_at).length
 
-  return (
-    <details
-      data-print-hide
-      data-testid="record-recipients"
-      className={cn('group border-b border-hairline bg-surface', className)}
-    >
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[0.8em] text-foreground marker:content-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5">
-        <Send className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="font-semibold">{t('books.send.sentTo', { count: active.length })}</span>
-        <span className="text-muted-foreground">{t('books.send.openedCount', { count: opened })}</span>
-        <ChevronDown
-          className="ms-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
-          aria-hidden
-        />
-      </summary>
+  const list = (
+    <>
       <ul className="divide-y divide-hairline border-t border-hairline">
         {rows.map((r) => (
           <li
@@ -135,6 +145,38 @@ export function RecordRecipientsPanel({
           if (target) recall.mutate(target.id)
         }}
       />
+    </>
+  )
+
+  if (variant === 'dialog') {
+    return (
+      <div data-testid="record-recipients" className={cn('bg-surface', className)}>
+        <div className="flex items-center gap-2 px-4 py-2.5 text-[0.8em] text-foreground sm:px-5">
+          <Send className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="font-semibold">{t('books.send.sentTo', { count: active.length })}</span>
+          <span className="text-muted-foreground">{t('books.send.openedCount', { count: opened })}</span>
+        </div>
+        {list}
+      </div>
+    )
+  }
+
+  return (
+    <details
+      data-print-hide
+      data-testid="record-recipients"
+      className={cn('group border-b border-hairline bg-surface', className)}
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[0.8em] text-foreground marker:content-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5">
+        <Send className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="font-semibold">{t('books.send.sentTo', { count: active.length })}</span>
+        <span className="text-muted-foreground">{t('books.send.openedCount', { count: opened })}</span>
+        <ChevronDown
+          className="ms-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+          aria-hidden
+        />
+      </summary>
+      {list}
     </details>
   )
 }

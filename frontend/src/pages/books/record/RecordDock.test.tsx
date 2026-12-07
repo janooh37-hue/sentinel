@@ -14,6 +14,7 @@ import i18n from '@/lib/i18n'
 import { recordNextStep, type NextStepContext } from '../recordNextStep'
 import type { RecordActions, RecordCaps, RecordView } from './recordActions'
 import { RecordDock } from './RecordDock'
+import { RecordToolsMenu } from './RecordToolsMenu'
 
 const { toastFn } = vi.hoisted(() => ({ toastFn: vi.fn() }))
 vi.mock('@/lib/toast', () => ({
@@ -390,6 +391,119 @@ describe('RecordDock', () => {
         'aria-disabled',
         'true',
       )
+    })
+
+    it('exposes the new record options in the phone More sheet and respects capability gates', async () => {
+      const { actions } = mount(
+        bookOf('none', {
+          employee_id: 'G-10482',
+          employee_name_snapshot: 'Ahmed',
+          created_by_name: 'Fatima',
+          created_by_g: 'G-20115',
+        }),
+        { caps: [...ADMIN_CAPS, 'books.view', 'employees.view'] },
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      const sheet = await screen.findByRole('dialog', { name: 'More' })
+      expect(within(sheet).getByRole('button', { name: 'Open in routing desk' })).toBeVisible()
+      expect(within(sheet).getByRole('button', { name: /Employee profile/ })).toBeVisible()
+      expect(within(sheet).getByRole('button', { name: /Author profile/ })).toBeVisible()
+      expect(within(sheet).getByRole('button', { name: 'Track delivery…' })).toBeVisible()
+      expect(within(sheet).getByRole('button', { name: 'View linked records…' })).toBeVisible()
+      await userEvent.click(within(sheet).getByRole('button', { name: 'File in folder…' }))
+      expect(actions.openOverlay).toHaveBeenCalledWith('folder')
+    })
+
+    it('routes Tools and phone sheet Send for approval to submitReport (not the submit overlay) for a scoped reporter', async () => {
+      // A draft without a document does not put Send for approval on the primary bar,
+      // so the item renders inside both Tools and the phone More sheet.
+      const draftNoDoc = bookOf('none', {
+        original_creator_user_id: 7,
+        versions: [{ id: 10, version_no: 1, status: 'none', document_id: null, signed_pdf_url: null, approval_steps: [] }],
+      })
+      const capList = ['books.submit', 'books.view']
+      const has = (cap: string): boolean => capList.includes(cap)
+      const nextStep = recordNextStep(draftNoDoc, {
+        has,
+        canEdit: false,
+        canGenerate: false,
+        canMutateCurrent: true,
+        isScopedRole: true,
+        reporterAction: 'edit-submit',
+        isAssignee: false,
+        isReviewer: false,
+        hasDocument: false,
+        canManageIncludedPapers: false,
+        now: NOW,
+        locale: 'en',
+      })
+      const caps = {
+        has,
+        canEdit: false,
+        canMutateCurrent: true,
+        isScopedRole: true,
+        isInmateReport: false,
+        canOverrideState: false,
+        canManageRevisionAccess: false,
+        canManageIncludedPapers: false,
+        canManageSignedPaper: false,
+        canRevise: false,
+        canMark: false,
+        showSendForApproval: true,
+        showFileSigned: false,
+      } as RecordCaps
+      const view = {
+        bookId: draftNoDoc.id,
+        isMobile: true,
+        isAr: false,
+        state: 'none',
+        busy: false,
+        current: draftNoDoc.versions?.[0],
+        nextStep,
+        dockHidden: false,
+        recordHasPapers: false,
+        emailingRecord: false,
+        scanBusy: false,
+        rebuildBusy: false,
+        armed: false,
+        wordReopenTrigger: null,
+        adjustSigTrigger: null,
+      } as unknown as RecordView
+      const submitReport = vi.fn()
+      const actions = {
+        openOverlay: vi.fn(),
+        submitReport,
+        emailViaOutlook: vi.fn(),
+        requestDelete: vi.fn(),
+        setUnfileOpen: vi.fn(),
+        setArmedFor: vi.fn(),
+        pickSignedFile: vi.fn(),
+        pickReplacementFile: vi.fn(),
+        mobileDockSignRef: { current: null },
+        fileSignedRef: { current: null },
+        replaceSignedRef: { current: null },
+      } as unknown as RecordActions
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <RecordToolsMenu book={draftNoDoc} caps={caps} view={view} actions={actions} />
+            <RecordDock book={draftNoDoc} caps={caps} view={view} actions={actions} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      await userEvent.click(screen.getByRole('button', { name: 'Tools' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Send for approval' }))
+      expect(submitReport).toHaveBeenCalledWith(1)
+      expect(actions.openOverlay).not.toHaveBeenCalledWith('submit')
+
+      submitReport.mockClear()
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      const sheet = await screen.findByRole('dialog', { name: 'More' })
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Send for approval' }))
+      expect(submitReport).toHaveBeenCalledWith(1)
+      expect(actions.openOverlay).not.toHaveBeenCalledWith('submit')
     })
   })
 })

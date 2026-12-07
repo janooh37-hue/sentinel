@@ -82,6 +82,56 @@ export function canSendForApproval(
   return caps.canSubmitBook && (state === 'none' || state === 'pending' || review === 'unsent')
 }
 
+/**
+ * Shared gate for showing "Send for approval" on any record surface (row menu,
+ * preview pane, record page). Mirrors `BookRecordPage` and `recordNextStep`'s
+ * `canResubmit` rule (no voided records; an inmate's returned report cannot
+ * resubmit without first revising).
+ */
+export function shouldShowSendForApproval(
+  book: {
+    approval_state: string
+    service_id?: string
+    voided_at?: string | null
+    edit_session?: { state: string } | null
+  } | null | undefined,
+  opts: {
+    canMutateCurrent: boolean
+    canSubmitBook: boolean
+    isScopedRole: boolean
+    isInmateReport: boolean
+    reporterAction: ScopedReporterAction
+    review?: ReportReview | null
+  },
+): boolean {
+  if (!book || book.voided_at) return false
+  if (!opts.canMutateCurrent || !opts.canSubmitBook || book.edit_session?.state === 'active') {
+    return false
+  }
+  if (!opts.isScopedRole) {
+    return canSendForApproval(book.approval_state, { canSubmitBook: opts.canSubmitBook }, opts.review)
+  }
+  if (opts.reporterAction === 'edit-submit') return true
+  if (opts.reporterAction === 'correct-resubmit') {
+    return (
+      !opts.isInmateReport &&
+      !isFleetLetter(book) &&
+      (book.service_id === 'General Book' || book.service_id === 'Report')
+    )
+  }
+  return false
+}
+
+/** i18n label key for the "Send for approval" action across surfaces. */
+export function sendForApprovalLabelKey(
+  state: string,
+  opts: { isScopedRole: boolean; review?: ReportReview | null },
+): 'books.fleetReporter.resubmit' | 'books.approval.sendForReview' | 'books.approval.submitForApproval' {
+  if (opts.isScopedRole && state === 'returned') return 'books.fleetReporter.resubmit'
+  if (opts.review) return 'books.approval.sendForReview'
+  return 'books.approval.submitForApproval'
+}
+
 export type ScopedReporterAction = 'edit-submit' | 'correct-resubmit' | 'read-only'
 
 /** The restricted reporter's complete state/ownership action matrix. */

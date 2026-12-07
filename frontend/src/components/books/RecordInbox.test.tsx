@@ -149,7 +149,7 @@ describe('Arabic recipient surfaces and circulation', () => {
     expect(panel).not.toHaveTextContent('Khalid Sender')
     expect(panel).toHaveTextContent('أُنجز في')
     const localDoneAt = new Intl.DateTimeFormat(i18n.language, {
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', numberingSystem: 'latn',
     }).format(parseUtcMs(recipient.done_at!))
     expect(panel).toHaveTextContent(localDoneAt)
   })
