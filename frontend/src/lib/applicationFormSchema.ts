@@ -185,23 +185,10 @@ function buildShape(fields: TemplateField[], t: TFunction): Record<string, AnyZo
         const erow = z
           .object({ employee_id: z.string(), name: z.string() })
           .catchall(z.string().optional())
+        const rows = z.array(erow)
         shape[id] = required
-          ? z
-              .array(erow)
-              .min(1, { message: t('application.validation.required') })
-              .max(15, {
-                message: t('application.employeesTable.max', {
-                  defaultValue: 'Up to 15 employees.',
-                }),
-              })
-          : z
-              .array(erow)
-              .max(15, {
-                message: t('application.employeesTable.max', {
-                  defaultValue: 'Up to 15 employees.',
-                }),
-              })
-              .optional()
+          ? rows.min(1, { message: t('application.validation.required') })
+          : rows.optional()
         break
       }
 
