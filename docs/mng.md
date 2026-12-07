@@ -36,6 +36,8 @@ Windows service state and exit codes are not HTTP readiness. `Listener` describe
 
 Exit codes: **0** = every check passed; **1** = an observed failure; **2** = warnings or incomplete evidence without an observed failure. Historical app warnings/errors are warnings, not proof the app is down. A capped log sample cannot give an all-clear. Unknown ownership remains unknown even if HTTP succeeds. A missing/stale receipt is not proof that the running app is the checkout.
 
+For a release warning, compare the checkout, live SHA and receipt with `mng status -Json`; see the [deployment runbook](../.agents/skills/deploy/SKILL.md) before recovery. An unreadable or invalid receipt is `UNKNOWN`. Do not use the overall doctor exit code as a deploy gate: a healthy, verified service can still have incomplete log coverage.
+
 `-Json` writes one object with `schema_version: 1`, `status`, `exit_code`, `service`, `health_url`, and `checks` (stable `id`, `state`, `detail`, and nullable `next_command`). Doctor is diagnostic only: no elevation, repairs, service control, Git fetches, builds, migrations, database access, Word automation, external requests, or changes to release metadata. It does not certify authenticated workflows or the public HTTPS route.
 
 ## Logs and configuration

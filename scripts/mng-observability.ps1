@@ -535,6 +535,8 @@ function Show-MngDoctor {
         $state = 'FAIL'; $detail = 'Last deployment failed at stage: ' + $release.stage + '.'
     } elseif ($release.result -eq 'running') {
         $state = 'WARN'; $detail = 'Deployment is in progress or was interrupted at stage: ' + $release.stage + '.'
+    } elseif ($release.record -in @('invalid', 'unavailable')) {
+        $state = 'UNKNOWN'; $detail = 'Release evidence could not be verified; receipt state: ' + $release.record + '.'
     } elseif (-not $release.live_sha) {
         $state = 'WARN'; $detail = 'Live release is unverified; receipt state: ' + $release.record + '.'
     } elseif (-not $release.checkout_sha) {
@@ -542,7 +544,7 @@ function Show-MngDoctor {
     } elseif ($release.checkout_sha -ne $release.live_sha) {
         $state = 'WARN'; $detail = 'Checkout differs from the verified live release.'
     }
-    if ($state -ne 'PASS') { $next = 'Compare release fields with mng status -Json; follow the deployment runbook in docs/mng.md.' }
+    if ($state -ne 'PASS') { $next = 'mng status -Json' }
     $checks.Add([pscustomobject]@{ id = 'release'; state = $state; detail = $detail; next_command = $next })
 
     $state = 'PASS'; $next = $null

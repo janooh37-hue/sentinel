@@ -479,6 +479,21 @@ Describe 'mng status metrics and doctor' {
         (($output.Stdout | ConvertFrom-Json).checks | Where-Object id -eq release).next_command | Should Not BeNullOrEmpty
     }
 
+    It 'keeps unreadable or invalid receipts unknown even when the running service is healthy' -TestCases @(
+        @{ Record = 'invalid' }
+        @{ Record = 'unavailable' }
+    ) {
+        param($Record)
+        $script:release.record = $Record
+        $script:release.result = $null
+        $script:release.live_sha = $null
+        $output = Invoke-MngOutputFixture { Show-MngDoctor -Root $TestDrive -Service MngFixture -Json }
+        $json = $output.Stdout | ConvertFrom-Json
+        $output.Values[0] | Should Be 2
+        $json.status | Should Be 'UNKNOWN'
+        ($json.checks | Where-Object id -eq release).state | Should Be 'UNKNOWN'
+    }
+
     It 'never gives an all-clear for missing/capped logs or historical application issues' -TestCases @(
         @{ State = 'missing'; Capped = $false; Warnings = 0; Errors = 0; Expected = 'UNKNOWN' }
         @{ State = 'unavailable'; Capped = $false; Warnings = 0; Errors = 0; Expected = 'UNKNOWN' }
