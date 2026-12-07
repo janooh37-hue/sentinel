@@ -446,8 +446,141 @@ function Format-MngValue($Value) {
     return $Value
 }
 
-function Show-MngStatus {
+function Format-MngDuration($Seconds) {
+    if ($null -eq $Seconds) { return 'unknown' }
+    $secondsLeft = [math]::Floor($Seconds)
+    $days = [math]::Floor($secondsLeft / 86400)
+    $hours = [math]::Floor(($secondsLeft % 86400) / 3600)
+    $minutes = [math]::Floor(($secondsLeft % 3600) / 60)
+    $secondsLeft = $secondsLeft % 60
+    if ($days -gt 0) { return '{0:0}d {1:0}h {2:0}m {3:0}s' -f $days, $hours, $minutes, $secondsLeft }
+    if ($hours -gt 0) { return '{0:0}h {1:0}m {2:0}s' -f $hours, $minutes, $secondsLeft }
+    if ($minutes -gt 0) { return '{0:0}m {1:0}s' -f $minutes, $secondsLeft }
+    return '{0:0}s' -f $secondsLeft
+}
+
+function Format-MngMemory($Bytes) {
+    if ($null -eq $Bytes) { return 'unknown' }
+    return '{0:N1} MiB' -f ($Bytes / 1MB)
+}
+
+function Get-MngHostSnapshot {
+    $result = [pscustomobject][ordered]@{
+        state = 'unsupported'; uptime_seconds = $null
+        total_physical_bytes = $null; free_physical_bytes = $null; available_commit_bytes = $null
+    }
+    if (-not (Test-MngWindows)) { return $result }
+    $result.state = 'unavailable'
+    try {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 1 -ErrorAction Stop
+        if ($null -eq $os) { return $result }
+        if ($null -ne $os.TotalVisibleMemorySize) { $result.total_physical_bytes = [long]$os.TotalVisibleMemorySize * 1KB }
+        if ($null -ne $os.FreePhysicalMemory) { $result.free_physical_bytes = [long]$os.FreePhysicalMemory * 1KB }
+        if ($null -ne $os.FreeVirtualMemory) { $result.available_commit_bytes = [long]$os.FreeVirtualMemory * 1KB }
+        if ($null -ne $os.LastBootUpTime) {
+            $uptime = ([datetime]::UtcNow - ([datetime]$os.LastBootUpTime).ToUniversalTime()).TotalSeconds
+            if ($uptime -ge 0) { $result.uptime_seconds = [math]::Floor($uptime) }
+        }
+        $result.state = 'available'
+    } catch { } # Optional telemetry must not hide service/HTTP evidence or expose raw errors.
+    return $result
+}
+
+function Show-MngDoctor {
     param([string] $Root, [string] $Service, [switch] $Json)
+    $config = Get-MngConfig -Root $Root -Service $Service
+    $probe = Get-MngProbe -Port $config.Port -TimeoutMilliseconds 1500
+    $identity = Get-MngServiceIdentity -Service $Service -Port $config.Port
+    $release = Get-MngRelease $Root $identity $probe
+    $issues = Get-MngRecentIssues $config.AppLogDir
+    $checks = [System.Collections.Generic.List[object]]::new()
+
+    $state = 'PASS'; $detail = 'Local port and log settings resolved.'; $next = $null
+    if ($config.Problems.Count -gt 0) {
+        $state = if ('invalid_port' -in $config.Problems) { 'FAIL' } else { 'WARN' }
+        $detail = 'Configuration needs attention: ' + ($config.Problems -join ', ') + '.'
+        $next = 'Check NSSM settings and .env using docs/mng.md; do not share secret values.'
+    }
+    $checks.Add([pscustomobject]@{ id = 'config'; state = $state; detail = $detail; next_command = $next })
+
+    $state = 'PASS'; $detail = 'Windows service is running.'; $next = $null
+    if ($identity.State -in @('unsupported', 'error', 'unknown')) {
+        $state = 'UNKNOWN'; $detail = 'Windows service state could not be established.'
+        $next = 'Inspect the Windows service and query permissions on the service host.'
+    } elseif ($identity.State -ne 'running') {
+        $state = 'FAIL'; $detail = 'Windows service state: ' + $identity.State + '.'
+        $next = 'mng logs -Source events -Tail 20'
+    }
+    $checks.Add([pscustomobject]@{ id = 'service'; state = $state; detail = $detail; next_command = $next })
+
+    $state = 'PASS'; $detail = 'The Windows service owns the loopback listener.'; $next = $null
+    if ($identity.Owned -eq $false -or $identity.ListenerState -eq 'none') {
+        $state = 'FAIL'; $detail = 'No service-owned listener on the configured port.'
+        $next = 'mng status -Json'
+    } elseif ($identity.Owned -ne $true) {
+        $state = 'UNKNOWN'; $detail = 'Listener ownership could not be established.'
+        $next = 'Inspect listener ownership and Windows query permissions; run: mng status -Json'
+    }
+    $checks.Add([pscustomobject]@{ id = 'listener'; state = $state; detail = $detail; next_command = $next })
+
+    $state = 'PASS'; $next = $null
+    if (-not $probe.Ok) {
+        $state = 'FAIL'
+        $next = if ($probe.Kind -eq 'config') { 'Correct GSSG_PORT in the service settings or .env.' } else { 'mng logs -Stderr -Tail 40' }
+    }
+    $checks.Add([pscustomobject]@{ id = 'health'; state = $state; detail = $probe.Detail; next_command = $next })
+
+    $state = 'PASS'; $detail = 'Live release matches the checkout and verification record.'; $next = $null
+    if ($release.result -eq 'failed') {
+        $state = 'FAIL'; $detail = 'Last deployment failed at stage: ' + $release.stage + '.'
+    } elseif ($release.result -eq 'running') {
+        $state = 'WARN'; $detail = 'Deployment is in progress or was interrupted at stage: ' + $release.stage + '.'
+    } elseif (-not $release.live_sha) {
+        $state = 'WARN'; $detail = 'Live release is unverified; receipt state: ' + $release.record + '.'
+    } elseif (-not $release.checkout_sha) {
+        $state = 'UNKNOWN'; $detail = 'Checkout revision could not be read.'
+    } elseif ($release.checkout_sha -ne $release.live_sha) {
+        $state = 'WARN'; $detail = 'Checkout differs from the verified live release.'
+    }
+    if ($state -ne 'PASS') { $next = 'Compare release fields with mng status -Json; follow the deployment runbook in docs/mng.md.' }
+    $checks.Add([pscustomobject]@{ id = 'release'; state = $state; detail = $detail; next_command = $next })
+
+    $state = 'PASS'; $next = $null
+    $detail = 'Last {0}m app log sample: {1} warnings, {2} errors.' -f $issues.window_minutes, $issues.warnings, $issues.errors
+    if ($issues.state -ne 'available') {
+        $state = 'UNKNOWN'; $detail = 'Application log sample is ' + $issues.state + '.'
+        $next = 'mng logs -Stderr -Tail 40'
+    } elseif ($issues.errors -gt 0 -or $issues.warnings -gt 0) {
+        $state = 'WARN'
+        $next = if ($issues.errors -gt 0) { 'mng errors -Since 30m' } else { 'mng warnings -Since 30m' }
+    }
+    if ($issues.truncated) {
+        if ($state -eq 'PASS') { $state = 'WARN'; $next = 'mng logs -Since 30m -Tail 100' }
+        $detail += ' Capped sample; older entries may be omitted.'
+    }
+    $checks.Add([pscustomobject]@{ id = 'logs'; state = $state; detail = $detail; next_command = $next })
+
+    $verdict = 'PASS'; $exitCode = 0
+    if ('FAIL' -in $checks.state) { $verdict = 'FAIL'; $exitCode = 1 }
+    elseif ('UNKNOWN' -in $checks.state) { $verdict = 'UNKNOWN'; $exitCode = 2 }
+    elseif ('WARN' -in $checks.state) { $verdict = 'WARN'; $exitCode = 2 }
+    if ($Json) {
+        Write-MngJson ([ordered]@{ schema_version = 1; status = $verdict; exit_code = $exitCode
+            service = $Service; health_url = $(if ($config.Url) { $config.Url + '/api/v1/system/health' })
+            checks = $checks.ToArray() })
+    } else {
+        [Console]::Out.WriteLine(('GSSG Manager doctor - {0} (read-only)' -f $verdict))
+        [Console]::Out.WriteLine(('  Target: {0}; {1}' -f $Service, (Format-MngValue $config.Url)))
+        foreach ($check in $checks) {
+            [Console]::Out.WriteLine(('  [{0}] {1}: {2}' -f $check.state, $check.id, $check.detail))
+            if ($check.next_command) { [Console]::Out.WriteLine(('    Next: {0}' -f $check.next_command)) }
+        }
+    }
+    return $exitCode
+}
+
+function Show-MngStatus {
+    param([string] $Root, [string] $Service, [switch] $Json, [switch] $Metrics)
     $config = Get-MngConfig -Root $Root -Service $Service
     $probe = Get-MngProbe -Port $config.Port -TimeoutMilliseconds 1500
     $identity = Get-MngServiceIdentity -Service $Service -Port $config.Port
@@ -506,8 +639,10 @@ function Show-MngStatus {
         $reasons.Add('config_incomplete')
     }
     $health = Get-MngHealthSnapshot $config $probe
+    # Explicit status adds telemetry; deployment/start/restart summaries stay unchanged.
+    $hostSnapshot = if ($Metrics) { Get-MngHostSnapshot }
     if ($Json) {
-        Write-MngJson ([ordered]@{
+        $snapshot = [ordered]@{
             schema_version = 1; status = $status; reasons = $reasons.ToArray(); next_command = $next
             service = [ordered]@{ name = $Service; state = $identity.State; pid = $identity.ServicePid
                 exit_code = $identity.ExitCode; service_specific_exit_code = $identity.ServiceSpecificExitCode }
@@ -516,7 +651,9 @@ function Show-MngStatus {
                 pid = $identity.ListenerPid; started_utc = $identity.ListenerStartedUtc; owned = $identity.Owned
                 working_set_bytes = $identity.WorkingSetBytes; private_bytes = $identity.PrivateBytes }
             release = $release; issues = $issues; config_problems = @($config.Problems)
-        })
+        }
+        if ($Metrics) { $snapshot.host = $hostSnapshot }
+        Write-MngJson $snapshot
         return
     }
     $notes = if ($reasons.Count) { ' (' + ($reasons -join ', ') + ')' } else { '' }
@@ -529,10 +666,23 @@ function Show-MngStatus {
     [Console]::Out.WriteLine(('  Service       : {0} ({1}; PID {2}; SCM exit {3}; service exit {4})' -f $Service, $identity.State,
         (Format-MngValue $identity.ServicePid), (Format-MngValue $identity.ExitCode), (Format-MngValue $identity.ServiceSpecificExitCode)))
     [Console]::Out.WriteLine(('  HTTP          : {0} ({1} ms) {2}' -f $health.detail, $health.elapsed_ms, (Format-MngValue $health.url)))
-    [Console]::Out.WriteLine(('  App           : version {0}; uptime {1} s' -f (Format-MngValue $health.version), (Format-MngValue $health.uptime_seconds)))
-    [Console]::Out.WriteLine(('  Listener      : {0}; {1}:{2}; PID {3}; service-owned {4}; RAM {5}' -f $identity.ListenerState,
-        (Format-MngValue $identity.ListenerAddress), (Format-MngValue $config.Port), (Format-MngValue $identity.ListenerPid),
-        (Format-MngValue $identity.Owned), $workingSet))
+    if ($Metrics) {
+        [Console]::Out.WriteLine(('  App version   : {0}' -f (Format-MngValue $health.version)))
+        [Console]::Out.WriteLine(('  App uptime    : {0}' -f (Format-MngDuration $health.uptime_seconds)))
+        [Console]::Out.WriteLine(('  Listener RAM  : {0} working set; {1} private bytes' -f $workingSet, (Format-MngMemory $identity.PrivateBytes)))
+        [Console]::Out.WriteLine(('  Host uptime   : {0}' -f (Format-MngDuration $hostSnapshot.uptime_seconds)))
+        [Console]::Out.WriteLine(('  Host RAM      : {0} free / {1} total; commit available {2}' -f
+            (Format-MngMemory $hostSnapshot.free_physical_bytes), (Format-MngMemory $hostSnapshot.total_physical_bytes),
+            (Format-MngMemory $hostSnapshot.available_commit_bytes)))
+        [Console]::Out.WriteLine(('  Listener      : {0}; {1}:{2}; PID {3}; service-owned {4}' -f $identity.ListenerState,
+            (Format-MngValue $identity.ListenerAddress), (Format-MngValue $config.Port), (Format-MngValue $identity.ListenerPid),
+            (Format-MngValue $identity.Owned)))
+    } else {
+        [Console]::Out.WriteLine(('  App           : version {0}; uptime {1} s' -f (Format-MngValue $health.version), (Format-MngValue $health.uptime_seconds)))
+        [Console]::Out.WriteLine(('  Listener      : {0}; {1}:{2}; PID {3}; service-owned {4}; RAM {5}' -f $identity.ListenerState,
+            (Format-MngValue $identity.ListenerAddress), (Format-MngValue $config.Port), (Format-MngValue $identity.ListenerPid),
+            (Format-MngValue $identity.Owned), $workingSet))
+    }
     [Console]::Out.WriteLine(('  Checkout      : {0}' -f (Format-MngValue $release.checkout_sha)))
     [Console]::Out.WriteLine(('  Live release  : {0}' -f (Format-MngValue $release.live_sha)))
     [Console]::Out.WriteLine(('  Last verified : {0}' -f (Format-MngValue $release.last_verified_sha)))
