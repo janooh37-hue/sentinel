@@ -9,6 +9,7 @@
     Usage:
         mng                 # status (default)
         mng status          # service state, health, uptime, version, RAM, URL
+        mng doctor          # read-only diagnosis with next steps (also: docter)
         mng health          # quick up/down + version + uptime
         mng start           # start the service          (elevates if needed)
         mng stop            # stop the service            (elevates if needed)
@@ -31,7 +32,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('status', 'health', 'start', 'stop', 'restart', 'build',
+    [ValidateSet('status', 'doctor', 'docter', 'health', 'start', 'stop', 'restart', 'build',
         'deploy', 'update', 'logs', 'warnings', 'errors', 'open', 'help')]
     [string] $Command = 'status',
 
@@ -1053,7 +1054,8 @@ function Open-App {
 function Show-Help {
     Write-Host ''
     Write-Host '  mng - GSSG Manager control' -ForegroundColor Cyan
-    Write-Host '    mng status [-Json]   Windows service, app readiness and release evidence'
+    Write-Host '    mng status [-Json]   uptime, RAM, Windows service, readiness and release evidence'
+    Write-Host '    mng doctor [-Json]   read-only checks and next steps (alias: docter; exits 0/1/2)'
     Write-Host '    mng health [-Json]   quick UP/DOWN check (exit code 0/1)'
     Write-Host '    mng start / stop / restart   control the Windows service'
     Write-Host '    mng build       rebuild and publish the frontend in a non-service checkout'
@@ -1071,7 +1073,8 @@ function Show-Help {
 try {
     if ($Force -and $Command -notin @('deploy', 'update')) { throw '-Force only bypasses the CI gate for deploy or update.' }
     switch ($Command) {
-        'status' { Show-MngStatus -Root $Root -Service $Service -Json:$Json }
+        'status' { Show-MngStatus -Root $Root -Service $Service -Json:$Json -Metrics }
+        { $_ -in @('doctor', 'docter') } { exit (Show-MngDoctor -Root $Root -Service $Service -Json:$Json) }
         'health' { exit (Show-MngHealth -Root $Root -Service $Service -Json:$Json) }
         { $_ -in @('start', 'stop', 'restart') } { Invoke-MngServiceCommand $Command }
         'build'  { Invoke-Build }
