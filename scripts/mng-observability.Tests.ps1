@@ -349,3 +349,196 @@ Describe 'mng operator status and logs' {
         $result.Stdout | Should Match 'Deploy\s+: record missing'
     }
 }
+
+Describe 'mng status metrics and doctor' {
+    BeforeEach {
+        $script:config = [pscustomobject]@{ Port = 8765; Url = 'http://127.0.0.1:8765'; AppLogDir = $TestDrive; Problems = @() }
+        $script:probe = [pscustomobject]@{ Ok = $true; Kind = 'ok'; Detail = 'Loopback health contract passed.'
+            Version = '4.0.0'; ElapsedMs = 7; UptimeSeconds = 90061.9 }
+        $script:identity = [pscustomobject]@{ State = 'running'; ServicePid = 40; ListenerState = 'listening'
+            ListenerPid = 42; Owned = $true; WorkingSetBytes = 128MB; PrivateBytes = 256MB }
+        $script:release = [pscustomobject]@{ record = 'available'; result = 'verified'; stage = 'complete'
+            checkout_sha = ('a' * 40); live_sha = ('a' * 40) }
+        $script:issues = [pscustomobject]@{ state = 'available'; warnings = 0; errors = 0; window_minutes = 30; truncated = $false }
+        Mock Get-MngConfig { $script:config }
+        Mock Get-MngProbe { $script:probe }
+        Mock Get-MngServiceIdentity { $script:identity }
+        Mock Get-MngRelease { $script:release }
+        Mock Get-MngRecentIssues { $script:issues }
+        Mock Get-MngHostSnapshot {
+            [pscustomobject]@{ state = 'available'; uptime_seconds = 180122
+                total_physical_bytes = 8GB; free_physical_bytes = 2GB; available_commit_bytes = 3GB }
+        }
+    }
+
+    It 'shows distinct app/host uptime and listener/host memory while keeping JSON units numeric' {
+        $result = Invoke-MngOutputFixture { Show-MngStatus -Root $TestDrive -Service MngFixture -Metrics }
+        $result.Stdout | Should Match 'App uptime\s+: 1d 1h 1m 1s'
+        $result.Stdout | Should Match 'Host uptime\s+: 2d 2h 2m 2s'
+        $result.Stdout | Should Match ('Listener RAM\s+: ' + [regex]::Escape(('{0:N1} MiB' -f 128)))
+        $result.Stdout | Should Match ([regex]::Escape(('{0:N1} MiB private bytes' -f 256)))
+        $result.Stdout | Should Match ([regex]::Escape(('{0:N1} MiB free / {1:N1} MiB total' -f 2048, 8192)))
+        $jsonResult = Invoke-MngOutputFixture { Show-MngStatus -Root $TestDrive -Service MngFixture -Metrics -Json }
+        $json = $jsonResult.Stdout | ConvertFrom-Json
+        $json.health.uptime_seconds | Should Be 90061.9
+        $json.listener.working_set_bytes | Should Be 128MB
+        $json.listener.private_bytes | Should Be 256MB
+        $json.host.total_physical_bytes | Should Be 8GB
+        $json.host.available_commit_bytes | Should Be 3GB
+        $json.status | Should Be 'READY'
+    }
+
+    It 'distinguishes zero uptime/memory from unavailable measurements without losing readiness' {
+        $script:probe.UptimeSeconds = 0
+        $script:identity.WorkingSetBytes = 0
+        $script:identity.PrivateBytes = $null
+        Mock Get-MngHostSnapshot { [pscustomobject]@{ state = 'unavailable' } }
+        $result = Invoke-MngOutputFixture { Show-MngStatus -Root $TestDrive -Service MngFixture -Metrics }
+        $result.Stdout | Should Match 'App uptime\s+: 0s'
+        $result.Stdout | Should Match ([regex]::Escape(('{0:N1} MiB working set; unknown private bytes' -f 0)))
+        $result.Stdout | Should Match 'Host uptime\s+: unknown'
+        $script:probe.UptimeSeconds = $null
+        $result = Invoke-MngOutputFixture { Show-MngStatus -Root $TestDrive -Service MngFixture -Metrics -Json }
+        $json = $result.Stdout | ConvertFrom-Json
+        $json.health.uptime_seconds | Should BeNullOrEmpty
+        $json.listener.working_set_bytes | Should Be 0
+        $json.host.state | Should Be 'unavailable'
+        $json.status | Should Be 'READY'
+    }
+
+    It 'does not add host queries or alter the summary used by service mutation commands' {
+        $result = Invoke-MngOutputFixture { Show-MngStatus -Root $TestDrive -Service MngFixture }
+        $result.Stdout | Should Match 'uptime 90061.9 s'
+        $result.Stdout | Should Not Match 'Host RAM'
+        Assert-MockCalled Get-MngHostSnapshot -Times 0 -Exactly -Scope It
+    }
+
+    It 'prints one doctor JSON document with exit zero only when all local evidence passes' {
+        $result = Invoke-MngOutputFixture { Show-MngDoctor -Root $TestDrive -Service MngFixture -Json }
+        $result.Values.Count | Should Be 1
+        $result.Values[0] | Should Be 0
+        $result.Stdout.Trim() | Should Match '^\{[^\r\n]+\}$'
+        $json = $result.Stdout | ConvertFrom-Json
+        $json.status | Should Be 'PASS'
+        $json.exit_code | Should Be 0
+        @($json.checks | Where-Object state -ne PASS).Count | Should Be 0
+        Assert-MockCalled Get-MngProbe -Times 1 -Exactly -Scope It
+        Assert-MockCalled Get-MngRecentIssues -Times 1 -Exactly -Scope It
+    }
+
+    It 'reports failed health independently of inaccessible service evidence and retains next steps' {
+        $script:probe.Ok = $false
+        $script:probe.Kind = 'transport'
+        $script:probe.Detail = 'Loopback connection failed.'
+        $script:identity.State = 'error'
+        $script:identity.Owned = $null
+        $result = Invoke-MngOutputFixture { Show-MngDoctor -Root $TestDrive -Service MngFixture -Json }
+        $json = $result.Stdout | ConvertFrom-Json
+        $result.Values[0] | Should Be 1
+        $json.status | Should Be 'FAIL'
+        ($json.checks | Where-Object id -eq service).state | Should Be 'UNKNOWN'
+        ($json.checks | Where-Object id -eq health).next_command | Should Be 'mng logs -Stderr -Tail 40'
+    }
+
+    It 'does not let healthy HTTP hide a stopped, missing, foreign, or unknown service' -TestCases @(
+        @{ ServiceState = 'stopped'; Owned = $false; Expected = 1 }
+        @{ ServiceState = 'missing'; Owned = $false; Expected = 1 }
+        @{ ServiceState = 'running'; Owned = $false; Expected = 1 }
+        @{ ServiceState = 'running'; Owned = $null; Expected = 2 }
+        @{ ServiceState = 'unsupported'; Owned = $null; Expected = 2 }
+    ) {
+        param($ServiceState, $Owned, $Expected)
+        $script:identity.State = $ServiceState
+        $script:identity.Owned = $Owned
+        $result = Invoke-MngOutputFixture { Show-MngDoctor -Root $TestDrive -Service MngFixture -Json }
+        $result.Values[0] | Should Be $Expected
+        (($result.Stdout | ConvertFrom-Json).checks | Where-Object id -eq listener).state | Should Not Be 'PASS'
+    }
+
+    It 'reports invalid port configuration without recommending a restart' {
+        $script:config.Problems = @('invalid_port')
+        $script:probe.Ok = $false
+        $script:probe.Kind = 'config'
+        $result = Invoke-MngOutputFixture { Show-MngDoctor -Root $TestDrive -Service MngFixture }
+        $result.Values[0] | Should Be 1
+        $result.Stdout | Should Match 'GSSG_PORT'
+        $result.Stdout | Should Not Match 'mng (restart|deploy|update)'
+    }
+
+    It 'distinguishes failed deployments from missing or stale release evidence' -TestCases @(
+        @{ Result = 'failed'; Live = $null; Expected = 1 }
+        @{ Result = 'running'; Live = $null; Expected = 2 }
+        @{ Result = $null; Live = $null; Expected = 2 }
+        @{ Result = 'verified'; Live = ('b' * 40); Expected = 2 }
+    ) {
+        param($Result, $Live, $Expected)
+        $script:release.result = $Result
+        $script:release.live_sha = $Live
+        $output = Invoke-MngOutputFixture { Show-MngDoctor -Root $TestDrive -Service MngFixture -Json }
+        $output.Values[0] | Should Be $Expected
+        (($output.Stdout | ConvertFrom-Json).checks | Where-Object id -eq release).next_command | Should Not BeNullOrEmpty
+    }
+
+    It 'keeps unreadable or invalid receipts unknown even when the running service is healthy' -TestCases @(
+        @{ Record = 'invalid' }
+        @{ Record = 'unavailable' }
+    ) {
+        param($Record)
+        $script:release.record = $Record
+        $script:release.result = $null
+        $script:release.live_sha = $null
+        $output = Invoke-MngOutputFixture { Show-MngDoctor -Root $TestDrive -Service MngFixture -Json }
+        $json = $output.Stdout | ConvertFrom-Json
+        $output.Values[0] | Should Be 2
+        $json.status | Should Be 'UNKNOWN'
+        ($json.checks | Where-Object id -eq release).state | Should Be 'UNKNOWN'
+    }
+
+    It 'never gives an all-clear for missing/capped logs or historical application issues' -TestCases @(
+        @{ State = 'missing'; Capped = $false; Warnings = 0; Errors = 0; Expected = 'UNKNOWN' }
+        @{ State = 'unavailable'; Capped = $false; Warnings = 0; Errors = 0; Expected = 'UNKNOWN' }
+        @{ State = 'available'; Capped = $true; Warnings = 0; Errors = 0; Expected = 'WARN' }
+        @{ State = 'available'; Capped = $false; Warnings = 1; Errors = 0; Expected = 'WARN' }
+        @{ State = 'available'; Capped = $false; Warnings = 0; Errors = 1; Expected = 'WARN' }
+    ) {
+        param($State, $Capped, $Warnings, $Errors, $Expected)
+        $script:issues.state = $State
+        $script:issues.truncated = $Capped
+        $script:issues.warnings = $Warnings
+        $script:issues.errors = $Errors
+        $result = Invoke-MngOutputFixture { Show-MngDoctor -Root $TestDrive -Service MngFixture -Json }
+        $result.Values[0] | Should Be 2
+        $json = $result.Stdout | ConvertFrom-Json
+        ($json.checks | Where-Object id -eq logs).state | Should Be $Expected
+        ($json.checks | Where-Object id -eq logs).next_command | Should Not BeNullOrEmpty
+    }
+}
+
+Describe 'mng host telemetry' {
+    It 'converts CIM KiB to bytes, preserves zero free memory, and derives boot uptime' {
+        Mock Test-MngWindows { $true }
+        Mock Get-CimInstance {
+            [pscustomobject]@{ TotalVisibleMemorySize = 8388608; FreePhysicalMemory = 0
+                FreeVirtualMemory = 2097152; LastBootUpTime = [datetime]::UtcNow.AddDays(-2) }
+        } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        $hostInfo = Get-MngHostSnapshot
+        $hostInfo.state | Should Be 'available'
+        $hostInfo.total_physical_bytes | Should Be 8GB
+        $hostInfo.free_physical_bytes | Should Be 0
+        $hostInfo.available_commit_bytes | Should Be 2GB
+        ($hostInfo.uptime_seconds -ge 172800) | Should Be $true
+        ($hostInfo.uptime_seconds -lt 172805) | Should Be $true
+    }
+
+    It 'keeps inaccessible metrics null and does not echo private exception details' {
+        Mock Test-MngWindows { $true }
+        Mock Get-CimInstance { throw 'fixture secret' } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        $hostInfo = Get-MngHostSnapshot
+        $hostInfo.state | Should Be 'unavailable'
+        $hostInfo.free_physical_bytes | Should BeNullOrEmpty
+        ($hostInfo | ConvertTo-Json) | Should Not Match 'fixture secret'
+        Mock Test-MngWindows { $false }
+        (Get-MngHostSnapshot).state | Should Be 'unsupported'
+        Assert-MockCalled Get-CimInstance -Times 1 -Exactly -Scope It
+    }
+}
