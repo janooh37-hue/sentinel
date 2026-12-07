@@ -5,8 +5,7 @@
  * Search + pick an employee → resolves via GET /employees/lookup/{id} and appends a
  * row: ID and Name (Arabic, for the doc) are read-only identity; the template's
  * `columns` follow as editable cells prefilled from the lookup (correctable
- * when the record is blank). Hard cap 15 (each template has 15 data rows).
- * Output shape feeds the backend item(i, field) render:
+ * when the record is blank). The entire roster is submitted as
  * [{ employee_id, name, <column keys…> }].
  */
 
@@ -28,8 +27,6 @@ import type { FieldProps, TemplateField } from '../types'
 type EmployeeLookup = components['schemas']['EmployeeLookupRead']
 type Column = NonNullable<TemplateField['columns']>[number]
 type Row = { employee_id: string; name: string } & Record<string, string>
-
-const MAX_ROWS = 15
 
 /** Document numbers and dates read left-to-right in both languages. */
 const LTR_KEYS: Record<string, true> = { passport_no: true, uae_id_no: true, uae_id_expiry: true }
@@ -82,11 +79,10 @@ export function EmployeesTableField({
 
   const [busy, setBusy] = useState(false)
   const [lookupErr, setLookupErr] = useState<string | null>(null)
-  const atCap = fields.length >= MAX_ROWS
 
   async function add(id: string | null): Promise<void> {
     const gid = (id ?? '').trim()
-    if (!gid || busy || atCap) return
+    if (!gid || busy) return
     const existing = (getValues(name) as Row[] | undefined) ?? []
     if (existing.some((r) => (r.employee_id ?? '').toUpperCase() === gid.toUpperCase())) {
       setLookupErr(t('application.employeesTable.duplicate', { defaultValue: 'Already added.' }))
@@ -121,21 +117,9 @@ export function EmployeesTableField({
 
       {/* Add-by-search row — same combobox as the rest of the app */}
       <div className="flex flex-col gap-1">
-        {!atCap ? (
-          <EmployeePicker selectedId={null} onSelect={(id) => void add(id)} />
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            {t('application.employeesTable.capReached', {
-              defaultValue: 'Maximum of {{n}} employees reached.',
-              n: MAX_ROWS,
-            })}
-          </p>
-        )}
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {t('application.employeesTable.cap', {
-            defaultValue: '{{n}}/15',
-            n: fields.length,
-          })}
+        <EmployeePicker selectedId={null} onSelect={(id) => void add(id)} />
+        <span role="status" className="text-xs tabular-nums text-muted-foreground">
+          {t('application.employeesTable.count', { count: fields.length })}
         </span>
       </div>
       {lookupErr && (

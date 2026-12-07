@@ -6567,14 +6567,12 @@
       "pickerNoPapers": "No papers on this record yet."
     },
     "employeesTable": {
-      "cap": "{{n}}/15",
-      "capReached": "Maximum of {{n}} employees reached.",
+      "count": "Employees added: {{count}}",
       "id": "ID",
       "name": "Name",
       "notFound": "No employee with that G-number.",
       "duplicate": "Already added.",
       "lookupError": "Lookup failed. Try again.",
-      "max": "Up to 15 employees.",
       "gNumber": "G-number",
       "add": "Add",
       "addAnother": "+ Add another"
