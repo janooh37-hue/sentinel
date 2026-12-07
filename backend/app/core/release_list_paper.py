@@ -36,10 +36,12 @@ def _character_width(char: str) -> float:
         return 4
     if char in "MWmw@%&" or east_asian_width(char) in {"F", "W"}:
         return 11
-    if char in "أإآالدرزوى":
-        return 5
-    if char in "سشصضغ":
-        return 9
+    # Arabic letters join: treating each as an isolated glyph overestimates
+    # ordinary three-part names enough to halve a UAE ID sheet's capacity.
+    if "ء" <= char <= "ي":
+        if char in "أإآالدرزوى":
+            return 4
+        return 8 if char in "سشصضغ" else 5.75
     if char.isascii():
         return 8 if char.isupper() else 6.5
     return 7
@@ -91,10 +93,17 @@ def _compact_cell(cell: CT_Tc, width: float) -> bool:
         # Size both the text and its paragraph mark, in Latin and Arabic.
         for style in paragraph.xpath("./w:pPr/w:rPr | ./w:r/w:rPr"):
             style.sz_val = Pt(size)
+            font_size = style.find(qn("w:sz"))
             complex_size = style.find(qn("w:szCs"))
             if complex_size is None:
                 complex_size = OxmlElement("w:szCs")
-                style.insert_element_before(complex_size, "w:rtl", "w:cs", "w14:ligatures")
+            # python-docx does not order w:sz against Office 2010 extensions.
+            # Even a paragraph mark with only w14:ligatures needs both sizes
+            # before that extension, with the complex-script size second.
+            extension = style.find(qn("w14:ligatures"))
+            if extension is not None and style.index(font_size) > style.index(extension):
+                extension.addprevious(font_size)
+            font_size.addnext(complex_size)
             complex_size.set(qn("w:val"), str(size * 2))
     return fits
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pymupdf
@@ -153,44 +154,58 @@ def test_id_release_list_has_arabic_labels_and_correct_field_direction(
         assert paragraph.runs[0].font.rtl is (True if work_id else None)
 
 
+@pytest.fixture(scope="module")
+def word_converter(request: pytest.FixtureRequest) -> Callable[[Path], Path | None]:
+    from app.core import word_pdf
+
+    request.addfinalizer(word_pdf.quit_word)
+    return word_pdf.convert
+
+
 @pytest.mark.skipif(
     sys.platform != "win32" or os.environ.get("GSSG_RUN_WORD_ARTIFACT_SMOKE") != "1",
     reason="opt-in physical page check; requires desktop Microsoft Word",
 )
 @pytest.mark.parametrize("template_id", list(LISTS))
-@pytest.mark.parametrize("long_name", [False, True], ids=["ordinary", "max-width-name"])
-def test_word_release_pages(tmp_path: Path, template_id: str, long_name: bool) -> None:
-    from app.core import word_pdf
+@pytest.mark.parametrize(("count", "long_name"), [(10, False), (16, False), (16, True)])
+def test_word_release_pages(
+    tmp_path: Path,
+    template_id: str,
+    count: int,
+    long_name: bool,
+    word_converter: Callable[[Path], Path | None],
+) -> None:
     from app.core.docx_engine import aztec_corner_for
     from app.services.artifact_service import StampPlan, produce_from_template
 
-    items = [{"employee_id": f"G{71000 + i}", "name": "موظف تجريبي", **SAMPLE} for i in range(16)]
+    items = [
+        {"employee_id": f"G{71000 + i}", "name": "محمد عبدالله الهاشمي", **SAMPLE}
+        for i in range(count)
+    ]
     if long_name:
         items[8]["name"] = "W" * 256
     reference = "HR/2026/12345"
-    try:
-        result = produce_from_template(
-            template_id=template_id,
-            template_root=TEMPLATES,
-            destination=tmp_path / "roster.docx",
-            data={"items": items},
-            stamps=StampPlan(
-                reference=reference,
-                header_reference=True,
-                aztec_corner=aztec_corner_for(template_id),
-            ),
-            converter=word_pdf.convert,
-        )
-    finally:
-        word_pdf.quit_word()
+    result = produce_from_template(
+        template_id=template_id,
+        template_root=TEMPLATES,
+        destination=tmp_path / "roster.docx",
+        data={"items": items},
+        stamps=StampPlan(
+            reference=reference,
+            header_reference=True,
+            aztec_corner=aztec_corner_for(template_id),
+        ),
+        converter=word_converter,
+    )
     assert result.conversion.pdf_path is not None
     printed = []
     with pymupdf.open(result.conversion.pdf_path) as pdf:
-        for page in pdf:
+        for number, page in enumerate(pdf, 1):
             text = page.get_text()
             employees = re.findall(r"G71\d{3}", text)
             assert employees, "a physical sheet contains no employee IDs"
             assert "GLOBAL SECURITY SERVICES GROUP" in text and reference in text
+            assert re.search(rf"(?<!\d){number}\s*/\s*{len(pdf)}(?!\d)", text)
             assert text.count("المذكور") == 2
             assert text.count("التوقيع") >= 2
             if long_name and items[8]["employee_id"] in employees:
@@ -198,6 +213,6 @@ def test_word_release_pages(tmp_path: Path, template_id: str, long_name: bool) -
             printed.append(employees)
     assert [gid for sheet in printed for gid in sheet] == [item["employee_id"] for item in items]
     if not long_name:
-        assert len(printed) > 1
+        assert len(printed) == (1 if count == 10 else 2)
         counts = [len(sheet) for sheet in printed]
         assert max(counts) - min(counts) <= 1
