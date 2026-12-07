@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 
 import pymupdf
@@ -162,6 +163,43 @@ def word_converter(request: pytest.FixtureRequest) -> Callable[[Path], Path | No
     return word_pdf.convert
 
 
+def _assert_printed_masthead(page: pymupdf.Page) -> None:
+    """Check visible ink: Word can clip an image even when its PDF bbox is intact."""
+    (logo,) = [
+        pymupdf.Rect(image["bbox"])
+        for image in page.get_image_info()
+        if image["width"] > 4 * image["height"]
+    ]
+    # On the source artwork the red ribbon reaches the top and grey lettering
+    # reaches the bottom. Check both edges on paper, not just the image metadata.
+    for y, red in ((logo.y0 + 1, True), (logo.y1 - 1, False)):
+        strip = page.get_pixmap(clip=pymupdf.Rect(logo.x0, y - 0.5, logo.x1, y + 0.5))
+        pixels = iter(strip.samples)
+        ink = sum(
+            (r > 100 and g < r // 2 and b < r // 2) if red else (max(r, g, b) < 150)
+            for r, g, b in zip(pixels, pixels, pixels, strict=True)
+        )
+        assert ink > strip.width // 4, "the GSSG logo was clipped"
+
+    # Exclude the red title row: its top edge is not the masthead divider.
+    red_rects = [
+        path["rect"]
+        for path in page.get_drawings()
+        if path["fill"]
+        and path["fill"][0] > 0.6
+        and max(path["fill"][1:]) < 0.1
+        and path["rect"].y0 > logo.y1
+    ]
+    title = min(
+        (r for r in red_rects if r.width > page.rect.width * 0.8 and r.height > 8),
+        key=lambda r: r.y0,
+    )
+    rules = sorted((r for r in red_rects if r.y1 < title.y0), key=lambda r: r.x0)
+    assert rules and max(r.y0 for r in rules) - min(r.y0 for r in rules) < 0.5
+    assert all(right.x0 <= left.x1 + 0.5 for left, right in pairwise(rules))
+    assert rules[0].x0 <= title.x0 + 1 and rules[-1].x1 >= title.x1 - 1
+
+
 @pytest.mark.skipif(
     sys.platform != "win32" or os.environ.get("GSSG_RUN_WORD_ARTIFACT_SMOKE") != "1",
     reason="opt-in physical page check; requires desktop Microsoft Word",
@@ -201,6 +239,7 @@ def test_word_release_pages(
     printed = []
     with pymupdf.open(result.conversion.pdf_path) as pdf:
         for number, page in enumerate(pdf, 1):
+            _assert_printed_masthead(page)
             text = page.get_text()
             employees = re.findall(r"G71\d{3}", text)
             assert employees, "a physical sheet contains no employee IDs"
