@@ -360,6 +360,16 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "نقل السجلات إلى المحذوفات.",
     ),
     Capability(
+        "books.delete_voided",
+        "books",
+        "Delete voided records",
+        "حذف السجلات الملغاة",
+        "Move voided records to the bin.",
+        "نقل السجلات الملغاة إلى المحذوفات.",
+        sensitive=True,
+        requestable=False,
+    ),
+    Capability(
         "books.secret",
         "books",
         "Secret clearance",

@@ -2146,7 +2146,7 @@ def delete_book(
     user: Annotated[User, Depends(require_capability("books.delete"))],
 ) -> Response:
     _require_full_book(db, user, book_id, write=True)
-    book_service.delete_book(db, book_id, user_id=user.id)
+    book_service.delete_book(db, book_id, user=user)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

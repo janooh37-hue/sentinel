@@ -104,7 +104,7 @@ import { RecordDock } from './record/RecordDock'
 import { RecordPhoneProgress, RecordRail, type Station } from './record/RecordRail'
 import type { MarkInput, RecordActions, RecordCaps, RecordView } from './record/recordActions'
 import { recordNextStep } from './recordNextStep'
-import { deleteBlockReason } from './recordDelete'
+import { deleteBlockReason, isDeleteDraft } from './recordDelete'
 import { useRecordDelete } from './RecordDeleteProvider'
 
 type TFn = (key: string, opts?: Record<string, unknown>) => string
@@ -1208,7 +1208,7 @@ function BookRecordPageBody(): React.JSX.Element {
         onOpenChange={setDeleteOpen}
         title={t('books.record.deleteTitle', { ref: bidi(book?.ref_number ?? '') })}
         description={t('books.record.deleteBody')}
-        confirmLabel={state === 'none' ? t('books.record.deleteDraft') : t('books.record.delete')}
+        confirmLabel={isDeleteDraft(book) ? t('books.record.deleteDraft') : t('books.record.delete')}
         destructive
         onConfirm={() => {
           if (!book || deleteBlocked !== null) return

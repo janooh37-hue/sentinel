@@ -1870,13 +1870,9 @@ _DELETABLE_APPROVAL_STATES: Final[frozenset[str]] = frozenset({"none", "returned
 
 
 def is_deletable(book: Book, has_active_session: bool) -> bool:
-    """A record may be deleted only when it is not voided, has no approval in
-    flight or completed (none/returned/rejected), and has no live Word session
-    (deleting under a WebDAV session would orphan it)."""
-    return (
-        book.voided_at is None
-        and book.approval_state in _DELETABLE_APPROVAL_STATES
-        and not has_active_session
+    """State guard after authorization: voiding supersedes approval, not a live Word session."""
+    return not has_active_session and (
+        book.voided_at is not None or book.approval_state in _DELETABLE_APPROVAL_STATES
     )
 
 
@@ -1892,13 +1888,22 @@ def has_active_edit_session(db: Session, book_id: int) -> bool:
     )
 
 
-def delete_book(db: Session, book_id: int, *, user_id: int | None = None) -> None:
+def delete_book(db: Session, book_id: int, *, user: User) -> None:
     """Soft-delete: set deleted_at.  Ref number is NOT released.
 
-    Raises ``BOOK_NOT_DELETABLE`` (409) when the record is voided, pending or
-    approved (or awaiting a scan), or has an active Word edit session.
+    Voided records require the admin-only deletion capability. Otherwise the
+    approval must be open. An active Word edit session always blocks deletion.
     """
     row = get_book(db, book_id)
+    if row.voided_at is not None and not perm_service.has_capability(
+        db, user, "books.delete_voided"
+    ):
+        raise AppError(
+            "FORBIDDEN",
+            "Missing capability: books.delete_voided",
+            http_status=403,
+            details={"capability": "books.delete_voided"},
+        )
     has_active_session = has_active_edit_session(db, row.id)
     if not is_deletable(row, has_active_session):
         raise AppError(
@@ -1912,7 +1917,7 @@ def delete_book(db: Session, book_id: int, *, user_id: int | None = None) -> Non
             },
         )
     row.deleted_at = datetime.now(UTC).replace(tzinfo=None)
-    _commit_approval_state(db, row, user_id=user_id)
+    _commit_approval_state(db, row, user_id=user.id)
 
 
 # ---------------------------------------------------------------------------

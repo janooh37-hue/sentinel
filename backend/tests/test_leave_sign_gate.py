@@ -942,7 +942,7 @@ def test_deleting_or_voiding_cancels_the_leave_silently(gate_env, how):
     env = gate_env
     book, leave = generate(env)
     if how == "delete":
-        book_service.delete_book(env.db, book.id, user_id=env.signer.id)
+        book_service.delete_book(env.db, book.id, user=env.signer)
     else:
         book_service.override_state(
             env.db, book.id, target_state=book_service.VOIDED_STATE, actor=env.signer

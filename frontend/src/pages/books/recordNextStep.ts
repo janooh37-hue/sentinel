@@ -23,7 +23,7 @@ import { approvalStageLabel, approverStep } from '@/components/books/reviewers'
 import { parseUtcMs } from '@/lib/time'
 import { pickEmployeeName } from '@/lib/employeeName'
 
-import { deleteBlockReason, deleteReasonKey } from './recordDelete'
+import { deleteBlockReason, deleteReasonKey, isDeleteDraft } from './recordDelete'
 import { reportReviewOf } from './bookStateLabel'
 
 export type ActionId =
@@ -252,7 +252,7 @@ export function recordNextStep(book: BookRead, ctx: NextStepContext): NextStep {
       : built
   const reason = deleteBlockReason(book, { has: ctx.has, isScopedRole: ctx.isScopedRole })
   if (reason === 'noCapability' || reason === 'restricted') return out
-  const id: ActionId = book.approval_state === 'none' ? 'deleteDraft' : 'deleteRecord'
+  const id: ActionId = isDeleteDraft(book) ? 'deleteDraft' : 'deleteRecord'
   if (out.overflow.includes(id)) return out
   const key = deleteReasonKey(reason)
   return {

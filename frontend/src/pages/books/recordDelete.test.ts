@@ -31,11 +31,15 @@ describe('deleteBlockReason', () => {
     expect(deleteBlockReason(book({ approval_state: state }), ok)).toBe(expected)
   })
 
-  it('a voided record is in-flight whatever its state', () => {
-    expect(deleteBlockReason(book({ voided_at: '2026-01-01T00:00:00Z' }), ok)).toBe('inFlight')
-    expect(
-      deleteBlockReason(book({ approval_state: 'returned', voided_at: '2026-01-01T00:00:00Z' }), ok),
-    ).toBe('inFlight')
+  it('requires the extra admin permission on voided records, not their former approval state', () => {
+    const voided = book({ approval_state: 'approved', voided_at: '2026-01-01T00:00:00Z' })
+    expect(deleteBlockReason(voided, ok)).toBe('noCapability')
+    const admin = { has: () => true, isScopedRole: false }
+    expect(deleteBlockReason(voided, admin)).toBeNull()
+    expect(deleteBlockReason({ ...voided, can_write: false }, admin)).toBe('restricted')
+    expect(deleteBlockReason({
+      ...voided, edit_session: { user_id: 1, state: 'active', created_at: '' } as DeletableBook['edit_session'],
+    }, admin)).toBe('wordSession')
   })
 
   it('an active Word edit session blocks; a finished/other session does not', () => {
