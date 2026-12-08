@@ -52,7 +52,7 @@ import type { EmailViaOutlookHandle } from '@/components/books/useEmailViaOutloo
 import type { InboxAction } from '@/components/books/useInboxActions'
 import type { AdjustSignatureTrigger } from '@/components/signature/AdjustSignatureAction'
 import { reportReviewOf } from './bookStateLabel'
-import { deleteBlockReason, deleteReasonKey } from './recordDelete'
+import { deleteBlockReason, deleteReasonKey, isDeleteDraft } from './recordDelete'
 import { downloadPaper, type Paper } from './recordPapers'
 
 export type RecordMenuSurface = 'row' | 'pane' | 'tools' | 'sheet'
@@ -561,7 +561,7 @@ export function buildRecordMenu(ctx: BuildRecordMenuContext): RecordMenuGroup[] 
   if (deleteVisible && ctx.onDelete) {
     adminItems.push({
       key: 'delete',
-      label: state === 'none' ? t('books.record.deleteDraft') : t('books.record.delete'),
+      label: isDeleteDraft(book) ? t('books.record.deleteDraft') : t('books.record.delete'),
       icon: <Trash2 className={iconCls} aria-hidden="true" />,
       variant: 'danger',
       hint: t('books.record.hint.delete'),

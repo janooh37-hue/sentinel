@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import type { BookRead } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { isDeleteDraft } from '@/pages/books/recordDelete'
 import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
 import { ChangeConfidentialityDialog } from './ChangeConfidentialityDialog'
 import { FileInFolderDialog } from './FileInFolderDialog'
@@ -39,8 +40,7 @@ function DeleteRecordConfirm({
 }): React.JSX.Element {
   const { t } = useTranslation()
   const { scheduleDelete } = useRecordDelete()
-  const deleteLabel =
-    book.approval_state === 'none' ? t('books.record.deleteDraft') : t('books.record.delete')
+  const deleteLabel = isDeleteDraft(book) ? t('books.record.deleteDraft') : t('books.record.delete')
   return (
     <ConfirmDialog
       open
