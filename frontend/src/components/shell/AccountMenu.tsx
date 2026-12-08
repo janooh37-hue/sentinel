@@ -29,6 +29,7 @@ import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { LockTimerControl } from '@/components/shell/LockTimerControl'
 import { LockLayoutControl } from '@/components/shell/LockLayoutControl'
+import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
 import type { SessionUser } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useIdentity } from '@/lib/useIdentity'
@@ -405,6 +406,7 @@ export function AccountMenu({
               disabled={!user || lockLayoutMutation.isPending}
               onChange={(layout) => lockLayoutMutation.mutate(layout)}
             />
+            {user && !scoped && <DashboardWeatherControl key={user.id} accountId={user.id} />}
             {onOpenSettings && (
               <button
                 type="button"

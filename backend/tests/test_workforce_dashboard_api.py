@@ -930,6 +930,103 @@ def test_snapshot_reports_bilingual_crews_for_current_and_next_shift(
     assert "shift_name" not in body["next_shift"]
 
 
+@pytest.mark.parametrize("scope", ["department", "self"])
+def test_snapshot_scopes_simultaneous_next_shift_occurrences(
+    workforce_api_db: Session, scope: str
+) -> None:
+    from app.db.workforce_models import (
+        UserWorkforceScope,
+        WorkCrew,
+        WorkCrewMembership,
+        WorkCrewSchedule,
+        WorkShiftDefinition,
+        WorkShiftOccurrence,
+    )
+
+    db = workforce_api_db
+    admin = _create_user(db, email="next-shift-admin@test.ae", role="admin")
+    _seed_coverage_cases(db, admin)
+    alpha_schedule = db.scalar(select(WorkCrewSchedule))
+    morning = db.scalar(select(WorkShiftDefinition))
+    assert alpha_schedule is not None
+    assert morning is not None
+
+    outsider = _add_employee(db, "G-OTHER-CREW", name="Finance employee", department="Finance")
+    finance = WorkCrew(code="finance", name_en="Finance Company", name_ar="سرية المالية")
+    long_shift = WorkShiftDefinition(
+        code="extended", start_local_time=morning.start_local_time, duration_minutes=720
+    )
+    db.add_all([finance, long_shift])
+    db.flush()
+    finance_schedule = WorkCrewSchedule(
+        crew_id=finance.id,
+        pattern_id=alpha_schedule.pattern_id,
+        anchor_at=alpha_schedule.anchor_at,
+        effective_from=alpha_schedule.effective_from,
+        version=1,
+        created_by_user_id=admin.id,
+    )
+    db.add(finance_schedule)
+    db.add(
+        WorkCrewMembership(
+            crew_id=finance.id,
+            employee_id=outsider.id,
+            effective_from=finance_schedule.effective_from,
+            created_by_user_id=admin.id,
+            updated_by_user_id=admin.id,
+        )
+    )
+    db.flush()
+
+    starts_at = NOW + timedelta(hours=6)
+    starts_at_utc = starts_at.replace(tzinfo=UTC)
+    operational_date = starts_at_utc.astimezone(ZoneInfo("Asia/Dubai")).date()
+    for schedule, shift in ((finance_schedule, long_shift), (alpha_schedule, morning)):
+        db.add(
+            WorkShiftOccurrence(
+                crew_id=schedule.crew_id,
+                crew_schedule_id=schedule.id,
+                shift_definition_id=shift.id,
+                starts_at=starts_at,
+                ends_at=starts_at + timedelta(minutes=shift.duration_minutes),
+                operational_date=operational_date,
+                pattern_code_snapshot="canonical_120h",
+                crew_schedule_version_snapshot=schedule.version,
+                source_anchor_at=schedule.anchor_at,
+            )
+        )
+    db.commit()
+
+    reader = _create_user(
+        db,
+        email=f"next-shift-{scope}@test.ae",
+        employee_id="G-COVERAGE-A" if scope == "self" else None,
+    )
+    if scope == "department":
+        db.add(
+            UserWorkforceScope(
+                user_id=reader.id,
+                scope_kind="department",
+                department="Operations",
+                created_by_user_id=admin.id,
+            )
+        )
+        _grant(db, reader, "workforce.dashboard.view")
+    else:
+        _grant(db, reader, "workforce.self.view")
+
+    with _client_for(db, reader) as client:
+        response = client.get("/api/v1/workforce/dashboard/snapshot")
+
+    assert response.status_code == 200, response.text
+    next_shift = response.json()["next_shift"]
+    assert next_shift["crews"] == [{"code": "alpha", "name_en": "Alpha", "name_ar": None}]
+    assert next_shift["shift_code"] == "morning"
+    assert datetime.fromisoformat(next_shift["starts_at"]) == starts_at_utc
+    assert datetime.fromisoformat(next_shift["ends_at"]) == starts_at_utc + timedelta(hours=8)
+    assert next_shift["scheduled"] == (1 if scope == "self" else 2)
+
+
 def test_office_hours_group_is_not_reported_as_an_on_duty_crew(
     workforce_api_db: Session,
 ) -> None:

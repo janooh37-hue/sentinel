@@ -1576,9 +1576,9 @@ Command band.
 
 **Privacy-safe operational glance:**
 
-- Current/next shift times come from the existing
-  `GET /workforce/dashboard/snapshot` projection and render only when the user
-  has `workforce.self.view` or `workforce.dashboard.view`.
+- Current and next shift details come from the viewer's authorized
+  `GET /workforce/dashboard/snapshot` scope, for aggregate readers with a
+  scope or employees with linked self access.
 - Approvals, inbox, and expiry show aggregate counts only from already-cached
   React Query data. Names, subjects, record references, and notification
   details are never rendered on the lock screen.
@@ -1587,6 +1587,7 @@ Command band.
   for current temperature, WMO condition, daily high/low, and humidity. Both
   requests are keyless, cached for 30 minutes, localized, abortable, and fail
   closed by omitting weather.
+  The Dashboard shares the lookup cache, not its own display preference.
 
 **Accessibility:**
 
@@ -1728,8 +1729,8 @@ body is always its full 350px wide, which is why a lone reference goes in the pi
 
 **Source:** `pages/dashboard/DashboardPage.tsx`.
 
-The hero is unchanged. Below the “My widgets” strap, one packed CSS grid
-replaces the former zones and separate quick-actions band.
+Below the “My widgets” strap, one packed CSS grid replaces the former
+zones and separate quick-actions band.
 
 - Compact canvas: centered `max-w-[1180px]`, 4 logical columns.
 - Wide canvas: full available width, 6 logical columns.
@@ -1765,7 +1766,8 @@ replaces the former zones and separate quick-actions band.
 ┌──────────────────────────────────────────────────────────────────┐
 │ Greeting                                                         │
 │ Welcome back, Hamdan                                             │
-│ Gregorian and Hijri date · [On-leave status]                     │
+│ Gregorian and Hijri date [On-leave status]                       │
+│ [On duty now] [Local weather]                                    │
 │ Leave insight (md+)                                              │
 └──────────────────────────────────────────────────────────────────┘
    rounded-2xl px-4 py-4 md:px-8 md:py-6
@@ -1809,6 +1811,20 @@ above it. While `isLoading && !name`:
   that opens leave review, or show “All present today”.
 - At `md` and up, the insight line adds on-site and upcoming-leave
   counts or today's returners, with a leave-review link when applicable.
+- Compact on-duty and local-weather badges wrap below the date in either
+  language on desktop and phone. They are built into the generic Dashboard
+  hero: dedicated reporter Homes and saved widget layouts are unchanged.
+- On-duty shows the names of companies scheduled now in the viewer's
+  authorized scope, not attendance or the next shift. No workforce access
+  means no badge. Confirmed names stay visible during a refresh in the
+  same scope, until a confirmed shift end. A failed refresh or scope change
+  clears the old names; an empty scope result or unavailable schedule has
+  its own neutral message.
+- The weather badge is display-only. Use the profile menu to show or hide
+  Dashboard weather. It starts off; before enabling it the menu explains
+  BigDataCloud's IP-based location estimate and the coordinates sent to
+  Open-Meteo. The choice is per account in the current browser and does not
+  change lock-screen weather or workforce access. Hiding removes the badge.
 
 **Dark theme:** hero gradient deepens (`--hero-grad` flips to its dark
 recipe). Text stays explicit `text-white`. Skeleton bar uses `bg-white/20`
@@ -1823,6 +1839,9 @@ the bottom overlay spans both edges.
 - Headline is a real `<h2>` (semantic page heading).
 - The bottom depth overlay and the returner avatar cluster are
   decorative (`aria-hidden`).
+- Crew and place names are bidirectionally isolated, and temperatures use
+  Western digits. The weather disclosure returns focus to its trigger
+  after enabling or canceling; phone weather controls are at least 44px tall.
 
 ---
 

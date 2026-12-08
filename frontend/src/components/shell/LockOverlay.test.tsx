@@ -72,9 +72,10 @@ const SNAPSHOT = {
     presence_state: 'on_duty',
     scheduled_start_at: '2026-08-28T06:00:00Z',
     scheduled_end_at: '2026-08-28T14:00:00Z',
+    corrected: false,
   },
-  aggregate: null,
-} as WorkforceSnapshot
+  aggregate: { active_employees: 8, on_site: 8 },
+} satisfies WorkforceSnapshot
 
 function renderOverlay(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const onUnlocked = vi.fn()
@@ -141,8 +142,10 @@ function PageLockScenario({
 
 describe('LockOverlay', () => {
   beforeEach(async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(SNAPSHOT.as_of))
     mockUser = { email: 'abdulla@example.test', idle_lock_seconds: 30, lock_layout: 'band' }
     await i18n.changeLanguage('en')
+    vi.spyOn(api, 'getWorkforceAccess').mockResolvedValue({ workforce_access_tier: 'organization', scopes: [] })
     vi.spyOn(api, 'getWorkforceSnapshot').mockResolvedValue(SNAPSHOT)
     vi.spyOn(api, 'getMyDocumentActivity').mockResolvedValue({
       documents_today: 6,
@@ -261,12 +264,7 @@ describe('LockOverlay', () => {
       expect(document.querySelector('.lock-cheer')).toHaveTextContent(
         '6 مستندات منجزة اليوم — يوم منتج.',
       )
-      const arabicTemperature = new Intl.NumberFormat('ar-AE', {
-        maximumFractionDigits: 0,
-      }).format(41)
-      expect(document.querySelector('.lock-weather-main strong')).toHaveTextContent(
-        `${arabicTemperature}°`,
-      )
+      expect(document.querySelector('.lock-weather-main strong')).toHaveTextContent('41°')
       expect(document.querySelectorAll('.lock-weather bdi[dir="ltr"]')).toHaveLength(4)
       expect(document.querySelector('.lock-shifts')).toHaveTextContent('السرية الأولى')
       expect(document.querySelector('.lock-shifts')).toHaveTextContent('السرية الثانية')
@@ -286,6 +284,14 @@ describe('LockOverlay', () => {
     })
   })
 
+  it('shows the authorized next company for a department-scoped reader', async () => {
+    vi.mocked(api.getWorkforceAccess).mockResolvedValue({ workforce_access_tier: 'scoped', scopes: [] })
+    renderOverlay()
+
+    expect(await screen.findByText('Second Company')).toBeVisible()
+    expect(screen.getByText('18:00')).toBeVisible()
+    expect(screen.queryByText('Noon')).not.toBeInTheDocument()
+  })
 
   it('falls back to the translated shift name when no crew is on duty', async () => {
     vi.spyOn(api, 'getWorkforceSnapshot').mockResolvedValue({
