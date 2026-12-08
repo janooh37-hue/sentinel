@@ -18,6 +18,7 @@ const ADMIN_CAPS = [
   'books.submit',
   'books.approve',
   'books.delete',
+  'books.delete_voided',
   'books.override_state',
   'documents.scan',
   'documents.generate',
@@ -435,12 +436,12 @@ describe('recordNextStep rows', () => {
     expect(r.overflow).not.toContain('deleteRecord')
   })
 
-  it('voided records are read-only', () => {
+  it('offers an admin Delete record without reopening the voided record for editing', () => {
     const r = recordNextStep(bookOf('none', { voided_at: '2026-10-01T00:00:00' }), ctxOf())
     expect(r.status.key).toBe('voided')
     expect(r.primary).toBeUndefined()
-    expect(r.overflow).toEqual(['print', 'changeState', 'deleteDraft'])
-    expect(r.disabled).toEqual({ deleteDraft: 'books.reason.inFlight' })
+    expect(r.overflow).toEqual(['print', 'changeState', 'deleteRecord'])
+    expect(r.disabled?.deleteRecord).toBeUndefined()
   })
 })
 

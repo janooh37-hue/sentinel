@@ -10,6 +10,11 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useForm, FormProvider } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import i18n from 'i18next'
+
+import { buildZodSchema } from '@/lib/applicationFormSchema'
+import type { TemplateField } from '../types'
 
 const mobileViewport = { value: false }
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => mobileViewport.value }))
@@ -42,8 +47,25 @@ const PASSPORT_COLUMNS: Columns = [
 
 const onItems = vi.fn()
 
-function Host({ columns = PASSPORT_COLUMNS }: { columns?: Columns }) {
-  const methods = useForm({ defaultValues: { items: [] } })
+function Host({
+  columns = PASSPORT_COLUMNS,
+  initialRows = [],
+}: {
+  columns?: Columns
+  initialRows?: Record<string, string>[]
+}) {
+  const rosterField: TemplateField = {
+    id: 'items',
+    type: 'employees_table',
+    label_en: 'Employees',
+    label_ar: 'الموظفون',
+    required: true,
+    columns,
+  }
+  const methods = useForm({
+    defaultValues: { items: initialRows },
+    resolver: zodResolver(buildZodSchema([rosterField], i18n.t)),
+  })
   return (
     <QueryClientProvider client={makeClient()}>
       <FormProvider {...methods}>
@@ -103,11 +125,41 @@ describe('EmployeesTableField', () => {
   it('rejects a duplicate employee (no second row)', async () => {
     render(<Host />)
     await pickFirstEmployee()
-    await waitFor(() => expect(screen.getByText('G1234')).toBeInTheDocument())
+    await screen.findByText('G1234')
     await pickFirstEmployee()
-    await waitFor(() => {
-      expect(screen.getAllByText('G1234')).toHaveLength(1)
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.getAllByText('G1234')).toHaveLength(1)
+    expect(api.getEmployeeLookup).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([false, true])('adds, edits and submits a roster past 15 rows (mobile=%s)', async (mobile) => {
+    mobileViewport.value = mobile
+    const existingRows = Array.from({ length: 15 }, (_, i) => ({
+      employee_id: `G${2000 + i}`,
+      name: `موظف ${i + 1}`,
+      nationality: 'Egyptian',
+      passport_no: `P${2000 + i}`,
+    }))
+    render(<Host initialRows={existingRows} />)
+
+    await pickFirstEmployee()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Passport No · G1234' }), {
+      target: { value: 'P9999' },
     })
+    fireEvent.click(screen.getByRole('button', { name: 'submit' }))
+    await waitFor(() =>
+      expect(onItems).toHaveBeenCalledWith([
+        ...existingRows,
+        { employee_id: 'G1234', name: 'علي حسن', nationality: 'Egyptian', passport_no: 'P9999' },
+      ]),
+    )
+  })
+
+  it('still requires at least one employee', async () => {
+    render(<Host />)
+    fireEvent.click(screen.getByRole('button', { name: 'submit' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(onItems).not.toHaveBeenCalled()
   })
 
   it('prefills the UAE ID columns, with the expiry in the paper date format', async () => {

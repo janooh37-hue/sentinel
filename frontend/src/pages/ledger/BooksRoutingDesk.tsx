@@ -1,12 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive, ArrowDownUp, ArrowLeft, BookText, Check, CheckCheck, ChevronDown, ChevronUp, Eye, FileText, Flag,
   Folder, FolderPlus, Maximize2, MessageSquareText, Minimize2, Search, Send, X,
 } from 'lucide-react'
 import { CheckboxItem, ItemIndicator } from '@radix-ui/react-dropdown-menu'
-import { toast } from '@/lib/toast'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 
@@ -17,6 +16,7 @@ import { RecordRecipientsPanel } from '@/components/books/RecordRecipientsPanel'
 import { RecordThreadSection } from '@/components/books/RecordThreadSection'
 import { SendRecordDialog } from '@/components/books/SendRecordDialog'
 import { useInboxActions } from '@/components/books/useInboxActions'
+import { useBookFolderFiling } from '@/components/books/useBookFolderFiling'
 import { useReplyActions } from '@/components/books/useReplyActions'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
@@ -42,7 +42,7 @@ import type { PaperKey } from '@/pages/books/recordPapers'
 import { BookFolderHeader } from './BookFolderHeader'
 import { BooksRail, ScopeIcon } from './BooksRail'
 import type { Scope } from './BooksRail'
-import { BOOK_DRAG_TYPE, toastFolderError, useBookFolders } from './useBookFolders'
+import { BOOK_DRAG_TYPE, useBookFolders } from './useBookFolders'
 
 const RecordPaperViewer = lazy(() => import('@/pages/books/RecordPaperViewer'))
 
@@ -524,24 +524,8 @@ function startBookDrag(event: DragEvent<HTMLElement>, id: number, ref: string, s
 
 function BookFolderMenu({ bookId, disabled }: { bookId: number; disabled: boolean }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const folders = useQuery({
-    queryKey: ['books', 'folders', bookId],
-    queryFn: () => api.listBookFolders(bookId),
-    enabled: open && !disabled,
-  })
-  const filing = useMutation({
-    mutationFn: ({ id, hasBook }: { id: number; hasBook: boolean }) => hasBook ? api.removeBookFromFolder(bookId, id) : api.addBookToFolder(bookId, id),
-    onSuccess: async (_result, { hasBook }) => {
-      toast.success(t(hasBook ? 'ledger.booksDesk.folders.unfiled' : 'ledger.booksDesk.folders.filed'))
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['books', 'folders'] }),
-        qc.invalidateQueries({ queryKey: ['books', 'routing'] }),
-      ])
-    },
-    onError: (error) => toastFolderError(t, error, 'ledger.booksDesk.folders.fileError'),
-  })
+  const { folders, filing } = useBookFolderFiling(bookId, open && !disabled)
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} dir={i18n.dir()}>
       <DropdownMenuTrigger asChild><Button variant="outline" size="sm" disabled={disabled}><FolderPlus className="h-4 w-4" aria-hidden />{t('ledger.booksDesk.folders.folder')}</Button></DropdownMenuTrigger>

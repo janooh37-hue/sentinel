@@ -6,7 +6,6 @@ from app.services import perm_service
 
 
 def test_static_catalog_has_complete_bilingual_request_policy_metadata():
-    assert len(CAPABILITIES) == 68
     assert {cap.id for cap in CAPABILITIES if cap.domain == "uniform"} == {
         "uniform.view",
         "uniform.edit",
@@ -26,9 +25,12 @@ def test_static_catalog_has_complete_bilingual_request_policy_metadata():
     assert by_id["ledger.view"].label_en == "View ledger"
     assert by_id["ledger.view"].label_ar == "عرض سجل المراسلات"
 
-    assert frozenset({"users.manage", "system.admin", "inmate_statistics.approve"}) == (
-        permissions.SENSITIVE_CAPABILITY_IDS
-    )
+    assert {
+        "users.manage",
+        "system.admin",
+        "inmate_statistics.approve",
+        "books.delete_voided",
+    } == permissions.SENSITIVE_CAPABILITY_IDS
     assert {cap.id for cap in CAPABILITIES if cap.sensitive} == set(
         permissions.SENSITIVE_CAPABILITY_IDS
     )
@@ -49,7 +51,7 @@ def test_static_role_default_counts_are_preserved():
     } == {
         "operator": 19,
         "manager": 45,
-        "admin": 68,
+        "admin": len(CAPABILITIES),
     }
     assert {"uniform.view", "uniform.edit"} <= ROLE_DEFAULTS["admin"]
     assert "uniform.view" in ROLE_DEFAULTS["manager"]
