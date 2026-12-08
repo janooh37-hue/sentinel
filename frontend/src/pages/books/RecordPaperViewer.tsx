@@ -307,7 +307,7 @@ export function RecordPaperViewer({
   const onPageCount = useCallback((count: number): void => {
     if (url) setPageInfo({ url, count })
   }, [url])
-  const pageCount = pageInfo?.url === url ? pageInfo.count : 0
+  const pageCount = pageInfo && pageInfo.url === url ? pageInfo.count : 0
   const [currentPage, setCurrentPage] = useState(1)
   const [prevUrl, setPrevUrl] = useState(url)
   if (prevUrl !== url) {
