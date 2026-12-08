@@ -61,6 +61,17 @@ describe('RecordPaperViewer', () => {
     vi.unstubAllGlobals()
   })
 
+  it('shows the empty state until a paper is available', () => {
+    const props = { selectedKey: null, onSelectKey: vi.fn(), mode: 'pane' as const, emptySlot: <p>No document yet</p> }
+    const { rerender } = render(<RecordPaperViewer {...props} papers={[]} />)
+    expect(screen.getByText('No document yet')).toBeVisible()
+
+    resize(500)
+    rerender(<RecordPaperViewer {...props} papers={[scan(0)]} />)
+    expect(screen.queryByText('No document yet')).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'scan-0.png' })).toBeVisible()
+  })
+
   it('Fit is the container width minus padding, and follows resizes and zoom', async () => {
     render(
       <RecordPaperViewer papers={[scan(0)]} selectedKey="scan-0" onSelectKey={() => undefined} mode="pane" />,
