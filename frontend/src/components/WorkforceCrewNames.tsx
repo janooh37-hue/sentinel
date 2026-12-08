@@ -11,10 +11,11 @@ export function WorkforceCrewNames({ crews, isAr }: {
       {crews.map((crew, index) => {
         const en = crew.name_en?.trim()
         const ar = crew.name_ar?.trim()
+        const lang = ar && (isAr || !en) ? 'ar' : en ? 'en' : undefined
         return (
           <Fragment key={crew.code}>
             {index > 0 && ' · '}
-            <bdi>{(isAr ? ar || en : en || ar) || crew.code}</bdi>
+            <bdi lang={lang}>{(lang === 'ar' ? ar : en) || crew.code}</bdi>
           </Fragment>
         )
       })}
