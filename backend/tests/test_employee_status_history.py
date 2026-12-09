@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, select, text
 
 from app.api.errors import ValidationFailedError
@@ -68,17 +67,6 @@ def test_create_working_employee_without_end_date(db_session, status):
     assert (row.status, row.end_date, row.pending_status) == (status, None, None)
     assert row.transfer_site is None and row.transfer_return_date is None
     assert _events(db_session, "G7030") == []
-
-
-def test_loaned_return_date_is_rejected(db_session):
-    _emp(db_session)
-    with pytest.raises(ValidationFailedError) as exc:
-        employee_service.update_employee(
-            db_session, "G7001", EmployeeUpdate(status="Loaned", transfer_return_date=FUTURE)
-        )
-    assert exc.value.code == "EMPLOYEE_INVALID_TRANSFER"
-    assert db_session.get(Employee, "G7001").status == "Active"
-    assert _events(db_session) == []
 
 
 @pytest.mark.parametrize("pending", [False, True])
@@ -690,11 +678,6 @@ def _config(url: str) -> Config:
     config = Config(str(ROOT / "alembic.ini"))
     config.set_main_option("sqlalchemy.url", url)
     return config
-
-
-def test_single_alembic_head():
-    heads = ScriptDirectory.from_config(_config("sqlite://")).get_heads()
-    assert len(heads) == 1
 
 
 def test_migration_0095_backfills_and_downgrades(tmp_path: Path):

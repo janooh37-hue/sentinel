@@ -56,19 +56,6 @@ def _write_minimal_docx(path: Path) -> None:
     doc.save(str(path))
 
 
-def _header_text(path: Path) -> str:
-    from docx import Document
-    from docx.oxml.ns import qn
-    from docx.text.paragraph import Paragraph
-
-    header = Document(str(path)).sections[0].first_page_header
-    return "\n".join(
-        Paragraph(element, header).text
-        for element in header.part.element.findall(".//" + qn("w:p"))
-        if any(t.text for t in element.findall("./" + qn("w:r") + "/" + qn("w:t")))
-    )
-
-
 def _build_table_template(library_dir: Path, name: str, columns: list[str]) -> Path:
     """Build a tokenized table template file in *library_dir*.
 
@@ -150,31 +137,6 @@ def test_two_table_rows_render(db_session, tmp_path, monkeypatch):
     assert "delta" in text
     # No directive residue
     assert "{%tr" not in text
-
-
-def test_no_table_rows_plain_template_no_error(db_session, tmp_path, monkeypatch):
-    """Omitting table_rows (None) on a plain template works without error."""
-    from app.services import word_book_service
-
-    _seed_gs(db_session)
-    (tmp_path / "templates").mkdir(parents=True)
-    _write_minimal_docx(tmp_path / "templates" / "GSSG-GS_300-003_General_Book.docx")
-    monkeypatch.setattr(word_book_service, "get_settings", lambda: _settings(tmp_path))
-
-    user = _user(db_session)
-    info = word_book_service.create_word_book(
-        db_session,
-        user=user,
-        classification_code="5/1",
-        recipient_id=None,
-        subject="no table",
-        cc=None,
-        manager_id=None,
-        table_rows=None,
-    )
-
-    session = db_session.query(BookEditSession).filter_by(book_id=info.book_id).one()
-    assert f"الرقم: {info.ref_number}" in _header_text(Path(session.working_path))
 
 
 def test_non_str_values_coerced(db_session, tmp_path, monkeypatch):

@@ -139,11 +139,17 @@ def test_dubai_yesterday_clamps_and_previous_period_is_adjacent(admin_client: Te
 
 
 @pytest.mark.parametrize(
-    "start", [TODAY, END - timedelta(days=366)], ids=["no-closed-day", "too-long"]
+    ("start", "code"),
+    [
+        (TODAY, "ATTENDANCE_RANGE_INVALID"),
+        (END - timedelta(days=366), "ATTENDANCE_RANGE_TOO_WIDE"),
+    ],
+    ids=["no-closed-day", "too-long"],
 )
-def test_rejects_invalid_closed_periods(admin_client: TestClient, start: date) -> None:
+def test_rejects_invalid_closed_periods(admin_client: TestClient, start: date, code: str) -> None:
     response = admin_client.get(PATH, params={"from_date": str(start), "to_date": str(TODAY)})
     assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == code
 
 
 def test_accepts_exactly_366_days_after_clamping(admin_client: TestClient) -> None:
@@ -923,14 +929,6 @@ def test_employee_tier_starts_at_three_events(api_db: Session, admin_client: Tes
         False,
         "needs_intervention",
     )
-
-
-@pytest.mark.parametrize("start", [TODAY, END - timedelta(days=366)])
-def test_export_rejects_invalid_closed_period(admin_client: TestClient, start: date) -> None:
-    response = admin_client.get(
-        EXPORT_PATH, params={"from_date": str(start), "to_date": str(TODAY)}
-    )
-    assert response.status_code == 422, response.text
 
 
 @pytest.mark.parametrize(

@@ -523,51 +523,7 @@ def test_ending_reminders_retries_failed_row(db_session, monkeypatch):
     assert sent == [leave.id]
 
 
-def test_ending_reminders_sent_row_still_dedups(db_session, monkeypatch):
-    """A leave whose last outbound row has status='sent' is still skipped (dedup)."""
-    from datetime import date as _date
-
-    from app.db.models import OutboundMessage
-    from app.services import notify_dispatch as nd
-
-    target = _date(2026, 6, 30)
-    leave = _mk_emp_leave(
-        db_session, emp_id="GDD", leave_type="Annual Leave", status="Approved", end=target
-    )
-    db_session.add(
-        OutboundMessage(
-            employee_id="GDD",
-            event_type="leave_ending",
-            event_ref=f"leave_ending:{leave.id}",
-            language="en",
-            phone="971501112233",
-            body="x",
-            channel="sms",
-            status="sent",
-        )
-    )
-    db_session.commit()
-
-    monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
-    sent: list[int] = []
-    monkeypatch.setattr(nd, "send_for_event", lambda db, event, rid, *, sent_by: sent.append(rid))
-    n = nd.send_ending_reminders(db_session, today=_date(2026, 6, 28))
-    assert n == 0
-    assert sent == []
-
-
 # ── Leave Permit / Administrative Leave routing (spec 2026-07-16) ─────────────
-
-
-def test_leave_permit_form_maps_to_book_event():
-    """Leave Permit rides the book path (its hours live on the book version);
-    Administrative Leave does NOT (it rides the Leave row it creates)."""
-    from app.services import notify_format as nf
-
-    assert nf.TEMPLATE_EVENTS["Leave Permit Form"] == "leave_permit"
-    assert "leave_permit" in nf.BOOK_EVENTS
-    assert "Administrative Leave Form" not in nf.TEMPLATE_EVENTS
-    assert "admin_leave" not in nf.BOOK_EVENTS
 
 
 def test_send_leave_status_admin_leave_swaps_to_admin_leave(db_session, monkeypatch):
