@@ -1308,6 +1308,18 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   EMPLOYEE_ID_REASON_INVALID: 'employees.idChange.reasonInvalid',
   EMPLOYEE_ID_VAULT_CONFLICT: 'employees.idChange.vaultConflict',
   DUTY_EMPLOYEE_DEPARTED: 'dutyLocations.transfer.departedError',
+  EMAIL_RECIPIENT_REQUIRED: 'compose.toRequired',
+  EMAIL_SUBJECT_REQUIRED: 'compose.subjectRequired',
+  EMAIL_MODE_INVALID: 'errors.emailHandoff.invalidMode',
+  EMAIL_MAILBOX_UNAVAILABLE: 'errors.emailHandoff.mailboxUnavailable',
+  EMAIL_HANDOFF_AUTH_FAILED: 'errors.emailHandoff.authFailed',
+  EMAIL_HANDOFF_CONNECT_FAILED: 'errors.emailHandoff.connectFailed',
+  EMAIL_HANDOFF_FOLDER_UNAVAILABLE: 'errors.emailHandoff.folderUnavailable',
+  EMAIL_HANDOFF_QUOTA_EXCEEDED: 'errors.emailHandoff.quotaExceeded',
+  EMAIL_HANDOFF_MESSAGE_TOO_LARGE: 'errors.emailHandoff.messageTooLarge',
+  EMAIL_HANDOFF_REJECTED: 'errors.emailHandoff.rejected',
+  EMAIL_HANDOFF_UNCERTAIN: 'errors.emailHandoff.uncertain',
+  EMAIL_HANDOFF_LOCAL_SAVE_FAILED: 'errors.emailHandoff.localSaveFailed',
 }
 
 /** Localized user-facing error text. A module's own `codeKey` mapping wins

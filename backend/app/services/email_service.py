@@ -17,6 +17,7 @@ emails get ``<pre>`` wrapping; HTML emails are inserted as-is).
 
 from __future__ import annotations
 
+import base64
 import email as stdlib_email
 import hashlib
 import imaplib
@@ -92,16 +93,96 @@ class ImapConnection(Protocol):
 type Connector = Callable[[EmailAccount], ImapConnection]
 
 HANDOFF_TAG: Final[str] = "outlook-pending"
+HANDOFF_UNACKED_TAG: Final[str] = "outlook-unacked"
 STALE_TAG: Final[str] = "outlook-stale"
 HANDOFF_HEADER: Final[str] = "X-GSSG-Handoff"
+
+HANDOFF_ERR_AUTH_FAILED: Final[str] = "EMAIL_HANDOFF_AUTH_FAILED"
+HANDOFF_ERR_CONNECT_FAILED: Final[str] = "EMAIL_HANDOFF_CONNECT_FAILED"
+HANDOFF_ERR_FOLDER_UNAVAILABLE: Final[str] = "EMAIL_HANDOFF_FOLDER_UNAVAILABLE"
+HANDOFF_ERR_QUOTA_EXCEEDED: Final[str] = "EMAIL_HANDOFF_QUOTA_EXCEEDED"
+HANDOFF_ERR_MESSAGE_TOO_LARGE: Final[str] = "EMAIL_HANDOFF_MESSAGE_TOO_LARGE"
+HANDOFF_ERR_REJECTED: Final[str] = "EMAIL_HANDOFF_REJECTED"
+HANDOFF_ERR_UNCERTAIN: Final[str] = "EMAIL_HANDOFF_UNCERTAIN"
+HANDOFF_ERR_LOCAL_SAVE_FAILED: Final[str] = "EMAIL_HANDOFF_LOCAL_SAVE_FAILED"
+
+_HANDOFF_ERROR_MESSAGES: Final[dict[str, str]] = {
+    HANDOFF_ERR_AUTH_FAILED: (
+        "Could not sign in to your mailbox. Check your email password in "
+        "Settings > Email integration and try again."
+    ),
+    HANDOFF_ERR_CONNECT_FAILED: (
+        "Could not connect to the mail server. Check your network connection and try again."
+    ),
+    HANDOFF_ERR_FOLDER_UNAVAILABLE: (
+        "Could not access the configured Drafts folder. Check the Drafts folder name in "
+        "Settings > Email integration and try again."
+    ),
+    HANDOFF_ERR_QUOTA_EXCEEDED: ("Your mailbox is full. Free up space in Outlook and try again."),
+    HANDOFF_ERR_MESSAGE_TOO_LARGE: (
+        "This draft is too large for your mail server. Remove or reduce attachments and try again."
+    ),
+    HANDOFF_ERR_REJECTED: (
+        "The mail server rejected the draft. Wait a moment and try again, or check your "
+        "mailbox settings."
+    ),
+    HANDOFF_ERR_UNCERTAIN: (
+        "Could not confirm whether the draft reached Outlook. Check your Outlook Drafts "
+        "folder before trying again."
+    ),
+    HANDOFF_ERR_LOCAL_SAVE_FAILED: (
+        "The draft could not be saved in Sentinel. Nothing was uploaded to Outlook. Try again."
+    ),
+}
+
+_IMAP_QUOTED_RE: Final[re.Pattern[str]] = re.compile(r'^"(?:[^"\\]|\\.)*"$')
+_IMAP_NON_ASTRING_CHAR_RE: Final[re.Pattern[str]] = re.compile(r'[(){ \x00-\x1f\x7f%*\\"]')
+_APPENDLIMIT_CAP_RE: Final[re.Pattern[str]] = re.compile(r"APPENDLIMIT=([0-9]{1,10})")
+# Capture stdlib exception classes at import time so tests that monkeypatch
+# ``imaplib.IMAP4`` to block live network calls do not break isinstance checks.
+_IMAP_ERROR: Final[type[Exception]] = imaplib.IMAP4.error
+_IMAP_ABORT: Final[type[Exception]] = imaplib.IMAP4.abort
+_IMAP_READONLY: Final[type[Exception]] = imaplib.IMAP4.readonly
 
 
 class HandoffValidationError(ValueError):
     """The handoff request cannot be fulfilled as submitted."""
 
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
 
 class HandoffDeliveryError(RuntimeError):
-    """The configured Drafts folder could not accept the prepared message."""
+    """The configured Drafts folder could not accept or record the prepared message."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = HANDOFF_ERR_REJECTED,
+        http_status: int = 502,
+        uncertain: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.http_status = http_status
+        self.uncertain = uncertain
+
+
+def _handoff_error(
+    code: str,
+    *,
+    http_status: int = 502,
+    uncertain: bool = False,
+) -> HandoffDeliveryError:
+    return HandoffDeliveryError(
+        _HANDOFF_ERROR_MESSAGES[code],
+        code=code,
+        http_status=http_status,
+        uncertain=uncertain,
+    )
 
 
 # Serialise IMAP sync runs across ALL users: a manual POST /email/sync and the
@@ -465,6 +546,7 @@ def delete_account(db: Session, owner_user_id: int | None = None) -> None:
 
 
 def connect_imap(account: EmailAccount) -> ImapConnection:
+    password = crypto.decrypt(account.password_encrypted)
     if account.use_ssl:
         ctx = ssl.create_default_context()
         conn: imaplib.IMAP4 = imaplib.IMAP4_SSL(
@@ -472,11 +554,15 @@ def connect_imap(account: EmailAccount) -> ImapConnection:
         )
     else:
         conn = imaplib.IMAP4(account.imap_host, account.imap_port, timeout=30)
-    password = crypto.decrypt(account.password_encrypted)
     # Rows saved before ``EmailAccountUpsert`` trimmed the username can still
     # carry a stray space; imaplib sends the user unquoted, so the server
     # rejects LOGIN with "BAD expected 1*ASTRING-CHAR".
-    conn.login(account.username.strip(), password)
+    try:
+        conn.login(account.username.strip(), password)
+    except Exception:
+        with suppress(Exception):
+            conn.logout()
+        raise
     return conn
 
 
@@ -543,11 +629,152 @@ def _plain_text(html: str) -> str:
     return re.sub(r"<[^>]+>", "", plain).strip() or " "
 
 
-def _is_ok(result: ImapResponse) -> bool:
+def _response_parts(result: ImapResponse) -> tuple[str, str]:
     status = result[0]
     if isinstance(status, bytes):
-        status = status.decode("ascii", errors="ignore")
-    return status.upper() == "OK"
+        status_text = status.decode("ascii", errors="ignore").strip().upper()
+    else:
+        status_text = str(status).strip().upper()
+    chunks: list[str] = []
+    for item in result[1] or ():
+        if item is None:
+            continue
+        if isinstance(item, bytes):
+            chunks.append(item.decode("utf-8", errors="replace"))
+        else:
+            chunks.append(str(item))
+    return status_text, " ".join(chunks).strip()
+
+
+def _encode_mutf7(value: str) -> str:
+    """Encode a mailbox name in IMAP4rev1 modified UTF-7 (RFC 3501 §5.1.3)."""
+    out: list[str] = []
+    non_ascii: list[str] = []
+
+    def _flush_non_ascii() -> None:
+        if not non_ascii:
+            return
+        raw = "".join(non_ascii).encode("utf-16-be")
+        b64 = base64.b64encode(raw).decode("ascii").rstrip("=").replace("/", ",")
+        out.append(f"&{b64}-")
+        non_ascii.clear()
+
+    for ch in value:
+        code = ord(ch)
+        if 0x20 <= code <= 0x7E:
+            _flush_non_ascii()
+            out.append("&-" if ch == "&" else ch)
+        else:
+            non_ascii.append(ch)
+    _flush_non_ascii()
+    return "".join(out)
+
+
+def _validate_drafts_folder(folder: str) -> None:
+    """Reject empty or control-character mailbox names before touching IMAP."""
+    if not folder or not folder.strip():
+        raise _handoff_error(HANDOFF_ERR_FOLDER_UNAVAILABLE)
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in folder):
+        raise _handoff_error(HANDOFF_ERR_FOLDER_UNAVAILABLE)
+
+
+def _format_imap_mailbox(folder: str, *, utf8_enabled: bool = False) -> str:
+    """Format a mailbox name safely for Python 3.12 imaplib APPEND/CREATE."""
+    _validate_drafts_folder(folder)
+    already_quoted = bool(_IMAP_QUOTED_RE.fullmatch(folder))
+    raw = _unquote(folder) if already_quoted else folder
+    if not raw.strip():
+        raise _handoff_error(HANDOFF_ERR_FOLDER_UNAVAILABLE)
+    encoded = raw if (utf8_enabled or raw.isascii()) else _encode_mutf7(raw)
+    if already_quoted and encoded == raw:
+        return folder
+    if (
+        already_quoted
+        or not encoded.isascii()
+        or _IMAP_NON_ASTRING_CHAR_RE.search(encoded) is not None
+    ):
+        escaped = encoded.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return encoded
+
+
+def _classify_connect_error(exc: Exception) -> str:
+    if isinstance(exc, ValueError):
+        return HANDOFF_ERR_AUTH_FAILED
+    if isinstance(exc, (_IMAP_ABORT, TimeoutError, ssl.SSLError, OSError)):
+        return HANDOFF_ERR_CONNECT_FAILED
+    if isinstance(exc, _IMAP_ERROR):
+        return HANDOFF_ERR_AUTH_FAILED
+    detail = str(exc).lower()
+    if any(token in detail for token in ("auth", "login", "credential", "password")):
+        return HANDOFF_ERR_AUTH_FAILED
+    return HANDOFF_ERR_CONNECT_FAILED
+
+
+def _is_trycreate_refusal(status: str, detail: str) -> bool:
+    return status == "NO" and detail.upper().startswith("[TRYCREATE]")
+
+
+def _is_already_exists_refusal(status: str, detail: str) -> bool:
+    return status == "NO" and detail.upper().startswith("[ALREADYEXISTS]")
+
+
+def _is_missing_folder_refusal(status: str, detail: str) -> bool:
+    return status == "NO" and detail.upper().startswith(("[TRYCREATE]", "[NONEXISTENT]"))
+
+
+def _global_append_limit(conn: ImapConnection) -> int | None:
+    """Parse RFC 7889 global ``APPENDLIMIT=<n>`` from connection capabilities.
+
+    Absent, per-mailbox-only (bare ``APPENDLIMIT``), and malformed tokens
+    return ``None`` so they never reject an upload.
+    """
+    raw_caps = getattr(conn, "capabilities", None)
+    if not raw_caps or isinstance(raw_caps, (str, bytes)):
+        return None
+    try:
+        tokens = list(raw_caps)
+    except TypeError:
+        return None
+    for token in tokens:
+        if isinstance(token, bytes):
+            cap = token.decode("ascii", errors="replace").strip().upper()
+        elif isinstance(token, str):
+            cap = token.strip().upper()
+        else:
+            continue
+        match = _APPENDLIMIT_CAP_RE.fullmatch(cap)
+        if match is not None:
+            limit = int(match.group(1))
+            if limit <= 0xFFFFFFFF:
+                return limit
+    return None
+
+
+def _imap_wire_size(raw_message: bytes) -> int:
+    """Octet length after ``imaplib``'s LF/CR -> CRLF normalization."""
+    # Each lone CR or LF grows by one octet; existing CRLF pairs do not.
+    return (
+        len(raw_message)
+        + raw_message.count(b"\r")
+        + raw_message.count(b"\n")
+        - 2 * raw_message.count(b"\r\n")
+    )
+
+
+def _classify_append_refusal(status: str, detail: str) -> str:
+    reason = detail.casefold()
+    for code, signals in (
+        (HANDOFF_ERR_MESSAGE_TOO_LARGE, ("[toobig]", "[appendlimit]", "too large", "too big")),
+        (HANDOFF_ERR_QUOTA_EXCEEDED, ("quota", "mailbox full", "insufficient storage")),
+        (HANDOFF_ERR_AUTH_FAILED, ("[authenticationfailed]", "invalid credentials")),
+        (HANDOFF_ERR_FOLDER_UNAVAILABLE, ("[noperm]", "[read-only]", "permission denied")),
+    ):
+        if any(signal in reason for signal in signals):
+            return code
+    if _is_missing_folder_refusal(status, detail):
+        return HANDOFF_ERR_FOLDER_UNAVAILABLE
+    return HANDOFF_ERR_REJECTED
 
 
 def _remove_saved_attachments(paths: list[str]) -> None:
@@ -567,29 +794,200 @@ def _remove_saved_attachments(paths: list[str]) -> None:
             parent.rmdir()
 
 
+def _run_append(
+    conn: ImapConnection,
+    append_args: tuple[str, str, str, bytes],
+) -> tuple[str, str]:
+    """Execute one IMAP APPEND, separating definitive refusals from uncertain drops."""
+    try:
+        result = conn.append(*append_args)
+    except _IMAP_READONLY as exc:
+        raise _handoff_error(HANDOFF_ERR_FOLDER_UNAVAILABLE) from exc
+    except (_IMAP_ABORT, TimeoutError, OSError, EOFError) as exc:
+        raise _handoff_error(HANDOFF_ERR_UNCERTAIN, uncertain=True) from exc
+    except _IMAP_ERROR as exc:
+        detail = str(exc)
+        raise _handoff_error(_classify_append_refusal("BAD", detail)) from exc
+    except Exception as exc:
+        raise _handoff_error(HANDOFF_ERR_UNCERTAIN, uncertain=True) from exc
+    status, detail = _response_parts(result)
+    if status not in {"OK", "NO", "BAD"}:
+        raise _handoff_error(HANDOFF_ERR_UNCERTAIN, uncertain=True)
+    return status, detail
+
+
 def _append_draft(
     account: EmailAccount,
     message: EmailMessage,
     *,
     connector: Connector,
 ) -> None:
-    conn = connector(account)
+    folder_label = account.drafts_folder
+    _validate_drafts_folder(folder_label)
     try:
+        conn = connector(account)
+    except Exception as exc:
+        code = _classify_connect_error(exc)
+        raise _handoff_error(code) from exc
+
+    try:
+        raw_message = message.as_bytes()
+        append_limit = _global_append_limit(conn)
+        if append_limit is not None and _imap_wire_size(raw_message) > append_limit:
+            raise _handoff_error(HANDOFF_ERR_MESSAGE_TOO_LARGE)
+
+        mailbox = _format_imap_mailbox(
+            folder_label,
+            utf8_enabled=bool(getattr(conn, "utf8_enabled", False)),
+        )
         append_args = (
-            account.drafts_folder,
+            mailbox,
             "(\\Draft)",
             imaplib.Time2Internaldate(time.time()),
-            message.as_bytes(),
+            raw_message,
         )
-        if _is_ok(conn.append(*append_args)):
+        status, detail = _run_append(conn, append_args)
+        if status == "OK":
             return
-        if not _is_ok(conn.create(account.drafts_folder)):
-            raise HandoffDeliveryError("could not create the Outlook Drafts folder")
-        if not _is_ok(conn.append(*append_args)):
-            raise HandoffDeliveryError("could not append the message to Outlook Drafts")
+
+        if not _is_missing_folder_refusal(status, detail):
+            code = _classify_append_refusal(status, detail)
+            raise _handoff_error(code)
+
+        # Definitive missing-folder refusal: attempt CREATE once, then APPEND once.
+        try:
+            create_status, create_detail = _response_parts(conn.create(mailbox))
+        except (_IMAP_ABORT, TimeoutError, OSError, EOFError) as exc:
+            raise _handoff_error(HANDOFF_ERR_CONNECT_FAILED) from exc
+        except Exception as exc:
+            raise _handoff_error(HANDOFF_ERR_FOLDER_UNAVAILABLE) from exc
+
+        create_raced = _is_trycreate_refusal(status, detail) and _is_already_exists_refusal(
+            create_status, create_detail
+        )
+        if create_status != "OK" and not create_raced:
+            code = _classify_append_refusal(create_status, create_detail)
+            if code == HANDOFF_ERR_REJECTED:
+                code = HANDOFF_ERR_FOLDER_UNAVAILABLE
+            raise _handoff_error(code)
+
+        retry_status, retry_detail = _run_append(conn, append_args)
+        if retry_status == "OK":
+            return
+
+        retry_code = _classify_append_refusal(retry_status, retry_detail)
+        raise _handoff_error(retry_code)
     finally:
         with suppress(Exception):
             conn.logout()
+
+
+def _build_handoff_message(
+    *,
+    from_email: str,
+    to: list[str],
+    cc: list[str],
+    subject: str,
+    final_html: str,
+    message_id: str,
+    handoff_id: int,
+    in_reply_to: str | None,
+    references: str | None,
+    attachments: list[HandoffAttachment],
+) -> EmailMessage:
+    message = EmailMessage()
+    message["From"] = from_email
+    message["To"] = ", ".join(to)
+    if cc:
+        message["Cc"] = ", ".join(cc)
+    message["Subject"] = subject
+    message["Date"] = formatdate(localtime=True)
+    message["Message-ID"] = message_id
+    if in_reply_to:
+        message["In-Reply-To"] = in_reply_to
+    if references:
+        message["References"] = references
+    message[HANDOFF_HEADER] = str(handoff_id)
+    message.set_content(_plain_text(final_html))
+    message.add_alternative(final_html, subtype="html")
+    for filename, _content_type, data in attachments:
+        maintype, subtype = _attachment_content_type(filename)
+        message.add_attachment(
+            data,
+            maintype=maintype,
+            subtype=subtype,
+            filename=_safe_email_filename(filename),
+        )
+    return message
+
+
+def _acknowledge_handoff_draft(db: Session, entry: LedgerEntry) -> None:
+    """Remove ``HANDOFF_UNACKED_TAG`` after positive IMAP ACK.
+
+    Uses an atomic SQLite JSON update scoped to live rows so concurrent updates
+    (e.g. starring) are preserved and already-reconciled rows are never touched.
+    Bookkeeping failures never raise: the draft is already on Outlook and exact
+    header/Message-ID reconciliation still works.
+    """
+    entry_id = entry.id
+    try:
+        db.execute(
+            text(
+                "UPDATE ledger_entries "
+                "SET tags = COALESCE("
+                "    (SELECT json_group_array(value) "
+                "     FROM json_each(ledger_entries.tags) "
+                "     WHERE value != :unacked_tag), "
+                "    '[]'"
+                ") "
+                "WHERE id = :entry_id AND deleted_at IS NULL "
+                "AND EXISTS ("
+                "    SELECT 1 FROM json_each(ledger_entries.tags) "
+                "    WHERE value = :unacked_tag"
+                ")"
+            ),
+            {"entry_id": entry_id, "unacked_tag": HANDOFF_UNACKED_TAG},
+        )
+        db.commit()
+        with suppress(Exception):
+            db.refresh(entry)
+    except Exception as exc:
+        log.warning(
+            "Post-ACK handoff bookkeeping failed for entry_id=%s (%s)",
+            entry_id,
+            type(exc).__name__,
+        )
+        with suppress(Exception):
+            db.rollback()
+
+
+def _cleanup_rejected_handoff(
+    db: Session,
+    *,
+    entry_id: int,
+    saved_paths: list[str],
+) -> None:
+    """Commit removal of a definitively rejected pending row before deleting files.
+
+    Never raises so cleanup failures cannot mask the actionable delivery error.
+    """
+    deleted = False
+    try:
+        pending = db.get(LedgerEntry, entry_id, populate_existing=True)
+        if pending is not None and pending.deleted_at is None:
+            db.delete(pending)
+            db.commit()
+            deleted = True
+    except Exception as exc:
+        log.warning(
+            "Rejected handoff cleanup failed for entry_id=%s (%s)",
+            entry_id,
+            type(exc).__name__,
+        )
+        with suppress(Exception):
+            db.rollback()
+    if deleted:
+        _remove_saved_attachments(saved_paths)
 
 
 def draft_outgoing(
@@ -612,18 +1010,21 @@ def draft_outgoing(
     """Persist a pending outgoing email and optionally append its IMAP draft."""
     connect = connect_imap if connector is None else connector
     if not to:
-        raise HandoffValidationError("at least one recipient is required")
+        raise HandoffValidationError(
+            "EMAIL_RECIPIENT_REQUIRED", "at least one recipient is required"
+        )
     if not subject.strip():
-        raise HandoffValidationError("subject is required")
+        raise HandoffValidationError("EMAIL_SUBJECT_REQUIRED", "subject is required")
     if mode not in {"mailto", "draft"}:
-        raise HandoffValidationError("mode must be 'mailto' or 'draft'")
+        raise HandoffValidationError("EMAIL_MODE_INVALID", "mode must be 'mailto' or 'draft'")
 
     account = get_account(db, owner_user_id=owner_user_id)
     if mode == "draft":
-        if account is None:
-            raise HandoffValidationError("no email account configured")
-        if not account.enabled:
-            raise HandoffValidationError("email account is disabled")
+        if account is None or not account.enabled:
+            raise HandoffValidationError(
+                "EMAIL_MAILBOX_UNAVAILABLE", "no enabled mailbox configured"
+            )
+        _validate_drafts_folder(account.drafts_folder)
 
     account_domain = _domain_of(account.email) if account is not None else ""
     direction = "outgoing"
@@ -638,8 +1039,11 @@ def draft_outgoing(
 
     new_message_id = make_msgid(domain=account_domain or None) if mode == "draft" else None
     tags = ["email", HANDOFF_TAG]
+    if mode == "draft":
+        tags.append(HANDOFF_UNACKED_TAG)
     if new_message_id is not None:
         tags.append(_msgid_tag(new_message_id))
+    now = datetime.now(UTC).replace(tzinfo=None)
 
     entry = LedgerEntry(
         entry_date=date.today(),
@@ -659,63 +1063,52 @@ def draft_outgoing(
         email_references=references,
         related_book_id=related_book_id,
         related_employee_id=related_employee_id,
-        read_at=datetime.now(UTC).replace(tzinfo=None),
+        read_at=now,
     )
+
+    # A pending ledger entry records the intent, not delivery. Persist its files
+    # and correlation IDs before contacting Outlook, so even a lost APPEND reply
+    # can be reconciled later from Sent. No SQLite writer spans network I/O.
     saved_paths: list[str] = []
+    message: EmailMessage | None = None
     try:
         db.add(entry)
         db.flush()
-
-        for filename, _content_type, data in attachments:
-            rel_path = _save_email_attachment(entry.id, filename, data)
-            if rel_path:
-                saved_paths.append(rel_path)
-        if saved_paths:
-            entry.attachment_paths = saved_paths
-
         if mode == "draft":
-            assert account is not None
-            assert new_message_id is not None
-            message = EmailMessage()
-            message["From"] = account.email
-            message["To"] = ", ".join(to)
-            if cc:
-                message["Cc"] = ", ".join(cc)
-            message["Subject"] = subject
-            message["Date"] = formatdate(localtime=True)
-            message["Message-ID"] = new_message_id
-            if in_reply_to:
-                message["In-Reply-To"] = in_reply_to
-            if references:
-                message["References"] = references
-            message[HANDOFF_HEADER] = str(entry.id)
-            message.set_content(_plain_text(final_html))
-            message.add_alternative(final_html, subtype="html")
-            for filename, _content_type, data in attachments:
-                maintype, subtype = _attachment_content_type(filename)
-                message.add_attachment(
-                    data,
-                    maintype=maintype,
-                    subtype=subtype,
-                    filename=_safe_email_filename(filename),
-                )
-            _append_draft(
-                account,
-                message,
-                connector=connect,
+            assert account is not None and new_message_id is not None
+            message = _build_handoff_message(
+                from_email=account.email,
+                to=to,
+                cc=cc,
+                subject=subject,
+                final_html=final_html,
+                message_id=new_message_id,
+                handoff_id=entry.id,
+                in_reply_to=in_reply_to,
+                references=references,
+                attachments=attachments,
             )
-
+        for filename, _content_type, data in attachments:
+            path = _save_email_attachment(entry.id, filename, data)
+            if path:
+                saved_paths.append(path)
+        entry.attachment_paths = saved_paths
         db.commit()
-        db.refresh(entry)
-        return entry
     except Exception as exc:
         db.rollback()
         _remove_saved_attachments(saved_paths)
-        if isinstance(exc, HandoffDeliveryError):
+        raise _handoff_error(HANDOFF_ERR_LOCAL_SAVE_FAILED, http_status=500) from exc
+
+    if message is not None:
+        assert account is not None
+        try:
+            _append_draft(account, message, connector=connect)
+        except HandoffDeliveryError as exc:
+            if not exc.uncertain:
+                _cleanup_rejected_handoff(db, entry_id=entry.id, saved_paths=saved_paths)
             raise
-        if mode == "draft":
-            raise HandoffDeliveryError(f"Outlook draft handoff failed: {exc!s}") from exc
-        raise
+        _acknowledge_handoff_draft(db, entry)
+    return entry
 
 
 def _tag_filter(tag: str, param: str, *, negate: bool = False) -> TextClause:
@@ -802,6 +1195,7 @@ def _find_pending_match(
             LedgerEntry.deleted_at.is_(None),
             LedgerEntry.entry_date >= cutoff,
             _tag_filter(HANDOFF_TAG, "handoff_fallback_tag"),
+            _tag_filter(HANDOFF_UNACKED_TAG, "handoff_unacked_tag", negate=True),
         )
         .order_by(LedgerEntry.created_at.asc(), LedgerEntry.id.asc())
     ).scalars()

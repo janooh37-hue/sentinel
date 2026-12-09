@@ -5947,6 +5947,18 @@
       "accidentNotFound": "This letter's accident no longer exists.",
       "odometerNoVehicles": "Select at least one active vehicle for the monthly mileage log."
     },
+    "emailHandoff": {
+      "mailboxUnavailable": "There is no active mailbox for this account. Check Email integration in Settings or use Open Outlook now.",
+      "invalidMode": "Choose how to open the message in Outlook, then try again.",
+      "authFailed": "Could not sign in to your mailbox. Check your email password in Settings › Email integration and try again.",
+      "connectFailed": "Could not connect to the mail server. Check your network connection and try again.",
+      "folderUnavailable": "Could not access the configured Drafts folder. Check the Drafts folder name in Settings › Email integration and try again.",
+      "quotaExceeded": "Your mailbox is full. Free up space in Outlook and try again.",
+      "messageTooLarge": "This draft is too large for your mail server. Remove or reduce attachments and try again.",
+      "rejected": "The mail server rejected the draft. Wait a moment and try again, or check your mailbox settings.",
+      "uncertain": "Could not confirm whether the draft reached Outlook. Check your Outlook Drafts folder before trying again.",
+      "localSaveFailed": "Sentinel couldn't save the draft. Nothing was uploaded to Outlook. Try again."
+    },
     "boundary": {
       "bodyLead": "This screen lost its connection.",
       "bodyReassure": "Nothing you did is lost",

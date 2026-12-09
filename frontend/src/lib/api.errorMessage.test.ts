@@ -69,6 +69,23 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage(refusal)).toBe(ar)
   })
 
+  it.each([
+    ['AUTH_FAILED', 'authFailed'],
+    ['CONNECT_FAILED', 'connectFailed'],
+    ['FOLDER_UNAVAILABLE', 'folderUnavailable'],
+    ['QUOTA_EXCEEDED', 'quotaExceeded'],
+    ['MESSAGE_TOO_LARGE', 'messageTooLarge'],
+    ['REJECTED', 'rejected'],
+    ['UNCERTAIN', 'uncertain'],
+    ['LOCAL_SAVE_FAILED', 'localSaveFailed'],
+  ])('explains handoff %s in the active language without provider details', async (code, key) => {
+    for (const lang of ['en', 'ar']) {
+      await i18n.changeLanguage(lang)
+      const message = apiErrorMessage(new ApiError(502, `EMAIL_HANDOFF_${code}`, 'raw provider detail'))
+      expect(message).toBe(i18n.getResource(lang, 'translation', `errors.emailHandoff.${key}`))
+    }
+  })
+
   it('keeps server detail in English', () => {
     expect(apiErrorMessage(new ApiError(401, 'UNAUTHENTICATED', 'Sign in again.'))).toBe('Sign in again.')
     expect(apiErrorMessage(new ApiError(409, 'LEAVE_STATE_FORBIDDEN', 'Leave is already approved.'))).toBe(

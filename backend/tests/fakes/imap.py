@@ -62,8 +62,9 @@ class FakeImapFolder:
 class FakeImapServer:
     """Shared mailbox state and connector for fresh fake IMAP sessions."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, capabilities: Iterable[str] = ()) -> None:
         self.folders: dict[str, FakeImapFolder] = {}
+        self.capabilities: tuple[str, ...] = tuple(capabilities)
         self.connections: list[FakeImapConnection] = []
         self.connection_accounts: list[EmailAccount] = []
         self.operations: list[ImapOperation] = []
@@ -169,6 +170,7 @@ class FakeImapConnection:
     def __init__(self, server: FakeImapServer, account: EmailAccount) -> None:
         self.server = server
         self.account = account
+        self.capabilities: tuple[str, ...] = tuple(server.capabilities)
         self.selected_folder: str | None = None
         self.selected_readonly = False
         self.logged_out = False
@@ -287,7 +289,7 @@ class FakeImapConnection:
             return override
         name = self._mailbox_name(mailbox)
         if name not in self.server.folders:
-            return "NO", [b"mailbox unavailable"]
+            return "NO", [b"[TRYCREATE] No such mailbox"]
         self.server.add_message(
             name,
             message,
