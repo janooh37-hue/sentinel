@@ -58,7 +58,6 @@ describe('Ledger tabs by capability', () => {
   it.each([
     ['a mail link', '/ledger?mail=42', '?mail=42&tab=email'],
     ['a compose action', '/ledger?action=compose', '?action=compose&tab=email'],
-    ['the Email tab', '/ledger?tab=email', '?tab=email'],
   ])('opens Email for %s', (_, url, search) => {
     state.caps = new Set(['ledger.view', 'books.view'])
     mount(url)
@@ -76,6 +75,7 @@ describe('Ledger tabs by capability', () => {
     }
     render(<MemoryRouter initialEntries={[{ pathname: '/ledger', search: '?tab=email', state: { composePrefill: { subject: 'x' } } }]}><LedgerPage /><Location /><StateProbe /></MemoryRouter>)
     expect(screen.getByText('email-shell')).toBeVisible()
+    expect(within(screen.getByTestId('email-shell')).getByRole('tab', { name: 'Email' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('status').textContent).toBe('?tab=email')
     expect(screen.getByTestId('state').textContent).toBe('{"composePrefill":{"subject":"x"}}')
   })

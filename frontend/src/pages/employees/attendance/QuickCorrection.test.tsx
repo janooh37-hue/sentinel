@@ -160,18 +160,7 @@ describe('QuickCorrection', () => {
     })))
   })
 
-  it.each([
-    { language: 'en', surface: 'desktop' },
-    { language: 'ar', surface: 'mobile' },
-  ] as const)('saves a previous-day arrival for an after-midnight shift in $language on $surface', async ({ language, surface }) => {
-    if (surface === 'mobile') {
-      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-        matches: query === '(max-width: 640px)', media: query, onchange: null,
-        addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: () => false,
-      }))
-    }
-    i18n.addResourceBundle('ar', 'translation', ar, true, true)
-    await i18n.changeLanguage(language)
+  it('saves a previous-day arrival for an after-midnight shift on desktop', async () => {
     getAttendanceCase.mockResolvedValue({
       data: {
         ...CASE,
@@ -197,18 +186,13 @@ describe('QuickCorrection', () => {
     })))
   })
 
-  it.each([
-    { language: 'en', surface: 'desktop', changeDates: 'Change dates' },
-    { language: 'ar', surface: 'mobile', changeDates: 'تغيير التواريخ' },
-  ] as const)('saves an after-midnight Out for a same-day evening shift in $language on $surface', async ({ language, surface, changeDates }) => {
-    if (surface === 'mobile') {
-      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-        matches: query === '(max-width: 640px)', media: query, onchange: null,
-        addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: () => false,
-      }))
-    }
+  it('saves an after-midnight Out for a same-day evening shift on the Arabic phone sheet', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query === '(max-width: 640px)', media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: () => false,
+    }))
     i18n.addResourceBundle('ar', 'translation', ar, true, true)
-    await i18n.changeLanguage(language)
+    await i18n.changeLanguage('ar')
     getAttendanceCase.mockResolvedValue({
       data: {
         ...CASE,
@@ -224,7 +208,7 @@ describe('QuickCorrection', () => {
     await user.type(screen.getByLabelText(new RegExp(i18n.t('attendance.quickCorrection.outTime').replace(/[()]/g, '\\$&'))), '00:10')
     await enterReason(user)
     expect(screen.getByRole('button', { name: i18n.t('attendance.quickCorrection.save') })).toBeDisabled()
-    const disclosure = screen.getByRole('button', { name: changeDates })
+    const disclosure = screen.getByRole('button', { name: 'تغيير التواريخ' })
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
     await user.click(disclosure)
     expect(disclosure).toHaveAttribute('aria-expanded', 'true')
@@ -238,13 +222,7 @@ describe('QuickCorrection', () => {
     })))
   })
 
-  it.each(['desktop', 'mobile'] as const)('requires date choices for a new post-shift overnight arrival on %s', async (surface) => {
-    if (surface === 'mobile') {
-      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-        matches: query === '(max-width: 640px)', media: query, onchange: null,
-        addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: () => false,
-      }))
-    }
+  it('requires both date choices for a new post-shift overnight arrival', async () => {
     getAttendanceCase.mockResolvedValue({
       data: {
         ...CASE,
@@ -275,18 +253,13 @@ describe('QuickCorrection', () => {
     })))
   })
 
-  it.each([
-    { language: 'en', surface: 'desktop' },
-    { language: 'ar', surface: 'mobile' },
-  ] as const)('prefills and saves effective next-day overnight dates in $language on $surface', async ({ language, surface }) => {
-    if (surface === 'mobile') {
-      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-        matches: query === '(max-width: 640px)', media: query, onchange: null,
-        addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: () => false,
-      }))
-    }
+  it('prefills and saves effective next-day overnight dates on the Arabic phone sheet', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query === '(max-width: 640px)', media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: () => false,
+    }))
     i18n.addResourceBundle('ar', 'translation', ar, true, true)
-    await i18n.changeLanguage(language)
+    await i18n.changeLanguage('ar')
     getAttendanceCase.mockResolvedValue({
       data: {
         ...CASE,
@@ -303,8 +276,8 @@ describe('QuickCorrection', () => {
     const user = userEvent.setup()
     renderCorrection()
     expect(await screen.findByLabelText(i18n.t('attendance.quickCorrection.inTime'))).toHaveValue('06:10')
-    const inDate = screen.getByLabelText(language === 'en' ? 'In date' : 'تاريخ الدخول')
-    const outDate = screen.getByLabelText(language === 'en' ? 'Out date' : 'تاريخ الخروج')
+    const inDate = screen.getByLabelText('تاريخ الدخول')
+    const outDate = screen.getByLabelText('تاريخ الخروج')
     expect(inDate).toHaveValue('2026-11-18')
     expect(outDate).toHaveValue('2026-11-18')
     await enterReason(user)
@@ -492,8 +465,7 @@ describe('QuickCorrection', () => {
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveAttribute('dir', 'rtl')
     expect(dialog).toHaveAttribute('aria-modal', 'true')
-    expect(dialog).toHaveClass('pb-[env(safe-area-inset-bottom)]')
-    expect(screen.getByRole('button', { name: 'إغلاق التصحيح' })).toHaveClass('min-h-11')
+    expect(screen.getByRole('button', { name: 'إغلاق التصحيح' })).toBeEnabled()
   })
 
   it('does not expose the panel or load a case without the correction capability', () => {

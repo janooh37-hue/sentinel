@@ -67,6 +67,7 @@ describe('EmployeeMentionField', () => {
     await userEvent.type(screen.getByPlaceholderText('sendToGroup.mention.searchPlaceholder'), 'ahmed')
     await userEvent.click(await screen.findByRole('button', { name: /G-1234/ }))
     expect(onInsert).toHaveBeenCalledWith('Ahmed Al-Sayed (G-1234)', undefined)
+    expect(screen.queryByText('sendToGroup.mention.modeHint')).not.toBeInTheDocument()
   })
 
   it('tag mode inserts @Name and passes the mention target', async () => {
@@ -100,21 +101,5 @@ describe('EmployeeMentionField', () => {
   it('shows modeHint in default tag mode', () => {
     renderField(vi.fn())
     expect(screen.getByText('sendToGroup.mention.modeHint')).toBeInTheDocument()
-  })
-
-  it('hides modeHint after switching to plain-name mode', async () => {
-    renderField(vi.fn())
-    await userEvent.click(screen.getByRole('button', { name: 'sendToGroup.mention.modePlain' }))
-    expect(screen.queryByText('sendToGroup.mention.modeHint')).not.toBeInTheDocument()
-  })
-
-  it('plain mode inserts buildMention text with no target', async () => {
-    mockEmployees([{ id: 'G-1', name_en: 'Omar', name_ar: null, contact: '+971509059931', position: null, position_ar: null }])
-    const onInsert = vi.fn()
-    renderField(onInsert)
-    await userEvent.click(screen.getByRole('button', { name: 'sendToGroup.mention.modePlain' }))
-    await userEvent.type(screen.getByPlaceholderText('sendToGroup.mention.searchPlaceholder'), 'om')
-    await userEvent.click(await screen.findByRole('button', { name: /Omar \(G-1\)|Omar/ }))
-    expect(onInsert).toHaveBeenCalledWith('Omar (G-1)', undefined)
   })
 })

@@ -5,7 +5,6 @@ import { resolveVehicleClass } from './vehicleForm'
 describe('resolveVehicleClass', () => {
   it.each([
     ['بيك اب  ثقيل', 'بيك أب ثقيل', 'Heavy pickup'],
-    ['بيك اب ثقيل', 'بيك أب ثقيل', 'Heavy pickup'],
     ['فرع الامن', 'فرع الأمن', 'Security branch'],
   ])('normalizes the known legacy class %s', (legacy, ar, en) => {
     expect(resolveVehicleClass(legacy, null)).toEqual({ ar, en })

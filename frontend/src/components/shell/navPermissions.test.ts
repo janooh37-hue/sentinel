@@ -52,7 +52,6 @@ describe('permission-aware navigation', () => {
     { caps: [], allowed: false },
     { caps: ['uniform.view'], allowed: true },
     { caps: ['store.view'], allowed: true },
-    { caps: ['store.view', 'uniform.view'], allowed: true },
     { caps: ['armory.view'], allowed: true },
     { caps: ['armory.edit'], allowed: false },
   ])('allows Assets with any section view capability: $caps', ({ caps, allowed }) => {

@@ -120,8 +120,8 @@ def test_book_created_at_is_tagged_local_because_the_column_is_local() -> None:
     """``document_service`` stamps Book/BookVersion.created_at with
     ``datetime.now()`` — LOCAL wall-clock (383 live rows sit +4h from their
     Document.created_at). Tagging those UTC would shift them 4h backwards."""
-    dumped = _book().model_dump_json()
-    assert '"created_at":"2026-08-04T05:51:31+04:00"' in dumped
+    dumped = _book(created_at=datetime(2026, 8, 4, 1, 30)).model_dump_json()
+    assert '"created_at":"2026-08-04T01:30:00+04:00"' in dumped
     # deleted_at on the SAME model is naive UTC and must be tagged UTC.
     assert '"deleted_at":"2026-08-04T05:51:31Z"' in dumped
 
@@ -129,14 +129,6 @@ def test_book_created_at_is_tagged_local_because_the_column_is_local() -> None:
         id=1, version_no=1, trigger="initial", status="none", created_at=NAIVE
     )
     assert '"created_at":"2026-08-04T05:51:31+04:00"' in version.model_dump_json()
-
-
-def test_book_created_at_keeps_its_local_calendar_date() -> None:
-    """Two frontend sites do `created_at.slice(0, 10)`. Tagging the local value
-    UTC would have made every book created 00:00-04:00 Dubai show the previous
-    day; the +04:00 tag keeps the slice on the local date."""
-    early = _book(created_at=datetime(2026, 8, 4, 1, 30))
-    assert early.model_dump_json().split('"created_at":"')[1][:10] == "2026-08-04"
 
 
 def test_every_schema_with_a_timestamp_inherits_the_tagging() -> None:

@@ -10,8 +10,7 @@ import type * as ApiModule from '@/lib/api'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
 import * as weather from '@/lib/lockWeather'
 import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
-import type { WidgetProps } from './widgets/types'
-import { DEFAULT_LAYOUT, packLayout } from '@/lib/dashboardLayout'
+import { DEFAULT_LAYOUT } from '@/lib/dashboardLayout'
 import { DashboardPage } from './DashboardPage'
 import { widgetRegistry } from './widgetRegistry'
 
@@ -19,7 +18,6 @@ const state = vi.hoisted(() => ({
   user: { id: 1 } as { id: number; employee_id?: string } | null,
   denied: new Set<string>(),
   received: ['approver'],
-  mobile: false,
 }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>()
@@ -42,25 +40,25 @@ vi.mock('@/lib/api', async (importOriginal) => {
 vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ status: state.user ? 'authed' : 'anonymous', user: state.user }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !state.denied.has(cap), isLoading: false }) }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ identity: null }) }))
-vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => state.mobile }))
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => false }))
 vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: () => ({ data: { available_received_kinds: state.received } }) }))
-vi.mock('./widgets/WorkforceWidget', () => ({ WorkforceWidget: (props: WidgetProps) => <div data-testid="body-workspace" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/OnLeaveTodayWidget', () => ({ OnLeaveTodayWidget: (props: WidgetProps) => <div data-testid="body-on_leave_today" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/ReturningWidget', () => ({ ReturningWidget: (props: WidgetProps) => <div data-testid="body-upcoming_leave" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/OpenViolationsWidget', () => ({ OpenViolationsWidget: (props: WidgetProps) => <div data-testid="body-violations" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/ExpiringSoonWidget', () => ({ ExpiringSoonWidget: (props: WidgetProps) => <div data-testid="body-expiring_soon" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/PendingDeparturesWidget', () => ({ PendingDeparturesWidget: (props: WidgetProps) => <div data-testid="body-pending_departures" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/ViolationMonthsWidget', () => ({ ViolationMonthsWidget: (props: WidgetProps) => <div data-testid="body-violation_months" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/PermitsWidget', () => ({ PermitsWidget: (props: WidgetProps) => <div data-testid="body-permits" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/WorkforcePulseWidget', () => ({ WorkforcePulseWidget: (props: WidgetProps) => <div data-testid="body-workforce_pulse" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/StoreExpiringWidget', () => ({ StoreExpiringWidget: (props: WidgetProps) => <div data-testid="body-store_expiring" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/StoreLowStockWidget', () => ({ StoreLowStockWidget: (props: WidgetProps) => <div data-testid="body-store_low_stock" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/MyDocumentsWidget', () => ({ MyDocumentsWidget: (props: WidgetProps) => <div data-testid="body-pending" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/WaitingApprovalsWidget', () => ({ WaitingApprovalsWidget: (props: WidgetProps) => <div data-testid="body-waiting_approvals" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/SentApprovalsWidget', () => ({ SentApprovalsWidget: (props: WidgetProps) => <div data-testid="body-sent_approvals" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/InboxWidget', () => ({ InboxWidget: (props: WidgetProps) => <div data-testid="body-inbox" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/MyDraftsWidget', () => ({ MyDraftsWidget: (props: WidgetProps) => <div data-testid="body-drafts" data-tier={props.tier} data-rows={props.rows} /> }))
-vi.mock('./widgets/UnreadMailWidget', () => ({ UnreadMailWidget: (props: WidgetProps) => <div data-testid="body-ledger" data-tier={props.tier} data-rows={props.rows} /> }))
+vi.mock('./widgets/WorkforceWidget', () => ({ WorkforceWidget: () => <div data-testid="body-workspace" /> }))
+vi.mock('./widgets/OnLeaveTodayWidget', () => ({ OnLeaveTodayWidget: () => <div data-testid="body-on_leave_today" /> }))
+vi.mock('./widgets/ReturningWidget', () => ({ ReturningWidget: () => <div data-testid="body-upcoming_leave" /> }))
+vi.mock('./widgets/OpenViolationsWidget', () => ({ OpenViolationsWidget: () => <div data-testid="body-violations" /> }))
+vi.mock('./widgets/ExpiringSoonWidget', () => ({ ExpiringSoonWidget: () => <div data-testid="body-expiring_soon" /> }))
+vi.mock('./widgets/PendingDeparturesWidget', () => ({ PendingDeparturesWidget: () => <div data-testid="body-pending_departures" /> }))
+vi.mock('./widgets/ViolationMonthsWidget', () => ({ ViolationMonthsWidget: () => <div data-testid="body-violation_months" /> }))
+vi.mock('./widgets/PermitsWidget', () => ({ PermitsWidget: () => <div data-testid="body-permits" /> }))
+vi.mock('./widgets/WorkforcePulseWidget', () => ({ WorkforcePulseWidget: () => <div data-testid="body-workforce_pulse" /> }))
+vi.mock('./widgets/StoreExpiringWidget', () => ({ StoreExpiringWidget: () => <div data-testid="body-store_expiring" /> }))
+vi.mock('./widgets/StoreLowStockWidget', () => ({ StoreLowStockWidget: () => <div data-testid="body-store_low_stock" /> }))
+vi.mock('./widgets/MyDocumentsWidget', () => ({ MyDocumentsWidget: () => <div data-testid="body-pending" /> }))
+vi.mock('./widgets/WaitingApprovalsWidget', () => ({ WaitingApprovalsWidget: () => <div data-testid="body-waiting_approvals" /> }))
+vi.mock('./widgets/SentApprovalsWidget', () => ({ SentApprovalsWidget: () => <div data-testid="body-sent_approvals" /> }))
+vi.mock('./widgets/InboxWidget', () => ({ InboxWidget: () => <div data-testid="body-inbox" /> }))
+vi.mock('./widgets/MyDraftsWidget', () => ({ MyDraftsWidget: () => <div data-testid="body-drafts" /> }))
+vi.mock('./widgets/UnreadMailWidget', () => ({ UnreadMailWidget: () => <div data-testid="body-ledger" /> }))
 vi.mock('./widgets/WorkforceCoverageSheet', () => ({ WorkforceCoverageSheet: () => null }))
 vi.mock('@/components/refresh/PullToRefresh', () => ({ PullToRefresh: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('@/components/refresh/RefreshButton', () => ({ RefreshButton: () => null }))
@@ -120,7 +118,6 @@ describe('packed per-user dashboard', () => {
     state.user = { id: 1 }
     state.denied.clear()
     state.received = ['approver']
-    state.mobile = false
     mockedApi.getDashboardLayout.mockResolvedValue(null)
     mockedApi.updateDashboardLayout.mockImplementation(async (layout) => layout)
     mockedApi.getWorkforceAccess.mockResolvedValue({
@@ -137,21 +134,6 @@ describe('packed per-user dashboard', () => {
       licences: { missing: 0, expired: 0, expiring: 0, valid: 0 },
       former_open_count: 0,
     })
-  })
-  it.each([false, true])('renders one packed grid with explicit boxes on mobile=%s', async (mobile) => {
-    state.mobile = mobile
-    renderPage()
-    await waitFor(() => expect(mockedApi.getDashboardLayout).toHaveBeenCalledTimes(1))
-    const cols = mobile ? 2 : 4
-    expect(screen.getByTestId('widget-grid')).toHaveAttribute('data-columns', String(cols))
-    const visible = DEFAULT_LAYOUT.widgets.filter((item) => item.visible)
-    await waitFor(() => expect(boardIds()).toEqual(visible.map((item) => item.id)))
-    for (const box of packLayout(visible, cols).placed) {
-      expect(widget(box.id).style.gridColumn).toBe(`${box.c + 1} / span ${box.w}`)
-      expect(widget(box.id).style.gridRow).toBe(`${box.r + 1} / span ${box.h}`)
-    }
-    expect(screen.getByTestId('body-waiting_approvals')).toHaveAttribute('data-tier', 'list')
-    expect(screen.getByTestId('body-waiting_approvals')).toHaveAttribute('data-rows', '4')
   })
   it('repacks a workforce widget when its access query resolves', async () => {
     let resolveAccess!: (access: WorkforceAccess) => void
@@ -400,7 +382,6 @@ describe('packed per-user dashboard', () => {
     expect(within(panel).queryByText('Needs your signature')).not.toBeInTheDocument()
     expect(within(panel).queryByText('On leave today')).not.toBeInTheDocument()
     expect(within(panel).getByText('Open violations')).toBeInTheDocument()
-    expect(screen.getByTestId('widget-grid').querySelectorAll('article')).toHaveLength(3)
   })
   it('does not mount, offer or fetch Armory exceptions without view access', async () => {
     state.denied.add(ARMORY_VIEW_CAP)

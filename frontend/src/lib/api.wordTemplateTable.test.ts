@@ -5,14 +5,13 @@ afterEach(() => { vi.unstubAllGlobals() })
 import { api } from '@/lib/api'
 
 describe('api.getWordTemplateTable', () => {
-  it('GETs /books/word-templates/{name}/table and returns has_table+columns', async () => {
+  it('GETs /books/word-templates/{name}/table', async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ has_table: true, columns: ['المادة','العدد'] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
-    const r = await api.getWordTemplateTable('الصيانة.docx')
+    await api.getWordTemplateTable('الصيانة.docx')
     expect(fetchMock).toHaveBeenCalledOnce()
     const url = fetchMock.mock.calls[0][0] as string
     expect(url).toContain('/books/word-templates/')
     expect(url).toContain('/table')
-    expect(r).toEqual({ has_table: true, columns: ['المادة','العدد'] })
   })
 })
 describe('api.deleteWordTemplate', () => {

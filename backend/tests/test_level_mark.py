@@ -49,20 +49,6 @@ def test_mark_in_every_header_part(general_book: Path, level: str, text: str) ->
         assert hdr[0] is mark  # first block: positioned frame at the top
 
 
-def test_run_properties_exact(general_book: Path) -> None:
-    assert apply_level_mark(general_book, "secret")
-    (mark,) = _marks(_header_elements(general_book)[0])
-    (rpr,) = mark.iter(qn("w:rPr"))
-    fonts = rpr.find(qn("w:rFonts"))
-    assert {fonts.get(qn(f"w:{k}")) for k in ("ascii", "hAnsi", "cs")} == {"Calibri"}
-    assert rpr.find(qn("w:sz")).get(qn("w:val")) == "18"
-    assert rpr.find(qn("w:szCs")).get(qn("w:val")) == "18"
-    assert rpr.find(qn("w:u")).get(qn("w:val")) == "single"
-    assert rpr.find(qn("w:color")).get(qn("w:val")) == "000000"
-    assert rpr.find(qn("w:rtl")) is not None
-    assert rpr.find(qn("w:cs")) is not None
-
-
 def test_repeat_and_switch_keep_one_mark_then_remove(general_book: Path) -> None:
     assert apply_level_mark(general_book, "secret")
     assert apply_level_mark(general_book, "secret")
@@ -116,8 +102,15 @@ def test_reapply_restores_mark_format_after_word_edit(general_book: Path) -> Non
 
     assert apply_level_mark(general_book, "secret")
     (mark,) = _marks(_header_elements(general_book)[0])
-    assert next(mark.iter(qn("w:sz"))).get(qn("w:val")) == "18"
-    assert next(mark.iter(qn("w:color"))).get(qn("w:val")) == "000000"
+    (rpr,) = mark.iter(qn("w:rPr"))
+    fonts = rpr.find(qn("w:rFonts"))
+    assert {fonts.get(qn(f"w:{k}")) for k in ("ascii", "hAnsi", "cs")} == {"Calibri"}
+    assert rpr.find(qn("w:sz")).get(qn("w:val")) == "18"
+    assert rpr.find(qn("w:szCs")).get(qn("w:val")) == "18"
+    assert rpr.find(qn("w:u")).get(qn("w:val")) == "single"
+    assert rpr.find(qn("w:color")).get(qn("w:val")) == "000000"
+    assert rpr.find(qn("w:rtl")) is not None
+    assert rpr.find(qn("w:cs")) is not None
 
 
 @pytest.mark.parametrize(

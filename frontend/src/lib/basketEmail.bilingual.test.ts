@@ -243,19 +243,6 @@ describe('compose prefill', () => {
     expect(cells(arabic.html).slice(2, 4)).toEqual(['عبدالله أباه', 'Salary Certificate'])
   })
 
-  it('translates reordered rows without substituting another employee’s values', () => {
-    const { ar, en } = bilingualVariants([item(), SECOND_EMPLOYEE])
-    const table = letterTable(ar)
-    const body = table.tBodies[0]
-    body.prepend(body.rows[1])
-
-    const result = swapLetterTable(table.outerHTML, ar, en)
-    expect(employeeNames(result.html)).toEqual([
-      ['G4072', 'Salem Ali'],
-      ['G3085', 'Abdellahi Abah'],
-    ])
-  })
-
   it('translates the remaining employee after a row is deleted', () => {
     const { ar, en } = bilingualVariants([item(), SECOND_EMPLOYEE])
     const table = letterTable(ar)

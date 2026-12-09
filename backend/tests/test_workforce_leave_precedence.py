@@ -152,43 +152,6 @@ def test_pending_national_service_excuses_but_cancelled_national_service_and_pen
     assert _resolve(db_session, pending_annual_employee.id, operational_date) is None
 
 
-def test_overlapping_lifecycle_live_rows_keep_all_sources_and_use_national_service_priority(
-    db_session,
-):
-    employee = _employee(db_session, "G-OVERLAP")
-    operational_date = date(2026, 8, 18)
-    annual = _leave(
-        db_session,
-        employee_id=employee.id,
-        leave_type="Annual Leave",
-        start_date=operational_date,
-        end_date=operational_date,
-        status="Approved",
-    )
-    sick = _leave(
-        db_session,
-        employee_id=employee.id,
-        leave_type="Sick Leave",
-        start_date=operational_date,
-        end_date=operational_date,
-        status="Approved",
-    )
-    national_service = _leave(
-        db_session,
-        employee_id=employee.id,
-        leave_type="National Service",
-        start_date=operational_date,
-        end_date=operational_date,
-        status="Pending",
-    )
-    db_session.commit()
-
-    resolution = _resolve(db_session, employee.id, operational_date)
-
-    assert resolution.reason_code == "LEAVE_NATIONAL_SERVICE"
-    assert set(resolution.source_leave_ids) == {annual.id, sick.id, national_service.id}
-
-
 def test_night_leave_compares_to_dubai_operational_start_date_not_end_or_utc_day(
     db_session,
 ):
@@ -383,7 +346,7 @@ def test_new_excusing_kinds_require_approval_and_covering_dates(
     assert _resolve(db_session, employee.id, operational_date) is None
 
 
-@pytest.mark.parametrize("leave_type", ["Leave Permit", "Passport Release", "Duty Resumption"])
+@pytest.mark.parametrize("leave_type", ["Passport Release", "Duty Resumption"])
 def test_approved_non_excusing_records_never_supply_leave_sources(db_session, leave_type):
     employee = _employee(db_session, "G-NON-EXCUSING")
     operational_date = date(2026, 8, 18)

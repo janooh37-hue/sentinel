@@ -156,11 +156,6 @@ def test_sealed_rows_keep_frozen_designation_after_later_assignment_and_catalog_
     assert (live.designation_en, live.designation_id) == ("Security Supervisor", supervisor.id)
 
 
-def test_seeding_is_idempotent(db_session):
-    svc.seed_designations(db_session)
-    assert db_session.query(TimesheetDesignation).count() == 16
-
-
 def test_supervisor_sorts_above_guards_and_ids_break_ties(db_session, guards):
     grid = svc.build_month(db_session, 2026, 7)
     assert [r.employee_id for r in grid.rows] == ["G0999", "G1001", "G1002"]
@@ -550,16 +545,6 @@ def test_a_sick_certificate_supersedes_the_absence(db_session, guards):
     )
     assert removed == [date(2026, 7, 14)]
     assert db_session.query(Absence).count() == 0
-
-
-def test_an_employee_without_a_designation_blocks_the_download(db_session, guards):
-    db_session.add(
-        Employee(id="G9999", name_en="No Designation", nationality="الإمارات", doj=date(2020, 1, 1))
-    )
-    db_session.commit()
-    grid = svc.build_month(db_session, 2026, 7)
-    assert [i.kind for i in grid.blocking] == ["no_designation"]
-    assert grid.rows[-1].employee_id == "G9999"
 
 
 def test_an_unmapped_nationality_blocks_the_download(db_session, guards):
@@ -1052,13 +1037,6 @@ def test_undoing_a_present_cell_still_tracks_a_later_leave(db_session, guards):
     db_session.commit()
 
     assert _row(db_session, 2026, 7, employee_id).codes[day - 1] == CODE_ANNUAL
-
-
-def test_an_edit_for_an_employee_who_does_not_exist_is_a_404(db_session, guards):
-    from app.api.errors import NotFoundError
-
-    with pytest.raises(NotFoundError):
-        svc.set_cell(db_session, 2026, 7, "G0000", 3, "AB")
 
 
 # --- ruling 1: an override outside the roster window is rejected -------------

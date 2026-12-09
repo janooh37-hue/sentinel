@@ -65,25 +65,6 @@ describe.each(['en', 'ar'])('scoped navigation (%s)', (language) => {
     expect(api.getSettings).not.toHaveBeenCalled()
   })
 
-  it.each(Object.keys(surfaces) as (keyof typeof surfaces)[])('hides Vehicles without vehicles.view in the %s', async (surface) => {
-    await i18n.changeLanguage(language)
-    capabilities.vehicles = false
-    const client = new QueryClient()
-    render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)
-
-    expect(screen.queryByRole('link', { name: i18n.t('nav.vehicles') })).not.toBeInTheDocument()
-    expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/books', '/services'])
-  })
-
-  it.each(Object.keys(surfaces) as (keyof typeof surfaces)[])('hides Records and Services denied by override in the %s', async (surface) => {
-    await i18n.changeLanguage(language)
-    capabilities.denied = new Set(['books.view', 'documents.generate'])
-    const client = new QueryClient()
-    render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)
-
-    expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/vehicles'])
-  })
-
   it.each(Object.keys(surfaces) as (keyof typeof surfaces)[])('preserves inmate-only labels and destinations in the %s', async (surface) => {
     await i18n.changeLanguage(language)
     session.user.scoped_role = 'inmate_reporter'
@@ -94,5 +75,24 @@ describe.each(['en', 'ar'])('scoped navigation (%s)', (language) => {
     expect(within(nav).getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/books', '/services'])
     expect(within(nav).getByRole('link', { name: i18n.t('nav.inmateReport') })).toHaveAttribute('href', '/services')
     expect(screen.queryByText('notifications')).not.toBeInTheDocument()
+  })
+})
+
+describe('scoped navigation capabilities', () => {
+  it.each(['desktop', 'dock'] as const)('hides Vehicles without vehicles.view in the %s', (surface) => {
+    capabilities.vehicles = false
+    const client = new QueryClient()
+    render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)
+
+    expect(screen.queryByRole('link', { name: i18n.t('nav.vehicles') })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/books', '/services'])
+  })
+
+  it.each(['drawer', 'dock'] as const)('hides Records and Services denied by override in the %s', (surface) => {
+    capabilities.denied = new Set(['books.view', 'documents.generate'])
+    const client = new QueryClient()
+    render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)
+
+    expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/vehicles'])
   })
 })

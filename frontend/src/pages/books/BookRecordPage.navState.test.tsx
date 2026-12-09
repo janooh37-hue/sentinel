@@ -178,7 +178,7 @@ describe('BookRecordPage — nav state survives in-record navigation', () => {
     await waitFor(() =>
       expect(screen.getByTestId('loc')).toHaveTextContent(/^\/books\?status=pending$/),
     )
-    expect(stateNow()).toMatchObject({ focusBookId: 49, scrollY: 120 })
+    expect(stateNow()).toEqual({ focusBookId: 49, scrollY: 120 })
   })
 
   it('opening a decision overlay keeps the queue context', async () => {

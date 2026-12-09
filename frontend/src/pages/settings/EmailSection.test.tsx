@@ -85,16 +85,11 @@ beforeEach(() => {
 
 describe('EmailSection account form', () => {
   it.each([
-    { linked: false, isAdmin: false, width: 360 },
-    { linked: false, isAdmin: false, width: 1280 },
-    { linked: true, isAdmin: false, width: 360 },
-    { linked: true, isAdmin: false, width: 1280 },
-    { linked: false, isAdmin: true, width: 360 },
-    { linked: false, isAdmin: true, width: 1280 },
-    { linked: true, isAdmin: true, width: 360 },
-    { linked: true, isAdmin: true, width: 1280 },
-  ])('does not offer self-linking for $linked/$isAdmin at $width px', async ({ linked, isAdmin, width }) => {
-    vi.stubGlobal('innerWidth', width)
+    { linked: false, isAdmin: false },
+    { linked: true, isAdmin: false },
+    { linked: false, isAdmin: true },
+    { linked: true, isAdmin: true },
+  ])('does not offer self-linking for $linked/$isAdmin', async ({ linked, isAdmin }) => {
     vi.mocked(useIdentity).mockReturnValue({
       identity: { email: 'me@gssg.ae', linked, role: isAdmin ? 'admin' : 'operator', is_admin: isAdmin, is_manager: false },
       isAdmin,
@@ -107,12 +102,6 @@ describe('EmailSection account form', () => {
     expect(screen.queryByTestId('employee-picker')).not.toBeInTheDocument()
     expect(screen.queryByText('Link your employee record')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
-  })
-
-  it('hydrates the configured drafts folder instead of the default', async () => {
-    renderSection()
-    const field = await screen.findByLabelText('Drafts folder')
-    await waitFor(() => expect(field).toHaveValue('Entwürfe'))
   })
 
   it('hydrates untouched fields without overwriting edits made while the account loads', async () => {

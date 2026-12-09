@@ -105,22 +105,15 @@ const KEYS = [
 ]
 
 describe('permit i18n parity', () => {
-  it('has >= 9 new permit keys', () => {
-    expect(KEYS.length).toBeGreaterThanOrEqual(9)
+  it('provides every permit label in both languages', () => {
+    const shared = ['permits.access.pair', 'permits.documentVersions.docx', 'permits.documentVersions.pdf']
+    const invalid = KEYS.filter(key => {
+      const english = get(en, key)
+      const arabic = get(ar, key)
+      return !english || !arabic || (english === arabic && !shared.includes(key))
+    })
+    expect(invalid).toEqual([])
   })
-
-  for (const k of KEYS) {
-    it(`${k} exists in both en and ar`, () => {
-      expect(get(en as unknown as Rec, k)).toBeTruthy()
-      expect(get(ar as unknown as Rec, k)).toBeTruthy()
-    })
-    it(`${k} ar != en (no English leak)`, () => {
-      if (k === 'permits.access.pair' || k.endsWith('.docx') || k.endsWith('.pdf')) return
-      const e = get(en as unknown as Rec, k)
-      const a = get(ar as unknown as Rec, k)
-      expect(a).not.toBe(e)
-    })
-  }
 
   it('pluralizes whole periods through configured i18next resources', async () => {
     await i18n.changeLanguage('en')

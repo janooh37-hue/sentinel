@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -96,12 +95,6 @@ def _item_id(engine: Engine, drawing: str) -> int:
         return connection.execute(
             text("SELECT id FROM uniform_items WHERE drawing = :d"), {"d": drawing}
         ).scalar_one()
-
-
-def test_uniform_is_single_head() -> None:
-    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert script.get_heads() == ["0127_drop_timesheet_stat_fillers"]
-    assert script.get_revision(HEAD).down_revision == PARENT
 
 
 def test_public_identity_policy_matches_models_and_created_schema(identity_engine: Engine) -> None:

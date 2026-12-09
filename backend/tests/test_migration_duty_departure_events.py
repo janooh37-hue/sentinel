@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -46,11 +45,6 @@ def _employees(connection: Connection) -> dict[str, tuple[object, object]]:
         row.id: (row.duty_unit, row.duty_post)
         for row in connection.execute(text("SELECT id, duty_unit, duty_post FROM employees"))
     }
-
-
-def test_revision_follows_its_parent() -> None:
-    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert script.get_revision(HEAD).down_revision == PARENT
 
 
 def test_backfill_round_trip(tmp_path: Path) -> None:

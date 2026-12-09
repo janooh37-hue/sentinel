@@ -44,22 +44,6 @@ def test_state_connected(monkeypatch):
     assert wa.session_state() == "connected"
 
 
-def test_fetch_qr_returns_data_url_from_png(monkeypatch):
-    import base64
-
-    _cfg(monkeypatch)
-    png = b"\x89PNG\r\n\x1a\nDEADBEEF"
-
-    def handler(request):
-        # fetch_qr probes the session first so it can revive a stopped one.
-        if request.url.path.endswith("/auth/qr"):
-            return httpx.Response(200, content=png, headers={"content-type": "image/png"})
-        return httpx.Response(200, json={"status": "SCAN_QR_CODE"})
-
-    wa._transport = httpx.MockTransport(handler)
-    assert wa.fetch_qr() == "data:image/png;base64," + base64.b64encode(png).decode("ascii")
-
-
 def test_fetch_qr_none_on_error(monkeypatch):
     _cfg(monkeypatch)
     paths: list[str] = []

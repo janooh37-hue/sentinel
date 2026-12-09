@@ -64,23 +64,20 @@ def test_a_stray_record_also_answers_to_other(service_id: str) -> None:
         )
 
 
-@pytest.mark.parametrize("service_id", [*SERVICE_IDS, OTHER_SERVICE_ID])
 @pytest.mark.parametrize("category_id", ["1", "2", "12", "imported-unknown"])
 def test_a_record_in_a_retired_category_also_answers_to_its_mapped_category(
-    service_id: str, category_id: str
+    category_id: str,
 ) -> None:
     stored = LEGACY_CATEGORY_RECORD_CATEGORY.get(category_id, "15/1")
-    for classification_code in (None, "5/1"):
-        listed = record_category(
-            service_id=service_id, classification_code=classification_code, category_id=category_id
-        )
-        assert set(
-            record_gate_categories(
-                service_id=service_id,
-                classification_code=classification_code,
-                category_id=category_id,
-            )
-        ) == {listed, stored}
+    for service_id in (*SERVICE_IDS, OTHER_SERVICE_ID):
+        for classification_code in (None, "5/1"):
+            record = {
+                "service_id": service_id,
+                "classification_code": classification_code,
+                "category_id": category_id,
+            }
+            expected = {record_category(**record), stored}
+            assert set(record_gate_categories(**record)) == expected, record
 
 
 @pytest.mark.parametrize("category_id, expected", LEGACY_CATEGORY_RECORD_CATEGORY.items())

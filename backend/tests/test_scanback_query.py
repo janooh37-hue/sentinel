@@ -77,6 +77,7 @@ def other_user(db: Session, owner: User) -> User:
 
 
 def test_23h_old_is_not_stale_but_25h_is(db, owner):
+    """Records are stamped in local time, so the cutoff must use the same clock."""
     _seed(db, ref="GS-0001", hours_ago=23, owner_id=owner.id)
     _seed(db, ref="GS-0002", hours_ago=25, owner_id=owner.id)
     refs = [b.ref_number for b in book_service.list_awaiting_scan(db, user_id=owner.id)]
@@ -122,17 +123,6 @@ def test_other_states_and_deleted_are_excluded(db, owner):
     gone.deleted_at = datetime.now()
     db.commit()
     assert book_service.list_awaiting_scan(db, user_id=owner.id) == []
-
-
-def test_cutoff_is_local_not_utc(db, owner):
-    """A 25h-old record stamped in LOCAL time must be stale.
-
-    On a UTC+4 box a `datetime.now(UTC)` cutoff would be 4h behind, so a record
-    between 24h and 28h old would wrongly read as fresh. Seeding at 25h makes
-    that failure mode explicit.
-    """
-    _seed(db, ref="GS-0006", hours_ago=25, owner_id=owner.id)
-    assert len(book_service.list_awaiting_scan(db, user_id=owner.id)) == 1
 
 
 def test_oldest_first(db, owner):

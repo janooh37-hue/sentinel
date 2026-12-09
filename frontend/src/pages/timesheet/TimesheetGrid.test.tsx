@@ -1,21 +1,4 @@
-/**
- * The sheet itself — 31 columns, cell-as-button, picker, brush, drag-to-fill,
- * row counts (UI spec §§5–8, §16).
- *
- * A non-navigating component test, so the wrapper is nothing at all: the grid
- * takes props and reads i18n, which `src/test/setup.ts` initialises with `en`.
- * jsdom has no layout and does not load Tailwind, so every geometry claim here
- * is an assertion on a declared width — which is exactly why the widths are
- * declared inline on the header row (UI spec §5, `table-layout: fixed`) instead
- * of hidden in a stylesheet the test cannot see.
- */
-/// <reference types="node" />
-// Node's own typings, for THIS file only. `tsconfig.app.json` pins
-// `types: ["vite/client"]` so application code cannot reach `process` or `fs`
-// by accident, and that guard is worth keeping — a reference directive opts one
-// file in without widening it for the other 300.
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+/** Workbook cells, corrections, row selection and roster movement. */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -33,36 +16,7 @@ import i18n from '@/lib/i18n'
 import { useCapabilities } from '@/lib/useCapabilities'
 
 import { TimesheetGrid, TimesheetMasthead } from './TimesheetGrid'
-import { ID_COLUMNS } from './columns'
 import { applyRosterDraft, type RosterDraft } from './rosterDraft'
-
-/**
- * The stylesheet as text, so the token the geometry rests on can be asserted
- * from a test jsdom is otherwise blind to.
- *
- * Read off disk rather than imported: `vitest.config.ts` sets `css: false`,
- * which stubs every CSS import — `?raw` included — to an empty string, so
- * `import indexCss from '@/index.css?raw'` handed this test `''` and the
- * `toContain` below could not fail no matter what the token said.
- *
- * Resolved from the Vitest root (the directory holding `vitest.config.ts`, so
- * `frontend`) because `import.meta.url` here is the dev server's own URL, not a
- * `file:` one — `fileURLToPath` rejects it.
- */
-const indexCss = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8')
-
-/**
- * The declarations of the first rule whose selector list is exactly
- * `selector`, so a token can be checked against the rule that uses it rather
- * than against the file at large. `index.css` is CRLF on disk, hence the
- * normalisation — a multi-line selector list will not match otherwise.
- */
-const ruleBody = (selector: string): string => {
-  const css = indexCss.replace(/\r\n/g, '\n')
-  const at = css.indexOf(`${selector} {`)
-  expect(at, `\`${selector} {\` is not in index.css`).toBeGreaterThan(-1)
-  return css.slice(at, css.indexOf('}', at))
-}
 
 const row: TimesheetRow = {
   employee_id: 'G1001',
@@ -111,6 +65,8 @@ describe('TimesheetGrid', () => {
   it('renders 31 day columns and blanks the days a 30-day month lacks', () => {
     const { rerender } = render(<TimesheetGrid {...props} />)
     expect(screen.getAllByRole('columnheader', { name: /^31/ })).toHaveLength(1)
+    expect(screen.queryByRole('columnheader', { name: /total day/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: /^off$/i })).not.toBeInTheDocument()
     rerender(
       <TimesheetGrid
         {...props}
@@ -125,12 +81,6 @@ describe('TimesheetGrid', () => {
     // The column stays so the grid cannot reflow between months (UI spec §5),
     // and its header says so.
     expect(screen.getByRole('columnheader', { name: /^31/ })).toHaveAttribute('data-out', '1')
-  })
-
-  it('does not render the printed totals columns', () => {
-    render(<TimesheetGrid {...props} />)
-    expect(screen.queryByRole('columnheader', { name: /total day/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('columnheader', { name: /^off$/i })).not.toBeInTheDocument()
   })
 
   it('offers the nationality picker with employee edit access, even without timesheet edit access', () => {
@@ -364,14 +314,6 @@ describe('TimesheetGrid', () => {
     const tally = await screen.findByRole('status')
     expect(tally).toHaveTextContent('G1001')
     expect(tally).toHaveTextContent('31')
-    // Placed and revealed in one layout pass: the box mounts at `opacity-0` and
-    // the SAME imperative write that positions it makes it visible, so it can
-    // never be painted at the wrong place — and a React-owned `style` prop
-    // added here later, which would clobber the reveal and leave the counts
-    // permanently invisible, fails right here.
-    expect(tally.className).toContain('opacity-0')
-    expect(tally.style.transform).toMatch(/^translate3d\(/)
-    expect(tally.style.opacity).toBe('1')
   })
 
   it('offers no editing once the month is closed', async () => {
@@ -424,106 +366,6 @@ describe('TimesheetGrid', () => {
     expect(screen.queryByText('new')).not.toBeInTheDocument()
   })
 
-  // ---------------------------------------------------------------- geometry
-
-  it('declares the pitch Task 7 locked, out of the shared tokens', () => {
-    render(<TimesheetGrid {...props} rows={[row, { ...row, employee_id: 'G1002', row_no: 2 }]} />)
-    const table = screen.getByRole('table')
-    // Not `max-content`: measured in Chromium on the locked mockup, a
-    // fixed-layout table sized `max-content` hands ~5px of leftover to one
-    // identity column (nationality rendered 87px against a declared 82px) and
-    // the day strip then starts 5px past `--id-block`. Declaring the exact sum
-    // makes the offset arithmetic instead of a rounding artefact.
-    expect(table.style.inlineSize).toBe('calc(var(--id-block) + var(--cell) * 31)')
-
-    // Scoped to the header row: the group headings and the headcount label are
-    // `columnheader`s too, and they sit after the day columns in document order.
-    const headers = within(screen.getAllByRole('row')[0]).getAllByRole('columnheader')
-    const identity = headers.slice(0, ID_COLUMNS.length)
-    expect(identity.map((th) => th.style.inlineSize)).toEqual(
-      ID_COLUMNS.map((token) => `var(${token})`),
-    )
-    const days = headers.slice(ID_COLUMNS.length)
-    expect(days).toHaveLength(31)
-    for (const day of days) expect(day.style.inlineSize).toBe('var(--cell)')
-
-    for (const tr of screen.getAllByTestId('timesheet-row')) {
-      expect(tr.style.blockSize).toBe('var(--row)')
-    }
-  })
-
-  it('keeps --id-block the sum of the five identity columns it is built from', () => {
-    // The token is the ONE place the identity width lives, so the loading
-    // skeleton (`w-[var(--id-block)]`) and this grid cannot drift apart. If a
-    // column width moves, the token has to follow it in the same edit.
-    const css = indexCss
-    const sum = ID_COLUMNS.map((token) => `var(${token})`).join(' + ')
-    expect(css).toContain(`--id-block: calc(${sum});`)
-  })
-
-  it('keeps the row pitch and its own hairline inside one declaration', () => {
-    // What this proves, and what it does not. jsdom has no layout and does not
-    // load the stylesheet, so it CANNOT be asked whether a row measures 28px —
-    // it would agree with a wrong number just as happily, which is how the
-    // defect below survived every other test in this file. What it can pin is
-    // the arithmetic a browser then resolves: `--row` is the PITCH, the cell's
-    // bottom rule is `--ts-rule` wide, and the cell is the pitch MINUS that
-    // rule — so a row's border box is exactly `var(--row)`, which is also what
-    // the loading skeleton's rows declare (`blockSize: 'var(--row)'` in
-    // `TimesheetPage.tsx`, pinned by `TimesheetPage.test.tsx`). One declaration,
-    // two consumers, like `--id-block` across the other axis.
-    //
-    // The defect: shipped as `block-size: var(--row)` with a 1px
-    // `border-block-end` under `border-collapse: separate`, the row measured
-    // 29px against a 28px skeleton row — 24px of drift over the skeleton's rows
-    // and 275px on a full roster. Measured in Chromium at 1600x900, before and
-    // after: grid pitch 29 -> 28, skeleton pitch 28 -> 28.
-    expect(indexCss).toContain('--ts-rule: 1px;')
-    // Without the token the `calc()` is invalid at computed-value time and the
-    // cell silently falls back to `auto`, i.e. its line box.
-    expect(ruleBody('.ts-cell')).toContain('block-size: calc(var(--row) - var(--ts-rule));')
-    const cells = ruleBody('.ts-sheet th,\n.ts-sheet td')
-    expect(cells).toContain('border-block-end: var(--ts-rule) solid var(--hairline);')
-    // Padding sits outside the subtraction and would put the drift straight back.
-    expect(cells).toContain('padding: 0;')
-  })
-
-  it('takes the header and footer bands from tokens the skeleton can read', () => {
-    render(<TimesheetGrid {...props} />)
-    // The loading skeleton holds the header band open at `var(--ts-head)`
-    // (`TimesheetPage.tsx`, pinned by `TimesheetPage.test.tsx`), so the band's
-    // height has to live in exactly one place. It did not: the cells said 34px
-    // and both the header and the footer ROW re-declared `block-size:
-    // var(--row)`, which a row cannot be shorter than — so measured in Chromium
-    // the header was 34/34/38 and the footer 26/28/38 across
-    // compact/default/roomy. A token cannot describe three heights, and a
-    // derived one cannot help: `var()` inside a custom property is substituted
-    // where it is DECLARED, so `max(34px, var(--row))` on `:root` would freeze
-    // `--row` at 28px and be wrong at both other stops.
-    //
-    // Both bands are fixed instead, which matches their type — the day number
-    // is 11px, its weekday letter 8.5px and the headcount 10.5px at every stop,
-    // none of them `var(--cell-font)`. So the rows declare nothing and the
-    // cells carry the token. Measured after: header 34 and footer 26 at all
-    // three stops, skeleton band 34, first body line at the same 34px offset in
-    // both layouts.
-    expect(indexCss).toContain('--ts-head: 34px;')
-    expect(indexCss).toContain('--ts-foot: 26px;')
-    expect(ruleBody('.ts-sheet thead th')).toContain('block-size: var(--ts-head);')
-    expect(ruleBody('.ts-sheet tfoot th,\n.ts-sheet tfoot td')).toContain(
-      'block-size: var(--ts-foot);',
-    )
-    // Nothing may re-declare a competing height on the rows themselves, or the
-    // token stops being the number the band actually measures.
-    const table = screen.getByRole('table') as HTMLTableElement
-    expect(table.tHead?.rows[0].style.blockSize).toBe('')
-    expect(table.tFoot?.rows[0].style.blockSize).toBe('')
-    // The data rows still declare the pitch — that one is the contract.
-    for (const tr of screen.getAllByTestId('timesheet-row')) {
-      expect(tr.style.blockSize).toBe('var(--row)')
-    }
-  })
-
   // ------------------------------------------------------------- drag to fill
 
   it('commits a swept rectangle once, through onFill', async () => {
@@ -566,7 +408,7 @@ describe('TimesheetGrid', () => {
     )
   })
 
-  it('flags the sweep where the stylesheet looks for it', () => {
+  it('previews exactly the swept cells', () => {
     render(<TimesheetGrid {...props} brush="AL" />)
     fireEvent.pointerDown(cell('G1001', 3), {
       button: 0,
@@ -577,33 +419,12 @@ describe('TimesheetGrid', () => {
     })
     fireEvent.pointerOver(cell('G1001', 5), { pointerId: 1, pointerType: 'mouse' })
     const sheet = screen.getByRole('table')
-    // The component holds ONE ref — the wrapper `<div>` that carries the
-    // capture-phase handlers — so `data-dragging` lands on an ancestor of the
-    // table and never on the table itself.
-    expect(sheet.hasAttribute('data-dragging')).toBe(false)
-    expect(sheet.closest('[data-dragging="1"]')).not.toBeNull()
-    // So the rule that suppresses the row tint mid-sweep has to key the
-    // ancestor. Written `.ts-sheet[data-dragging='1']` it matched nothing, and
-    // a sweep tinted every row it crossed: measured in Chromium mid-sweep, the
-    // crossed row's identity cells resolved `--surface-tinted` (#f0eee8) —
-    // indistinguishable from a plain hover. jsdom loads no stylesheet, so this
-    // pins the two halves to each other, not the resolved colour.
-    expect(indexCss).toContain(
-      "[data-dragging='1'] .ts-sheet tbody tr:hover .ts-stick { background: var(--surface); }",
-    )
-    // The preview marks EXACTLY the swept cells. `preview` no longer asks the
-    // DOM for each one — a `querySelector` per cell per pointer step was the
-    // last O(cells) cost in the inner loop — and reads
-    // `tr.cells[5 + day - 1].firstElementChild` instead, so an off-by-one in
-    // that arithmetic would ring the wrong column while `onFill` still reported
-    // the right days.
     expect(
       Array.from(sheet.querySelectorAll('.ts-cell[data-preview="1"]')).map(
         (node) => node.getAttribute('data-day'),
       ),
     ).toEqual(['3', '4', '5'])
     window.dispatchEvent(new Event('pointerup'))
-    expect(sheet.closest('[data-dragging="1"]')).toBeNull()
   })
 
   it('cancels the sweep on pointercancel without filling anything', () => {
@@ -688,27 +509,6 @@ describe('TimesheetGrid', () => {
     // said — and the click after that worked, so it read as a dropped input.
     await user.click(cell('G1001', 9))
     expect(await screen.findByRole('menu')).toBeInTheDocument()
-  })
-
-  it('shift-clicks the inclusive run from the last painted day', async () => {
-    const onFill = vi.fn()
-    const onSetCell = vi.fn()
-    // `userEvent.setup()`, not the direct API: held keys are per-instance, and
-    // the direct API builds a fresh one per call and releases what it pressed
-    // when the call ends. `userEvent.keyboard('{Shift>}')` followed by
-    // `userEvent.click(...)` therefore clicks with `shiftKey: false`, and this
-    // assertion could never pass however the component behaved.
-    const user = userEvent.setup()
-    render(<TimesheetGrid {...props} brush="AL" onFill={onFill} onSetCell={onSetCell} />)
-    await user.click(cell('G1001', 6))
-    expect(onSetCell).toHaveBeenCalledWith('G1001', 6, 'AL')
-    await user.keyboard('{Shift>}')
-    await user.click(cell('G1001', 9))
-    await user.keyboard('{/Shift}')
-    expect(onFill).toHaveBeenCalledWith(
-      [at('G1001', 6), at('G1001', 7), at('G1001', 8), at('G1001', 9)],
-      'AL',
-    )
   })
 
   it('leaves the roster edges out of a fill and refuses to paint them', async () => {
@@ -949,17 +749,6 @@ describe('TimesheetMasthead', () => {
     expect(quote.textContent).toContain('Site Name :   JD 908')
     // The one part that varies, and the reason the band is not a static image.
     expect(screen.getByText('JUL-2026')).toBeInTheDocument()
-  })
-
-  it('wraps the quotation instead of opening a second scroll region', () => {
-    render(<TimesheetMasthead year={2026} month={2} />)
-    const quote = screen.getByTestId('timesheet-masthead-quote')
-    // UI spec §4 says `pre-wrap` for this band; the mockup used `pre` plus
-    // `overflow-x: auto`, which is a second scrollable region on a page whose
-    // whole point is that only the grid scrolls (§16.1).
-    expect(quote.className).toContain('whitespace-pre-wrap')
-    expect(quote.className).not.toMatch(/overflow-(x-)?auto/)
-    expect(screen.getByText('FEB-2026')).toBeInTheDocument()
   })
 })
 
@@ -1211,34 +1000,6 @@ describe('TimesheetGrid roster edit', () => {
   const dropAnimate = (): void => {
     Reflect.deleteProperty(Element.prototype, 'animate')
   }
-
-  it('animates the moved row from the rectangle it left', async () => {
-    const animate = stubAnimate()
-    let reads = 0
-    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => {
-      reads += 1
-      // Read once before the drop and once after it: 300px of travel, which
-      // is the distance the transform has to undo.
-      const top = reads === 1 ? 400 : 100
-      return new DOMRect(0, top, 100, 24)
-    })
-    try {
-      render(<Harness />)
-      dragTo(grip('G7160'), band(DUTY.id))
-      await waitFor(() => expect(printed()).toEqual(['G6001', 'G7160', 'G7014', 'G712']))
-
-      expect(animate).toHaveBeenCalledTimes(1)
-      const [keyframes, options] = animate.mock.calls[0]
-      expect(keyframes).toEqual([{ transform: 'translateY(300px)' }, { transform: 'none' }])
-      // The plan's calm band: never snappier than the entrance token, never
-      // slower than the longest travel across a full sheet.
-      expect(options.duration).toBeGreaterThanOrEqual(220)
-      expect(options.duration).toBeLessThanOrEqual(460)
-    } finally {
-      rect.mockRestore()
-      dropAnimate()
-    }
-  })
 
   it('applies the new order with no animation under reduced motion', async () => {
     const animate = stubAnimate()

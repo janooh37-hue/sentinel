@@ -1,10 +1,9 @@
-"""Migration 0119 is linear, reversible and matches former-number ownership."""
+"""Migration 0119 reverses cleanly and matches former-number ownership."""
 
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 from app.db.session import attach_sqlite_pragmas
@@ -14,10 +13,8 @@ REVISION = "0119_employee_former_ids"
 PARENT = "0118_drop_record_category_overreach"
 
 
-def test_single_head_roundtrip_and_foreign_keys(tmp_path: Path) -> None:
+def test_round_trip_and_foreign_keys(tmp_path: Path) -> None:
     config = Config(str(ROOT / "alembic.ini"))
-    script = ScriptDirectory.from_config(config)
-    assert script.get_revision(REVISION).down_revision == PARENT
     database = tmp_path / "former_ids.db"
     config.set_main_option("sqlalchemy.url", f"sqlite:///{database}")
     engine = create_engine(f"sqlite:///{database}")

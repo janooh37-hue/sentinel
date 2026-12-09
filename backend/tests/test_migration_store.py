@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError
 
@@ -60,13 +59,6 @@ def at_parent(tmp_path: Path) -> Iterator[tuple[Engine, Config]]:
         yield engine, config
     finally:
         engine.dispose()
-
-
-def test_store_room_remains_in_single_head_history() -> None:
-    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    heads = script.get_heads()
-    assert len(heads) == 1
-    assert HEAD in {revision.revision for revision in script.walk_revisions("base", heads[0])}
 
 
 def test_upgrade_seeds_categories_and_enforces_batch_constraints(

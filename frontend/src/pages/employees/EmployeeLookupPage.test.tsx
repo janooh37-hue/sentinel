@@ -342,15 +342,20 @@ describe('EmployeeLookupPage', () => {
     ['pending=1', { pending: true }],
     ['violations=open', { open_violations: true }],
     ['working=true', { working: true }],
-    ['present=true', { present: true }],
     ['on_leave=true', { on_leave: true }],
-  ])('reads %s into a real filtered and paginated employee list', async (search, expected) => {
+  ])('reads %s into the filtered employee request', async (search, expected) => {
     setup(`/employees?${search}`)
     expect(await screen.findByRole('link', { name: /Filtered employee/ })).toBeInTheDocument()
     expect(api.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ ...expected, limit: 30, offset: 0 }))
     expect(screen.queryByRole('heading', { name: activity.title })).not.toBeInTheDocument()
+  })
+
+  it('paginates within the on-site filter and clears back to employee activity', async () => {
+    setup('/employees?present=true')
+    expect(await screen.findByRole('link', { name: /Filtered employee/ })).toBeInTheDocument()
+    expect(api.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ present: true, limit: 30, offset: 0 }))
     await userEvent.click(screen.getByRole('button', { name: workspace.next }))
-    await waitFor(() => expect(api.listEmployees).toHaveBeenLastCalledWith(expect.objectContaining({ ...expected, offset: 30 })))
+    await waitFor(() => expect(api.listEmployees).toHaveBeenLastCalledWith(expect.objectContaining({ present: true, offset: 30 })))
     await userEvent.click(screen.getByRole('link', { name: workspace.clearFilters }))
     expect(await screen.findByRole('heading', { name: activity.title })).toBeInTheDocument()
   })

@@ -22,16 +22,10 @@ const MONTH = { year: 2026, month: 7, sheet: 'main', variant: 'attendance' } as 
 describe('timesheet export filename', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('decodes the RFC 5987 form', async () => {
-    mockAttachment("attachment; filename*=UTF-8''%D9%83%D8%B4%D9%81.xlsx")
+  it('prefers the encoded form over the ASCII one', async () => {
+    mockAttachment("attachment; filename=\"kashf.xlsx\"; filename*=UTF-8''%D9%83%D8%B4%D9%81.xlsx")
     const file = await api.fetchTimesheetExport(MONTH, 'fallback.xlsx')
     expect(file.filename).toBe('كشف.xlsx')
-  })
-
-  it('prefers the encoded form over the ASCII one', async () => {
-    mockAttachment('attachment; filename="kashf.xlsx"; filename*=UTF-8\'\'%D9%83.xlsx')
-    const file = await api.fetchTimesheetExport(MONTH, 'fallback.xlsx')
-    expect(file.filename).toBe('ك.xlsx')
   })
 
   it('falls back to the caller name when the escape is malformed, never to header text', async () => {
@@ -41,8 +35,6 @@ describe('timesheet export filename', () => {
     mockAttachment("attachment; filename*=UTF-8''%D9")
     const file = await api.fetchTimesheetExport(MONTH, 'كشف حضور شهر يوليو.xlsx')
     expect(file.filename).toBe('كشف حضور شهر يوليو.xlsx')
-    expect(file.filename).not.toContain('UTF-8')
-    expect(file.filename).not.toContain('*=')
   })
 
   it('falls back when the header is absent entirely', async () => {

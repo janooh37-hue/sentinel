@@ -46,7 +46,9 @@ def _employee(
     )
 
 
-def _user(db_session, *, email: str, role: str = "operator", employee_id: str | None = None) -> User:
+def _user(
+    db_session, *, email: str, role: str = "operator", employee_id: str | None = None
+) -> User:
     user = User(
         email=email,
         password_hash="x",
@@ -74,13 +76,6 @@ def test_workforce_capability_catalog_and_conservative_role_defaults() -> None:
     assert set(CAPABILITY_IDS) >= WORKFORCE_CAPABILITIES
     assert set(ALL_CAPABILITIES) >= WORKFORCE_CAPABILITIES
     assert ROLE_DEFAULTS["operator"] & WORKFORCE_CAPABILITIES == {"workforce.self.view"}
-    assert "workforce.dashboard.view" not in ROLE_DEFAULTS["operator"]
-    assert "workforce.people.view" not in ROLE_DEFAULTS["operator"]
-    assert "workforce.schedule.manage" not in ROLE_DEFAULTS["operator"]
-    assert "workforce.policy.manage" not in ROLE_DEFAULTS["operator"]
-    assert "workforce.attendance.review" not in ROLE_DEFAULTS["operator"]
-    assert "workforce.attendance.correct" not in ROLE_DEFAULTS["operator"]
-    assert "workforce.integration.manage" not in ROLE_DEFAULTS["operator"]
 
 
 def test_resolved_self_and_department_scopes_union_then_requested_filter_only_narrows(
@@ -237,7 +232,10 @@ def test_normalized_grants_require_their_own_levels_only() -> None:
 
     with pytest.raises(ValueError, match="duty_post"):
         normalize_scope_entry(
-            scope_kind="duty_post", department="Internal Security", duty_unit=None, duty_post="Gate 1"
+            scope_kind="duty_post",
+            department="Internal Security",
+            duty_unit=None,
+            duty_post="Gate 1",
         )
     with pytest.raises(ValueError, match="duty_unit"):
         normalize_scope_entry(

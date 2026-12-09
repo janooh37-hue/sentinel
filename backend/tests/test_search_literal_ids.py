@@ -180,20 +180,14 @@ def test_tokens_are_anded_and_only_the_last_token_is_a_prefix(books_db: Session)
     _book(books_db, body="alpha")
     _book(books_db, body="beta")
     _book(books_db, body="alphabet beta")  # first token is NOT a prefix match
+    single = _book(books_db, body="the vacation roster")
     _rebuild_books_fts(books_db)
 
     found, _ = _books(books_db, "alpha beta")
 
     assert set(found) == {both.ref_number, prefix_last.ref_number}
 
-
-def test_single_token_is_still_a_prefix_match(books_db: Session) -> None:
-    target = _book(books_db, body="the vacation roster")
-    _rebuild_books_fts(books_db)
-
-    found, _ = _books(books_db, "vaca")
-
-    assert set(found) == {target.ref_number}
+    assert set(_books(books_db, "vaca")[0]) == {single.ref_number}
 
 
 # (typed query, body that literally contains those words, bodies that must NOT match)
@@ -227,7 +221,6 @@ def test_fts_operators_typed_by_users_are_plain_words(
     "query",
     [
         "-",
-        "--",
         "(",
         ")",
         "()",
@@ -237,11 +230,9 @@ def test_fts_operators_typed_by_users_are_plain_words(
         "{}",
         "[]",
         "*",
-        "**",
         '"',
         '""',
         "'",
-        "- - -",
         ",",
         "/",
         "\\",

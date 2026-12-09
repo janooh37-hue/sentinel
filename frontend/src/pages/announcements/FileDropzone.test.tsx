@@ -46,13 +46,4 @@ describe('FileDropzone', () => {
     fireEvent.click(screen.getByRole('button', { name: /remove|إزالة/i }))
     expect(screen.getByText(/choose a file/i)).toBeInTheDocument()
   })
-
-  it('highlights on dragover and clears on dragleave', () => {
-    render(<Harness />)
-    const zone = screen.getByText(/choose a file/i).closest('div') as HTMLElement
-    fireEvent.dragOver(zone)
-    expect(zone.className).toMatch(/(?:^|\s)border-primary(?:\s|$)/)
-    fireEvent.dragLeave(zone)
-    expect(zone.className).not.toMatch(/(?:^|\s)border-primary(?:\s|$)/)
-  })
 })

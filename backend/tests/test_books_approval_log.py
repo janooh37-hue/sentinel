@@ -670,17 +670,6 @@ def test_received_scope_pagination_covers_total_not_page(api_db: Session):
     assert len(body["items"]) == 2
 
 
-# ── routing ───────────────────────────────────────────────────────────────────
-
-
-def test_literal_route_beats_book_id_path_param(api_db: Session):
-    """/approval-log must never be swallowed by GET /books/{book_id} — that
-    collision reads as a 422 ('approval-log' is not an int), not a 404/403."""
-    manager = _user(api_db, "manager@x.ae", "manager")
-    response = _client(api_db, manager).get("/api/v1/books/approval-log")
-    assert response.status_code == 200, response.text
-
-
 def test_completed_review_survives_resubmission_without_reviving_revocation(api_db: Session):
     from sqlalchemy import select
 

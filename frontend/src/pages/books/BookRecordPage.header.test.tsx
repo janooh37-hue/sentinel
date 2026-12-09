@@ -269,7 +269,7 @@ describe('BookRecordPage — header', () => {
     expect(within(menu).queryByRole('menuitem', { name: 'Download PDF' })).toBeNull()
   })
 
-  it('shows who created a non-Word record, with G number and date', async () => {
+  it('shows the creator with G number and date without repeating them as submitter', async () => {
     vi.mocked(api.getBook).mockResolvedValue(fixture() as never)
     renderRecord()
 
@@ -278,6 +278,8 @@ describe('BookRecordPage — header', () => {
     expect(within(meta).getByTestId('record-creator')).toHaveTextContent('Aisha Operator')
     expect(meta).toHaveTextContent('G-1234')
     expect(meta).toHaveTextContent('2026-08-01')
+    expect(meta).not.toHaveTextContent('Submitted by')
+    expect(screen.queryByTestId('record-submitter')).not.toBeInTheDocument()
   })
 
   it('adds the submitter only when it differs from the creator', async () => {
@@ -289,15 +291,6 @@ describe('BookRecordPage — header', () => {
     const meta = await screen.findByTestId('record-meta')
     expect(meta).toHaveTextContent('Submitted by')
     expect(within(meta).getByTestId('record-submitter')).toHaveTextContent('Omar Clerk')
-  })
-
-  it('omits the submitter when it is the creator', async () => {
-    vi.mocked(api.getBook).mockResolvedValue(fixture() as never)
-    renderRecord()
-
-    const meta = await screen.findByTestId('record-meta')
-    expect(meta).not.toHaveTextContent('Submitted by')
-    expect(screen.queryByTestId('record-submitter')).not.toBeInTheDocument()
   })
 
   it('says "Not recorded" when the creator is unknown', async () => {

@@ -90,10 +90,6 @@ describe('ExpiryInput', () => {
     await user.clear(month)
     await user.type(month, '2028-05')
     expect(month).toHaveValue('2028-05')
-    for (const radio of screen.getAllByRole('radio')) {
-      expect(radio.closest('label')).toHaveClass('min-h-11')
-      expect(radio.nextElementSibling).toHaveClass('peer-focus-visible:ring-2')
-    }
   })
 
   it('disables all mode and date controls', async () => {

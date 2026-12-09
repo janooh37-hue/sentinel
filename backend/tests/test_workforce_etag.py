@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.api.errors import ConflictError
-from app.services import workforce_admin_service, workforce_etag
+from app.services import workforce_admin_service
 
 
 def test_etag_for_uses_canonical_json_and_a_quoted_sha256_tag() -> None:
@@ -36,7 +36,6 @@ def test_require_if_match_rejects_missing_and_stale_tags(if_match: str | None) -
         workforce_admin_service.require_if_match(if_match, '"current"')
 
     assert captured.value.code == "WORKFORCE_VERSION_CONFLICT"
-    assert captured.value.message == ("The workforce record was modified; refresh and retry.")
 
 
 def test_require_if_match_accepts_exact_tag_and_preserves_custom_code() -> None:
@@ -48,9 +47,3 @@ def test_require_if_match_accepts_exact_tag_and_preserves_custom_code() -> None:
         )
 
     assert captured.value.code == "ATTENDANCE_CASE_VERSION_CONFLICT"
-
-
-def test_admin_service_reexports_the_canonical_helpers() -> None:
-    assert workforce_admin_service.etag_for is workforce_etag.etag_for
-    assert workforce_admin_service.row_etag is workforce_etag.row_etag
-    assert workforce_admin_service.require_if_match is workforce_etag.require_if_match

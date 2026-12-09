@@ -240,9 +240,7 @@ def test_every_duty_unit_string_maps_to_a_seeded_crew(seeded):
 def test_seeding_twice_changes_nothing(db_session, admin_user):
     _seed(db_session, admin_user)
     counts = {
-        model: db_session.scalar(select(model).with_only_columns(model.id).count_())
-        if False
-        else len(list(db_session.scalars(select(model))))
+        model: len(list(db_session.scalars(select(model))))
         for model in (WorkShiftDefinition, WorkCrew, WorkShiftOccurrence)
     }
 

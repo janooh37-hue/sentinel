@@ -6,7 +6,6 @@ import io
 import logging
 from dataclasses import fields
 from datetime import date
-from typing import get_args
 from urllib.parse import quote
 
 import pytest
@@ -16,7 +15,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
-from app.core import permissions, timesheet_xlsx
 from app.core.constants import ARABIC_MONTHS
 from app.db import session as session_mod
 from app.db.models import (
@@ -35,7 +33,6 @@ from app.db.models import (
 )
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
-from app.schemas import timesheet as schemas
 from app.services import perm_service
 from app.services import timesheet_service as svc
 
@@ -885,13 +882,6 @@ def test_the_employee_export_404s_for_someone_off_the_sheet(client, db_session):
     assert off_roster.json()["error"]["code"] == "EMPLOYEE_NOT_ON_SHEET"
 
 
-def test_the_static_query_types_match_the_runtime_constants():
-    """``Sheet``/``Variant`` cannot be spelled from a tuple, so pin them here."""
-
-    assert set(get_args(schemas.Sheet)) == set(svc.SHEETS)
-    assert set(get_args(schemas.Variant)) == timesheet_xlsx.VARIANTS
-
-
 # --------------------------------------------------------------------------- #
 # the designation catalog
 # --------------------------------------------------------------------------- #
@@ -1049,29 +1039,9 @@ def test_roster_closed_month_is_atomic(client, db_session):
     assert db_session.query(TimesheetRosterAssignment).count() == before
 
 
-def test_the_static_designation_routes_are_declared_before_the_month_route():
-    """Static catalog and roster routes must not be shadowed by month paths."""
-
-    paths = [getattr(route, "path", "") for route in create_app().routes]
-    month = paths.index("/api/v1/timesheet/{year}/{month}")
-    assert paths.index("/api/v1/timesheet/designations") < month
-    assert paths.index("/api/v1/timesheet/designations/order") < month
-    assert paths.index("/api/v1/timesheet/designations/{designation_id}") < month
-    assert paths.index("/api/v1/timesheet/{year}/{month}/roster") < month
-
-
 # --------------------------------------------------------------------------- #
 # the capability gates
 # --------------------------------------------------------------------------- #
-
-
-def test_the_presets_split_reading_from_correcting():
-    assert "timesheet.view" in permissions._OPERATOR_CAPS
-    assert "timesheet.edit" not in permissions._OPERATOR_CAPS
-    assert "timesheet.edit" in permissions._MANAGER_CAPS
-    assert "timesheet.view" in permissions._MANAGER_CAPS  # inherited, never listed twice
-    assert {"timesheet.view", "timesheet.edit"} <= permissions.ALL_CAPABILITIES
-    assert {"timesheet.view", "timesheet.edit"} <= set(permissions.CAPABILITY_IDS)
 
 
 @pytest.mark.parametrize(

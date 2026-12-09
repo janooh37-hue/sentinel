@@ -89,12 +89,8 @@ describe('BooksFilterBar service filter', () => {
     const service = screen.getByTestId('service-filter')
     expect(category).not.toBe(service)
     expect(service.textContent).toContain('النموذج')
+    expect(service.textContent).not.toContain('Service')
     expect(category.textContent).not.toContain('النموذج')
-  })
-
-  it('labels the trigger in ARABIC, not English', () => {
-    setup()
-    expect(screen.getByTestId('service-filter').textContent).not.toContain('Service')
   })
 
   it('keeps a records-visible service selectable without creation access', async () => {

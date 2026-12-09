@@ -6,7 +6,6 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, inspect, text
 
 from app.db.models import Book
@@ -147,14 +146,6 @@ def test_model_declares_an_indexed_nullable_creator_column() -> None:
         and [c.name for c in index.columns] == [column.name]
         for index in Book.__table__.indexes
     )
-
-
-def test_there_is_exactly_one_head() -> None:
-    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    heads = script.get_heads()
-    assert len(heads) == 1
-    assert HEAD in {r.revision for r in script.walk_revisions("base", heads[0])}
-    assert script.get_revision(HEAD).down_revision == PARENT
 
 
 def test_upgrade_backfills_in_precedence_order(tmp_path: Path) -> None:

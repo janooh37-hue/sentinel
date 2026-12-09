@@ -167,8 +167,8 @@ afterEach(() => {
 })
 
 describe('Records page preview', () => {
-  it.each(['normal', 'wide'])('starts collapsed with remembered %s width; selection and collapse preserve it', async (width) => {
-    window.localStorage.setItem('gssg.books.pane.size', JSON.stringify(width))
+  it('starts collapsed with a remembered wide preview; selection and collapse preserve it', async () => {
+    window.localStorage.setItem('gssg.books.pane.size', JSON.stringify('wide'))
     renderPage()
     // The first row is auto-selected but the preview stays collapsed.
     await waitFor(() => expect(screen.getByTestId('pane')).toHaveTextContent('3'), { timeout: 5000 })
@@ -177,7 +177,7 @@ describe('Records page preview', () => {
 
     // Clicking the already auto-selected row must also expand it.
     await userEvent.click(selectButton(3))
-    expect(screen.getByTestId('pane')).toHaveAttribute('data-size', width)
+    expect(screen.getByTestId('pane')).toHaveAttribute('data-size', 'wide')
     expect(screen.getByTestId('preview-content')).toHaveTextContent('Preview 3')
     await userEvent.click(selectButton(2))
     expect(screen.getByTestId('pane')).toHaveTextContent('2')
@@ -185,10 +185,10 @@ describe('Records page preview', () => {
     await userEvent.click(screen.getByRole('button', { name: 'collapse' }))
     expect(screen.getByTestId('pane')).toHaveAttribute('data-size', 'collapsed')
     expect(screen.queryByTestId('preview-content')).toBeNull()
-    expect(window.localStorage.getItem('gssg.books.pane.size')).toBe(JSON.stringify(width))
+    expect(window.localStorage.getItem('gssg.books.pane.size')).toBe(JSON.stringify('wide'))
     // Re-expanding from the strip keeps the remembered width.
     await userEvent.click(screen.getByRole('button', { name: 'expand' }))
-    expect(screen.getByTestId('pane')).toHaveAttribute('data-size', width)
+    expect(screen.getByTestId('pane')).toHaveAttribute('data-size', 'wide')
   })
 
   it('remembers width changes but not whether the preview was open on the next visit', async () => {

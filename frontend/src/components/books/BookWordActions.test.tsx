@@ -177,7 +177,7 @@ describe('Word action components', () => {
     navigate.mockClear()
   })
 
-  it('(a) renders labelled Finish (solid) and Discard (red outline) buttons with visible text in Arabic', () => {
+  it('(a) renders Finish and Discard buttons with visible Arabic labels', () => {
     render(
       createElement(WordSessionActions, { book: ACTIVE_SESSION_BOOK }),
       { wrapper: wrapper(makeQc()) },
@@ -188,8 +188,6 @@ describe('Word action components', () => {
     expect(discard).toHaveTextContent('تجاهل المسودة…')
     expect(finish).not.toHaveAttribute('title')
     expect(discard).not.toHaveAttribute('title')
-    expect(finish.className).toContain('bg-primary')
-    expect(discard.className).toContain('border-destructive')
   })
 
   it('(b) on mobile: shows disabled "فتح في Word" with the PC hint', () => {

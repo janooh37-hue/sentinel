@@ -333,10 +333,14 @@ describe('EvgFetchDialog', () => {
       within(unmatched).getByRole('combobox'),
       String(ASSIGNED_VEHICLE_ID),
     )
+    expect(within(unmatched).getByRole('checkbox')).toBeEnabled()
+    expect(within(unmatched).getByRole('checkbox')).toBeChecked()
+    expect(within(matched).getByRole('checkbox')).not.toBeChecked()
+    expect(within(rowFor(IMPORTED_ROW.ticket_no)).getByRole('checkbox')).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Add 1 fines' }))
 
     await waitFor(() =>
-      expect(api.evgConfirm).toHaveBeenCalledWith({
+      expect(api.evgConfirm).toHaveBeenCalledExactlyOnceWith({
         rows: [{ ...UNMATCHED_ROW, vehicle_id: ASSIGNED_VEHICLE_ID }],
       }),
     )
@@ -463,36 +467,5 @@ describe('EvgFetchDialog', () => {
     expect(within(ambiguous).getByRole('checkbox')).toBeDisabled()
     expect(within(imported).getByRole('checkbox')).not.toBeChecked()
     expect(within(imported).getByRole('checkbox')).toBeDisabled()
-  })
-
-  it('checks an unmatched row when a vehicle is chosen and confirms only checked rows with vehicle ids', async () => {
-    const user = userEvent.setup()
-    await fetchPreview(user)
-
-    const matched = rowFor(MATCHED_ROW.ticket_no)
-    const unmatched = rowFor(UNMATCHED_ROW.ticket_no)
-    const imported = rowFor(IMPORTED_ROW.ticket_no)
-    const matchedCheckbox = within(matched).getByRole('checkbox')
-    const unmatchedCheckbox = within(unmatched).getByRole('checkbox')
-
-    await user.click(matchedCheckbox)
-    expect(matchedCheckbox).not.toBeChecked()
-
-    await user.selectOptions(
-      within(unmatched).getByRole('combobox'),
-      String(ASSIGNED_VEHICLE_ID),
-    )
-    expect(unmatchedCheckbox).toBeEnabled()
-    expect(unmatchedCheckbox).toBeChecked()
-    expect(within(imported).getByRole('checkbox')).toBeDisabled()
-
-    await user.click(screen.getByRole('button', { name: 'Add 1 fines' }))
-
-    await waitFor(() =>
-      expect(api.evgConfirm).toHaveBeenCalledWith({
-        rows: [{ ...UNMATCHED_ROW, vehicle_id: ASSIGNED_VEHICLE_ID }],
-      }),
-    )
-    expect(api.evgConfirm).toHaveBeenCalledTimes(1)
   })
 })

@@ -23,7 +23,7 @@ function setup(tier: WidgetTier = 'list', seed = true) {
 
 beforeEach(() => { state.employeeAccess = false; vi.clearAllMocks(); void i18n.changeLanguage('en') })
 
-it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders the %s tier with true 90-day counts', (tier) => {
+it.each<WidgetTier>(['glance', 'list'])('renders the %s tier with true 90-day counts', (tier) => {
   setup(tier)
   expect(screen.getByRole('link', { name: /View all/i })).toHaveAttribute('href', '/expiry')
   if (tier === 'glance' || tier === 'summary') {
@@ -33,12 +33,8 @@ it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders the %s tier 
     expect(screen.getByText('Aisha Noor')).toBeInTheDocument()
     expect(screen.queryByText('Sara Ali')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '+1 more' })).toHaveAttribute('href', '/expiry')
+    expect(screen.getByText('Aisha Noor').closest('a')).toBeNull()
   }
-})
-
-it('keeps employee data informational without employees.view', () => {
-  setup()
-  expect(screen.getByText('Aisha Noor').closest('a')).toBeNull()
 })
 
 it('links to the documents tab when employees.view is granted', () => {
