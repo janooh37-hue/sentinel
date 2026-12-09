@@ -237,7 +237,10 @@ describe('Received person panel', () => {
   })
 
   describe.each(['default', 'explicit'] as const)('%s recipient permission lifecycle', selection => {
-    it.each(['give', 'return', 'issue-void', 'return-void'] as const)('discards the %s draft on revocation, releases the pin and never reopens it on regrant', async kind => {
+    const revocationKinds = selection === 'default'
+      ? (['give', 'return-void'] as const)
+      : (['return', 'issue-void'] as const)
+    it.each(revocationKinds)('discards the %s draft on revocation, releases the pin and never reopens it on regrant', async kind => {
       const user = userEvent.setup()
       vi.mocked(api.getUniformEmployee).mockImplementation(async employeeId => employeeId === 'G3200'
         ? { ...OMAR_RECORDS, holdings: ALI_RECORDS.holdings.map(line => ({ ...line, employee_id: 'G3200' })) }
@@ -329,15 +332,16 @@ describe('Received person panel', () => {
   })
 
   describe.each(['default', 'explicit'] as const)('%s recipient selection', selection => {
-    // ReceivedTab owns one recipient pin for all four dialogs. Exercise each
-    // list transition in both selection modes and submit through every endpoint.
-    it.each([
+    // The recipient pin is shared. Exercise each list transition and endpoint,
+    // and keep both selection modes when the released panel differs.
+    const transitions = ([
       ['give', 'reorder'],
       ['return', 'remove'],
       ['issue-void', 'empty'],
       ['return-void', 'search'],
       ['give', 'selection'],
-    ] as const)('pins the original recipient and %s draft through a successful %s change', async (kind, change) => {
+    ] as const).filter(([, change]) => selection === 'default' || (change !== 'empty' && change !== 'selection'))
+    it.each(transitions)('pins the original recipient and %s draft through a successful %s change', async (kind, change) => {
       const user = userEvent.setup()
       const client = mount(`/holdings/uniform?tab=received${selection === 'explicit' ? '&person=G3194' : ''}`)
       const panel = await screen.findByRole('region', { name: 'Ali Hassan' })
@@ -354,6 +358,9 @@ describe('Received person panel', () => {
       let input: HTMLElement
       if (kind === 'give' || kind === 'return') {
         const piece = await within(dialog).findByRole('group', { name: 'Polo shirt' })
+        expect(within(dialog).getByText('Ali Hassan')).toBeInTheDocument()
+        expect(within(dialog).queryByRole('searchbox')).not.toBeInTheDocument()
+        if (kind === 'return') expect(within(piece).getByRole('spinbutton')).toHaveAttribute('max', '1')
         if (kind === 'give') await user.click(within(piece).getByRole('radio', { name: 'M 8 left' }))
         input = within(piece).getByRole('spinbutton')
         await user.clear(input)
@@ -404,9 +411,10 @@ describe('Received person panel', () => {
         await user.click(within(dialog).getByRole('button', { name: 'Void record' }))
         const mutation = kind === 'issue-void' ? api.voidUniformIssue : api.voidUniformReturn
         await waitFor(() => expect(mutation).toHaveBeenCalledExactlyOnceWith(kind === 'issue-void' ? 41 : 51, { reason: 'Keep the original posting' }))
+        expect(kind === 'issue-void' ? api.voidUniformReturn : api.voidUniformIssue).not.toHaveBeenCalled()
       }
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      if (selection === 'explicit' && (change === 'remove' || change === 'empty')) {
+      if (selection === 'explicit' && change === 'remove') {
         expect(screen.getByRole('heading', { name: i18n.t('assets.uniform.received.personUnavailable') })).toBeInTheDocument()
         expect(panel).not.toBeInTheDocument()
       } else if (selection === 'default' && change === 'empty') {
@@ -419,7 +427,10 @@ describe('Received person panel', () => {
       }
     })
 
-    it.each(['give', 'return', 'issue-void', 'return-void'] as const)('releases the %s pin on cancellation, focuses the new panel and opens a fresh draft', async kind => {
+    const cancellationKinds = selection === 'default'
+      ? (['return', 'issue-void'] as const)
+      : (['give', 'return-void'] as const)
+    it.each(cancellationKinds)('releases the %s pin on cancellation, focuses the new panel and opens a fresh draft', async kind => {
       const user = userEvent.setup()
       vi.mocked(api.getUniformEmployee).mockImplementation(async employeeId => employeeId === 'G3200'
         ? { ...OMAR_RECORDS, holdings: ALI_RECORDS.holdings.map(line => ({ ...line, employee_id: 'G3200' })) }
@@ -454,15 +465,20 @@ describe('Received person panel', () => {
       if (kind === 'give' || kind === 'return') {
         expect(within(nextDialog).getByText('G3200')).toBeInTheDocument()
         expect(within(nextDialog).queryByText('G3194')).not.toBeInTheDocument()
-        if (kind === 'give') await user.click(within(nextDialog).getByRole('radio', { name: 'Give' }))
-        else {
+        if (kind === 'give') {
+          expect(within(nextDialog).getByRole('button', { name: 'Hand out' })).toBeDisabled()
+          await user.click(within(nextDialog).getByRole('radio', { name: 'Give' }))
+        } else {
           const piece = await within(nextDialog).findByRole('group', { name: 'Polo shirt' })
           expect(within(piece).getByRole('spinbutton')).toHaveValue(0)
           expect(within(piece).getByRole('radio', { name: 'Reusable' })).toBeChecked()
           await user.click(within(piece).getByRole('button', { name: 'Increase Polo shirt M' }))
         }
         await user.click(within(nextDialog).getByRole('button', { name: kind === 'give' ? 'Hand out' : 'Save' }))
-        await waitFor(() => expect(kind === 'give' ? api.createUniformIssue : api.createUniformReturn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ employee_id: 'G3200' })))
+        const lines = kind === 'give' ? [{ item_id: 1, qty: 1 }] : [{ item_id: 2, size_id: 21, qty: 1, condition: 'reusable' }]
+        await waitFor(() => expect(kind === 'give' ? api.createUniformIssue : api.createUniformReturn).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ employee_id: 'G3200', lines }),
+        ))
       } else {
         const reason = within(nextDialog).getByRole('textbox', { name: /Reason for voiding/ })
         expect(reason).toHaveValue('')
@@ -473,15 +489,15 @@ describe('Received person panel', () => {
     })
   })
 
-  it.each(['give', 'return', 'issue-void', 'return-void'] as const)('focuses search after cancelling a default %s draft whose recipient list became empty', async kind => {
+  it.each(['give', 'return-void'] as const)('focuses search after cancelling a default %s draft whose recipient list became empty', async kind => {
     const user = userEvent.setup()
     const client = mount()
     const panel = await screen.findByRole('region', { name: 'Ali Hassan' })
     await within(panel).findByRole('region', { name: 'Currently holds' })
     const search = screen.getByRole('searchbox', { name: 'Search received' })
-    const opener = kind === 'give' || kind === 'return'
-      ? within(panel).getByRole('button', { name: kind === 'give' ? 'Hand out uniform' : 'Record return' })
-      : historyRow(panel, kind === 'issue-void' ? 'Initial hand-out' : 'Reusable polo returned').getByRole('button', { name: 'Void record' })
+    const opener = kind === 'give'
+      ? within(panel).getByRole('button', { name: 'Hand out uniform' })
+      : historyRow(panel, 'Reusable polo returned').getByRole('button', { name: 'Void record' })
     await user.click(opener)
     const dialog = await screen.findByRole('dialog')
     vi.mocked(api.listUniformRecipients).mockResolvedValue([])
@@ -492,26 +508,24 @@ describe('Received person panel', () => {
     await waitFor(() => expect(search).toHaveFocus())
   })
 
-  it.each(['give', 'return', 'issue-void', 'return-void'] as const)('keeps an explicit %s draft pinned when the URL person is cleared and search selects someone else', async kind => {
+  it.each(['return', 'issue-void'] as const)('keeps an explicit %s draft pinned when the URL person is cleared and search selects someone else', async kind => {
     const user = userEvent.setup()
     mount('/holdings/uniform?tab=received&person=G3194&keep=1')
     const panel = await screen.findByRole('region', { name: 'Ali Hassan' })
     await within(panel).findByRole('region', { name: 'Currently holds' })
     const back = within(panel).getByRole('button', { name: 'Back to the list' })
     const search = screen.getByRole('searchbox', { name: 'Search received' })
-    const opener = kind === 'give' || kind === 'return'
-      ? within(panel).getByRole('button', { name: kind === 'give' ? 'Hand out uniform' : 'Record return' })
-      : historyRow(panel, kind === 'issue-void' ? 'Initial hand-out' : 'Reusable polo returned').getByRole('button', { name: 'Void record' })
+    const opener = kind === 'return'
+      ? within(panel).getByRole('button', { name: 'Record return' })
+      : historyRow(panel, 'Initial hand-out').getByRole('button', { name: 'Void record' })
     await user.click(opener)
     const dialog = await screen.findByRole('dialog')
     let input: HTMLElement
-    if (kind === 'give' || kind === 'return') {
+    if (kind === 'return') {
       const piece = await within(dialog).findByRole('group', { name: 'Polo shirt' })
-      if (kind === 'give') await user.click(within(piece).getByRole('radio', { name: 'M 8 left' }))
       input = within(piece).getByRole('spinbutton')
-      await user.clear(input)
-      await user.type(input, kind === 'give' ? '3' : '1')
-      if (kind === 'return') await user.click(within(piece).getByRole('radio', { name: 'Damaged' }))
+      await user.click(within(piece).getByRole('button', { name: 'Increase Polo shirt M' }))
+      await user.click(within(piece).getByRole('radio', { name: 'Damaged' }))
     } else {
       input = within(dialog).getByRole('textbox', { name: /Reason for voiding/ })
       await user.type(input, 'Retain this reason through URL clearing')
@@ -522,10 +536,11 @@ describe('Received person panel', () => {
     expect(panel).toBeInTheDocument()
     expect(screen.getByRole('dialog')).toBe(dialog)
     expect(input).toBeInTheDocument()
-    if (kind === 'give' || kind === 'return') {
-      expect(within(dialog).getByRole('spinbutton', { name: kind === 'give' ? 'Quantity of Polo shirt' : 'Quantity of Polo shirt M' })).toBe(input)
-      expect(input).toHaveValue(kind === 'give' ? 3 : 1)
-      if (kind === 'return') expect(within(within(dialog).getByRole('group', { name: 'Polo shirt' })).getByRole('radio', { name: 'Damaged' })).toBeChecked()
+    if (kind === 'return') {
+      const piece = within(within(dialog).getByRole('group', { name: 'Polo shirt' }))
+      expect(piece.getByRole('spinbutton')).toBe(input)
+      expect(input).toHaveValue(1)
+      expect(piece.getByRole('radio', { name: 'Damaged' })).toBeChecked()
     } else {
       expect(within(dialog).getByRole('textbox', { name: /Reason for voiding/ })).toBe(input)
       expect(input).toHaveValue('Retain this reason through URL clearing')
@@ -586,44 +601,6 @@ describe('Received person panel', () => {
     expect(within(panel).queryByRole('region', { name: 'Currently holds' })).not.toBeInTheDocument()
   })
 
-  it('opens the real Hand out dialog with this person selected and submits their employee ID', async () => {
-    const user = userEvent.setup()
-    mount()
-    const panel = await openAli(user)
-    await user.click(within(panel).getByRole('button', { name: 'Hand out uniform' }))
-    const dialog = within(await screen.findByRole('dialog'))
-    expect(dialog.getByText('Ali Hassan')).toBeInTheDocument()
-    expect(dialog.getByText('G3194')).toBeInTheDocument()
-    expect(dialog.queryByRole('searchbox')).not.toBeInTheDocument()
-    expect(dialog.getByRole('button', { name: 'Hand out' })).toBeDisabled()
-    await user.click(dialog.getByRole('radio', { name: 'Give' }))
-    await user.click(dialog.getByRole('button', { name: 'Hand out' }))
-    await waitFor(() => expect(api.createUniformIssue).toHaveBeenCalledWith(expect.objectContaining({
-      employee_id: 'G3194', lines: [{ item_id: 1, qty: 1 }],
-    })))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  })
-
-  it('opens the real Record return dialog preselected and submits a damaged polo for that employee', async () => {
-    const user = userEvent.setup()
-    mount()
-    const panel = await openAli(user)
-    await user.click(within(panel).getByRole('button', { name: 'Record return' }))
-    const dialog = within(await screen.findByRole('dialog'))
-    expect(dialog.getByText('Ali Hassan')).toBeInTheDocument()
-    expect(dialog.getByText('G3194')).toBeInTheDocument()
-    expect(dialog.queryByRole('searchbox')).not.toBeInTheDocument()
-    const polo = within(await dialog.findByRole('group', { name: 'Polo shirt' }))
-    expect(polo.getByRole('spinbutton')).toHaveAttribute('max', '1')
-    await user.click(polo.getByRole('button', { name: 'Increase Polo shirt M' }))
-    await user.click(polo.getByRole('radio', { name: 'Damaged' }))
-    await user.click(dialog.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(api.createUniformReturn).toHaveBeenCalledWith(expect.objectContaining({
-      employee_id: 'G3194', lines: [{ item_id: 2, size_id: 21, qty: 1, condition: 'damaged' }],
-    })))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  })
-
   it('rejects empty and whitespace void reasons and sends the trimmed reason for the chosen hand-out', async () => {
     const user = userEvent.setup()
     mount()
@@ -655,18 +632,6 @@ describe('Received person panel', () => {
     const dialog = within(await screen.findByRole('dialog'))
     await user.click(dialog.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(opener).toHaveFocus())
-  })
-
-  it('voids an active return from the person panel using the return endpoint', async () => {
-    const user = userEvent.setup()
-    mount()
-    const panel = await openAli(user)
-    await user.click(historyRow(panel, 'Reusable polo returned').getByRole('button', { name: 'Void record' }))
-    const dialog = within(await screen.findByRole('dialog'))
-    await user.type(dialog.getByRole('textbox', { name: /Reason for voiding/ }), '  Duplicate return  ')
-    await user.click(dialog.getByRole('button', { name: 'Void record' }))
-    await waitFor(() => expect(api.voidUniformReturn).toHaveBeenCalledWith(51, { reason: 'Duplicate return' }))
-    expect(api.voidUniformIssue).not.toHaveBeenCalled()
   })
 
   it.each(['Omar Returned', 'G3200'])('keeps zero-held historical recipients searchable by %s without allowing a return', async query => {

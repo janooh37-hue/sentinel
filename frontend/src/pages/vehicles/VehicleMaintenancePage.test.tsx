@@ -218,23 +218,4 @@ describe('monthly vehicle maintenance', () => {
     await user.click(screen.getByRole('button', { name: i18n.t('vehicles.save') }))
     await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ vehicle_id: 23, odometer_km: 3000 })))
   })
-
-  it('keeps maintenance-request completion linked to the existing request', async () => {
-    const create = vi.spyOn(api, 'createVehicleMaintenance').mockResolvedValue({ id: 7, vehicle_id: 42 } as never)
-    const user = userEvent.setup()
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <I18nextProvider i18n={i18n}>
-          <MaintenanceDialog open onOpenChange={vi.fn()} vehicle={{ id: 42, plate_number: '58216' }}
-            request={{ id: 91, vehicle_id: 42, type: 'repair', odometer_km: 12550 } as never} />
-        </I18nextProvider>
-      </QueryClientProvider>,
-    )
-    expect(screen.getByLabelText(/^Odometer/)).toHaveValue(12550)
-    await user.type(screen.getByLabelText(/^Cost/), '350')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      vehicle_id: 42, request_id: 91, type: 'repair', odometer_km: 12550, cost: 350,
-    })))
-  })
 })

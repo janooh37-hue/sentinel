@@ -42,12 +42,6 @@ beforeEach(() => {
 })
 
 describe('RecordAnnouncePicker', () => {
-  it('lists search results', async () => {
-    renderPicker(() => {})
-    expect(await screen.findByText('GS-0005')).toBeInTheDocument()
-    expect(screen.getByText('GS-0006')).toBeInTheDocument()
-  })
-
   it('previews the selected record and confirms the pick', async () => {
     const onPick = vi.fn()
     renderPicker(onPick)

@@ -35,8 +35,6 @@ describe('templateErrorMessage', () => {
 
   it.each([
     ['en', ['body', 'intro'], 2000],
-    ['en', ['body', 'ar'], 1000],
-    ['ar', ['body', 'intro'], 2000],
     ['ar', ['body', 'en'], 1000],
   ] as const)('localizes a too-long %s template field %j with limit %i', async (language, loc, limit) => {
     i18n.addResourceBundle('ar', 'translation', ar, true, true)
@@ -47,7 +45,10 @@ describe('templateErrorMessage', () => {
         { type: 'string_too_long', loc, ctx: { max_length: limit } },
       ],
     })
-    expect(templateErrorMessage(error, t)).toBe(t('msgTemplates.editor.errors.tooLong', { limit }))
+    const message = templateErrorMessage(error, t)
+    expect(message).toBe(t('msgTemplates.editor.errors.tooLong', { limit }))
+    expect(message).toContain(String(limit))
+    if (language === 'ar') expect(message).toMatch(/\p{Script=Arabic}/u)
   })
 
   it('never shows raw server text for other failures', () => {

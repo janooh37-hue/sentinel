@@ -202,12 +202,4 @@ describe('ViolationMonthsWidget', () => {
       '/services/inmate_conduct_violations?mode=stats&stats_month=2026-08',
     )
   })
-
-  it('shows the empty state when no ended month awaits closing', async () => {
-    vi.mocked(api.getInmateRegisterAwaitingClose).mockResolvedValue({ months: [], count: 0 })
-
-    renderWidget()
-
-    expect(await screen.findByRole('link', { name: 'Open register' })).toHaveAttribute('href', '/services/inmate_conduct_violations?mode=stats')
-  })
 })

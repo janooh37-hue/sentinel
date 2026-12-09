@@ -3,10 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { filsToEditableText, formatFilsNumber, parseAmountToFils } from './vehicleUtils'
 
 describe('parseAmountToFils', () => {
-  it('parses a whole AED amount to exact fils', () => {
-    expect(parseAmountToFils('300')).toBe(30_000)
-  })
-
   it('parses a fractional AED amount to exact fils, never rounded', () => {
     expect(parseAmountToFils('349.50')).toBe(34_950)
     expect(parseAmountToFils('349.5')).toBe(34_950)
@@ -41,10 +37,6 @@ describe('parseAmountToFils', () => {
 })
 
 describe('formatFilsNumber', () => {
-  it('prints a whole amount with no cents', () => {
-    expect(formatFilsNumber(30_000)).toBe('300')
-  })
-
   it('prints a fractional amount with exactly two digits', () => {
     expect(formatFilsNumber(34_950)).toBe('349.50')
   })

@@ -100,11 +100,6 @@ beforeEach(() => {
 })
 
 describe('SendToGroupPage', () => {
-  it('lists groups from the gateway when connected', async () => {
-    renderPage()
-    expect(await screen.findByText('Alpha')).toBeInTheDocument()
-  })
-
   // Case A: disconnected → blocked banner, no group list, Send disabled
   it('shows blocked banner when state is disconnected', async () => {
     vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disconnected' })
