@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, create_engine, inspect, text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,7 +13,6 @@ PARENT = "0109_book_folder_shares"
 OUTCOME = "0110_step_outcome_seen"
 PRINTS = "0110_employee_statement_prints"
 RECONCILED = "0111_step_outcome_seen"
-HEAD = "0127_drop_timesheet_stat_fillers"
 
 
 def _config(database: Path) -> Config:
@@ -118,6 +118,14 @@ def _assert_preserved(connection: Connection, before: dict) -> None:
     assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
 
 
+def test_deployed_outcome_revisions_keep_their_recovery_anchors() -> None:
+    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
+    assert script.get_revision(PRINTS).down_revision == PARENT
+    assert script.get_revision(OUTCOME).down_revision == PARENT
+    assert set(script.get_revision(RECONCILED).down_revision) == {PRINTS, OUTCOME}
+    assert script.get_revision("0112_store").down_revision == RECONCILED
+
+
 @pytest.mark.parametrize(
     "starting_revisions",
     [
@@ -128,7 +136,7 @@ def _assert_preserved(connection: Connection, before: dict) -> None:
         (RECONCILED,),
         ("0112_store",),
         ("0113_store_room",),
-        (HEAD,),
+        ("0127_drop_timesheet_stat_fillers",),
     ],
     ids=[
         "shared-parent",
@@ -138,7 +146,7 @@ def _assert_preserved(connection: Connection, before: dict) -> None:
         "renamed-outcome",
         "store",
         "store-room",
-        "store-count",
+        "timesheet-fillers-dropped",
     ],
 )
 def test_populated_deployed_paths_preserve_rows(
@@ -178,7 +186,7 @@ def test_populated_deployed_paths_preserve_rows(
             _assert_preserved(connection, before)
             assert connection.exec_driver_sql(
                 "SELECT version_num FROM alembic_version"
-            ).scalars().all() == [HEAD]
+            ).scalars().all() == [ScriptDirectory.from_config(config).get_current_head()]
             assert connection.exec_driver_sql(
                 "SELECT outcome_seen_at FROM book_approval_steps ORDER BY id"
             ).scalars().all() == [
@@ -229,10 +237,9 @@ def test_empty_database_reaches_head_and_reverses_new_schema(tmp_path: Path) -> 
     engine = create_engine(f"sqlite:///{database.as_posix()}")
     try:
         with engine.connect() as connection:
-            assert (
-                connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
-                == HEAD
-            )
+            assert connection.exec_driver_sql(
+                "SELECT version_num FROM alembic_version"
+            ).scalars().all() == [ScriptDirectory.from_config(config).get_current_head()]
             assert connection.exec_driver_sql("PRAGMA integrity_check").scalar() == "ok"
             assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
         command.downgrade(config, PARENT)

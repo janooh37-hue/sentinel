@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
@@ -14,12 +13,8 @@ HEAD = "0110_employee_statement_prints"
 PARENT = "0109_book_folder_shares"
 
 
-def test_single_head_and_round_trip(tmp_path: Path) -> None:
+def test_statement_prints_round_trip(tmp_path: Path) -> None:
     config = Config(str(ROOT / "alembic.ini"))
-    script = ScriptDirectory.from_config(config)
-    heads = script.get_heads()
-    assert len(heads) == 1
-    assert HEAD in {rev.revision for rev in script.walk_revisions("base", heads[0])}
     database = tmp_path / "prints.db"
     config.set_main_option("sqlalchemy.url", f"sqlite:///{database}")
     engine = create_engine(f"sqlite:///{database}")

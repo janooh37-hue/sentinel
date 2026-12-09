@@ -48,6 +48,10 @@ def test_item_permit_zones_migration_round_trip(tmp_path: Path) -> None:
     def columns() -> set[str]:
         return {c["name"] for c in inspect(engine).get_columns("item_permits")}
 
+    assert {"employee_id", "zone", "items", "book_id", "deleted_at"} <= columns()
+    assert "ix_item_permits_employee" in {
+        i["name"] for i in inspect(engine).get_indexes("item_permits")
+    }
     assert _CHECK in table_sql()
 
     command.upgrade(config, "0097_item_permit_zones")
@@ -77,4 +81,6 @@ def test_item_permit_zones_migration_round_trip(tmp_path: Path) -> None:
     command.upgrade(config, "0097_item_permit_zones")
     assert "zones" in columns() and "zone" not in columns()
     assert _CHECK not in table_sql()
+    command.downgrade(config, "0095_employee_status_events")
+    assert "item_permits" not in inspect(engine).get_table_names()
     engine.dispose()
