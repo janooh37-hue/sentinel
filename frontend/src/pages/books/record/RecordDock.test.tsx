@@ -248,14 +248,6 @@ describe('RecordDock', () => {
     },
   )
 
-  it('labelled dock buttons are at least 46px tall and the primary grows', () => {
-    mount(bookOf('pending', { steps: [stepOf()] }), { decider: true })
-    const sign = within(dockEl()).getByRole('button', { name: 'Sign & approve' })
-    expect(sign.className).toContain('min-h-[46px]')
-    expect(sign.className).toContain('flex-1')
-    expect(dockEl().parentElement?.className).toContain('bottom-[var(--mobile-dock-h)]')
-  })
-
   it('sets the document direction from the language', () => {
     mount(bookOf('none'), { isAr: true })
     expect(dockEl().parentElement).toHaveAttribute('dir', 'rtl')

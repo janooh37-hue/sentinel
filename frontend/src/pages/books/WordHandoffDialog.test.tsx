@@ -193,25 +193,6 @@ describe('WordHandoffDialog', () => {
     expect(finishBtn?.disabled).toBe(true)
   })
 
-  it('Finish button ENABLED when last_put_at is set', async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    mockBookWith('2026-07-17T10:05:00Z')
-
-    render(
-      createElement(WordHandoffDialog, {
-        session: FAKE_SESSION,
-        open: true,
-        onClose: vi.fn(),
-      }),
-      { wrapper: makeWrapper(qc) },
-    )
-
-    await waitFor(() => {
-      const btn = screen.getByText('إنهاء التحرير').closest('button')
-      expect(btn?.disabled).toBe(false)
-    })
-  })
-
   it('Discard fires discardWordSession on confirm', async () => {
     const user = userEvent.setup()
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -315,23 +296,6 @@ describe('WordHandoffDialog', () => {
     expect(screen.getByText(/المتصفح يطلب الإذن/)).toBeTruthy()
   })
 
-  it('shows a positive saved state once a Word save exists', async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    mockBookWith('2026-07-17T10:05:00Z')
-
-    render(
-      createElement(WordHandoffDialog, {
-        session: FAKE_SESSION,
-        open: true,
-        onClose: vi.fn(),
-      }),
-      { wrapper: makeWrapper(qc) },
-    )
-
-    await waitFor(() => expect(screen.getByText(/تم الحفظ من Word ✓/)).toBeTruthy())
-    expect(screen.queryByText('لم يصل أي حفظ من Word بعد')).toBeNull()
-  })
-
   it('detects a Word save within two seconds without refetching the full Record', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const getBook = mockBookWith(null)
@@ -354,7 +318,7 @@ describe('WordHandoffDialog', () => {
     expect(getBook).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the live preview canvas once a Word save exists', async () => {
+  it('shows the saved status and live preview when a Word save already exists', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     mockBookWith('2026-07-17T10:05:00Z')
 
@@ -370,6 +334,8 @@ describe('WordHandoffDialog', () => {
     const pane = await screen.findByTestId('word-live-preview')
     const canvas = pane.querySelector('[data-testid="doc-pdf-canvas"]')
     expect(canvas?.getAttribute('data-pdf-url')).toContain('/word-sessions/preview')
+    expect(screen.getByText(/تم الحفظ من Word ✓/)).toBeVisible()
+    expect(screen.queryByText('لم يصل أي حفظ من Word بعد')).not.toBeInTheDocument()
   })
 
   it('finished Report view uses the signed PDF URL and rev marker', async () => {

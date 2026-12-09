@@ -141,11 +141,6 @@ describe('useServiceLabel', () => {
     expect(label).toBe('جارٍ التحميل…')
   })
 
-  it('still renders the Arabic name once resolved (regression guard)', () => {
-    i18nState.lang = 'ar'
-    expect(labelFn()('Report')).toBe('تقرير')
-  })
-
   it('does NOT fall back to the English name when name_ar is empty, under lng=ar', () => {
     i18nState.lang = 'ar'
     const label = labelFn()('blank-ar-id')

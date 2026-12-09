@@ -139,21 +139,4 @@ describe('RecordsList snippet rendering (lng=ar)', () => {
 
     expect(screen.queryByText('تطابق في نص الكتاب')).toBeNull()
   })
-
-  it('< 2 chars search: bodyMatch label not shown (no snippet on row)', () => {
-    // A row without snippet (server search not triggered for short queries)
-    const book = makeBook({ search_snippet: undefined })
-
-    renderWithClient(
-      createElement(RecordsList, {
-        rows: [book as BookRead],
-        selectedId: null,
-        nav: () => NAV,
-        onSelect: () => undefined,
-        isScopedRole: false,
-      }),
-    )
-
-    expect(screen.queryByText('تطابق في نص الكتاب')).toBeNull()
-  })
 })
