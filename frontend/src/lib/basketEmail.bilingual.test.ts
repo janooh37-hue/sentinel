@@ -65,11 +65,11 @@ describe('annual leave table', () => {
     expect(html).toContain('<table dir="ltr"')
     expect(headers(html)).toEqual([
       'S.N', 'ID', 'Designation', 'NAME', 'Nationality', 'Mobile', 'Location',
-      'FROM', 'TO', 'DUTY RESUMPTION DATE', 'COMMENTS',
+      'FROM', 'TO', 'LEAVE DAYS', 'DUTY RESUMPTION DATE', 'COMMENTS',
     ])
     expect(cells(html)).toEqual([
       '1', 'G3085', 'حارس أمن', 'Abdellahi Abah', 'Oman', '0501234567', '0331',
-      '1/8/2026', '31/8/2026', '1/9/2026', '',
+      '1/8/2026', '31/8/2026', '31', '1/9/2026', '',
     ])
   })
 
@@ -84,9 +84,10 @@ describe('annual leave table', () => {
     expect(html).toContain('<table dir="rtl"')
     expect(headers(html)).toEqual([
       'م', 'الرقم الوظيفي', 'المسمى الوظيفي', 'الاسم', 'الجنسية', 'رقم الهاتف', 'الموقع',
-      'تاريخ الإجازة', 'ولغاية', 'تاريخ استئناف الواجب', 'ملاحظات',
+      'تاريخ الإجازة', 'ولغاية', 'عدد الأيام', 'تاريخ استئناف الواجب', 'ملاحظات',
     ])
     expect(cells(html).slice(3, 5)).toEqual(['عبدالله أباه', 'سلطنة عُمان'])
+    expect(cells(html)[9]).toBe('31')
   })
 })
 
@@ -175,7 +176,7 @@ describe('compose prefill', () => {
     expect(headers(swapped)).toEqual(headers(en))
     expect(cells(swapped)).toEqual([
       '1', 'G3085', 'حارس أمن', 'عبدالله محمد أباه', 'Oman', '0501234567', '0331',
-      '1/8/2026', '31/8/2026', '1/9/2026', 'عاد مبكراً',
+      '1/8/2026', '31/8/2026', '31', '1/9/2026', 'عاد مبكراً',
     ])
   })
 
@@ -210,10 +211,10 @@ describe('compose prefill', () => {
   ])('translates the table with an empty comments cell containing %s', (_content, markup) => {
     const { ar, en } = bilingualVariants([item()])
     const table = letterTable(ar)
-    table.tBodies[0].rows[0].cells[10].innerHTML = markup
+    table.tBodies[0].rows[0].cells[11].innerHTML = markup
 
     const { html } = swapLetterTable(table.outerHTML, ar, en)
-    expect(letterTable(html).tBodies[0].rows[0].cells[10].innerHTML).toBe('')
+    expect(letterTable(html).tBodies[0].rows[0].cells[11].innerHTML).toBe('')
     expect(cells(html)[3]).toBe('Abdellahi Abah')
   })
 
