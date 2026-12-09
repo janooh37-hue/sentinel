@@ -388,6 +388,7 @@ const ANNUAL_LETTER: BilingualLetter = {
     ...EMPLOYEE_COLS,
     { en: 'FROM', ar: 'تاريخ الإجازة', cell: (i) => (i.startDate ? dmy(i.startDate) : '') },
     { en: 'TO', ar: 'ولغاية', cell: (i) => (i.endDate ? dmy(i.endDate) : '') },
+    { en: 'LEAVE DAYS', ar: 'عدد الأيام', cell: (i) => daysBetween(i.startDate, i.endDate) },
     { en: 'DUTY RESUMPTION DATE', ar: 'تاريخ استئناف الواجب', cell: (i) => dayAfter(i.endDate) },
     COMMENTS_COL,
   ],
