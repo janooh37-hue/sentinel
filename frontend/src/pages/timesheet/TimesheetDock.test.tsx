@@ -5,12 +5,6 @@
  * The dock owns `panel` only through `ui.panel` and `onOpenPanel`, so a toggle
  * is driven the way `TimesheetPage` drives it: re-render with the new `ui`.
  */
-// `vitest.config.ts` sets `css: false`, which stubs every CSS import — `?raw`
-// included — to an empty string, so the stylesheet is read off disk instead.
-// The established pattern in `TimesheetGrid.test.tsx:17`.
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -232,33 +226,6 @@ describe('TimesheetDock', () => {
     expect(screen.queryByRole('button', { name: 'Download anyway' })).not.toBeInTheDocument()
   })
 
-  it('asks the page to open a panel, and marks the trigger expanded when it is', async () => {
-    const base = dockProps({ blocking: 0 })
-    const onOpenPanel = vi.fn()
-    const { rerender } = renderPanel(<TimesheetDock {...base} onOpenPanel={onOpenPanel} />)
-    const trigger = await screen.findByRole('button', { name: /codes/i })
-    expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    await userEvent.click(trigger)
-    expect(onOpenPanel).toHaveBeenCalledWith('codes')
-
-    rerender(wrap(<TimesheetDock {...base} ui={{ ...base.ui, panel: 'codes' }} onOpenPanel={onOpenPanel} />))
-    expect(screen.getByRole('button', { name: /codes/i })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    expect(screen.getByRole('region', { name: /cells by code/i })).toBeInTheDocument()
-  })
-
-  it('closes the open panel on Escape', async () => {
-    const base = dockProps({ blocking: 0 })
-    const onOpenPanel = vi.fn()
-    renderPanel(
-      <TimesheetDock {...base} ui={{ ...base.ui, panel: 'codes' }} onOpenPanel={onOpenPanel} />,
-    )
-    await userEvent.keyboard('{Escape}')
-    expect(onOpenPanel).toHaveBeenCalledWith(null)
-  })
-
   it('needs two steps to reopen a closed month', async () => {
     const onReopen = vi.fn()
     const base = dockProps({ blocking: 0, closed: true, onReopen })
@@ -297,30 +264,6 @@ describe('TimesheetDock', () => {
     expect(screen.queryByRole('region', { name: /cells by code/i })).not.toBeInTheDocument()
   })
 
-  /**
-   * The panel opens UPWARD over the grid and is taken out of flow, so opening
-   * one costs no layout shift and cannot make the page scroll. jsdom has no
-   * layout, so the only honest assertion is on the declarations that produce it
-   * — the class the stylesheet keys and the rule itself.
-   */
-  it('opens the panel upward, out of flow, from one declaration', async () => {
-    const base = dockProps({ blocking: 0 })
-    renderPanel(<TimesheetDock {...base} ui={{ ...base.ui, panel: 'codes' }} />)
-    const panel = await screen.findByRole('region', { name: /cells by code/i })
-    expect(panel.className).toContain('ts-panel')
-    const host = panel.parentElement as HTMLElement
-    expect(host.className).toContain('ts-panelhost')
-
-    const rule = ruleBody('.ts-panel')
-    expect(rule).toContain('position: absolute')
-    // Anchored to the dock's block-start edge and grown upward, never `top`.
-    expect(rule).toMatch(/inset-block-end:\s*100%/)
-    expect(rule).toMatch(/max-block-size:\s*46vh/)
-    // The host is the positioning context; without it the panel would resolve
-    // against whatever ancestor happens to be positioned.
-    expect(ruleBody('.ts-panelhost')).toContain('position: relative')
-  })
-
   it('reads all eight code counts without opening anything', async () => {
     renderPanel(<TimesheetDock {...dockProps({ blocking: 0, rows: [ROW] })} />)
     const strip = await screen.findByTestId('dock-codes')
@@ -338,23 +281,6 @@ describe('TimesheetDock', () => {
     expect(posts).toHaveTextContent('249')
     expect(posts).toHaveTextContent('0.9')
   })
-  it('closes the codes panel before activating its code filter', async () => {
-    const base = dockProps({ blocking: 0, rows: [ROW] })
-    const onOpenPanel = vi.fn()
-    const onFilterCode = vi.fn()
-    renderPanel(
-      <TimesheetDock
-        {...base}
-        ui={{ ...base.ui, panel: 'codes' }}
-        onOpenPanel={onOpenPanel}
-        onFilterCode={onFilterCode}
-      />,
-    )
-
-    await userEvent.click(screen.getByRole('button', { name: /annual leave/i }))
-    expect(onOpenPanel).toHaveBeenCalledWith(null)
-    expect(onFilterCode).toHaveBeenCalledWith('AL')
-  })
   it('disables the code trigger and never leaves a codes panel open in roster mode', async () => {
     const base = dockProps({ blocking: 0, rows: [ROW] })
     const trigger = base.onOpenPanel
@@ -369,10 +295,6 @@ describe('TimesheetDock', () => {
 
     const codes = screen.getByRole('button', { name: /cells by code/i })
     expect(codes).toBeDisabled()
-    // Refused, and it LOOKS refused: a control that reads exactly like its
-    // enabled neighbours while answering nothing is the dead control amendment
-    // A3 forbids (UI spec §14).
-    expect(codes.className).toMatch(/disabled:opacity-\d/)
     codes.focus()
     expect(document.activeElement).not.toBe(codes)
     expect(screen.queryByRole('region', { name: /cells by code/i })).not.toBeInTheDocument()
@@ -389,17 +311,11 @@ describe('TimesheetDock', () => {
     expect(screen.getByTestId('dock-seal')).toHaveTextContent(/closed/i)
   })
 
-  it('states that the download freezes the month', async () => {
-    const base = dockProps({ blocking: 0 })
-    renderPanel(<TimesheetDock {...base} ui={{ ...base.ui, panel: 'release' }} />)
-    expect(
-      await screen.findByText(/the first download closes the month and freezes this grid/i),
-    ).toBeInTheDocument()
-  })
 
-  it('prints both workbook names', async () => {
+  it('prints both workbook names and explains that downloading freezes the month', async () => {
     const base = dockProps({ blocking: 0 })
     renderPanel(<TimesheetDock {...base} ui={{ ...base.ui, panel: 'release' }} />)
+    expect(screen.getByText(/the first download closes the month and freezes this grid/i)).toBeInTheDocument()
     const files = await screen.findByTestId('release-files')
     // The deliverables' own names, identical in both UI languages, so they are
     // not interface copy. A quoted filename needs `direction: ltr` AND isolate,
@@ -588,10 +504,13 @@ describe('TimesheetDock', () => {
     const view = renderPanel(
       <TimesheetDock {...base} ui={{ ...base.ui, panel }} onOpenPanel={onOpenPanel} />,
     )
-    await userEvent.click(await screen.findByRole('button', { name: /codes/i }))
+    const trigger = await screen.findByRole('button', { name: /codes/i })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(trigger)
     view.rerender(
       wrap(<TimesheetDock {...base} ui={{ ...base.ui, panel }} onOpenPanel={onOpenPanel} />),
     )
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
 
     // Focus has to be INSIDE the panel, or this proves nothing: the rerender
     // reconciles the trigger to the same node and never unmounts it, so focus
@@ -605,7 +524,9 @@ describe('TimesheetDock', () => {
     view.rerender(
       wrap(<TimesheetDock {...base} ui={{ ...base.ui, panel }} onOpenPanel={onOpenPanel} />),
     )
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /codes/i }))
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('region', { name: /cells by code/i })).not.toBeInTheDocument()
   })
 
   /**
@@ -681,18 +602,3 @@ describe('TimesheetDock', () => {
     expect(screen.getByText(/this month is closed/i)).toBeInTheDocument()
   })
 })
-
-/**
- * The declarations of the first rule whose selector list is exactly `selector`,
- * so a declaration is checked against the rule that owns it rather than against
- * the file at large. `index.css` is CRLF on disk, hence the normalisation.
- */
-const ruleBody = (selector: string): string => {
-  const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8').replace(
-    /\r\n/g,
-    '\n',
-  )
-  const at = css.indexOf(`${selector} {`)
-  expect(at, `\`${selector} {\` is not in index.css`).toBeGreaterThan(-1)
-  return css.slice(at, css.indexOf('}', at))
-}

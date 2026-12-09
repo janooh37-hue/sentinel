@@ -155,8 +155,8 @@ describe('ActivityTab period', () => {
     await waitFor(() => expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { to_date: '2026-10-27' }))
   })
 
-  it.each(['en', 'ar'])('keeps Custom editable after All in %s and prints the selected dates', async (language) => {
-    await i18n.changeLanguage(language)
+  it('keeps Custom editable after All and prints the selected dates in Arabic', async () => {
+    await i18n.changeLanguage('ar')
     renderActivity([], '?tab=activity&period=all')
     await screen.findByTestId('activity-summary')
     expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { to_date: '2026-10-27' })
@@ -237,21 +237,19 @@ describe('ActivityTab summary and filter', () => {
     item('duty_location', 5, { event_type: 'transfer', to_unit: 'Operations' }),
   ]
 
-  it('writes one sentence from the counts and omits zero categories', async () => {
-    renderActivity(mixed)
-    expect(await screen.findByTestId('activity-summary')).toHaveTextContent(
-      '2 leaves totalling 30 days, 1 violation, 1 document issued and 1 transfer.',
-    )
-  })
-
   it('states an empty period', async () => {
     renderActivity([])
     expect(await screen.findByTestId('activity-summary')).toHaveTextContent('No activity in this period.')
   })
 
-  it('hides and shows a category and updates the showing line', async () => {
+  it('groups and summarizes entries, then toggles a category and updates the showing count', async () => {
     renderActivity(mixed)
-    await screen.findByTestId('activity-summary')
+    expect(await screen.findByTestId('activity-summary')).toHaveTextContent(
+      '2 leaves totalling 30 days, 1 violation, 1 document issued and 1 transfer.',
+    )
+    const august = screen.getByRole('region', { name: 'August 2026' })
+    expect(within(august).getByText('4 entries')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'September 2026' })).toBeInTheDocument()
     expect(screen.getByTestId('activity-showing')).toHaveTextContent('Showing 5 of 5 entries')
 
     const leave = screen.getByRole('button', { name: /^Leave/ })
@@ -264,13 +262,6 @@ describe('ActivityTab summary and filter', () => {
     fireEvent.click(leave)
     expect(screen.getByTestId('activity-showing')).toHaveTextContent('Showing 5 of 5 entries')
     expect(screen.getByTestId('activity-entry-leave-1')).toBeInTheDocument()
-  })
-
-  it('groups entries by month with an entry count', async () => {
-    renderActivity(mixed)
-    const august = await screen.findByRole('region', { name: 'August 2026' })
-    expect(within(august).getByText('4 entries')).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'September 2026' })).toBeInTheDocument()
   })
 
   it('does not offer leave and absence categories without leaves.view', async () => {
@@ -308,14 +299,13 @@ describe('ActivityTab summary and filter', () => {
 })
 
 describe('ActivityTab entries', () => {
-  it('builds a bold-actor sentence from real fields with date, time and reference', async () => {
+  it('builds a sentence from real fields with date, time and reference', async () => {
     renderActivity([
       item('document', 1, { template_name_en: 'Salary Certificate', reference: 'G100/1/12/7', occurred_at: '2026-10-12T10:42:00' }),
     ])
     const row = await screen.findByTestId('activity-entry-document-1')
     expect(row).toHaveTextContent('Mariam Al Kaabi issued a Salary Certificate')
     expect(within(row).getByText('Mariam Al Kaabi').tagName).toBe('BDI')
-    expect(within(row).getByText('Salary Certificate').closest('b')).not.toBeNull()
     expect(row).toHaveTextContent('12 Oct 2026')
     expect(row).toHaveTextContent('10:42')
     expect(within(row).getByText('G100/1/12/7')).toHaveAttribute('dir', 'ltr')

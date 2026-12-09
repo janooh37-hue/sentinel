@@ -26,17 +26,19 @@ function mount(tier: WidgetTier, w: number, h: number, cols: number, has: (cap: 
   return within(screen.getByRole('region', { name: i18n.t('dashboard.widgets.quickActions.title') }))
 }
 
-describe.each(['en', 'ar'])('quick actions in %s', (language) => {
-  beforeEach(async () => { await i18n.changeLanguage(language) })
+describe('quick actions', () => {
+  beforeEach(async () => { await i18n.changeLanguage('en') })
 
-  it.each<[WidgetTier, number, number, number, number]>([
-    ['glance', 1, 1, 4, 2],
-    ['summary', 2, 1, 4, 4],
-    ['list', 2, 2, 4, 8],
-    ['tall', 1, 2, 4, 4],
-    ['summary', 6, 1, 6, 8],
-    ['list', 2, 2, 2, 4],
-  ])('links the saved permitted actions fitting %s at %ix%i on %i columns', (tier, w, h, cols, count) => {
+  it.each<[WidgetTier, number, number, number, number, string]>([
+    ['glance', 1, 1, 4, 2, 'en'],
+    ['summary', 2, 1, 4, 4, 'en'],
+    ['list', 2, 2, 4, 8, 'en'],
+    ['tall', 1, 2, 4, 4, 'en'],
+    ['summary', 6, 1, 6, 8, 'en'],
+    ['list', 2, 2, 2, 4, 'en'],
+    ['list', 2, 2, 4, 8, 'ar'],
+  ])('links the saved permitted actions fitting %s at %ix%i on %i columns (%i actions, %s)', async (tier, w, h, cols, count, language) => {
+    await i18n.changeLanguage(language)
     const deniedId = QUICK_ACTION_IDS.at(-1)!
     const frame = mount(tier, w, h, cols, (cap) => cap !== `books.service.${deniedId}`)
     const expected = [...QUICK_ACTION_IDS].reverse().filter((id) => id !== deniedId && id !== QUICK_ACTION_IDS[1]).slice(0, count)

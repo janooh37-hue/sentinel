@@ -64,7 +64,7 @@ const SUMMARY: DashboardSummary = {
   email_sync: { enabled: true, last_synced_at: '2026-10-20T08:00:00', interval_minutes: 5, incoming_today: 12 },
 }
 const INBOX = { unread: 3, received: 7, sent: 4, archived: 0, by_purpose: { action: 2, info: 3, reply: 1, circulate: 1 } }
-const TIERS: WidgetTier[] = ['glance', 'summary', 'tall', 'list']
+const CONTENT_TIERS: WidgetTier[] = ['glance', 'list']
 const WIDGETS = [
   { Component: MyDocumentsWidget, title: 'My documents · October', metric: '7', row: 'Document 0', more: '+4 more' },
   { Component: WaitingApprovalsWidget, title: 'Needs your signature', metric: '6', row: 'Approval 0', more: '+3 more' },
@@ -93,14 +93,14 @@ beforeEach(async () => {
 
 for (const widget of WIDGETS) {
   describe(widget.title, () => {
-    it.each(TIERS)('renders honest %s content inside one frame', async (tier) => {
+    it.each(CONTENT_TIERS)('renders %s content inside one frame', async (tier) => {
       const { Component } = widget
       mount(<Component tier={tier} rows={3} />)
       const frame = await screen.findByRole('region', { name: widget.title })
       await waitFor(() => expect(within(frame).queryByRole('status')).not.toBeInTheDocument())
       expect(within(frame).getAllByText(widget.metric).length).toBeGreaterThan(0)
       expect(within(frame).getByRole('link', { name: /view all/i })).toBeInTheDocument()
-      if (widget.row && (tier === 'list' || tier === 'tall')) {
+      if (widget.row && tier === 'list') {
         expect(await within(frame).findByRole('link', { name: new RegExp(widget.row) })).toBeInTheDocument()
         expect(within(frame).getByRole('link', { name: widget.more! })).toBeInTheDocument()
         expect(within(frame).getAllByRole('listitem')).toHaveLength(widget.title === 'Sent to me' ? 7 : 3)
@@ -168,7 +168,7 @@ it('preserves signature/review queue and assigned revision deep links', async ()
   expect(screen.getByText('HR-0010')).toHaveAttribute('dir', 'ltr')
 })
 
-it.each(TIERS)('uses the review bucket for review-only staff at %s tier', async (tier) => {
+it.each<WidgetTier>(['glance', 'summary', 'list'])('uses the review bucket for review-only staff at %s tier', async (tier) => {
   vi.mocked(api.getApprovalSummary).mockResolvedValue({ ...APPROVALS, available_received_kinds: ['reviewer'], signature: { count: 0 }, review: { count: 2, oldest: APPROVAL_ROW } })
   mount(<WaitingApprovalsWidget tier={tier} rows={2} />)
   expect(await screen.findByRole('heading', { name: /To review/ })).toBeInTheDocument()

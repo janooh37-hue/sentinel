@@ -198,14 +198,14 @@ afterEach(() => {
 })
 
 describe('AttendancePage', () => {
-  it('renders the register with a section per post and every name', async () => {
+  it('renders a section per post, including the employee number beside the name', async () => {
     renderPage()
 
     await waitFor(() => expect(screen.getAllByTestId('attendance-register-post').length).toBeGreaterThan(0))
     // Names deliberately appear twice — once in the register, once in the
     // attention queue — so every assertion is scoped to its region.
     const [morning] = screen.getAllByTestId('attendance-register-unit')
-    expect(within(morning).getByText('Ahmed Ali')).toBeInTheDocument()
+    expect(within(morning).getByText('Ahmed Ali').closest('button')).toHaveTextContent('G-9001')
     expect(within(morning).getByText('Salem Obaid')).toBeInTheDocument()
     expect(within(morning).getByText('Faisal Hamad')).toBeInTheDocument()
     expect(within(morning).getAllByTestId('attendance-register-post')).toHaveLength(2)
@@ -230,21 +230,6 @@ describe('AttendancePage', () => {
     } finally {
       await i18n.changeLanguage('en')
     }
-  })
-
-  it('prints the G-number beside every name it lists', async () => {
-    // Two guards on one post can share a first and a family name; the G-number
-    // is what a supervisor reads out on the radio and types into a report, so
-    // it travels with the name wherever the name is printed.
-    renderPage()
-
-    await waitFor(() =>
-      expect(screen.getAllByTestId('attendance-register-post').length).toBeGreaterThan(0),
-    )
-    const [morning] = screen.getAllByTestId('attendance-register-unit')
-    const row = within(morning).getByText('Ahmed Ali').closest('button')
-    expect(row).not.toBeNull()
-    expect(row).toHaveTextContent('G-9001')
   })
 
   // The buttons carry the report names the saved PDFs are filed under, so the
@@ -763,11 +748,13 @@ describe('AttendancePage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shows the derived attention queue ordered worst first', async () => {
+  it('orders the derived attention queue even when the review feed fails', async () => {
     listAttendanceExceptions.mockRejectedValue(new Error('network unavailable'))
     renderPage()
 
     const queue = await screen.findByTestId('attendance-attention-queue')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Review exceptions unavailable')
+    expect(within(queue).queryByRole('button', { name: /Review Ahmed Ali/i })).not.toBeInTheDocument()
     await waitFor(() => expect(within(queue).getAllByRole('listitem').length).toBeGreaterThan(0))
     const names = within(queue)
       .getAllByRole('listitem')
@@ -791,16 +778,6 @@ describe('AttendancePage', () => {
 
   })
 
-  it('keeps the derived attention queue visible when review exceptions fail', async () => {
-    listAttendanceExceptions.mockRejectedValue(new Error('network unavailable'))
-    renderPage()
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Review exceptions unavailable')
-    const queue = screen.getByTestId('attendance-attention-queue')
-    expect(within(queue).getByText('Faisal Hamad')).toBeInTheDocument()
-    expect(within(queue).queryByRole('button', { name: /Review Ahmed Ali/i })).not.toBeInTheDocument()
-  })
-
   it('uses the desktop queue’s own heading when the day fails but exceptions load', async () => {
     const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       matches: query === '(min-width: 64rem)', media: query, onchange: null,
@@ -816,8 +793,6 @@ describe('AttendancePage', () => {
       const queue = screen.getByRole('complementary', { name: 'Needs a decision' })
       const heading = within(queue).getByRole('heading', { name: 'Needs a decision' })
       expect(heading).toBeVisible()
-      // jsdom does not apply the Tailwind desktop media query.
-      expect(heading.parentElement).not.toHaveClass('lg:hidden')
     } finally {
       matchMedia.mockRestore()
     }

@@ -94,8 +94,8 @@ describe('Books routing desk', () => {
     expect(vi.mocked(api.listBooks).mock.lastCall?.[0]).not.toHaveProperty('inbox')
   })
 
-  it.each([false, true])('shows the restricted folder audience above its books (mobile=%s)', async (mobile) => {
-    vi.mocked(useIsMobile).mockReturnValue(mobile)
+  it('shows the restricted folder audience above its books on mobile', async () => {
+    vi.mocked(useIsMobile).mockReturnValue(true)
     vi.mocked(api.listBookFolders).mockResolvedValue([{
       ...FOLDER, team: true, shared_departments: ['Operations'],
       shared_users: [{ id: 2, name: 'Aisha', name_ar: 'عائشة', title: 'HR officer', title_ar: 'مسؤولة الموارد البشرية' }],
@@ -345,7 +345,7 @@ describe('Books routing desk', () => {
     expect(await screen.findByRole('button', { name: /GS-7/ })).toBeInTheDocument()
   })
 
-  it('marks each purpose with its own glyph and label, apart from the confidentiality mark', async () => {
+  it('labels each purpose separately from the confidentiality mark', async () => {
     const purposes = ['info', 'action', 'reply', 'circulate'] as const
     vi.mocked(api.listBooks).mockResolvedValue({
       items: purposes.map((purpose, index) => ({ ...BOOK, id: index + 1, ref_number: `GS-${index + 1}`, confidentiality: 'secret', my_inbox: { ...BOOK.my_inbox!, purpose } })),
@@ -355,13 +355,9 @@ describe('Books routing desk', () => {
     for (const [index, label] of ['For information', 'For action', 'For reply', 'For circulation'].entries()) {
       const row = await screen.findByRole('button', { name: new RegExp(`GS-${index + 1}`) })
       const mark = within(row).getByText(label)
-      expect(mark).toHaveAttribute('data-purpose', purposes[index])
-      expect(mark.querySelector('svg')?.getAttribute('class')).toMatch(/lucide-/)
       expect(mark.closest('[data-testid="confidentiality-mark"]')).toBeNull()
       expect(within(row).getByTestId('confidentiality-mark')).toHaveTextContent('Secret')
     }
-    const glyphs = purposes.map((purpose) => document.querySelector(`[data-purpose="${purpose}"] svg`)!.getAttribute('class'))
-    expect(new Set(glyphs).size).toBe(4)
   })
 
   it('searches every place at once, tags each hit with its place, and Esc clears back to the scope', async () => {

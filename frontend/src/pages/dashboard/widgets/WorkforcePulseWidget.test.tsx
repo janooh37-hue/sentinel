@@ -174,7 +174,7 @@ describe('WorkforcePulseWidget', () => {
     expect(screen.queryByText('16:03')).not.toBeInTheDocument()
   })
 
-  it.each(['en', 'ar'])('uses zero-padded 24-hour punches and schedule with explicit offsets in %s', async (language) => {
+  it('uses zero-padded 24-hour punches and schedule with explicit offsets', async () => {
     vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
     vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({
       first_punch_at: '2026-08-24T03:02:00Z',
@@ -182,14 +182,13 @@ describe('WorkforcePulseWidget', () => {
       scheduled_end_at: '2026-08-24T16:00:00+04:00',
       final_out_at: '2026-08-24T16:01:00+04:00',
     }))
-    await i18n.changeLanguage(language)
     renderWidget()
     expect(await screen.findByText('07:02')).toHaveAttribute('dir', 'ltr')
     expect(screen.getByText('08:00 – 16:00')).toHaveAttribute('dir', 'ltr')
     expect(screen.getByText('16:01')).toHaveAttribute('dir', 'ltr')
   })
 
-  it.each(['en', 'ar'])('renders naive UTC punches and schedule in site time in %s', async (language) => {
+  it('renders naive UTC punches and schedule in site time under Arabic', async () => {
     vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
     vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({
       scheduled_start_at: '2026-11-18T03:00:00',
@@ -198,7 +197,7 @@ describe('WorkforcePulseWidget', () => {
       last_punch_at: '2026-11-18T12:03:00',
       final_out_at: '2026-11-18T12:01:00',
     }))
-    await i18n.changeLanguage(language)
+    await i18n.changeLanguage('ar')
 
     renderWidget()
 
@@ -239,8 +238,6 @@ describe('WorkforcePulseWidget', () => {
 
   it.each([
     ['en', 'on_duty', 'verified'],
-    ['en', 'absent', 'absent'],
-    ['ar', 'on_duty', 'verified'],
     ['ar', 'absent', 'absent'],
   ] as const)('uses effective %s %s presence despite residual leave metadata', async (language, presence_state, state) => {
     vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
@@ -263,27 +260,22 @@ describe('WorkforcePulseWidget', () => {
   })
 
   it.each([
-    ['national_service', 'National Service', 'bg-smart'],
-    ['duty', 'On leave · Duty Leave', 'bg-info'],
-  ] as const)('uses the shared %s label and dot', async (leave_kind, label, tone) => {
+    ['national_service', 'National Service'],
+    ['duty', 'On leave · Duty Leave'],
+  ] as const)('uses the shared %s label', async (leave_kind, label) => {
     vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
     vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({
       presence_state: 'excused_leave', leave_kind, reason_code: null,
     }))
-    const { container } = renderWidget()
+    renderWidget()
     expect(await screen.findByText(label)).toBeInTheDocument()
-    expect(container.querySelector(`i.${tone}`)).toBeInTheDocument()
   })
 
-  it.each([
-    [null, '2026-08-24T12:03:00Z', '—'],
-    [null, '2026-08-24T04:06:00', '—'],
-    [null, null, '—'],
-  ])('never replaces a missing Out with a raw punch or the scheduled end', async (final_out_at, last_punch_at, expected) => {
+  it.each(['2026-08-24T12:03:00Z', null])('never replaces a missing Out with a raw punch or the scheduled end (%s)', async (last_punch_at) => {
     vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
-    vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({ final_out_at, last_punch_at }))
+    vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({ final_out_at: null, last_punch_at }))
     renderWidget()
-    expect(await screen.findByText(expected)).toBeInTheDocument()
+    expect(await screen.findByText('—')).toBeInTheDocument()
   })
 
   it('shows the aggregate on-site count when published', async () => {

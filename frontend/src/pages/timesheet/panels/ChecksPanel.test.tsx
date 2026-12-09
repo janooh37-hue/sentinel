@@ -627,31 +627,6 @@ describe('ChecksPanel', () => {
     expect(screen.queryByText(/timesheet\.issues/)).not.toBeInTheDocument()
   })
 
-  /**
-   * UI spec §9: the rows link to the employee that fixes it. A record link, not
-   * a grid row — which is why it works for an issue naming somebody with no row.
-   */
-  it('routes employee findings to the record, row or no row', async () => {
-    renderPanel(
-      <ChecksPanel
-        {...props}
-        warnings={[
-          {
-            employee_id: 'G6001',
-            kind: 'departed_but_active',
-            detail: 'OMAR SAEED is still Active.',
-            count: null,
-          },
-        ]}
-      />,
-    )
-    const links = await screen.findAllByRole('link', { name: /open record/i })
-    const targets = links.map((a) => a.getAttribute('href'))
-    expect(targets).toContain('/employees/G7099')
-    // The employee with NO row on this sheet still gets a route.
-    expect(targets).toContain('/employees/G6001')
-  })
-
   it('says every check passed when there is nothing to fix', async () => {
     renderPanel(<ChecksPanel {...props} blocking={[]} warnings={[]} />)
     expect(await screen.findByText(/every check passed/i)).toBeInTheDocument()

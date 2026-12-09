@@ -15,9 +15,8 @@
  * synchronously): every label under test is INTERPOLATED, so a `t: (k) => k`
  * stub would assert the key back to itself and prove nothing about the month.
  *
- * `Date` alone is faked (`toFake: ['Date']`), not the timer queue: the month a
- * record offers is derived from today, and leaving `setTimeout` real keeps
- * React's and react-query's scheduling untouched.
+ * Month tests fake `Date` only; hover tests can advance the pointer timers
+ * without waiting in real time.
  */
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -221,6 +220,11 @@ describe('EmployeeIdCard — photo preview', () => {
   const peek = (): HTMLElement | null => document.querySelector('[data-photo-peek]')
   const viewButton = (): HTMLElement => screen.getByRole('button', { name: 'View photo of Rasel Miah' })
 
+  function fakeHoverTimers() {
+    vi.useRealTimers()
+    vi.useFakeTimers()
+  }
+
   it('enlarges the photo while a mouse hovers it, and shrinks it when the mouse leaves', async () => {
     wrap(WITH_PHOTO)
     fireEvent.pointerEnter(viewButton(), { pointerType: 'mouse' })
@@ -288,7 +292,8 @@ describe('EmployeeIdCard — photo preview', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('keeps the camera button an upload: its click opens the file picker, not the photo', async () => {
+  it('keeps the camera button an upload: its click opens the file picker, not the photo', () => {
+    fakeHoverTimers()
     caps.add('employees.edit')
     const pick = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
     wrap(WITH_PHOTO)
@@ -298,22 +303,28 @@ describe('EmployeeIdCard — photo preview', () => {
 
     expect(pick).toHaveBeenCalledTimes(1)
     // Give the hover-intent delay time to fire if the camera had started it.
-    await new Promise((resolve) => setTimeout(resolve, 400))
+    act(() => vi.advanceTimersByTime(400))
     expect(peek()).toBeNull()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     pick.mockRestore()
   })
 
-  it('keeps the enlargement open while the pointer moves from the tile onto it', async () => {
+  it('keeps the enlargement open across the pointer crossing, then closes it on exit', () => {
+    fakeHoverTimers()
     wrap(WITH_PHOTO)
     fireEvent.pointerEnter(viewButton(), { pointerType: 'mouse' })
-    await waitFor(() => expect(peek()).not.toBeNull())
+    act(() => vi.advanceTimersByTime(400))
+    expect(peek()).not.toBeNull()
 
     fireEvent.pointerLeave(viewButton(), { pointerType: 'mouse' })
     fireEvent.pointerEnter(peek()!, { pointerType: 'mouse' })
     // Well past the crossing grace delay.
-    await new Promise((resolve) => setTimeout(resolve, 400))
+    act(() => vi.advanceTimersByTime(400))
     expect(peek()).not.toBeNull()
+
+    fireEvent.pointerLeave(peek()!, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(400))
+    expect(peek()).toBeNull()
   })
 
   it.each([
@@ -321,7 +332,7 @@ describe('EmployeeIdCard — photo preview', () => {
     { destination: 'outside both surfaces', clientX: 700, clientY: 250, staysOpen: false },
     { destination: 'on the camera overlapping the tile', clientX: 225, clientY: 305, staysOpen: false, overCamera: true },
   ])('waits for the entrance to finish when the pointer lands $destination', ({ clientX, clientY, staysOpen, overCamera }) => {
-    vi.useFakeTimers()
+    fakeHoverTimers()
     const entrance = { onfinish: null as (() => void) | null, cancel: vi.fn() }
     const exit = { onfinish: null as (() => void) | null, cancel: vi.fn() }
     const original = Object.getOwnPropertyDescriptor(Element.prototype, 'animate')
@@ -363,17 +374,6 @@ describe('EmployeeIdCard — photo preview', () => {
     }
   })
 
-  it('closes the enlargement once the pointer has left both the tile and the enlargement', async () => {
-    wrap(WITH_PHOTO)
-    fireEvent.pointerEnter(viewButton(), { pointerType: 'mouse' })
-    await waitFor(() => expect(peek()).not.toBeNull())
-    fireEvent.pointerLeave(viewButton(), { pointerType: 'mouse' })
-    fireEvent.pointerEnter(peek()!, { pointerType: 'mouse' })
-
-    fireEvent.pointerLeave(peek()!, { pointerType: 'mouse' })
-    await waitFor(() => expect(peek()).toBeNull())
-  })
-
   it('keeps the camera clear of the open enlargement, and its click still uploads', async () => {
     caps.add('employees.edit')
     const pick = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
@@ -394,12 +394,13 @@ describe('EmployeeIdCard — photo preview', () => {
     pick.mockRestore()
   })
 
-  it('offers no preview for an employee without a photo', async () => {
+  it('offers no preview for an employee without a photo', () => {
+    fakeHoverTimers()
     wrap(EMPLOYEE)
     expect(screen.queryByRole('button', { name: /View photo/ })).not.toBeInTheDocument()
     fireEvent.pointerEnter(screen.getByText('RM'), { pointerType: 'mouse' })
     fireEvent.click(screen.getByText('RM'))
-    await new Promise((resolve) => setTimeout(resolve, 400))
+    act(() => vi.advanceTimersByTime(400))
     expect(peek()).toBeNull()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })

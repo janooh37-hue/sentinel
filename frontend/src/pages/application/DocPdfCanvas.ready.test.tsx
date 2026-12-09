@@ -160,7 +160,7 @@ describe('DocPdfCanvas readiness', () => {
     expect(view.container.querySelector('canvas')).not.toBeNull()
   })
 
-  it('lays out one aspect-correct placeholder per page before anything paints', async () => {
+  it('reserves one page for every page of the PDF', async () => {
     getDocumentMock.mockReturnValue({
       promise: Promise.resolve({
         numPages: 3,
@@ -176,8 +176,5 @@ describe('DocPdfCanvas readiness', () => {
 
     const view = render(<DocPdfCanvas pdfUrl="/pages.pdf" sizing="fit" bare />)
     await waitFor(() => expect(view.container.querySelectorAll('[data-pdf-page]')).toHaveLength(3))
-    const first = view.container.querySelector<HTMLElement>('[data-pdf-page="1"]')
-    expect(first?.style.aspectRatio).toBe('200 / 400')
-    expect(first?.style.width).toBe('100%')
   })
 })

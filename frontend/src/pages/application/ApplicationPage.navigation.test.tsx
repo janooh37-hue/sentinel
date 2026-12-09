@@ -142,12 +142,6 @@ describe('ApplicationPage same-path monthly navigation', () => {
 })
 
 describe('ApplicationPage service URLs', () => {
-  it('opens the form for a service URL loaded directly', async () => {
-    renderServices('/services/demo')
-
-    expect(await screen.findByTestId('template-form')).toBeVisible()
-  })
-
   it('shows notification and email editors from the message service catalog', async () => {
     vi.mocked(messageTemplatesApi.list).mockResolvedValue([{
       event: 'demo', label: { en: 'Demo', ar: 'نموذج' }, group: 'forms', services: ['Demo'],

@@ -76,34 +76,6 @@ const editPermit = (access_areas: PermitRead['access_areas'], zones: PermitRead[
 
 
 describe('PermitFormDialog', () => {
-  it('gives every visitor input a visible mobile label', () => {
-    renderForm()
-
-    for (const name of ['Full name', 'UAE ID', 'Job / trade', 'Nationality']) {
-      const input = screen.getByLabelText(name, { selector: 'input' })
-      const label = input.closest('label')
-      expect(label).not.toBeNull()
-      const text = within(label as HTMLLabelElement).getByText(name)
-      expect(text).toBeVisible()
-      expect(text).toHaveClass('sm:sr-only')
-      expect(text).not.toHaveClass('sr-only')
-    }
-  })
-
-  it('exposes the validity choices as a named group', () => {
-    renderForm()
-    expect(screen.getByRole('group', { name: 'Permit validity' })).toBeInTheDocument()
-  })
-
-  it('starts with no access and requires an explicit selection', async () => {
-    renderForm()
-    expect(screen.getByRole('button', { name: /issue permit/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /al wathba 1.*green/i })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    )
-  })
-
   it('sends independent zones for both Al Wathba locations', async () => {
     const createSpy = vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7 } as never)
     renderForm()
@@ -173,6 +145,7 @@ describe('PermitFormDialog', () => {
     vi.spyOn(api, 'scanVehicleLicence').mockResolvedValue({
       plate_no: 'A 1',
       colour: 'White',
+      plate_emirate: 'دبي',
       reg_expiry: '2027-03-14',
     })
 
@@ -181,6 +154,8 @@ describe('PermitFormDialog', () => {
     // Add a vehicle row so the scan input exists
     const addVehicle = screen.getByRole('button', { name: /add another vehicle/i })
     await userEvent.click(addVehicle)
+    const emirate = screen.getByLabelText(/emirate/i)
+    expect(within(emirate).getAllByRole('option')).toHaveLength(8)
 
     // Upload a file to the "Scan licence" hidden input (aria-label used in the component)
     const scanInput = screen.getByLabelText(/scan licence/i)
@@ -189,23 +164,7 @@ describe('PermitFormDialog', () => {
     // The colour field should be pre-filled
     expect(await screen.findByDisplayValue('White')).toBeInTheDocument()
     expect(screen.getByDisplayValue('A 1')).toBeInTheDocument()
-  })
-
-  it('offers a 7-emirate dropdown and the licence scan pre-selects it', async () => {
-    vi.spyOn(api, 'scanVehicleLicence').mockResolvedValue({ plate_no: 'A 1', plate_emirate: 'دبي' })
-
-    renderForm()
-    await userEvent.click(screen.getByRole('button', { name: /add another vehicle/i }))
-
-    const emirate = screen.getByLabelText(/emirate/i) as HTMLSelectElement
-    // 7 emirates + the placeholder option
-    expect(emirate.querySelectorAll('option')).toHaveLength(8)
-
-    await userEvent.upload(
-      screen.getByLabelText(/scan licence/i),
-      new File(['x'], 'm.jpg', { type: 'image/jpeg' }),
-    )
-    await waitFor(() => expect(emirate.value).toBe('دبي'))
+    expect(emirate).toHaveValue('دبي')
   })
 
   it('warns that the letter will stay a draft when no manager can receive it', async () => {
@@ -271,14 +230,17 @@ describe('PermitFormDialog', () => {
     )
   })
 })
-  it('submits validity presets and a trimmed visitor job without an end date', async () => {
+  it('requires a visitor job and submits it trimmed with the validity preset and no end date', async () => {
     const createSpy = vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, people: [], vehicles: [] } as never)
     renderForm()
     await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
-    await userEvent.type(screen.getByPlaceholderText('Full name'), 'Ali')
-    await userEvent.type(screen.getByPlaceholderText('UAE ID'), '784-1')
-    await userEvent.type(screen.getByLabelText(/job \/ trade/i), '  Electrician  ')
+    expect(screen.getByRole('group', { name: 'Permit validity' })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Full name'), 'Ali')
+    await userEvent.type(screen.getByLabelText('UAE ID'), '784-1')
+    expect(screen.getByLabelText('Nationality')).toHaveValue('')
     await userEvent.click(screen.getByRole('button', { name: /al wathba 1.*green/i }))
+    expect(screen.getByRole('button', { name: /issue permit/i })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText(/job \/ trade/i), '  Electrician  ')
     await userEvent.click(screen.getByRole('button', { name: /^6 months$/i }))
     await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
 
@@ -319,17 +281,6 @@ describe('PermitFormDialog', () => {
     })))
   })
 
-  it('requires a nonblank job / trade for each new person', async () => {
-    renderForm()
-    await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
-    await userEvent.type(screen.getByPlaceholderText('Full name'), 'Ali')
-    await userEvent.type(screen.getByPlaceholderText('UAE ID'), '784-1')
-    await userEvent.click(screen.getByRole('button', { name: /al wathba 1.*green/i }))
-    expect(screen.getByRole('button', { name: /issue permit/i })).toBeDisabled()
-    await userEvent.type(screen.getByLabelText(/job \/ trade/i), ' Electrician ')
-    expect(screen.getByRole('button', { name: /issue permit/i })).toBeEnabled()
-  })
-
   it('round-trips validity when editing a permit without writing an end date', async () => {
     const updateSpy = vi.spyOn(api, 'updatePermit').mockResolvedValue({ id: 7 } as never)
     renderForm(editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }))
@@ -366,6 +317,7 @@ describe('PermitFormDialog', () => {
     const createSpy = vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, people: [], vehicles: [] } as never)
     renderForm()
     await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
+    expect(screen.getByRole('button', { name: /al wathba 1.*green/i })).toHaveAttribute('aria-pressed', 'false')
     createSpy.mockClear()
     await userEvent.type(screen.getByPlaceholderText('Full name'), 'Ali')
     await userEvent.type(screen.getByPlaceholderText('UAE ID'), '784-1')
