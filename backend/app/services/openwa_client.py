@@ -280,6 +280,10 @@ def get_ack(message_id: str, chat_id: str) -> DeliveryResult:
     return DeliveryResult(ok=False, error=last_err or "network error")
 
 
+_CONNECTED_STATUSES = frozenset({"CONNECTED", "READY", "WORKING"})
+_QR_READY_STATUS = "SCAN_QR_CODE"
+
+
 def session_state() -> str:
     """4-state session probe: disabled | unreachable | disconnected | connected.
 
@@ -299,18 +303,21 @@ def session_state() -> str:
     if resp.status_code // 100 != 2:
         return "unreachable"
     data = _json_obj(resp)
-    if str(data.get("status", "")).upper() in {"CONNECTED", "READY", "WORKING"}:
+    if str(data.get("status", "")).strip().upper() in _CONNECTED_STATUSES:
         return "connected"
     return "disconnected"
 
 
 _STATUS_TTL = 15.0
 _status_cache: tuple[float, str] | None = None
+_QR_RESTART_COOLDOWN = 15.0
+_last_qr_restart_at: float | None = None
 
 
 def reset_status_cache() -> None:
-    global _status_cache
+    global _status_cache, _last_qr_restart_at
     _status_cache = None
+    _last_qr_restart_at = None
 
 
 def cached_session_state() -> str:
@@ -363,16 +370,16 @@ def _raw_status() -> str | None:
         return None
     data = _json_obj(resp)
     status = data.get("status")
-    return str(status).upper() if status else None
+    return str(status).strip().upper() if status else None
 
 
 def _restart_session() -> bool:
     cfg = get_settings()
     url = f"{_base()}/api/sessions/{cfg.openwa_session}/restart"
     try:
-        # Short timeout on purpose: this only ever runs to make a QR appear, and the
-        # dialog re-polls every 20 s. Better to give up and let the next poll win than
-        # to pin a worker behind a busy gateway.
+        # Short timeout on purpose: this only ever runs to revive a dead session for QR
+        # pairing, and the dialog re-polls on a bounded cadence. Better to give up and
+        # let a later poll retry than to pin a worker behind a busy gateway.
         with _probe_client() as c:
             resp = c.post(url, headers=_headers())
     except httpx.HTTPError as e:
@@ -383,32 +390,44 @@ def _restart_session() -> bool:
 
 # WAHA force-stops a session roughly 90 s after an unscanned QR expires, so the admin
 # reconnect dialog is almost always opened onto a dead session. Restart from these two
-# states only: restarting a STARTING or SCAN_QR_CODE session would reset it on every
-# 20 s dialog poll, and a WORKING one would knock the linked number offline.
+# states only: restarting a STARTING or SCAN_QR_CODE session would thrash/reset it,
+# and restarting a WORKING one would knock the linked number offline.
 _QR_RESTARTABLE = frozenset({"STOPPED", "FAILED"})
-_QR_WAIT_SECONDS = 3.0
-_QR_POLL_SECONDS = 0.25
 
 
 def fetch_qr() -> str | None:
-    """Fetch the current QR code from the gateway as a data URL, or None on any error.
+    """Fetch the current QR code from the gateway as a data URL, or None when not ready.
 
-    Reviving a stopped session is part of the job: WAHA only serves the QR while the
-    session sits in SCAN_QR_CODE, so without this the dialog shows an empty box forever
-    once the first QR expires. Returns a ``data:image/png;base64,...`` URL built from
-    WAHA's binary QR response. Never raises.
+    WAHA only serves ``/auth/qr`` while the session is in ``SCAN_QR_CODE``; calling it
+    while ``STARTING`` or already connected stalls the request. When the session is
+    ``STOPPED`` or ``FAILED``, this triggers one bounded restart (throttled by
+    ``_QR_RESTART_COOLDOWN``) and re-checks status once. Any non-ready state returns
+    ``None`` immediately without hitting ``/auth/qr`` so the dialog can re-poll shortly.
+    Returns a ``data:image/png;base64,...`` URL built from WAHA's binary QR response.
+    Never raises.
     """
+    global _last_qr_restart_at
     cfg = get_settings()
-    status = _raw_status()
-    if status == "WORKING":
-        # Already linked, so there is no code to scan. Worth short-circuiting: WAHA
-        # sits on this request for ~10 s before answering 422, and the dialog can
-        # poll once more before it notices the connection and closes itself.
+    if not cfg.openwa_enabled:
         return None
-    if status in _QR_RESTARTABLE and _restart_session():
-        deadline = time.monotonic() + _QR_WAIT_SECONDS
-        while _raw_status() != "SCAN_QR_CODE" and time.monotonic() < deadline:
-            time.sleep(_QR_POLL_SECONDS)
+    status = _raw_status()
+    if status is None or status in _CONNECTED_STATUSES:
+        if status in _CONNECTED_STATUSES:
+            _last_qr_restart_at = None
+        return None
+    if status in _QR_RESTARTABLE:
+        now = time.monotonic()
+        if _last_qr_restart_at is not None and now - _last_qr_restart_at < _QR_RESTART_COOLDOWN:
+            return None
+        _last_qr_restart_at = now
+        if not _restart_session():
+            return None
+        status = _raw_status()
+    if status != _QR_READY_STATUS:
+        if status in _CONNECTED_STATUSES:
+            _last_qr_restart_at = None
+        return None
+    _last_qr_restart_at = None
     url = f"{_base()}/api/{cfg.openwa_session}/auth/qr"
     try:
         with _client() as c:
@@ -433,4 +452,4 @@ def health() -> bool:
     if resp.status_code // 100 != 2:
         return False
     data = _json_obj(resp)
-    return str(data.get("status", "")).upper() in {"CONNECTED", "READY", "WORKING"}
+    return str(data.get("status", "")).strip().upper() in _CONNECTED_STATUSES
