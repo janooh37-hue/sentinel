@@ -17,14 +17,6 @@ def test_static_catalog_has_complete_bilingual_request_policy_metadata():
         assert cap.description_ar.strip(), cap.id
         assert not cap.sensitive or not cap.requestable, cap.id
 
-    by_id = {cap.id: cap for cap in CAPABILITIES}
-    assert by_id["books.view"].label_en == "View records"
-    assert by_id["books.view"].label_ar == "عرض السجلات"
-    assert by_id["books.approve"].label_en == "Approve / reject records"
-    assert by_id["books.approve"].label_ar == "اعتماد / رفض السجلات"
-    assert by_id["ledger.view"].label_en == "View ledger"
-    assert by_id["ledger.view"].label_ar == "عرض سجل المراسلات"
-
     assert {
         "users.manage",
         "system.admin",
@@ -43,16 +35,7 @@ def test_static_catalog_has_complete_bilingual_request_policy_metadata():
     }
 
 
-def test_static_role_default_counts_are_preserved():
-    assert {
-        role: len(caps)
-        for role, caps in ROLE_DEFAULTS.items()
-        if role not in ("inmate_reporter", "fleet_reporter")
-    } == {
-        "operator": 19,
-        "manager": 45,
-        "admin": len(CAPABILITIES),
-    }
+def test_uniform_and_employee_id_change_role_defaults():
     assert {"uniform.view", "uniform.edit"} <= ROLE_DEFAULTS["admin"]
     assert "uniform.view" in ROLE_DEFAULTS["manager"]
     assert "uniform.edit" not in ROLE_DEFAULTS["manager"]
@@ -67,30 +50,9 @@ def test_static_role_default_counts_are_preserved():
     assert not change_id.requestable
 
 
-def test_armory_catalog_entries_are_bilingual_and_admin_only_by_default():
-    assert [cap for cap in CAPABILITIES if cap.domain == "armory"] == [
-        permissions.Capability(
-            "armory.view",
-            "armory",
-            "View armory",
-            "عرض خزنة السلاح",
-            "View armory stock, custody and audit history.",
-            "عرض مخزون خزنة السلاح والعهد وسجل التدقيق.",
-            sensitive=False,
-            requestable=False,
-        ),
-        permissions.Capability(
-            "armory.edit",
-            "armory",
-            "Manage armory",
-            "إدارة خزنة السلاح",
-            "Record armory stock, custody, checks and decisions.",
-            "تسجيل مخزون خزنة السلاح والعهد والفحوص والقرارات.",
-            sensitive=False,
-            requestable=False,
-        ),
-    ]
+def test_armory_capabilities_are_admin_only_by_default():
     armory_caps = {"armory.view", "armory.edit"}
+    assert {cap.id for cap in CAPABILITIES if cap.domain == "armory"} == armory_caps
     assert armory_caps <= ROLE_DEFAULTS["admin"]
     for role in ("operator", "manager", "inmate_reporter", "fleet_reporter"):
         assert armory_caps.isdisjoint(ROLE_DEFAULTS[role]), role

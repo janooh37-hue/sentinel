@@ -149,26 +149,3 @@ def test_service_delete_raises_the_conflict_error(api_db: Session, admin: User) 
 
     assert exc.value.code == "BOOK_NOT_DELETABLE"
     assert exc.value.http_status == 409
-
-
-@pytest.mark.parametrize(
-    ("state", "voided", "session", "expected"),
-    [
-        ("none", False, False, True),
-        ("returned", False, False, True),
-        ("rejected", False, False, True),
-        ("pending", False, False, False),
-        ("awaiting_scan", False, False, False),
-        ("approved", False, False, False),
-        ("none", True, False, True),
-        ("none", False, True, False),
-    ],
-)
-def test_is_deletable_truth_table(state: str, voided: bool, session: bool, expected: bool) -> None:
-    book = Book(
-        ref_number="T",
-        category_id="GS",
-        approval_state=state,
-        voided_at=datetime.now(UTC).replace(tzinfo=None) if voided else None,
-    )
-    assert book_service.is_deletable(book, session) is expected

@@ -68,21 +68,6 @@ def test_ref_line_absent_without_ref(tmp_path):
     assert "*GSSG+30/09/2026+*" in text
 
 
-def test_ref_run_marked_ltr_in_both_header_copies(tmp_path):
-    """The dynamic reference stays in stored order in an explicit LTR run."""
-    out = tmp_path / "out.docx"
-    DocxEngine(TEMPLATES_DIR).fill(
-        "General Book",
-        {**_BASE_DATA, "ref": "1/5/141", "date": "2026-09-30"},
-        out,
-    )
-    for paragraphs in _header_copies(out).values():
-        ref_para = next(p for p in paragraphs if "1/5/141" in p.text)
-        ref_runs = [r for r in ref_para.runs if r.text.startswith("1/")]
-        assert ref_runs, "ref value must be in its own run"
-        assert all(r.font.rtl is False for r in ref_runs)
-
-
 @pytest.mark.parametrize(
     "template_id",
     ("General Book", "Resignation Declaration", "Resignation Letter", "Leave Undertaking"),

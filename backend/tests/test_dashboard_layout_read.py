@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import get_args
-
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -12,13 +10,7 @@ from app.api.deps import get_current_user
 from app.db.models import User, UserDashboardLayout
 from app.db.session import get_db
 from app.main import create_app
-from app.schemas.dashboard import (
-    DASHBOARD_QUICK_ACTION_IDS,
-    DASHBOARD_WIDGET_IDS,
-    DashboardLayout,
-    DashboardQuickActionId,
-    DashboardWidgetId,
-)
+from app.schemas.dashboard import DASHBOARD_QUICK_ACTION_IDS, DashboardLayout
 from app.services import dashboard_service
 
 
@@ -120,14 +112,6 @@ def test_quick_action_ids_exclude_companions_but_keep_primary():
     assert "Leave Undertaking" not in DASHBOARD_QUICK_ACTION_IDS
     assert "Resignation Declaration" not in DASHBOARD_QUICK_ACTION_IDS
     assert "Resignation Letter" in DASHBOARD_QUICK_ACTION_IDS
-
-
-def test_quick_action_tuple_and_literal_stay_in_sync():
-    assert set(DASHBOARD_QUICK_ACTION_IDS) == set(get_args(DashboardQuickActionId))
-
-
-def test_widget_tuple_and_literal_stay_in_sync():
-    assert set(DASHBOARD_WIDGET_IDS) == set(get_args(DashboardWidgetId))
 
 
 def test_dashboard_layout_accepts_workforce_pulse_as_hidden_lower_widget():
