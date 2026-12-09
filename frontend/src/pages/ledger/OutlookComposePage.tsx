@@ -30,7 +30,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 import { ArrowLeft, Check, ExternalLink, Loader2, Paperclip, Plus, Send, X } from 'lucide-react'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { EmployeeLookupItem, LedgerEntryRead } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { base64PdfToFile, desiredRefPdfDocIds, mergeFiles } from '@/lib/refPdfAttachments'
@@ -505,10 +505,16 @@ export function OutlookComposePage({
 
   // ── submit ────────────────────────────────────────────────────────────────
   const handoffMutation = useMutation({
-    mutationFn: async (values: FormValues): Promise<{ entryId: number; url: string | null }> => {
+    mutationFn: async ({
+      values,
+      submittedMode,
+    }: {
+      values: FormValues
+      submittedMode: HandoffMode
+    }): Promise<{ entryId: number; url: string | null }> => {
       const to = (values.to ?? []).filter(Boolean)
       const cc = (values.cc ?? []).filter(Boolean)
-      const isMailto = effectiveMode === 'mailto'
+      const isMailto = submittedMode === 'mailto'
       // Mailto is plain text and thread-less: the quote would only be noise.
       const html = isMailto ? stripQuote(values.body ?? '') : (values.body ?? '')
       const firstBook = references.find((r) => r.kind === 'book')
@@ -519,7 +525,7 @@ export function OutlookComposePage({
           cc,
           subject: values.subject,
           html,
-          mode: effectiveMode,
+          mode: submittedMode,
           related_book_id: firstBook ? Number(firstBook.id) : null,
           related_employee_id: firstEmployee ? String(firstEmployee.id) : null,
           in_reply_to: source ? tagToMessageId(source.tags) : null,
@@ -551,7 +557,14 @@ export function OutlookComposePage({
       }
       onHandedOff(entryId)
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err, { submittedMode }) => {
+      // A proxy timeout or a lost HTTP reply doesn't prove that APPEND failed.
+      const lostReply = err instanceof TypeError ||
+        (err instanceof ApiError && err.status >= 500 && err.code === `HTTP_${err.status}`)
+      toast.error(submittedMode === 'draft' && lostReply
+        ? t('errors.emailHandoff.uncertain')
+        : apiErrorMessage(err))
+    },
   })
 
   const hasContent = useCallback((): boolean => {
@@ -634,7 +647,7 @@ export function OutlookComposePage({
               }))
               return
             }
-            handoffMutation.mutate(values)
+            handoffMutation.mutate({ values, submittedMode: effectiveMode })
           })}
           className="flex min-h-0 flex-1 flex-col"
         >

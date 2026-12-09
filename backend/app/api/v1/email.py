@@ -26,6 +26,7 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_capability
+from app.api.errors import AppError
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.email import (
@@ -190,7 +191,7 @@ def sync_status(
     response_model=EmailHandoffResult,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_handoff(
+def create_handoff(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_capability("ledger.send"))],
     to: Annotated[str, Form()],
@@ -211,7 +212,7 @@ async def create_handoff(
     attachments: list[HandoffAttachment] = []
     if files:
         for upload in files:
-            data = await upload.read()
+            data = upload.file.read()
             if data:
                 attachments.append((upload.filename or "attachment", upload.content_type, data))
     try:
@@ -231,9 +232,9 @@ async def create_handoff(
             attachments=attachments,
         )
     except email_service.HandoffValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise AppError(exc.code, str(exc), http_status=400) from exc
     except email_service.HandoffDeliveryError as exc:
-        log.exception("Outlook draft handoff failed")
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        log.warning("Outlook draft handoff failed (code=%s)", exc.code)
+        raise AppError(exc.code, exc.message, http_status=exc.http_status) from exc
     result_mode = "draft" if mode == "draft" else "mailto"
     return EmailHandoffResult(ledger_entry_id=entry.id, mode=result_mode)

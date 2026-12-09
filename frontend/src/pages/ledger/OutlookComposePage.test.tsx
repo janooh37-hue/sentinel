@@ -13,7 +13,7 @@ import { useController } from 'react-hook-form'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ApiModule from '@/lib/api'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import * as refPdfAttachments from '@/lib/refPdfAttachments'
 import { toast } from '@/lib/toast'
@@ -283,6 +283,61 @@ describe('OutlookComposePage submit', () => {
       i18n.t('compose.attachmentsTooLarge', { max: '20.0 MB' }),
     ))
     expect(api.emailHandoff).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['en', 'EMAIL_HANDOFF_QUOTA_EXCEEDED', 'quotaExceeded'],
+    ['ar', 'EMAIL_HANDOFF_QUOTA_EXCEEDED', 'quotaExceeded'],
+    ['en', 'EMAIL_HANDOFF_UNCERTAIN', 'uncertain'],
+    ['ar', 'HTTP_504', 'uncertain'],
+    ['ar', 'network', 'uncertain'],
+  ])('shows actionable %s toast for %s without retrying handoff', async (language, code, key) => {
+    await i18n.changeLanguage(language)
+    vi.mocked(api.emailHandoff).mockRejectedValue(code === 'network' ? new TypeError('fetch') :
+      new ApiError(code === 'HTTP_504' ? 504 : 502, code, 'raw detail'))
+    const { onHandedOff } = renderDialog({
+      prefill: { to: ['hr@gssg.ae'], subject: 'Transfer', bodyHtml: '<p>short</p>' },
+    })
+
+    const modeDraftLabel = i18n.t('ledger.outlook.handoff.modeDraft')
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: new RegExp(modeDraftLabel) })).toBeChecked(),
+    )
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.outlook.handoff.submit') }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(i18n.t(`errors.emailHandoff.${key}`)))
+    expect(api.emailHandoff).toHaveBeenCalledTimes(1)
+    expect(onHandedOff).not.toHaveBeenCalled()
+  })
+
+  it.each(['en', 'ar'])('uses the submitted mode when switching modes during a pending request that receives HTTP 504 (%s)', async (language) => {
+    await i18n.changeLanguage(language)
+    let rejectHandoff!: (err: unknown) => void
+    vi.mocked(api.emailHandoff).mockImplementation(
+      () => new Promise((_resolve, reject) => { rejectHandoff = reject }),
+    )
+    renderDialog({
+      prefill: { to: ['hr@gssg.ae'], subject: 'Transfer', bodyHtml: '<p>short</p>' },
+    })
+
+    const draftChoice = screen.getByRole('radio', { name: new RegExp(i18n.t('ledger.outlook.handoff.modeDraft')) })
+    const mailtoChoice = screen.getByRole('radio', { name: new RegExp(i18n.t('ledger.outlook.handoff.modeMailto')) })
+    await waitFor(() => expect(draftChoice).toBeChecked())
+
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.outlook.handoff.submit') }))
+    await waitFor(() => expect(api.emailHandoff).toHaveBeenCalledTimes(1))
+
+    // Switch mode while the draft handoff request is still in flight.
+    await userEvent.click(mailtoChoice)
+    expect(mailtoChoice).toBeChecked()
+
+    await act(async () => {
+      rejectHandoff(new ApiError(504, 'HTTP_504', 'Gateway Timeout'))
+    })
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(i18n.t('errors.emailHandoff.uncertain')),
+    )
   })
 })
 
