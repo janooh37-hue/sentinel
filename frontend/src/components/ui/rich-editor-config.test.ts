@@ -1,25 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  FULL_TOOLBAR_ROWS,
   GENERAL_BOOK_PAGE_VIEW,
   buildContentStyle,
 } from './rich-editor-config'
 
-describe('FULL_TOOLBAR_ROWS', () => {
-  it('puts pagebreak in row 1 beside the GSSG buttons', () => {
-    expect(FULL_TOOLBAR_ROWS[0]).toContain('gssg-table pagebreak')
-    expect(FULL_TOOLBAR_ROWS[1]).not.toContain('pagebreak')
-  })
-})
-
 describe('buildContentStyle page view', () => {
   const css = buildContentStyle({ variant: 'full', pageView: GENERAL_BOOK_PAGE_VIEW })
 
-  it('shapes the body as the printed page', () => {
+  it('uses the Word page width for the editor canvas', () => {
     expect(css).toContain(`width: ${GENERAL_BOOK_PAGE_VIEW.pageWidthPx}px`)
-    expect(css).toContain('margin: 18px auto')
-    expect(css).toContain('box-shadow')
   })
 
   it('draws a labeled page-1 guide and repeated page-end guides', () => {

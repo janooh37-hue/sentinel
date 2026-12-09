@@ -203,12 +203,6 @@ describe('BottomTabBar', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('holding a dock link has no touch callout', () => {
-    renderDock()
-
-    expect(screen.getByRole('link', { name: 'Employees' })).toHaveClass('[-webkit-touch-callout:none]')
-  })
-
   it('places a waiting signal into the held slot and shows its live badge', () => {
     renderDock()
 

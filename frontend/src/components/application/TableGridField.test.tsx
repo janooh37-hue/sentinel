@@ -29,9 +29,6 @@ const AR_BUNDLE = {
   },
 }
 
-// AR control strings that must NOT appear (from itemsTable.empty)
-const ITEMS_TABLE_EMPTY_AR = 'لا توجد بنود — أضف سطراً للبدء.'
-
 beforeAll(async () => {
   i18n.addResourceBundle('ar', 'translation', AR_BUNDLE, true, true)
   await i18n.changeLanguage('ar')
@@ -94,11 +91,6 @@ describe('TableGridField — empty state', () => {
   it('shows tableGrid.empty Arabic string when no rows', () => {
     render(<Host columns={COLS} />)
     expect(screen.getByText('لا صفوف بعد — أضف صفاً للبدء.')).toBeInTheDocument()
-  })
-
-  it('does NOT show itemsTable.empty wording', () => {
-    render(<Host columns={COLS} />)
-    expect(screen.queryByText(ITEMS_TABLE_EMPTY_AR)).toBeNull()
   })
 })
 

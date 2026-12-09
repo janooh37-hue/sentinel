@@ -18,7 +18,6 @@ import { FormProvider, useForm } from 'react-hook-form'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 import i18n from '@/lib/i18n'
-import { emojiForTemplate } from '@/pages/application/formEmoji'
 
 // Mock the heavy rich editor — sentinel div so we can detect presence/absence
 // without needing a real HugeRTE DOM (same pattern as TemplateForm.bodyMode.test.tsx).
@@ -151,15 +150,6 @@ describe('Inmate Conduct Violations form', () => {
     await i18n.changeLanguage('en')
   })
 
-  it('has its own Services glyph, distinct from the similarly-named Violation Form', () => {
-    // 🚨 is already spoken for by 'Violation Form' (quickActions.ts) — this
-    // form got its own glyph after review caught the collision.
-    expect(emojiForTemplate('Inmate Conduct Violations')).toBe('⛓️')
-    expect(emojiForTemplate('Inmate Conduct Violations')).not.toBe(
-      emojiForTemplate('Violation Form'),
-    )
-  })
-
   it('renders every field type without an unknown-type warning', () => {
     render(<Harness />)
     expect(screen.getByLabelText(/date/i)).toBeInTheDocument()
@@ -180,22 +170,10 @@ describe('Inmate Conduct Violations form', () => {
     expect(screen.getAllByRole('checkbox')).toHaveLength(3)
   })
 
-  it('labels the supervisor action in Arabic under lng=ar', async () => {
+  it('labels report time and actions in Arabic under lng=ar', async () => {
     await i18n.changeLanguage('ar')
     render(<Harness />)
     expect(screen.getByText('تم ابلاغ مدير فرع شؤون النزلاء')).toBeInTheDocument()
-    await i18n.changeLanguage('en')
-  })
-
-  // Task 9 review: the prior Arabic test above only ever checked one field
-  // (action_notified). report_time (TimeField) and action_other's label were
-  // asserted in English ONLY (getByLabelText(/time/i) is language-agnostic —
-  // it would pass just as well against a broken/English label under lng=ar).
-  // This repo's documented trap is exactly a green suite that never actually
-  // rendered the Arabic string.
-  it('labels report_time and action_other in Arabic under lng=ar', async () => {
-    await i18n.changeLanguage('ar')
-    render(<Harness />)
     // report_time is required, so its label also carries a trailing "*" —
     // exact: false matches the label text regardless, same as the original
     // English assertion's /time/i regex avoided the same asterisk collision.

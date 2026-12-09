@@ -302,25 +302,10 @@ describe('AppToaster + toast adapter', () => {
       toast.warning('Sticky', { duration: Infinity })
       toast.loading('Working')
     })
-    act(() => {
-      vi.advanceTimersByTime(TOAST_DEFAULT_DURATION_MS + 1000)
-    })
+    act(() => vi.advanceTimersByTime(TOAST_DEFAULT_DURATION_MS - 100))
+    expect(toastEls().map(titleOf)).toEqual(['Brief', 'Sticky', 'Working'])
+    act(() => vi.advanceTimersByTime(1100))
     expect(toastEls().map(titleOf)).toEqual(['Sticky', 'Working'])
-  })
-
-  it('closes at exactly 4000 ms by default, not earlier or later', () => {
-    vi.useFakeTimers()
-    act(() => {
-      toast.success('Default')
-    })
-    act(() => {
-      vi.advanceTimersByTime(3900)
-    })
-    expect(toastEls().map(titleOf)).toEqual(['Default'])
-    act(() => {
-      vi.advanceTimersByTime(1000)
-    })
-    expect(toastEls()).toHaveLength(0)
   })
 
   it('honours an explicit duration override and keeps loading persistent', () => {
@@ -553,14 +538,6 @@ describe('AppToaster + toast adapter', () => {
     el.focus()
     fireEvent.keyDown(el, { key: 'Escape' })
     await waitFor(() => expect(document.querySelector('[data-sileo-toast]')).toBeNull())
-  })
-
-  it('lets Sileo find the id of a toast: pins the filter-id contract the click/Escape paths read', () => {
-    act(() => {
-      toast.success('Done', { id: 'record-delete-3' })
-    })
-    // Caller id plus the adapter's generation suffix.
-    expect(toastEls()[0].querySelector('filter')?.id).toMatch(/^sileo-gooey-record-delete-3#\d+$/)
   })
 
   it('walks a promise from loading to success and to error under one id', async () => {

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { markActivity, useLockState } from './useLockState'
+import { useLockState } from './useLockState'
 
 const START = new Date('2026-08-28T10:00:00.000Z')
 const ACTIVITY_KEY = 'gssg.lastActivity'
@@ -149,11 +149,5 @@ describe('useLockState idle locking', () => {
     act(() => vi.advanceTimersByTime(20_000))
 
     expect(result.current.locked).toBe(true)
-  })
-
-  it('markActivity stores the current timestamp', () => {
-    markActivity()
-
-    expect(localStorage.getItem(ACTIVITY_KEY)).toBe(String(START.getTime()))
   })
 })

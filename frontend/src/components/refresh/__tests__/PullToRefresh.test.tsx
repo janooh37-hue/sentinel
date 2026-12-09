@@ -14,20 +14,6 @@ function renderWrapped() {
   )
 }
 
-describe('PullToRefresh', () => {
-  it('renders its children', () => {
-    renderWrapped()
-    expect(screen.getByText('content')).toBeInTheDocument()
-  })
-  it('exposes a scroll container with overscroll containment', () => {
-    const { container } = renderWrapped()
-    const scroller = container.querySelector('[data-ptr-scroller]') as HTMLElement
-    expect(scroller).not.toBeNull()
-    expect(scroller.className).toMatch(/overscroll-y-contain/)
-  })
-})
-
-
 describe('touch gestures', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 

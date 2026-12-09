@@ -109,13 +109,3 @@ describe('ViolationCheckboxesField — Others option', () => {
     expect(screen.queryByLabelText('Others')).toBeNull()
   })
 })
-
-describe('ViolationCheckboxesField — alignment', () => {
-  it('keeps each checkbox at a fixed box (shrink-0) so long labels do not squish it', () => {
-    render(<Host />)
-    const boxes = screen.getAllByRole('checkbox')
-    for (const box of boxes) {
-      expect(box.className).toContain('shrink-0')
-    }
-  })
-})

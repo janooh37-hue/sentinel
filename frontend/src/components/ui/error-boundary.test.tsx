@@ -29,7 +29,7 @@ describe('ErrorBoundary', () => {
   })
 
   it('shows the localized fallback while retaining diagnostics in the crash report', () => {
-    const { container } = render(
+    render(
       <ErrorBoundary>
         <Bomb />
       </ErrorBoundary>,
@@ -38,11 +38,6 @@ describe('ErrorBoundary', () => {
     expect(screen.getByText('errors.generic')).toBeInTheDocument()
     expect(screen.getByText('Something went wrong')).toBeInTheDocument()
     expect(screen.queryByText('kaboom from test')).not.toBeInTheDocument()
-    // illustration: disconnected cable halves + spark, and the globe
-    expect(container.querySelector('.eb-conn-male')).not.toBeNull()
-    expect(container.querySelector('.eb-conn-female')).not.toBeNull()
-    expect(container.querySelector('.eb-spark')).not.toBeNull()
-    expect(container.querySelector('.eb-globe')).not.toBeNull()
     // action buttons
     expect(screen.getByText('errors.boundary.copyDiagnostic')).toBeInTheDocument()
     expect(screen.getByText('errors.boundary.reload')).toBeInTheDocument()

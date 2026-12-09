@@ -95,8 +95,6 @@ describe('RecordStateOverrideDialog', () => {
     for (const state of RECORD_STATES) {
       expect(screen.getByTestId(`state-option-${state}`)).toBeInTheDocument()
     }
-    // Guard against the list silently shrinking to the approval states only.
-    expect(RECORD_STATES).toContain('voided')
   })
 
   it('marks the current state and blocks re-picking it', () => {

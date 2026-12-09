@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LAYOUT, QUICK_ACTION_IDS, WIDGET_IDS, WIDGET_SIZES, packLayout, tierOf, rowsPerHeight, resolveLayout, widgetsForApi, isQuickActionAllowed, hasServiceCap, hasServiceRecordsCap, mergeQuickActionsPreservingDenied, type PackedWidget, type QuickActionId, type WidgetSize } from './dashboardLayout'
+import { DEFAULT_LAYOUT, WIDGET_IDS, WIDGET_SIZES, packLayout, tierOf, rowsPerHeight, resolveLayout, widgetsForApi, isQuickActionAllowed, hasServiceCap, hasServiceRecordsCap, mergeQuickActionsPreservingDenied, type PackedWidget, type QuickActionId, type WidgetSize } from './dashboardLayout'
 import type { DashboardLayout } from './api'
 
 describe('store dashboard layout', () => {
@@ -48,23 +48,20 @@ describe('attendance punch log layout', () => {
 })
 
 describe('companion quick-actions are gone', () => {
-  it('QUICK_ACTION_IDS excludes companion forms', () => {
-    expect(QUICK_ACTION_IDS).not.toContain('Leave Undertaking')
-    expect(QUICK_ACTION_IDS).not.toContain('Resignation Declaration')
-  })
-
-  it('resolveLayout drops a stale companion quick-action from a saved layout', () => {
+  it('drops stale companion quick-actions from a saved layout', () => {
     const saved = {
       widgets: [],
       quick_actions: [
         { id: 'Leave Undertaking', visible: true, order: 0 },
         { id: 'Leave Application Form', visible: true, order: 1 },
+        { id: 'Resignation Declaration', visible: true, order: 2 },
       ],
     } as unknown as DashboardLayout
 
     const resolved = resolveLayout(saved)
     const ids = resolved.quick_actions.map((q) => q.id)
     expect(ids).not.toContain('Leave Undertaking')
+    expect(ids).not.toContain('Resignation Declaration')
     expect(ids).toContain('Leave Application Form')
   })
 })

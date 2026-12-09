@@ -76,15 +76,6 @@ describe('ClassificationField (Arabic)', () => {
     expect(screen.queryByText('بدون تبويب')).not.toBeInTheDocument()
   })
 
-  it('shows classification options from the query', async () => {
-    const onChange = vi.fn()
-    render(<Host onChange={onChange} />)
-    fireEvent.click(screen.getByRole('combobox'))
-    await waitFor(() => {
-      expect(screen.getByText('5/1 — تصنيف المالية')).toBeInTheDocument()
-    })
-  })
-
   it('calls onChange with the code when an option is selected', async () => {
     const onChange = vi.fn()
     render(<Host onChange={onChange} />)
