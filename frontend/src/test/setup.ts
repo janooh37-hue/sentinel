@@ -1,4 +1,5 @@
 /// <reference types="node" />
+// Node types belong to the shared test environment, not an individual spec.
 
 import '@testing-library/jest-dom/vitest'
 
