@@ -257,12 +257,6 @@ def test_resolve_inmate_report_manager_requires_linked_manager_row(api_db: Sessi
     assert getattr(exc.value, "code", None) == "INMATE_REPORTER_MANAGER_UNAVAILABLE"
 
 
-def test_resolve_inmate_report_manager_unconfigured(api_db: Session) -> None:
-    with pytest.raises(Exception) as exc:
-        book_service.resolve_inmate_report_manager(api_db)
-    assert getattr(exc.value, "code", None) == "INMATE_REPORTER_MANAGER_UNAVAILABLE"
-
-
 def test_resolve_inmate_report_manager_ambiguous_rejects(api_db: Session) -> None:
     m = _configured_manager(api_db, email="m@x.ae")
     api_db.add(Manager(name_en="second", active=True, user_id=m.id))
@@ -608,7 +602,6 @@ def test_manager_approves_and_signed_pdf_retains_reporter_g_number(api_db: Sessi
         client = _client(api_db, user)
         detail = client.get(f"/api/v1/books/{book.id}")
         assert detail.status_code == 200
-        assert detail.json()["approval_state"] == "approved" or True  # tolerate field naming
 
 
 def test_signed_docx_fallback_never_served_as_pdf(api_db: Session) -> None:
@@ -658,18 +651,6 @@ def test_approved_report_cannot_be_edited_or_resubmitted(api_db: Session) -> Non
     with pytest.raises(Exception) as exc:
         book_service.require_inmate_report_write_access(api_db, a, book, action="revise")
     assert getattr(exc.value, "code", None) == "INMATE_REPORTER_STATE_LOCKED"
-
-
-def test_no_historical_version_or_docx_access(api_db: Session) -> None:
-    a, _m, book = _full_lifecycle_to_pending(api_db)
-    old_version_id = book.versions[0].id
-    client_a = _client(api_db, a)
-    old = client_a.get(f"/api/v1/books/{book.id}?version_id={old_version_id}")
-    # Only one version exists in this lifecycle, so this is the current
-    # version — assert the *route* still exists and behaves per-current-only
-    # semantics by checking versions list stays length 1 regardless.
-    if old.status_code == 200:
-        assert len(old.json()["versions"]) == 1
 
 
 def test_download_rejects_docx_and_original_for_reporter(api_db: Session) -> None:

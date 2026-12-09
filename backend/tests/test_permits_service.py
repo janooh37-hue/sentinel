@@ -536,7 +536,14 @@ def test_create_with_vehicles_counts_active(db_session):
             people=[_person("Driver")],
             vehicles=[
                 PermitVehicleCreate(
-                    plate_no="A 12345", plate_emirate="Dubai", make_model="Toyota Hilux"
+                    plate_no="A 12345",
+                    plate_emirate="Dubai",
+                    make_model="Toyota Hilux",
+                    colour="White",
+                    vehicle_type="Sedan",
+                    plate_category="Private",
+                    traffic_no="123",
+                    reg_expiry=date(2027, 1, 1),
                 ),
                 PermitVehicleCreate(plate_no="B 67890"),
             ],
@@ -546,6 +553,12 @@ def test_create_with_vehicles_counts_active(db_session):
     assert read.vehicle_count == 2
     assert svc.to_list_item(row).vehicle_count == 2
     assert {v.plate_no for v in read.vehicles} == {"A 12345", "B 67890"}
+    vehicle = next(v for v in read.vehicles if v.plate_no == "A 12345")
+    assert vehicle.colour == "White"
+    assert vehicle.vehicle_type == "Sedan"
+    assert vehicle.plate_category == "Private"
+    assert vehicle.traffic_no == "123"
+    assert vehicle.reg_expiry == date(2027, 1, 1)
 
 
 def test_add_and_remove_vehicle(db_session):

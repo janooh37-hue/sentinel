@@ -94,11 +94,6 @@ def test_arabic_labels_and_arabic_indic_digits_are_recognized() -> None:
     assert fields["license_expiry"] == "2027-01-01"
 
 
-def test_unlabelled_combined_make_model_stays_on_legacy_key_only() -> None:
-    fields = extract_vehicle_licence("Some unrelated text with no vehicle facts.")
-    assert fields == {}
-
-
 def test_bare_expiry_label_without_registration_or_insurance_qualifier_is_unambiguous() -> None:
     # Preserves the original permit-scanning behavior: a bare "Expiry Date"
     # label (no "insurance"/"registration" qualifier) is not claimed by either

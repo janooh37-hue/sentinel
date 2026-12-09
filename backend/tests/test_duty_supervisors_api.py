@@ -80,7 +80,9 @@ def test_create_list_delete_mapping(admin_client):
 
     r = admin_client.get("/api/v1/duty-supervisors/")
     assert r.status_code == 200
-    assert any(m["id"] == mid for m in r.json())
+    mapping = next(m for m in r.json() if m["id"] == mid)
+    assert mapping["recipient_duty_post"] == "مسؤول سرية"
+    assert mapping["created_at"] is not None
 
     r = admin_client.delete(f"/api/v1/duty-supervisors/{mid}")
     assert r.status_code == 204

@@ -124,22 +124,19 @@ def _seed_gs(db: Session) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_classifications_returns_15_items(api_db, monkeypatch, tmp_path):
+def test_classification_catalog_returns_unique_bilingual_entries(api_db, monkeypatch, tmp_path):
     user = _make_user(api_db)
     c = _client(api_db, user, monkeypatch, tmp_path)
     resp = c.get("/api/v1/books/classifications")
     assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert "items" in body
-    assert len(body["items"]) == 15
-
-
-def test_classifications_shape(api_db, monkeypatch, tmp_path):
-    user = _make_user(api_db)
-    c = _client(api_db, user, monkeypatch, tmp_path)
-    items = c.get("/api/v1/books/classifications").json()["items"]
-    first = items[0]
-    assert set(first.keys()) >= {"code", "tab", "name_ar", "name_en", "unit_ar"}
+    items = resp.json()["items"]
+    by_code = {item["code"]: item for item in items}
+    assert len(items) == len(by_code) == 15
+    assert "15/1" in by_code
+    permit = by_code["5/1"]
+    assert permit["tab"] == 5
+    assert permit["name_ar"] == "التصاريح الأمنية"
+    assert permit["name_en"] and "unit_ar" in permit
 
 
 def test_classifications_requires_auth(api_db):
@@ -230,6 +227,7 @@ def test_book_read_draft_fields(api_db, monkeypatch, tmp_path):
     assert detail["is_draft"] is True
     assert detail["classification_code"] == "5/1"
     assert detail["voided_at"] is None
+    assert detail["sms"] == []
     assert detail["edit_session"] is not None
     assert detail["edit_session"]["user_id"] == user.id
     assert detail["edit_session"]["state"] == "active"

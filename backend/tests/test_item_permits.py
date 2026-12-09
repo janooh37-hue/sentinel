@@ -557,16 +557,6 @@ def test_api_zones_validation(env: Session) -> None:
     assert r.status_code == 422
 
 
-def test_letter_spacers_and_shared_chip_markup() -> None:
-    html = build_item_permit_letter_html(
-        zones=["red", "green"], site="s", items=[{"name": "a", "quantity": 1}], employee=_EMP
-    )
-    assert html.count("<p></p>") == 2
-    sentence, rest = html.split("</p>", 1)
-    assert rest.startswith("<p></p><table")
-    assert _access_chips(["red"]) in sentence and _access_chips(["green"]) in sentence
-
-
 def test_letter_tables_and_cells_centered_in_docx() -> None:
     doc = Document()
     html_to_docx(

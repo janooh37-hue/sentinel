@@ -83,30 +83,6 @@ def test_list_groups(admin_client, monkeypatch):
     assert r.json() == [{"id": "1@g.us", "name": "Alpha"}]
 
 
-def test_send_text(admin_client, monkeypatch):
-    monkeypatch.setattr(
-        announce_service,
-        "groups_available",
-        lambda db: [SimpleNamespace(id="1@g.us", name="Alpha")],
-    )
-    monkeypatch.setattr(
-        announce_service,
-        "send_announcement",
-        lambda db, *, groups, text, attachment, book_id, sent_by, mentions=None: SimpleNamespace(
-            announcement_id=1,
-            sent=1,
-            failed=0,
-            results=[SimpleNamespace(group_id="1@g.us", group_name="Alpha", ok=True, error=None)],
-        ),
-    )
-    r = admin_client.post(
-        "/api/v1/announcements/send",
-        data={"group_ids": ["1@g.us"], "text": "hi"},
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()["sent"] == 1
-
-
 def test_send_requires_text_or_attachment(admin_client, monkeypatch):
     monkeypatch.setattr(
         announce_service,

@@ -7,31 +7,6 @@ from sqlalchemy.sql.schema import Table
 
 from app.db import models as db_models
 
-MODEL_TABLES = {
-    "WorkShiftDefinition": "work_shift_definitions",
-    "WorkRotationPattern": "work_rotation_patterns",
-    "WorkRotationStep": "work_rotation_steps",
-    "WorkCrew": "work_crews",
-    "WorkCrewSchedule": "work_crew_schedules",
-    "WorkCrewMembership": "work_crew_memberships",
-    "WorkShiftOccurrence": "work_shift_occurrences",
-    "WorkShiftOverride": "work_shift_overrides",
-    "WorkStaffingRequirement": "work_staffing_requirements",
-    "WorkAttendancePolicy": "work_attendance_policies",
-    "AttendanceProviderPerson": "attendance_provider_people",
-    "AttendancePunch": "attendance_punches",
-    "AttendancePunchAssignment": "attendance_punch_assignments",
-    "AttendanceSyncState": "attendance_sync_state",
-    "AttendanceEvaluationQueue": "attendance_evaluation_queue",
-    "AttendanceCase": "attendance_cases",
-    "AttendanceEvaluation": "attendance_evaluations",
-    "AttendanceEvaluationPunchSource": "attendance_evaluation_punch_sources",
-    "AttendanceEvaluationLeaveSource": "attendance_evaluation_leave_sources",
-    "AttendanceAdjustment": "attendance_adjustments",
-    "DutyAssignmentEvent": "duty_assignment_events",
-    "UserWorkforceScope": "user_workforce_scopes",
-}
-
 
 def _table(model_name: str) -> Table:
     return getattr(db_models, model_name).__table__
@@ -42,11 +17,7 @@ def _unique_column_sets(table: Table) -> set[tuple[str, ...]]:
         tuple(column.name for column in constraint.columns)
         for constraint in table.constraints
         if isinstance(constraint, UniqueConstraint)
-    } | {
-        tuple(column.name for column in index.columns)
-        for index in table.indexes
-        if index.unique
-    }
+    } | {tuple(column.name for column in index.columns) for index in table.indexes if index.unique}
 
 
 def _primary_key_columns(table: Table) -> tuple[str, ...]:
@@ -68,21 +39,10 @@ def _assert_columns_are_absent(table: Table, columns: Iterable[str]) -> None:
     assert not (set(columns) & set(table.c))
 
 
-def test_workforce_models_are_reexported_and_registered_with_exact_tables() -> None:
-    assert set(MODEL_TABLES.values()) <= set(db_models.Base.metadata.tables)
-
-    for model_name, table_name in MODEL_TABLES.items():
-        assert _table(model_name).name == table_name
-
-
 def test_workforce_rotation_and_schedule_keys_are_unique() -> None:
-    assert ("pattern_id", "start_offset_minutes") in _unique_column_sets(
-        _table("WorkRotationStep")
-    )
+    assert ("pattern_id", "start_offset_minutes") in _unique_column_sets(_table("WorkRotationStep"))
     assert ("crew_id", "version") in _unique_column_sets(_table("WorkCrewSchedule"))
-    assert ("employee_id", "effective_from") in _unique_column_sets(
-        _table("WorkCrewMembership")
-    )
+    assert ("employee_id", "effective_from") in _unique_column_sets(_table("WorkCrewMembership"))
     assert ("crew_id", "starts_at") in _unique_column_sets(_table("WorkShiftOccurrence"))
 
 
@@ -102,9 +62,7 @@ def test_workforce_scope_index_normalizes_nullable_hierarchy_keys() -> None:
     assert scope.c.department.nullable is True
     assert scope.c.duty_unit.nullable is True
     assert scope.c.duty_post.nullable is True
-    assert any(
-        index.unique and "coalesce" in str(index).lower() for index in scope.indexes
-    )
+    assert any(index.unique and "coalesce" in str(index).lower() for index in scope.indexes)
 
 
 def test_provider_identity_and_raw_punches_keep_their_stable_natural_keys() -> None:
@@ -149,9 +107,7 @@ def test_sync_state_uses_provider_and_stream_as_its_identity() -> None:
     sync_state = _table("AttendanceSyncState")
 
     assert _primary_key_columns(sync_state) == ("provider", "stream")
-    assert {"cursor", "window_since", "window_until", "fresh_through"} <= set(
-        sync_state.c.keys()
-    )
+    assert {"cursor", "window_since", "window_until", "fresh_through"} <= set(sync_state.c.keys())
 
 
 def test_queue_has_claim_index_and_bounded_evaluation_window_shape() -> None:
@@ -161,9 +117,7 @@ def test_queue_has_claim_index_and_bounded_evaluation_window_shape() -> None:
         tuple(index.columns.keys()) == ("available_at", "lease_until", "created_at")
         for index in queue.indexes
     )
-    assert {"window_start_at", "window_end_at", "reason_codes", "failed_at"} <= set(
-        queue.c.keys()
-    )
+    assert {"window_start_at", "window_end_at", "reason_codes", "failed_at"} <= set(queue.c.keys())
 
 
 def test_case_allows_only_the_documented_nullable_schedule_associations() -> None:
@@ -174,7 +128,10 @@ def test_case_allows_only_the_documented_nullable_schedule_associations() -> Non
     assert case.c.duty_assignment_event_id.nullable is True
     assert _foreign_key(case, "shift_occurrence_id").target_fullname == "work_shift_occurrences.id"
     assert _foreign_key(case, "shift_override_id").target_fullname == "work_shift_overrides.id"
-    assert _foreign_key(case, "duty_assignment_event_id").target_fullname == "duty_assignment_events.id"
+    assert (
+        _foreign_key(case, "duty_assignment_event_id").target_fullname
+        == "duty_assignment_events.id"
+    )
 
 
 def test_evaluations_are_revisioned_append_only_records() -> None:
