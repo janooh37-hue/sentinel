@@ -20,7 +20,8 @@ export type Tab =
   | 'armory'
 
 interface Counts {
-  documents: number
+  /** Authorized books + eligible filed PDFs; null hides the chip badge while vault data is unavailable. */
+  documents: number | null
   leaves: string
   /** Absence days recorded this calendar year (stats.absence_days). */
   absences: number

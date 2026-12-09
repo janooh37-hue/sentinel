@@ -11682,6 +11682,8 @@ export interface components {
              * Format: binary
              */
             upload: string;
+            /** Document Name */
+            document_name?: string | null;
         };
         /** Body_upload_vehicle_document_api_v1_permits__permit_id__vehicles__vehicle_id__document_post */
         Body_upload_vehicle_document_api_v1_permits__permit_id__vehicles__vehicle_id__document_post: {
@@ -20439,7 +20441,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "uae_id" | "passport" | "other" | "leaves" | "violations";
+            kind: "uae_id" | "passport" | "other" | "leaves" | "violations" | "profile_pdfs";
             /** Size Bytes */
             size_bytes: number;
             /**
@@ -20460,7 +20462,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "uae_id" | "passport" | "other" | "leaves" | "violations";
+            kind: "uae_id" | "passport" | "other" | "leaves" | "violations" | "profile_pdfs";
             /** Filename */
             filename: string;
             /** Path */
@@ -20478,7 +20480,8 @@ export interface components {
          * @description Tree returned by ``GET /employees/{id}/vault``.
          *
          *     Each key is a :class:`VaultKind` and the value is the file list. Order is
-         *     stable: ``uae_id``, ``passport``, ``other``, ``leaves``, ``violations``.
+         *     stable: ``uae_id``, ``passport``, ``other``, ``leaves``, ``violations``,
+         *     ``profile_pdfs``.
          */
         VaultTree: {
             /** Employee Id */

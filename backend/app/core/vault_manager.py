@@ -6,6 +6,7 @@ move-only operation, not a rewrite:
     documents/uae_id/
     documents/passport/
     documents/other/
+    documents/profile_pdfs/
     leaves/
     violations/
 
@@ -27,12 +28,13 @@ from app.core.constants import (
     ALLOWED_DOC_EXTS,
     DOC_CATEGORY_OTHER,
     DOC_CATEGORY_PASSPORT,
+    DOC_CATEGORY_PROFILE_PDFS,
     DOC_CATEGORY_UAE_ID,
     FORM_TYPE_SUBFOLDER,
 )
 
 _DOC_CATEGORIES: Final[frozenset[str]] = frozenset(
-    {DOC_CATEGORY_UAE_ID, DOC_CATEGORY_PASSPORT, DOC_CATEGORY_OTHER}
+    {DOC_CATEGORY_UAE_ID, DOC_CATEGORY_PASSPORT, DOC_CATEGORY_OTHER, DOC_CATEGORY_PROFILE_PDFS}
 )
 _LEAF_FOLDERS: Final[frozenset[str]] = frozenset({"leaves", "violations"})
 
@@ -69,6 +71,7 @@ class Vault:
             "documents/uae_id",
             "documents/passport",
             "documents/other",
+            "documents/profile_pdfs",
             "leaves",
             "violations",
         ):
@@ -77,23 +80,27 @@ class Vault:
 
     # --- Path resolution -------------------------------------------------
 
-    def path(self, g_number: str, kind: str) -> Path:
-        """Resolve the directory for a given file *kind*.
+    def folder_path(self, g_number: str, kind: str) -> Path:
+        """Compute the directory for a given file *kind* without creating folders.
 
         Accepts:
-          * ``"uae_id"`` / ``"passport"`` / ``"other"`` → documents subfolder.
+          * ``"uae_id"`` / ``"passport"`` / ``"other"`` / ``"profile_pdfs"`` → documents subfolder.
           * ``"leaves"`` / ``"violations"`` → top-level subfolder.
 
         Unknown kinds fall back to ``documents/other`` to match v3 behaviour
         (which silently grouped unmapped categories there).
         """
-        self.ensure_folder(g_number)
         base = self.emp_root(g_number)
         if kind in _DOC_CATEGORIES:
             return base / "documents" / kind
         if kind in _LEAF_FOLDERS:
             return base / kind
         return base / "documents" / DOC_CATEGORY_OTHER
+
+    def path(self, g_number: str, kind: str) -> Path:
+        """Resolve and ensure the directory for a given file *kind*."""
+        self.ensure_folder(g_number)
+        return self.folder_path(g_number, kind)
 
     def form_output_dir(self, g_number: str, form_type: str) -> Path | None:
         """Return the per-employee output folder for a Personnel-Affairs form.

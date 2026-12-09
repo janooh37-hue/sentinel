@@ -1,5 +1,5 @@
 import type { DocViewerItem } from '@/components/ui/document-viewer-dialog'
-import { api } from '@/lib/api'
+import { api, type VaultEntry } from '@/lib/api'
 
 export interface PreviewDoc {
   id: number
@@ -14,5 +14,16 @@ export function generatedDocViewerItem(doc: PreviewDoc): DocViewerItem {
     pdfBase64Url: `${pdfUrl}&encoding=base64`,
     openUrl: pdfUrl,
     downloadUrl: pdfUrl,
+  }
+}
+
+export function vaultPdfViewerItem(employeeId: string, entry: VaultEntry): DocViewerItem {
+  const downloadUrl = api.vaultDownloadUrl(employeeId, entry.kind, entry.filename)
+  return {
+    name: entry.filename,
+    kind: 'pdf',
+    pdfBase64Url: api.vaultBase64Url(employeeId, entry.kind, entry.filename),
+    openUrl: downloadUrl,
+    downloadUrl,
   }
 }

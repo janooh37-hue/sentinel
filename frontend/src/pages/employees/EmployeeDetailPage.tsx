@@ -46,6 +46,7 @@ import { ActivityTab } from './tabs/ActivityTab'
 import { ArmoryTab } from './tabs/ArmoryTab'
 import { AttendanceTab } from './tabs/AttendanceTab'
 import { DocumentsTab } from './tabs/DocumentsTab'
+import { eligibleFiledPdfs } from './tabs/profilePdfNaming'
 import { LeavesTab } from './tabs/LeavesTab'
 import { MessagesTab } from './tabs/MessagesTab'
 import { ProfileTab } from './tabs/ProfileTab'
@@ -210,6 +211,16 @@ export function EmployeeDetailPage(): React.JSX.Element {
     queryFn: () => api.getEmployeeDetail(id!),
     enabled: !!id,
   })
+  const {
+    data: vaultTree,
+    isLoading: vaultLoading,
+    isError: vaultError,
+    refetch: refetchVault,
+  } = useQuery({
+    queryKey: ['vault', id],
+    queryFn: () => api.getVault(id!),
+    enabled: !!id,
+  })
   const statusOpen = action === 'status' && has('employees.edit')
   const recentPreviewDocs: PreviewDoc[] = data?.recent_documents.map((doc) => ({
     id: doc.id,
@@ -273,6 +284,13 @@ export function EmployeeDetailPage(): React.JSX.Element {
   const statusText = statusDetailText(t, data.employee)
   const photoSrc = `/api/v1/employees/${encodeURIComponent(data.employee.id)}/photo?v=${data.employee.photo_version ?? ''}`
   const leavesBadge = formatCompactDays(data.stats.leaves_taken_days, i18n.language)
+  const vaultReady =
+    !vaultLoading &&
+    !vaultError &&
+    vaultTree !== undefined &&
+    vaultTree.employee_id === data.employee.id
+  const filedPdfs = vaultReady ? eligibleFiledPdfs(vaultTree, data.employee.id) : []
+  const documentsChipCount = vaultReady ? data.stats.documents + filedPdfs.length : null
 
   const handleEdit = (): void => {
     void navigate(`/employees/${encodeURIComponent(data.employee.id)}/edit`)
@@ -505,7 +523,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
             <EmployeeTabChips
               active={tab}
               counts={{
-                documents: data.stats.documents,
+                documents: documentsChipCount,
                 leaves: leavesBadge,
                 absences: data.stats.absence_days,
                 violations: data.stats.violations,
@@ -530,9 +548,17 @@ export function EmployeeDetailPage(): React.JSX.Element {
             )}
             {tab === 'documents' && (
               <DocumentsTab
+                key={data.employee.id}
+                employeeId={data.employee.id}
                 docs={data.recent_documents}
                 employeeName={name}
                 totalCount={data.stats.documents}
+                filedPdfs={filedPdfs}
+                vaultLoading={vaultLoading}
+                vaultError={vaultError}
+                onRetryVault={() => {
+                  void refetchVault()
+                }}
                 onPreviewDocs={openDocPreview}
               />
             )}

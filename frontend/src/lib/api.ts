@@ -592,10 +592,7 @@ export interface DutyTransferResult {
 
 export type VaultTree = components['schemas']['VaultTree']
 export type VaultEntry = components['schemas']['VaultEntry']
-// Pydantic's ``Literal`` collapses into an inline union when OpenAPI generates
-// the schema, so ``VaultKind`` doesn't get its own component entry. We hand-
-// mirror it here and keep it in sync with `schemas/vault_file.py::VaultKind`.
-export type VaultKind = 'uae_id' | 'passport' | 'other' | 'leaves' | 'violations'
+export type VaultKind = VaultEntry['kind']
 
 export type HealthResponse =
   paths['/api/v1/system/health']['get']['responses']['200']['content']['application/json']
@@ -1307,6 +1304,13 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   EMPLOYEE_ID_TAKEN: 'employees.idChange.takenError',
   EMPLOYEE_ID_REASON_INVALID: 'employees.idChange.reasonInvalid',
   EMPLOYEE_ID_VAULT_CONFLICT: 'employees.idChange.vaultConflict',
+  VAULT_EMPTY_FILE: 'employee.docs.errors.emptyFile',
+  VAULT_FILE_TOO_LARGE: 'employee.docs.errors.fileTooLarge',
+  VAULT_BAD_EXTENSION: 'employee.docs.errors.badExtension',
+  VAULT_PDF_ONLY: 'employee.docs.errors.pdfOnly',
+  VAULT_INVALID_PDF: 'employee.docs.errors.invalidPdf',
+  VAULT_BAD_FILENAME: 'employee.docs.errors.badFilename',
+  VAULT_FILENAME_TOO_LONG: 'employee.docs.errors.filenameTooLong',
   DUTY_EMPLOYEE_DEPARTED: 'dutyLocations.transfer.departedError',
   EMAIL_RECIPIENT_REQUIRED: 'compose.toRequired',
   EMAIL_SUBJECT_REQUIRED: 'compose.subjectRequired',
@@ -2329,10 +2333,18 @@ export const api = {
   // --- vault ---
   getVault: (employeeId: string) =>
     request<VaultTree>('GET', `/employees/${encodeURIComponent(employeeId)}/vault`),
-  uploadVaultFile: (employeeId: string, kind: VaultKind, file: File) => {
+  uploadVaultFile: (
+    employeeId: string,
+    kind: VaultKind,
+    file: File,
+    documentName?: string,
+  ) => {
     const form = new FormData()
     form.append('kind', kind)
     form.append('file', file)
+    if (documentName !== undefined) {
+      form.append('document_name', documentName)
+    }
     return multipart<VaultEntry>(`/employees/${encodeURIComponent(employeeId)}/vault/upload`, form)
   },
   deleteVaultFile: (employeeId: string, kind: VaultKind, filename: string) =>

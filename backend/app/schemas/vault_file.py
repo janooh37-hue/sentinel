@@ -11,7 +11,7 @@ from app.schemas._base import ORMBase
 
 # Vault subfolders exposed via the API. Must mirror the directories created by
 # ``app.core.vault_manager.Vault.ensure_folder``.
-VaultKind = Literal["uae_id", "passport", "other", "leaves", "violations"]
+VaultKind = Literal["uae_id", "passport", "other", "leaves", "violations", "profile_pdfs"]
 
 
 class VaultFileCreate(BaseModel):
@@ -55,7 +55,8 @@ class VaultTree(BaseModel):
     """Tree returned by ``GET /employees/{id}/vault``.
 
     Each key is a :class:`VaultKind` and the value is the file list. Order is
-    stable: ``uae_id``, ``passport``, ``other``, ``leaves``, ``violations``.
+    stable: ``uae_id``, ``passport``, ``other``, ``leaves``, ``violations``,
+    ``profile_pdfs``.
     """
 
     employee_id: str

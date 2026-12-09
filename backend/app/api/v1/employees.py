@@ -664,9 +664,16 @@ async def upload_to_vault(
     _user: Annotated[User, Depends(require_capability("employees.vault.manage"))],
     kind: Annotated[str, Form()],
     upload: Annotated[UploadFile, File(alias="file")],
+    document_name: Annotated[str | None, Form()] = None,
 ) -> VaultEntry:
     employee_service.get_employee(db, employee_id)
-    data = await upload.read()
+    is_profile_pdf = kind == vault_service.PROFILE_PDF_KIND
+    data = (
+        await upload.read(vault_service.MAX_UPLOAD_BYTES + 1)
+        if is_profile_pdf
+        else await upload.read()
+    )
+    raw_filename = upload.filename or "" if is_profile_pdf else upload.filename or "upload"
     owns_transaction = begin_immediate_if_idle(db)
     try:
         # A correction may have moved this employee while the upload was read.
@@ -674,7 +681,16 @@ async def upload_to_vault(
             raise NotFoundError(
                 "EMPLOYEE_NOT_FOUND", f"Employee {employee_id!r} does not exist", id=employee_id
             )
-        entry = vault_service.save_upload(employee_id, kind, upload.filename or "upload", data)
+        if document_name is not None:
+            entry = vault_service.save_upload(
+                employee_id,
+                kind,
+                raw_filename,
+                data,
+                document_name=document_name,
+            )
+        else:
+            entry = vault_service.save_upload(employee_id, kind, raw_filename, data)
     finally:
         if owns_transaction:
             db.rollback()

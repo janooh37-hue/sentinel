@@ -50007,6 +50007,17 @@
             "type": "string",
             "format": "binary",
             "title": "Upload"
+          },
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name"
           }
         },
         "type": "object",
@@ -77940,7 +77951,8 @@
               "passport",
               "other",
               "leaves",
-              "violations"
+              "violations",
+              "profile_pdfs"
             ],
             "title": "Kind"
           },
@@ -77986,7 +77998,8 @@
               "passport",
               "other",
               "leaves",
-              "violations"
+              "violations",
+              "profile_pdfs"
             ],
             "title": "Kind"
           },
@@ -78046,7 +78059,8 @@
                 "passport",
                 "other",
                 "leaves",
-                "violations"
+                "violations",
+                "profile_pdfs"
               ]
             },
             "type": "object",
@@ -78059,7 +78073,7 @@
           "folders"
         ],
         "title": "VaultTree",
-        "description": "Tree returned by ``GET /employees/{id}/vault``.\n\nEach key is a :class:`VaultKind` and the value is the file list. Order is\nstable: ``uae_id``, ``passport``, ``other``, ``leaves``, ``violations``."
+        "description": "Tree returned by ``GET /employees/{id}/vault``.\n\nEach key is a :class:`VaultKind` and the value is the file list. Order is\nstable: ``uae_id``, ``passport``, ``other``, ``leaves``, ``violations``,\n``profile_pdfs``."
       },
       "VehicleAccidentCreate": {
         "properties": {

@@ -195,6 +195,7 @@ EMPLOYEE_STATUS_LIST: Final[tuple[str, ...]] = (
 DOC_CATEGORY_UAE_ID: Final[str] = "uae_id"
 DOC_CATEGORY_PASSPORT: Final[str] = "passport"
 DOC_CATEGORY_OTHER: Final[str] = "other"
+DOC_CATEGORY_PROFILE_PDFS: Final[str] = "profile_pdfs"
 DOC_CATEGORIES: Final[tuple[tuple[str, str], ...]] = (
     (DOC_CATEGORY_UAE_ID, "UAE ID - الهوية الإماراتية"),
     (DOC_CATEGORY_PASSPORT, "Passport - جواز السفر"),
