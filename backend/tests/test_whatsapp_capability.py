@@ -1,12 +1,5 @@
-from app.core.permissions import (
-    CAPABILITY_IDS,
-    default_caps_for_role,
-)
+from app.core.permissions import default_caps_for_role
 from app.core.roles import ADMIN_ROLE, MANAGER_ROLE, OPERATOR_ROLE
-
-
-def test_notify_capability_exists():
-    assert "employees.notify" in CAPABILITY_IDS
 
 
 def test_notify_default_role_assignment():

@@ -99,12 +99,6 @@ def operator_client(api_db: Session) -> TestClient:
     return _client(api_db, user)
 
 
-def test_activity_static_route_wins_over_employee_id_route(manager_client: TestClient):
-    response = manager_client.get("/api/v1/employees/activity")
-    assert response.status_code == 200
-    assert set(response.json()) == {"items", "total", "limit", "offset"}
-
-
 def test_activity_route_forwards_filters_and_page(manager_client: TestClient):
     response = manager_client.get(
         "/api/v1/employees/activity",

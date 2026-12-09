@@ -5,27 +5,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from docx import Document as DocxDocument
-
-# ---------------------------------------------------------------------------
-# Helpers to create a minimal retokenizable docx
-# ---------------------------------------------------------------------------
-
-
-def _write_retokenizable_docx(path: Path) -> None:
-    doc = DocxDocument()
-    doc.add_paragraph("الرقم: 1/2026")
-    doc.add_paragraph("التاريخ: 01-01-2026")
-    doc.add_paragraph("السيد / اختبار")
-    doc.add_paragraph("الموضوع: موضوع تجريبي للاختبار الوظيفي")
-    doc.add_paragraph("نص الكتاب العام هنا للاختبار الوظيفي.")
-    footer = doc.sections[0].footer
-    run = footer.paragraphs[0].add_run("G-0000")
-    from docx.shared import Pt
-
-    run.font.size = Pt(9)
-    doc.save(str(path))
-
 
 def test_list_word_templates_api_kind(tmp_path, monkeypatch):
     """GET /books/word-templates propagates kind to the JSON response."""
@@ -99,28 +78,10 @@ def _import_build_script():
     return importlib.import_module("scripts.build_base_templates")
 
 
-def test_build_base_templates_creates_files(tmp_path):
-    """build_templates(output_dir) produces only base_table.docx."""
+def test_build_base_templates_creates_valid_table_template(tmp_path):
     mod = _import_build_script()
     mod.build_templates(tmp_path)
     assert not (tmp_path / "base_text.docx").exists()
-    assert (tmp_path / "base_table.docx").is_file()
-
-
-def test_build_base_templates_validate(tmp_path):
-    """The produced table template passes validation."""
-    mod = _import_build_script()
-    mod.build_templates(tmp_path)
-
-    from app.core.book_template_retokenize import validate_book_template
-
-    validate_book_template(tmp_path / "base_table.docx")
-
-
-def test_build_base_templates_check_flag(tmp_path):
-    """check_templates(dir) returns True when the table template validates."""
-    mod = _import_build_script()
-    mod.build_templates(tmp_path)
     assert mod.check_templates(tmp_path) is True
 
 

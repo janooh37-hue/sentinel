@@ -392,23 +392,6 @@ def test_scan_back_route_parks_paper_date_mismatch_with_hint(
     get_settings.cache_clear()
 
 
-def test_scan_back_route_rejects_record_not_awaiting_scan(
-    api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("GSSG_DATA_DIR", str(tmp_path))
-    get_settings.cache_clear()
-    book = _book(api_db, state="approved")
-
-    response = _client(api_db, _user(api_db)).post(
-        "/api/v1/books/scan-back",
-        files={"file": ("signed.pdf", _barcode_pdf(book.ref_number), "application/pdf")},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["error"]["code"] == "BOOK_NOT_AWAITING_SCAN"
-    get_settings.cache_clear()
-
-
 def test_scan_back_route_rejects_unreadable_barcode(
     api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

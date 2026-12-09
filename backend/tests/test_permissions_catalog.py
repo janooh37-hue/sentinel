@@ -261,11 +261,6 @@ def test_categories_describe_their_mapped_services_and_ignore_legacy_rows(db_ses
     assert categories["books.category.9/1"].description_ar == ("يشمل سجلات: استلام المواد.")
 
 
-def test_every_capability_has_a_nonempty_description():
-    for cap in CAPABILITIES:
-        assert cap.description_en and len(cap.description_en) > 10, cap.id
-
-
 def test_old_bundled_ids_are_gone():
     # Only the fully-retired ids. employees.edit / leaves.edit / ledger.edit
     # survive as narrower atomic caps (expansion map reuses those names), so

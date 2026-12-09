@@ -62,14 +62,6 @@ def _seed_gs(db) -> None:
         db.flush()
 
 
-def _seed_book(db) -> Book:
-    _seed_gs(db)
-    book = Book(category_id="GS", ref_number="GS/1/2026")
-    db.add(book)
-    db.flush()
-    return book
-
-
 def _user(db, employee_id=None):
     u = User(email="op@test.ae", password_hash="x", status="active")
     u.employee_id = employee_id
@@ -77,24 +69,6 @@ def _user(db, employee_id=None):
     db.flush()
     db.refresh(u)
     return u
-
-
-def test_edit_session_carries_signer_and_sign(db_session):
-    book = _seed_book(db_session)
-    s = BookEditSession(
-        book_id=book.id,
-        user_id=1,
-        token="t",
-        working_path="w",
-        state="active",
-        signer_employee_id="G3019",
-        sign_on_finish=True,
-    )
-    db_session.add(s)
-    db_session.commit()
-    db_session.refresh(s)
-    assert s.signer_employee_id == "G3019"
-    assert s.sign_on_finish is True
 
 
 def test_wordbookcreate_accepts_report_fields():

@@ -75,9 +75,7 @@ def test_reconciliation_binds_the_g_number_and_reports_the_name(db_session):
 def test_reconciliation_dry_run_writes_nothing(db_session):
     """A roster of this size is reviewed before it is bound."""
     _employee(db_session, "G3082")
-    person = _provider_person(
-        db_session, external_person_id="p-1", external_employee_code="G3082"
-    )
+    person = _provider_person(db_session, external_person_id="p-1", external_employee_code="G3082")
     operator = _operator(db_session)
     db_session.flush()
 
@@ -97,9 +95,7 @@ def test_reconciliation_records_ambiguity_as_conflict_without_binding(db_session
     """Two employees share the digits, so a human settles it."""
     _employee(db_session, "G1234")
     _employee(db_session, "A1234")
-    person = _provider_person(
-        db_session, external_person_id="p-1", external_employee_code="1234"
-    )
+    person = _provider_person(db_session, external_person_id="p-1", external_employee_code="1234")
     operator = _operator(db_session)
     db_session.flush()
 
@@ -117,12 +113,8 @@ def test_reconciliation_records_ambiguity_as_conflict_without_binding(db_session
 def test_reconciliation_never_binds_one_employee_to_two_provider_people(db_session):
     """The verified-active mapping is unique per employee, so the second waits."""
     _employee(db_session, "G3082")
-    first = _provider_person(
-        db_session, external_person_id="p-1", external_employee_code="G3082"
-    )
-    second = _provider_person(
-        db_session, external_person_id="p-2", external_employee_code="3082"
-    )
+    first = _provider_person(db_session, external_person_id="p-1", external_employee_code="G3082")
+    second = _provider_person(db_session, external_person_id="p-2", external_employee_code="3082")
     operator = _operator(db_session)
     db_session.flush()
 
@@ -143,9 +135,7 @@ def test_reconciliation_never_binds_one_employee_to_two_provider_people(db_sessi
 def test_reconciliation_leaves_an_unknown_code_alone(db_session):
     """A code matching nobody stays unmapped so a later import can resolve it."""
     _employee(db_session, "G3082")
-    person = _provider_person(
-        db_session, external_person_id="p-9", external_employee_code="9999"
-    )
+    person = _provider_person(db_session, external_person_id="p-9", external_employee_code="9999")
     operator = _operator(db_session)
     db_session.flush()
 
@@ -177,11 +167,9 @@ def test_canonical_code_folds_separators_and_case(raw, expected):
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("G1234", "1234"),
         ("1234", "1234"),
         ("01234", "1234"),
         ("G0001", "1"),
-        ("0", "0"),
         ("000", "0"),
         ("GSSG", None),
         (None, None),

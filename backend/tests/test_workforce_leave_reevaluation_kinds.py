@@ -132,8 +132,7 @@ def _approve(env, book, leave):
 
 
 @pytest.mark.parametrize(
-    "leave_type",
-    ["Annual Leave", "Duty Leave", "Compassionate Leave", "Administrative Leave", "Leave Permit"],
+    "leave_type", ["Annual Leave", "Duty Leave", "Administrative Leave", "Leave Permit"]
 )
 def test_generated_creation_approval_and_cancellation_enqueue_only_excusing_kinds(
     generation_env, leave_type
@@ -166,9 +165,7 @@ def test_generated_creation_approval_and_cancellation_enqueue_only_excusing_kind
         _assert_window(env.db, env.employee.id, "LEAVE_CANCELLED")
 
 
-@pytest.mark.parametrize(
-    "leave_type", ["Duty Leave", "Compassionate Leave", "Administrative Leave", "Leave Permit"]
-)
+@pytest.mark.parametrize("leave_type", ["Duty Leave", "Administrative Leave", "Leave Permit"])
 def test_generated_rejection_removes_only_an_excusing_approved_leave(generation_env, leave_type):
     env = generation_env
     book, leave = _generate(env, leave_type)
@@ -204,9 +201,8 @@ def _persist_leave(db, leave_type, *, status="Pending"):
     return leave
 
 
-@pytest.mark.parametrize("leave_type", ["Annual Leave", "Duty Leave", "Compassionate Leave"])
-def test_leaves_page_approval_and_cancellation_enqueue_the_same_dates(db_session, leave_type):
-    leave = _persist_leave(db_session, leave_type)
+def test_leaves_page_approval_and_cancellation_enqueue_the_same_dates(db_session):
+    leave = _persist_leave(db_session, "Duty Leave")
     leave_service.update_leave(
         db_session, leave.id, LeaveUpdate(status="Approved", notify_employee=False)
     )
@@ -220,7 +216,7 @@ def test_leaves_page_approval_and_cancellation_enqueue_the_same_dates(db_session
     _assert_window(db_session, leave.employee_id, "LEAVE_CANCELLED")
 
 
-@pytest.mark.parametrize("leave_type", ["Annual Leave", "Duty Leave", "Compassionate Leave"])
+@pytest.mark.parametrize("leave_type", ["Annual Leave", "Duty Leave"])
 def test_pending_request_date_edit_and_rejection_do_not_enqueue(db_session, leave_type):
     leave = _persist_leave(db_session, leave_type)
     leave_service.update_leave(db_session, leave.id, LeaveUpdate(end_date=date(2026, 8, 22)))

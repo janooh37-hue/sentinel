@@ -83,16 +83,9 @@ def test_post_creates_one_row_per_day(client, db_session):
     assert [row["date"] for row in body["created"]] == ["2026-07-09", "2026-07-10", "2026-07-11"]
     assert body["skipped_off_roster"] == []
     assert all(row["note"] == "no call" for row in body["created"])
-    assert db_session.query(Absence).count() == 3
-
-
-def test_post_stamps_the_acting_user(client, db_session):
-    client.post(
-        "/api/v1/employees/G1001/absences",
-        json={"start_date": "2026-07-09", "end_date": "2026-07-09"},
-    )
-    row = db_session.query(Absence).one()
-    assert row.created_by == client.user_id
+    rows = db_session.query(Absence).all()
+    assert len(rows) == 3
+    assert {row.created_by for row in rows} == {client.user_id}
 
 
 def test_post_skips_and_reports_off_roster_days(client, api_db):
@@ -130,7 +123,10 @@ def test_post_reports_days_on_leave(client, db_session):
     )
 
     assert response.status_code == 201
-    assert response.json()["skipped_on_leave"] == ["2026-07-10"]
+    body = response.json()
+    assert [row["date"] for row in body["created"]] == ["2026-07-09", "2026-07-11"]
+    assert body["skipped_on_leave"] == ["2026-07-10"]
+    assert body["skipped_off_roster"] == []
 
 
 def test_post_is_idempotent_per_day(client, db_session):
@@ -212,11 +208,10 @@ def test_delete_range_rejects_an_inverted_range(client):
 
 
 def test_put_episode_redraws_the_row(client, db_session):
-    created = client.post(
-        "/api/v1/employees/G1001/absences",
-        json={"start_date": "2026-07-09", "end_date": "2026-07-11", "note": "a"},
+    db_session.add_all(
+        Absence(employee_id="G1001", date=date(2026, 7, day), note="a") for day in (9, 10, 11)
     )
-    assert created.status_code == 201
+    db_session.commit()
 
     response = client.put(
         "/api/v1/employees/G1001/absences/episodes",
@@ -242,6 +237,7 @@ def test_put_episode_redraws_the_row(client, db_session):
         date(2026, 7, 12),
     ]
     assert [row.note for row in rows] == ["b", "b", "b"]
+    assert {row.created_by for row in rows} == {client.user_id}
 
 
 def test_get_episodes_merges_touching_days_and_stamps_the_employee(client):

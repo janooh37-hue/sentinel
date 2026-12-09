@@ -121,6 +121,7 @@ def test_sql_filter_agrees_with_the_python_resolver(db_session: Session) -> None
     """The rule has two expressions (SQL + Python). They must partition the
     same set of records identically, for every service and for Other."""
     _seed(db_session)
+    matched = 0
     for service_id in [*SERVICE_IDS, OTHER_SERVICE_ID]:
         rows, _total, _ = book_service.list_books(db_session, service_id=service_id, limit=500)
         by_sql = {r.ref_number for r in rows}
@@ -130,6 +131,9 @@ def test_sql_filter_agrees_with_the_python_resolver(db_session: Session) -> None
             if resolve_service(subject, template_id, versioned=versioned) == service_id
         }
         assert by_sql == by_python, f"mismatch for {service_id!r}"
+        assert len(rows) == len(by_python), f"duplicate rows for {service_id!r}"
+        matched += len(rows)
+    assert matched == len(FIXTURES)
 
 
 def test_fixture_table_matches_the_python_resolver() -> None:
@@ -145,15 +149,6 @@ def test_fixture_table_matches_the_python_resolver() -> None:
         assert resolve_service(subject, template_id, versioned=versioned) == expected, (
             f"{ref}: expected {expected!r}"
         )
-
-
-def test_every_fixture_lands_in_exactly_one_bucket(db_session: Session) -> None:
-    _seed(db_session)
-    seen: list[str] = []
-    for service_id in [*SERVICE_IDS, OTHER_SERVICE_ID]:
-        rows, _total, _ = book_service.list_books(db_session, service_id=service_id, limit=500)
-        seen.extend(r.ref_number for r in rows)
-    assert sorted(seen) == sorted(ref for ref, *_rest in FIXTURES)
 
 
 def test_multi_version_book_resolves_by_newest_version(db_session: Session) -> None:
