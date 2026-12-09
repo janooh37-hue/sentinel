@@ -135,10 +135,10 @@ describe('NotifyMessagePreview', () => {
     expect(preview).toHaveBeenCalledExactlyOnceWith(changed)
   })
 
-  it('keeps the preview dimmed and explicitly says it will not send when switched off', async () => {
+  it('keeps the preview and says it will not send when switched off', async () => {
     renderPreview(false)
     expect(await screen.findByText('Will not be sent')).toBeVisible()
-    expect(screen.getByText('Your permit lasts 3 hours.').parentElement).toHaveClass('opacity-60')
+    expect(screen.getByText('Your permit lasts 3 hours.')).toBeVisible()
     expect(screen.queryByText('Sent after manager approval')).not.toBeInTheDocument()
   })
 

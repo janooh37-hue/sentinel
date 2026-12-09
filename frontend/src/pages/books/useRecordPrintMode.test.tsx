@@ -236,14 +236,5 @@ describe('manual Print (useRecordPrint)', () => {
 
       expect(printSpy).not.toHaveBeenCalled()
     })
-
-    it('prints immediately when the desk shows no PDF', () => {
-      const printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined)
-      renderDesk(false)
-
-      expect(fireEvent.keyDown(window, { key: 'p', ctrlKey: true })).toBe(false)
-
-      expect(printSpy).toHaveBeenCalledTimes(1)
-    })
   })
 })

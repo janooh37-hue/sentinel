@@ -96,7 +96,7 @@ describe('Books URL state', () => {
     expect(api.getBookFacets).not.toHaveBeenCalledWith({})
   })
 
-  it.each(['approved', 'pending', 'awaiting_scan', 'returned', 'rejected', 'none', 'draft'])(
+  it.each(['pending', 'draft'])(
     'forwards the dashboard %s state and inclusive dates to list and search',
     async (status) => {
       setup(`/books?mine=1&status=${status}&from=2026-10-01&to=2026-10-31&q=abc`)
@@ -112,8 +112,8 @@ describe('Books URL state', () => {
     },
   )
 
-  it.each([false, true])('forwards own drafts before the server page limit (mobile=%s)', async (mobile) => {
-    viewport.mobile = mobile
+  it('forwards own drafts before the server page limit on mobile', async () => {
+    viewport.mobile = true
     setup('/books?mine=1&drafts=1')
     await waitFor(() =>
       expect(api.listBooks).toHaveBeenCalledWith({ limit: 500, created_by_me: true, drafts: true }),

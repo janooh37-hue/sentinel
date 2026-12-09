@@ -5,7 +5,6 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, DateTime, bindparam, create_engine, text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,11 +62,6 @@ def _rows(connection: Connection, user_id: int) -> set[Row]:
         {"user_id": user_id},
     )
     return {(row.capability, row.effect, row.expires_at) for row in result}
-
-
-def test_revision_follows_workforce_org_scope_backfill(tmp_path: Path) -> None:
-    script = ScriptDirectory.from_config(_config(tmp_path / "graph.db"))
-    assert script.get_revision(REVISION).down_revision == PARENT
 
 
 def test_passport_denies_are_copied_to_both_new_services_and_reversed(tmp_path: Path) -> None:

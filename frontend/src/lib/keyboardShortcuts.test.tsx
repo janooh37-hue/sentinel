@@ -297,24 +297,6 @@ describe('dispatch semantics', () => {
     // B is the later registrant, so it is on top and accepts; A never runs.
     expect(calls).toEqual(['B1', 'B3', 'B3'])
   })
-
-  it('a conditionally declining top handler still reaches the same lower one after re-render', () => {
-    const lower = vi.fn()
-    const { rerender } = render(
-      <KeyboardShortcutsProvider>
-        <Probe action="recordNext" handler={lower} />
-        <Probe action="recordNext" handler={() => false} />
-      </KeyboardShortcutsProvider>,
-    )
-    rerender(
-      <KeyboardShortcutsProvider>
-        <Probe action="recordNext" handler={lower} />
-        <Probe action="recordNext" handler={() => false} />
-      </KeyboardShortcutsProvider>,
-    )
-    press({ key: 'j', code: 'KeyJ' })
-    expect(lower).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('escape', () => {

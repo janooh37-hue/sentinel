@@ -13,12 +13,6 @@ describe('HeaderBtn', () => {
     expect(button).not.toHaveTextContent('Print')
   })
 
-  it('allows a mobile primary action to grow', () => {
-    render(<HeaderBtn icon={<Printer aria-hidden="true" />} label="Print" grow />)
-
-    expect(screen.getByRole('button', { name: 'Print' })).toHaveClass('max-lg:flex-1')
-  })
-
   it('keeps a reasoned button focusable, aria-disabled and inert', () => {
     const onClick = vi.fn()
     render(

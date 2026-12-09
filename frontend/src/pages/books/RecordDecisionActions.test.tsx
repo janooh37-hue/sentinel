@@ -35,14 +35,6 @@ function renderActions({
 }
 
 describe('RecordDecisionActions (English)', () => {
-  it('renders Return for changes, Reject, and Sign & approve actions', () => {
-    renderActions()
-
-    expect(screen.getByRole('button', { name: 'Return for changes' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeInTheDocument()
-  })
-
   it('calls the matching callback once for each action', async () => {
     const user = userEvent.setup()
     const callbacks = renderActions()

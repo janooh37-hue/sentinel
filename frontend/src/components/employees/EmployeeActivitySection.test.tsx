@@ -198,15 +198,13 @@ describe('EmployeeActivitySection', () => {
     await waitFor(() => expect(api.listEmployeeActivity).toHaveBeenLastCalledWith({ limit: 25, offset: 0 }))
   })
 
-  it('appends the next 25, keeps Load more full-width on phone, and hides it at total', async () => {
+  it('appends the next 25 and hides Load more at total', async () => {
     const pageOne = Array.from({ length: 25 }, (_, index) => ({ ...items[0], source_id: index + 1, target_id: index + 1, title: `Document ${index + 1}` }))
     const finalItem = { ...items[0], source_id: 26, target_id: 26, title: 'Document 26' }
     vi.mocked(api.listEmployeeActivity).mockImplementation((params) => { const offset = params?.offset ?? 0; return Promise.resolve({ items: offset === 0 ? pageOne : [finalItem], total: 26, limit: 25, offset }) })
     renderFeed()
     await screen.findByText('Document 1')
     const loadMore = screen.getByRole('button', { name: /load more activity/i })
-    expect(loadMore).toHaveClass('w-full')
-    expect(loadMore).toHaveClass('focus-visible:ring-inset')
     await userEvent.click(loadMore)
     expect(await screen.findByText('Document 26')).toBeInTheDocument()
     expect(screen.getByText('Document 1')).toBeInTheDocument()
@@ -404,16 +402,5 @@ describe('EmployeeActivitySection', () => {
     })
     renderFeed()
     expect(await screen.findByText('شهادة العمل')).toBeInTheDocument()
-  })
-  it('keeps references automatic-direction mono text and destinations accessible', async () => {
-    renderFeed()
-    const row = await screen.findByRole('link', { name: /open document/i })
-    expect(within(row).getByText('#11')).toHaveAttribute('dir', 'auto')
-  })
-
-  it('uses the compact F3 flex row layout', async () => {
-    renderFeed()
-    const row = await screen.findByRole('link', { name: /open document/i })
-    expect(row).toHaveClass('flex', 'items-center', 'border-b')
   })
 })

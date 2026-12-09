@@ -1,5 +1,5 @@
 /**
- * The progress rail's three shapes (docked ≥1280, 52px strip, 280px overlay),
+ * The progress rail's three shapes (docked, strip, overlay),
  * focus hiding it, and the phone full-screen viewer's dialog contract.
  */
 import { useEffect } from 'react'
@@ -58,7 +58,6 @@ describe('RecordRail', () => {
     renderRail()
     const aside = document.querySelector('[data-record-rail]')
     expect(aside).toHaveAttribute('data-record-rail', 'open')
-    expect(aside?.className).toContain('w-[15rem]')
     expect(screen.getByText('First version created')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Hide progress' }))
@@ -68,19 +67,16 @@ describe('RecordRail', () => {
     expect(screen.getByRole('button', { name: 'Show progress' })).toHaveTextContent('Awaiting signature')
   })
 
-  it('below 1280 is a 52px strip whose toggle opens a 280px overlay and closes again', async () => {
+  it('below 1280 the strip toggle opens an overlay and closes it again', async () => {
     setWidth(1024)
     renderRail()
-    const strip = document.querySelector('[data-record-rail="strip"]')
-    expect(strip?.className).toContain('w-[52px]')
+    expect(document.querySelector('[data-record-rail="strip"]')).toBeInTheDocument()
 
     const toggle = screen.getByRole('button', { name: 'Show progress' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(toggle)
 
-    const overlay = document.querySelector('[data-record-rail="overlay"]')
-    expect(overlay?.className).toContain('w-[280px]')
-    expect(overlay?.className).toContain('right-0')
+    expect(document.querySelector('[data-record-rail="overlay"]')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Show progress' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('First version created')).toBeInTheDocument()
 

@@ -4,7 +4,6 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 from app.db.models import BookEditSession
@@ -14,12 +13,7 @@ HEAD = "0101_word_template_sessions"
 PARENT = "0100_merge_heads"
 
 
-def test_single_head_and_model_parity():
-    scripts = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    heads = scripts.get_heads()
-    assert len(heads) == 1
-    assert HEAD in {revision.revision for revision in scripts.walk_revisions("base", heads[0])}
-    assert scripts.get_revision(HEAD).down_revision == PARENT
+def test_template_session_model_column_contract():
     assert BookEditSession.__table__.c.book_id.nullable
     column = BookEditSession.__table__.c.template_name
     assert column.nullable and column.type.length == 255

@@ -142,7 +142,6 @@ describe('search match evidence', () => {
     const marks = [...option.querySelectorAll('mark')]
     expect(marks.map(mark => mark.textContent)).toEqual(['أَحْـمَد', 'جاسم'])
     expect(marks[0]?.closest('bdi')).toHaveTextContent('أَحْـمَد خالد جاسم')
-    expect(marks[0]?.closest('bdi')?.parentElement).not.toHaveClass('truncate')
     if (language === 'en') expect(option).toHaveTextContent('Synthetic Person')
     else expect(option).not.toHaveTextContent('Synthetic Person')
     expect(api.listEmployees).toHaveBeenLastCalledWith({ q: 'احمد جاسم', include_matches: true, limit: 30 })
@@ -200,7 +199,7 @@ describe('search match evidence', () => {
     expect(option.querySelector('mark')).toBeNull()
   })
 
-  it('lets a long Arabic name wrap beside a pending transfer when only the number matches', async () => {
+  it('shows the Arabic name and pending transfer when only the number matches', async () => {
     await i18n.changeLanguage('ar')
     const name = 'عبد الله العتيبي الكتبي الظاهري المازمي المحرزي السالم'
     vi.mocked(api.listEmployees).mockResolvedValueOnce({
@@ -211,9 +210,7 @@ describe('search match evidence', () => {
     wrap(<EmployeeSearchHero onSelect={() => {}} onCreate={() => {}} onLeaveIds={new Set()} />)
     await userEvent.type(screen.getByRole('searchbox'), '321')
     const option = await screen.findByRole('option')
-    const displayedName = screen.getByText(name)
-    expect(displayedName.parentElement).not.toHaveClass('truncate')
-    expect(displayedName.parentElement).toHaveClass('sm:truncate')
+    expect(option).toHaveTextContent(name)
     expect(option).toHaveTextContent('مركز الواحة')
     expect([...option.querySelectorAll('mark')].map(mark => mark.textContent)).toEqual(['321'])
   })

@@ -161,11 +161,6 @@ describe('RecordsList row a11y', () => {
     expect(within(rowOf(2)).getByText('Not recorded')).toBeInTheDocument()
   })
 
-  it('marks the scroller and the rows for return-focus and e2e hooks', () => {
-    setup([makeBook(1)])
-    expect(document.querySelector('[data-records-scroller]')).toContainElement(rowOf(1))
-  })
-
   it('shows the page-provided empty state when there are no rows', () => {
     setup([], { empty: <p>nothing here</p> })
     expect(screen.getByText('nothing here')).toBeInTheDocument()

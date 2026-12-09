@@ -133,45 +133,7 @@ describe('BookRecordPage — unified sign confirmation (mobile)', () => {
     vi.mocked(api.signBook).mockReset()
   })
 
-  it('the mobile inline panel sign control opens confirmation and confirms once', async () => {
-    vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
-    vi.mocked(api.signBook).mockResolvedValue(pendingFixture({ approval_state: 'approved' }) as never)
-    renderRecord(makeQc())
-
-    // Both the inline panel and the fixed dock render "Sign & approve" on
-    // mobile; take the first (inline, under the desk).
-    const signButtons = await screen.findAllByRole('button', { name: 'Sign & approve' })
-    expect(signButtons.length).toBeGreaterThanOrEqual(2)
-    await userEvent.click(signButtons[0])
-
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Sign & approve this record?')).toBeVisible()
-    const confirmBtns = screen.getAllByRole('button', { name: 'Sign & approve' })
-    await userEvent.click(confirmBtns[confirmBtns.length - 1])
-
-    await waitFor(() => expect(api.signBook).toHaveBeenCalledTimes(1))
-    expect(api.signBook).toHaveBeenCalledWith(48, 5)
-  })
-
-  it('the mobile dock sign control opens confirmation and confirms once', async () => {
-    vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
-    vi.mocked(api.signBook).mockResolvedValue(pendingFixture({ approval_state: 'approved' }) as never)
-    renderRecord(makeQc())
-
-    const signButtons = await screen.findAllByRole('button', { name: 'Sign & approve' })
-    // The dock is portalled last — take the last "Sign & approve" trigger.
-    await userEvent.click(signButtons[signButtons.length - 1])
-
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Sign & approve this record?')).toBeVisible()
-    const confirmBtns = screen.getAllByRole('button', { name: 'Sign & approve' })
-    await userEvent.click(confirmBtns[confirmBtns.length - 1])
-
-    await waitFor(() => expect(api.signBook).toHaveBeenCalledTimes(1))
-    expect(api.signBook).toHaveBeenCalledWith(48, 5)
-  })
-
-  it.each(['inline', 'dock'])('the mobile %s confirmation collects branch notes', async (surface) => {
+  it.each(['inline', 'dock'])('the mobile %s sign control opens confirmation and signs once with branch notes', async (surface) => {
     const branch = { id: 1, step_order: 0, stage_label: 'branch_manager', assignee_user_id: 7, state: 'pending', note: null, kind: 'approver' }
     const project = { id: 2, step_order: 1, stage_label: 'project_manager', assignee_user_id: 8, state: 'pending', note: null, kind: 'approver' }
     vi.mocked(api.getBook).mockResolvedValue(pendingFixture({
@@ -180,10 +142,13 @@ describe('BookRecordPage — unified sign confirmation (mobile)', () => {
     vi.mocked(api.signBook).mockResolvedValue(pendingFixture() as never)
     renderRecord(makeQc())
     const triggers = await screen.findAllByRole('button', { name: 'Sign & approve' })
+    expect(triggers.length).toBeGreaterThanOrEqual(2)
     await userEvent.click(surface === 'inline' ? triggers[0] : triggers[triggers.length - 1])
     const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Sign & approve this record?')).toBeVisible()
+    expect(api.signBook).not.toHaveBeenCalled()
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Branch Manager notes/ }), 'Branch consent')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
-    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(48, 5, 'Branch consent'))
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledExactlyOnceWith(48, 5, 'Branch consent'))
   })
 })

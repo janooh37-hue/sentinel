@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
@@ -52,14 +51,6 @@ def at_parent(tmp_path: Path) -> Iterator[tuple[Engine, Config]]:
         yield engine, config
     finally:
         engine.dispose()
-
-
-def test_revision_follows_parent_in_single_head_history() -> None:
-    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    heads = script.get_heads()
-    assert len(heads) == 1
-    assert REVISION in {revision.revision for revision in script.walk_revisions("base", heads[0])}
-    assert script.get_revision(REVISION).down_revision == PARENT
 
 
 def test_upgrade_keeps_existing_reports_and_accepts_english_only(

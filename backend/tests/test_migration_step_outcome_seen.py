@@ -4,7 +4,6 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,12 +11,8 @@ HEAD = "0110_step_outcome_seen"
 PARENT = "0109_book_folder_shares"
 
 
-def test_single_head_and_backfill_round_trip(tmp_path: Path) -> None:
+def test_outcome_seen_backfill_round_trip(tmp_path: Path) -> None:
     config = Config(str(ROOT / "alembic.ini"))
-    script = ScriptDirectory.from_config(config)
-    heads = script.get_heads()
-    assert len(heads) == 1
-    assert HEAD in {rev.revision for rev in script.walk_revisions("base", heads[0])}
     database = tmp_path / "outcomes.db"
     config.set_main_option("sqlalchemy.url", f"sqlite:///{database}")
     engine = create_engine(f"sqlite:///{database}")

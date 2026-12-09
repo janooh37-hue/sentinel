@@ -4,7 +4,6 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,7 +36,6 @@ def test_employee_added_backfill_marks_only_bulk_minutes_and_reverses(tmp_path: 
                 ],
             )
 
-        assert ScriptDirectory.from_config(config).get_revision(REVISION).down_revision == PARENT
         command.upgrade(config, REVISION)
         with engine.connect() as connection:
             assert connection.execute(

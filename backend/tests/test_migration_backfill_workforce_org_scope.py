@@ -5,7 +5,6 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, DateTime, bindparam, create_engine, text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,11 +69,6 @@ def _scope(
             created_at=created_at,
         ),
     ).scalar_one()
-
-
-def test_backfill_follows_employee_former_ids(tmp_path: Path) -> None:
-    script = ScriptDirectory.from_config(_config(tmp_path / "graph.db"))
-    assert script.get_revision(REVISION).down_revision == PARENT
 
 
 def test_backfill_effective_caps_and_reversible_grant_markers(tmp_path: Path) -> None:

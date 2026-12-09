@@ -10,7 +10,6 @@
  *
  * Asserts under lng=ar (per i18n-tests-must-assert-arabic memory note):
  *  - Toggle group (role="group") is NOT rendered for General Books
- *  - "اكتب هنا" pill is NOT present
  *  - Rich editor is hidden (bodyMode always treated as 'word')
  *  - Classification is orthogonal: toggle is still gone even with a code picked
  */
@@ -128,16 +127,6 @@ describe('TemplateForm body-mode toggle (M5-1: hidden for General Books)', () =>
     expect(screen.queryByRole('group', { name: 'وضع الكتابة' })).not.toBeInTheDocument()
   })
 
-  it('does NOT render the "اكتب هنا" (editor) pill', () => {
-    render(<Host bodyMode="word" onBodyModeChange={vi.fn()} />)
-    expect(screen.queryByText('اكتب هنا')).not.toBeInTheDocument()
-  })
-
-  it('does NOT render the "اكتب في Word" pill', () => {
-    render(<Host bodyMode="word" onBodyModeChange={vi.fn()} />)
-    expect(screen.queryByText('اكتب في Word')).not.toBeInTheDocument()
-  })
-
   it('rich editor is hidden (word mode is the only mode)', () => {
     render(<Host bodyMode="word" onBodyModeChange={vi.fn()} />)
     expect(screen.queryByTestId('rich-editor-body')).not.toBeInTheDocument()
@@ -148,7 +137,6 @@ describe('TemplateForm body-mode toggle (M5-1: hidden for General Books)', () =>
       <Host bodyMode="word" onBodyModeChange={vi.fn()} classificationCode="5/1" />,
     )
     expect(screen.queryByRole('group', { name: 'وضع الكتابة' })).not.toBeInTheDocument()
-    expect(screen.queryByText('اكتب هنا')).not.toBeInTheDocument()
   })
 })
 

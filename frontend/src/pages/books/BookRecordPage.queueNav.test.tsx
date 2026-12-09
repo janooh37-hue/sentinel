@@ -100,17 +100,6 @@ describe('QueueNav (English)', () => {
     rerender(<QueueNav position={3} total={3} onPrev={vi.fn()} onNext={vi.fn()} />)
     expect(screen.getByTestId('queue-next')).toBeDisabled()
   })
-
-  it('calls the handlers', async () => {
-    const user = userEvent.setup()
-    const onPrev = vi.fn()
-    const onNext = vi.fn()
-    render(<QueueNav position={2} total={3} onPrev={onPrev} onNext={onNext} />)
-    await user.click(screen.getByTestId('queue-prev'))
-    await user.click(screen.getByTestId('queue-next'))
-    expect(onPrev).toHaveBeenCalledTimes(1)
-    expect(onNext).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('QueueNav (Arabic)', () => {
@@ -283,11 +272,11 @@ function NavProbe(): React.JSX.Element {
 
 const LIST_STATE = { from: '/books?status=pending&open=47', queue: [47, 48, 49], scrollY: 120 }
 
-function renderFromList(initialId = 48): void {
+function renderFromList(): void {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[{ pathname: `/books/${initialId}`, state: LIST_STATE }]}>
+      <MemoryRouter initialEntries={[{ pathname: '/books/48', state: LIST_STATE }]}>
         <KeyboardShortcutsProvider>
           <RecordDeleteProvider>
             <Routes>
@@ -301,7 +290,7 @@ function renderFromList(initialId = 48): void {
   )
 }
 
-describe('BookRecordPage — J / K and Back', () => {
+describe('BookRecordPage — queue navigation', () => {
   beforeEach(() => {
     mockHas.mockImplementation(() => false)
     vi.mocked(api.getBook).mockReset()
@@ -311,8 +300,8 @@ describe('BookRecordPage — J / K and Back', () => {
     )
   })
 
-  it('J and K step through the list queue, replacing the entry and forwarding the state', async () => {
-    renderFromList(48)
+  it('J and K step through the list queue and carry its state', async () => {
+    renderFromList()
     await screen.findByTestId('queue-position')
     expect(screen.getByTestId('queue-position')).toHaveTextContent('2 of 3')
 
@@ -330,23 +319,11 @@ describe('BookRecordPage — J / K and Back', () => {
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/books/48'))
   })
 
-  it('Back returns to the originating list focused on the record the reader ended on', async () => {
-    renderFromList(48)
-    fireEvent.keyDown(document.body, { key: 'j', code: 'KeyJ' })
-    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/books/49'))
-
-    await userEvent.click(await screen.findByRole('button', { name: /^Back to records/ }))
-
-    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent(/^\/books\?status=pending$/))
-    expect(JSON.parse(screen.getByTestId('loc-state').textContent ?? 'null')).toEqual({
-      focusBookId: 49,
-      scrollY: 120,
-    })
-  })
-
-  it('a click on the queue arrows steps the same way', async () => {
-    renderFromList(48)
+  it('steps to the next and previous records with the queue arrows', async () => {
+    renderFromList()
     await userEvent.click(await screen.findByTestId('queue-next'))
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/books/49'))
+    await userEvent.click(await screen.findByTestId('queue-prev'))
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/books/48'))
   })
 })

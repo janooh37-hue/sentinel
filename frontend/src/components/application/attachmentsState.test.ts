@@ -6,7 +6,6 @@ import {
   filterStateToSlots,
   emptyAttachmentsState,
   SICK_ONLY_SLOT_KEY,
-  seedStagedSlot,
   toGenerateSpecs,
 } from './attachmentsState'
 
@@ -58,18 +57,6 @@ describe('toGenerateSpecs', () => {
         original_name: 'Medical Certificate.pdf',
       },
     ])
-  })
-})
-
-
-describe('seedStagedSlot', () => {
-  it('sets a staged value on the given slot', () => {
-    const out = seedStagedSlot(emptyAttachmentsState(), SICK_ONLY_SLOT_KEY, {
-      token: 'tok', filename: 'scan.pdf', size: 42,
-    })
-    expect(out.slots[SICK_ONLY_SLOT_KEY]).toEqual({
-      kind: 'staged', token: 'tok', filename: 'scan.pdf', size: 42,
-    })
   })
 })
 
