@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -99,12 +99,6 @@ def operator_client(api_db: Session) -> TestClient:
     return _client(api_db, user)
 
 
-def test_activity_static_route_wins_over_employee_id_route(manager_client: TestClient):
-    response = manager_client.get("/api/v1/employees/activity")
-    assert response.status_code == 200
-    assert set(response.json()) == {"items", "total", "limit", "offset"}
-
-
 def test_activity_route_forwards_filters_and_page(manager_client: TestClient):
     response = manager_client.get(
         "/api/v1/employees/activity",
@@ -116,6 +110,104 @@ def test_activity_route_forwards_filters_and_page(manager_client: TestClient):
     assert body["offset"] == 0
     assert body["items"][0]["employee_id"] == "G100"
     assert body["items"][0]["kind"] == "document"
+
+
+def test_create_employee_records_the_authenticated_creator(
+    api_db: Session, manager_client: TestClient
+) -> None:
+    creator = api_db.query(User).filter_by(email="mgr@x.ae").one()
+    response = manager_client.post(
+        "/api/v1/employees",
+        json={
+            "id": "G200",
+            "name_en": "New Employee",
+            "created_by_user_id": creator.id + 100,
+            "imported": True,
+        },
+    )
+    assert response.status_code == 201, response.text
+    employee = api_db.get(Employee, "G200")
+    assert employee is not None
+    assert employee.created_by_user_id == creator.id
+    assert employee.imported is False
+
+
+def test_activity_lists_app_created_and_legacy_additions_but_not_imports(
+    api_db: Session, manager_client: TestClient
+) -> None:
+    creator = api_db.query(User).filter_by(email="mgr@x.ae").one()
+    creator.display_name = "HR Manager"
+    original = api_db.get(Employee, "G100")
+    document = api_db.get(Document, 11)
+    assert original is not None and document is not None
+    original.created_at = datetime(2026, 6, 24, 9)
+    document.created_at = datetime(2026, 7, 1, 9)
+    api_db.commit()
+    created = manager_client.post(
+        "/api/v1/employees",
+        json={
+            "id": "G200",
+            "name_en": "New Employee",
+            "name_ar": "موظف جديد",
+            "status": "Loaned",
+            "doj": "2026-12-01",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    def activity(**params: str | int):
+        response = manager_client.get("/api/v1/employees/activity", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    filtered = activity(kind="employee_added", employee_id="G200")
+    assert filtered["total"] == 1
+    (added,) = filtered["items"]
+    assert {
+        key: added[key]
+        for key in (
+            "kind",
+            "employee_id",
+            "title",
+            "employee_name_en",
+            "employee_name_ar",
+            "reference",
+            "status",
+            "joining_date",
+            "actor_name",
+            "occurred_at",
+        )
+    } == {
+        "kind": "employee_added",
+        "employee_id": "G200",
+        "title": "New Employee",
+        "employee_name_en": "New Employee",
+        "employee_name_ar": "موظف جديد",
+        "reference": "G200",
+        "status": "Loaned",
+        "joining_date": "2026-12-01",
+        "actor_name": "HR Manager",
+        "occurred_at": created.json()["created_at"],
+    }
+    assert added["target_id"] == added["source_id"]
+
+    api_db.add(Employee(id="G300", name_en="Imported Employee", imported=True))
+    api_db.commit()
+    assert activity(kind="employee_added", employee_id="G300")["total"] == 0
+    page = activity(kind="employee_added", limit=1, offset=1)
+    assert page["total"] == 2
+    (legacy,) = page["items"]
+    assert (legacy["kind"], legacy["employee_id"]) == ("employee_added", "G100")
+    assert legacy["actor_name"] is None
+    assert legacy["joining_date"] is None
+
+    merged = activity()
+    assert merged["total"] == 3
+    assert [(row["kind"], row["employee_id"]) for row in merged["items"]] == [
+        ("employee_added", "G200"),
+        ("document", "G100"),
+        ("employee_added", "G100"),
+    ]
 
 
 def test_activity_route_validates_kind_and_limit(manager_client: TestClient):
@@ -228,34 +320,65 @@ def test_service_employee_lookup_does_not_grant_profile_access(
     assert set(selected.json()) == set(body["items"][0]) | {
         "nationality",
         "passport_no",
+        "uae_id_no",
+        "uae_id_expiry",
         "has_photo",
     }
     assert selected.json()["passport_no"] == "PASSPORT100"
+    assert selected.json()["uae_id_no"] == "private emirates id"
     assert selected.json()["nationality"] == "Egyptian"
     assert operator_client.get("/api/v1/employees").status_code == 403
     assert operator_client.get("/api/v1/employees/G100").status_code == 403
     assert operator_client.get("/api/v1/employees/G100/detail").status_code == 403
 
 
-def test_lookup_hides_passport_fields_without_passport_release_service(api_db: Session):
+_PP = "books.service.Passport Release List"
+_UAE = "books.service.UAE ID Release List"
+_WORK = "books.service.Work ID Release List"
+
+
+@pytest.mark.parametrize(
+    ("denied", "hidden"),
+    [
+        ((), set()),
+        ((_PP,), {"passport_no"}),
+        ((_UAE,), {"uae_id_no", "uae_id_expiry"}),
+        ((_WORK,), set()),
+        ((_PP, _UAE), {"passport_no", "uae_id_no", "uae_id_expiry"}),
+        ((_PP, _UAE, _WORK), {"passport_no", "uae_id_no", "uae_id_expiry", "nationality"}),
+        (("documents.generate",), {"passport_no", "uae_id_no", "uae_id_expiry", "nationality"}),
+    ],
+)
+def test_lookup_returns_each_document_field_only_with_its_release_service(
+    api_db: Session, denied: tuple[str, ...], hidden: set[str]
+):
     employee = api_db.get(Employee, "G100")
     assert employee is not None
     employee.passport_no = "PASSPORT100"
     employee.nationality = "Egyptian"
-    user = User(email="no-passport@x.ae", password_hash="x", role="operator", status="active")
+    employee.uae_id_no = "784-1990-1234567-1"
+    employee.uae_id_expiry = date(2028, 3, 14)
+    user = User(email="release-scope@x.ae", password_hash="x", role="operator", status="active")
     api_db.add(user)
     api_db.flush()
-    api_db.add(
-        UserPermission(
-            user_id=user.id, capability="books.service.Passport Release List", effect="deny"
-        )
-    )
+    for capability in denied:
+        api_db.add(UserPermission(user_id=user.id, capability=capability, effect="deny"))
+    # Keeps the lookup route open when documents.generate is the denied cap.
+    api_db.add(UserPermission(user_id=user.id, capability="uniform.edit", effect="grant"))
     api_db.commit()
     selected = _client(api_db, user).get("/api/v1/employees/lookup/G100")
     assert selected.status_code == 200
-    assert selected.json()["id"] == "G100"
-    assert selected.json()["passport_no"] is None
-    assert selected.json()["nationality"] is None
+    body = selected.json()
+    assert body["id"] == "G100"
+    expected = {
+        "passport_no": "PASSPORT100",
+        "nationality": "Egyptian",
+        "uae_id_no": "784-1990-1234567-1",
+        "uae_id_expiry": "2028-03-14",
+    }
+    assert {key: body[key] for key in expected} == {
+        key: None if key in hidden else value for key, value in expected.items()
+    }
 
 
 def test_employee_lookup_forbids_user_without_picker_capabilities(api_db: Session):
@@ -410,12 +533,12 @@ def test_activity_page_cost_does_not_grow_with_document_total(
         params["kind"] = kind
     _seed_linked_documents(api_db, 200, first_id=1000)
     smaller, body = _counted_activity(api_db, manager_client, params)
-    assert body["total"] == 201
+    assert body["total"] == (202 if kind is None else 201)
     assert len(body["items"]) == 25
 
     _seed_linked_documents(api_db, 200, first_id=2000)
     larger, body = _counted_activity(api_db, manager_client, params)
-    assert body["total"] == 401
+    assert body["total"] == (402 if kind is None else 401)
     assert len(body["items"]) == 25
 
     assert larger - smaller <= 2, (smaller, larger)

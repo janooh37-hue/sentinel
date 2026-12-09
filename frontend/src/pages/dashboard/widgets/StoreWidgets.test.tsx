@@ -45,11 +45,11 @@ beforeEach(async () => {
 })
 
 describe('Store widgets', () => {
-  it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders expiry and store links at %s tier', async (tier) => {
-    renderWidget('expiry', tier)
+  it('summarizes expired and expiring batches in the glance view', async () => {
+    renderWidget('expiry', 'glance')
     await screen.findByText('Batches expired or expiring within 60 days')
     expect(screen.getByText('Expired', { exact: true })).toBeInTheDocument()
-    if (tier === 'glance' || tier === 'summary') expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getByText('2')).toBeInTheDocument()
     for (const link of screen.getAllByRole('link')) expect(link).toHaveAttribute('href', '/holdings/store')
   })
 

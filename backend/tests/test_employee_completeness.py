@@ -1,6 +1,6 @@
 """Completeness core: tracked-field gaps on Employee rows."""
 
-from app.core.employee_completeness import TRACKED_FIELDS, completeness, missing_fields
+from app.core.employee_completeness import completeness, missing_fields
 from app.db.models import Employee
 
 
@@ -27,13 +27,11 @@ def _emp(**overrides: object) -> Employee:
     return Employee(**base)  # type: ignore[arg-type]
 
 
-def test_tracked_fields_is_the_agreed_14() -> None:
-    assert TRACKED_FIELDS == (
-        "name_en",
-        "name_ar",
+def test_missing_fields_reports_gaps_in_stable_order() -> None:
+    emp = _emp(contact="0501234567")
+    assert missing_fields(emp) == [
         "dob",
         "nationality",
-        "contact",
         "passport_no",
         "passport_expiry",
         "uae_id_no",
@@ -43,15 +41,7 @@ def test_tracked_fields_is_the_agreed_14() -> None:
         "department",
         "duty_unit",
         "doj",
-    )
-
-
-def test_missing_fields_reports_gaps_in_stable_order() -> None:
-    emp = _emp(nationality=None, contact="0501234567")
-    missing = missing_fields(emp)
-    assert "nationality" in missing
-    assert "contact" not in missing
-    assert missing == [f for f in TRACKED_FIELDS if f in missing]
+    ]
 
 
 def test_blank_and_whitespace_count_as_missing() -> None:

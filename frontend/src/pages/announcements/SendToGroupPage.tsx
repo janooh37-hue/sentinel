@@ -276,7 +276,7 @@ export function SendToGroupPage(): React.JSX.Element {
     // stretch (flex-1) and own its scrolling (overflow-auto), like every other
     // page root — otherwise it content-sizes and the bottom gets clipped.
     <div className="flex flex-1 flex-col overflow-auto bg-background">
-      <div className="mx-auto w-full max-w-[1360px] px-4 py-6">
+      <div className="mx-auto w-full max-w-[1360px] px-3 py-4 sm:px-6 sm:py-6">
       {/* Page header */}
       <div className="mb-6">
         <h1 className="text-[1.3em] font-bold text-foreground">{t('sendToGroup.title')}</h1>
@@ -651,11 +651,11 @@ export function SendToGroupPage(): React.JSX.Element {
             </section>
 
             {/* Confirm + submit */}
-            <div className="mt-4 flex items-center gap-4">
+            <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-4">
               <button
                 type="submit"
                 disabled={!canSubmit || sendMut.isPending}
-                className="rounded-md bg-primary px-5 py-2 text-[0.9em] font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50"
+                className="rounded-md bg-primary px-5 py-2 text-[0.9em] font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50 pointer-coarse:min-h-[44px]"
               >
                 {sendMut.isPending ? t('sendToGroup.sending') : t('sendToGroup.send')}
               </button>

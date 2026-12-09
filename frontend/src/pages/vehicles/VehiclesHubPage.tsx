@@ -419,12 +419,12 @@ export function VehiclesHubPage(): React.JSX.Element {
   const doors = (
     <section aria-label={t('vehicles.heroTitle')} className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
       {services.map((service) => (
-        <div key={service.action} className={cn('grid grid-rows-[1fr_auto] gap-3 rounded-md border border-border bg-surface p-3 md:p-4', SERVICE_LIFT)}>
+        <div key={service.action} className={cn('grid min-w-0 grid-rows-[1fr_auto] gap-2 rounded-md border border-border bg-surface p-2.5 md:gap-3 md:p-4', SERVICE_LIFT)}>
           <Link to={service.to} className="group grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-3">
             <ServiceArtwork artwork={service.artwork} className="!h-8 !w-8 md:!h-11 md:!w-11" />
             <span className="min-w-0">
               <strong className="block text-[0.86rem] font-bold text-primary-text group-hover:underline md:text-[1.05rem]">{service.title}</strong>
-              <small className="mt-1 flex flex-wrap items-center gap-2 text-[0.74rem] text-muted-foreground">
+              <small className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.74rem] text-muted-foreground md:gap-2">
                 <bdi className={cn('min-w-6 rounded-full px-1.5 py-0.5 text-center font-mono font-semibold tabular-nums', (service.count ?? 0) > 0 ? 'bg-primary-soft text-primary-text' : 'bg-surface-tinted text-muted-foreground')}>
                   {service.count == null ? EMPTY_VALUE : formatCount(service.count)}
                 </bdi>
@@ -494,7 +494,7 @@ export function VehiclesHubPage(): React.JSX.Element {
         <section
           tabIndex={-1}
           aria-labelledby={ledgerHeadingId}
-          className="mt-6 outline-none"
+          className="mt-4 outline-none md:mt-6"
         >
           <RegisterHeading
             id={ledgerHeadingId}
@@ -569,7 +569,7 @@ export function VehiclesHubPage(): React.JSX.Element {
 
           <div className="mb-4 rounded-xl border border-border bg-surface p-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[13rem] flex-1">
+              <div className="relative min-w-0 flex-1 basis-full sm:min-w-[13rem] sm:basis-auto">
                 <Search
                   className="pointer-events-none absolute inset-y-0 start-2.5 my-auto h-3.5 w-3.5 text-muted-foreground"
                   aria-hidden

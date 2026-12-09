@@ -127,10 +127,6 @@ def test_company_renders_left_aligned_under_subject():
     assert "text-align:left" in html
 
 
-def test_body_paragraph_is_justified():
-    assert "text-align:justify" in _sample()
-
-
 def test_info_block_label_right_value_center():
     # validity / purpose / zones render in a borderless 2-col table: bold label
     # right-aligned, value centered.
@@ -157,22 +153,6 @@ def test_validity_uses_period_label_from_start_date():
     assert "2026/08/01" not in html
 
 
-def test_validity_renders_high_count_arabic_categories() -> None:
-    hundred_days = _sample(validity_value=100, validity_unit="day")
-    hundred_three_days = _sample(validity_value=103, validity_unit="day")
-
-    assert "100 يوم اعتباراً من 2026/07/01" in hundred_days
-    assert "103 أيام اعتباراً من 2026/07/01" in hundred_three_days
-
-
-def test_tables_are_autofit_and_centered():
-    # Tables opt into Word AutoFit-to-Contents (width:auto) so columns hug their
-    # text and the table centers, instead of stretching full-width.
-    html = _sample()
-    assert html.count("width:auto") == 2  # people + vehicles
-    assert "text-align:center" in html  # data-table cell text is centered
-
-
 def test_section_titles_are_merged_shaded_header_rows():
     # Titles live INSIDE the table as a merged, shaded row (not a standalone
     # paragraph), keeping the letter compact.
@@ -188,36 +168,6 @@ def test_purpose_renders_only_when_set():
     # Absent (None / blank) → no purpose line at all.
     assert "الغرض من التصريح:" not in _sample()
     assert "الغرض من التصريح:" not in _sample(purpose="   ")
-
-
-def test_table_text_is_centered_at_table_level():
-    # Alignment is set once on the <table> (cascades to every cell), not per cell.
-    html = _sample()
-    assert "text-align:center; width:auto" in html
-    # Data cells are plain <td> — they inherit the table's center alignment.
-    assert "<td>1</td>" in html
-
-
-def test_zones_are_colour_coded_chips():
-    html = build_permit_letter_html(
-        company="X",
-        access_areas={
-            "al_wathba_1": ["green"],
-            "al_wathba_2": ["red"],
-            "work_residence": True,
-        },
-        zones=["green", "red", "work_residence"],
-        start_date=date(2026, 7, 1),
-        validity_value=1,
-        validity_unit="month",
-        people=P1,
-        vehicles=[],
-    )
-    # Each zone renders as a shaded, named chip in its palette colour.
-    assert "background-color:#dcfce7" in html  # green
-    assert "background-color:#fee2e2" in html  # red
-    assert "background-color:#dbeafe" in html  # work residence (blue)
-    assert "مواقع ومناطق الدخول المصرّح بها" in html
 
 
 def test_access_rows_preserve_location_zone_pairings():

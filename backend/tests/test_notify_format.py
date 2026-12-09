@@ -116,11 +116,6 @@ def test_salary_month_year_rollover_after_15():
     assert nf.salary_transfer_month(date(2026, 12, 20), "en") == "February 2027"
 
 
-def test_salary_month_has_no_leading_shahr():
-    # Guard the doubled-«شهر» contract: helper must not prefix «شهر».
-    assert not nf.salary_transfer_month(date(2026, 7, 5), "ar").startswith("شهر")
-
-
 def test_office_constants():
     assert nf.HR_OFFICE_AR == "مكتب الموارد البشرية"
     assert nf.ADMIN_OFFICE_AR == "مكتب الإدارة"

@@ -55,52 +55,33 @@ def _make_book(db, template_id: str, *, employee_id: str = "G10") -> Book:
 
 
 def test_messages_for_book_returns_outbound_for_mapped_template(db_session):
-    """A book with a salary-transfer template + a matching OutboundMessage row is returned."""
+    """Book notification history includes each channel for the mapped event."""
     book = _make_book(db_session, "Salary Transfer Request")
     event = nf.TEMPLATE_EVENTS["Salary Transfer Request"]  # "salary_transfer"
-    db_session.add(
-        OutboundMessage(
-            employee_id="G10",
-            event_type=event,
-            event_ref=f"{event}:{book.id}",
-            language="ar",
-            phone="+971501234567",
-            channel="sms",
-            status="sent",
-            body="تم تحويل راتبك",
-        )
+    db_session.add_all(
+        [
+            OutboundMessage(
+                employee_id="G10",
+                event_type=event,
+                event_ref=f"{event}:{book.id}",
+                language="ar",
+                phone="+971501234567",
+                channel=channel,
+                status="sent",
+                body=body,
+            )
+            for channel, body in (("sms", "تم تحويل راتبك"), ("whatsapp", "WhatsApp message"))
+        ]
     )
     db_session.commit()
 
     result = book_service.messages_for_book(db_session, book)
 
-    assert len(result) == 1
-    assert result[0].status == "sent"
-    assert result[0].body == "تم تحويل راتبك"
-
-
-def test_sms_for_book_alias_works(db_session):
-    """sms_for_book is a backward-compat alias for messages_for_book."""
-    book = _make_book(db_session, "Salary Transfer Request")
-    event = nf.TEMPLATE_EVENTS["Salary Transfer Request"]
-    db_session.add(
-        OutboundMessage(
-            employee_id="G10",
-            event_type=event,
-            event_ref=f"{event}:{book.id}",
-            language="ar",
-            phone="+971501234567",
-            channel="whatsapp",
-            status="sent",
-            body="WhatsApp message",
-        )
-    )
-    db_session.commit()
-
-    result = book_service.sms_for_book(db_session, book)
-
-    assert len(result) == 1
-    assert result[0].channel == "whatsapp"
+    assert len(result) == 2
+    assert {(row.channel, row.status, row.body) for row in result} == {
+        ("sms", "sent", "تم تحويل راتبك"),
+        ("whatsapp", "sent", "WhatsApp message"),
+    }
 
 
 def test_messages_for_book_returns_empty_for_unmapped_template(db_session):
@@ -136,27 +117,6 @@ def test_notify_message_read_validates_from_outbound_message(db_session):
     assert read.error == "HTTP 500"
     assert read.body is None
     assert read.phone == "+971501234567"
-
-
-def test_bookread_builds_with_sms_field():
-    """BookRead.model_validate must succeed — regression for missing NotifyMessageRead import."""
-    from app.schemas.book import BookRead
-
-    m = BookRead.model_validate(
-        {
-            "id": 1,
-            "ref_number": "R-1",
-            "category_id": "c",
-            "subject": None,
-            "direction": None,
-            "stamp_style": None,
-            "created_at": "2026-07-06T00:00:00",
-            "deleted_at": None,
-            "priority": "Normal",
-            "approval_state": "none",
-        }
-    )
-    assert m.sms == []
 
 
 def test_messages_for_book_empty_when_no_versions(db_session):

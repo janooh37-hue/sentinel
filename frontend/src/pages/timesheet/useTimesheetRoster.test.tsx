@@ -162,10 +162,9 @@ describe('timesheet roster and designation hooks', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it('sends the exact roster payload and invalidates both selected-month sheets', async () => {
+  it('sends the exact roster payload and invalidates both sheets from the selected month onward', async () => {
     vi.mocked(api.setTimesheetRoster).mockResolvedValue(undefined)
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined)
     const { result } = renderHook(() => useSetTimesheetRoster(), {
       wrapper: wrapperFor(queryClient),
     })
@@ -174,12 +173,20 @@ describe('timesheet roster and designation hooks', () => {
       month: 8,
       assignments: [{ employee_id: 'G7160', designation_id: 5 }],
     }
+    const affected = [
+      timesheetMonthKey({ ...payload, sheet: 'main' }),
+      timesheetMonthKey({ ...payload, sheet: 'drivers' }),
+      timesheetMonthKey({ year: 2027, month: 1, sheet: 'main' }),
+      timesheetMonthKey({ year: 2027, month: 1, sheet: 'drivers' }),
+    ]
+    const earlier = timesheetMonthKey({ year: 2026, month: 7, sheet: 'main' })
+    for (const key of [...affected, earlier]) queryClient.setQueryData(key, MONTH)
 
     await result.current.mutateAsync(payload)
 
     expect(api.setTimesheetRoster).toHaveBeenCalledWith(payload)
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: timesheetMonthKey({ ...payload, sheet: 'main' }) })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: timesheetMonthKey({ ...payload, sheet: 'drivers' }) })
+    for (const key of affected) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(earlier)?.isInvalidated).toBe(false)
   })
 })
 

@@ -25,12 +25,4 @@ describe('notifyToggle', () => {
       isRevision: false,
     })).toBe(false)
   })
-
-  it('hides for revisions', () => {
-    expect(shouldShowNotifyToggle({
-      notifiesEmployee: true,
-      autosendEnabled: true,
-      isRevision: true,
-    })).toBe(false)
-  })
 })

@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocati
 
 import { AppToaster } from '@/components/shell/AppToaster'
 import { BottomTabBar } from '@/components/shell/BottomTabBar'
+import { HomeScreenIconNotice } from '@/components/shell/HomeScreenIconNotice'
 import { LockOverlay } from '@/components/shell/LockOverlay'
 import { MobileTopBar } from '@/components/shell/MobileTopBar'
 import { NavDrawer } from '@/components/shell/NavDrawer'
@@ -17,12 +18,15 @@ import { LoginPage } from '@/pages/auth/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { MigrationGate } from '@/pages/system/MigrationWizard'
 import { RecordDeleteProvider } from '@/pages/books/RecordDeleteProvider'
+import { ARMORY_PATH } from '@/pages/assets/armory/armoryUrl'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
 import { AuthProvider } from '@/lib/AuthProvider'
 import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
+import { ARMORY_VIEW_CAP } from '@/lib/armory'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { useHomeScreenIconNotice } from '@/lib/useHomeScreenIconNotice'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { ATTENDANCE_ROSTER_CAPS } from '@/lib/workforceAttendance'
 import { DEFAULT_IDLE_LOCK_SECONDS, useLockState } from '@/lib/useLockState'
@@ -117,6 +121,7 @@ const StoreCountPage = lazy(loadStoreCountPage)
 const StoreDisposalsPage = lazy(loadStoreDisposalsPage)
 const StoreMovementsPage = lazy(loadStoreMovementsPage)
 const UniformPage = lazy(() => import('@/pages/assets/uniform/UniformPage').then(m => ({ default: m.UniformPage })))
+const ArmoryPage = lazy(() => import('@/pages/assets/armory/ArmoryPage').then(m => ({ default: m.ArmoryPage })))
 const LedgerPage = lazy(loadLedgerPage)
 const SettingsPage = lazy(loadSettingsPage)
 const DashboardPage = lazy(loadDashboardPage)
@@ -192,14 +197,14 @@ function LedgerRoute(): React.JSX.Element {
   return <LedgerPage onNavigate={navigatePage} />
 }
 
-function AssetsRedirect(): React.JSX.Element {
+export function AssetsRedirect(): React.JSX.Element {
   const { has, isLoading } = useCapabilities()
   if (isLoading) return <PageSuspenseFallback />
 
-  // Store stays the default, including its existing denial/request flow when
-  // neither section is viewable. Each child route enforces its own capability.
-  const destination = !has('store.view') && has('uniform.view')
-    ? '/holdings/uniform'
+  // Keep Store's existing denial/request flow when no section is viewable.
+  const destination = has('store.view') ? '/holdings/store'
+    : has('uniform.view') ? '/holdings/uniform'
+    : has(ARMORY_VIEW_CAP) ? ARMORY_PATH
     : '/holdings/store'
   return <Navigate to={destination} replace />
 }
@@ -218,6 +223,7 @@ function LegacyApplicationRedirect(): React.JSX.Element {
 function Shell(): React.JSX.Element {
   const { t } = useTranslation()
   const { status, logout, user } = useAuth()
+  const dismissIconNotice = useHomeScreenIconNotice()
   const lockTimeoutMs = (user?.idle_lock_seconds ?? DEFAULT_IDLE_LOCK_SECONDS) * 1000
   const { locked, lock, unlock } = useLockState(status === 'authed', lockTimeoutMs)
   const navigate = useNavigate()
@@ -266,6 +272,7 @@ function Shell(): React.JSX.Element {
   if (status === 'anon') {
     return (
       <>
+        {dismissIconNotice && <HomeScreenIconNotice onDismiss={dismissIconNotice} />}
         <LoginPage />
         <AppToaster />
       </>
@@ -305,13 +312,14 @@ function Shell(): React.JSX.Element {
             onSignOut={() => void logout()}
           />
         )}
+        {dismissIconNotice && <HomeScreenIconNotice onDismiss={dismissIconNotice} />}
         <div className="flex flex-1 overflow-hidden">
           <Suspense fallback={<PageSuspenseFallback />}>
             {/* Route-keyed entrance: remounting on pathname change replays the
                 shared fade-up so every page gets a consistent enter motion
                 (reduced-motion guarded in index.css). /services/* shares one key
                 so the catalog stays mounted under its forms. */}
-            <main id="main-content" tabIndex={-1} key={normalizedPath.startsWith('/services/') ? '/services' : location.pathname} className="anim-fade-up flex flex-1 overflow-hidden pb-[calc(5rem+var(--safe-bottom))] md:pb-0">
+            <main id="main-content" tabIndex={-1} key={normalizedPath.startsWith('/services/') ? '/services' : location.pathname} className="anim-fade-up flex flex-1 overflow-hidden pb-[var(--mobile-dock-clearance)]">
             {waitingForScopedCapabilities ? <PageSuspenseFallback /> : !routeAllowed ? (
               <Navigate to="/" replace />
             ) : (
@@ -582,6 +590,10 @@ function Shell(): React.JSX.Element {
               <Route
                 path="/holdings/uniform"
                 element={<RequireCapability cap="uniform.view"><UniformPage /></RequireCapability>}
+              />
+              <Route
+                path={ARMORY_PATH}
+                element={<RequireCapability cap={ARMORY_VIEW_CAP}><ArmoryPage /></RequireCapability>}
               />
               <Route
                 path="/holdings/store"

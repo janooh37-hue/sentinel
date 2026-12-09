@@ -30,7 +30,8 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import type {
   TimesheetDesignationCreate,
   TimesheetDesignationUpdate,
@@ -58,6 +59,9 @@ export interface RosterEdge {
   name_en: string
   day: number
   confirmed: boolean
+  designation_id?: number | null
+  designation_en?: string | null
+  designation_ar?: string | null
 }
 
 /**
@@ -150,7 +154,7 @@ const EMPTY_REMOVED: TimesheetRemoved[] = []
 
 export const TIMESHEET_DESIGNATIONS_KEY = ['timesheet-designations'] as const
 
-export const timesheetMonthKey = (p: TimesheetParams) =>
+export const timesheetMonthKey = (p: Pick<TimesheetGridResponse, 'year' | 'month' | 'sheet'>) =>
   ['timesheet', p.year, p.month, p.sheet] as const
 
 const keyOf = timesheetMonthKey
@@ -226,6 +230,9 @@ export function useTimesheetGrid(params: TimesheetParams, enabled = true) {
         name_en: row.name_en,
         day: row.left_day,
         confirmed: true,
+        designation_id: row.designation_id,
+        designation_en: row.designation_en,
+        designation_ar: row.designation_ar,
       })
     }
     return out
@@ -290,25 +297,37 @@ export function useUpdateTimesheetDesignation(options: DesignationMutationOption
 
 type TimesheetRosterInput = { year: number; month: number } & TimesheetRosterBatch
 
+function invalidateTimesheetGrids(
+  qc: QueryClient,
+  { year, month }: Pick<TimesheetParams, 'year' | 'month'>,
+  range: 'month' | 'fromMonth' = 'month',
+) {
+  return qc.invalidateQueries({
+    queryKey: ['timesheet'],
+    predicate: ({ queryKey }) => {
+      const [, gridYear, gridMonth, sheet] = queryKey
+      if (queryKey.length !== 4 || typeof gridYear !== 'number' || typeof gridMonth !== 'number'
+        || (sheet !== 'main' && sheet !== 'drivers')) return false
+      if (range === 'month') return gridYear === year && gridMonth === month
+      return gridYear > year || (gridYear === year && gridMonth >= month)
+    },
+  })
+}
+
 export function useSetTimesheetRoster(options: DesignationMutationOptions = {}) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: TimesheetRosterInput) => api.setTimesheetRoster(input),
-    onSuccess: (_result, input) =>
-      Promise.all([
-        qc.invalidateQueries({
-          queryKey: timesheetMonthKey({ year: input.year, month: input.month, sheet: 'main' }),
-        }),
-        qc.invalidateQueries({
-          queryKey: timesheetMonthKey({ year: input.year, month: input.month, sheet: 'drivers' }),
-        }),
-      ]),
+    // An assignment takes effect in the submitted month and carries forward.
+    onSuccess: (_result, input) => invalidateTimesheetGrids(qc, input, 'fromMonth'),
     // Quiet like the catalog writes, and for the same reason: the roster editor
     // keeps the refused draft on screen and prints the reason beside it, so a
     // toast would say the same thing a second time — and say it for four
     // seconds, next to a draft that stays until the operator deals with it.
-    onError: (err) => {
+    onError: (err, input) => {
       if (!options.quiet) toast.error(apiErrorMessage(err))
+      if (codeOf(err) === 'TIMESHEET_CLOSED') return invalidateTimesheetGrids(qc, input)
+      return undefined
     },
   })
 }
@@ -534,13 +553,26 @@ export function useSetCell(params: TimesheetParams) {
   })
 }
 
-/** The month's contracted post count and any block-2 filler choices. */
-export function usePatchPeriod(params: TimesheetParams) {
+/** The month's contracted post count. */
+export function usePatchPeriod() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (payload: TimesheetPeriodPatch) => api.patchTimesheetPeriod(params, payload),
-    onSuccess: (grid) => qc.setQueryData(keyOf(params), grid),
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    mutationFn: ({ params, payload }: { params: TimesheetParams; payload: TimesheetPeriodPatch }) =>
+      api.patchTimesheetPeriod(params, payload),
+    onSuccess: (grid) => {
+      qc.setQueryData(keyOf(grid), grid)
+      // The post count is shared, but the response contains only one workbook.
+      const { year, month, sheet } = grid
+      return qc.invalidateQueries({
+        queryKey: keyOf({ year, month, sheet: sheet === 'main' ? 'drivers' : 'main' }),
+        exact: true,
+      })
+    },
+    onError: (err, { params }) => {
+      toast.error(apiErrorMessage(err))
+      if (codeOf(err) === 'TIMESHEET_CLOSED') return invalidateTimesheetGrids(qc, params)
+      return undefined
+    },
   })
 }
 
@@ -679,65 +711,65 @@ export const employeeWorkbookName = (
  * name, which is how the wrong file gets sent to a client.
  */
 function saveBlob(file: { blob: Blob; filename: string }): void {
-  const url = URL.createObjectURL(file.blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = file.filename
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  // Deferred one task: Firefox CANCELS the download when the blob URL is
-  // revoked before the download's own fetch has begun, and the operator gets
-  // neither a file nor an error. Chrome tolerates the synchronous revoke, which
-  // is exactly why this would have shipped unnoticed.
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  saveOrShareBlob(file.blob, file.filename)
 }
 
+type TimesheetDownloadArgs = TimesheetParams & { variant: TimesheetVariant; force?: boolean }
+
+type OnDownloadBlocked = (args: TimesheetDownloadArgs, blockingCount: number) => void
+
+export type TimesheetDownloadHandler = (
+  variant: TimesheetVariant,
+  options?: { force?: boolean; onBlocked?: OnDownloadBlocked },
+) => void
+
 /**
- * Both workbooks for a month. The first one produced FREEZES the month.
+ * The first regular workbook download freezes the month; a blocked statistics
+ * workbook can instead be downloaded as an unsealed draft.
  *
- * `download` NEVER rejects. `onError` has already shown the operator the
- * server's own message, so rethrowing would only surface as an unhandled
- * rejection at the natural call site — `onClick={() => void download(args)}`.
+ * `download` NEVER rejects. Failures are reported by toast or, for a regular
+ * statistics export blocked by preflight, through `onBlocked`.
  * The promise settles when the browser has the file, or when the attempt has
  * been reported; callers that need to know may read `pending`.
  */
 export function useTimesheetDownload(): {
-  download: (args: {
-    year: number
-    month: number
-    sheet: TimesheetSheet
-    variant: TimesheetVariant
-  }) => Promise<void>
+  download: (args: TimesheetDownloadArgs, onBlocked?: OnDownloadBlocked) => Promise<void>
   pending: boolean
 } {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const mutation = useMutation({
-    mutationFn: (args: {
-      year: number
-      month: number
-      sheet: TimesheetSheet
-      variant: TimesheetVariant
-    }) =>
+    mutationFn: ({ args }: { args: TimesheetDownloadArgs; onBlocked?: OnDownloadBlocked }) =>
       api.fetchTimesheetExport(
         args,
         monthWorkbookNames(args.year, args.month)[args.variant],
       ),
     onMutate: () => toast.loading(t('timesheet.release.downloadingWorkbook')),
-    onSuccess: (file, args, toastId) => {
+    onSuccess: (file, { args }, toastId) => {
       saveBlob(file)
-      toast.success(t('timesheet.release.workbookDownloaded'), { id: toastId })
-      // The export sealed the month, so the cached grid is now stale.
+      const successKey = file.draft ? 'timesheet.downloadAnywaySuccess' : 'timesheet.release.workbookDownloaded'
+      toast.success(t(successKey), { id: toastId })
+      // Refresh the grid after release, whether it was sealed or left open.
       void qc.invalidateQueries({
         queryKey: keyOf({ year: args.year, month: args.month, sheet: args.sheet }),
       })
     },
-    onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
+    onError: (err, { args, onBlocked }, toastId) => {
+      if (
+        onBlocked && args.variant === 'statistics' && !args.force
+        && err instanceof ApiError && err.code === 'TIMESHEET_BLOCKED'
+      ) {
+        const blocking = err.details.blocking
+        if (toastId !== undefined) toast.dismiss(toastId)
+        onBlocked(args, Array.isArray(blocking) ? blocking.length : 1)
+        return
+      }
+      toast.error(apiErrorMessage(err), { id: toastId })
+    },
   })
   return {
-    download: async (args) => {
-      await mutation.mutateAsync(args).catch(() => {})
+    download: async (args, onBlocked) => {
+      await mutation.mutateAsync({ args, onBlocked }).catch(() => {})
     },
     pending: mutation.isPending,
   }

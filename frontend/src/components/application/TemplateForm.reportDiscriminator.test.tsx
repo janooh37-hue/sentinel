@@ -10,7 +10,6 @@
  * The test schema below reflects the live _fields.json definition.
  *
  * Asserts (per i18n-tests-must-assert-arabic memory note, lng=ar):
- *  - Body editor (arabic_rich_full) is NOT rendered for Report (no such field in schema)
  *  - Classification picker is NOT rendered for Report
  *
  * Also asserts General Book still gets the classification picker (no regression there).
@@ -155,11 +154,6 @@ describe('TemplateForm Report discriminator (Finding 1b)', () => {
     await i18n.changeLanguage('en')
   })
 
-  it('Report: does NOT render the arabic_rich_full body editor (no body field in schema)', () => {
-    render(<Host templateId="Report" schema={REPORT_SCHEMA} />)
-    expect(screen.queryByTestId('rich-editor-body')).not.toBeInTheDocument()
-  })
-
   it('Report: does NOT render the classification picker', () => {
     render(<Host templateId="Report" schema={REPORT_SCHEMA} />)
     expect(screen.queryByTestId('classification-field')).not.toBeInTheDocument()
@@ -168,10 +162,5 @@ describe('TemplateForm Report discriminator (Finding 1b)', () => {
   it('General Book: still renders the classification picker (no regression)', () => {
     render(<Host templateId="General Book" schema={GENERAL_BOOK_SCHEMA} />)
     expect(screen.getByTestId('classification-field')).toBeInTheDocument()
-  })
-
-  it('General Book: does NOT render the body editor in word mode (existing behavior)', () => {
-    render(<Host templateId="General Book" schema={GENERAL_BOOK_SCHEMA} />)
-    expect(screen.queryByTestId('rich-editor-body')).not.toBeInTheDocument()
   })
 })

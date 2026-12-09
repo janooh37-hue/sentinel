@@ -499,7 +499,28 @@ function BooksRegister(): React.JSX.Element {
     },
     [navigate, buildNav, cancelPendingPreview],
   )
-  const rowMenu = useRecordRowMenu({ open: openFromList, isScopedRole })
+  // After rows are scheduled for deletion the selection moves to the nearest
+  // surviving row (inline tiers) or the drawer closes.
+  const moveSelectionAfterDelete = (removed: ReadonlySet<number>): void => {
+    if (selectedId === null || !removed.has(selectedId)) return
+    if (drawerTier) {
+      cancelPendingPreview()
+      setPaneOpen(false)
+      setOpenParam(null)
+      return
+    }
+    const at = desktopRows.findIndex((row) => row.id === selectedId)
+    const remaining = desktopRows.filter((row) => !removed.has(row.id))
+    const next = remaining[Math.min(Math.max(at, 0), remaining.length - 1)]
+    setOpenParam(next ? String(next.id) : null)
+  }
+
+  const rowMenu = useRecordRowMenu({
+    open: openFromList,
+    isScopedRole,
+    onSubmit: submitBook,
+    onDeleted: (id) => moveSelectionAfterDelete(new Set([id])),
+  })
 
   // Back from a record: restore the scroll and select (inline) or flash (drawer)
   // the row, without expanding the preview in either tier.
@@ -548,22 +569,6 @@ function BooksRegister(): React.JSX.Element {
   )
   const skippedCount = selectedRows.length - deletableRows.length
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
-
-  // After rows are scheduled for deletion the selection moves to the nearest
-  // surviving row (inline tiers) or the drawer closes.
-  const moveSelectionAfterDelete = (removed: ReadonlySet<number>): void => {
-    if (selectedId === null || !removed.has(selectedId)) return
-    if (drawerTier) {
-      cancelPendingPreview()
-      setPaneOpen(false)
-      setOpenParam(null)
-      return
-    }
-    const at = desktopRows.findIndex((row) => row.id === selectedId)
-    const remaining = desktopRows.filter((row) => !removed.has(row.id))
-    const next = remaining[Math.min(Math.max(at, 0), remaining.length - 1)]
-    setOpenParam(next ? String(next.id) : null)
-  }
 
   const handleBulkDelete = (): void => {
     const removed = new Set(deletableRows.map((row) => row.id))
@@ -1015,26 +1020,26 @@ function BooksRegister(): React.JSX.Element {
       ) : (
         /* ───── Mobile: header + filter bar + card list ───── */
         <>
-          <header className="px-6 pb-3 pt-5">
-            <div className="flex items-end justify-between gap-4">
+          <header className="px-3 pb-2 pt-3 sm:px-6 sm:pb-3 sm:pt-4">
+            <div className="flex items-center justify-between gap-2.5 sm:items-end sm:gap-4">
               <div className="min-w-0">
-                <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:block">
                   {t('books.eyebrow', { defaultValue: t('employees.eyebrow') })}
                 </div>
-                <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
+                <h1 className="truncate text-[1.25em] font-bold leading-tight tracking-tight text-foreground sm:mt-1 sm:text-[1.6em]">
                   {t('books.title')}
                 </h1>
-                <div className="mt-1 text-[0.86em] text-muted-foreground">
+                <div className="mt-0.5 text-[0.76em] text-muted-foreground sm:mt-1 sm:text-[0.84em]">
                   {bookHeaderText(headerStatus, t)}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <RefreshButton />
                 {!isScopedRole && (
                   <button
                     type="button"
                     onClick={() => navigate('/books/approvals')}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-tinted px-4 py-2 text-[0.85em] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transition-none"
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-tinted px-3 py-1.5 text-[0.8em] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transition-none sm:px-4 sm:py-2 sm:text-[0.85em]"
                   >
                     <Stamp className="h-3.5 w-3.5" strokeWidth={2} />
                     {t('books.approvals.title')}
@@ -1045,19 +1050,19 @@ function BooksRegister(): React.JSX.Element {
           </header>
 
           {!isScopedRole && (
-            <div className="px-6">
+            <div className="px-3 sm:px-6">
               <ScanBackEntry />
             </div>
           )}
 
-          <div className="px-6 pb-2">
+          <div className="px-3 pb-1.5 sm:px-6 sm:pb-2">
             {isScopedRole ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-2.5 py-2 sm:px-3">
                 <Input
                   value={filters.q}
                   onChange={(e) => setFilters({ ...filters, q: e.target.value })}
                   placeholder={t('books.pane.searchPlaceholder')}
-                  className="h-8 min-w-0 flex-1 rounded-full border-hairline bg-surface-raised text-[0.82em]"
+                  className="h-9 min-w-[8rem] flex-1 rounded-full border-hairline bg-surface-raised text-[0.82em] pointer-coarse:min-h-[44px]"
                 />
                 <select
                   value={filters.status}
@@ -1065,7 +1070,7 @@ function BooksRegister(): React.JSX.Element {
                     setFilters({ ...filters, status: e.target.value as BooksFilters['status'] })
                   }
                   aria-label={t('books.filters.status')}
-                  className="h-8 rounded-full border border-hairline bg-surface-tinted px-3 text-[0.78em] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-9 rounded-full border border-hairline bg-surface-tinted px-3 text-[0.78em] text-foreground pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <option value="all">{t('books.filters.statusAll')}</option>
                   <option value="none">{t('books.approval.stateDraft')}</option>

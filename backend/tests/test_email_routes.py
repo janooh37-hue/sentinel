@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import imaplib
 import json
 import threading
@@ -11,8 +12,10 @@ from email.parser import BytesParser
 from email.utils import getaddresses
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
@@ -30,9 +33,15 @@ from app.db.models import (
     User,
     UserPermission,
 )
-from app.db.session import get_db
+from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
-from app.services import email_service, ledger_service, scheduler_service, smart_folder_service
+from app.services import (
+    email_service,
+    ledger_service,
+    perm_service,
+    scheduler_service,
+    smart_folder_service,
+)
 from tests.fakes.imap import FakeImapConnection, FakeImapServer
 
 
@@ -314,7 +323,7 @@ def test_handoff_validation_returns_400_without_side_effects(
     assert response.status_code == 400
     assert response.json() == {
         "error": {
-            "code": "HTTP_400",
+            "code": "EMAIL_RECIPIENT_REQUIRED",
             "message": "at least one recipient is required",
             "details": {},
         }
@@ -360,11 +369,14 @@ def test_draft_delivery_failure_returns_502_and_cleans_local_state(
     assert response.status_code == 502
     assert response.json() == {
         "error": {
-            "code": "HTTP_502",
-            "message": "could not create the Outlook Drafts folder",
+            "code": email_service.HANDOFF_ERR_FOLDER_UNAVAILABLE,
+            "message": email_service._HANDOFF_ERROR_MESSAGES[
+                email_service.HANDOFF_ERR_FOLDER_UNAVAILABLE
+            ],
             "details": {},
         }
     }
+    assert "creation denied" not in response.text
     assert len(server.connections) == 1
     assert server.connections[0].logged_out is True
     assert [operation.name for operation in server.operations] == [
@@ -378,6 +390,193 @@ def test_draft_delivery_failure_returns_502_and_cleans_local_state(
     assert not attachment_root.exists() or not any(
         path.is_file() for path in attachment_root.rglob("*")
     )
+
+
+def test_handoff_route_does_not_block_event_loop_or_sqlite_writer_during_imap(
+    isolated_data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file = isolated_data_dir / "async_handoff.db"
+    engine = create_engine(
+        f"sqlite:///{db_file}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    attach_sqlite_pragmas(engine, wal=True)
+    User.metadata.create_all(engine)
+    session_factory = sessionmaker(
+        bind=engine, autoflush=False, expire_on_commit=False, future=True
+    )
+    try:
+        setup_db = session_factory()
+        try:
+            perm_service.seed_role_defaults(setup_db)
+            user = _user(setup_db, email="async-handoff@test.ae")
+            account = _account(setup_db, user)
+            drafts_folder = account.drafts_folder
+        finally:
+            setup_db.close()
+
+        server = FakeImapServer()
+        server.add_folder(drafts_folder)
+        imap_started = threading.Event()
+        release_imap = threading.Event()
+
+        def blocking_connector(fake_account: EmailAccount) -> FakeImapConnection:
+            imap_started.set()
+            if not release_imap.wait(timeout=10):
+                raise TimeoutError("test did not release IMAP")
+            return server.connector(fake_account)
+
+        monkeypatch.setattr(email_service, "connect_imap", blocking_connector)
+
+        def override_db() -> Iterator[Session]:
+            db = session_factory()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app = create_app()
+        app.dependency_overrides[get_db] = override_db
+        app.dependency_overrides[get_current_user] = lambda: user
+
+        async def exercise() -> tuple[httpx.Response, httpx.Response]:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                handoff_task = asyncio.create_task(
+                    client.post(
+                        "/api/v1/email/handoff",
+                        data={
+                            "to": "recipient@example.com",
+                            "subject": "Non-blocking handoff",
+                            "html": "<p>Body</p>",
+                            "mode": "draft",
+                            "use_signature": "false",
+                        },
+                    )
+                )
+                # Wait without blocking the event loop until IMAP is in flight.
+                assert await asyncio.to_thread(imap_started.wait, 5)
+
+                # Another HTTP request on the same event loop must answer while IMAP blocks.
+                status_response = await asyncio.wait_for(
+                    client.get("/api/v1/email/sync/status"),
+                    timeout=5.0,
+                )
+
+                # A separate SQLite writer must also commit while IMAP blocks.
+                writer_db = session_factory()
+                try:
+                    _ledger_email(
+                        writer_db,
+                        owner_user_id=user.id,
+                        subject="Concurrent write during route IMAP",
+                        counterparty="writer@example.com",
+                    )
+                    writer_db.commit()
+                finally:
+                    writer_db.close()
+
+                release_imap.set()
+                handoff_response = await asyncio.wait_for(handoff_task, timeout=10.0)
+                return handoff_response, status_response
+
+        try:
+            handoff_response, status_response = asyncio.run(exercise())
+        finally:
+            release_imap.set()
+
+        assert status_response.status_code == 200
+        assert handoff_response.status_code == 201, handoff_response.text
+        body = handoff_response.json()
+        assert body["mode"] == "draft"
+        stored = server.folders[drafts_folder].messages
+        assert len(stored) == 1
+        parsed = BytesParser(policy=policy.default).parsebytes(stored[0].raw)
+        assert parsed[email_service.HANDOFF_HEADER] == str(body["ledger_entry_id"])
+    finally:
+        engine.dispose()
+
+
+def test_handoff_route_distinguishes_quota_uncertain_and_local_save_failure(
+    api_db: Session,
+    isolated_data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _user(api_db, email="typed-errors@test.ae")
+    account = _account(api_db, user)
+    server = FakeImapServer()
+    server.add_folder(account.drafts_folder)
+    monkeypatch.setattr(email_service, "connect_imap", server.connector)
+
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    with TestClient(app, raise_server_exceptions=True) as client:
+        # 1. Quota exceeded: 502, no CREATE retry, no raw provider text leaked.
+        server.queue_response("append", ("NO", [b"[OVERQUOTA] secret provider quota text"]))
+        quota_resp = client.post(
+            "/api/v1/email/handoff",
+            data={
+                "to": "recipient@example.com",
+                "subject": "Quota draft",
+                "html": "<p>Body</p>",
+                "mode": "draft",
+                "use_signature": "false",
+            },
+        )
+        assert quota_resp.status_code == 502
+        assert quota_resp.json()["error"]["code"] == email_service.HANDOFF_ERR_QUOTA_EXCEEDED
+        assert "secret provider quota text" not in quota_resp.text
+        assert [op.name for op in server.connections[-1].operations] == ["append", "logout"]
+
+        # 2. Ambiguous APPEND timeout: 502 EMAIL_HANDOFF_UNCERTAIN, never retried.
+        server.queue_response("append", TimeoutError("raw socket timeout detail"))
+        uncertain_resp = client.post(
+            "/api/v1/email/handoff",
+            data={
+                "to": "recipient@example.com",
+                "subject": "Uncertain draft",
+                "html": "<p>Body</p>",
+                "mode": "draft",
+                "use_signature": "false",
+            },
+        )
+        assert uncertain_resp.status_code == 502
+        assert uncertain_resp.json()["error"]["code"] == email_service.HANDOFF_ERR_UNCERTAIN
+        assert "raw socket timeout detail" not in uncertain_resp.text
+        assert [op.name for op in server.connections[-1].operations] == ["append", "logout"]
+
+        # Local save failure must precede any mailbox contact.
+        prior_connections = len(server.connections)
+
+        def fail_commit(_session: Session) -> None:
+            raise RuntimeError("raw sqlite disk error")
+
+        event.listen(api_db, "before_commit", fail_commit)
+        try:
+            local_fail_resp = client.post(
+                "/api/v1/email/handoff",
+                data={
+                    "to": "recipient@example.com",
+                    "subject": "Accepted remotely",
+                    "html": "<p>Body</p>",
+                    "mode": "draft",
+                    "use_signature": "false",
+                },
+            )
+        finally:
+            event.remove(api_db, "before_commit", fail_commit)
+
+        assert local_fail_resp.status_code == 500
+        assert (
+            local_fail_resp.json()["error"]["code"] == email_service.HANDOFF_ERR_LOCAL_SAVE_FAILED
+        )
+        assert "raw sqlite disk error" not in local_fail_resp.text
+        assert len(server.connections) == prior_connections
+        assert not server.folders[account.drafts_folder].messages
 
 
 def test_handoff_denial_returns_403_without_mailbox_or_local_side_effects(
@@ -515,6 +714,40 @@ def test_email_account_round_trips_custom_drafts_folder(
     assert get_response.json()["drafts_folder"] == "INBOX.Outlook Drafts"
     account = api_db.query(EmailAccount).filter(EmailAccount.owner_user_id == user.id).one()
     assert account.drafts_folder == "INBOX.Outlook Drafts"
+    assert isolated_data_dir.exists()
+
+
+def test_email_account_save_strips_whitespace_from_login_fields(
+    api_db: Session,
+    isolated_data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A pasted leading space in the username made IONOS reject every IMAP LOGIN
+    # with "BAD expected 1*ASTRING-CHAR" because imaplib sends the user unquoted.
+    user = _user(api_db, email="account-user@test.ae")
+    monkeypatch.setattr(scheduler_service, "reschedule_email_sync", lambda: None)
+
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    app.dependency_overrides[get_current_user] = lambda: user
+    with TestClient(app, raise_server_exceptions=True) as client:
+        put_response = client.put(
+            "/api/v1/email/account",
+            json={
+                "email": " outlook@gssg.ae\t",
+                "username": " outlook@gssg.ae ",
+                "password": " test-only-password ",
+            },
+        )
+
+    assert put_response.status_code == 200, put_response.text
+    assert put_response.json()["username"] == "outlook@gssg.ae"
+    assert put_response.json()["email"] == "outlook@gssg.ae"
+    account = api_db.query(EmailAccount).filter(EmailAccount.owner_user_id == user.id).one()
+    assert account.username == "outlook@gssg.ae"
+    assert account.email == "outlook@gssg.ae"
+    # Passwords may legitimately start or end with a space; never trim them.
+    assert crypto.decrypt(account.password_encrypted) == " test-only-password "
     assert isolated_data_dir.exists()
 
 

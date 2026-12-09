@@ -18,8 +18,9 @@
  * `?unit=` carries the selection so a company is linkable and survives reload.
  */
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { ListTree, Network } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 
@@ -28,13 +29,17 @@ import { useAttendanceAttention } from '@/components/employees/useAttendanceAtte
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type EmployeeListItem } from '@/lib/api'
 import { UNASSIGNED, departedGroup, groupByUnit, unitTallies } from '@/lib/dutyUnits'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { UnitRail } from '@/pages/dutyLocations/UnitRail'
+import { MobileOrgList } from './MobileOrgList'
 import { OrgTreeView } from './OrgTreeView'
 
 export function EmployeesOrgTreePage(): React.JSX.Element {
   const { t } = useTranslation()
   const { attention } = useAttendanceAttention()
   const [params, setParams] = useSearchParams()
+  const isMobile = useIsMobile()
+  const [mobileMode, setMobileMode] = useState<'list' | 'canvas'>('list')
 
   const employeesQuery = useQuery({
     queryKey: ['employees', { limit: 500 }],
@@ -87,7 +92,7 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
           aria-hidden
           className="absolute -end-[60px] -top-[130px] h-[300px] w-[300px] rounded-full bg-white/[.05]"
         />
-        <div className="relative mx-auto max-w-[1400px] px-8">
+        <div className="relative mx-auto max-w-[1400px] px-3 sm:px-6 md:px-8">
           <div className="text-[0.7em] font-semibold uppercase tracking-[.2em] opacity-[.62]">
             {t('employees.lookup.eyebrow')}
           </div>
@@ -97,18 +102,81 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
               {t('employees.orgTree.titleAr')}
             </span>
           </h1>
-          <p className="mt-1 text-[0.8em] opacity-[.76]">{t('employees.orgTree.subtitle')}</p>
+          <p className="mt-1 hidden text-[0.8em] opacity-[.76] sm:block">{t('employees.orgTree.subtitle')}</p>
         </div>
         <div className="mt-3.5">
           <EmployeesSectionTabs attentionCount={attention} />
         </div>
       </section>
 
-      <div className="mx-auto w-full max-w-[1400px] flex-1 px-8 pb-10 pt-4">
+      <div className="mx-auto w-full max-w-[1400px] flex-1 px-3 pb-10 pt-4 sm:px-6 md:px-8">
         {employeesQuery.isError ? (
           <p className="py-12 text-center text-sm text-accent">{t('employees.orgTree.loadError')}</p>
         ) : employeesQuery.isLoading ? (
           <Skeleton className="h-[520px] w-full rounded-2xl" />
+        ) : isMobile ? (
+          <div className="space-y-3">
+            <div
+              role="group"
+              aria-label={t('employees.orgTree.title')}
+              className="flex gap-1 rounded-xl bg-surface-tinted p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={mobileMode === 'list'}
+                onClick={() => setMobileMode('list')}
+                className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors ${
+                  mobileMode === 'list'
+                    ? 'bg-surface text-primary shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <ListTree className="h-4 w-4 shrink-0" aria-hidden />
+                {t('dutyLocations.rail.units')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={mobileMode === 'canvas'}
+                onClick={() => setMobileMode('canvas')}
+                className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors ${
+                  mobileMode === 'canvas'
+                    ? 'bg-surface text-primary shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Network className="h-4 w-4 shrink-0" aria-hidden />
+                {t('employees.orgTree.title')}
+              </button>
+            </div>
+
+            {mobileMode === 'list' ? (
+              <MobileOrgList
+                units={railItems}
+                activeKey={activeKey}
+                grouped={grouped}
+                totalAssigned={totalAssigned}
+                totalEmployees={totalEmployees}
+                onSelectUnit={selectUnit}
+              />
+            ) : (
+              <div
+                data-org-tree-fullscreen-host
+                className="grid overflow-hidden rounded-2xl border border-border bg-surface shadow-sm"
+              >
+                <UnitRail
+                  units={railItems}
+                  activeKey={activeKey}
+                  totalAssigned={totalAssigned}
+                  totalEmployees={totalEmployees}
+                  unassignedCount={0}
+                  onSelect={selectUnit}
+                />
+                <section className="flex min-h-[480px] flex-col">
+                  <OrgTreeView unit={activeKey ?? ''} />
+                </section>
+              </div>
+            )}
+          </div>
         ) : (
           <div
             data-org-tree-fullscreen-host

@@ -33,15 +33,17 @@
  * appearance.
  */
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { TimesheetGridResponse, TimesheetVariant } from '@/lib/api'
+import type { TimesheetGridResponse } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
+import { DownloadAnywayButton, DownloadAnywayDialog } from './DownloadAnyway'
 import { CODES, type CodeSlug } from './codes'
 import type { TimesheetCodeIndex } from './timesheetCodeIndex'
 import type { TimesheetUiState } from './TimesheetPage'
+import type { TimesheetDownloadHandler } from './useTimesheet'
 import { CodesPanel } from './panels/CodesPanel'
 import { EmployeePanel } from './panels/EmployeePanel'
 import { PostsPanel } from './panels/PostsPanel'
@@ -49,6 +51,7 @@ import { ReleasePanel } from './panels/ReleasePanel'
 
 type Panel = TimesheetUiState['panel']
 export interface TimesheetDockProps {
+  ref?: Ref<HTMLDivElement>
   /** The whole GET payload, including `removed`. */
   grid: TimesheetGridResponse
   /** The operator holds `timesheet.edit` (amendment A3). */
@@ -64,7 +67,7 @@ export interface TimesheetDockProps {
   onSelect: (employeeId: string | null) => void
   onQuery: (query: string) => void
   onSetPostCount: (postCount: number) => void
-  onDownload: (variant: TimesheetVariant) => void
+  onDownload: TimesheetDownloadHandler
   onEmployeeDownload: (args: {
     employeeId: string
     year: number
@@ -82,6 +85,7 @@ const glyphOf = (slug: CodeSlug): string => (slug === '-' ? '–' : slug)
 
 
 export function TimesheetDock({
+  ref,
   grid,
   canEdit,
   index,
@@ -103,6 +107,35 @@ export function TimesheetDock({
   const closed = grid.closed_at !== null
   const blocked = grid.blocking.length > 0 && !closed
   const daysInMonth = grid.days_in_month
+  type DraftPeriod = Pick<TimesheetGridResponse, 'year' | 'month' | 'sheet'>
+  const draftScope = canEdit && !closed ? `${grid.year}/${grid.month}/${grid.sheet}` : null
+  const [previousDraftScope, setPreviousDraftScope] = useState(draftScope)
+  const [draftOffer, setDraftOffer] = useState<number | null>(null)
+  if (draftScope !== previousDraftScope) {
+    setPreviousDraftScope(draftScope)
+    setDraftOffer(null)
+  }
+
+  const draftScopeRef = useRef(draftScope)
+  const draftTriggerRef = useRef<HTMLButtonElement>(null)
+  // Preflight can finish after navigation. Read the committed scope, not the
+  // render that started the download.
+  useLayoutEffect(() => {
+    draftScopeRef.current = draftScope
+  }, [draftScope])
+
+  const offerDraft = (trigger: HTMLButtonElement, count: number, { year, month, sheet }: DraftPeriod): void => {
+    if (draftScopeRef.current !== `${year}/${month}/${sheet}`) return
+    draftTriggerRef.current = trigger
+    setDraftOffer(count)
+  }
+  const offerKnownDraft = (trigger: HTMLButtonElement): void => {
+    offerDraft(trigger, grid.blocking.length, grid)
+  }
+
+  const downloadStatistics = (trigger: HTMLButtonElement): void => {
+    onDownload('statistics', { onBlocked: (args, count) => offerDraft(trigger, count, args) })
+  }
 
   /**
    * On `document`, not on the panel: `Escape` has to close the panel from
@@ -114,7 +147,8 @@ export function TimesheetDock({
   useEffect(() => {
     if (open === null) return
     const shut = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onOpenPanel(null)
+      // Radix handles Escape in capture when a confirmation dialog is open.
+      if (event.key === 'Escape' && !event.defaultPrevented) onOpenPanel(null)
     }
     document.addEventListener('keydown', shut)
     return () => document.removeEventListener('keydown', shut)
@@ -168,13 +202,8 @@ export function TimesheetDock({
    * derived sheet it sits in, and this reports the sheet the drift is a fact
    * about. They agree on the attendance variant, which is where they are read
    * together.
-   * The drift it feeds asks one question — "are block-2 rows still marked as
-   * working days?" — and that is a fact about the attendance sheet. The
-   * statistics sheet is the already-corrected view: block 1 is `row_no <=
-   * post_count` by construction, so its working-day count can never exceed
-   * `post_count * days` and `drift` would be mathematically unable to fire, in
-   * the one variant §9 actually places this readout in. The A3 mockup has the
-   * same dead flag; this is where it stops being dead.
+   * Compare actual average attendance with the contracted count, not the
+   * client statistics, where leave is redistributed below the line.
    */
   const impliedPosts = useMemo(() => {
     if (daysInMonth === 0) return 0
@@ -248,6 +277,7 @@ export function TimesheetDock({
 
   return (
     <div
+      ref={ref}
       data-testid="timesheet-dock"
       className="ts-panelhost shrink-0 border-t border-border bg-surface"
     >
@@ -335,6 +365,7 @@ export function TimesheetDock({
 
         <button
           type="button"
+          data-ts-employee-trigger
           aria-expanded={open === 'employee'}
           onClick={toggle('employee')}
           className={group}
@@ -371,8 +402,7 @@ export function TimesheetDock({
             </span>
           )}
 
-          {/* Producing either workbook FREEZES the month, so both buttons are
-              `timesheet.edit` and are not rendered without it. */}
+          {/* Month downloads require timesheet.edit, including unsealed drafts. */}
           {canEdit && (
             <>
               {blocked && (
@@ -384,7 +414,7 @@ export function TimesheetDock({
                 type="button"
                 disabled={blocked}
                 onClick={() => onDownload('attendance')}
-                className="shrink-0 rounded-full bg-primary px-3 py-1.5 text-[0.76em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                className="min-h-[44px] shrink-0 rounded-full bg-primary px-3 py-1.5 text-[0.76em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
               >
                 <span aria-hidden>↓ </span>
                 {t('timesheet.attendance')}
@@ -392,12 +422,18 @@ export function TimesheetDock({
               <button
                 type="button"
                 disabled={blocked}
-                onClick={() => onDownload('statistics')}
-                className="shrink-0 rounded-full border border-border-strong bg-surface px-3 py-1.5 text-[0.76em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                onClick={(event) => downloadStatistics(event.currentTarget)}
+                className="min-h-[44px] shrink-0 rounded-full border border-border-strong bg-surface px-3 py-1.5 text-[0.76em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:min-h-0"
               >
                 <span aria-hidden>↓ </span>
                 {t('timesheet.statistics')}
               </button>
+              {blocked && (
+                <DownloadAnywayButton
+                  onClick={offerKnownDraft}
+                  className="px-3 py-1.5 text-[0.76em]"
+                />
+              )}
             </>
           )}
 
@@ -482,13 +518,21 @@ export function TimesheetDock({
               closedBy={grid.closed_by}
               blocking={grid.blocking}
               canEdit={canEdit}
-              onDownload={onDownload}
+              onDownloadAttendance={() => onDownload('attendance')}
+              onDownloadStatistics={downloadStatistics}
+              onDownloadAnyway={offerKnownDraft}
               onClose={onClose}
               onReopen={onReopen}
             />
           )}
         </div>
       )}
+      <DownloadAnywayDialog
+        blockingCount={draftOffer}
+        onClose={() => setDraftOffer(null)}
+        onConfirm={() => onDownload('statistics', { force: true })}
+        returnFocusRef={draftTriggerRef}
+      />
     </div>
   )
 }

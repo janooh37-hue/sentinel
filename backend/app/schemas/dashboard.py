@@ -30,6 +30,7 @@ DASHBOARD_WIDGET_IDS = (
     "store_expiring",
     "store_low_stock",
     "punch_log",
+    "armory_exceptions",
 )
 DASHBOARD_QUICK_ACTION_IDS = (
     "General Book",
@@ -48,6 +49,8 @@ DASHBOARD_QUICK_ACTION_IDS = (
     "Administrative Leave Form",
     "Warning Form",
     "Passport Release List",
+    "Work ID Release List",
+    "UAE ID Release List",
     "Report",
     "Inmate Conduct Violations",
 )
@@ -72,6 +75,7 @@ DashboardWidgetId = Literal[
     "store_expiring",
     "store_low_stock",
     "punch_log",
+    "armory_exceptions",
 ]
 DashboardQuickActionId = Literal[
     "General Book",
@@ -90,6 +94,8 @@ DashboardQuickActionId = Literal[
     "Administrative Leave Form",
     "Warning Form",
     "Passport Release List",
+    "Work ID Release List",
+    "UAE ID Release List",
     "Report",
     "Inmate Conduct Violations",
 ]

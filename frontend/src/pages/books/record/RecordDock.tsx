@@ -32,7 +32,9 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
+import { sendForApprovalLabelKey } from '@/components/books/book-detail-drawer-utils'
 import { WordSessionActions } from '@/components/books/BookWordActions'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 import type { ActionId, ReasonKey } from '../recordNextStep'
 import type { RecordPieceProps } from './recordActions'
@@ -61,6 +63,7 @@ interface DockAction {
   fullLabel?: string
   onClick?: () => void
   href?: string
+  downloadName?: string
   disabled?: boolean
   pending?: boolean
   /** Why it cannot run: the button stays focusable and the reason prints above the dock. */
@@ -212,7 +215,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           id,
           tone: 'primary',
           icon: <Send className={ICON} aria-hidden="true" />,
-          label: t(caps.isScopedRole && book.approval_state === 'returned' ? 'books.fleetReporter.resubmit' : review ? 'books.approval.sendForReview' : 'books.approval.submitForApproval'),
+          label: t(sendForApprovalLabelKey(book.approval_state, { isScopedRole: caps.isScopedRole, review })),
           onClick: () => {
             if (caps.isScopedRole) actions.submitReport(bookId)
             else actions.openOverlay('submit')
@@ -262,6 +265,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           icon: <Download className={ICON} aria-hidden="true" />,
           label: t('books.record.downloadSigned'),
           href: current?.signed_pdf_url ?? undefined,
+          downloadName: book?.ref_number ? `${book.ref_number}-signed.pdf` : 'signed-document.pdf',
         }
       case 'reroute':
         return {
@@ -322,13 +326,17 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
       </>
     )
     if (a.href && !a.disabled) {
+      const href = a.href
       return (
         <a
           key={a.id}
           data-dock-primary={a === primary ? '' : undefined}
-          href={a.href}
+          href={href}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(e) => {
+            interceptPwaFileClick(e, href, a.downloadName)
+          }}
           className={className}
           {...hiddenProps}
         >
@@ -365,8 +373,8 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           dir={isAr ? 'rtl' : 'ltr'}
           data-print-hide
           className={cn(
-            'fixed inset-x-0 bottom-[calc(5.5rem+var(--safe-bottom))] z-40 border-t border-hairline bg-surface/95 px-3 pt-2 backdrop-blur md:hidden',
-            'pb-[max(0.5rem,var(--safe-bottom))]',
+            'fixed inset-x-0 bottom-[var(--mobile-dock-h)] z-40 border-t border-hairline bg-surface/95 px-3 pt-2 backdrop-blur md:hidden',
+            'pb-2',
           )}
         >
           {reasonKeys.map((key) => (

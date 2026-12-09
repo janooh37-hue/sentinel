@@ -15,8 +15,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, beforeEach, vi, test, expect } from 'vitest'
 import { AuthContext } from '@/lib/authContext'
 
-const { mockHasCapability } = vi.hoisted(() => ({
+const { mockHasCapability, mockLanguage } = vi.hoisted(() => ({
   mockHasCapability: vi.fn<(cap: string) => boolean>(() => true),
+  mockLanguage: { current: 'en' },
 }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: mockHasCapability }),
@@ -36,8 +37,9 @@ function LocationProbe() {
 
 
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (k: string) => k, i18n: { language: 'en' } }),
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTranslation: () => ({ t: (k: string) => k, i18n: { language: mockLanguage.current } }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn() } }))
 vi.mock('@/lib/api', () => ({
@@ -46,6 +48,7 @@ vi.mock('@/lib/api', () => ({
   },
   api: {
     getEmployeeDetail: vi.fn(),
+    getArmoryEmployee: vi.fn(),
     updateEmployee: vi.fn(),
     fetchTimesheetEmployeeExport: vi.fn(),
     documentDownloadUrl: vi.fn(
@@ -82,9 +85,14 @@ vi.mock('./EmployeeGapsCard', () => ({
   ),
 }))
 vi.mock('./EmployeeTabChips', () => ({
-  EmployeeTabChips: ({ active, onChange }: { active: string; onChange: (tab: string) => void }) => (
+  EmployeeTabChips: ({ active, counts, onChange, showArmory }: {
+    active: string
+    counts: { leaves: string }
+    onChange: (tab: string) => void
+    showArmory?: boolean
+  }) => (
     <>
-      <div data-testid="tab-chips" data-active={active} />
+      <div data-testid="tab-chips" data-active={active} data-leaves={counts.leaves} data-show-armory={showArmory} />
       <button type="button" onClick={() => onChange('documents')}>change-tab</button>
     </>
   ),
@@ -204,7 +212,9 @@ function renderPage(initialEntry = '/employees/G100', previous: string[] = [], l
 // The save-as path builds an object URL and clicks a real anchor; jsdom has
 // neither, and a real anchor click navigates.
 beforeEach(() => {
+  mockLanguage.current = 'en'
   mockHasCapability.mockReturnValue(true)
+  vi.mocked(api.getArmoryEmployee).mockReset()
 
   URL.createObjectURL = vi.fn(() => 'blob:sheet') as unknown as typeof URL.createObjectURL
   URL.revokeObjectURL = vi.fn()
@@ -282,6 +292,46 @@ test('uniform deep link with uniform.view opens the Uniform tab', async () => {
   expect(await screen.findByTestId('uniform-tab')).toBeInTheDocument()
 })
 
+const armoryEmployeeId = 'T-0001'
+const armoryPerson = { employee_id: armoryEmployeeId, name_en: 'Test Guard One', name_ar: 'حارس اختبار', employee_status: 'Active', is_former: false }
+const armoryDetail = { ...detail, employee: { ...detail.employee, id: armoryEmployeeId, name_en: armoryPerson.name_en, name_ar: armoryPerson.name_ar } }
+
+test.each(['armory.view', 'employees.view'])('an Armory deep link falls back to the profile without %s', async (denied) => {
+  mockHasCapability.mockImplementation((cap) => cap !== denied)
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(armoryDetail as never)
+  renderPage(`/employees/${armoryEmployeeId}?tab=armory`, [], armoryEmployeeId)
+
+  const chips = await screen.findByTestId('tab-chips')
+  expect(chips).toHaveAttribute('data-active', 'profile')
+  expect(chips).toHaveAttribute('data-show-armory', 'false')
+  expect(api.getArmoryEmployee).not.toHaveBeenCalled()
+})
+
+test('an authorized employee profile does not preload Armory records', async () => {
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(armoryDetail as never)
+  renderPage(`/employees/${armoryEmployeeId}`, [], armoryEmployeeId)
+
+  const chips = await screen.findByTestId('tab-chips')
+  expect(chips).toHaveAttribute('data-active', 'profile')
+  expect(chips).toHaveAttribute('data-show-armory', 'true')
+  expect(api.getArmoryEmployee).not.toHaveBeenCalled()
+})
+
+test('an authorized Armory deep link loads the selected employee’s records', async () => {
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(armoryDetail as never)
+  vi.mocked(api.getArmoryEmployee).mockResolvedValue({
+    person: armoryPerson,
+    qualification: { version: 0, course_round: null, licence_number: null, licence_expires_on: null, licence_status: 'missing', licence_days_left: null, updated_at: null },
+    open_assignments: [],
+    history: { page: 1, page_size: 10, total: 0, items: [] },
+  })
+  renderPage(`/employees/${armoryEmployeeId}?tab=armory`, [], armoryEmployeeId)
+
+  expect(await screen.findByRole('heading', { name: 'assets.armory.employeeTab.qualification' })).toBeInTheDocument()
+  expect(screen.getByTestId('tab-chips')).toHaveAttribute('data-active', 'armory')
+  expect(api.getArmoryEmployee).toHaveBeenCalledWith(armoryEmployeeId, { page: 1 })
+})
+
 
 test.each([
   { linkedEmployeeId: 'G100', expectedSelf: 'true' },
@@ -340,4 +390,122 @@ test('the card time-sheet action exports that employee, with the span the card c
       expect.stringContaining('G100'),
     ),
   )
+})
+
+test('uses a localized Arabic day unit for the leaves tab count instead of English d', async () => {
+  mockLanguage.current = 'ar'
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  renderPage()
+
+  const chips = await screen.findByTestId('tab-chips')
+  // Latin digit, then an Arabic day unit (CLDR's narrow form, e.g. "5 ي").
+  expect(chips.dataset.leaves).toMatch(/^5\s*[\u0600-\u06FF]+$/u)
+})
+
+function mockBelowLg() {
+  return vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    matches: query === '(max-width: 1023px)',
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: () => false,
+  }))
+}
+
+test('below lg shows a compact mobile identity strip and expands full ID and gaps details on tap', async () => {
+  const matchMedia = mockBelowLg()
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue({
+      ...detail,
+      missing_fields: ['nationality'],
+    } as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-identity')).toBeInTheDocument()
+    expect(screen.queryByText('card-timesheet')).not.toBeInTheDocument()
+    expect(screen.queryByText('employee.field.nationality')).not.toBeInTheDocument()
+
+    const expandButton = screen.getByRole('button', { name: 'activityStatement.expand' })
+    expect(expandButton).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(expandButton)
+
+    expect(screen.getByText('card-timesheet')).toBeInTheDocument()
+    expect(screen.getByText('employee.field.nationality')).toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
+})
+
+test('mobile collapsed identity card hides document and leave actions and empty wrapper when user only has employees.view', async () => {
+  const matchMedia = mockBelowLg()
+  const granted = new Set(['employees.view'])
+  mockHasCapability.mockImplementation((cap) => granted.has(cap))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-identity')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.createDoc' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.addLeave' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('employee-mobile-actions')).not.toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
+})
+
+test('mobile collapsed identity card requires both documents.generate and books.view for Create document', async () => {
+  const matchMedia = mockBelowLg()
+  const granted = new Set(['employees.view', 'documents.generate'])
+  mockHasCapability.mockImplementation((cap) => granted.has(cap))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-identity')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.createDoc' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.addLeave' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('employee-mobile-actions')).not.toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
+})
+
+test('mobile collapsed identity card shows Create document without Add leave when Leave Application Form service cap is missing', async () => {
+  const matchMedia = mockBelowLg()
+  const granted = new Set(['employees.view', 'documents.generate', 'books.view'])
+  mockHasCapability.mockImplementation((cap) => granted.has(cap))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-actions')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'employee.card.createDoc' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.card.addLeave' })).not.toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
+})
+
+test('mobile collapsed identity card shows both Create document and Add leave when all required capabilities are granted', async () => {
+  const matchMedia = mockBelowLg()
+  const granted = new Set([
+    'employees.view',
+    'documents.generate',
+    'books.view',
+    'books.service.Leave Application Form',
+  ])
+  mockHasCapability.mockImplementation((cap) => granted.has(cap))
+  try {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    renderPage()
+
+    expect(await screen.findByTestId('employee-mobile-actions')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'employee.card.createDoc' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'employee.card.addLeave' })).toBeInTheDocument()
+  } finally {
+    matchMedia.mockRestore()
+  }
 })

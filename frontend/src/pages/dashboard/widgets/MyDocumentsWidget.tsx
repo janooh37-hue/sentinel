@@ -40,10 +40,10 @@ export function MyDocumentsWidget({ tier, rows }: WidgetProps): React.JSX.Elemen
     <WidgetFrame title={title} viewAllTo={to} compact={tier === 'glance'}>
       {query.isPending || query.isError || !records ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : (
         <>
-          <Link to={to!} className={`${INLINE_LINK} flex shrink-0 items-baseline gap-2`}>
+          <Link to={to!} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}>
             <bdi dir="ltr" className={BIG_NUMBER}>{records.approved}</bdi>
             {' '}
-            <span className="min-w-0 truncate text-[0.75em] text-muted-foreground" title={t('dashboard.widgets.pending.approved')}>{t('dashboard.widgets.pending.approved')}</span>
+            <span className="min-w-0 text-[0.75em] text-muted-foreground" title={t('dashboard.widgets.pending.approved')}>{t('dashboard.widgets.pending.approved')}</span>
           </Link>
           {total === 0 ? <WidgetEmpty message={t('dashboard.widgets.pending.empty')} to={has('documents.generate') ? '/services' : '/books?mine=1'} action={t(has('documents.generate') ? 'dashboard.widgets.pending.emptyAction' : 'dashboard.widgets.recordsAction')} /> : tier === 'glance' ? (
             <div className="flex min-w-0 shrink-0 gap-x-2 pt-2 text-[0.75em] text-muted-foreground">

@@ -9,8 +9,11 @@
  */
 
 import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useForm, FormProvider, useWatch } from 'react-hook-form'
+
+const mobileViewport = { value: false }
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => mobileViewport.value }))
 
 import { ClearanceTableField } from './ClearanceTableField'
 
@@ -35,12 +38,19 @@ function markKeys(): string[] {
   return Object.keys(JSON.parse(screen.getByTestId('v').textContent || '{}')).sort()
 }
 
-describe('ClearanceTableField — alignment', () => {
-  it('keeps each status radio at a fixed box (shrink-0) so labels do not squish it', () => {
+beforeEach(() => {
+  mobileViewport.value = false
+})
+
+describe('ClearanceTableField — mobile cards', () => {
+  it('offers the clearance choices and marks every item without a table', () => {
+    mobileViewport.value = true
     render(<Host />)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
     const radios = screen.getAllByRole('radio')
-    expect(radios.length).toBeGreaterThan(0)
-    for (const radio of radios) expect(radio.className).toContain('shrink-0')
+    expect(radios.length).toBe(70)
+    fireEvent.click(screen.getByRole('button', { name: 'All Cleared' }))
+    expect(markKeys()).toHaveLength(35)
   })
 })
 

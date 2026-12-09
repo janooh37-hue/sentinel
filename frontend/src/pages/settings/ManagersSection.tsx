@@ -140,19 +140,19 @@ export function ManagersSection(): React.JSX.Element {
               </div>
             </div>
           ) : (
-            <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-surface-raised px-4 py-2.5">
-              <div className="min-w-0">
-                <span className="block truncate text-[0.9em] font-medium text-foreground" dir="auto">
-                  {m.name_en ?? m.name_ar}
+            <div key={m.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 overflow-hidden rounded-lg border border-hairline bg-surface-raised px-3.5 py-2.5 sm:px-4">
+              <div className="min-w-0 max-w-full flex-1">
+                <span className="block truncate text-[0.9em] font-medium text-foreground">
+                  <bdi dir="auto">{m.name_en ?? m.name_ar}</bdi>
                 </span>
-                <span className="text-[0.76em] text-muted-foreground" dir="auto">
-                  {m.title ? m.title + ' · ' : ''}
+                <span className="block break-words text-[0.76em] text-muted-foreground">
+                  {m.title ? <><bdi dir="auto">{m.title}</bdi>{' · '}</> : ''}
                   {m.has_signature ? t('settings.managers.hasSignature') : t('settings.managers.noSignature')}
                 </span>
               </div>
-              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
                 <select aria-label={t('settings.managers.noAccount')}
-                  className="rounded-lg border border-border bg-surface px-3 py-1.5 text-[0.84em]"
+                  className="min-h-11 w-full min-w-0 max-w-full truncate rounded-lg border border-border bg-surface px-3 py-1.5 text-[0.84em] sm:min-h-0 sm:w-auto sm:max-w-[260px]"
                   value={m.user_id != null ? String(m.user_id) : ''}
                   onChange={(e) => linkMut.mutate({ id: m.id, userId: e.target.value ? Number(e.target.value) : null })}>
                   <option value="">{t('settings.managers.noAccount')}</option>

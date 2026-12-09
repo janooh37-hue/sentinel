@@ -320,21 +320,6 @@ describe('PermitDetailDialog', () => {
     }
   })
 
-  it('gives every add-person input a visible mobile label', async () => {
-    renderDetail()
-    await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
-
-    for (const name of ['Full name', 'UAE ID', 'Job / trade', 'Nationality']) {
-      const input = screen.getByLabelText(name, { selector: 'input' })
-      const label = input.closest('label')
-      expect(label).not.toBeNull()
-      const text = within(label as HTMLLabelElement).getByText(name)
-      expect(text).toBeVisible()
-      expect(text).toHaveClass('sm:sr-only')
-      expect(text).not.toHaveClass('sr-only')
-    }
-  })
-
   it('exposes renewal validity choices as a named group', async () => {
     renderDetail()
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
@@ -350,8 +335,9 @@ describe('PermitDetailDialog', () => {
 
     const addButton = screen.getByRole('button', { name: /add person/i })
     expect(addButton).toBeDisabled()
-    await userEvent.type(screen.getByPlaceholderText('Full name'), '  Jane Doe  ')
-    await userEvent.type(screen.getByPlaceholderText('UAE ID'), ' 784-123 ')
+    await userEvent.type(screen.getByLabelText('Full name'), '  Jane Doe  ')
+    await userEvent.type(screen.getByLabelText('UAE ID'), ' 784-123 ')
+    expect(screen.getByLabelText('Nationality')).toHaveValue('')
     expect(addButton).toBeDisabled()
     await userEvent.type(screen.getByLabelText('Job / trade'), '  Electrician  ')
     expect(addButton).toBeEnabled()

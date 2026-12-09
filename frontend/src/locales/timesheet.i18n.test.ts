@@ -80,6 +80,16 @@ const KEYS = [
   'timesheet.colId',
   'timesheet.colName',
   'timesheet.colNat',
+  'timesheet.nationality.choose',
+  'timesheet.nationality.chooseShort',
+  'timesheet.nationality.profile',
+  'timesheet.nationality.profileShort',
+  'timesheet.nationality.fixHint',
+  'timesheet.nationality.askEditorHint',
+  'timesheet.nationality.search',
+  'timesheet.nationality.empty',
+  'timesheet.nationality.loadError',
+  'timesheet.nationality.saveError',
   'timesheet.colDesig',
   'timesheet.headcount',
   'timesheet.block1',
@@ -115,6 +125,17 @@ const KEYS = [
   'timesheet.toFix_few',
   'timesheet.toFix_many',
   'timesheet.toFix_other',
+  'timesheet.downloadAnyway',
+  'timesheet.downloadAnywayTitle',
+  'timesheet.downloadAnywayIssues_zero',
+  'timesheet.downloadAnywayIssues_one',
+  'timesheet.downloadAnywayIssues_two',
+  'timesheet.downloadAnywayIssues_few',
+  'timesheet.downloadAnywayIssues_many',
+  'timesheet.downloadAnywayIssues_other',
+  'timesheet.downloadAnywayDraftNote',
+  'timesheet.downloadAnywayConfirm',
+  'timesheet.downloadAnywaySuccess',
   'timesheet.corrections_zero',
   'timesheet.corrections_one',
   'timesheet.corrections_two',
@@ -133,6 +154,36 @@ const KEYS = [
   'timesheet.fillRefused_few',
   'timesheet.fillRefused_many',
   'timesheet.fillRefused_other',
+  'timesheet.statOverflow_zero',
+  'timesheet.statOverflow_one',
+  'timesheet.statOverflow_two',
+  'timesheet.statOverflow_few',
+  'timesheet.statOverflow_many',
+  'timesheet.statOverflow_other',
+  'timesheet.fix.setPostCount',
+  'timesheet.fix.moveRows_zero',
+  'timesheet.fix.moveRows_one',
+  'timesheet.fix.moveRows_two',
+  'timesheet.fix.moveRows_few',
+  'timesheet.fix.moveRows_many',
+  'timesheet.fix.moveRows_other',
+  'timesheet.fix.postCountLeaveUnknown',
+  'timesheet.fix.postCountLeave_zero',
+  'timesheet.fix.postCountLeave_one',
+  'timesheet.fix.postCountLeave_two',
+  'timesheet.fix.postCountLeave_few',
+  'timesheet.fix.postCountLeave_many',
+  'timesheet.fix.postCountLeave_other',
+  'timesheet.fix.postCountNoFit_zero',
+  'timesheet.fix.postCountNoFit_one',
+  'timesheet.fix.postCountNoFit_two',
+  'timesheet.fix.postCountNoFit_few',
+  'timesheet.fix.postCountNoFit_many',
+  'timesheet.fix.postCountNoFit_other',
+  'timesheet.fix.assignDesignation',
+  'timesheet.fix.replaceDesignation',
+  'timesheet.fix.noDesignations',
+  'timesheet.fix.openLeave',
   // The dock and its five panels (Task 9): the four group labels, the
   // two-block rule, the whole-workbook tally, every preflight `kind` the
   // backend can emit, the roster-movement sentences, the G-number picker with
@@ -243,10 +294,12 @@ const KEYS = [
   'timesheet.rosterEdit.staged_other',
   // `Issue.kind` is the stable machine string; the panel owns the words, so
   // every kind `timesheet_service` can emit needs a pair here. Blocking:
-  // no_designation, no_nationality. Warning: unknown_leave, overlapping_leave,
-  // departed_but_active, no_doj, duplicate_name, amended_leave, deleted_leave.
+  // no_designation, no_nationality, stat_overflow. Warning: unknown_leave,
+  // overlapping_leave, departed_but_active, no_doj, duplicate_name,
+  // amended_leave, deleted_leave.
   'timesheet.issues.no_designation',
   'timesheet.issues.no_nationality',
+  'timesheet.issues.stat_overflow',
   'timesheet.issues.unknown_leave',
   'timesheet.issues.overlapping_leave',
   'timesheet.issues.departed_but_active',
@@ -310,28 +363,13 @@ const KEYS = [
 ]
 
 describe('timesheet i18n parity', () => {
-  it('has >= 40 timesheet keys', () => {
-    expect(KEYS.length).toBeGreaterThanOrEqual(40)
+  it('provides every timesheet label in both languages', () => {
+    expect(KEYS.filter(key => {
+      const english = get(en, key)
+      const arabic = get(ar, key)
+      return !english || !arabic || english === arabic
+    })).toEqual([])
   })
-
-  // No `nav.*` key: the time sheet is a subpage under Employees, reached from
-  // the Employees section tabs, and NAV_ITEMS keeps its seven entries.
-  it('adds no nav entry for the time sheet', () => {
-    expect(get(en as unknown as Rec, 'nav.timesheet')).toBeUndefined()
-    expect(get(ar as unknown as Rec, 'nav.timesheet')).toBeUndefined()
-  })
-
-  for (const k of KEYS) {
-    it(`${k} exists in both en and ar`, () => {
-      expect(get(en as unknown as Rec, k)).toBeTruthy()
-      expect(get(ar as unknown as Rec, k)).toBeTruthy()
-    })
-    it(`${k} ar != en (no English leak)`, () => {
-      const e = get(en as unknown as Rec, k)
-      const a = get(ar as unknown as Rec, k)
-      expect(a).not.toBe(e)
-    })
-  }
 
   it('carries no code letter as copy — codes.ts owns them as data', () => {
     const letters = ['P', 'AL', 'SL ', 'AB', 'TR', 'NG', '-', 'X']
@@ -417,6 +455,44 @@ describe('timesheet i18n parity', () => {
       await i18n.changeLanguage('en')
     }
   })
+
+  it('pluralizes the below-the-line overflow in both languages', async () => {
+    await i18n.changeLanguage('en')
+    try {
+      expect(i18n.t('timesheet.statOverflow', { count: 1 })).toBe(
+        '1 leave day does not fit below the line. Lower the post count.',
+      )
+      expect(i18n.t('timesheet.statOverflow', { count: 12 })).toBe(
+        '12 leave days do not fit below the line. Lower the post count.',
+      )
+      await i18n.changeLanguage('ar')
+      expect(i18n.t('timesheet.statOverflow', { count: 2 })).toBe(
+        'لا تتّسع الخلايا أسفل الخط ليومي إجازة. خفّض عدد النقاط التعاقدية.',
+      )
+      expect(i18n.t('timesheet.statOverflow', { count: 3 })).toBe(
+        'لا تتّسع الخلايا أسفل الخط لـ3 أيام إجازة. خفّض عدد النقاط التعاقدية.',
+      )
+      expect(i18n.t('timesheet.statOverflow', { count: 11 })).toBe(
+        'لا تتّسع الخلايا أسفل الخط لـ11 يوم إجازة. خفّض عدد النقاط التعاقدية.',
+      )
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('uses the Arabic dual for exactly two moved rows', () => {
+    expect(i18n.t('timesheet.fix.moveRows', { lng: 'ar', count: 2, rows: '248–249' })).toBe(
+      'ينتقل الصفّان <num>248–249</num> إلى أسفل الخط.',
+    )
+  })
+
+  it.each(['zero', 'one', 'two', 'few', 'many', 'other'])(
+    'isolates the Arabic moved row numbers in the %s form',
+    (form) => {
+      const value = get(ar as unknown as Rec, `timesheet.fix.moveRows_${form}`)
+      expect(value).toContain('<num>{{rows}}</num>')
+    },
+  )
 
   /**
    * The two cross-workbook sentences an Arabic reviewer corrected. Both were

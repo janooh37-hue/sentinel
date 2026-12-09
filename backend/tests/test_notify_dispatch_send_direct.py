@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.db.models import Employee, OutboundMessage
+from app.db.models import Employee
 from app.services import notify_dispatch as nd
 
 
@@ -66,7 +66,6 @@ def test_send_direct_sms_path_logs_row(db_session, monkeypatch):
         event_ref="leave_digest:2026-07:u",
         sent_by=7,
     )
-    assert isinstance(row, OutboundMessage)
     assert row.channel == "sms"
     assert row.status == "sent"
     assert row.body == "digest body"

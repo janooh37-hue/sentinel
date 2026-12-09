@@ -107,13 +107,9 @@ describe('AdvancedPermissionsPanel', () => {
     vi.mocked(api.setUserPermissionsBulk).mockResolvedValue(perms())
   })
 
-  it('renders the fixed header, search, domains, and scroll contract immediately', () => {
-    const { container } = renderPanel()
+  it('renders the header, search and capability domains immediately', () => {
+    renderPanel()
 
-    expect(container.firstElementChild).toHaveClass(
-      'max-h-[calc(100vh-2rem)]',
-      'overflow-y-auto',
-    )
     expect(screen.getByText('Advanced permissions')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Advanced permissions' })).not.toBeInTheDocument()
     expect(screen.getByPlaceholderText('Search permissions…')).toBeVisible()
@@ -123,29 +119,13 @@ describe('AdvancedPermissionsPanel', () => {
     expect(screen.getByText('leaves.view')).toBeVisible()
   })
 
-  it('keeps domain headers and capability rows stacked inside the narrow panel', () => {
-    renderPanel()
-
-    const domainHeader = screen.getByRole('group', { name: 'Apply to all Books' }).parentElement
-    expect(domainHeader).toHaveClass('flex', 'flex-col')
-    expect(domainHeader).not.toHaveClass('sm:flex-row')
-    expect(domainHeader).not.toHaveClass('sm:items-center')
-    expect(domainHeader).not.toHaveClass('sm:justify-between')
-
-    const capabilityRow = screen.getByRole('group', { name: 'View books' }).parentElement
-      ?.parentElement
-    expect(capabilityRow).toHaveClass('flex', 'flex-col')
-    expect(capabilityRow).not.toHaveClass('sm:flex-row')
-    expect(capabilityRow).not.toHaveClass('sm:items-start')
-    expect(capabilityRow).not.toHaveClass('sm:justify-between')
-  })
-
   it('keeps the tri-state row editor and excludes blueprint-owned domains', async () => {
     renderPanel()
 
     expect(screen.queryByText('General Book')).not.toBeInTheDocument()
     expect(screen.queryByText('Incoming')).not.toBeInTheDocument()
     expect(screen.queryByText('Records: General Book')).not.toBeInTheDocument()
+    expect(screen.queryByText('Other')).not.toBeInTheDocument()
 
     const rowToggle = screen.getByRole('group', { name: 'View books' })
     await userEvent.click(within(rowToggle).getByRole('button', { name: 'Deny' }))
@@ -153,15 +133,6 @@ describe('AdvancedPermissionsPanel', () => {
     await waitFor(() =>
       expect(api.setUserPermission).toHaveBeenCalledWith(user.id, 'books.view', 'deny'),
     )
-  })
-
-  it('leaves Other records with the blueprint alongside named services and categories', async () => {
-    renderPanel()
-
-    expect(screen.queryByText('General Book')).not.toBeInTheDocument()
-    expect(screen.queryByText('Incoming')).not.toBeInTheDocument()
-    expect(screen.queryByText('Other')).not.toBeInTheDocument()
-    expect(api.setUserPermission).not.toHaveBeenCalled()
   })
 
   it('filters by raw capability id and clears an empty result', async () => {

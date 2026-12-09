@@ -45,7 +45,13 @@ import { useAuth } from '@/lib/authContext'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useDecisionNotices } from '@/lib/useDecisionNotices'
-import { canFileSignedCopy, canSendForApproval, footerActionFor, scopedReporterActionFor, isFleetLetter } from '@/components/books/book-detail-drawer-utils'
+import {
+  canFileSignedCopy,
+  footerActionFor,
+  isFleetLetter,
+  scopedReporterActionFor,
+  shouldShowSendForApproval,
+} from '@/components/books/book-detail-drawer-utils'
 import { reportReviewOf, signedSourceOf, type ReportReview } from './bookStateLabel'
 import { approverStep, changesRequestedCount, isApproverAssignee, myPendingReviewerStep } from '@/components/books/reviewers'
 import { ForwardToBranchDialog } from '@/components/books/ForwardToBranchDialog'
@@ -56,8 +62,12 @@ import { SendRecordDialog } from '@/components/books/SendRecordDialog'
 import { ChangeConfidentialityDialog } from '@/components/books/ChangeConfidentialityDialog'
 import { RecordInboxStrip, RecordRecipientsPanel } from '@/components/books/RecordRecipientsPanel'
 import { DeriveRecordDialog } from '@/components/books/DeriveRecordDialog'
+import { FileInFolderDialog } from '@/components/books/FileInFolderDialog'
 import { LinkRecordDialog } from '@/components/books/LinkRecordDialog'
+import { LinkedRecordsDialog } from '@/components/books/LinkedRecordsDialog'
 import { RecordThreadSection } from '@/components/books/RecordThreadSection'
+import { TrackDeliveryDialog } from '@/components/books/TrackDeliveryDialog'
+import { useEmailViaOutlook } from '@/components/books/useEmailViaOutlook'
 import { useBookApprovalActions } from '@/components/books/useBookApprovalActions'
 import { useScopedReporterSubmit } from '@/components/books/useScopedReporterSubmit'
 import { useVehicleLetterRebuild } from '@/components/books/useVehicleLetterRebuild'
@@ -77,12 +87,7 @@ import { IncludedPapersDialog } from './IncludedPapersDialog'
 import { RecordChromeProvider, useRecordChrome } from './record/RecordChrome'
 import { isIncludedPapersOwner } from './includedPapersState'
 import { describeListFrom, useRecordNavContext } from './useRecordNavContext'
-import { buildRecordBasketItem } from './recordsBasket'
-import { buildBasketPrefill } from '@/lib/basketEmail'
-import { useDraftTemplates } from '@/lib/messageTemplates'
 import { currentBookDocId } from '@/lib/bookDocument'
-import { getRecentRecipientsForForm } from '@/lib/recentRecipients'
-import { basketKey } from '@/lib/emailBasket'
 
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useAddScan } from './useAddScan'
@@ -99,7 +104,7 @@ import { RecordDock } from './record/RecordDock'
 import { RecordPhoneProgress, RecordRail, type Station } from './record/RecordRail'
 import type { MarkInput, RecordActions, RecordCaps, RecordView } from './record/recordActions'
 import { recordNextStep } from './recordNextStep'
-import { deleteBlockReason } from './recordDelete'
+import { deleteBlockReason, isDeleteDraft } from './recordDelete'
 import { useRecordDelete } from './RecordDeleteProvider'
 
 type TFn = (key: string, opts?: Record<string, unknown>) => string
@@ -335,7 +340,6 @@ function BookRecordPageBody(): React.JSX.Element {
   const approvalContext = useMemo(() => parseApprovalContext(searchParams), [searchParams])
 
   const qc = useQueryClient()
-  const draftOverrides = useDraftTemplates().data?.overrides
   const { user } = useAuth()
   const isScopedRole = scopedRoleOf(user) !== null
   const effectiveVersionId = isScopedRole ? undefined : versionIdParam
@@ -468,11 +472,14 @@ function BookRecordPageBody(): React.JSX.Element {
   const isScopedFleetLetter = isScopedRole && book != null && isFleetLetter(book)
   const canEditScopedWord = isScopedRole && reporterAction !== 'read-only' && canGenerate &&
     (isInmateReport || book?.is_word_book === true || isReport)
-  const showSendForApproval =
-    canMutateCurrent && canSubmitBook && book?.edit_session?.state !== 'active' &&
-    (isScopedRole
-      ? reporterAction === 'edit-submit' || reporterAction === 'correct-resubmit'
-      : canSendForApproval(state, { canSubmitBook }, review))
+  const showSendForApproval = shouldShowSendForApproval(book, {
+    canMutateCurrent,
+    canSubmitBook,
+    isScopedRole,
+    isInmateReport,
+    reporterAction,
+    review,
+  })
 
   const stations = useMemo(
     () =>
@@ -527,7 +534,10 @@ function BookRecordPageBody(): React.JSX.Element {
       (value === 'send' && book.can_send) ||
       (value === 'level' && book.can_change_confidentiality) ||
       ((value === 'reply' || value === 'createFrom') && canDerive) ||
-      (value === 'link' && canEdit && book.access_scope === 'full')
+      (value === 'link' && canEdit && book.access_scope === 'full') ||
+      (value === 'folder' && !isScopedRole && has('books.view') && book.access_scope === 'full') ||
+      (value === 'delivery' && !isScopedRole && book.access_scope === 'full') ||
+      (value === 'thread' && !isScopedRole && book.access_scope === 'full')
     if (!allowed) closeOverlay()
   }, [
     action,
@@ -540,6 +550,7 @@ function BookRecordPageBody(): React.JSX.Element {
     canMutateCurrent,
     canOverrideState,
     capabilitiesLoading,
+    has,
     isScopedRole,
     isPending,
     overlayValue,
@@ -735,45 +746,14 @@ function BookRecordPageBody(): React.JSX.Element {
   })
   const { mutate: rebuildLetter, isPending: rebuildBusy } = useVehicleLetterRebuild()
 
-  // "Email via Outlook" — the record's own handoff entry point. It builds the
-  // SAME one-item basket prefill the tray builds (subject/body templates,
-  // reference PDF, book link) and routes to /ledger, where the handoff dialog
-  // consumes it. A record with no generated document has nothing to attach, so
-  // the action stays disabled rather than producing an empty email.
-  const recordHasPapers = current?.document_id != null
+  // "Email via Outlook" — shared handoff entry point.
+  const outlook = useEmailViaOutlook(book, { current })
+  const recordHasPapers = outlook.hasDocument
   // Same definition as RecordPane: a generated OR imported paper counts.
   const recordHasDocument =
     (book ? currentBookDocId(book) !== undefined : false) || Boolean(book?.imported_doc?.pdf_url)
-  const [emailingRecord, setEmailingRecord] = useState(false)
-
-  const handleEmailViaOutlook = useCallback(async (): Promise<void> => {
-    if (!book || !recordHasPapers || emailingRecord) return
-    setEmailingRecord(true)
-    try {
-      const item = await buildRecordBasketItem(book)
-      if (!item) {
-        toast.error(t('basket.addError'))
-        return
-      }
-      const key = basketKey(item)
-      // Learned recipients are still keyed by form kind, so the To field is
-      // seeded the same way a basket send would seed it. The key itself is then
-      // dropped: this is not a basket send, and carrying it would let a
-      // successful handoff clear a same-kind basket the operator is still
-      // filling. Clear only the persisted-basket identity, not the prefill.
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { basketKey: _droppedBasketKey, ...prefill } = buildBasketPrefill(
-        [item],
-        getRecentRecipientsForForm(key),
-        draftOverrides,
-      )
-      navigate('/ledger?tab=email', { state: { composePrefill: prefill } })
-    } catch (err) {
-      toast.error(apiErrorMessage(err))
-    } finally {
-      setEmailingRecord(false)
-    }
-  }, [book, recordHasPapers, emailingRecord, navigate, t, draftOverrides])
+  const emailingRecord = outlook.pending
+  const handleEmailViaOutlook = outlook.run
 
   const busy = decideMutation.isPending || signMutation.isPending
   const canRevise = Boolean(
@@ -1228,7 +1208,7 @@ function BookRecordPageBody(): React.JSX.Element {
         onOpenChange={setDeleteOpen}
         title={t('books.record.deleteTitle', { ref: bidi(book?.ref_number ?? '') })}
         description={t('books.record.deleteBody')}
-        confirmLabel={state === 'none' ? t('books.record.deleteDraft') : t('books.record.delete')}
+        confirmLabel={isDeleteDraft(book) ? t('books.record.deleteDraft') : t('books.record.delete')}
         destructive
         onConfirm={() => {
           if (!book || deleteBlocked !== null) return
@@ -1270,7 +1250,7 @@ function BookRecordPageBody(): React.JSX.Element {
                     rows={4}
                     className="block w-full rounded-lg border border-hairline bg-background px-3 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
-                  <span className="block text-end text-xs tabular-nums">{t('books.approval.noteCounter', { count: signNote.length, max: 1000 })}</span>
+                  <span className="block text-end text-xs tabular-nums">{t('books.approval.noteCounter', { used: signNote.length, max: 1000 })}</span>
                 </label>
               )}
             </div>
@@ -1405,6 +1385,15 @@ function BookRecordPageBody(): React.JSX.Element {
       )}
       {book && (
         <LinkRecordDialog book={book} open={overlay.value === 'link' && canEdit && book.access_scope === 'full'} onOpenChange={(open) => { if (!open) overlay.close() }} />
+      )}
+      {book && !isScopedRole && has('books.view') && book.access_scope === 'full' && (
+        <FileInFolderDialog bookId={book.id} bookRef={book.ref_number} open={overlay.value === 'folder'} onOpenChange={(open) => { if (!open) overlay.close() }} />
+      )}
+      {book && !isScopedRole && book.access_scope === 'full' && (
+        <TrackDeliveryDialog bookId={book.id} bookRef={book.ref_number} open={overlay.value === 'delivery'} onOpenChange={(open) => { if (!open) overlay.close() }} />
+      )}
+      {book && !isScopedRole && book.access_scope === 'full' && (
+        <LinkedRecordsDialog book={book} open={overlay.value === 'thread'} onOpenChange={(open) => { if (!open) overlay.close() }} />
       )}
     </div>
   )

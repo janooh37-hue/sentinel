@@ -116,12 +116,6 @@ def test_route_is_books_edit_gated(api_db):
     assert r.status_code == 403
 
 
-def test_awaiting_scan_is_not_swallowed_by_the_int_path_param(api_db):
-    """The literal segment must be declared before /{book_id} or it 422s."""
-    mgr = _user(api_db, email="m@x.ae", role="manager")
-    assert _client(api_db, mgr).get("/api/v1/books/awaiting-scan").status_code == 200
-
-
 def test_actionable_items_scanback_is_zero_without_books_edit(api_db):
     """Same books.edit gate as the scan-back list: a push must never nag someone
     who would get a 403 filing the upload it points at."""

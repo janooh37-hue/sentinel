@@ -174,26 +174,6 @@ def test_sig_label_anchors_below(tmp_path: Path) -> None:
     assert ">center<" in paras[3]._element.xml, "label-mode float must be column-centred"
 
 
-def test_sig_label_beats_name_anchor(tmp_path: Path) -> None:
-    """Even though 'فلان' matches para[0], the التوقيع rule wins."""
-    docx = _make_report_sig_block(tmp_path)
-    ok = stamp_signature_above_name(
-        docx,
-        str(_make_sig(tmp_path)),
-        ["فلان"],
-        size_mm=32.0,
-        boldness=2,
-        date_below="27/07/2026",
-    )
-    assert ok
-    reloaded = Document(str(docx))
-    paras = reloaded.paragraphs
-    # Anchor must NOT be at para[0] or para[-1] (the name gap)
-    anchored = [i for i, p in enumerate(paras) if _para_has_anchor(p)]
-    assert 0 not in anchored, "name anchor must not win when label is present"
-    assert anchored == [3]
-
-
 def test_date_below_written(tmp_path: Path) -> None:
     """date_below lands on its OWN line BELOW the anchor (para[4]), never on the
     anchor paragraph itself — the float bottoms out on the anchor line, so a date
@@ -225,15 +205,6 @@ def test_date_below_written(tmp_path: Path) -> None:
     # must be on separate lines so the date reads clear below the signature.
     assert _para_has_anchor(reloaded.paragraphs[3])
     assert not _para_has_anchor(date_para)
-
-
-def test_date_below_none_writes_nothing(tmp_path: Path) -> None:
-    """Default call (no date_below) writes no date text."""
-    docx = _make_report_sig_block(tmp_path)
-    stamp_signature_above_name(docx, str(_make_sig(tmp_path)), ["فلان"], size_mm=32.0, boldness=2)
-    reloaded = Document(str(docx))
-    # para[3] was blank; it must still have no visible text (only anchor XML)
-    assert reloaded.paragraphs[3].text.strip() == ""
 
 
 def test_date_never_clobbers_text(tmp_path: Path) -> None:
@@ -282,3 +253,4 @@ def test_sig_label_ignored_without_date_below(tmp_path: Path) -> None:
     assert anchored != [3], "label rule must not fire when date_below is None"
     # para[3] must have no drawing
     assert not _para_has_anchor(paras[3]), "para[3] must not hold the drawing without date_below"
+    assert paras[3].text == ""

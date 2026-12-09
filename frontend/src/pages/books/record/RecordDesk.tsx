@@ -16,10 +16,11 @@ import { WordSessionBanner } from '@/components/books/WordSessionBanner'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { api } from '@/lib/api'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { cn } from '@/lib/utils'
-import { defaultPaperKey, paperKey, papersOf, type Paper, type PaperKey } from '../recordPapers'
+import { defaultPaperKey, displayedPapersOf, paperKey, type Paper, type PaperKey } from '../recordPapers'
 import { paperLabels } from '../recordPaperLabels'
 import { DeskToolbar, PaperSwitcher, type PaperCaption } from './DeskToolbar'
 import { FullscreenViewer } from './FullscreenViewer'
@@ -64,16 +65,10 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
   // One list feeds the toolbar switcher, the phone chips and the full-screen
   // viewer, so an inmate reporter never sees a scan or an original=true paper
   // anywhere. An older revision the reader pinned shows just that revision's PDF.
-  const viewingLive = !current || !liveVersion || current.version_no === liveVersion.version_no
-  const papers = useMemo<Paper[]>(() => {
-    if (!book) return []
-    if (!viewingLive) {
-      return pdfUrl
-        ? [{ kind: 'generated', url: pdfUrl, downloadUrl: pdfUrl, filename: `${book.ref_number}.pdf`, isPdf: true }]
-        : []
-    }
-    return papersOf(book, { isScopedRole })
-  }, [book, viewingLive, pdfUrl, isScopedRole])
+  const papers = useMemo<Paper[]>(
+    () => (book ? displayedPapersOf(book, { isScopedRole, current, liveVersion, pdfUrl }) : []),
+    [book, isScopedRole, current, liveVersion, pdfUrl],
+  )
   const labels = useMemo(() => paperLabels(t, papers), [t, papers])
 
   // `?paper=` selects by key on THIS record only (never carried by J/K); a key
@@ -278,6 +273,9 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
           <a
             href={book.imported_doc.download_url}
             download={book.imported_doc.filename}
+            onClick={(e) => {
+              interceptPwaFileClick(e, book.imported_doc!.download_url, book.imported_doc!.filename)
+            }}
             className={buttonVariants({ size: 'sm' })}
           >
             {t('books.record.downloadImported', { format: book.imported_doc.format.toUpperCase() })}

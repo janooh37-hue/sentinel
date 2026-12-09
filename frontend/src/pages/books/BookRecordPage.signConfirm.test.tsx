@@ -166,11 +166,12 @@ describe('BookRecordPage — unified sign confirmation', () => {
     toastError.mockReset()
   })
 
-  it('opens a confirmation dialog naming the record; Cancel fires zero requests', async () => {
+  it('names the record, then Cancel restores trigger focus without signing', async () => {
     vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
     renderRecord(makeQc())
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+    const trigger = await screen.findByRole('button', { name: 'Sign & approve' })
+    await userEvent.click(trigger)
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Sign & approve this record?')).toBeVisible()
     expect(within(dialog).getByText(/GS-0048/)).toBeVisible()
@@ -178,24 +179,8 @@ describe('BookRecordPage — unified sign confirmation', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+    await waitFor(() => expect(trigger).toHaveFocus())
     expect(api.signBook).not.toHaveBeenCalled()
-  })
-
-  it('focus returns to the invoking Sign & approve button after Cancel', async () => {
-    // Regression: `returnFocusRef` must read a ref that survives the same
-    // synchronous `onOpenChange` callback that clears confirmation state —
-    // a ref sourced from that state would already be null by the time
-    // Radix resolves where to return focus.
-    vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
-    renderRecord(makeQc())
-
-    const trigger = await screen.findByRole('button', { name: 'Sign & approve' })
-    await userEvent.click(trigger)
-    await screen.findByText('Sign & approve this record?')
-
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
-    await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
 
   it('Confirm makes exactly one sign request for the captured record/version', async () => {

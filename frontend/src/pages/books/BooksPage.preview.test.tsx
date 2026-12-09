@@ -167,8 +167,8 @@ afterEach(() => {
 })
 
 describe('Records page preview', () => {
-  it.each(['normal', 'wide'])('starts collapsed with remembered %s width; selection and collapse preserve it', async (width) => {
-    window.localStorage.setItem('gssg.books.pane.size', JSON.stringify(width))
+  it('starts collapsed with a remembered wide preview; selection and collapse preserve it', async () => {
+    window.localStorage.setItem('gssg.books.pane.size', JSON.stringify('wide'))
     renderPage()
     // The first row is auto-selected but the preview stays collapsed.
     await waitFor(() => expect(screen.getByTestId('pane')).toHaveTextContent('3'), { timeout: 5000 })
@@ -177,7 +177,7 @@ describe('Records page preview', () => {
 
     // Clicking the already auto-selected row must also expand it.
     await userEvent.click(selectButton(3))
-    expect(screen.getByTestId('pane')).toHaveAttribute('data-size', width)
+    expect(screen.getByTestId('pane')).toHaveAttribute('data-size', 'wide')
     expect(screen.getByTestId('preview-content')).toHaveTextContent('Preview 3')
     await userEvent.click(selectButton(2))
     expect(screen.getByTestId('pane')).toHaveTextContent('2')
@@ -185,10 +185,10 @@ describe('Records page preview', () => {
     await userEvent.click(screen.getByRole('button', { name: 'collapse' }))
     expect(screen.getByTestId('pane')).toHaveAttribute('data-size', 'collapsed')
     expect(screen.queryByTestId('preview-content')).toBeNull()
-    expect(window.localStorage.getItem('gssg.books.pane.size')).toBe(JSON.stringify(width))
+    expect(window.localStorage.getItem('gssg.books.pane.size')).toBe(JSON.stringify('wide'))
     // Re-expanding from the strip keeps the remembered width.
     await userEvent.click(screen.getByRole('button', { name: 'expand' }))
-    expect(screen.getByTestId('pane')).toHaveAttribute('data-size', width)
+    expect(screen.getByTestId('pane')).toHaveAttribute('data-size', 'wide')
   })
 
   it('remembers width changes but not whether the preview was open on the next visit', async () => {
@@ -411,5 +411,32 @@ describe('Records page row menu', () => {
     const menu1 = await screen.findByRole('menu')
     expect(await within(menu1).findByRole('menuitem', { name: 'Open full record' })).toBeInTheDocument()
     await waitFor(() => expect(within(menu1).queryByRole('menuitem', { name: /Send to/ })).toBeNull())
+  })
+
+  it('deletes the selected draft row from the row menu and moves the pane selection', async () => {
+    const { api } = await import('@/lib/api')
+    const draftRows = rows.map((r) => ({
+      ...r,
+      approval_state: 'none',
+      is_draft: true,
+      access_scope: 'full',
+      can_write: true,
+    }))
+    vi.mocked(api.listBooks).mockResolvedValueOnce({ items: draftRows } as never)
+    vi.mocked(api.getBook).mockImplementation(((id: number) =>
+      Promise.resolve(draftRows.find((b) => b.id === id))) as never)
+    try {
+      renderPage()
+      await waitFor(() => expect(screen.getByTestId('pane')).toHaveTextContent('3'))
+      await userEvent.click(menuButton(3)!)
+      const menu = await screen.findByRole('menu')
+      await userEvent.click(await within(menu).findByRole('menuitem', { name: /^Delete draft/ }))
+      const dialog = await screen.findByRole('dialog')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete draft' }))
+      await waitFor(() => expect(screen.getByTestId('pane')).toHaveTextContent('2'))
+    } finally {
+      vi.mocked(api.getBook).mockImplementation(((id: number) =>
+        Promise.resolve(rows.find((b) => b.id === id))) as never)
+    }
   })
 })

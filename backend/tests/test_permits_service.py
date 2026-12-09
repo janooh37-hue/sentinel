@@ -79,7 +79,7 @@ def test_create_persists_access_and_derives_zone_union(db_session):
     row = _mk(
         db_session,
         access_areas={
-            "al_wathba_1": ["green", "red"],
+            "al_wathba_1": ["green", "red", "green"],
             "al_wathba_2": ["green"],
             "work_residence": True,
         },
@@ -127,6 +127,7 @@ def test_legacy_permit_keeps_flat_zones_and_null_access(db_session):
     read = svc.to_read(row)
     assert read.access_areas is None
     assert read.zones == ["green", "work_residence"]
+    assert read.book_id is None
 
 
 def test_create_requires_at_least_one_person(db_session):
@@ -169,18 +170,6 @@ def test_permit_requires_at_least_one_access_area():
             validity={"value": 4, "unit": "day"},
             people=[_person("A")],
         )
-
-
-def test_zones_are_multi_and_deduped(db_session):
-    row = _mk(
-        db_session,
-        access_areas={
-            "al_wathba_1": ["green", "red", "green"],
-            "al_wathba_2": [],
-            "work_residence": True,
-        },
-    )
-    assert svc.to_read(row).zones == ["green", "red", "work_residence"]
 
 
 def test_work_residence_filter_and_summary(db_session):
@@ -234,16 +223,6 @@ def test_derived_status_expiring_and_expired(db_session):
     )
     assert svc.to_list_item(expiring).derived_status == "expiring"
     assert svc.to_list_item(expired).derived_status == "expired"
-
-
-def test_renew_extends_by_period(db_session):
-    row = _mk(db_session, start_date=TODAY, validity={"value": 11, "unit": "day"})
-    old_end = row.end_date
-    renewed = svc.renew_permit(
-        db_session, row.id, validity=PermitValidityPeriod(value=1, unit="month")
-    )
-    assert renewed.start_date == old_end + timedelta(days=1)
-    assert renewed.end_date > renewed.start_date
 
 
 def test_create_persists_validity_and_derives_end(db_session) -> None:
@@ -536,7 +515,14 @@ def test_create_with_vehicles_counts_active(db_session):
             people=[_person("Driver")],
             vehicles=[
                 PermitVehicleCreate(
-                    plate_no="A 12345", plate_emirate="Dubai", make_model="Toyota Hilux"
+                    plate_no="A 12345",
+                    plate_emirate="Dubai",
+                    make_model="Toyota Hilux",
+                    colour="White",
+                    vehicle_type="Sedan",
+                    plate_category="Private",
+                    traffic_no="123",
+                    reg_expiry=date(2027, 1, 1),
                 ),
                 PermitVehicleCreate(plate_no="B 67890"),
             ],
@@ -546,6 +532,12 @@ def test_create_with_vehicles_counts_active(db_session):
     assert read.vehicle_count == 2
     assert svc.to_list_item(row).vehicle_count == 2
     assert {v.plate_no for v in read.vehicles} == {"A 12345", "B 67890"}
+    vehicle = next(v for v in read.vehicles if v.plate_no == "A 12345")
+    assert vehicle.colour == "White"
+    assert vehicle.vehicle_type == "Sedan"
+    assert vehicle.plate_category == "Private"
+    assert vehicle.traffic_no == "123"
+    assert vehicle.reg_expiry == date(2027, 1, 1)
 
 
 def test_add_and_remove_vehicle(db_session):

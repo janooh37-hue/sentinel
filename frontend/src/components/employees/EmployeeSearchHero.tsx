@@ -1,25 +1,44 @@
 /**
- * EmployeeSearchHero — State A navy search band for the employee lookup page.
- *
- * Renders the full-width hero band with debounced all-status roster search,
- * a results dropdown (avatar, name, G-number, position, status pill) and a
- * "new employee" ghost CTA.  `children` renders below the search column —
- * Task 6 info-cards slot in there.
- *
- * Layout critical: the band is `overflow:visible` with an inner `absolute
- * overflow:hidden` layer carrying the decorative circles, so the results
- * dropdown is never clipped.
+ * The roster search stays visible above both the full lookup view and an
+ * employee's activity. Keep the decorative clip separate from the results.
  */
-import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
-import { api, type ListEmployeesParams } from '@/lib/api'
+import { useId, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, type EmployeeListItem, type EmployeeListResponse, type ListEmployeesParams } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { activityEmployeeKey } from '@/components/employees/employeeActivityModel'
 import { PendingDepartureBadge } from '@/components/employees/PendingDepartureBadge'
 import { statusDetailText } from '@/components/employees/statusDetail'
 import { isWorkingStatus } from '@/components/employees/schema'
+
+type SearchMatch = NonNullable<EmployeeListResponse['matches']>[string][number]
+
+function markMatchedText(text: string, match: SearchMatch | undefined): React.ReactNode {
+  if (match?.kind !== 'text' || !match.spans?.length) return text
+  const parts: React.ReactNode[] = []
+  let cursor = 0
+  for (const [start, end] of match.spans) {
+    if (start > cursor) parts.push(text.slice(cursor, start))
+    parts.push(<mark key={start} className="rounded-[2px] bg-info-soft text-info">{text.slice(start, end)}</mark>)
+    cursor = end
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor))
+  return parts
+}
+
+function SearchResultName({ name, match }: { name: string; match?: SearchMatch }) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <bdi>{markMatchedText(name, match)}</bdi>
+      {match?.kind === 'similar' && <span className="ms-2 text-[12px] font-normal text-muted-foreground">{t('employees.lookup.match.similarName')}</span>}
+      {match?.kind === 'wildcard' && <span className="ms-2 text-[12px] font-normal text-muted-foreground">{t('employees.lookup.match.name')}</span>}
+    </>
+  )
+}
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface Props {
@@ -31,7 +50,11 @@ interface Props {
   onLeaveIds: ReadonlySet<string>
   /** Dashboard links keep the lookup within their selected roster scope. */
   filters?: ListEmployeesParams
-  /** Optional content rendered below the search column (Task 6 info-cards). */
+  /** Keep only the search bar while the page shows a selected employee. */
+  compact?: boolean
+  /** Shows the clear button while the page holds a selection; called after the text clears. */
+  onClear?: () => void
+  /** Additional content under the search in the full lookup view. */
   children?: React.ReactNode
 }
 
@@ -41,25 +64,73 @@ export function EmployeeSearchHero({
   onCreate,
   onLeaveIds,
   filters = {},
+  compact = false,
+  onClear,
   children,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
 
+  const queryClient = useQueryClient()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const resultsRef = useRef<HTMLDivElement>(null)
+  const resultsId = useId()
   const [q, setQ] = useState('')
-  const debounced = useDebouncedValue(q, 250)
+  const term = q.trim()
+  const debounced = useDebouncedValue(term, 250)
+  const showDropdown = term.length > 0 && term === debounced
+  const canClear = q.length > 0 || onClear !== undefined
 
-  // Fetch roster — enabled only when there is a non-empty debounced query.
-  const { data, isPending } = useQuery({
+  function clearSearch(): void {
+    setQ('')
+    onClear?.()
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
+  const { data, isError, isPending } = useQuery({
     queryKey: ['employee-search', debounced, filters],
-    queryFn: () => api.listEmployees({ ...filters, q: debounced, limit: 30 }),
-    enabled: debounced.trim().length > 0,
+    queryFn: () => api.listEmployees({ ...filters, q: debounced, limit: 30, include_matches: true }),
+    enabled: showDropdown,
     staleTime: 30_000,
   })
 
   const items = data?.items ?? []
-  const showDropdown = debounced.trim().length > 0
-  const showNoResults = !isPending && items.length === 0
+
+  function selectEmployee(employee: EmployeeListItem): void {
+    // Search results already include the full roster projection the badge needs.
+    queryClient.setQueryData(activityEmployeeKey(employee.id), employee)
+    setQ('')
+    onSelect(employee.id)
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
+  function submitSearch(event: React.FormEvent<HTMLFormElement>): void {
+    event.preventDefault()
+    if (!showDropdown) return
+    if (items.length === 1) selectEmployee(items[0])
+    else resultsRef.current?.querySelector<HTMLButtonElement>('button[role=option]')?.focus()
+  }
+
+  function handleSearchKey(event: React.KeyboardEvent<HTMLElement>): void {
+    if (!showDropdown) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setQ('')
+      inputRef.current?.focus()
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (event.target === inputRef.current && event.key === 'ArrowDown') {
+        const first = resultsRef.current?.querySelector<HTMLButtonElement>('button[role=option]')
+        if (!first) return
+        event.preventDefault()
+        first.focus()
+      } else if (event.target instanceof HTMLButtonElement && event.target.getAttribute('role') === 'option') {
+        event.preventDefault()
+        const adjacent = event.key === 'ArrowDown' ? event.target.nextElementSibling : event.target.previousElementSibling
+        if (adjacent instanceof HTMLButtonElement) adjacent.focus()
+        else if (event.key === 'ArrowUp') inputRef.current?.focus()
+      }
+    }
+  }
 
   return (
     <section
@@ -77,24 +148,25 @@ export function EmployeeSearchHero({
       {/* ── Main content column ─────────────────────────────────────────── */}
       {/* z-[30]: must out-stack the sibling info-cards wrapper (z-[2]) or the
           results dropdown paints beneath the cards' backdrop-blur. */}
-      <div className="relative z-[30] mx-auto max-w-[720px] px-8 pb-2 pt-[46px] text-center">
-        {/* Eyebrow */}
-        <div className="text-[11px] font-semibold uppercase tracking-[.22em] opacity-65">
-          {t('employees.lookup.eyebrow')}
-        </div>
-
-        {/* Headline */}
-        <h1 className="mb-1 mt-2 text-[27px] font-bold tracking-[-0.01em]">
+      <div className={`relative z-[30] mx-auto max-w-[720px] px-3 text-center sm:px-6 md:px-8 ${compact ? 'py-2.5 md:py-3' : 'pb-1 pt-5 md:pb-2 md:pt-[46px]'}`}>
+        {!compact && (
+          <div className="hidden text-[11px] font-semibold uppercase tracking-[.22em] opacity-65 rtl:tracking-normal md:block">
+            {t('employees.lookup.eyebrow')}
+          </div>
+        )}
+        <h1 className={compact ? 'sr-only' : 'mb-1 mt-0 text-[20px] font-bold tracking-[-0.01em] rtl:tracking-normal md:mt-2 md:text-[27px]'}>
           {t('employees.lookup.title')}
         </h1>
+        {!compact && <p className="hidden text-[13.5px] opacity-75 md:block">{t('employees.lookup.subtitle')}</p>}
 
-        {/* Subtitle */}
-        <p className="text-[13.5px] opacity-75">{t('employees.lookup.subtitle')}</p>
-
-        {/* ── Search wrap — position:relative anchors the dropdown ─── */}
-        <div className="relative mt-[22px] text-start">
-          {/* Pill searchbox */}
-          <div className="flex h-14 items-center gap-3 rounded-full bg-white px-5 shadow-[0_18px_44px_-18px_rgba(0,0,0,.5)] transition-shadow focus-within:ring-2 focus-within:ring-white/70 focus-within:ring-offset-2 focus-within:ring-offset-primary">
+        {/* Positioning anchors the results below the search pill. */}
+        <form
+          role="search"
+          onSubmit={submitSearch}
+          onKeyDown={handleSearchKey}
+          className={`relative text-start ${compact ? '' : 'mt-3 md:mt-[22px]'}`}
+        >
+          <div className="flex h-12 items-center gap-2 rounded-full bg-surface ps-4 pe-1.5 shadow-[0_18px_44px_-18px_rgba(0,0,0,.5)] transition-shadow focus-within:ring-2 focus-within:ring-white/70 focus-within:ring-offset-2 focus-within:ring-offset-primary sm:gap-3 sm:ps-5 md:h-14 md:pe-2">
             {/* Search icon */}
             <svg
               aria-hidden
@@ -113,19 +185,36 @@ export function EmployeeSearchHero({
 
             {/* Input — type="search" gives implicit role="searchbox" */}
             <input
+              ref={inputRef}
               data-employee-hero-search-input
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={t('employees.lookup.placeholder')}
+              aria-label={t('employees.lookup.placeholder')}
+              aria-controls={showDropdown ? resultsId : undefined}
               autoComplete="off"
-              className="min-w-0 flex-1 border-0 bg-transparent font-[inherit] text-base text-foreground outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
+              className="min-w-0 flex-1 border-0 bg-transparent font-[inherit] text-base text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
             />
+
+            {canClear && (
+              <button
+                type="button"
+                onClick={clearSearch}
+                aria-label={t('employees.lookup.clearSearch')}
+                title={t('employees.lookup.clearSearch')}
+                className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            )}
 
             {/* Submit button */}
             <button
-              type="button"
-              className="shrink-0 cursor-pointer rounded-full bg-accent px-5 py-2 text-[13px] font-bold text-white transition-colors hover:bg-accent-hover"
+              type="submit"
+              className="min-h-[44px] shrink-0 cursor-pointer rounded-full bg-accent px-3 text-[13px] font-bold text-white transition-colors hover:bg-accent-hover sm:px-5"
             >
               {t('employees.lookup.searchBtn')}
             </button>
@@ -134,12 +223,15 @@ export function EmployeeSearchHero({
           {/* ── Results dropdown ─────────────────────────────────────── */}
           {showDropdown && (
             <div
+              id={resultsId}
+              ref={resultsRef}
               role="listbox"
+              aria-label={t('employees.lookup.results')}
               className="absolute start-0 end-0 top-[calc(100%+8px)] z-[30] overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-[0_24px_60px_-24px_rgba(13,40,69,.55)]"
             >
               {/* Header row */}
               {items.length > 0 && (
-                <div className="flex justify-between border-b border-hairline px-[18px] pb-2 pt-[10px] text-[11px] font-semibold uppercase tracking-[.1em] text-faint">
+                <div className="flex justify-between border-b border-hairline px-[18px] pb-2 pt-[10px] text-[11px] font-semibold uppercase tracking-[.1em] text-faint rtl:tracking-normal">
                   <span>{t('employees.lookup.results')}</span>
                   <span>{t('employees.lookup.resultCount', { count: items.length })}</span>
                 </div>
@@ -176,6 +268,16 @@ export function EmployeeSearchHero({
                     // Avatar initials: first 2 chars after 'G-' / 'G'
                     const initials = row.id.replace(/^G-?/, '').slice(0, 2)
                     const pos = pickPosition(row, lang)
+                    const matches = data?.matches?.[row.id]
+                    const name = pickEmployeeName(row, lang)
+                    const primaryField = lang.startsWith('ar') && name === row.name_ar ? 'name_ar' : 'name_en'
+                    const alternateName = primaryField === 'name_ar' ? row.name_en : row.name_ar
+                    const otherMatch = matches?.find(match => match.field === (primaryField === 'name_ar' ? 'name_en' : 'name_ar'))
+                    const nameMatch = matches?.find(match => match.field === primaryField) ?? (alternateName === name ? otherMatch : undefined)
+                    const alternateMatch = !nameMatch && alternateName !== name ? otherMatch : undefined
+                    const numberMatch = matches?.find(match => match.field === 'id')
+                    const hasPendingDeparture = isWorkingStatus(row.status) && Boolean(row.pending_status && row.end_date)
+                    const nameOverflow = nameMatch ? '[overflow-wrap:anywhere]' : hasPendingDeparture ? '[overflow-wrap:anywhere] sm:truncate' : 'truncate'
 
                     return (
                       <button
@@ -183,8 +285,8 @@ export function EmployeeSearchHero({
                         type="button"
                         role="option"
                         aria-selected={false}
-                        onClick={() => onSelect(row.id)}
-                        className={`flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-[18px] py-[11px] text-start font-[inherit] transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${idx > 0 ? 'border-t border-hairline' : ''}`}
+                        onClick={() => selectEmployee(row)}
+                        className={`flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-[18px] py-[11px] text-start font-[inherit] transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${idx > 0 ? 'border-t border-hairline' : ''} ${hasPendingDeparture ? 'flex-wrap sm:flex-nowrap' : ''}`}
                       >
                         {/* Avatar */}
                         <span className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft">
@@ -206,12 +308,30 @@ export function EmployeeSearchHero({
 
                         {/* Name + meta */}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14.5px] font-semibold text-foreground">
-                            {pickEmployeeName(row, lang)}
+                          <span className={`block text-[14.5px] font-semibold text-foreground ${nameOverflow}`}>
+                            <SearchResultName name={name} match={nameMatch} />
                           </span>
+                          {alternateMatch && alternateName && (
+                            <span className="mt-0.5 block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                              <SearchResultName name={alternateName} match={alternateMatch} />
+                            </span>
+                          )}
                           <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
-                            <span className="font-mono text-[11.5px]">{row.id}</span>
-                            {row.former_ids?.map((id) => <span key={id}>{t('employees.idChangeActivity.formerly', { id })}</span>)}
+                            <span>
+                              <bdi dir="ltr" className="font-mono text-[11.5px]">{markMatchedText(row.id, numberMatch)}</bdi>
+                              {numberMatch?.kind === 'wildcard' && <span className="ms-2">{t('employees.lookup.match.id')}</span>}
+                            </span>
+                            {row.former_ids?.map(id => {
+                              const match = matches?.find(candidate => candidate.field === 'former_id' && candidate.former_id === id)
+                              return (
+                                <span key={id}>
+                                  <Trans i18nKey="employees.lookup.formerNumber" components={{ number: <bdi dir="ltr">{markMatchedText(id, match)}</bdi> }} />
+                                  {match?.kind === 'wildcard' && <span className="ms-2">{t('employees.lookup.match.formerId')}</span>}
+                                </span>
+                              )
+                            })}
+                            {matches?.some(match => match.field === 'passport') && <span>{t('employees.lookup.match.passport')}</span>}
+                            {matches?.some(match => match.field === 'uae_id') && <span>{t('employees.lookup.match.uaeId')}</span>}
                             {pos && (
                               <>
                                 <span aria-hidden className="text-faint">·</span>
@@ -221,29 +341,32 @@ export function EmployeeSearchHero({
                           </span>
                         </span>
 
-                        {/* Status pill */}
-                        <span
-                          className="inline-flex max-w-[45%] shrink-0 items-center gap-1.5 rounded-full px-[10px] py-[3px] text-[11.5px] font-bold"
-                          style={{ background: pillBg, color: pillFg }}
-                        >
+                        {/* Put the long pending chip below the name on narrow rows. */}
+                        <span className={`flex min-w-0 max-w-[45%] shrink-0 flex-wrap items-center gap-2 ${hasPendingDeparture ? 'max-sm:max-w-full max-sm:basis-full max-sm:ps-[50px] [&>span:last-child]:ms-0 [&>span:last-child]:min-w-0 [&>span:last-child]:max-w-full [&>span:last-child]:whitespace-normal [&>span:last-child]:[overflow-wrap:anywhere] rtl:[&>span:last-child]:tracking-normal' : ''}`}>
                           <span
-                            aria-hidden
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ background: pillFg }}
+                            className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-[10px] py-[3px] text-[11.5px] font-bold"
+                            style={{ background: pillBg, color: pillFg }}
+                          >
+                            <span
+                              aria-hidden
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ background: pillFg }}
+                            />
+                            <span className="truncate" title={pillLabel}>{pillLabel}</span>
+                          </span>
+                          <PendingDepartureBadge
+                            status={row.status}
+                            pendingStatus={row.pending_status}
+                            endDate={row.end_date}
+                            transferSite={row.transfer_site}
                           />
-                          <span className="truncate" title={pillLabel}>{pillLabel}</span>
                         </span>
-                        <PendingDepartureBadge
-                          status={row.status}
-                          pendingStatus={row.pending_status}
-                          endDate={row.end_date}
-                          transferSite={row.transfer_site}
-                        />
                       </button>
                     )
                   })
-                : /* No results */
-                  showNoResults && (
+                : isPending ? <p role="status" className="px-[18px] py-3 text-sm text-muted-foreground">{t('common.loading')}</p>
+                : isError ? <p role="alert" className="px-[18px] py-3 text-sm text-destructive-text">{t('common.loadError')}</p>
+                : (
                     <div className="px-[18px] py-[22px] text-center text-[13px] text-muted-foreground">
                       {t('employees.lookup.noResults')}
                       <br />
@@ -266,29 +389,29 @@ export function EmployeeSearchHero({
               )}
             </div>
           )}
-        </div>
+        </form>
 
-        {/* ── New-employee ghost button ────────────────────────────── */}
-        <div className="mt-4 flex justify-center">
-          <button
-            type="button"
-            onClick={onCreate}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 bg-white/10 px-5 py-[9px] font-[inherit] text-[13px] font-semibold text-white transition-colors hover:bg-white/[.18]"
-          >
-            <span
-              aria-hidden
-              className="grid h-[18px] w-[18px] place-items-center rounded-full bg-accent text-[13px] font-extrabold leading-none"
+        {!compact && (
+          <div className="mt-3 flex justify-center md:mt-4">
+            <button
+              type="button"
+              onClick={onCreate}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 bg-white/10 px-5 py-[9px] font-[inherit] text-[13px] font-semibold text-white transition-colors hover:bg-white/[.18] pointer-coarse:min-h-[44px]"
             >
-              +
-            </span>
-            {t('employees.lookup.newEmployee')}
-          </button>
-        </div>
+              <span
+                aria-hidden
+                className="grid h-[18px] w-[18px] place-items-center rounded-full bg-accent text-[13px] font-extrabold leading-none"
+              >
+                +
+              </span>
+              {t('employees.lookup.newEmployee')}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* ── Children slot (Task 6 info-cards) ─────────────────────────────── */}
-      {children != null && (
-        <div className="relative z-[2] mx-auto max-w-[1020px] px-8 pb-[46px]">
+      {!compact && children != null && (
+        <div className="relative z-[2] mx-auto max-w-[1020px] px-3 pb-6 sm:px-6 md:px-8 md:pb-[46px]">
           {children}
         </div>
       )}

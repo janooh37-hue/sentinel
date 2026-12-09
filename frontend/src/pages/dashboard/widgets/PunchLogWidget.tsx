@@ -51,7 +51,7 @@ export function PunchLogWidget({ tier }: WidgetProps): React.JSX.Element | null 
                 </span>
                 <span className="hidden break-words text-muted-foreground @[32rem]/widget:block"><bdi>{punch.duty_post ?? '—'}</bdi></span>
                 <span className="hidden break-words text-muted-foreground @[32rem]/widget:block"><bdi>{punch.device ?? '—'}</bdi></span>
-                <span className="font-medium">{t(`dashboard.widgets.punch_log.direction.${punch.direction}`)}</span>
+                <span className="min-w-0 font-medium">{t(`dashboard.widgets.punch_log.direction.${punch.direction}`)}</span>
               </li>
             ))}
           </ul>

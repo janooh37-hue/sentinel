@@ -53,10 +53,12 @@ import { TimesheetGlance, type GlanceTab } from './TimesheetGlance'
 import { DesignationRenameControl, TimesheetRosterEditor } from './TimesheetRosterEditor'
 import { MonthStepper, TimesheetToolbar, type TimesheetDensity } from './TimesheetToolbar'
 import { type Code, type CodeSlug, isCode, slugOf } from './codes'
+import type { ChecksFixes } from './panels/ChecksPanel'
 import { TimesheetCodeFilterBar } from './TimesheetCodeFilterBar'
 import { buildTimesheetCodeIndex } from './timesheetCodeIndex'
 import { applyRosterDraft, type RosterDraft } from './rosterDraft'
 import {
+  type TimesheetDownloadHandler,
   currentMonth,
   isStaleRosterError,
   timesheetRosterErrorKey,
@@ -130,9 +132,10 @@ const NO_ROWS: readonly TimesheetRow[] = []
  * at the 26px floor of `--cell`'s clamp under ~1406px, so the sheet scrolls
  * sideways whatever this column does; `xl` is the project's own stop nearest
  * that point, and it is the one the rest of the shell already switches on.
- * Read ONCE, at mount: after that the operator's own answer stands.
+ * The rail default is read at mount; after that the operator's own answer stands.
  */
 const NARROW = '(max-width: 1279px)'
+const PHONE = '(width < 48rem)'
 
 /**
  * The short structural pulse a filter match or a row jump lands with. Keyframed
@@ -195,7 +198,12 @@ export function TimesheetPage(): React.JSX.Element {
    * arrives from somewhere else on the page and has to announce where it
    * landed; clicking rows would otherwise flash the sheet all day.
    */
-  const [cue, setCue] = useState<{ id: string; tick: number; jumped: boolean } | null>(null)
+  const [cue, setCue] = useState<{
+    id: string
+    tick: number
+    jumped: boolean
+    nationality?: 'grid' | 'panel'
+  } | null>(null)
 
   const grid = useTimesheetGrid(params)
   /**
@@ -212,30 +220,33 @@ export function TimesheetPage(): React.JSX.Element {
   }, [params])
   const sibling = useTimesheetGrid(siblingParams, roster.editing)
   const setCell = useSetCell(params)
-  const period = usePatchPeriod(params)
+  const period = usePatchPeriod()
   const closeMonth = useCloseMonth(params)
   const reopenMonth = useReopenMonth(params)
   const acknowledge = useAcknowledgeStart(params)
   const monthFile = useTimesheetDownload()
   const employeeFile = useEmployeeSheetDownload()
   const catalog = useTimesheetDesignations()
-  // Quiet: the editor keeps the refused draft on screen and prints the reason
-  // beside it, so the hook's own toast would be the same sentence twice.
+  // Each roster surface reports its own refusal: an inline error for the
+  // draft editor, a toast for checks.
   const rosterWrite = useSetTimesheetRoster({ quiet: true })
+  const rosterFixWrite = useSetTimesheetRoster({ quiet: true })
   // The switcher's badge: the same count the Attendance tab carries on every
   // other page in the section, so the number never depends on the way in.
   const attendance = useAttendanceAttention()
 
   // Cells are correctable only on the attendance grid of an open month, by
-  // someone holding `timesheet.edit`. The statistics grid is derived: the fix
-  // belongs upstream, in the attendance grid or the filler assignment. Roster
-  // mode suspends it: the ribbon becomes the legend again and the corrections
-  // chip goes with it, because neither applies to a staged move.
+  // someone holding `timesheet.edit`. Statistics are derived from attendance
+  // and the contracted post count. Roster mode suspends cell editing: the
+  // ribbon becomes the legend again and the corrections chip goes with it,
+  // because neither applies to a staged move.
   const editable = canEdit && !grid.closed && ui.variant === 'attendance' && !roster.editing
 
   const rows = grid.rows
   const [filter, setFilter] = useState<{ code: CodeSlug; index: number } | null>(null)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const dockRef = useRef<HTMLDivElement | null>(null)
   const filterCode = filter?.code ?? null
   const filterBarRef = useRef<HTMLDivElement | null>(null)
   const focusedFilterCode = useRef<CodeSlug | null>(null)
@@ -259,6 +270,45 @@ export function TimesheetPage(): React.JSX.Element {
     [filterMatches],
   )
 
+  // Checks can resolve a designation into either workbook; draft drop targets
+  // below are still restricted to the workbook being edited.
+  const activeDesignations = useMemo(() => {
+    if (!catalog.data) return NO_DESIGNATIONS
+    return catalog.data
+      .filter((designation) => designation.active)
+      .sort((a, b) => Number(a.sheet !== 'main') - Number(b.sheet !== 'main')
+        || a.rank_order - b.rank_order || a.id - b.id)
+  }, [catalog.data])
+
+  const { refetch: refetchCatalog } = catalog
+  const { refetch: refetchGrid } = grid
+  const reportRosterError = useCallback((err: unknown, report: (message: string) => void) => {
+    const key = timesheetRosterErrorKey(err)
+    report(key === null ? apiErrorMessage(err) : t(key))
+    if (isStaleRosterError(err)) {
+      void refetchCatalog()
+      void refetchGrid()
+    }
+  }, [refetchCatalog, refetchGrid, t])
+
+  const fixes: ChecksFixes | undefined = canEdit && !grid.closed ? {
+    designations: activeDesignations,
+    onAssignDesignation: async (employeeId, designationId) => {
+      try {
+        await rosterFixWrite.mutateAsync({
+          year: params.year,
+          month: params.month,
+          assignments: [{ employee_id: employeeId, designation_id: designationId }],
+        })
+      } catch (err) {
+        reportRosterError(err, toast.error)
+        throw err
+      }
+    },
+    onSetPostCount: (postCount) => period.mutateAsync({ params, payload: { post_count: postCount } }),
+    designationFixAvailable: !roster.editing && activeDesignations.length > 0,
+  } : undefined
+
   /**
    * The valid targets: active designations of the workbook on screen, in
    * printed rank order (design §"Draft and save" — "Only designations
@@ -270,12 +320,10 @@ export function TimesheetPage(): React.JSX.Element {
    * done while the Drivers sheet is selected, because a Drivers designation is
    * a target only then.
    */
-  const designations = useMemo(() => {
-    const all = catalog.data ?? NO_DESIGNATIONS
-    return all
-      .filter((each) => each.active && each.sheet === params.sheet)
-      .sort((a, b) => a.rank_order - b.rank_order || a.id - b.id)
-  }, [catalog.data, params.sheet])
+  const designations = useMemo(
+    () => activeDesignations.filter((designation) => designation.sheet === params.sheet),
+    [activeDesignations, params.sheet],
+  )
 
   /**
    * Roster editing needs all three: the permission, an open month, and a
@@ -599,11 +647,28 @@ export function TimesheetPage(): React.JSX.Element {
    * A finding's row, from the side glance. It clears the filter first: the man
    * a check names is not necessarily in the filtered set, and a jump that
    * lands on a hidden row is a jump to nothing.
+   * For a nationality check, narrow screens use the dock's employee preview:
+   * the pinned name columns can take up the entire width of the grid.
    */
-  const onShowRow = useCallback((employeeId: string) => {
+  const onShowRow = useCallback((employeeId: string, target?: 'nationality') => {
+    const openEmployee = target === 'nationality' && window.matchMedia(NARROW).matches
+    if (openEmployee) {
+      // The Checks action unmounts when the dock opens; leave a surviving
+      // trigger for the dock to restore when the preview is dismissed.
+      dockRef.current?.querySelector<HTMLElement>('[data-ts-employee-trigger]')?.focus()
+    }
     setFilter(null)
-    setUi((prev) => ({ ...prev, selected: employeeId }))
-    setCue((prev) => ({ id: employeeId, tick: (prev?.tick ?? 0) + 1, jumped: true }))
+    setUi((prev) => ({
+      ...prev,
+      selected: employeeId,
+      ...(openEmployee ? { panel: 'employee', query: '' } : {}),
+    }))
+    setCue((prev) => ({
+      id: employeeId,
+      tick: (prev?.tick ?? 0) + 1,
+      jumped: true,
+      nationality: target === 'nationality' ? (openEmployee ? 'panel' : 'grid') : undefined,
+    }))
   }, [])
 
   const onGlanceTab = useCallback((tab: GlanceTab) => {
@@ -623,6 +688,11 @@ export function TimesheetPage(): React.JSX.Element {
   const onOpenChecks = useCallback(() => {
     setUi((prev) => ({ ...prev, panel: null }))
     setGlance({ tab: 'checks', collapsed: false })
+    // The phone can scroll its wrapped toolbar above the view. Bring the
+    // sheet body (and the newly expanded checks) up above the sticky dock.
+    if (window.matchMedia(PHONE).matches) {
+      bodyRef.current?.scrollIntoView({ block: 'start', inline: 'nearest' })
+    }
   }, [])
 
 
@@ -648,8 +718,8 @@ export function TimesheetPage(): React.JSX.Element {
   )
 
   const onSetPostCount = useCallback(
-    (postCount: number) => period.mutate({ post_count: postCount }),
-    [period],
+    (postCount: number) => period.mutate({ params, payload: { post_count: postCount } }),
+    [params, period],
   )
 
   /**
@@ -662,12 +732,12 @@ export function TimesheetPage(): React.JSX.Element {
   )
 
   /**
-   * `download()` never rejects — `onError` has already shown the server's own
-   * message — so `void download(args)` is the whole call and a `.catch` would
-   * only be noise.
+   * `download()` reports failures itself, including offering a statistics draft
+   * when the server refuses the regular export.
    */
-  const onDownload = useCallback(
-    (variant: TimesheetVariant) => void monthFile.download({ ...params, variant }),
+  const onDownload = useCallback<TimesheetDownloadHandler>(
+    (variant, { onBlocked, ...options } = {}) =>
+      void monthFile.download({ ...params, variant, ...options }, onBlocked),
     [monthFile, params],
   )
 
@@ -748,25 +818,10 @@ export function TimesheetPage(): React.JSX.Element {
       },
       {
         onSuccess: () => setRoster({ editing: false, draft: NO_DRAFT }),
-        onError: (err) => {
-          // A refusal this surface has words for is read in the interface's
-          // own language; anything else keeps the server's sentence, which at
-          // least says what happened.
-          const key = timesheetRosterErrorKey(err)
-          setRosterError(key === null ? apiErrorMessage(err) : t(key))
-          // A stale catalog or a vanished employee means the bands and the rows
-          // themselves were wrong, not just the write — and the sentence for
-          // each of them promises a reload — so both queries are refetched. The
-          // draft and the mode stay, because the operator's intent is still
-          // valid (design §"Failure and empty states").
-          if (isStaleRosterError(err)) {
-            void catalog.refetch()
-            void grid.refetch()
-          }
-        },
+        onError: (err) => reportRosterError(err, setRosterError),
       },
     )
-  }, [catalog, grid, params.month, params.year, roster.draft, rosterWrite, t])
+  }, [params.month, params.year, reportRosterError, roster.draft, rosterWrite])
 
   /** The rollback: the query result was never touched, so this is all it takes. */
   const onCancelRoster = useCallback(() => {
@@ -823,7 +878,7 @@ export function TimesheetPage(): React.JSX.Element {
       }
     }
     if (cue && cue.id === ui.selected) {
-      return { id: cue.id, key: `cue:${cue.tick}`, mark: cue.jumped }
+      return { id: cue.id, key: `cue:${cue.tick}`, mark: cue.jumped, nationality: cue.nationality }
     }
     if (ui.selected) return { id: ui.selected, key: `selection:${ui.selected}`, mark: false }
     return null
@@ -835,14 +890,19 @@ export function TimesheetPage(): React.JSX.Element {
       return
     }
     if (scrollTarget.current === scrollIntent.key) return
-    const row = scrollRef.current?.querySelector<HTMLElement>(
-      `tr[data-employee="${CSS.escape(scrollIntent.id)}"]`,
-    )
+    const scroller = scrollRef.current
+    const row = scroller?.querySelector<HTMLElement>(`tr[data-employee="${CSS.escape(scrollIntent.id)}"]`)
     if (!row) return
     scrollTarget.current = scrollIntent.key
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (scrollIntent.mark) {
+      if (scrollIntent.nationality === 'grid' && scroller) scroller.scrollLeft = 0
       row.scrollIntoView({ block: 'center', inline: 'nearest' })
+      if (scrollIntent.nationality === 'grid') {
+        row.querySelector<HTMLElement>('[data-ts-nationality]')?.focus({ preventScroll: true })
+      } else if (scrollIntent.nationality === 'panel') {
+        dockRef.current?.querySelector<HTMLElement>('[data-ts-nationality]')?.focus()
+      }
       // The lasting mark is `data-selected` on the row itself; the pulse only
       // draws the eye to it, so reduced motion drops the pulse and loses
       // nothing permanent. jsdom implements no Web Animations API, which the
@@ -916,13 +976,13 @@ export function TimesheetPage(): React.JSX.Element {
     ? 'grid-cols-[minmax(0,1fr)_0px]'
     : glance.collapsed
       ? 'grid-cols-[minmax(0,1fr)_36px]'
-      : 'grid-cols-[minmax(0,1fr)_400px]'
+      : 'grid-cols-[minmax(0,1fr)_400px] max-md:grid-cols-[minmax(0,1fr)_min(400px,100%)]'
 
   return (
     <div
       data-testid="timesheet-shell"
       data-ts-density={ui.density}
-      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+      className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background md:overflow-hidden"
     >
       {/* The Employees switcher, at the foot of the same navy band the other
           three section pages carry. `shrink-0` because its sibling is a full
@@ -1085,13 +1145,13 @@ export function TimesheetPage(): React.JSX.Element {
           The tracks are the design's own numbers — 400px open, the 36px rail,
           and nothing at all while a bottom panel covers the grid — and
           `minmax(0, 1fr)` on the first is what stops the sheet's fixed
-          `inline-size` from blowing that track out. The row track is explicit
-          for the same reason the flex ancestors carry `min-h-0`: one implicit
-          `auto` row would size to the whole table and take the page's only
-          scroller with it. */}
+          `inline-size` from blowing that track out. Desktop puts the grid and
+          checks into the remaining height; on phones the wrapped chrome can
+          use it all, so the body keeps a minimum and the shell can scroll. */}
       <div
+        ref={bodyRef}
         data-testid="timesheet-body"
-        className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] px-4 md:px-6', sideTrack)}
+        className={cn('grid min-h-52 flex-1 grid-rows-[minmax(0,1fr)] px-4 md:min-h-0 md:px-6', sideTrack)}
       >
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-2xl border border-b-0 border-hairline bg-surface">
           {/* The quoted workbook header, INSIDE the card and above the scroll
@@ -1262,7 +1322,11 @@ export function TimesheetPage(): React.JSX.Element {
           filterDisabled={roster.editing}
           year={params.year}
           month={params.month}
+          sheet={params.sheet}
           closed={grid.closed}
+          postCount={grid.postCount}
+          rowCount={grid.rows.length}
+          fixes={fixes}
           canEdit={canEdit}
           onTab={onGlanceTab}
           onCollapse={onGlanceCollapse}
@@ -1277,6 +1341,7 @@ export function TimesheetPage(): React.JSX.Element {
           four groups — contracted posts, codes, employee sheet, files and
           downloads — and its five panels are Task 9's `TimesheetDock`. */}
       <TimesheetDock
+        ref={dockRef}
         grid={grid.grid ?? PENDING_MONTH}
         canEdit={canEdit}
         index={codeIndex}

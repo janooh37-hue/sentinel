@@ -14,14 +14,11 @@ const KEYS = [
   'books.word.deleteTemplate','books.word.deleteTemplateConfirm','books.word.deleted',
 ]
 describe('M4d i18n parity', () => {
-  for (const k of KEYS) {
-    it(`${k} in both`, () => {
-      expect(get(en as unknown as Rec, k)).toBeTruthy()
-      expect(get(ar as unknown as Rec, k)).toBeTruthy()
-    })
-    it(`${k} ar != en unless token-only`, () => {
-      const e = get(en as unknown as Rec, k); const a = get(ar as unknown as Rec, k)
-      if (!e.includes('{{')) expect(a).not.toBe(e)
-    })
-  }
+  it.each(KEYS)('has bilingual copy for %s', (key) => {
+    const english = get(en as unknown as Rec, key)
+    const arabic = get(ar as unknown as Rec, key)
+    expect(english).toBeTruthy()
+    expect(arabic).toBeTruthy()
+    if (!english.includes('{{')) expect(arabic).not.toBe(english)
+  })
 })

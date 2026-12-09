@@ -1,37 +1,37 @@
 ---
 name: "deploy"
-description: "Deploy GSSG Manager to the production server (GSSGIT) after the user explicitly asks: confirm the work is merged to origin/main, show what will ship, run mng update on the server, and verify health."
+description: "Deploy GSSG Manager to the production server (GSSGIT) after the user explicitly asks: confirm origin/main is merged and its checks are green, show what will ship, run mng update on the server, and verify health."
 ---
 
 # /deploy
 
-Production is the Windows server `GSSGIT`. Its checkout (`C:\Users\Admin\sentinel`) only ever moves by `mng update`, which pulls `origin/main`, syncs dependencies, builds the frontend if it changed, migrates, smoke-checks and restarts. So a change ships by being merged to `origin/main` first. Nothing is edited, committed or built by hand on the server.
+Production is `GSSGIT`, the Windows server; its checkout is `C:\Users\Admin\sentinel`. Deploy only merged canonical `origin/main`, using `mng update` from an elevated shell. Do not edit the checkout, start a runner, or put a credential that reaches production into GitHub. See [ADR 0011](../../../docs/adr/0011-deploys-stay-manual-no-runner-on-production.md).
 
-Deploy from the laptop (`GSSGLT`): `ssh gssgit` works there with a key, and the session is already administrator. The desktop (`dtop`) has no key for the server. Run the steps in order; stop and report on any failure.
+Deploy from `dtop` or the laptop (`GSSGLT`): `ssh gssgit` works with a key, and the session is already administrator. Run the steps in order; stop and report on any failure.
 
-## 1. Confirm it is merged
+## 1. Confirm it is merged and green
 
-The PR is merged and `origin/main` contains it: `git fetch origin && git log --oneline -5 origin/main`. Unmerged work does not deploy; finish the `dev-cycle` first.
+Fetch canonical `main` on your workstation and confirm it contains the user's merged change. Identify the one `checks.yml` workflow run for a **push** to `main` at that exact SHA:
+
+```sh
+git fetch origin refs/heads/main:refs/remotes/origin/main
+sha=$(git rev-parse origin/main)
+gh run list --repo janooh37-hue/sentinel --workflow checks.yml \
+  --branch main --event push --commit "$sha" \
+  --json databaseId,headSha,status,conclusion,url
+```
+
+Require `completed` / `success`. Use `gh run view <run-id> --repo janooh37-hue/sentinel` to identify failures. A PR run is not a substitute. The server rechecks the whole canonical push run and the source/result of every context in its committed [main ruleset](../../../.github/rulesets/main.json), including the `backend-tests` rollup, before moving its checkout. `mng-windows` is not a branch-protection context, but on releases where the workflow includes it its failure prevents the push run from succeeding. Older runs do not need a job they did not have.
 
 ## 2. Show what will ship
 
 ```
 ssh gssgit "git -C C:/Users/Admin/sentinel rev-parse HEAD"
 git log --oneline <that commit>..origin/main
-git diff --stat <that commit>..origin/main -- backend/app/db/migrations frontend requirements.txt
+git diff --stat <that commit>..origin/main -- backend/app/db/migrations frontend backend/templates/vehicle_classes.json requirements.txt
 ```
 
-Summarise it for the user: the commits, whether a migration runs, whether the frontend rebuilds.
-
-If the server's checkout is already on `origin/main`, there is nothing to pull, but that does not prove the service runs that code: an aborted `mng update` moves the checkout and restarts nothing. Compare when the checkout last moved with when the service started:
-
-```
-ssh gssgit "git -C C:/Users/Admin/sentinel reflog -1 --date=iso --format=%gd"
-ssh gssgit "mng status"
-```
-
-- Service **Running**, health **ok**, and started (now minus **Uptime**) after the checkout moved: the last deploy finished. Say there is nothing to deploy and stop.
-- Service started before the checkout moved, or it is not healthy: the last update did not finish and the old build is still running. Tell the user, do step 3, then recover with `ssh gssgit "mng deploy"` in place of step 4, and verify (step 5).
+Summarize the commits, any candidate schema change, and frontend inputs. An equal `HEAD` is not a running release. Read `mng status -Json`: `release.live_sha` is known only while the healthy SCM-owned listener matches the verified receipt's PID and start time. `last_verified_sha` is history, not a live assertion. No receipt means unknown, including the first run after upgrading from the legacy script.
 
 ## 3. Check the server's tree
 
@@ -39,7 +39,7 @@ ssh gssgit "mng status"
 ssh gssgit "git -C C:/Users/Admin/sentinel status --short"
 ```
 
-Untracked files are fine. Modified tracked files are usually `backend/templates/*.docx` re-saved by Word; they can block the pull. Show them to the user and ask before reverting anything on the server.
+Investigate tracked changes; ask before reverting anything. The server refuses dirty tracked paths, non-main or divergent history, a noncanonical origin, and a service registration that does not launch this checkout's venv and `backend\serve.py` from this checkout.
 
 ## 4. Deploy
 
@@ -47,19 +47,22 @@ Untracked files are fine. Modified tracked files are usually `backend/templates/
 ssh gssgit "mng update"
 ```
 
-It takes a few minutes when the frontend rebuilds. If it prints `DEPLOY ABORTED`, the checkout moved but the service still runs the old build: report the error; do not retry blindly. Once the cause is fixed, finish with `ssh gssgit "mng deploy"`; `mng update` would now find nothing to pull and deploy nothing.
+Use a maintenance window: after intent is recorded, the service stops **before** its checkout or venv changes. The server imports the candidate before migrating, checkpoints SQLite only when migration is pending, and verifies schema, the fresh service-owned HTTP listener and served assets before writing a verified receipt. A stopped or failed release stays unverified; do not start it or restore data blindly.
+
+If approval fails or the selected SHA differs from the preview, report the actual SHA and outcome. Only when the user explicitly asks for a CI exception, use `mng update -Force`; it cannot bypass checkout, service, schema, or readiness checks. On activation failure, report the recorded stage and fix its cause. `mng update` retries even when `HEAD` is already at the target. If `main` advanced, use `mng deploy` to recover the same checked-out SHA: it verifies that `HEAD` is in canonical `main` history and rechecks that SHA's original main-push CI without advancing Git. If `migrate` failed, treat schema state as unknown and inspect the recorded revisions and DB-only checkpoint before attempting recovery. The checkpoint directory does not replace or prune scheduled backups, and no rollback is automatic.
+
+On the first rollout from legacy `mng`, the running script still uses the old gate, backup and activation logic. Verify the canonical push run and a recoverable scheduled backup independently, and stop the old service in the maintenance window before invoking legacy `mng update`. The old command cannot write the new receipt. Once the checkout contains the new tooling, use its `mng update` to verify the first receipt, after understanding any preceding failure. Never infer success from a reflog or use legacy `mng deploy` to bypass approval.
 
 ## 5. Verify
 
 ```
-ssh gssgit "mng status"
+ssh gssgit "mng status -Json"
 ```
 
-Service **Running**, health **ok**. If not: `ssh gssgit "mng logs -Stderr -Tail 60"` and report.
+Require `release.result = verified`, `release.target_sha` and `release.live_sha` equal the selected SHA, and successful health for the owned listener. If a prior release just restarted independently, expect an unknown live SHA rather than treating checkout as proof. On failure, report the exit/stage and inspect `mng logs -Source stderr -Tail 60`, `mng logs -Source events`, or `mng errors -Since 30m` locally. Do not forward raw logs or private deployment metadata.
 
 ## Notes
 
 - On GSSGIT itself, the same steps without `ssh gssgit`: `mng status`, `mng update`.
-- `mng deploy` rebuilds from the server's local checkout without pulling. It is for recovering from an aborted update, not for shipping changes.
 - `mng update` uses the committed `frontend/src/lib/api.types.ts`. Route or schema changes must have gone through the `sync-api-types` skill before the PR merged.
-- Rollback is a revert on `main` through a PR, then `mng update` again.
+- Revert code through a PR and `mng update` only when the previous code is compatible with the deployed schema and data. Otherwise stage a separate operator-led recovery, verifying the checkpoint, schema, and durable files before restoring or starting the service.

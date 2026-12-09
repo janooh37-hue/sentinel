@@ -225,6 +225,7 @@ const specOf = (id: number): Spec => {
 
 const CAPABILITIES = [
   'books.view', 'books.edit', 'books.create', 'books.submit', 'books.delete', 'books.approve',
+  'books.delete_voided',
   'books.override_state', 'books.templates', 'documents.generate', 'documents.scan', 'email.manage',
   'employees.view', 'ledger.view', 'settings.view', 'users.manage',
   ...Object.values(SERVICES).flatMap((s) => [`books.service.${s.id}`, `books.servicerecords.${s.id}`]),
@@ -243,7 +244,7 @@ const PERSONAS: Record<
     isAdmin: false,
     isManager: false,
     caps: CAPABILITIES.filter(
-      (c) => !['books.delete', 'books.override_state', 'users.manage', 'settings.view'].includes(c),
+      (c) => !['books.delete', 'books.delete_voided', 'books.override_state', 'users.manage', 'settings.view'].includes(c),
     ),
   },
   reporter: {
@@ -266,6 +267,7 @@ class RecordBackend {
   aa = 16
   persona: Persona = 'admin'
   pdfBytes: Buffer = PDF_BYTES
+  voidedId: number | null = null
   readonly deleted = new Set<number>()
   readonly deleteRequests: string[] = []
   readonly signRequests: string[] = []
@@ -357,8 +359,9 @@ class RecordBackend {
       can_sign: pendingMe,
       can_review: false,
       classification_code: svc.id === 'General Book' ? '15/1' : null,
-      voided_at: null,
-      is_draft: spec.state === 'none',
+      can_write: true,
+      voided_at: id === this.voidedId ? daysAgoIso(1) : null,
+      is_draft: id !== this.voidedId && spec.state === 'none',
       edit_session: spec.wordEditor
         ? {
             user_id: PEOPLE[spec.wordEditor].id,
@@ -540,6 +543,9 @@ class RecordBackend {
     }
     if (method === 'GET' && path === '/auth/capabilities') return void (await this.json(route, []))
     if (method === 'GET' && path === '/auth/users') return void (await this.json(route, []))
+    if (method === 'GET' && path === '/notifications/decisions') {
+      return void (await this.json(route, { items: [], total: 0 }))
+    }
     if (method === 'GET' && path === '/system/migration-status') {
       return void (await this.json(route, { has_db: true, has_data: true, v3_data_dir_detected: null, last_migration: null }))
     }
@@ -1139,6 +1145,25 @@ const deleteCases: { cell: Cell; lang: Lang }[] = [
   { cell: DESKTOP, lang: 'en' },
   { cell: PHONE, lang: 'ar' },
 ]
+
+for (const { cell, lang } of deleteCases) {
+  test(`${cell.w} ${lang}: admin can delete a voided record`, async ({ page, backend }) => {
+    backend.voidedId = 48
+    await boot(page, backend, { lang, cell, path: '/books/48', clock: true })
+    if (isPhone(cell)) {
+      await dockOf(page).locator('[data-dock-more]').first().click()
+      await sheetItem(page.getByRole('dialog').first(), rx(lang, 'books.record.delete')).click()
+    } else {
+      await page.getByRole('button', { name: rx(lang, 'books.record.tools', {}, true) }).click()
+      await page.getByRole('menuitem', { name: rx(lang, 'books.record.delete') }).click()
+    }
+    const confirm = page.getByRole('button', { name: rx(lang, 'books.record.delete', {}, true) })
+    await confirm.click()
+    await elapse(page, COMMIT_MS + 500)
+    await expect.poll(() => backend.deleteRequests.length).toBe(1)
+    expect(backend.deleted.has(48)).toBe(true)
+  })
+}
 
 /** From the list, open the draft (id 48) and run Delete → confirm. */
 async function deleteDraftFromList(page: Page, lang: Lang, cell: Cell): Promise<void> {

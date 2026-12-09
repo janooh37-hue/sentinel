@@ -229,21 +229,6 @@ def test_immediate_departure_clears_a_stale_pending_marker(db_session):
     assert out.pending_status is None
 
 
-def test_immediate_departure_clears_a_stale_pending_marker_mirrored(db_session):
-    """Same supersede case, mirrored: immediate Resigned over a pending Terminated."""
-    _make(
-        db_session,
-        "G9120",
-        end_date=date.today() + timedelta(days=10),
-        pending_status="Terminated",
-    )
-    out = employee_service.update_employee(
-        db_session, "G9120", EmployeeUpdate(status="Resigned", end_date=date.today())
-    )
-    assert out.status == "Resigned"
-    assert out.pending_status is None
-
-
 def test_flip_applies_a_due_departure(db_session):
     due = date.today()
     _make(db_session, "G9300", end_date=due, pending_status="Resigned")

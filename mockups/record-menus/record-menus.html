@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record menus: parity + new options</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --surface: #fff; --fg: #1d2330; --muted: #6b7280; --hair: #e7e5df;
+    --accent: #1f4e8c; --accent-soft: #e8eef8; --ok: #1f7a4d; --ok-soft: #e6f4ec;
+    --danger: #c2272d; --danger-soft: #f7c9cb; --warn: #8a5a00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  html[dir=rtl] body { font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--hair);
+    display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding: 12px 20px; }
+  header h1 { font-size: 16px; margin: 0; margin-inline-end: auto; }
+  .seg { display: inline-flex; border: 1px solid var(--hair); border-radius: 999px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--muted); }
+  .seg button[aria-pressed=true] { background: var(--fg); color: #fff; }
+  .wrap { display: grid; grid-template-columns: 300px 1fr; gap: 20px; padding: 20px; align-items: start; }
+  @media (max-width: 1100px) { .wrap { grid-template-columns: 1fr; } }
+  aside.panel { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 14px 16px; position: sticky; top: 72px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 4px 0 8px; }
+  .opt { display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; padding: 7px 0; border-top: 1px solid var(--hair); }
+  .opt:first-of-type { border-top: 0; }
+  .opt input { margin-top: 3px; }
+  .opt b { font-weight: 600; font-size: 13.5px; }
+  .opt small { grid-column: 2; color: var(--muted); font-size: 12px; }
+  .effort { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; margin-inline-start: 6px; vertical-align: 1px; }
+  .effort.easy { background: var(--ok-soft); color: var(--ok); }
+  .effort.mid { background: #fdf1dc; color: var(--warn); }
+  .effort.newui { background: var(--accent-soft); color: var(--accent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  textarea { width: 100%; min-height: 150px; font: 12px/1.4 ui-monospace, monospace; border: 1px solid var(--hair); border-radius: 8px; padding: 8px; resize: vertical; direction: ltr; text-align: left; }
+  .btn { border: 1px solid var(--hair); background: var(--surface); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .menus { display: grid; grid-template-columns: repeat(3, minmax(270px, 1fr)); gap: 20px; align-items: start; }
+  @media (max-width: 1400px) { .menus { grid-template-columns: repeat(2, minmax(270px, 1fr)); } }
+  @media (max-width: 700px) { .menus { grid-template-columns: 1fr; } }
+  .col h3 { font-size: 14px; margin: 0 0 2px; }
+  .col .sub { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .stage { background: #fbfaf7; border: 1px dashed var(--hair); border-radius: 12px; padding: 10px; }
+  .row { display: flex; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; }
+  .row .ref { font-family: ui-monospace, monospace; font-weight: 700; direction: ltr; }
+  .row .state { margin-inline-start: auto; font-size: 11px; color: var(--muted); }
+  .bar { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 8px; }
+  .fakebtn { border: 1px solid var(--hair); border-radius: 999px; background: var(--surface); padding: 5px 12px; font-size: 12.5px; display: inline-flex; gap: 6px; align-items: center; }
+  .menu { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; box-shadow: 0 10px 30px rgba(20, 24, 33, .12);
+    padding: 6px; margin-top: 8px; min-width: 250px; }
+  .glabel { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 8px 10px 4px; }
+  html[dir=rtl] .glabel { letter-spacing: 0; font-size: 11.5px; }
+  .sep { height: 1px; background: var(--hair); margin: 6px 4px; }
+  .inboxhead { padding: 6px 10px 4px; font-size: 12px; }
+  .inboxhead p { margin: 0; } .inboxhead .m { color: var(--muted); }
+  .item { position: relative; display: grid; grid-template-columns: 18px 1fr auto; gap: 0 10px; align-items: center; padding: 7px 10px; border-radius: 8px; font-size: 13.5px; cursor: default; }
+  .item:hover { background: #f3f2ee; }
+  .item svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .item .hint { grid-column: 2 / 4; font-size: 11.5px; color: var(--muted); }
+  .item.danger { color: var(--danger); }
+  .item.disabled { color: #d98d90; }
+  .item.disabled .hint { color: #8d8f96; }
+  .item.new { background: var(--accent-soft); }
+  .item.new::before { content: ""; position: absolute; inset-block: 6px; inset-inline-start: 0; width: 3px; border-radius: 3px; background: var(--accent); }
+  .pill { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; letter-spacing: .03em; }
+  .pill.new { background: var(--accent); color: #fff; }
+  .pill.added { background: var(--ok-soft); color: var(--ok); }
+  .count { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .note { font-size: 12px; color: var(--muted); margin: 14px 0 0; max-width: 70ch; }
+  .flip { transform: scaleX(-1); }
+  .fakebtn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="seg" role="group" aria-label="Scenario" id="scenarios"></div>
+  <div class="seg" role="group" aria-label="Language" id="langs"></div>
+</header>
+<div class="wrap">
+  <aside class="panel">
+    <h2 id="optsTitle"></h2>
+    <div id="opts"></div>
+    <div class="legend" id="legend"></div>
+    <h2 id="picksTitle" style="margin-top:14px"></h2>
+    <textarea id="picks" readonly aria-label="Picks"></textarea>
+    <p style="margin:8px 0 0"><button class="btn" id="copy" type="button"></button></p>
+  </aside>
+  <main>
+    <div class="menus" id="menus"></div>
+    <p class="note" id="note"></p>
+  </main>
+</div>
+<script>
+const I = {
+  extlink: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  newtab: '<path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6"/><path d="m21 3-9 9"/><path d="M15 3h6v6"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  userpen: '<path d="M2 21a8 8 0 0 1 10.821-7.487"/><path d="M21.378 16.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/><circle cx="10" cy="8" r="5"/>',
+  printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  mailopen: '<path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z"/><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  reply: '<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+  copyplus: '<line x1="15" x2="15" y1="12" y2="18"/><line x1="12" x2="18" y1="15" y2="15"/><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  link: '<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>',
+  tree: '<path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  word: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M10.4 12.6a2 2 0 1 1 3 3L8 21l-4 1 1-4Z"/>',
+  subject: '<path d="M5 4h1a3 3 0 0 1 3 3 3 3 0 0 1 3-3h1"/><path d="M13 20h-1a3 3 0 0 1-3-3 3 3 0 0 1-3 3H5"/><path d="M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1"/><path d="M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7"/><path d="M9 7v10"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  shieldalert: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  shieldcheck: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+  checkcheck: '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
+  archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+};
+const svg = (k, flip) => `<svg viewBox="0 0 24 24" aria-hidden="true"${flip ? ' class="rtlflip"' : ''}>${I[k]}</svg>`;
+
+// Existing strings come from frontend/src/locales/{en,ar}.json. Strings marked * are draft copy for new items.
+const T = {
+  en: {
+    title: 'Record menus: same actions everywhere, plus new options',
+    optsTitle: 'Proposed new options: untick to drop',
+    picksTitle: 'Your picks (paste back to the agent)', copy: 'Copy picks',
+    legendNew: 'new option (proposed)', legendAdded: 'added from Tools (approved)',
+    rc: 'Right-click on a list row', rcSub: 'Records list (also the row ⋯ and Shift+F10)',
+    more: 'Preview pane → More', moreSub: 'Desktop preview beside the list',
+    tools: 'Full record → Tools', toolsSub: 'Record page header',
+    count: (n, k) => `${n} items${k ? ` · ${k} new` : ''}`,
+    gOpen: 'Open', gDoc: 'Document', gEdit: 'Editing', gAdmin: 'Administration',
+    open: 'Open full record', newtab: 'Open in new tab', routing: 'Open in routing desk',
+    employee: 'Employee profile', author: 'Author profile',
+    print: 'Print', download: 'Download PDF', copyRef: 'Copy reference number', outlook: 'Email via Outlook', basket: 'Add to email',
+    send: 'Send to…', track: 'Track delivery…', reply: 'Reply', createFrom: 'Create from', link: 'Link a record', linked: 'View linked records…',
+    folder: 'File in folder…', level: 'Change level…', submit: 'Send for approval', word: 'Edit in Word (creates a new version)',
+    sig: 'Adjust signature', state: 'Change state (admin)…', stateHint: 'Override the workflow state — logged',
+    rev: 'Retained revision access', del: 'Delete record', delDraft: 'Delete draft', delHint: 'Leaves the list; reference stays reserved',
+    inflight: 'In-flight or signed records can’t be deleted. Use “Change state (admin)…” to void it.',
+    markRead: 'Mark as read', done: 'Mark as done', archive: 'Archive', sentBy: 'Sent to you by Khalid Al-Ali', purpose: 'For your information',
+    sA: 'Signed record · admin', sB: 'My draft · clerk', sC: 'Sent to me · reader',
+    stateA: 'Signed', stateB: 'Draft', stateC: 'Pending',
+    who: 'Leave request — Ahmed Saif Al-Mansoori',
+    empName: 'Ahmed Saif Al-Mansoori · G-10482', authName: 'Fatima Al-Hosani · G-20115',
+    note: 'Unchanged and not drawn here: conditional Tools items (Add papers to PDF, Download signed, Reroute, Scan signed copy, Replace/Unfile signed paper). Every item keeps its existing permission check; the three examples show which items a given person would see. "Mark as read" is right-click only because opening the preview or the record already marks it read. The phone record already has every Tools item in its More sheet.',
+    opt: {
+      routing_desk: ['Open in routing desk', 'Ledger → Books on this record: folders, delivery, thread'],
+      employee: ['Employee profile', 'Opens the subject employee. Needs Employees access (employees.view)'],
+      author: ['Author profile', 'Opens the employee who created the record. Needs employees.view'],
+      file_folder: ['File in folder…', 'Folder picker from the routing desk'],
+      track_delivery: ['Track delivery…', 'Who got it, opened it, marked it done; Recall one send'],
+      linked_records: ['View linked records…', 'Replies, based-on and linked records; readers too'],
+      mark_read: ['Mark as read', 'For records sent to you; right-click only'],
+      submit: ['Send for approval', 'Same dialog as the record page; drafts only'],
+    },
+    effort: { easy: 'easy', mid: 'some work', newui: 'new form' },
+  },
+  ar: {
+    title: 'قوائم السجل: الإجراءات نفسها في كل مكان، مع خيارات جديدة',
+    optsTitle: 'الخيارات الجديدة المقترحة: أزل العلامة للاستبعاد',
+    picksTitle: 'اختياراتك (الصقها للوكيل)', copy: 'نسخ الاختيارات',
+    legendNew: 'خيار جديد (مقترح)', legendAdded: 'منقول من الأدوات (موافق عليه)',
+    rc: 'النقر بزر الفأرة الأيمن على صف', rcSub: 'قائمة السجلات',
+    more: 'لوحة المعاينة ← المزيد', moreSub: 'المعاينة بجانب القائمة',
+    tools: 'السجل الكامل ← أدوات', toolsSub: 'ترويسة صفحة السجل',
+    count: (n, k) => `${n} عنصر${k ? ` · ${k} جديد` : ''}`,
+    gOpen: 'فتح*', gDoc: 'المستند', gEdit: 'التحرير', gAdmin: 'الإدارة',
+    open: 'فتح السجل الكامل', newtab: 'فتح في علامة تبويب جديدة', routing: 'فتح في المراسلات*',
+    employee: 'ملف الموظف*', author: 'ملف من أنشأه*',
+    print: 'طباعة', download: 'تنزيل PDF', copyRef: 'نسخ الرقم المرجعي', outlook: 'إرسال عبر Outlook', basket: 'إضافة إلى البريد',
+    send: 'إرسال إلى…', track: 'تتبع الإرسال…*', reply: 'رد', createFrom: 'إنشاء من', link: 'ربط معاملة', linked: 'عرض المعاملات المرتبطة…*',
+    folder: 'حفظ في مجلد…*', level: 'تغيير مستوى السرية…', submit: 'إرسال للموافقة', word: 'تعديل في Word (ينشئ إصداراً جديداً)',
+    sig: 'ضبط موضع التوقيع', state: 'تغيير الحالة (للمشرف)…', stateHint: 'تجاوز حالة سير العمل — يُسجَّل',
+    rev: 'الوصول المحتفظ به للإصدار', del: 'حذف السجل', delDraft: 'حذف المسودة', delHint: 'يُزال من القائمة ويبقى رقمه محجوزاً',
+    inflight: 'لا يمكن حذف سجل قيد الإجراء أو موقّع. استخدم «تغيير الحالة (للمشرف)…» لإلغائه.',
+    markRead: 'تعليم كمقروء*', done: 'إنجاز', archive: 'أرشفة', sentBy: 'أرسلها إليك خالد العلي', purpose: 'للاطلاع',
+    sA: 'سجل موقّع · مشرف', sB: 'مسودتي · موظف', sC: 'مرسل إليّ · قارئ',
+    stateA: 'موقّع', stateB: 'مسودة', stateC: 'قيد الانتظار',
+    who: 'طلب إجازة — أحمد سيف المنصوري',
+    empName: 'أحمد سيف المنصوري · G-10482', authName: 'فاطمة الحوسني · G-20115',
+    note: 'النصوص المعلّمة بـ * مسودة للخيارات الجديدة. العناصر الشرطية الأخرى في الأدوات لا تتغير ولم تُرسم هنا. كل عنصر يحتفظ بصلاحيته الحالية.',
+    opt: {
+      routing_desk: ['فتح في المراسلات', 'المراسلات ← الكتب على هذا السجل'],
+      employee: ['ملف الموظف', 'يفتح ملف الموظف صاحب السجل؛ يتطلب صلاحية الموظفين'],
+      author: ['ملف من أنشأه', 'يفتح ملف منشئ السجل؛ يتطلب صلاحية الموظفين'],
+      file_folder: ['حفظ في مجلد…', 'منتقي المجلدات من المراسلات'],
+      track_delivery: ['تتبع الإرسال…', 'من استلمه وفتحه وأنجزه؛ استرجاع إرسال واحد'],
+      linked_records: ['عرض المعاملات المرتبطة…', 'الردود والمعاملات المرتبطة'],
+      mark_read: ['تعليم كمقروء', 'للسجلات المرسلة إليك؛ بالنقر الأيمن فقط'],
+      submit: ['إرسال للموافقة', 'نفس نافذة صفحة السجل؛ للمسودات فقط'],
+    },
+    effort: { easy: 'سهل', mid: 'عمل متوسط', newui: 'نموذج جديد' },
+  },
+};
+
+// Options the user can drop. effort: easy | mid | newui
+const OPTS = [
+  ['routing_desk', 'easy'], ['employee', 'easy'], ['author', 'easy'], ['file_folder', 'mid'],
+  ['track_delivery', 'mid'], ['linked_records', 'mid'], ['mark_read', 'easy'], ['submit', 'easy'],
+];
+
+// Scenario facts (drive the same gates the code uses).
+const SC = {
+  A: { admin: true, canEdit: true, canDerive: true, draft: false, signed: true, inbox: false, canLevel: true, empView: true, stateKey: 'stateA' },
+  B: { admin: false, canEdit: true, canDerive: true, draft: true, signed: false, inbox: false, canLevel: true, empView: true, stateKey: 'stateB' },
+  C: { admin: false, canEdit: false, canDerive: false, draft: false, signed: false, inbox: true, canLevel: false, empView: false, stateKey: 'stateC' },
+};
+
+// status per menu: e = existing, a = added from Tools (approved), n = new (proposed). Absent = not in that menu.
+// g = group; opt = toggle key for new items; when = gate.
+const ITEMS = [
+  { id: 'open', g: 'open', icon: 'extlink', flip: true, m: { rc: 'e' } },
+  { id: 'newtab', g: 'open', icon: 'newtab', flip: true, m: { rc: 'e', more: 'a' } },
+  { id: 'routing', g: 'open', icon: 'inbox', opt: 'routing_desk', m: { rc: 'n', more: 'n', tools: 'n' } },
+  { id: 'employee', g: 'open', icon: 'user', opt: 'employee', sub: 'empName', when: s => s.empView, m: { rc: 'n', more: 'n', tools: 'n' } },
+  { id: 'author', g: 'open', icon: 'userpen', opt: 'author', sub: 'authName', when: s => s.empView, m: { rc: 'n', more: 'n', tools: 'n' } },
+  { id: 'print', g: 'doc', icon: 'printer', when: s => !s.draft, m: { rc: 'e', more: 'a', tools: 'e' } },
+  { id: 'download', g: 'doc', icon: 'download', when: s => !s.draft, m: { rc: 'e', more: 'a', tools: 'a' } },
+  { id: 'copyRef', g: 'doc', icon: 'copy', m: { rc: 'e' } },
+  { id: 'outlook', g: 'doc', icon: 'mail', when: s => !s.draft, m: { rc: 'a', more: 'a', tools: 'e' } },
+  { id: 'basket', g: 'doc', icon: 'mail', when: s => !s.draft, m: { more: 'e' } },
+  { id: 'send', g: 'doc', icon: 'send', m: { rc: 'e', more: 'e', tools: 'e' } },
+  { id: 'track', g: 'doc', icon: 'users', opt: 'track_delivery', when: s => !s.draft, m: { rc: 'n', more: 'n', tools: 'n' } },
+  { id: 'reply', g: 'doc', icon: 'reply', when: s => s.canDerive, m: { rc: 'e', more: 'e', tools: 'e' } },
+  { id: 'createFrom', g: 'doc', icon: 'copyplus', when: s => s.canDerive, m: { rc: 'e', more: 'e', tools: 'e' } },
+  { id: 'link', g: 'doc', icon: 'link', when: s => s.canEdit, m: { rc: 'a', more: 'e', tools: 'e' } },
+  { id: 'linked', g: 'doc', icon: 'tree', opt: 'linked_records', m: { rc: 'n', more: 'n', tools: 'n' } },
+  { id: 'folder', g: 'doc', icon: 'folder', opt: 'file_folder', m: { rc: 'n', more: 'n', tools: 'n' } },
+  { id: 'level', g: 'doc', icon: 'lock', when: s => s.canLevel, m: { rc: 'e', more: 'e', tools: 'e' } },
+  { id: 'submit', g: 'edit', icon: 'send', opt: 'submit', when: s => s.draft, m: { rc: 'n', more: 'n', tools: 'n' } },
+  { id: 'word', g: 'edit', icon: 'word', when: s => s.signed, m: { more: 'e', tools: 'e' } },
+  { id: 'sig', g: 'edit', icon: 'pen', when: s => s.signed && s.admin, m: { rc: 'a', more: 'a', tools: 'e' } },
+  { id: 'state', g: 'admin', icon: 'shieldalert', danger: true, hint: 'stateHint', when: s => s.admin, m: { rc: 'a', more: 'a', tools: 'e' } },
+  { id: 'rev', g: 'admin', icon: 'shieldcheck', when: s => s.admin, m: { rc: 'a', more: 'a', tools: 'e' } },
+  { id: 'del', g: 'admin', icon: 'trash', danger: true, sepBefore: true, when: s => s.canEdit, m: { rc: 'a', more: 'e', tools: 'e' } },
+];
+const INBOX = [
+  { id: 'markRead', icon: 'mailopen', opt: 'mark_read', m: { rc: 'n' } },
+  { id: 'done', icon: 'checkcheck', m: { rc: 'e', more: 'e', tools: 'e' } },
+  { id: 'archive', icon: 'archive', m: { rc: 'e', more: 'e', tools: 'e' } },
+];
+const GROUPS = [['open', 'gOpen'], ['doc', 'gDoc'], ['edit', 'gEdit'], ['admin', 'gAdmin']];
+const MENUS = ['rc', 'more', 'tools'];
+
+const state = { lang: 'en', sc: 'A', on: Object.fromEntries(OPTS.map(([k]) => [k, true])) };
+
+function itemHTML(it, menu, t, s) {
+  const st = it.m[menu];
+  let label = t[it.id], hint = it.hint ? t[it.hint] : (it.sub ? t[it.sub] : '');
+  let cls = 'item', disabled = false;
+  if (it.id === 'del') {
+    label = s.draft ? t.delDraft : t.del;
+    if (!s.draft) { disabled = true; hint = t.inflight; } else hint = t.delHint;
+  }
+  if (it.danger) cls += disabled ? ' danger disabled' : ' danger';
+  if (st === 'n') cls += ' new';
+  const pill = st === 'n' ? `<span class="pill new">NEW</span>` : st === 'a' ? `<span class="pill added">+</span>` : '<span></span>';
+  return `<div class="${cls}" role="menuitem"${disabled ? ' aria-disabled="true"' : ''}>${svg(it.icon, it.flip)}<span>${label}</span>${pill}${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
+}
+
+function visible(it, menu, s) {
+  return it.m[menu] && (!it.opt || state.on[it.opt]) && (!it.when || it.when(s));
+}
+
+function menuHTML(menu, t, s) {
+  let html = '', n = 0, k = 0, first = true;
+  const inboxItems = s.inbox ? INBOX.filter(it => visible(it, menu, s)) : [];
+  if (inboxItems.length) {
+    html += `<div class="inboxhead"><p><b>${t.sentBy}</b></p><p class="m">${t.purpose}</p></div>`;
+    for (const it of inboxItems) { html += itemHTML(it, menu, t, s); n++; if (it.m[menu] === 'n') k++; }
+    first = false;
+  }
+  for (const [g, key] of GROUPS) {
+    const items = ITEMS.filter(it => it.g === g && visible(it, menu, s));
+    if (!items.length) continue;
+    if (!first) html += '<div class="sep"></div>';
+    first = false;
+    html += `<div class="glabel">${t[key]}</div>`;
+    for (const it of items) {
+      if (it.sepBefore && items.length > 1) html += '<div class="sep"></div>';
+      html += itemHTML(it, menu, t, s); n++; if (it.m[menu] === 'n') k++;
+    }
+  }
+  return { html, n, k };
+}
+
+function stageHTML(menu, t, s) {
+  if (menu === 'rc') return `<div class="row"><span class="ref">GSSG/1/1/2026/0412</span><span>${t.who}</span><span class="state">${t[s.stateKey]}</span></div>`;
+  if (menu === 'more') return `<div class="bar"><span class="fakebtn">${svg('extlink', true)}${t.open}</span><span class="fakebtn">${state.lang === 'ar' ? 'المزيد' : 'More'} ${svg('chevron')}</span></div>`;
+  return `<div class="bar"><span class="fakebtn">${svg('wrench')}${state.lang === 'ar' ? 'أدوات' : 'Tools'}</span></div>`;
+}
+
+function render() {
+  const t = T[state.lang], s = SC[state.sc];
+  document.documentElement.lang = state.lang;
+  document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
+  document.getElementById('title').textContent = t.title;
+  document.getElementById('optsTitle').textContent = t.optsTitle;
+  document.getElementById('picksTitle').textContent = t.picksTitle;
+  document.getElementById('copy').textContent = t.copy;
+  document.getElementById('note').textContent = t.note;
+  document.getElementById('legend').innerHTML =
+    `<span><span class="pill new">NEW</span>${t.legendNew}</span><span><span class="pill added">+</span>${t.legendAdded}</span>`;
+  document.getElementById('scenarios').innerHTML = ['A', 'B', 'C'].map(k =>
+    `<button type="button" data-sc="${k}" aria-pressed="${state.sc === k}">${t['s' + k]}</button>`).join('');
+  document.getElementById('langs').innerHTML = [['en', 'English'], ['ar', 'العربية']].map(([k, l]) =>
+    `<button type="button" data-lang="${k}" aria-pressed="${state.lang === k}">${l}</button>`).join('');
+  document.getElementById('opts').innerHTML = OPTS.map(([k, e]) =>
+    `<label class="opt"><input type="checkbox" data-opt="${k}" ${state.on[k] ? 'checked' : ''}><b>${t.opt[k][0]}<span class="effort ${e}">${t.effort[e]}</span></b><small>${t.opt[k][1]}</small></label>`).join('');
+  document.getElementById('menus').innerHTML = MENUS.map(menu => {
+    const { html, n, k } = menuHTML(menu, t, s);
+    return `<section class="col"><h3>${t[menu]}</h3><div class="sub">${t[menu + 'Sub']}</div><div class="stage">${stageHTML(menu, t, s)}<div class="menu" role="menu">${html}</div><div class="count">${t.count(n, k)}</div></div></section>`;
+  }).join('');
+  document.querySelectorAll('svg.rtlflip').forEach(el => el.classList.toggle('flip', state.lang === 'ar'));
+  const keep = OPTS.filter(([k]) => state.on[k]).map(([k]) => T.en.opt[k][0]);
+  const drop = OPTS.filter(([k]) => !state.on[k]).map(([k]) => T.en.opt[k][0]);
+  document.getElementById('picks').value =
+    `Record menus: approved parity (all Tools items in right-click and More, Download PDF in More+Tools, Open in new tab in More, sections like Tools, disabled-with-reason, one shared action list).\nKEEP new: ${keep.join('; ') || 'none'}\nDROP new: ${drop.join('; ') || 'none'}`;
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.sc) { state.sc = b.dataset.sc; render(); }
+  else if (b.dataset.lang) { state.lang = b.dataset.lang; render(); }
+  else if (b.id === 'copy') {
+    const ta = document.getElementById('picks');
+    ta.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject()).catch(() => document.execCommand('copy'));
+  }
+});
+document.addEventListener('change', e => {
+  const k = e.target.dataset && e.target.dataset.opt;
+  if (k) { state.on[k] = e.target.checked; render(); }
+});
+render();
+</script>
+</body>
+</html>

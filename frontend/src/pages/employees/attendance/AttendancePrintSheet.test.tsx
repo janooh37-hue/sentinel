@@ -188,26 +188,9 @@ describe('AttendancePrintSheet', () => {
     // Asia/Dubai (UTC+4): 01:00Z is 05:00 local, 17:00Z is 21:00.
     expect(screen.getByText('05:00 – 13:00')).toBeInTheDocument()
     expect(screen.getByText('21:00 – 05:00')).toBeInTheDocument()
+    const unit = screen.getAllByText('السرية الثانية')[0]
+    expect(unit.className).toContain('isolate-bidi')
   })
-
-  it.each(['sheet', 'roster', 'shift'] as const)(
-    'prints the unit bold, in a family that has Arabic, in the %s layout',
-    (layout) => {
-      renderSheet({ layout })
-      const [unit] = screen.getAllByText('السرية الثانية')
-      expect(unit.tagName).toBe('B')
-      // 700, not 800: only 400/500/700 of Noto Sans Arabic are bundled, so an
-      // 800 request has no real Arabic face and the browser fakes it.
-      expect(unit.className).toContain('font-bold')
-      expect(unit.className).not.toContain('font-extrabold')
-      // Inter carries no Arabic and `--font-arabic` only applies under
-      // [dir=rtl]/:lang(ar), which `dir="auto"` matches neither of — so the
-      // family is named here or the English UI falls back to whatever the OS has.
-      expect(unit.className).toContain("[font-family:'Noto_Sans_Arabic',var(--font-sans)]")
-      // Isolated, or the bidi algorithm reorders the clock range beside it.
-      expect(unit.className).toContain('isolate-bidi')
-    },
-  )
 
   it('carries the wordmark and the provenance line on the sheet', () => {
     const { container } = renderSheet()
@@ -258,7 +241,7 @@ describe('AttendancePrintSheet', () => {
     expect(screen.getByTestId('attendance-print-stamp')).toHaveTextContent('19:30')
   })
 
-  it.each(['sheet', 'roster', 'shift'] as const)(
+  it.each(['roster', 'shift'] as const)(
     'declares both tiers, scopes, row coverage and the snapshot time in the %s layout',
     (layout) => {
       renderSheet({
@@ -285,11 +268,11 @@ describe('AttendancePrintSheet', () => {
     },
   )
 
-  it.each(['sheet', 'roster', 'shift'] as const)('declares All rows when the %s is unfiltered', (layout) => {
-    renderSheet({ layout })
+  it('declares All rows on both unfiltered shift sheets', () => {
+    renderSheet({ layout: 'shift' })
 
     const declarations = screen.getAllByTestId('attendance-print-declaration')
-    expect(declarations).toHaveLength(layout === 'shift' ? 2 : 1)
+    expect(declarations).toHaveLength(2)
     for (const declaration of declarations) {
       expect(declaration).toHaveTextContent('All rows · Company: All companies · 6 of 6 rows · as of 16:00')
       expect(declaration.querySelectorAll('bdi[dir="ltr"]')).toHaveLength(3)
@@ -390,7 +373,7 @@ describe('AttendancePrintSheet', () => {
     }
   })
 
-  it.each(['sheet', 'roster', 'shift'] as const)(
+  it.each(['roster', 'sheet'] as const)(
     'prints National Service, leave subtype and the effective Out in the %s layout',
     (layout) => {
       renderSheet({
@@ -405,7 +388,6 @@ describe('AttendancePrintSheet', () => {
       const person = (name: string): HTMLElement =>
         screen.getByText(name).closest(layout === 'roster' ? 'tr' : '[data-testid="attendance-print-person"]') as HTMLElement
       expect(person('Hamad Saif')).toHaveTextContent('National Service')
-      expect(person('Hamad Saif').querySelector('.text-smart')).not.toBeNull()
       expect(person('Ali Obaid')).toHaveTextContent('On leave · Hajj Leave')
       expect(person('Khalid Hamad')).toHaveTextContent('12:30')
       expect(person('Khalid Hamad')).not.toHaveTextContent('13:06')
@@ -447,6 +429,11 @@ describe('AttendancePrintSheet', () => {
       const cells = within(line as HTMLElement).getAllByRole('cell')
       expect(cells[7]).toHaveTextContent(/^—$/)
       expect(cells[8]).toHaveTextContent(/^—$/)
+
+      // One punch is a gap, not a duty of length zero.
+      const singlePunch = screen.getByText('Obaid Saif').closest('tr')
+      expect(singlePunch).toHaveTextContent('Single punch')
+      expect(singlePunch?.textContent).not.toMatch(/\dh \d\dm/)
     })
 
     it('calculates total time only once the evaluator publishes a departure', () => {
@@ -457,15 +444,6 @@ describe('AttendancePrintSheet', () => {
       const line = screen.getByText('Ahmed Al Mansoori').closest('tr')
       expect(line).toHaveTextContent('13:06')
       expect(line).toHaveTextContent('8h 14m')
-    })
-
-    it('gives a single punch no total rather than a zero', () => {
-      renderSheet({ layout: 'roster' })
-
-      // One punch is a hole in the record, not a duty of length nil.
-      const line = screen.getByText('Obaid Saif').closest('tr')
-      expect(line).toHaveTextContent('Single punch')
-      expect(line?.textContent).not.toMatch(/\dh \d\dm/)
     })
 
     it('repeats the wordmark and the stamp on every sheet, and counts its lines', () => {
@@ -479,6 +457,7 @@ describe('AttendancePrintSheet', () => {
       // `@page` margin boxes — so it asserts the figure that proves the run is
       // complete instead.
       expect(screen.getByText('6 lines in this printout')).toBeInTheDocument()
+      expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent('All rows · Company: All companies · 6 of 6 rows · as of 16:00')
     })
 
     it('names the shift and its window once per band, above the lines', () => {

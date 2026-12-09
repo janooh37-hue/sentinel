@@ -17,9 +17,10 @@ Two non-obvious rules enforced here so the route layer stays thin:
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Final, Literal
+from typing import Final, Literal, NotRequired
 
 from pydantic import BaseModel, Field, model_validator
+from typing_extensions import TypedDict
 
 from app.schemas._base import ORMBase
 
@@ -233,10 +234,12 @@ class EmployeeLookupItem(ORMBase):
 
 
 class EmployeeLookupRead(EmployeeLookupItem):
-    """Selected employee prefill for the Passport Release table."""
+    """Selected employee prefill for the release-list tables (passport, UAE ID)."""
 
     nationality: str | None
     passport_no: str | None
+    uae_id_no: str | None
+    uae_id_expiry: date | None
     has_photo: bool = False
 
 
@@ -245,6 +248,16 @@ class EmployeeLookupResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class EmployeeNationalityOut(BaseModel):
+    """One choosable country for an employee's nationality (canonical Arabic is stored)."""
+
+    code: str
+    label_ar: str
+    label_en: str
+    #: Other names it is known by (UAE, KSA, سلطنة عمان …): search terms only.
+    aliases: list[str]
 
 
 class EmployeeListItem(ORMBase):
@@ -272,7 +285,16 @@ class EmployeeListItem(ORMBase):
     transfer_return_date: date | None = None
 
 
+class EmployeeSearchMatch(TypedDict):
+    field: Literal["name_en", "name_ar", "id", "former_id", "passport", "uae_id"]
+    kind: Literal["text", "wildcard", "similar", "document"]
+    # Half-open UTF-16 offsets into the original returned string; text only.
+    spans: NotRequired[list[tuple[int, int]]]
+    former_id: NotRequired[str]
+
+
 class EmployeeListResponse(BaseModel):
+    matches: dict[str, list[EmployeeSearchMatch]] | None = None
     items: list[EmployeeListItem]
     total: int
     limit: int

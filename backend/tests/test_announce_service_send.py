@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.db.models import GroupAnnouncement, GroupAnnouncementSend
 from app.services import announce_service as a
 from app.services import notify_dispatch
 
@@ -34,6 +35,15 @@ def test_send_text_to_each_group(db_session, monkeypatch):
     assert res.sent == 2 and res.failed == 0
     assert [c[0] for c in calls] == ["1@g.us", "2@g.us"]
     assert all(c[1] == "notice" for c in calls)
+
+    announcement = db_session.get(GroupAnnouncement, res.announcement_id)
+    assert announcement is not None
+    assert announcement.attachment_kind == "none" and announcement.created_at is not None
+    sends = db_session.query(GroupAnnouncementSend).filter_by(announcement_id=announcement.id)
+    assert {(row.group_id, row.group_name, row.status) for row in sends} == {
+        ("1@g.us", "Alpha", "sent"),
+        ("2@g.us", "Bravo", "sent"),
+    }
 
 
 def test_send_file_when_attachment(db_session, monkeypatch):

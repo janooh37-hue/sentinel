@@ -26,28 +26,23 @@ const COUNTED = ['nav.bell.scanBack', 'scanBack.age', 'scanBack.gate.title',
 const AR_FORMS = ['zero', 'one', 'two', 'few', 'many', 'other']
 
 describe('scan-back i18n parity', () => {
-  for (const k of KEYS) {
-    it(`${k} exists in both`, () => {
-      expect(get(en as unknown as Rec, k)).toBeTruthy()
-      expect(get(ar as unknown as Rec, k)).toBeTruthy()
-    })
-    it(`${k} ar differs from en (no English leak)`, () => {
-      expect(get(ar as unknown as Rec, k)).not.toBe(get(en as unknown as Rec, k))
-    })
-  }
+  it('provides every scan-back label in both languages', () => {
+    expect(KEYS.filter(key => {
+      const english = get(en, key)
+      const arabic = get(ar, key)
+      return !english || !arabic || english === arabic
+    })).toEqual([])
+  })
 
-  for (const k of COUNTED) {
-    it(`${k} has en _one/_other`, () => {
-      expect(get(en as unknown as Rec, `${k}_one`)).toBeTruthy()
-      expect(get(en as unknown as Rec, `${k}_other`)).toBeTruthy()
-    })
-    it(`${k} has all six ar plural forms`, () => {
-      for (const f of AR_FORMS) {
-        expect(get(ar as unknown as Rec, `${k}_${f}`)).toBeTruthy()
+  it('provides complete counted labels and interpolates the Arabic count', () => {
+    for (const key of COUNTED) {
+      for (const form of ['one', 'other']) {
+        expect(get(en, `${key}_${form}`), `en: ${key}_${form}`).toBeTruthy()
       }
-    })
-    it(`${k} ar interpolates {{count}}`, () => {
-      expect(get(ar as unknown as Rec, `${k}_other`)).toContain('{{count}}')
-    })
-  }
+      for (const form of AR_FORMS) {
+        expect(get(ar, `${key}_${form}`), `ar: ${key}_${form}`).toBeTruthy()
+      }
+      expect(get(ar, `${key}_other`), key).toContain('{{count}}')
+    }
+  })
 })

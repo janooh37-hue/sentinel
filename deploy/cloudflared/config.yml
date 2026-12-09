@@ -16,4 +16,6 @@ credentials-file: C:\Users\Admin\.cloudflared\561c7c0f-32f1-435a-8cc7-bcbe780704
 ingress:
   - hostname: gssg.app
     service: http://127.0.0.1:8765
+  - hostname: mesh.gssg.app
+    service: http://127.0.0.1:4430
   - service: http_status:404

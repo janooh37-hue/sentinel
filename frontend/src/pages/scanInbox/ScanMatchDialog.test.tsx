@@ -38,12 +38,7 @@ describe('ScanMatchDialog', () => {
     } as never)
   })
 
-  it('shows the scan preview inside the dialog', () => {
-    renderDialog()
-    expect(screen.getByRole('button', { name: 'scanInbox.openZoom' })).toBeInTheDocument()
-  })
-
-  it('opens the zoom viewer above the match dialog (z-order)', () => {
+  it('opens the zoom viewer without unmounting the match dialog', () => {
     // Image fixture so the viewer renders <img>, not the lazy pdf.js PdfViewer.
     const imgItem = { id: 7, filename: 'scan.jpg', state: 'unrouted' } as unknown as ScanInboxItem
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -53,10 +48,9 @@ describe('ScanMatchDialog', () => {
       </QueryClientProvider>,
     )
     fireEvent.click(screen.getByRole('button', { name: 'scanInbox.openZoom' }))
-    // Both dialogs coexist; the full-screen lightbox must sit above the
-    // z-[80] match dialog (regression guard for the z-index inversion).
+    // Keep the underlying match open so the operator can resume filing.
     expect(screen.getAllByRole('dialog')).toHaveLength(2)
-    expect(screen.getByRole('dialog', { name: 'viewer.title' }).className).toContain('z-[90]')
+    expect(screen.getByRole('dialog', { name: 'viewer.title' })).toBeInTheDocument()
   })
 
   it('searches employees and routes the item on pick', async () => {

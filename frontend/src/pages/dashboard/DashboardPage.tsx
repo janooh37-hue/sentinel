@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { useTranslation } from 'react-i18next'
@@ -10,8 +10,8 @@ import {
   apiErrorMessage,
   type DashboardLayout,
   type DashboardQuickActionConfig,
-  type WorkforceSnapshot,
 } from '@/lib/api'
+import { AppLockContext } from '@/lib/appLockContext'
 import { Skeleton } from '@/components/ui/skeleton'
 import { WidgetEditDialog } from '@/components/dashboard/WidgetEditDialog'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
@@ -45,8 +45,10 @@ import { scopedRoleOf } from '@/lib/scopedRole'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { QUICK_ACTION_META } from '@/lib/quickActions'
 import { useIdentity } from '@/lib/useIdentity'
+import { useWorkforceGlance } from '@/lib/workforceGlance'
 import { PullToRefresh } from '@/components/refresh/PullToRefresh'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
+import { DashboardHeroBadges } from './DashboardHeroBadges'
 import { WorkforceCoverageSheet } from './widgets/WorkforceCoverageSheet'
 import { DashboardRuntimeContext } from './widgets/dashboardWidgetContext'
 import { widgetRegistry } from './widgetRegistry'
@@ -130,12 +132,8 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
   })
   const summary = summaryQuery.data
   const approvalSummary = useApprovalSummary().data
-  const workforceAccessQuery = useQuery({
-    queryKey: ['workforce', 'access'],
-    queryFn: api.getWorkforceAccess,
-    enabled: !capabilitiesLoading && (has('workforce.self.view') || has('workforce.dashboard.view')),
-    staleTime: 60_000,
-  })
+  const locked = useContext(AppLockContext)
+  const workforce = useWorkforceGlance(capabilitiesLoading ? null : user, has, !locked)
   const layoutQuery = useQuery<DashboardLayout | null>({
     queryKey: ['dashboard-layout', user?.id],
     queryFn: api.getDashboardLayout,
@@ -198,12 +196,15 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
       has,
       approvalSummary,
       capabilitiesLoading,
-      workforceAccess: workforceAccessQuery.data,
+      workforceAccess: workforce.access,
     }),
   )
+  // The Armory widget is default-on only for users without a saved layout, so it waits for the
+  // stored layout instead of flashing (and querying) from the placeholder defaults.
   const visibleWidgets = [...activeLayout.widgets]
     .sort((a, b) => a.order - b.order)
     .filter((widget) => widget.visible && availableIds.includes(widget.id))
+    .filter((widget) => widget.id !== 'armory_exceptions' || draft !== null || !layoutQuery.isPending)
   const cols = isMobile ? 2 : activeLayout.canvas_width === 'wide' ? 6 : 4
   const packed = packLayout(visibleWidgets, cols)
   const catalog = availableIds.map((id) => ({
@@ -223,8 +224,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
   const allowedQuickActionDefaults = DEFAULT_LAYOUT.quick_actions.filter((item) =>
     isQuickActionAllowed(item.id, has),
   )
-  const coverageOperationalDate =
-    qc.getQueryData<WorkforceSnapshot>(['workforce', 'snapshot'])?.operational_date ?? ''
+  const coverageOperationalDate = workforce.operationalDate ?? ''
   const welcomeName = useMemo(() => {
     if (!identity?.linked) return null
     const full = isAr && identity.name_ar ? identity.name_ar : identity.name_en
@@ -319,7 +319,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
           <div
             ref={canvasRef}
             data-canvas-width={activeLayout.canvas_width}
-            className={`w-full px-4 pb-12 pt-6 md:px-7 ${editing ? 'max-sm:pb-24' : ''} ${
+            className={`w-full px-3 pb-10 pt-3.5 sm:px-4 md:px-7 md:pb-12 md:pt-6 ${editing ? 'max-sm:pb-24' : ''} ${
               activeLayout.canvas_width === 'wide' ? '' : 'mx-auto max-w-[1180px]'
             }`}
           >
@@ -333,6 +333,14 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
               returnersToday={heroReturners}
               upcomingThisWeek={has('leaves.view') ? summary?.upcoming_leave_ends.length ?? 0 : 0}
               onReviewLeaves={() => onNavigate('leaves')}
+              badges={(
+                <DashboardHeroBadges
+                  isAr={isAr}
+                  accountId={user?.id}
+                  dutyState={workforce.dutyState}
+                  crews={workforce.snapshot?.current_shift.crews}
+                />
+              )}
             />
             <div className="mb-3.5 flex items-center justify-between gap-2">
               <h3 className="text-lg font-semibold tracking-tight text-foreground">
@@ -388,10 +396,10 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
                 ref={boardRef}
                 data-testid="widget-grid"
                 data-columns={cols}
-                className="grid w-full min-w-0 flex-1 gap-3.5"
+                className="grid w-full min-w-0 flex-1 gap-2.5 sm:gap-3.5"
                 style={{
                   gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                  gridAutoRows: '9.25rem',
+                  gridAutoRows: isMobile ? 'minmax(9.25rem, auto)' : '9.25rem',
                 }}
               >
                 {packed.placed.map((box, index) => {
@@ -506,6 +514,7 @@ interface DashboardHeroProps {
   returnersToday: HeroReturner[]
   upcomingThisWeek: number
   onReviewLeaves: () => void
+  badges: React.ReactNode
 }
 
 /**
@@ -527,6 +536,7 @@ function DashboardHero({
   returnersToday,
   upcomingThisWeek,
   onReviewLeaves,
+  badges,
 }: DashboardHeroProps): React.JSX.Element {
   const { t } = useTranslation()
 
@@ -596,9 +606,9 @@ function DashboardHero({
           {greeting}
         </span>
         {isLoading && !name ? (
-          <Skeleton className="h-7 w-72 bg-white/20" />
+          <Skeleton className="h-7 w-72 max-w-full bg-white/20" />
         ) : (
-          <h2 className="m-0 text-[1.2em] font-semibold leading-tight tracking-tight [hyphens:none] [word-break:keep-all] md:text-[1.5em]">{headline}</h2>
+          <h2 className="m-0 text-[1.2em] font-semibold leading-tight tracking-tight [hyphens:none] [overflow-wrap:anywhere] [word-break:keep-all] md:text-[1.5em]">{headline}</h2>
         )}
 
         {/* Date + status strip */}
@@ -618,9 +628,7 @@ function DashboardHero({
               </>
             )}
           </span>
-          {onLeaveToday != null && <>
-          <span aria-hidden className="h-1 w-1 shrink-0 rounded-full bg-white/35" />
-          {onLeaveToday > 0 ? (
+          {onLeaveToday != null && (onLeaveToday > 0 ? (
             <button
               type="button"
               onClick={onReviewLeaves}
@@ -635,9 +643,10 @@ function DashboardHero({
               <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
               {t('dashboard.hero.allPresent')}
             </span>
-          )}
-          </>}
+          ))}
         </div>
+
+        {badges}
 
         {/* Insight line — verbose secondary context; hidden on phones to keep
             the hero compact (the on-leave chip + leave section cards below

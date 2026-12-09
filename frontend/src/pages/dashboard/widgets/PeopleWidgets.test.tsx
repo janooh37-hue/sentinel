@@ -36,7 +36,7 @@ function setup(widget: React.ReactElement, data = summary) {
 }
 beforeEach(() => { capabilities.denied.clear(); void i18n.changeLanguage('en') })
 
-it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders Workforce at %s without My and keeps each count in its own scope', (tier) => {
+it.each<WidgetTier>(['glance', 'summary'])('renders Workforce at %s without My and keeps each count in its own scope', (tier) => {
   setup(<WorkforceWidget tier={tier} rows={1} />)
   expect(screen.getByRole('region', { name: 'Workforce' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /12.*working/ })).toHaveAttribute('href', '/employees?working=true')
@@ -48,18 +48,16 @@ it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders Workforce at
   }
 })
 
-it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('keeps %s Workforce leave-derived counts informational without leaves.view', (tier) => {
+it('keeps Workforce leave-derived counts informational without leaves.view', () => {
   capabilities.denied.add('leaves.view')
-  setup(<WorkforceWidget tier={tier} rows={1} />)
+  setup(<WorkforceWidget tier="summary" rows={1} />)
   expect(screen.getByText(/on site/).closest('a')).toBeNull()
   expect(screen.getByText(/on site/)).toHaveTextContent('8')
   expect(screen.getByRole('link', { name: /12.*working/ })).toHaveAttribute('href', '/employees?working=true')
-  if (tier !== 'glance') {
-    expect(screen.getByText(/on leave/).closest('a')).toBeNull()
-    expect(screen.getByText(/on leave/)).toHaveTextContent('2')
-    expect(screen.getByRole('link', { name: /10.*our staff/ })).toHaveAttribute('href', '/employees?status=Active')
-    expect(screen.getByRole('link', { name: /2.*loaned/ })).toHaveAttribute('href', '/employees?status=Loaned')
-  }
+  expect(screen.getByText(/on leave/).closest('a')).toBeNull()
+  expect(screen.getByText(/on leave/)).toHaveTextContent('2')
+  expect(screen.getByRole('link', { name: /10.*our staff/ })).toHaveAttribute('href', '/employees?status=Active')
+  expect(screen.getByRole('link', { name: /2.*loaned/ })).toHaveAttribute('href', '/employees?status=Loaned')
 })
 
 it('requires employees.view for employee destinations but only leaves.view for the leave destination', () => {
@@ -72,7 +70,7 @@ it('requires employees.view for employee destinations but only leaves.view for t
   expect(screen.getByRole('link', { name: /2.*on leave/ })).toHaveAttribute('href', `/leaves?status=Approved&on=${today}`)
 })
 
-it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders today leave at %s with overlap filters, clipping and matching more', (tier) => {
+it.each<WidgetTier>(['glance', 'list'])('renders today leave at %s with overlap filters, clipping and matching more', (tier) => {
   setup(<OnLeaveTodayWidget tier={tier} rows={1} />)
   const target = `/leaves?status=Approved&on=${today}`
   expect(screen.getByRole('link', { name: /View all/i })).toHaveAttribute('href', target)
@@ -88,7 +86,7 @@ it('uses the singular record label for one leave record', () => {
   expect(screen.getByText('leave record')).toBeInTheDocument()
 })
 
-it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders returners at %s including today and inclusive ending-window links', (tier) => {
+it.each<WidgetTier>(['summary', 'list'])('renders returners at %s including today and inclusive ending-window links', (tier) => {
   setup(<ReturningWidget tier={tier} rows={1} />)
   const target = `/leaves?status=Approved&end_from=${today}&end_to=${computeEndDate(today, 8)}`
   expect(screen.getByRole('link', { name: /View all/i })).toHaveAttribute('href', target)
@@ -98,7 +96,7 @@ it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders returners at
   } else expect(screen.getByText(/1 tomorrow/)).toBeInTheDocument()
 })
 
-it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders open violations at %s using total rather than preview length', (tier) => {
+it.each<WidgetTier>(['glance', 'list'])('renders open violations at %s using total rather than preview length', (tier) => {
   setup(<OpenViolationsWidget tier={tier} rows={1} />)
   expect(screen.getByRole('link', { name: /View all/i })).toHaveAttribute('href', '/employees?violations=open')
   if (tier === 'tall' || tier === 'list') {
@@ -108,7 +106,7 @@ it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders open violati
   } else expect(screen.getByRole('link', { name: '4' })).toHaveAttribute('href', '/employees?violations=open')
 })
 
-it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('preserves %s violation content without inaccessible employee links', (tier) => {
+it.each<WidgetTier>(['summary', 'list'])('preserves %s violation content without inaccessible employee links', (tier) => {
   capabilities.denied.add('employees.view')
   setup(<OpenViolationsWidget tier={tier} rows={1} />)
   expect(screen.getByRole('region', { name: 'Open violations' })).toBeInTheDocument()

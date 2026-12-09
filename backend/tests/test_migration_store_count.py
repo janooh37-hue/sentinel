@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, Engine, create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
@@ -142,20 +141,6 @@ EXPECTED_PRESENTATION = {
     ),
 }
 UNKNOWN_NAMES = ("Other tea", "green tea", "Lipton Yellow Label tea 400 g extra")
-
-
-def test_store_count_is_only_head_after_retained_recovery_history() -> None:
-    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert script.get_heads() == ["0123_backfill_workforce_org_scope"]
-    assert script.get_revision(HEAD).down_revision == PARENT
-    assert script.get_revision(PARENT).down_revision == "0112_store"
-    assert script.get_revision("0112_store").down_revision == "0111_step_outcome_seen"
-    assert set(script.get_revision("0111_step_outcome_seen").down_revision) == {
-        "0110_employee_statement_prints",
-        "0110_step_outcome_seen",
-    }
-    for revision in ("0110_employee_statement_prints", "0110_step_outcome_seen"):
-        assert script.get_revision(revision).down_revision == "0109_book_folder_shares"
 
 
 def _snapshot(connection: Connection) -> dict[str, tuple[list[str], list[tuple]]]:

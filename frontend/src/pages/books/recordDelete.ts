@@ -2,10 +2,9 @@
  * Record delete guard — the client mirror of the server's `is_deletable`
  * (books.py / book_service.delete_book, which answers 409 otherwise).
  *
- * A record is deletable iff it is not voided, its `approval_state` is one of
- * none / returned / rejected, and it has no active Word edit session (deleting
- * under a live WebDAV session would orphan the session). On top of that the
- * caller needs `books.delete` and writable full access, without the inmate role.
+ * Voided records require the admin-only `books.delete_voided`; other records
+ * require an open approval (none / returned / rejected). Both paths require
+ * `books.delete`, writable full access, and no active Word edit session.
  *
  * UI contract: `noCapability` / `restricted` hide the delete control;
  * `inFlight` / `wordSession` show it disabled with the reason (`deleteReasonKey`).
@@ -19,6 +18,10 @@ export type DeletableBook = Pick<
   BookRead,
   'approval_state' | 'access_scope' | 'can_write' | 'voided_at' | 'edit_session'
 >
+
+export function isDeleteDraft(book: Pick<DeletableBook, 'approval_state' | 'voided_at'> | undefined): boolean {
+  return book?.approval_state === 'none' && !book.voided_at
+}
 
 const DELETABLE_STATES: Readonly<Record<string, true>> = {
   none: true,
@@ -36,7 +39,9 @@ export function deleteBlockReason(
 ): DeleteBlockReason | null {
   if (!has('books.delete')) return 'noCapability'
   if (isScopedRole || book.access_scope !== 'full' || !book.can_write) return 'restricted'
-  if (book.voided_at || !DELETABLE_STATES[book.approval_state]) return 'inFlight'
+  if (book.voided_at) {
+    if (!has('books.delete_voided')) return 'noCapability'
+  } else if (!DELETABLE_STATES[book.approval_state]) return 'inFlight'
   if (book.edit_session?.state === 'active') return 'wordSession'
   return null
 }

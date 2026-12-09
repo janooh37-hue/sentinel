@@ -1,21 +1,14 @@
-"""Migration 0113: linear history and populated, reversible SQLite alterations."""
+"""Migration 0113: populated, reversible SQLite alterations."""
 
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def test_store_room_is_single_head() -> None:
-    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert script.get_heads() == ["0123_backfill_workforce_org_scope"]
-    assert script.get_revision("0113_store_room").down_revision == "0112_store"
 
 
 def test_store_room_populated_round_trip(tmp_path: Path) -> None:

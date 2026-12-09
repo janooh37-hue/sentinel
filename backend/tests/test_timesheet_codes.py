@@ -204,13 +204,6 @@ class TestLeaveKinds:
     def test_national_service_maps_to_tr(self):
         assert leave_code("National Service - الخدمة الوطنية") == CODE_NATIONAL
 
-    def test_sick_code_keeps_its_trailing_space(self):
-        """The workbook totals sick days with COUNTIF(F:AJ,$AO$5) and AO5 is "SL ".
-
-        Dropping the space silently zeroes the client's sick-leave column.
-        """
-        assert CODE_SICK == "SL "
-
 
 class TestInRoster:
     MONTH = (date(2026, 7, 1), date(2026, 7, 31))

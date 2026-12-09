@@ -1,6 +1,6 @@
 """Dashboard projections honor subsystem denies without denying the whole page."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.clock import organization_today
 from app.db.models import (
     Book,
     BookCategory,
@@ -44,7 +45,7 @@ def _get(db: Session, user: User):
 
 
 def _seed(db: Session, actor: User, other: User) -> None:
-    today = date.today()
+    today = organization_today()
     db.add(Employee(id="DASH", name_en="Dashboard Person", status="Active"))
     db.flush()
     db.add(
@@ -156,7 +157,7 @@ def test_dashboard_unread_mail_hides_denied_linked_records_before_limit(api_db: 
     for index in range(6):
         api_db.add(
             LedgerEntry(
-                entry_date=date.today(),
+                entry_date=organization_today(),
                 direction="incoming",
                 channel="email",
                 counterparty="Synthetic",

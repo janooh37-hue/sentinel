@@ -80,17 +80,12 @@ afterEach(() => {
 })
 
 describe('ReturnFormDialog — chain signing', () => {
-  it('keeps manager selection without a manager signature toggle', () => {
-    renderDialog()
-    expect(screen.getByRole('combobox', { name: 'Line Manager' })).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-    expect(screen.queryByText('Include manager signature')).not.toBeInTheDocument()
-  })
-
   it('submits the return date, delay reason and manager without embedding a signature', async () => {
     const user = userEvent.setup()
     const spy = vi.spyOn(api, 'fileLeaveReturn').mockResolvedValue({} as never)
     const { onFiled } = renderDialog()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.queryByText('Include manager signature')).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Return (resumption) date'), {
       target: { value: '2026-01-12' },

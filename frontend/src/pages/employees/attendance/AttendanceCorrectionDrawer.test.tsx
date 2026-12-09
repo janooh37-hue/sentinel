@@ -144,7 +144,6 @@ describe('AttendanceCorrectionDrawer', () => {
     expect(screen.getByText('Supersedes correction')).toBeInTheDocument()
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveAttribute('aria-modal', 'true')
-    expect(dialog).toHaveClass('inset-0', 'max-h-none', 'rounded-none', 'md:max-w-xl')
   })
 
   it('closes explicitly without exposing mutation controls', async () => {

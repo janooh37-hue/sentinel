@@ -30,10 +30,11 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 import { ArrowLeft, Check, ExternalLink, Loader2, Paperclip, Plus, Send, X } from 'lucide-react'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { EmployeeLookupItem, LedgerEntryRead } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { base64PdfToFile, desiredRefPdfDocIds, mergeFiles } from '@/lib/refPdfAttachments'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useIdentity } from '@/lib/useIdentity'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -202,16 +203,10 @@ const PREVIEWABLE_TYPES: Record<string, true> = {
 /** Let the operator check an attachment before handoff: passive types open in
  *  a new tab; anything else is downloaded, never rendered in the app's origin. */
 function openFile(file: File): void {
-  const url = URL.createObjectURL(file)
-  if (Object.hasOwn(PREVIEWABLE_TYPES, file.type)) {
-    window.open(url, '_blank', 'noopener')
-  } else {
-    const link = document.createElement('a')
-    link.href = url
-    link.download = file.name
-    link.click()
-  }
-  window.setTimeout(() => URL.revokeObjectURL(url), PREVIEW_URL_TTL_MS)
+  saveOrShareBlob(file, file.name, {
+    openInTab: Object.hasOwn(PREVIEWABLE_TYPES, file.type),
+    revokeAfterMs: PREVIEW_URL_TTL_MS,
+  })
 }
 
 // ─── component ───────────────────────────────────────────────────────────────
@@ -510,10 +505,16 @@ export function OutlookComposePage({
 
   // ── submit ────────────────────────────────────────────────────────────────
   const handoffMutation = useMutation({
-    mutationFn: async (values: FormValues): Promise<{ entryId: number; url: string | null }> => {
+    mutationFn: async ({
+      values,
+      submittedMode,
+    }: {
+      values: FormValues
+      submittedMode: HandoffMode
+    }): Promise<{ entryId: number; url: string | null }> => {
       const to = (values.to ?? []).filter(Boolean)
       const cc = (values.cc ?? []).filter(Boolean)
-      const isMailto = effectiveMode === 'mailto'
+      const isMailto = submittedMode === 'mailto'
       // Mailto is plain text and thread-less: the quote would only be noise.
       const html = isMailto ? stripQuote(values.body ?? '') : (values.body ?? '')
       const firstBook = references.find((r) => r.kind === 'book')
@@ -524,7 +525,7 @@ export function OutlookComposePage({
           cc,
           subject: values.subject,
           html,
-          mode: effectiveMode,
+          mode: submittedMode,
           related_book_id: firstBook ? Number(firstBook.id) : null,
           related_employee_id: firstEmployee ? String(firstEmployee.id) : null,
           in_reply_to: source ? tagToMessageId(source.tags) : null,
@@ -556,7 +557,14 @@ export function OutlookComposePage({
       }
       onHandedOff(entryId)
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err, { submittedMode }) => {
+      // A proxy timeout or a lost HTTP reply doesn't prove that APPEND failed.
+      const lostReply = err instanceof TypeError ||
+        (err instanceof ApiError && err.status >= 500 && err.code === `HTTP_${err.status}`)
+      toast.error(submittedMode === 'draft' && lostReply
+        ? t('errors.emailHandoff.uncertain')
+        : apiErrorMessage(err))
+    },
   })
 
   const hasContent = useCallback((): boolean => {
@@ -639,7 +647,7 @@ export function OutlookComposePage({
               }))
               return
             }
-            handoffMutation.mutate(values)
+            handoffMutation.mutate({ values, submittedMode: effectiveMode })
           })}
           className="flex min-h-0 flex-1 flex-col"
         >
@@ -647,7 +655,7 @@ export function OutlookComposePage({
             <button
               type="button"
               onClick={handleClose}
-              className="inline-flex flex-none items-center gap-1.5 rounded-full px-3 py-1 text-sm text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex flex-none items-center justify-center gap-1.5 rounded-full px-3 py-1 text-sm text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
             >
               <ArrowLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={1.5} />
               <span className="sr-only sm:not-sr-only">{t('ledger.outlook.back')}</span>
@@ -661,7 +669,11 @@ export function OutlookComposePage({
               {title}
               {source && ` — ${source.subject}`}
             </h2>
-            <Button type="submit" className="flex-none rounded-full" disabled={handoffMutation.isPending}>
+            <Button
+              type="submit"
+              className="flex-none rounded-full pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+              disabled={handoffMutation.isPending}
+            >
               {handoffMutation.isPending ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
@@ -674,7 +686,7 @@ export function OutlookComposePage({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-4 p-3 sm:p-6 lg:h-full lg:grid-cols-[minmax(0,1fr)_340px]">
               {/* ── The message ─────────────────────────────────────────── */}
-              <div className="flex min-h-[640px] flex-col gap-2.5 rounded-2xl border border-hairline bg-surface p-4 sm:p-5 lg:min-h-0">
+              <div className="flex flex-col gap-2.5 rounded-2xl border border-hairline bg-surface p-3.5 sm:p-5 md:min-h-[640px] lg:min-h-0">
                 {/* To row — chips + inline Cc / Lists ▾ / ＋ Ref controls */}
                 <div className="flex flex-col gap-1">
                   <div className="flex flex-wrap items-start gap-x-2 gap-y-1.5">
@@ -856,11 +868,9 @@ export function OutlookComposePage({
                 <RichEditor
                   name="body"
                   variant="full"
-                  // A phone wraps the toolbar to ~7 rows, so filling the card
-                  // would leave no room to write: give it a tall fixed frame.
                   fillHeight={!isMobile}
-                  height={isMobile ? 760 : undefined}
-                  minHeightPx={440}
+                  height={isMobile ? 280 : undefined}
+                  minHeightPx={isMobile ? 240 : 440}
                   label_en={t('compose.body', { defaultValue: 'Message' })}
                   label_ar={t('compose.body', { defaultValue: 'Message' })}
                   defaultValue={initial.body}

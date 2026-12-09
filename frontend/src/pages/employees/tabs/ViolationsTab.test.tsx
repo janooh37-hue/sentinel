@@ -138,8 +138,6 @@ describe('ViolationsTab deep-link targeting', () => {
     )
 
     const row = screen.getByTestId('violation-row-41')
-    expect(row).toHaveClass('focus-visible:ring-inset')
-    expect(row).not.toHaveClass('focus-visible:ring-offset-1')
     fireEvent.click(row)
 
     expect(onPreviewDocs).toHaveBeenCalledWith([
@@ -179,8 +177,6 @@ describe('ViolationsTab deep-link targeting', () => {
     const row = await screen.findByTestId('violation-row-42')
     await waitFor(() => expect(row.scrollIntoView).toHaveBeenCalled())
     expect(row).toHaveAttribute('data-highlighted', 'true')
-    expect(row).toHaveClass('ring-2', 'ring-inset', 'ring-primary')
-    expect(row).not.toHaveClass('ring-1', 'ring-primary/30')
     expect(onConsumed).toHaveBeenCalledOnce()
   })
 

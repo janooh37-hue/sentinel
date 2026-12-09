@@ -1,9 +1,9 @@
-"""Time-sheet schemas — the grid response and the four write payloads.
+"""Time-sheet schemas — the grid response and the write payloads.
 
 The read models mirror ``services.timesheet_service``'s dataclasses field for
 field. Nothing is dropped: the page reads ``removed`` and ``closed_by`` off the
-grid and ``stat_filler``, ``joined_day``, ``left_day``, ``start_confirmed`` and
-``notes`` off every row, so a model that silently omits one disables a feature.
+grid and ``joined_day``, ``left_day``, ``start_confirmed`` and ``notes`` off
+every row, so a model that silently omits one disables a feature.
 
 ``TimesheetRow.notes`` is ``dict[int, str]`` because the service keys it by day
 number; JSON has no integer keys, so it serialises as ``{"9": "no show"}`` and
@@ -38,22 +38,33 @@ class TimesheetIssue(ORMBase):
     Reported per employee, never nested inside a row: ``warnings`` is recomputed
     live even on a closed month, so an ``employee_id`` here may name someone with
     no row in the same response (a departure, or someone hired after the seal).
+    ``stat_overflow`` is about the whole month: its ``employee_id`` is ``""`` and
+    ``count`` carries the leave days that did not fit below the post line, so the
+    page can say it in either language. ``suggested_post_count`` is the largest
+    count that fits all the leave, or ``None`` if even zero posts cannot fit it.
+    Both fields are ``None`` for every other kind. ``leave_id`` points to the
+    live leave behind an unknown, overlapping or amended leave warning; a
+    deleted leave cannot be opened.
     """
 
     employee_id: str
     kind: str
     detail: str
+    count: int | None = None
+    suggested_post_count: int | None = None
+    leave_id: int | None = None
 
 
 class TimesheetCellEdit(ORMBase):
     """A persisted manual cell and who set it."""
+
     code: str
     by: str | None
     at: datetime
 
 
 class TimesheetRemoved(ORMBase):
-    """Someone who finished last month and is therefore off this roster."""
+    """Someone off this roster, with the designation held in their departure month."""
 
     employee_id: str
     name_en: str
@@ -61,6 +72,9 @@ class TimesheetRemoved(ORMBase):
     last_day: int
     month: int
     year: int
+    designation_id: int | None = None
+    designation_en: str | None = None
+    designation_ar: str | None = None
 
 
 class TimesheetRow(ORMBase):
@@ -76,7 +90,6 @@ class TimesheetRow(ORMBase):
     codes: list[str | None]
     stat_codes: list[str | None]
     stat_block: int
-    stat_filler: str | None
     joined_day: int | None
     left_day: int | None
     start_confirmed: bool
@@ -156,18 +169,10 @@ class TimesheetCellUpdate(BaseModel):
     note: str | None = None
 
 
-class TimesheetFillerUpdate(BaseModel):
-    """The code statistics block 2 prints for one employee."""
-
-    employee_id: str
-    code: str
-
-
 class TimesheetPeriodPatch(BaseModel):
-    """The month's contracted post count and any block-2 filler choices."""
+    """The month's contracted post count."""
 
     post_count: int | None = Field(default=None, ge=0)
-    fillers: list[TimesheetFillerUpdate] = Field(default_factory=list)
 
 
 class TimesheetStartAckRequest(BaseModel):
@@ -184,7 +189,6 @@ __all__ = [
     "TimesheetDesignationOrder",
     "TimesheetDesignationRead",
     "TimesheetDesignationUpdate",
-    "TimesheetFillerUpdate",
     "TimesheetGridResponse",
     "TimesheetIssue",
     "TimesheetPeriodPatch",

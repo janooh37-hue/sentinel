@@ -36,6 +36,7 @@ import {
   UserCog,
   X,
 } from 'lucide-react'
+import { sendForApprovalLabelKey } from '@/components/books/book-detail-drawer-utils'
 import { HeaderBtn, headerBtnClass } from '../HeaderBtn'
 import { MarkToggle } from '../MarkToggle'
 import { QueueNav } from '../QueueNav'
@@ -53,6 +54,7 @@ import { AdjustSignatureAction } from '@/components/signature/AdjustSignatureAct
 import { Hint } from '@/components/ui/hint'
 import { IconAction } from '@/components/ui/icon-action'
 import { bidi } from '@/lib/bidi'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 import { pickEmployeeName } from '@/lib/employeeName'
 import type { RecordPieceProps } from './recordActions'
@@ -440,7 +442,7 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
           <HeaderBtn
             key={id}
             icon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
-            label={t(isScopedRole && state === 'returned' ? 'books.fleetReporter.resubmit' : review ? 'books.approval.sendForReview' : 'books.approval.submitForApproval')}
+            label={t(sendForApprovalLabelKey(state, { isScopedRole, review }))}
             tone="navy-solid"
             onClick={() => {
               if (isScopedRole) submitReport(bookId)
@@ -496,19 +498,25 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
             onClick={() => fileSignedRef.current?.click()}
           />
         )
-      case 'downloadSigned':
-        return current?.signed_pdf_url ? (
+      case 'downloadSigned': {
+        const signedUrl = current?.signed_pdf_url
+        const signedName = book?.ref_number ? `${book.ref_number}-signed.pdf` : 'signed-document.pdf'
+        return signedUrl ? (
           <a
             key={id}
-            href={current.signed_pdf_url}
+            href={signedUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => {
+              interceptPwaFileClick(e, signedUrl, signedName)
+            }}
             className={headerBtnClass(primary ? 'navy-solid' : 'plain')}
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             {t('books.record.downloadSigned')}
           </a>
         ) : null
+      }
       case 'approveReviewed':
         // The full reviewer control (note textarea) cannot fit the 52px focus bar.
         if (compact) return book && current ? <FocusApproveReviewed bookId={book.id} versionId={current.id} /> : null

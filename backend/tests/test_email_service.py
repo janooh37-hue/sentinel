@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import imaplib
 import json
+import threading
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from email import policy
@@ -12,8 +13,8 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
-from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.core import crypto
@@ -29,7 +30,8 @@ from app.db.models import (
     ScanInbox,
     User,
 )
-from app.services import correspondence_service, email_service
+from app.db.session import attach_sqlite_pragmas
+from app.services import correspondence_service, email_service, ledger_service
 from tests.fakes.imap import FakeImapConnection, FakeImapServer
 
 
@@ -373,7 +375,7 @@ def test_draft_outgoing_failure_rolls_back_row_file_and_logs_out_acquired_sessio
     if failed_stage == "create":
         server.queue_response("create", ("NO", [b"create refused"]))
     elif failed_stage == "retry_append":
-        server.queue_response("append", ("NO", [b"missing folder"]))
+        server.queue_response("append", ("NO", [b"[TRYCREATE] missing folder"]))
         server.queue_response("append", ("NO", [b"retry refused"]))
     else:
         server.queue_connect_failure(RuntimeError("authentication rejected"))
@@ -392,7 +394,7 @@ def test_draft_outgoing_failure_rolls_back_row_file_and_logs_out_acquired_sessio
         assert server.connections[0].logged_out is True
 
 
-def test_draft_outgoing_commit_failure_keeps_accepted_server_draft_only(
+def test_local_commit_failure_never_uploads_a_draft(
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -405,25 +407,670 @@ def test_draft_outgoing_commit_failure_keeps_accepted_server_draft_only(
     def fail_commit(_session: Session) -> None:
         raise RuntimeError("synthetic commit failure")
 
-    event.listen(db_session, "before_commit", fail_commit, once=True)
+    event.listen(db_session, "before_commit", fail_commit)
+    try:
+        with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+            _draft(db_session, user=user, server=server, attachment=b"accepted externally")
+    finally:
+        event.remove(db_session, "before_commit", fail_commit)
 
-    with pytest.raises(
-        email_service.HandoffDeliveryError,
-        match="synthetic commit failure",
-    ):
-        _draft(db_session, user=user, server=server, attachment=b"accepted externally")
+    assert exc_info.value.code == email_service.HANDOFF_ERR_LOCAL_SAVE_FAILED
+    assert exc_info.value.http_status == 500
+    assert exc_info.value.uncertain is False
+    assert "synthetic commit failure" not in exc_info.value.message
 
     db_session.expire_all()
-    assert db_session.execute(select(LedgerEntry)).scalars().all() == []
-    assert len(server.folders[account.drafts_folder].messages) == 1
-    assert [operation.name for operation in server.connections[0].operations] == [
-        "append",
-        "logout",
-    ]
+    assert (
+        db_session.execute(select(LedgerEntry).where(LedgerEntry.deleted_at.is_(None)))
+        .scalars()
+        .all()
+        == []
+    )
+    assert server.connections == []
+    assert not server.folders[account.drafts_folder].messages
     attachment_root = tmp_path / "ledger_attachments"
     assert not attachment_root.exists() or not any(
         path.is_file() for path in attachment_root.rglob("*")
     )
+
+
+def test_draft_outgoing_releases_sqlite_writer_lock_during_imap(
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "handoff_concurrency.db"
+    engine = create_engine(
+        f"sqlite:///{db_file}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    attach_sqlite_pragmas(engine, wal=True)
+    User.metadata.create_all(engine)
+    session_factory = sessionmaker(
+        bind=engine, autoflush=False, expire_on_commit=False, future=True
+    )
+    try:
+        setup_db = session_factory()
+        try:
+            user = _user(setup_db, email="writer-free@test.ae")
+            account = _account(setup_db, user)
+            user_id = user.id
+            drafts_folder = account.drafts_folder
+        finally:
+            setup_db.close()
+
+        server = FakeImapServer()
+        server.add_folder(drafts_folder)
+        imap_started = threading.Event()
+        release_imap = threading.Event()
+        worker_result: list[LedgerEntry] = []
+        worker_errors: list[BaseException] = []
+
+        def slow_connector(fake_account: EmailAccount) -> FakeImapConnection:
+            imap_started.set()
+            if not release_imap.wait(timeout=10):
+                raise TimeoutError("test did not release IMAP connector")
+            return server.connector(fake_account)
+
+        def run_draft() -> None:
+            worker_db = session_factory()
+            try:
+                worker_result.append(
+                    email_service.draft_outgoing(
+                        worker_db,
+                        owner_user_id=user_id,
+                        to=["recipient@example.com"],
+                        cc=[],
+                        subject="Slow IMAP draft",
+                        html="<p>Body</p>",
+                        mode="draft",
+                        related_book_id=None,
+                        related_employee_id=None,
+                        in_reply_to=None,
+                        references=None,
+                        use_signature=False,
+                        attachments=[],
+                        connector=slow_connector,
+                    )
+                )
+            except BaseException as exc:  # pragma: no cover - asserted below
+                worker_errors.append(exc)
+            finally:
+                worker_db.close()
+
+        worker = threading.Thread(target=run_draft)
+        worker.start()
+        try:
+            assert imap_started.wait(timeout=10), "draft_outgoing never reached IMAP"
+            # The sender can see the pending intent; unrelated writes remain free.
+            other_db = session_factory()
+            try:
+                rows, total = ledger_service.list_entries(other_db, owner_user_id=user_id)
+                assert total == 1
+                assert email_service.HANDOFF_TAG in rows[0].tags
+                concurrent_row = _email_entry(
+                    other_db,
+                    owner_user_id=user_id,
+                    subject="Concurrent writer during IMAP",
+                )
+                other_db.commit()
+                concurrent_id = concurrent_row.id
+            finally:
+                other_db.close()
+        finally:
+            release_imap.set()
+            worker.join(timeout=10)
+
+        assert worker_errors == []
+        assert len(worker_result) == 1
+        draft_entry = worker_result[0]
+        assert draft_entry.id != concurrent_id
+        stored = server.folders[drafts_folder].messages
+        assert len(stored) == 1
+        parsed = BytesParser(policy=policy.default).parsebytes(stored[0].raw)
+        assert parsed[email_service.HANDOFF_HEADER] == str(draft_entry.id)
+        assert parsed["Message-ID"] == draft_entry.message_id
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("response", "expected_code", "raw_fragment"),
+    [
+        (
+            ("NO", [b"[OVERQUOTA] Mailbox quota exceeded for sender@gssg.ae"]),
+            email_service.HANDOFF_ERR_QUOTA_EXCEEDED,
+            "OVERQUOTA",
+        ),
+        (
+            ("NO", [b"[TOOBIG] Message exceeds maximum size 26214400"]),
+            email_service.HANDOFF_ERR_MESSAGE_TOO_LARGE,
+            "26214400",
+        ),
+        (
+            ("NO", [b"[APPENDLIMIT] Message too large"]),
+            email_service.HANDOFF_ERR_MESSAGE_TOO_LARGE,
+            "APPENDLIMIT",
+        ),
+        (
+            ("NO", [b"[NOPERM] Permission denied on Drafts"]),
+            email_service.HANDOFF_ERR_FOLDER_UNAVAILABLE,
+            "NOPERM",
+        ),
+        (
+            ("BAD", [b"invalid command syntax near APPEND"]),
+            email_service.HANDOFF_ERR_REJECTED,
+            "invalid command syntax",
+        ),
+        (
+            ("NO", [b"temporary backend failure 0x42"]),
+            email_service.HANDOFF_ERR_REJECTED,
+            "0x42",
+        ),
+    ],
+)
+def test_draft_outgoing_does_not_create_on_non_missing_folder_refusals(
+    response: tuple[str, list[bytes | None]],
+    expected_code: str,
+    raw_fragment: str,
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email=f"refusal-{expected_code.lower()}@test.ae")
+    account = _account(db_session, user)
+    server = FakeImapServer()
+    server.add_folder(account.drafts_folder)
+    server.queue_response("append", response)
+
+    with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+        _draft(db_session, user=user, server=server)
+
+    assert exc_info.value.code == expected_code
+    assert exc_info.value.http_status == 502
+    assert exc_info.value.uncertain is False
+    assert raw_fragment not in exc_info.value.message
+    assert [op.name for op in server.connections[0].operations] == ["append", "logout"]
+    assert server.connections[0].logged_out is True
+    db_session.expire_all()
+    assert db_session.execute(select(LedgerEntry)).scalars().all() == []
+    attachment_root = tmp_path / "ledger_attachments"
+    assert not attachment_root.exists() or not any(
+        path.is_file() for path in attachment_root.rglob("*")
+    )
+
+
+@pytest.mark.parametrize(
+    "append_exc",
+    [
+        TimeoutError("read timed out waiting for APPEND tag"),
+        ConnectionResetError("connection reset by imap.ionos.com"),
+        email_service._IMAP_ABORT("socket error: EOF"),
+    ],
+)
+def test_draft_outgoing_ambiguous_append_does_not_retry_and_reserves_id(
+    append_exc: Exception,
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email=f"ambiguous-{type(append_exc).__name__.lower()}@test.ae")
+    account = _account(db_session, user)
+    server = FakeImapServer()
+    server.add_folder(account.drafts_folder)
+    server.queue_response("append", append_exc)
+
+    with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+        _draft(db_session, user=user, server=server)
+
+    assert exc_info.value.code == email_service.HANDOFF_ERR_UNCERTAIN
+    assert exc_info.value.http_status == 502
+    assert exc_info.value.uncertain is True
+    assert str(append_exc) not in exc_info.value.message
+    assert [op.name for op in server.connections[0].operations] == ["append", "logout"]
+    assert server.connections[0].logged_out is True
+
+    db_session.expire_all()
+    reserved_rows = db_session.execute(select(LedgerEntry)).scalars().all()
+    assert len(reserved_rows) == 1
+    assert reserved_rows[0].deleted_at is None
+    assert email_service.HANDOFF_TAG in reserved_rows[0].tags
+    assert reserved_rows[0].attachment_paths
+    # The live pending row retains links for a later Sent-folder reconciliation.
+    next_entry = _draft(db_session, user=user, server=server)
+    assert next_entry.id > reserved_rows[0].id
+
+
+def test_draft_outgoing_formats_quoted_and_non_ascii_drafts_folders(
+    db_session: Session,
+) -> None:
+    assert email_service._format_imap_mailbox("Drafts") == "Drafts"
+    assert email_service._format_imap_mailbox("Outlook Drafts") == '"Outlook Drafts"'
+    assert email_service._format_imap_mailbox('"Outlook Drafts"') == '"Outlook Drafts"'
+    assert email_service._format_imap_mailbox('Team "Drafts"') == '"Team \\"Drafts\\""'
+    assert email_service._format_imap_mailbox("Entwürfe") == "Entw&APw-rfe"
+    assert email_service._format_imap_mailbox("Entw&APw-rfe") == "Entw&APw-rfe"
+    assert email_service._format_imap_mailbox("Entwürfe", utf8_enabled=True) == '"Entwürfe"'
+    arabic_encoded = email_service._format_imap_mailbox("المسودات")
+    assert arabic_encoded.isascii()
+
+    user = _user(db_session, email="folder-format@test.ae")
+    account = _account(db_session, user, drafts_folder="Entwürfe")
+    server = FakeImapServer()
+    server.add_folder("Entw&APw-rfe")
+
+    entry = _draft(db_session, user=user, server=server)
+    assert entry.id is not None
+    append_op = next(op for op in server.operations if op.name == "append")
+    assert append_op.args[0] == "Entw&APw-rfe"
+
+    # Control characters or blank folder names are rejected before touching IMAP.
+    for invalid_folder in ("", "   ", "Drafts\r\nLOGOUT"):
+        account.drafts_folder = invalid_folder
+        db_session.commit()
+        blocked_server = FakeImapServer()
+        with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+            _draft(db_session, user=user, server=blocked_server)
+        assert exc_info.value.code == email_service.HANDOFF_ERR_FOLDER_UNAVAILABLE
+        assert blocked_server.connections == []
+
+
+@pytest.mark.parametrize(
+    ("connect_exc", "expected_code"),
+    [
+        (
+            ValueError("encrypted blob is invalid or wrong key"),
+            email_service.HANDOFF_ERR_AUTH_FAILED,
+        ),
+        (
+            email_service._IMAP_ERROR("b'[AUTHENTICATIONFAILED] secret failure'"),
+            email_service.HANDOFF_ERR_AUTH_FAILED,
+        ),
+        (TimeoutError("connect timed out"), email_service.HANDOFF_ERR_CONNECT_FAILED),
+    ],
+)
+def test_draft_outgoing_connect_errors_are_typed_safe_and_cleaned_up(
+    connect_exc: Exception,
+    expected_code: str,
+    db_session: Session,
+) -> None:
+    user = _user(db_session, email=f"connect-{type(connect_exc).__name__.lower()}@test.ae")
+    _account(db_session, user)
+    server = FakeImapServer()
+    server.queue_connect_failure(connect_exc)
+
+    with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+        _draft(db_session, user=user, server=server)
+
+    assert exc_info.value.code == expected_code
+    assert exc_info.value.http_status == 502
+    assert exc_info.value.uncertain is False
+    assert str(connect_exc) not in exc_info.value.message
+    db_session.expire_all()
+    assert db_session.execute(select(LedgerEntry)).scalars().all() == []
+
+
+def test_unacked_draft_blocks_fallback_during_imap_and_allows_fallback_after_ack(
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="unacked-guard@test.ae")
+    account = _account(db_session, user)
+    server = FakeImapServer()
+    server.add_folder(account.drafts_folder)
+
+    def sync_older_sent_then_reject(fake_account: EmailAccount) -> FakeImapConnection:
+        older_sent = _email_entry(
+            db_session,
+            owner_user_id=user.id,
+            subject="Draft delivery",
+            to="recipient@example.com",
+            message_id="<older-sent@gssg.ae>",
+        )
+        db_session.commit()
+        older_msg = EmailMessage()
+        older_msg["Message-ID"] = "<older-sent@gssg.ae>"
+        email_service.reconcile_sent_entry(
+            db_session,
+            entry=older_sent,
+            msg=older_msg,
+            account=fake_account,
+        )
+        server.queue_response("append", ("NO", [b"[OVERQUOTA] Mailbox full"]))
+        return server.connector(fake_account)
+
+    with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+        email_service.draft_outgoing(
+            db_session,
+            owner_user_id=user.id,
+            to=["recipient@example.com"],
+            cc=[],
+            subject="Draft delivery",
+            html="<p>Body</p>",
+            mode="draft",
+            related_book_id=None,
+            related_employee_id=None,
+            in_reply_to=None,
+            references=None,
+            use_signature=False,
+            attachments=[("record.pdf", "application/pdf", b"%PDF-1.4")],
+            connector=sync_older_sent_then_reject,
+        )
+
+    assert exc_info.value.code == email_service.HANDOFF_ERR_QUOTA_EXCEEDED
+    db_session.expire_all()
+    remaining = db_session.execute(select(LedgerEntry)).scalars().all()
+    # The older Sent mail was kept; the rejected in-flight draft was never consumed
+    # by fallback and was cleanly deleted.
+    assert [row.message_id for row in remaining] == ["<older-sent@gssg.ae>"]
+    assert remaining[0].deleted_at is None
+
+    # After a positively acknowledged APPEND, concurrent tag edits survive,
+    # HANDOFF_UNACKED_TAG is removed, and normal subject+recipient fallback works.
+    def star_during_imap(fake_account: EmailAccount) -> FakeImapConnection:
+        live = (
+            db_session.execute(
+                select(LedgerEntry).where(
+                    LedgerEntry.owner_user_id == user.id,
+                    LedgerEntry.deleted_at.is_(None),
+                    LedgerEntry.message_id != "<older-sent@gssg.ae>",
+                )
+            )
+            .scalars()
+            .one()
+        )
+        assert email_service.HANDOFF_UNACKED_TAG in live.tags
+        live.tags = [*live.tags, "starred"]
+        db_session.commit()
+        return server.connector(fake_account)
+
+    acked = email_service.draft_outgoing(
+        db_session,
+        owner_user_id=user.id,
+        to=["recipient@example.com"],
+        cc=[],
+        subject="Confirmed draft",
+        html="<p>Body</p>",
+        mode="draft",
+        related_book_id=None,
+        related_employee_id=None,
+        in_reply_to=None,
+        references=None,
+        use_signature=False,
+        attachments=[],
+        connector=star_during_imap,
+    )
+    assert email_service.HANDOFF_UNACKED_TAG not in acked.tags
+    assert "starred" in acked.tags
+
+    sent_fallback = _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject="Confirmed draft",
+        to="recipient@example.com",
+        message_id="<rewritten-after-ack@gssg.ae>",
+    )
+    db_session.commit()
+    fallback_msg = EmailMessage()
+    fallback_msg["Message-ID"] = "<rewritten-after-ack@gssg.ae>"
+    email_service.reconcile_sent_entry(
+        db_session,
+        entry=sent_fallback,
+        msg=fallback_msg,
+        account=account,
+    )
+    db_session.expire_all()
+    assert _required_entry(db_session, acked.id).deleted_at is not None
+
+
+def test_ack_bookkeeping_does_not_undelete_reconciled_row_or_raise_on_failure(
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="ack-safety@test.ae")
+    account = _account(db_session, user)
+    server = FakeImapServer()
+    server.add_folder(account.drafts_folder)
+
+    # 1. Exact X-GSSG-Handoff reconciliation during IMAP must stay reconciled after ACK.
+    reconciled_ids: list[int] = []
+
+    def reconcile_exact_during_imap(fake_account: EmailAccount) -> FakeImapConnection:
+        pending = (
+            db_session.execute(
+                select(LedgerEntry).where(
+                    LedgerEntry.owner_user_id == user.id,
+                    LedgerEntry.deleted_at.is_(None),
+                )
+            )
+            .scalars()
+            .one()
+        )
+        reconciled_ids.append(pending.id)
+        sent = _email_entry(
+            db_session,
+            owner_user_id=user.id,
+            subject="Reconciled during IMAP",
+            to="recipient@example.com",
+            message_id="<sent-fast@gssg.ae>",
+        )
+        db_session.commit()
+        sent_msg = EmailMessage()
+        sent_msg[email_service.HANDOFF_HEADER] = str(pending.id)
+        sent_msg["Message-ID"] = "<sent-fast@gssg.ae>"
+        email_service.reconcile_sent_entry(
+            db_session,
+            entry=sent,
+            msg=sent_msg,
+            account=fake_account,
+        )
+        return server.connector(fake_account)
+
+    entry = email_service.draft_outgoing(
+        db_session,
+        owner_user_id=user.id,
+        to=["recipient@example.com"],
+        cc=[],
+        subject="Reconciled during IMAP",
+        html="<p>Body</p>",
+        mode="draft",
+        related_book_id=None,
+        related_employee_id=None,
+        in_reply_to=None,
+        references=None,
+        use_signature=False,
+        attachments=[],
+        connector=reconcile_exact_during_imap,
+    )
+    db_session.expire_all()
+    assert _required_entry(db_session, entry.id).deleted_at is not None
+
+    # 2. If post-ACK bookkeeping fails, do not fail the request or instruct a retry:
+    # the draft, local row, attachments, and exact reconciliation are all intact.
+    commits = 0
+
+    def fail_ack_commit(_session: Session) -> None:
+        nonlocal commits
+        commits += 1
+        if commits == 2:
+            raise RuntimeError("post-ack commit busy")
+
+    event.listen(db_session, "before_commit", fail_ack_commit)
+    try:
+        kept = _draft(db_session, user=user, server=server, attachment=b"%PDF-1.4 ack-fail")
+    finally:
+        event.remove(db_session, "before_commit", fail_ack_commit)
+
+    db_session.expire_all()
+    stored_row = _required_entry(db_session, kept.id)
+    assert stored_row.deleted_at is None
+    assert stored_row.attachment_paths
+    assert (tmp_path / stored_row.attachment_paths[0]).read_bytes() == b"%PDF-1.4 ack-fail"
+    assert email_service.HANDOFF_UNACKED_TAG in stored_row.tags
+
+    # Exact Message-ID reconciliation still works on the unacked row, while fallback does not.
+    fallback_sent = _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject=stored_row.subject,
+        to="recipient@example.com",
+        message_id="<unrelated-fallback@gssg.ae>",
+    )
+    db_session.commit()
+    unrelated_msg = EmailMessage()
+    unrelated_msg["Message-ID"] = "<unrelated-fallback@gssg.ae>"
+    email_service.reconcile_sent_entry(
+        db_session,
+        entry=fallback_sent,
+        msg=unrelated_msg,
+        account=account,
+    )
+    db_session.expire_all()
+    assert _required_entry(db_session, kept.id).deleted_at is None
+
+    exact_sent = _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject="Edited subject in Outlook",
+        to="recipient@example.com",
+        message_id=stored_row.message_id,
+    )
+    db_session.commit()
+    exact_msg = EmailMessage()
+    assert stored_row.message_id is not None
+    exact_msg["Message-ID"] = stored_row.message_id
+    email_service.reconcile_sent_entry(
+        db_session,
+        entry=exact_sent,
+        msg=exact_msg,
+        account=account,
+    )
+    db_session.expire_all()
+    assert _required_entry(db_session, kept.id).deleted_at is not None
+
+
+def test_definitive_rejection_cleanup_failure_preserves_files_and_surfaces_rejection(
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="cleanup-fail@test.ae")
+    account = _account(db_session, user)
+    server = FakeImapServer()
+    server.add_folder(account.drafts_folder)
+    server.queue_response("append", ("NO", [b"[OVERQUOTA] Mailbox full"]))
+
+    commits = 0
+
+    def fail_cleanup_commit(_session: Session) -> None:
+        nonlocal commits
+        commits += 1
+        # Commit 1 saves the pending row; Commit 2 tries to delete it on rejection.
+        if commits == 2:
+            raise RuntimeError("cleanup commit failed")
+
+    event.listen(db_session, "before_commit", fail_cleanup_commit)
+    try:
+        with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+            _draft(db_session, user=user, server=server, attachment=b"%PDF-1.4 keep-file")
+    finally:
+        event.remove(db_session, "before_commit", fail_cleanup_commit)
+
+    # Cleanup failure must not mask the actionable quota rejection.
+    assert exc_info.value.code == email_service.HANDOFF_ERR_QUOTA_EXCEEDED
+    db_session.expire_all()
+    rows = db_session.execute(select(LedgerEntry)).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].attachment_paths
+    assert (tmp_path / rows[0].attachment_paths[0]).read_bytes() == b"%PDF-1.4 keep-file"
+
+
+def test_create_alreadyexists_after_trycreate_retries_once_and_nonterminal_append_is_uncertain(
+    db_session: Session,
+) -> None:
+    user = _user(db_session, email="create-race@test.ae")
+    account = _account(db_session, user, drafts_folder="Raced Drafts")
+
+    # 1. TRYCREATE -> CREATE NO [ALREADYEXISTS] -> single APPEND retry succeeds.
+    raced_server = FakeImapServer()
+    raced_server.queue_response("append", ("NO", [b"[TRYCREATE] Folder missing"]))
+    raced_server.queue_response("create", ("NO", [b"[ALREADYEXISTS] Already created"]))
+    raced_server.queue_response("append", ("OK", [b"APPEND completed"]))
+
+    entry = _draft(db_session, user=user, server=raced_server)
+    assert entry.id is not None
+    assert [op.name for op in raced_server.connections[0].operations] == [
+        "append",
+        "create",
+        "append",
+        "logout",
+    ]
+    assert len(raced_server.folders[account.drafts_folder].messages) == 1
+
+    # 2. [NONEXISTENT] (not explicit TRYCREATE) + [ALREADYEXISTS] must NOT retry APPEND.
+    nonexistent_server = FakeImapServer()
+    nonexistent_server.queue_response("append", ("NO", [b"[NONEXISTENT] Folder missing"]))
+    nonexistent_server.queue_response("create", ("NO", [b"[ALREADYEXISTS] Already created"]))
+    with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+        _draft(db_session, user=user, server=nonexistent_server)
+    assert exc_info.value.code == email_service.HANDOFF_ERR_FOLDER_UNAVAILABLE
+    assert [op.name for op in nonexistent_server.connections[0].operations] == [
+        "append",
+        "create",
+        "logout",
+    ]
+
+    # 3. BYE / nonterminal APPEND response is uncertain and never retried.
+    for status_token in ("BYE", "PREAUTH"):
+        bye_server = FakeImapServer()
+        bye_server.add_folder(account.drafts_folder)
+        bye_server.queue_response("append", (status_token, [b"Server closing"]))
+        with pytest.raises(email_service.HandoffDeliveryError) as bye_exc:
+            _draft(db_session, user=user, server=bye_server)
+        assert bye_exc.value.code == email_service.HANDOFF_ERR_UNCERTAIN
+        assert bye_exc.value.uncertain is True
+        assert [op.name for op in bye_server.connections[0].operations] == [
+            "append",
+            "logout",
+        ]
+
+
+def test_global_appendlimit_preflight_checks_crlf_wire_size_without_uploading(
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="appendlimit@test.ae")
+    account = _account(db_session, user)
+
+    # Probe exact LF raw size vs CRLF wire size of the deterministic draft payload.
+    probe_server = FakeImapServer()
+    probe_server.add_folder(account.drafts_folder)
+    _draft(db_session, user=user, server=probe_server, attachment=b"line1\nline2\nline3\n")
+    probe_raw = probe_server.folders[account.drafts_folder].messages[0].raw
+    wire_size = email_service._imap_wire_size(probe_raw)
+    assert wire_size > len(probe_raw)
+
+    # Limit between raw LF length and CRLF wire length must reject before APPEND.
+    strict_limit = len(probe_raw)
+    reject_server = FakeImapServer(capabilities=("IMAP4REV1", f"APPENDLIMIT={strict_limit}"))
+    reject_server.add_folder(account.drafts_folder)
+    with pytest.raises(email_service.HandoffDeliveryError) as exc_info:
+        _draft(db_session, user=user, server=reject_server, attachment=b"line1\nline2\nline3\n")
+    assert exc_info.value.code == email_service.HANDOFF_ERR_MESSAGE_TOO_LARGE
+    assert exc_info.value.uncertain is False
+    assert [op.name for op in reject_server.connections[0].operations] == ["logout"]
+    assert not reject_server.folders[account.drafts_folder].messages
+
+    # Absent, per-mailbox-only (bare APPENDLIMIT), and malformed tokens must not reject.
+    for caps in (
+        (),
+        ("IMAP4REV1", "APPENDLIMIT"),
+        ("IMAP4REV1", "APPENDLIMIT="),
+        ("IMAP4REV1", "APPENDLIMIT=-1"),
+        ("IMAP4REV1", "APPENDLIMIT=notanumber"),
+        ("IMAP4REV1", f"APPENDLIMIT={wire_size + 64}"),
+    ):
+        ok_server = FakeImapServer(capabilities=caps)
+        ok_server.add_folder(account.drafts_folder)
+        entry = _draft(db_session, user=user, server=ok_server, attachment=b"line1\nline2\nline3\n")
+        assert entry.id is not None
+        assert [op.name for op in ok_server.connections[0].operations] == ["append", "logout"]
 
 
 def test_sync_now_imports_stateful_mailbox_reconciles_once_and_repeats_idempotently(

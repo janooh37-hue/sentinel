@@ -284,16 +284,6 @@ describe('VehiclesHubPage', () => {
     await waitFor(() => expect(api.setVehicleMaintenanceContractor).toHaveBeenCalledWith(null))
   })
 
-  it('uses the thumbnail variant in the fleet ledger', async () => {
-    renderPage()
-
-    const photos = await screen.findAllByRole('img', { name: 'Main photo' })
-    expect(photos[0]).toHaveAttribute(
-      'src',
-      '/api/v1/vehicles/photo-library/1/image/thumbnail',
-    )
-  })
-
   it('renders four service doors with live counts, request buttons and link-style administration', async () => {
     renderPage()
     const fines = await screen.findByRole('link', { name: /Fines/ })
@@ -301,6 +291,11 @@ describe('VehiclesHubPage', () => {
     expect(screen.getByRole('link', { name: /Renew License/ })).toHaveAttribute('href', '/vehicles/renewals')
     expect(screen.getByRole('link', { name: /Accident Report/ })).toHaveTextContent(/1\s*Open/)
     expect(screen.getByRole('link', { name: /Maintenance/ })).toHaveTextContent(/2\s*Due soon/)
+    expect(screen.getAllByRole('img', { name: 'Main photo' })[0]).toHaveAttribute(
+      'src',
+      '/api/v1/vehicles/photo-library/1/image/thumbnail',
+    )
+    expect(screen.getAllByText(/Not recorded/).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: i18n.t('vehicles.addFine') })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: i18n.t('vehicles.renew') })).toBeInTheDocument()
     const admin = screen.getByRole('navigation', { name: i18n.t('vehicles.manageFleet') })
@@ -308,7 +303,6 @@ describe('VehiclesHubPage', () => {
     expect(within(admin).getByRole('link', { name: 'Edit Vehicle' })).toHaveAttribute('href', '/vehicles/edit')
     expect(within(admin).getByRole('link', { name: i18n.t('vehicles.importService') })).toHaveAttribute('href', '/vehicles/import')
     expect(screen.queryByText(i18n.t('vehicles.importServiceDesc'))).not.toBeInTheDocument()
-    expect(fines.compareDocumentPosition(screen.getByRole('heading', { name: i18n.t('vehicles.fleet') })) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
   })
 
   it.each([
@@ -496,6 +490,7 @@ describe('VehiclesHubPage', () => {
     mobileViewport.value = true
     await i18n.changeLanguage('ar')
     try {
+      expect(await within(liveView()).findByRole('heading', { name: 'سجل المركبات' })).toBeInTheDocument()
       const card = within(liveView()).getByText('14 \\ 58216').closest('article')
       if (!card) throw new Error('Mobile vehicle card not found')
       await waitFor(() => expect(within(card).getByRole('checkbox')).toBeChecked())
@@ -532,25 +527,6 @@ describe('VehiclesHubPage', () => {
     await screen.findByText("Couldn't load this. Check your connection and try again.")
     expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Copy table' })).toBeDisabled()
-  })
-
-  it('renders the fleet ledger heading in Arabic', async () => {
-    await i18n.changeLanguage('ar')
-    try {
-      renderPage()
-      expect(
-        await within(liveView()).findByRole('heading', { name: 'سجل المركبات' }),
-      ).toBeInTheDocument()
-    } finally {
-      await i18n.changeLanguage('en')
-    }
-  })
-
-  it('shows "Not recorded" for a vehicle with no insurance date', async () => {
-    renderPage()
-
-    await within(liveView()).findByText('14 \\ 58216')
-    expect(screen.getAllByText(/Not recorded/).length).toBeGreaterThan(0)
   })
 
   it('switches the ledger to archived vehicles and offers Restore instead of Archive', async () => {

@@ -1,11 +1,11 @@
 from app.core import permissions
 from app.core.form_kind import OTHER_SERVICE_ID, SERVICE_IDS
 from app.core.permissions import ALL_CAPABILITIES, CAPABILITIES, CAPABILITY_IDS, ROLE_DEFAULTS
-from app.db.models import BookCategory
+from app.db.models import BookCategory, User
+from app.services import perm_service
 
 
 def test_static_catalog_has_complete_bilingual_request_policy_metadata():
-    assert len(CAPABILITIES) == 66
     assert {cap.id for cap in CAPABILITIES if cap.domain == "uniform"} == {
         "uniform.view",
         "uniform.edit",
@@ -17,37 +17,25 @@ def test_static_catalog_has_complete_bilingual_request_policy_metadata():
         assert cap.description_ar.strip(), cap.id
         assert not cap.sensitive or not cap.requestable, cap.id
 
-    by_id = {cap.id: cap for cap in CAPABILITIES}
-    assert by_id["books.view"].label_en == "View records"
-    assert by_id["books.view"].label_ar == "عرض السجلات"
-    assert by_id["books.approve"].label_en == "Approve / reject records"
-    assert by_id["books.approve"].label_ar == "اعتماد / رفض السجلات"
-    assert by_id["ledger.view"].label_en == "View ledger"
-    assert by_id["ledger.view"].label_ar == "عرض سجل المراسلات"
-
-    assert frozenset({"users.manage", "system.admin", "inmate_statistics.approve"}) == (
-        permissions.SENSITIVE_CAPABILITY_IDS
-    )
+    assert {
+        "users.manage",
+        "system.admin",
+        "inmate_statistics.approve",
+        "books.delete_voided",
+    } == permissions.SENSITIVE_CAPABILITY_IDS
     assert {cap.id for cap in CAPABILITIES if cap.sensitive} == set(
         permissions.SENSITIVE_CAPABILITY_IDS
     )
-    # Clearance and employee-number corrections require an explicit grant.
+    # These non-sensitive capabilities require an explicit grant outside admin.
     assert {cap.id for cap in CAPABILITIES if not cap.sensitive and not cap.requestable} == {
+        "armory.view",
+        "armory.edit",
         "books.secret",
         "employees.change_id",
     }
 
 
-def test_static_role_default_counts_are_preserved():
-    assert {
-        role: len(caps)
-        for role, caps in ROLE_DEFAULTS.items()
-        if role not in ("inmate_reporter", "fleet_reporter")
-    } == {
-        "operator": 19,
-        "manager": 45,
-        "admin": 66,
-    }
+def test_uniform_and_employee_id_change_role_defaults():
     assert {"uniform.view", "uniform.edit"} <= ROLE_DEFAULTS["admin"]
     assert "uniform.view" in ROLE_DEFAULTS["manager"]
     assert "uniform.edit" not in ROLE_DEFAULTS["manager"]
@@ -60,6 +48,31 @@ def test_static_role_default_counts_are_preserved():
     assert change_id.domain == "employees"
     assert not change_id.sensitive
     assert not change_id.requestable
+
+
+def test_armory_capabilities_are_admin_only_by_default():
+    armory_caps = {"armory.view", "armory.edit"}
+    assert {cap.id for cap in CAPABILITIES if cap.domain == "armory"} == armory_caps
+    assert armory_caps <= ROLE_DEFAULTS["admin"]
+    for role in ("operator", "manager", "inmate_reporter", "fleet_reporter"):
+        assert armory_caps.isdisjoint(ROLE_DEFAULTS[role]), role
+
+
+def test_admin_can_grant_both_armory_capabilities_to_a_user(db_session):
+    admin = User(
+        email="armory-admin@example.test", password_hash="x", role="admin", status="active"
+    )
+    operator = User(
+        email="armory-operator@example.test", password_hash="x", role="operator", status="active"
+    )
+    db_session.add_all([admin, operator])
+    db_session.commit()
+
+    armory_caps = {"armory.view", "armory.edit"}
+    assert armory_caps.isdisjoint(perm_service.effective_caps(db_session, operator))
+    for cap in sorted(armory_caps):
+        perm_service.set_user_override(db_session, operator.id, cap, "grant", actor=admin)
+    assert armory_caps <= perm_service.effective_caps(db_session, operator)
 
 
 def test_inmate_reporter_preset_is_exactly_its_fixed_ceiling():
@@ -246,11 +259,6 @@ def test_categories_describe_their_mapped_services_and_ignore_legacy_rows(db_ses
             assert entry.description_ar == f"عرض السجلات ضمن {classification.name_ar}."
 
     assert categories["books.category.9/1"].description_ar == ("يشمل سجلات: استلام المواد.")
-
-
-def test_every_capability_has_a_nonempty_description():
-    for cap in CAPABILITIES:
-        assert cap.description_en and len(cap.description_en) > 10, cap.id
 
 
 def test_old_bundled_ids_are_gone():

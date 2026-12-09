@@ -20,7 +20,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: { fetchTimesheetExport: vi.fn(), fetchTimesheetEmployeeExport: vi.fn() },
 }))
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 
 import { useEmployeeSheetDownload, useTimesheetDownload } from './useTimesheet'
 
@@ -58,7 +58,7 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('useTimesheetDownload', () => {
   it('revokes the object URL only after the download has started', async () => {
-    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'kashf.xlsx' })
+    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'kashf.xlsx', draft: false })
     const { result } = renderDownload(useTimesheetDownload)
 
     await act(async () => {
@@ -79,6 +79,56 @@ describe('useTimesheetDownload', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:workbook')
   })
 
+  it.each([
+    { draft: true, key: 'timesheet.downloadAnywaySuccess' },
+    { draft: false, key: 'timesheet.release.workbookDownloaded' },
+  ])('requests a forced statistics export and uses the server draft status ($draft)', async ({ draft, key }) => {
+    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'statistics.xlsx', draft })
+    const { result } = renderDownload(useTimesheetDownload)
+    const args = { ...ARGS, variant: 'statistics', force: true } as const
+
+    await act(async () => { await result.current.download(args) })
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:workbook'))
+
+    expect(fetchExport).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...ARGS, variant: 'statistics', force: true }),
+      expect.any(String),
+    )
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(key, { id: 'pending-download' })
+  })
+
+  it.each([
+    { details: { blocking: [{ sheet: 'drivers' }, { sheet: 'drivers' }] }, count: 2 },
+    { details: {}, count: 1 },
+  ])('offers a draft for a refused regular statistics download ($count issue(s))', async ({ details, count }) => {
+    fetchExport.mockRejectedValue(new ApiError(422, 'TIMESHEET_BLOCKED', 'Fix the checks.', details))
+    const onBlocked = vi.fn()
+    const { result } = renderDownload(useTimesheetDownload)
+
+    const args = { ...ARGS, variant: 'statistics' } as const
+    await act(async () => { await result.current.download(args, onBlocked) })
+
+    expect(onBlocked).toHaveBeenCalledExactlyOnceWith(args, count)
+    expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith('pending-download')
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { ...ARGS, variant: 'attendance' as const },
+    { ...ARGS, variant: 'statistics' as const, force: true },
+  ])('keeps the error toast without offering a draft for $variant (force=$force)', async (args) => {
+    const message = 'Fix the checks on the other sheet.'
+    fetchExport.mockRejectedValue(new ApiError(422, 'TIMESHEET_BLOCKED', message))
+    const onBlocked = vi.fn()
+    const { result } = renderDownload(useTimesheetDownload)
+
+    await act(async () => { await result.current.download(args, onBlocked) })
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(message, { id: 'pending-download' })
+    expect(onBlocked).not.toHaveBeenCalled()
+    expect(toast.dismiss).not.toHaveBeenCalled()
+  })
+
   it('reports a failure without rejecting the promise the caller will not catch', async () => {
     fetchExport.mockRejectedValue(new Error('The month is closed.'))
     const { result } = renderDownload(useTimesheetDownload)
@@ -97,7 +147,7 @@ describe('useTimesheetDownload', () => {
   })
 
   it('resolves the loading toast when saving the workbook throws', async () => {
-    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'kashf.xlsx' })
+    fetchExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'kashf.xlsx', draft: false })
     createObjectURL.mockImplementationOnce(() => { throw new Error('Download unavailable') })
     const { result } = renderDownload(useTimesheetDownload)
 

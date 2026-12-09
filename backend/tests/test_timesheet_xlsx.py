@@ -66,7 +66,6 @@ def _row(
         codes=day_codes,
         stat_codes=list(day_codes) if stat_codes is None else stat_codes,
         stat_block=stat_block,
-        stat_filler=None,
         joined_day=None,
         left_day=None,
         start_confirmed=True,
@@ -204,6 +203,8 @@ def test_the_footer_follows_the_last_data_row() -> None:
     assert sheet["C13"].value == "STATE"
     assert sheet["D13"].value == "CODE"
     assert sheet["A14"].value == "Total "
+    assert sheet["C24"].value == "Not billed"
+    assert sheet["C24"].border.bottom.style == "medium"
     assert sheet["D24"].value == "X"  # the red block, above Total Days
     assert sheet["A25"].value == "Total Days"
     assert sheet["E25"].value == "=SUM(E14:E24)"

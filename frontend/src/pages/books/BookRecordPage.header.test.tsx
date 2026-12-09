@@ -17,6 +17,7 @@ import { RecordDeleteProvider } from './RecordDeleteProvider'
 
 const mockHas = vi.fn<(cap: string) => boolean>(() => false)
 const viewport = vi.hoisted(() => ({ mobile: false }))
+const authUser = vi.hoisted(() => ({ scoped_role: null as string | null }))
 
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof ApiModule>()
@@ -38,7 +39,7 @@ vi.mock('@/lib/api', async (orig) => {
 })
 vi.mock('@/lib/authContext', async (orig) => ({
   ...(await orig<typeof AuthContextModule>()),
-  useAuth: () => ({ status: 'authed', user: { id: 7 } }),
+  useAuth: () => ({ status: 'authed', user: { id: 7, scoped_role: authUser.scoped_role } }),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
@@ -163,6 +164,7 @@ describe('BookRecordPage — header', () => {
   })
   beforeEach(() => {
     viewport.mobile = false
+    authUser.scoped_role = null
     mockHas.mockImplementation(() => false)
     vi.mocked(api.getBook).mockReset()
     vi.mocked(api.markBookSeen).mockReset().mockResolvedValue(undefined)
@@ -239,7 +241,35 @@ describe('BookRecordPage — header', () => {
     expect(within(menu).getByText('Create from')).toBeVisible()
   })
 
-  it('shows who created a non-Word record, with G number and date', async () => {
+  it('hides View linked records from Tools and denies its URL overlay for a scoped role', async () => {
+    authUser.scoped_role = 'fleet_reporter'
+    mockHas.mockImplementation((cap) => cap === 'books.view')
+    vi.mocked(api.getBook).mockResolvedValue(fixture() as never)
+    renderRecord('/books/48?action=thread')
+    await screen.findByTestId('record-meta')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('menuitem', { name: 'Download PDF' })).toBeVisible()
+    expect(within(menu).queryByRole('menuitem', { name: /View linked records/ })).toBeNull()
+  })
+
+  it('offers one download for a signed record: Download signed, not a duplicate Download PDF', async () => {
+    const signed = fixture() as { versions: Record<string, unknown>[] }
+    vi.mocked(api.getBook).mockResolvedValue({
+      ...signed,
+      approval_state: 'approved',
+      versions: [{ ...signed.versions[0], status: 'approved', approval_steps: [], signed_pdf_url: '/api/v1/books/48/versions/5/signed-document' }],
+    } as never)
+    renderRecord('/books/48')
+    await screen.findByTestId('record-meta')
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('menuitem', { name: /Download signed/ })).toBeVisible()
+    expect(within(menu).queryByRole('menuitem', { name: 'Download PDF' })).toBeNull()
+  })
+
+  it('shows the creator with G number and date without repeating them as submitter', async () => {
     vi.mocked(api.getBook).mockResolvedValue(fixture() as never)
     renderRecord()
 
@@ -248,6 +278,8 @@ describe('BookRecordPage — header', () => {
     expect(within(meta).getByTestId('record-creator')).toHaveTextContent('Aisha Operator')
     expect(meta).toHaveTextContent('G-1234')
     expect(meta).toHaveTextContent('2026-08-01')
+    expect(meta).not.toHaveTextContent('Submitted by')
+    expect(screen.queryByTestId('record-submitter')).not.toBeInTheDocument()
   })
 
   it('adds the submitter only when it differs from the creator', async () => {
@@ -259,15 +291,6 @@ describe('BookRecordPage — header', () => {
     const meta = await screen.findByTestId('record-meta')
     expect(meta).toHaveTextContent('Submitted by')
     expect(within(meta).getByTestId('record-submitter')).toHaveTextContent('Omar Clerk')
-  })
-
-  it('omits the submitter when it is the creator', async () => {
-    vi.mocked(api.getBook).mockResolvedValue(fixture() as never)
-    renderRecord()
-
-    const meta = await screen.findByTestId('record-meta')
-    expect(meta).not.toHaveTextContent('Submitted by')
-    expect(screen.queryByTestId('record-submitter')).not.toBeInTheDocument()
   })
 
   it('says "Not recorded" when the creator is unknown', async () => {

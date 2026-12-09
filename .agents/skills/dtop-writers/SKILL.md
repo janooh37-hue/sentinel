@@ -20,20 +20,32 @@ Never base a writer on `dev`, and never merge a writer's branch into `dev` by ha
 
 ## Start a writer
 
-1. Worktree: `ssh dtop 'cd ~/Projects/sentinel && git fetch origin && git worktree add -b <branch> .worktrees/<name> <base>'` where `<base>` is `origin/main` or the feature branch.
-2. Brief: write it to `<worktree>/.tmp/brief-<name>.md` on dtop. Include the goal, owned files, whether edits are allowed, the check to run (`~/.venvs/sentinel/bin/python -m pytest <narrowest>`), "commit on this branch", and "write your report to `<worktree>/.tmp/handoff-<name>.md` and reply with the path only". Tell the agent to use subagents.
-3. Tab: `herdr --machine dtop tab create --workspace <id> --cwd <worktree> --label <name> --no-focus`.
-4. Agent: `herdr --machine dtop agent start <name> --kind omp --pane <returned-pane> -- --model <model> --goal "Read .tmp/brief-<name>.md in this worktree and complete it exactly, including the report step."` Cheap model to explore, strong model to write and review.
-5. Goal mode starts working at once, so `agent start` may report the name lost; fix it with `herdr --machine dtop agent rename <pane> <name>`, then `herdr --machine dtop agent wait`.
+1. Worktree: `ssh dtop 'cd ~/Projects/sentinel && ~/.local/bin/sentinel-wt new <name> -b <branch> --base <base>'` where `<base>` is `origin/main` or the feature branch.
+2. Create a fresh attempt directory under the worktree's ignored `.tmp/` **on dtop**. Put `brief.md` there with the branch, owned files, exclusions, narrow checks, commit instructions and required final report (SHA, paths, checks, blockers). If delegating subagents, name their independent slices in the brief; the writer remains responsible for the result. Do not reuse an attempt directory or launch a second writer on an occupied branch.
+3. Target Rex on **dtop** for the whole attempt. In Bash on the laptop use `rx=(rex -S dtop)` (the configured Rex host label); on dtop use `rx=(rex)`. Verify the endpoint with `"${rx[@]}" whoami --json`, then select the full dtop session ID from `"${rx[@]}" ls --json`. If the host is unavailable, stop instead of launching locally. Set `session` to that ID, `wt` and `attempt` to absolute **dtop** paths, `lane` to a short label, and `model` to an available omp model (cheap for exploration, strong for writing or review).
+4. Launch one finite omp worker per worktree. Save its returned block ID with the attempt. The explicit `cd` fails closed if Rex starts in the home directory; the final report only appears after a successful process exit.
+
+```bash
+created=$("${rx[@]}" run -s "$session" -c "$wt" --label "$lane" \
+  --shell=none --keep-open --focus=false --json -- /bin/bash -c '
+    set -eu; umask 077
+    cd -- "$1"; test -r "$2/brief.md"
+    /usr/bin/omp -p --model "$3" --wait-async "@$2/brief.md" > "$2/report.part"
+    test -s "$2/report.part"; mv -- "$2/report.part" "$2/report.md"
+  ' writer "$wt" "$attempt" "$model") || exit 1
+block=$(jq -er '.block_ids[0]' <<<"$created") || exit 1
+```
+
+For interactive follow-ups or a larger swarm, use `rex-agent-lanes` when installed. A launch timeout can mean the block already exists: inspect that session before retrying.
 
 ## Collect
 
-- Reports are claims. `ssh dtop cat <worktree>/.tmp/handoff-<name>.md`, then on the laptop `git fetch desk` and read `git diff origin/main...desk/<branch>` before merging or previewing anything.
-- Small fixes go back to the same agent. Bigger follow-ups go to a fresh agent briefed with the handoff file, so no agent works with a full context.
-- When a branch is merged or abandoned: `herdr --machine dtop tab close <tab>`, then remove its worktree and branch on dtop.
+- Join each saved block with `"${rx[@]}" wait -s "$session" "$block" --for 30m --json`. On timeout or disconnect, inspect `"${rx[@]}" block call -b "$block" process` and rejoin the same block. Nonzero exit, a partial or missing report, or an unresolved blocker is not ready.
+- Read `report.md` on dtop, verify its SHA, diff and checks independently, then merge or preview only within the brief's authority. From the laptop, `git fetch desk` exposes the branch for comparison. For a follow-up, include the verified handoff in a fresh attempt. Optionally show the lane status and outstanding decisions in the lead's bypane.
+- After collecting the evidence, close only the owned block with `"${rx[@]}" block close "$block"`. Keep the existing worktree lifecycle: a merged or closed PR starts the three-day countdown; for a sub-branch merged by hand or abandoned without a PR, `ssh dtop ~/.local/bin/sentinel-wt mark <branch>` starts it.
 
 ## Tests
 
 - Writers run the narrowest pytest for what they changed.
-- Before the PR, run the full suite once on dtop, in the feature worktree, with `-n 6`: `ssh dtop 'cd ~/Projects/sentinel/.worktrees/<name> && ~/.venvs/sentinel/bin/python -m pytest -n 6'`.
-- Requirements changed: `uv pip install -p ~/.venvs/sentinel/bin/python -r requirements.txt pytest-xdist` there first.
+- Before the PR, run the full suite once on dtop, in the feature worktree, with `-n 6`: `ssh dtop 'cd ~/Projects/sentinel/.worktrees/<name> && ~/Projects/sentinel/venv/bin/python -m pytest -n 6'`.
+- Requirements changed: `uv pip install -p ~/Projects/sentinel/venv/bin/python -r requirements.txt pytest-xdist` there first.

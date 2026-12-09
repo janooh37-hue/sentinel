@@ -140,13 +140,62 @@ describe('RecordPane footer', () => {
   it('deletes a draft from More after a confirm, deferred through scheduleDelete', async () => {
     renderPane(makeBook())
     await userEvent.click(await screen.findByRole('button', { name: /More/ }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete draft' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Delete draft/ }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent('GS-0001')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete draft' }))
 
     expect(scheduleDelete).toHaveBeenCalledWith([{ id: 1, ref: 'GS-0001' }])
     expect(onDeleted).toHaveBeenCalledWith(1)
+  })
+
+  it('does not duplicate Send for approval in More when it is already a workflow button', async () => {
+    renderPane(makeBook())
+    expect(await screen.findByRole('button', { name: 'Send for approval' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /More/ }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).queryByRole('menuitem', { name: 'Send for approval' })).toBeNull()
+  })
+
+  it('hides Send for approval on a voided record', async () => {
+    renderPane(makeBook({ approval_state: 'none', voided_at: '2026-07-18T00:00:00Z' }))
+    await userEvent.click(await screen.findByRole('button', { name: /More/ }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).queryByRole('menuitem', { name: 'Send for approval' })).toBeNull()
+  })
+
+  it('resets an open Link dialog when switching to another record', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const props = {
+      mode: 'inline' as const,
+      size: 'normal' as const,
+      onSizeChange: vi.fn(),
+      nav: () => ({ from: '/books', queue: [1, 2], scrollY: 0 }),
+      onContinueDraft: vi.fn(),
+      onSubmit: vi.fn(),
+      onSelectBook: vi.fn(),
+      onAddToEmail: vi.fn(),
+      onDeleted,
+    }
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <RecordPane {...props} book={makeBook({ id: 1, ref_number: 'GS-0001' })} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: /More/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Link a record' }))
+    expect(await screen.findByRole('dialog', { name: 'Link a record' })).toBeVisible()
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <RecordPane {...props} book={makeBook({ id: 2, ref_number: 'GS-0002' })} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(screen.queryByRole('dialog', { name: 'Link a record' })).toBeNull()
   })
 
   it('hides Link in More without books.edit even when the record allows writes', async () => {

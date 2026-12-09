@@ -122,16 +122,9 @@ def test_blank_ocr_success_retains_page_evidence(monkeypatch: pytest.MonkeyPatch
     )
 
 
-@pytest.mark.parametrize(
-    "reason",
-    [
-        "Tesseract is not installed. See docs/superpowers/ocr-server-setup.md.",
-        "Tesseract failed to run with languages 'ara+eng'. The 'ara' and 'eng' language packs must both be installed. See docs/superpowers/ocr-server-setup.md.",
-    ],
-)
-def test_unavailable_without_qr_retains_exact_reason(
-    monkeypatch: pytest.MonkeyPatch, reason: str
-) -> None:
+def test_unavailable_without_qr_retains_exact_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    reason = "OCR engine unavailable"
+
     def unavailable(_image):
         raise ocr.OcrUnavailableError(reason)
 

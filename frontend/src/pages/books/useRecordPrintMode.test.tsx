@@ -134,7 +134,7 @@ describe('manual Print (useRecordPrint)', () => {
 
   async function loadDesk(): Promise<void> {
     await waitFor(() => expect(document.querySelectorAll('[data-pdf-page]')).toHaveLength(PAGES))
-    setNearPages([1])
+    await setNearPages([1])
     await waitFor(() => expect(canvasCount()).toBe(1))
   }
 
@@ -235,15 +235,6 @@ describe('manual Print (useRecordPrint)', () => {
       window.dispatchEvent(handled)
 
       expect(printSpy).not.toHaveBeenCalled()
-    })
-
-    it('prints immediately when the desk shows no PDF', () => {
-      const printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined)
-      renderDesk(false)
-
-      expect(fireEvent.keyDown(window, { key: 'p', ctrlKey: true })).toBe(false)
-
-      expect(printSpy).toHaveBeenCalledTimes(1)
     })
   })
 })

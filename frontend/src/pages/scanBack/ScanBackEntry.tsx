@@ -27,7 +27,7 @@ export function ScanBackEntry(): React.JSX.Element | null {
     <button
       type="button"
       onClick={() => navigate('/scan-back')}
-      className="mb-3 flex w-full shrink-0 items-center gap-2.5 rounded-2xl border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-start transition-colors hover:border-warning/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="mb-2 flex w-full shrink-0 items-center gap-2 rounded-2xl border border-warning/30 bg-warning-soft px-3 py-2 text-start transition-colors hover:border-warning/60 pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:mb-3 sm:gap-2.5 sm:px-3.5 sm:py-2.5"
     >
       <Printer className="h-4 w-4 shrink-0 text-warning" strokeWidth={2} aria-hidden />
       <span className="min-w-0 flex-1 truncate text-[0.82em] font-semibold text-foreground">

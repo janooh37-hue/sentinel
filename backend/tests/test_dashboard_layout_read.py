@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import get_args
-
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -12,13 +10,7 @@ from app.api.deps import get_current_user
 from app.db.models import User, UserDashboardLayout
 from app.db.session import get_db
 from app.main import create_app
-from app.schemas.dashboard import (
-    DASHBOARD_QUICK_ACTION_IDS,
-    DASHBOARD_WIDGET_IDS,
-    DashboardLayout,
-    DashboardQuickActionId,
-    DashboardWidgetId,
-)
+from app.schemas.dashboard import DASHBOARD_QUICK_ACTION_IDS, DashboardLayout
 from app.services import dashboard_service
 
 
@@ -91,18 +83,35 @@ def test_wide_canvas_width_round_trips(db_session):
     assert layout.canvas_width == "wide"
 
 
+def test_armory_exceptions_layout_round_trips_without_changing_existing_widgets(db_session):
+    existing_widgets = [
+        {"id": "pending", "visible": True, "order": 0, "size": "M"},
+        {"id": "store_low_stock", "visible": False, "order": 1, "size": "L"},
+    ]
+    existing_layout = {
+        "widgets": existing_widgets,
+        "quick_actions": [{"id": "Employee Clearance Form", "visible": True, "order": 0}],
+        "canvas_width": "wide",
+    }
+    user = _store_layout(db_session, existing_layout)
+    layout = DashboardLayout.model_validate(
+        {
+            **existing_layout,
+            "widgets": [
+                *existing_widgets,
+                {"id": "armory_exceptions", "visible": True, "order": 2, "size": "L"},
+            ],
+        }
+    )
+
+    assert dashboard_service.set_user_layout(db_session, user.id, layout) == layout
+    assert dashboard_service.get_user_layout(db_session, user.id) == layout
+
+
 def test_quick_action_ids_exclude_companions_but_keep_primary():
     assert "Leave Undertaking" not in DASHBOARD_QUICK_ACTION_IDS
     assert "Resignation Declaration" not in DASHBOARD_QUICK_ACTION_IDS
     assert "Resignation Letter" in DASHBOARD_QUICK_ACTION_IDS
-
-
-def test_quick_action_tuple_and_literal_stay_in_sync():
-    assert set(DASHBOARD_QUICK_ACTION_IDS) == set(get_args(DashboardQuickActionId))
-
-
-def test_widget_tuple_and_literal_stay_in_sync():
-    assert set(DASHBOARD_WIDGET_IDS) == set(get_args(DashboardWidgetId))
 
 
 def test_dashboard_layout_accepts_workforce_pulse_as_hidden_lower_widget():

@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next'
 import { DocumentState } from '@/components/books/DocumentState'
 import { documentErrorKind } from '@/components/books/documentError'
 import { PdfPages } from '@/components/books/PdfPages'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -306,7 +307,7 @@ export function RecordPaperViewer({
   const onPageCount = useCallback((count: number): void => {
     if (url) setPageInfo({ url, count })
   }, [url])
-  const pageCount = pageInfo?.url === url ? pageInfo.count : 0
+  const pageCount = pageInfo && pageInfo.url === url ? pageInfo.count : 0
   const [currentPage, setCurrentPage] = useState(1)
   const [prevUrl, setPrevUrl] = useState(url)
   if (prevUrl !== url) {
@@ -534,6 +535,9 @@ export function RecordPaperViewer({
           <a
             href={paper.downloadUrl}
             download={paper.filename}
+            onClick={(e) => {
+              interceptPwaFileClick(e, paper.downloadUrl, paper.filename)
+            }}
             className={cn(
               'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[0.75em] font-semibold transition-colors motion-reduce:transition-none',
               isOverlay

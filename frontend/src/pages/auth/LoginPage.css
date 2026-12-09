@@ -6,7 +6,7 @@
    ============================================================ */
 
 .gssg-login {
-  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--bg);
   overflow-x: hidden;
   color: var(--text);
@@ -16,11 +16,11 @@
 .gssg-login .top-chrome {
   position: relative;
   z-index: 5;
-  height: 56px;
+  height: calc(56px + var(--safe-top));
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 28px;
+  padding: var(--safe-top) max(28px, var(--safe-right)) 0 max(28px, var(--safe-left));
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -50,7 +50,7 @@
 .gssg-login .top-chrome__lang:hover { background: var(--surface-tinted); }
 
 /* ── Stage / hero band ── */
-.gssg-login .stage { min-height: calc(100vh - 56px); position: relative; padding: 0 24px 60px; }
+.gssg-login .stage { min-height: calc(100dvh - 56px); position: relative; padding: 0 24px calc(60px + var(--safe-bottom)); }
 .gssg-login .hero-band {
   position: relative;
   margin: -1px -24px 0;
@@ -132,6 +132,10 @@
   font-family: var(--font-sans); font-size: 14px; color: var(--text);
   transition: border-color 120ms, box-shadow 120ms;
   outline: none; width: 100%; box-sizing: border-box;
+}
+.gssg-login .field__inp[type="password"] {
+  font-family: -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: normal;
 }
 .gssg-login .field__inp:focus {
   border-color: var(--primary);
@@ -353,6 +357,13 @@
    ────────────────────────────────────────────────────────────────────────── */
 @media (max-width: 767px) {
 
+  /* Anchor the floating language pill to the login page, not the viewport,
+     so content shown above the page (the Home Screen icon notice) never sits
+     under it. */
+  .gssg-login {
+    position: relative;
+  }
+
   /* 1. Top-chrome: collapse to a transparent overlay so only the lang pill
         is visible; it floats at the end of the hero header area. */
   .gssg-login .top-chrome {
@@ -363,7 +374,7 @@
     height: auto;
     background: transparent;
     border-bottom: none;
-    padding: 12px 14px;
+    padding: calc(12px + var(--safe-top)) max(14px, var(--safe-right)) 12px max(14px, var(--safe-left));
     z-index: 10;
     /* Only the lang button needs to be visible */
     gap: 0;
@@ -391,8 +402,8 @@
 
   /* 2. Stage: remove desktop horizontal padding; stack vertically */
   .gssg-login .stage {
-    padding: 0 0 48px;
-    min-height: calc(100vh);
+    padding: 0 0 calc(48px + var(--safe-bottom));
+    min-height: calc(100dvh);
   }
 
   /* 3. Hero band: compact height, vertical stack, with the wordmark above
@@ -402,7 +413,7 @@
     height: auto;
     min-height: 130px;
     /* 16px top: the wordmark shares the language pill's centre line. */
-    padding: 16px 18px 44px; /* extra bottom padding so card overlaps */
+    padding: calc(16px + var(--safe-top)) max(18px, var(--safe-right)) 44px max(18px, var(--safe-left)); /* extra bottom padding so card overlaps */
     flex-direction: column;
     justify-content: flex-end;
     align-items: flex-start;

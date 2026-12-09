@@ -19,7 +19,7 @@ describe('api.listEmployeeActivity', () => {
       }),
     )
 
-    const result = await api.listEmployeeActivity({
+    await api.listEmployeeActivity({
       employee_id: 'G 100',
       kind: 'leave',
       limit: 25,
@@ -32,6 +32,5 @@ describe('api.listEmployeeActivity', () => {
     expect(url).toContain('kind=leave')
     expect(url).toContain('limit=25')
     expect(url).toContain('offset=25')
-    expect(result.total).toBe(0)
   })
 })

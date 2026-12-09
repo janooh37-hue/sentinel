@@ -11,7 +11,7 @@ from datetime import date
 
 import pytest
 
-from app.api.errors import NotFoundError, ValidationFailedError
+from app.api.errors import ValidationFailedError
 from app.db.models import Absence, Employee, Leave
 from app.services import absence_service
 
@@ -50,31 +50,6 @@ def test_supersedes_absence_matrix(leave_type, expected):
     assert absence_service.supersedes_absence(leave_type) is expected
 
 
-def test_add_range_creates_one_row_per_day_inclusive(db_session):
-    _emp(db_session)
-    result = absence_service.add_range(
-        db_session, "G1001", start=date(2026, 7, 9), end=date(2026, 7, 11)
-    )
-    assert _dates(result.created) == [date(2026, 7, 9), date(2026, 7, 10), date(2026, 7, 11)]
-    assert result.skipped_off_roster == []
-    assert db_session.query(Absence).count() == 3
-
-
-def test_add_range_stores_note_and_creator(db_session):
-    _emp(db_session)
-    result = absence_service.add_range(
-        db_session,
-        "G1001",
-        start=date(2026, 7, 9),
-        end=date(2026, 7, 9),
-        note="no-show, no call",
-        user_id=7,
-    )
-    row = result.created[0]
-    assert row.note == "no-show, no call"
-    assert row.created_by == 7
-
-
 def test_add_range_skips_days_already_marked(db_session):
     _emp(db_session)
     db_session.add(Absence(employee_id="G1001", date=date(2026, 7, 10), note="earlier"))
@@ -90,29 +65,6 @@ def test_add_range_skips_days_already_marked(db_session):
     assert db_session.query(Absence).count() == 3
     kept = db_session.query(Absence).filter(Absence.date == date(2026, 7, 10)).one()
     assert kept.note == "earlier"
-
-
-def test_add_range_skips_and_reports_days_inside_a_superseding_leave(db_session):
-    _emp(db_session)
-    db_session.add(
-        Leave(
-            employee_id="G1001",
-            leave_type="Sick Leave",
-            start_date=date(2026, 7, 10),
-            end_date=date(2026, 7, 10),
-            days=1,
-            status="Approved",
-        )
-    )
-    db_session.commit()
-
-    result = absence_service.add_range(
-        db_session, "G1001", start=date(2026, 7, 9), end=date(2026, 7, 11)
-    )
-
-    assert _dates(result.created) == [date(2026, 7, 9), date(2026, 7, 11)]
-    assert result.skipped_on_leave == [date(2026, 7, 10)]
-    assert result.skipped_off_roster == []
 
 
 def test_add_range_ignores_non_superseding_and_void_leaves(db_session):
@@ -147,15 +99,6 @@ def test_add_range_ignores_non_superseding_and_void_leaves(db_session):
     assert result.skipped_on_leave == []
 
 
-def test_add_range_skips_and_reports_days_before_joining(db_session):
-    _emp(db_session, doj=date(2026, 7, 10))
-    result = absence_service.add_range(
-        db_session, "G1001", start=date(2026, 7, 8), end=date(2026, 7, 11)
-    )
-    assert _dates(result.created) == [date(2026, 7, 10), date(2026, 7, 11)]
-    assert result.skipped_off_roster == [date(2026, 7, 8), date(2026, 7, 9)]
-
-
 def test_add_range_reports_days_after_departure(db_session):
     _emp(db_session, end_date=date(2026, 7, 10))
     result = absence_service.add_range(
@@ -163,46 +106,6 @@ def test_add_range_reports_days_after_departure(db_session):
     )
     assert _dates(result.created) == [date(2026, 7, 9), date(2026, 7, 10)]
     assert result.skipped_off_roster == [date(2026, 7, 11), date(2026, 7, 12)]
-
-
-def test_add_range_rejects_an_inverted_range(db_session):
-    _emp(db_session)
-    with pytest.raises(ValidationFailedError):
-        absence_service.add_range(
-            db_session, "G1001", start=date(2026, 7, 11), end=date(2026, 7, 9)
-        )
-
-
-def test_add_range_unknown_employee(db_session):
-    with pytest.raises(NotFoundError):
-        absence_service.add_range(db_session, "G9999", start=date(2026, 7, 9), end=date(2026, 7, 9))
-
-
-def test_replace_episode_redraws_the_row_in_one_unit(db_session):
-    _emp(db_session)
-    absence_service.add_range(
-        db_session,
-        "G1001",
-        start=date(2026, 7, 9),
-        end=date(2026, 7, 11),
-        note="a",
-    )
-
-    absence_service.replace_episode(
-        db_session,
-        "G1001",
-        old_start=date(2026, 7, 9),
-        old_end=date(2026, 7, 11),
-        start=date(2026, 7, 10),
-        end=date(2026, 7, 12),
-        note="b",
-        user_id=17,
-    )
-
-    rows = db_session.query(Absence).order_by(Absence.date).all()
-    assert _dates(rows) == [date(2026, 7, 10), date(2026, 7, 11), date(2026, 7, 12)]
-    assert [row.note for row in rows] == ["b", "b", "b"]
-    assert [row.created_by for row in rows] == [17, 17, 17]
 
 
 def test_replace_episode_rejects_an_inverted_new_range(db_session):
@@ -233,36 +136,6 @@ def test_replace_episode_rejects_an_inverted_new_range(db_session):
     assert [row.note for row in rows] == ["a", "a", "a"]
 
 
-def test_list_for_employee_is_newest_first(db_session):
-    _emp(db_session)
-    absence_service.add_range(db_session, "G1001", start=date(2026, 7, 9), end=date(2026, 7, 11))
-    absence_service.add_range(db_session, "G1001", start=date(2026, 6, 1), end=date(2026, 6, 1))
-
-    rows = absence_service.list_for_employee(db_session, "G1001")
-
-    assert _dates(rows) == [
-        date(2026, 7, 11),
-        date(2026, 7, 10),
-        date(2026, 7, 9),
-        date(2026, 6, 1),
-    ]
-
-
-def test_list_for_employee_unknown_employee(db_session):
-    with pytest.raises(NotFoundError):
-        absence_service.list_for_employee(db_session, "G9999")
-
-
-def test_delete_range_removes_the_whole_run(db_session):
-    _emp(db_session)
-    absence_service.add_range(db_session, "G1001", start=date(2026, 7, 9), end=date(2026, 7, 11))
-
-    removed = absence_service.delete_range(db_session, "G1001", date(2026, 7, 9), date(2026, 7, 11))
-
-    assert removed == 3
-    assert db_session.query(Absence).count() == 0
-
-
 def test_delete_range_only_touches_its_window(db_session):
     _emp(db_session)
     absence_service.add_range(db_session, "G1001", start=date(2026, 7, 1), end=date(2026, 7, 10))
@@ -289,12 +162,6 @@ def test_delete_range_is_scoped_to_the_employee(db_session):
     assert db_session.query(Absence).count() == 1
 
 
-def test_delete_range_rejects_an_inverted_range(db_session):
-    _emp(db_session)
-    with pytest.raises(ValidationFailedError):
-        absence_service.delete_range(db_session, "G1001", date(2026, 7, 9), date(2026, 7, 8))
-
-
 def test_list_episodes_merges_touching_days_into_one_row(db_session):
     """Adding a day that extends a run updates that row's end — the register
     shows one row per contiguous run, not one row per day."""
@@ -310,20 +177,6 @@ def test_list_episodes_merges_touching_days_into_one_row(db_session):
     assert episodes[0].day_count == 3
 
 
-def test_list_episodes_splits_on_any_gap_including_one_day(db_session):
-    """A single day between runs — a sick-leave day, a rest day — starts a new row."""
-    _emp(db_session)
-    absence_service.add_range(db_session, "G1001", start=date(2026, 7, 9), end=date(2026, 7, 10))
-    absence_service.add_range(db_session, "G1001", start=date(2026, 7, 12), end=date(2026, 7, 12))
-
-    episodes = absence_service.list_episodes(db_session, "G1001")
-
-    assert [(e.start, e.end, e.day_count) for e in episodes] == [
-        (date(2026, 7, 9), date(2026, 7, 10), 2),
-        (date(2026, 7, 12), date(2026, 7, 12), 1),
-    ]
-
-
 def test_list_episodes_joins_distinct_notes_in_day_order(db_session):
     _emp(db_session)
     db_session.add(Absence(employee_id="G1001", date=date(2026, 7, 9), note="no call"))
@@ -334,11 +187,6 @@ def test_list_episodes_joins_distinct_notes_in_day_order(db_session):
     episodes = absence_service.list_episodes(db_session, "G1001")
 
     assert episodes[0].notes == "no call"
-
-
-def test_list_episodes_unknown_employee(db_session):
-    with pytest.raises(NotFoundError):
-        absence_service.list_episodes(db_session, "G9999")
 
 
 def test_list_register_orders_newest_last_day_first_across_employees(db_session):

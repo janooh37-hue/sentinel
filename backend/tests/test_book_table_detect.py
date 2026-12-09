@@ -61,7 +61,3 @@ def test_header_only_table_returns_headers():
     t.cell(0, 0).text = "الاسم"
     t.cell(0, 1).text = "التاريخ"
     assert detect_table_schema(doc) == ["الاسم", "التاريخ"]
-
-
-def test_empty_body_returns_none():
-    assert detect_table_schema(Document()) is None

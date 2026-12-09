@@ -20,6 +20,7 @@ import { SendToVaultDialog } from '@/components/ledger/SendToVaultDialog'
 import { AttachmentPreviewDialog } from '@/components/ledger/AttachmentPreviewDialog'
 import { FileTypeIcon } from '@/components/ledger/FileTypeIcon'
 import { fileKindFromName, fileMeta, formatBytes } from '@/lib/fileTypes'
+import { downloadOrShareUrl, interceptPwaFileClick, isIosStandalonePwa } from '@/lib/pwaFileTransfer'
 
 interface LedgerAttachmentsProps {
   entryId: number
@@ -58,7 +59,9 @@ export function LedgerAttachments({
               variant="secondary"
               className="rounded-full"
               onClick={() => {
-                window.location.href = api.ledgerAttachmentsZipUrl(entryId, scope)
+                const zipUrl = api.ledgerAttachmentsZipUrl(entryId, scope)
+                if (isIosStandalonePwa()) downloadOrShareUrl(zipUrl, `attachments-${entryId}.zip`)
+                else window.location.href = zipUrl
               }}
             >
               <Download className="h-3.5 w-3.5" />
@@ -129,6 +132,9 @@ export function LedgerAttachments({
                     href={href}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={(e) => {
+                      interceptPwaFileClick(e, href, att.name)
+                    }}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-foreground"
                     aria-label={t('common.download')}
                     title={t('common.download')}
@@ -203,7 +209,10 @@ export function LedgerAttachments({
                   href={href}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-foreground"
+                  onClick={(e) => {
+                    interceptPwaFileClick(e, href, att.name)
+                  }}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-foreground"
                   aria-label={t('common.download')}
                   title={t('common.download')}
                 >

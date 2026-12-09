@@ -5,6 +5,7 @@ import {
   canSendForApproval,
   footerActionFor,
   scopedReporterActionFor,
+  shouldShowSendForApproval,
 } from './book-detail-drawer-utils'
 
 /**
@@ -153,5 +154,21 @@ describe('scopedReporterActionFor — fleet reporter ownership', () => {
   it.each(['Vehicle Fines', 'Vehicle Accident Report', 'Vehicle Mileage Log'])('requires rebuilding a returned %s before submission', (service_id) => {
     expect(scopedReporterActionFor({ service_id, approval_state: 'returned', original_creator_user_id: 7 }, 7)).toBe('read-only')
     expect(scopedReporterActionFor({ service_id, approval_state: 'none', original_creator_user_id: 7 }, 7)).toBe('edit-submit')
+  })
+})
+
+describe('shouldShowSendForApproval', () => {
+  const base = { canMutateCurrent: true, canSubmitBook: true, isScopedRole: false, isInmateReport: false, reporterAction: 'read-only' as const }
+
+  it('never offers a voided draft', () => {
+    expect(shouldShowSendForApproval({ approval_state: 'none' }, base)).toBe(true)
+    expect(shouldShowSendForApproval({ approval_state: 'none', voided_at: '2026-12-01T00:00:00Z' }, base)).toBe(false)
+  })
+
+  it('offers a returned report for correction only when it is not an inmate report', () => {
+    const scoped = { ...base, isScopedRole: true, reporterAction: 'correct-resubmit' as const }
+    const report = { approval_state: 'returned', service_id: 'Report' }
+    expect(shouldShowSendForApproval(report, scoped)).toBe(true)
+    expect(shouldShowSendForApproval(report, { ...scoped, isInmateReport: true })).toBe(false)
   })
 })

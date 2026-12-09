@@ -22,6 +22,7 @@ import { toast } from '@/lib/toast'
 import { api, apiErrorMessage, type LeaveListItem } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -207,21 +208,15 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
         lang: i18n.language.startsWith('ar') ? 'ar' : 'en',
       }),
     onSuccess: (blob, _vars, toastId) => {
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
       // Characters Windows rejects and bidi controls (a pasted RLE/LRM reorders
       // the whole name in the download bar) become spaces.
-      anchor.download = `${t('leaves.report.pdfFilename', { scope: fileScope, date: today })
+      const filename = `${t('leaves.report.pdfFilename', { scope: fileScope, date: today })
         // eslint-disable-next-line no-control-regex
         .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
         .replace(/\s+/g, ' ')
         .replace(/(?:\s*—\s*){2,}/g, ' — ') // an empty scope leaves one separator, not two
         .trim()}.pdf`
-      document.body.append(anchor)
-      anchor.click()
-      anchor.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 0) // Firefox cancels a download revoked before it starts
+      saveOrShareBlob(blob, filename)
       toast.success(t('leaves.report.pdfSaved'), { id: toastId })
     },
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),

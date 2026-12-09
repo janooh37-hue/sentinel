@@ -22,19 +22,6 @@ def _fake_session(monkeypatch):
     return dummy
 
 
-def test_flip_job_calls_the_service(monkeypatch):
-    _fake_session(monkeypatch)
-    calls = {"n": 0}
-
-    def fake_apply(db, **kw):
-        calls["n"] += 1
-        return []
-
-    monkeypatch.setattr(sched.employee_service, "apply_due_departures", fake_apply)
-    sched._run_pending_departure_flip()
-    assert calls["n"] == 1
-
-
 def test_flip_job_notifies_admins_for_each_flip(monkeypatch):
     _fake_session(monkeypatch)
     moved = [

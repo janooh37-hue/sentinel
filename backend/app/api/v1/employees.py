@@ -29,6 +29,7 @@ from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.employee_completeness import TRACKED_FIELDS, missing_fields
+from app.core.nationalities import NATIONALITIES, search_aliases
 from app.core.vault_manager import Vault
 from app.db.models import Employee, User, VaultFile
 from app.db.repos._locking import begin_immediate_if_idle
@@ -52,6 +53,7 @@ from app.schemas.employee import (
     EmployeeLookupItem,
     EmployeeLookupRead,
     EmployeeLookupResponse,
+    EmployeeNationalityOut,
     EmployeeRead,
     EmployeeUpdate,
 )
@@ -134,6 +136,7 @@ def list_employees(
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("employees.view"))],
     q: str | None = None,
+    include_matches: bool = False,
     employee_status: Annotated[str | None, Query(alias="status")] = None,
     department: str | None = None,
     duty_unit: str | None = None,
@@ -156,9 +159,11 @@ def list_employees(
                 http_status=403,
                 details={"capability": capability},
             )
+    search_context = employee_service.EmployeeSearchContext()
     rows, total = employee_service.list_employees(
         db,
         q=q,
+        search_context=search_context,
         status=employee_status,
         department=department,
         duty_unit=duty_unit,
@@ -178,6 +183,11 @@ def list_employees(
     )
     former_ids = employee_service.former_ids_by_employee(db, [row.id for row in rows])
     return EmployeeListResponse(
+        matches=employee_service.search_matches(
+            db, rows, q, former_ids, search_context=search_context
+        )
+        if include_matches
+        else None,
         items=[
             EmployeeListItem.model_validate(r).model_copy(
                 update={"has_photo": r.id in photo_ids, "former_ids": former_ids[r.id]}
@@ -214,13 +224,27 @@ def get_employee_lookup(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(_require_employee_lookup)],
 ) -> EmployeeLookupRead:
-    """Resolve a selection; passport fields only for the Passport Release service."""
+    """Resolve a selection; document fields only for the release-list service using them."""
     row = employee_service.get_employee(db, employee_id)
     out = EmployeeLookupRead.model_validate(row)
-    # Only the Passport Release List prefills these; nobody else gets them.
-    if not perm_service.has_capability(db, user, "books.service.Passport Release List"):
+
+    # Using a service means generating it (frontend: documents.generate + its
+    # service cap); the route also admits uniform/user-management pickers.
+    can_generate = perm_service.has_capability(db, user, "documents.generate")
+
+    def can(service: str) -> bool:
+        return can_generate and perm_service.has_capability(db, user, f"books.service.{service}")
+
+    # Each release list prefills only its own document's fields; nobody else gets them.
+    passport = can("Passport Release List")
+    uae_id = can("UAE ID Release List")
+    if not (passport or uae_id or can("Work ID Release List")):
         out.nationality = None
+    if not passport:
         out.passport_no = None
+    if not uae_id:
+        out.uae_id_no = None
+        out.uae_id_expiry = None
     # The photo route needs employees.view; don't advertise a photo the caller can't load.
     if perm_service.has_capability(db, user, "employees.view"):
         out.has_photo = _photo_fields(db, row.id)["has_photo"] is True
@@ -235,6 +259,24 @@ def create_employee(
 ) -> EmployeeRead:
     row = employee_service.create_employee(db, payload, actor_user_id=user.id)
     return _employee_read(db, row)
+
+
+@router.get("/nationalities", response_model=list[EmployeeNationalityOut])
+def list_employee_nationalities(
+    _user: Annotated[User, Depends(get_current_user)],
+) -> list[EmployeeNationalityOut]:
+    """The country catalog an employee's nationality is chosen from (reference data)."""
+
+    return [
+        EmployeeNationalityOut(
+            code=item.code,
+            label_ar=item.label_ar,
+            label_en=item.label_en,
+            aliases=list(search_aliases(item.code)),
+        )
+        for item in NATIONALITIES
+        if item.selectable
+    ]
 
 
 @router.get("/completeness", response_model=CompletenessSummaryOut)

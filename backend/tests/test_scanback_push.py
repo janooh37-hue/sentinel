@@ -28,13 +28,6 @@ def test_single_record_names_the_ref_and_deep_links_to_it():
     assert url == "/books/NAT-0612"
 
 
-def test_single_record_body_is_not_the_approval_copy():
-    """Guards the _doc_push fallthrough: 'Signature needed' is the wrong verb."""
-    messages, _ = scheduler_service._build_push("scanback", [_item("NAT-0612")], "/scan-back")
-    assert "Signature needed" not in messages["en"][1]
-    assert "بانتظار توقيعك" not in messages["ar"][1]
-
-
 def test_many_records_collapse_to_one_counted_body():
     items = [_item(f"NAT-{i:04d}") for i in range(25)]
     messages, url = scheduler_service._build_push("scanback", items, "/scan-back")

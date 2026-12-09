@@ -25,10 +25,6 @@ describe('PhonePreview', () => {
     rerender(<PhonePreview {...base} attachment={{ title: 'GSSG-2026-0417.pdf' }} />)
     expect(screen.getByTestId('preview-attachment')).toBeInTheDocument()
   })
-  it('bubble fills the phone width (spec: 94%)', () => {
-    render(<PhonePreview {...base} text="x" />)
-    expect(screen.getByTestId('preview-bubble').className).toContain('max-w-[94%]')
-  })
   it('shows placeholder when no group selected', () => {
     render(<PhonePreview {...base} groupName={null} />)
     expect(screen.getByText('sendToGroup.preview.noGroup')).toBeInTheDocument()

@@ -15,7 +15,7 @@ When the user says "put it on dev", "add this to the worktree too", or "make the
 
 ## Locations
 
-- **Feature worktrees:** on the desktop, `~/Projects/sentinel/.worktrees/<name>` (`ssh dtop`). See the `dtop-writers` skill for starting agents there.
+- **Feature worktrees:** on the desktop, `~/Projects/sentinel/.worktrees/<name>` (`ssh dtop`), made and removed by `sentinel-wt` (see "Worktrees on dtop"). See the `dtop-writers` skill for starting agents there.
 - **Dev channel:** on the laptop, worktree `C:\Users\GSSG\projects\sentinel\.worktrees\160-laptop-dev`, branch `dev`. Use absolute paths; relative paths from another checkout hit main.
 - **Control:** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev-channel.ps1 <verb>` from the dev worktree.
 
@@ -34,8 +34,8 @@ When the user says "put it on dev", "add this to the worktree too", or "make the
 
 ## Cycle
 
-1. **Start:** fetch, then cut the branch from `origin/main`, never from `dev` or local `main`:
-   `ssh dtop 'cd ~/Projects/sentinel && git fetch origin && git worktree add -b <branch> .worktrees/<name> origin/main'`
+1. **Start:** cut the branch from a freshly fetched `origin/main`, never from `dev` or local `main`:
+   `ssh dtop 'cd ~/Projects/sentinel && ~/.local/bin/sentinel-wt new <name> -b <branch>'` (add `--no-deps` when the change does not touch the frontend)
 2. **Understand:** trace the code; reproduce the bug.
 3. **Gate:** ask if a gate fires; otherwise proceed.
 4. **Build:** in the feature worktree, own hunks only, one commit per change.
@@ -46,7 +46,21 @@ When the user says "put it on dev", "add this to the worktree too", or "make the
 6. **Preview:** `dev-channel.ps1 preview <branch>` on the laptop. It reads the branch straight from dtop, so no push is needed first. Tell the user what to test and give the dev URL.
 7. **Fix what testing finds:** in the same feature worktree. Commit, then `preview <branch>` again.
 8. **PR (gate):** after the user approves what they saw. From the feature worktree: `git fetch origin && git merge origin/main` if main moved, re-run the checks, run the routing audit below, `git push -u origin <branch>`, `gh pr create --base main`. The PR contains exactly the commits the user tested.
-9. **After the merge:** `dev-channel.ps1 sync` (the merged branch leaves the preview), then remove the worktree and branch on dtop. Deploy only when the user asks.
+9. **Merge (gate):** only when the user says so. The `main` ruleset (`.github/rulesets/main.json`) allows the merge, as a merge commit, only when:
+   - the required checks `backend-static`, `frontend-static`, `backend-tests`, `frontend-tests` and `api-contract` are green on the PR's head commit;
+   - every review conversation is resolved: fix the finding and push, or resolve the thread to dismiss it;
+   - the branch is up to date with `main`: "Update branch" on the PR, or `git merge origin/main` and push. Two PRs that each add a migration cannot both merge on a stale base.
+
+   No approval is needed. Direct pushes, force-pushes and deleting `main` are refused. The admin can bypass the rules, but only through the PR's merge button, never by pushing to `main`: use it when a required check cannot report or in an emergency. The bypass shows on the PR.
+10. **After the merge:** `dev-channel.ps1 sync` (the merged branch leaves the preview). The dtop worktree and its local branch go away by themselves (see "Worktrees on dtop"). Deploy only when the user asks.
+
+## Worktrees on dtop
+
+`sentinel-wt` (source `scripts/worktree_gc/`, installed by its `install.sh`) keeps worktrees cheap and cleans them up:
+
+- **`new`** fetches `origin`, then copies `.worktrees/.seed` (a locked checkout of `origin/main`) with btrfs reflinks and installs frontend dependencies from the pnpm store (`--no-deps` skips that). A new worktree holds about 1 MiB of its own data instead of about 77 MiB. The hourly timer keeps the seed on `origin/main`.
+- **Cleanup:** a merged or closed PR (GitHub webhook, or the timer's GitHub check) starts a countdown; reopening it, or opening a new PR from the branch, stops it. The worktree is removed once nothing has touched it for 3 days. Its local branch is deleted when `origin/main` contains it and kept otherwise, so a closed PR's commits survive. A worktree stays while it has uncommitted or untracked changes, commits after a merge, a process running inside it (such as a writer in a Rex block), or a `git worktree lock`.
+- **`sentinel-wt gc`** shows what is waiting, kept, or due; `mark <branch>` starts the countdown for a branch that never had a PR.
 
 ## When branches collide
 
@@ -67,7 +81,7 @@ Read `git diff origin/main...<branch>` and the PR text. Grep added lines for non
 - Request can't work or breaks something: measure, offer options, recommend one.
 - Changes the user's spec.
 - Push to `origin`, open or merge a PR, deploy.
-- Destructive: delete worktree/branch, restore snapshot, `git reset --hard` on dev when `status` shows stray work.
+- Destructive: delete an unmerged worktree or branch, restore snapshot, `git reset --hard` on dev when `status` shows stray work. Cleanup by `sentinel-wt` after a merge needs no ask.
 - User-only: credentials, Tailscale, BitLocker, physical scans.
 
 ## Rules

@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from itertools import groupby
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -254,6 +255,58 @@ def _stream_health(
 
 def _attendance_is_trustworthy(sync_health: dict[str, dict[str, Any]]) -> bool:
     return bool(sync_health["punches"]["state"] == "healthy")
+
+
+def _case_is_on_site(
+    evaluation: AttendanceEvaluation,
+    adjustment: AttendanceAdjustment | None,
+    *,
+    now: datetime,
+) -> bool:
+    effective = attendance_correction_service.overlay(
+        {
+            "presence_state": evaluation.presence_state,
+            "first_in_at": evaluation.first_in_at,
+            "final_out_at": evaluation.final_out_at,
+        },
+        adjustment,
+    )
+    return (
+        effective["presence_state"] == "on_duty"
+        and effective["first_in_at"] is not None
+        and effective["first_in_at"] <= now
+        and effective["final_out_at"] is None
+    )
+
+
+def on_site_employee_ids_at_duty_path(
+    db: Session, *, duty_unit: str, duty_post: str, now: datetime
+) -> set[str]:
+    """Employees present now at exactly this (duty_unit, duty_post) per local Workforce data."""
+    now = _naive_utc(now)
+    unit, post = normalize_scope_value(duty_unit), normalize_scope_value(duty_post)
+    if unit is None or post is None or not _attendance_is_trustworthy(_stream_health(db, now=now)):
+        return set()
+    cases = [
+        case
+        for case in db.scalars(
+            select(AttendanceCase).where(
+                AttendanceCase.scheduled_start_at <= now,
+                AttendanceCase.scheduled_end_at > now,
+            )
+        )
+        if normalize_scope_value(case.duty_unit_snapshot) == unit
+        and normalize_scope_value(case.duty_post_snapshot) == post
+    ]
+    queued = _queued_case_ids(db, cases)
+    latest = _latest_evaluations(db, (case.id for case in cases if case.id not in queued))
+    adjustments = attendance_correction_service.active_corrections(db, latest)
+    return {
+        case.employee_id
+        for case in cases
+        if (evaluation := latest.get(case.id)) is not None
+        and _case_is_on_site(evaluation, adjustments.get(case.id), now=now)
+    }
 
 
 def _case_metrics(
@@ -636,11 +689,13 @@ def _next_shift(
     if not eligible_employees:
         return empty
 
-    memberships = list(
-        db.scalars(
-            select(WorkCrewMembership).where(WorkCrewMembership.employee_id.in_(eligible_employees))
-        )
-    )
+    memberships_by_crew: dict[int, list[WorkCrewMembership]] = defaultdict(list)
+    for membership in db.scalars(
+        select(WorkCrewMembership).where(WorkCrewMembership.employee_id.in_(eligible_employees))
+    ):
+        memberships_by_crew[membership.crew_id].append(membership)
+    if not memberships_by_crew:
+        return empty
     occurrences = list(
         db.scalars(
             select(WorkShiftOccurrence)
@@ -649,38 +704,30 @@ def _next_shift(
             .limit(256)
         )
     )
-    if not occurrences:
-        return empty
-
-    shifts = {
-        shift.id: shift
-        for shift in db.scalars(
-            select(WorkShiftDefinition).where(
-                WorkShiftDefinition.id.in_({row.shift_definition_id for row in occurrences})
-            )
-        )
-    }
-
-    for start_at in dict.fromkeys(row.starts_at for row in occurrences):
-        group = [row for row in occurrences if row.starts_at == start_at]
-        scheduled_ids = {
-            membership.employee_id
-            for occurrence in group
-            for membership in memberships
-            if _membership_covers(membership, occurrence)
-        }
-        if not scheduled_ids:
+    for start_at, simultaneous in groupby(occurrences, key=lambda row: row.starts_at):
+        group: list[WorkShiftOccurrence] = []
+        scheduled_ids: set[str] = set()
+        for occurrence in simultaneous:
+            in_scope = False
+            for membership in memberships_by_crew.get(occurrence.crew_id, ()):
+                if _membership_covers(membership, occurrence):
+                    scheduled_ids.add(membership.employee_id)
+                    in_scope = True
+            if in_scope:
+                group.append(occurrence)
+        if not group:
             continue
+
         leave_by_employee = _live_leaves(
             db,
             operational_date=group[0].operational_date,
         )
         shift_codes = sorted(
-            {
-                shifts[row.shift_definition_id].code
-                for row in group
-                if row.shift_definition_id in shifts
-            }
+            db.scalars(
+                select(WorkShiftDefinition.code).where(
+                    WorkShiftDefinition.id.in_({row.shift_definition_id for row in group})
+                )
+            )
         )
         return {
             "starts_at": start_at,
@@ -837,7 +884,6 @@ def get_workforce_snapshot(
         ),
     }
     # Current cases include overnight staff; fallback cases must not claim "on site now".
-    on_site: set[str] = set()
     on_site_cases = [
         case for case in cases if case.scheduled_start_at <= naive_now < case.scheduled_end_at
     ]
@@ -846,26 +892,20 @@ def get_workforce_snapshot(
         and not _queued_case_ids(db, on_site_cases)
         and all(case.id in latest for case in on_site_cases)
     )
-    for case in on_site_cases if on_site_available else ():
-        evaluation = latest[case.id]
-        effective = attendance_correction_service.overlay(
+    on_site = (
+        len(
             {
-                "presence_state": evaluation.presence_state,
-                "first_in_at": evaluation.first_in_at,
-                "final_out_at": evaluation.final_out_at,
-            },
-            adjustments.get(case.id),
+                case.employee_id
+                for case in on_site_cases
+                if _case_is_on_site(latest[case.id], adjustments.get(case.id), now=naive_now)
+            }
         )
-        if (
-            effective["presence_state"] == "on_duty"
-            and effective["first_in_at"] is not None
-            and effective["first_in_at"] <= naive_now
-            and effective["final_out_at"] is None
-        ):
-            on_site.add(case.employee_id)
+        if on_site_available
+        else None
+    )
     value["aggregate"] = {
         "active_employees": len(active_scoped),
-        "on_site": len(on_site) if on_site_available else None,
+        "on_site": on_site,
     }
     return DashboardProjection(value)
 
@@ -1084,4 +1124,5 @@ __all__ = [
     "get_coverage_children",
     "get_workforce_analytics",
     "get_workforce_snapshot",
+    "on_site_employee_ids_at_duty_path",
 ]

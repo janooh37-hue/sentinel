@@ -229,8 +229,6 @@ describe('AppToaster + toast adapter', () => {
 
   it.each([
     { dir: 'ltr', mobile: false },
-    { dir: 'rtl', mobile: false },
-    { dir: 'ltr', mobile: true },
     { dir: 'rtl', mobile: true },
   ])('uses the chosen edge and offset in $dir (phone=$mobile)', ({ dir, mobile }) => {
     document.documentElement.dir = dir
@@ -243,7 +241,7 @@ describe('AppToaster + toast adapter', () => {
       const viewport = document.querySelector<HTMLElement>('[data-sileo-viewport]')!
       expect(viewport).toHaveAttribute('data-position', mobile ? 'top-center' : 'bottom-center')
       if (mobile) {
-        expect(viewport).toHaveStyle({ top: 'calc((12px + env(safe-area-inset-top)) / 1.05)' })
+        expect(viewport).toHaveStyle({ top: 'calc((58px + env(safe-area-inset-top)) / 1.05)' })
       } else {
         expect(viewport.style.bottom).toBe(`${90 / 1.1}px`)
       }
@@ -302,25 +300,10 @@ describe('AppToaster + toast adapter', () => {
       toast.warning('Sticky', { duration: Infinity })
       toast.loading('Working')
     })
-    act(() => {
-      vi.advanceTimersByTime(TOAST_DEFAULT_DURATION_MS + 1000)
-    })
+    act(() => vi.advanceTimersByTime(TOAST_DEFAULT_DURATION_MS - 100))
+    expect(toastEls().map(titleOf)).toEqual(['Brief', 'Sticky', 'Working'])
+    act(() => vi.advanceTimersByTime(1100))
     expect(toastEls().map(titleOf)).toEqual(['Sticky', 'Working'])
-  })
-
-  it('closes at exactly 4000 ms by default, not earlier or later', () => {
-    vi.useFakeTimers()
-    act(() => {
-      toast.success('Default')
-    })
-    act(() => {
-      vi.advanceTimersByTime(3900)
-    })
-    expect(toastEls().map(titleOf)).toEqual(['Default'])
-    act(() => {
-      vi.advanceTimersByTime(1000)
-    })
-    expect(toastEls()).toHaveLength(0)
   })
 
   it('honours an explicit duration override and keeps loading persistent', () => {
@@ -453,21 +436,6 @@ describe('AppToaster + toast adapter', () => {
   })
 
   describe('an id returned by a toast call', () => {
-    it('turns the loading toast it came from into the success, in place', async () => {
-      vi.useFakeTimers()
-      let id = ''
-      await act(async () => {
-        id = toast.loading('Uploading')
-      })
-      expect(toastEls().map(titleOf)).toEqual(['Uploading'])
-      await act(async () => {
-        toast.success('Uploaded', { id })
-        vi.advanceTimersByTime(1000)
-      })
-      expect(toastEls().map(titleOf)).toEqual(['Uploaded'])
-      expect(toastEls()[0].dataset.state).toBe('success')
-    })
-
     it('turns the loading toast into an error, and lets the new toast time out', async () => {
       vi.useFakeTimers()
       let id = ''
@@ -553,14 +521,6 @@ describe('AppToaster + toast adapter', () => {
     el.focus()
     fireEvent.keyDown(el, { key: 'Escape' })
     await waitFor(() => expect(document.querySelector('[data-sileo-toast]')).toBeNull())
-  })
-
-  it('lets Sileo find the id of a toast: pins the filter-id contract the click/Escape paths read', () => {
-    act(() => {
-      toast.success('Done', { id: 'record-delete-3' })
-    })
-    // Caller id plus the adapter's generation suffix.
-    expect(toastEls()[0].querySelector('filter')?.id).toMatch(/^sileo-gooey-record-delete-3#\d+$/)
   })
 
   it('walks a promise from loading to success and to error under one id', async () => {

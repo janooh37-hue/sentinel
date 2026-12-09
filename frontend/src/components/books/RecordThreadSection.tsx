@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type BookRead, type BookThreadItem } from '@/lib/api'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { ConfidentialityChip } from './ConfidentialityChip'
 
@@ -22,7 +23,13 @@ function RecordLink({ item }: { item: BookThreadItem }): React.JSX.Element {
   )
 }
 
-export function RecordThreadSection({ book }: { book: BookRead }): React.JSX.Element | null {
+export function RecordThreadSection({
+  book,
+  variant = 'inline',
+}: {
+  book: BookRead
+  variant?: 'inline' | 'dialog'
+}): React.JSX.Element | null {
   const { t } = useTranslation()
   const { has } = useCapabilities()
   const canEdit = has('books.edit') && book.can_write
@@ -50,12 +57,29 @@ export function RecordThreadSection({ book }: { book: BookRead }): React.JSX.Ele
     )
   }
 
+  if (variant === 'dialog' && thread.isPending) {
+    return <p className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">{t('common.loading')}</p>
+  }
+
   const items = thread.data ?? []
-  if (items.length === 0) return null
+  if (items.length === 0) {
+    if (variant === 'dialog') {
+      return (
+        <p className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
+          {t('books.thread.empty')}
+        </p>
+      )
+    }
+    return null
+  }
   const references = items.filter((item) => item.direction === 'outgoing' && item.attached)
 
   return (
-    <div data-print-hide data-testid="record-thread" className="border-b border-hairline bg-surface">
+    <div
+      data-print-hide
+      data-testid="record-thread"
+      className={variant === 'dialog' ? 'bg-surface' : 'border-b border-hairline bg-surface'}
+    >
       {references.length > 0 && (
         <section aria-label={t('books.thread.references')}>
           <h3 className="px-4 py-2 text-[0.8em] font-semibold text-foreground sm:px-5">
@@ -65,16 +89,22 @@ export function RecordThreadSection({ book }: { book: BookRead }): React.JSX.Ele
             {references.map((item) => (
               <li key={item.book_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[0.78em] sm:px-5">
                 <RecordLink item={item} />
-                {item.current_document_id != null && (
-                  <a
-                    href={api.documentDownloadUrl(item.current_document_id, 'pdf')}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-9 items-center rounded-sm px-2 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {t('books.thread.pdf')}
-                  </a>
-                )}
+                {item.current_document_id != null && (() => {
+                  const pdfHref = api.documentDownloadUrl(item.current_document_id, 'pdf')
+                  return (
+                    <a
+                      href={pdfHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        interceptPwaFileClick(e, pdfHref, `${item.ref_number}.pdf`)
+                      }}
+                      className="inline-flex min-h-9 items-center rounded-sm px-2 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {t('books.thread.pdf')}
+                    </a>
+                  )
+                })()}
                 {canEdit && item.can_unlink && (
                   <button
                     type="button"

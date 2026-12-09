@@ -9,14 +9,16 @@
     Usage:
         mng                 # status (default)
         mng status          # service state, health, uptime, version, RAM, URL
+        mng doctor          # read-only diagnosis with next steps (also: docter)
         mng health          # quick up/down + version + uptime
         mng start           # start the service          (elevates if needed)
         mng stop            # stop the service            (elevates if needed)
         mng restart         # restart the service         (elevates if needed)
-        mng build           # rebuild the frontend bundle into backend\app\static
-        mng deploy          # sync deps + backup DB (if due) + build + migrate + smoke check + restart
-        mng update          # git pull; if changed -> sync deps + deploy (skips untouched frontend)
-        mng logs            # tail the service log   (-Tail N, -Stderr)
+        mng build           # rebuild and publish frontend in a non-service checkout
+        mng deploy          # recover or rebuild the checked-out canonical main release
+        mng update          # fetch and verify canonical main, then deploy that exact SHA
+        mng update -Force   # CI gate exception only (also accepted by deploy)
+        mng logs            # app logs (-Source, -Level, -Since, -Tail, -Follow)
         mng open            # open the app in the default browser
         mng help            # this help
 
@@ -30,12 +32,21 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('status', 'health', 'start', 'stop', 'restart', 'build',
-        'deploy', 'update', 'logs', 'open', 'help')]
+    [ValidateSet('status', 'doctor', 'docter', 'health', 'start', 'stop', 'restart', 'build',
+        'deploy', 'update', 'logs', 'warnings', 'errors', 'open', 'help')]
     [string] $Command = 'status',
 
-    [int]    $Tail = 40,        # for `mng logs`
-    [switch] $Stderr,           # `mng logs -Stderr` -> the error log
+    [ValidateRange(0, 5000)]
+    [int] $Tail = 40,
+    [switch] $Stderr,
+    [switch] $Json,
+    [ValidateSet('app', 'stdout', 'stderr', 'events')]
+    [string] $Source = 'app',
+    [ValidateSet('Debug', 'Info', 'Warning', 'Error', 'Critical')]
+    [string] $Level,
+    [string] $Since,
+    [switch] $Follow,
+    [switch] $Force,
     [switch] $FromElevation     # internal: set when relaunched elevated
 )
 
@@ -44,52 +55,79 @@ $ErrorActionPreference = 'Stop'
 # -- Paths / constants --------------------------------------------------------
 $Service     = 'GSSGManager'
 $Root        = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'mng-observability.ps1')
 $FrontendDir = Join-Path $Root 'frontend'
 $StaticDir   = Join-Path $Root 'backend\app\static'
 $DistDir     = Join-Path $FrontendDir 'dist'
-$LogDir      = Join-Path $Root 'data\logs'
-$StdoutLog   = Join-Path $LogDir 'service-stdout.log'
-$StderrLog   = Join-Path $LogDir 'service-stderr.log'
+$ReleaseDir  = Join-Path $Root 'data'
+$ReceiptPath = Join-Path $ReleaseDir 'mng-deploy.json'
+$BundlePath  = Join-Path $ReleaseDir 'mng-frontend.json'
+$Python      = Join-Path $Root 'venv\Scripts\python.exe'
+$GitHubRepo  = 'janooh37-hue/sentinel'
 
 # Free commit (MB) the frontend build needs. `tsc -b` peaks a few hundred MB and
 # `vite build` ~1 GB on this project; 1800 leaves margin for the service and OS.
 $MinBuildMB  = 1800
 
-# Pre-migration DB backups copy the whole data dir (can be multi-GB) and are
-# only needed often enough to bound data loss on a failed migration - reuse a
-# recent one instead of burning disk on every update/deploy. Keep two completed
-# copies available while a new one is being allocated; this host's observed
-# headroom supports three final recovery points.
-$BackupDir        = Join-Path $Root 'data\backups\auto'
-$BackupMaxAgeDays = 7
-$BackupKeep       = 3
-
 # -- Small helpers ------------------------------------------------------------
-function Write-Row($label, $value, $color = 'White') {
-    Write-Host ("  {0,-11}: " -f $label) -NoNewline -ForegroundColor Gray
-    Write-Host $value -ForegroundColor $color
-}
-
-function Get-Port {
-    $envFile = Join-Path $Root '.env'
-    if (Test-Path $envFile) {
-        $m = Select-String -Path $envFile -Pattern '^\s*GSSG_PORT\s*=\s*(\d+)' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($m) { return [int] $m.Matches[0].Groups[1].Value }
+function Use-MngMutation([scriptblock] $Action) {
+    [IO.Directory]::CreateDirectory($ReleaseDir) | Out-Null
+    try {
+        $lock = [IO.File]::Open((Join-Path $ReleaseDir 'mng.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    } catch [IO.IOException] {
+        throw 'Another mng operation holds the release lock, or the lock is unavailable.'
     }
-    if ($env:GSSG_PORT -match '^\d+$') { return [int] $env:GSSG_PORT }
-    return 8765
+    try { & $Action } finally { $lock.Dispose() }
 }
 
-function Format-Uptime([double] $seconds) {
-    if ($seconds -lt 0) { return 'n/a' }
-    $ts = [TimeSpan]::FromSeconds($seconds)
-    if ($ts.TotalDays -ge 1) { return ('{0}d {1}h {2}m' -f [int]$ts.TotalDays, $ts.Hours, $ts.Minutes) }
-    if ($ts.TotalHours -ge 1) { return ('{0}h {1}m' -f $ts.Hours, $ts.Minutes) }
-    if ($ts.TotalMinutes -ge 1) { return ('{0}m {1}s' -f $ts.Minutes, $ts.Seconds) }
-    return ('{0}s' -f [int]$ts.TotalSeconds)
+function Move-MngFile([string] $Temporary, [string] $Destination) {
+    if ([IO.File]::Exists($Destination)) {
+        [IO.File]::Replace($Temporary, $Destination, [NullString]::Value)
+    } else {
+        [IO.File]::Move($Temporary, $Destination)
+    }
 }
 
-function Format-MB([double] $bytes) { return ('{0:N1} MB' -f ($bytes / 1MB)) }
+function Write-MngState([string] $Path, $Value) {
+    $temporary = "$Path.$([Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::WriteAllText($temporary, ($Value | ConvertTo-Json -Depth 9))
+        Move-MngFile $temporary $Path
+    } finally {
+        if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+    }
+}
+
+function Read-MngState([string] $Path) {
+    if ([IO.File]::Exists($Path)) {
+        try { return [IO.File]::ReadAllText($Path) | ConvertFrom-Json }
+        catch { throw 'Invalid mng release metadata; inspect the private data directory before retrying.' }
+    }
+}
+
+function Read-MngBundleState {
+    try { return Read-MngState $BundlePath }
+    catch { return $null } # Rebuild rather than relying on unreadable prior bundle evidence.
+}
+
+function Set-MngStage($Receipt, [string] $Stage, [string] $Detail) {
+    $Receipt.stage = $Stage
+    $Receipt.detail = $Detail
+    $Receipt.updated_utc = [datetime]::UtcNow.ToString('o')
+    Write-MngState $ReceiptPath $Receipt
+    Write-Host "  ${Stage}: $Detail" -ForegroundColor Cyan
+}
+
+function Invalidate-MngReceipt([string] $Reason) {
+    $receipt = Read-MngState $ReceiptPath
+    if ($receipt) {
+        $receipt.listener_pid = $null
+        $receipt.listener_started_utc = $null
+        $receipt.updated_utc = [datetime]::UtcNow.ToString('o')
+        $receipt.detail = $Reason
+        Write-MngState $ReceiptPath $receipt
+    }
+}
 
 function Get-Commit {
     # Windows refuses new page commits once the system-wide commit charge reaches
@@ -120,17 +158,6 @@ function Assert-BuildMemory {
     Write-Host ('  Only {0:N0} MB commit available ({1}% of {2:N0} MB used); build needs ~{3:N0} MB.' -f
         $m.AvailableMB, $m.UsedPct, $m.LimitMB, $MinBuildMB) -ForegroundColor Yellow
 
-    # An idle WSL VM is the largest reclaimable block on this host and is not part
-    # of the product (the app is Windows Python + Word COM). It restarts on next
-    # use, so releasing it costs nothing beyond an idle VM's in-memory state.
-    if (Get-Process -Name 'vmmemWSL', 'vmmem' -ErrorAction SilentlyContinue) {
-        Write-Host '  Releasing the idle WSL VM (wsl --shutdown) ...' -ForegroundColor Yellow
-        try { & wsl.exe --shutdown 2>&1 | Out-Null } catch { }
-        Start-Sleep -Seconds 3
-        $m = Get-Commit
-        Write-Host ('  Reclaimed - {0:N0} MB commit now available.' -f $m.AvailableMB) -ForegroundColor Yellow
-    }
-    if ($m.AvailableMB -ge $MinBuildMB) { return }
 
     $msg = 'not enough memory to build: {0:N0} MB commit available, need ~{1:N0} MB. ' -f $m.AvailableMB, $MinBuildMB
     $msg += 'Close what you can, then rerun: mng deploy. Largest consumers: '
@@ -138,31 +165,6 @@ function Assert-BuildMemory {
     throw $msg
 }
 
-function Get-LatestBackup([string] $destDir) {
-    # Newest gssg-backup-<timestamp> dir under $destDir, or $null if none exist
-    # yet (fresh install) or a custom backup -Dest bypasses this default path.
-    if (-not (Test-Path $destDir)) { return $null }
-    $latest = Get-ChildItem -Path $destDir -Directory -Filter 'gssg-backup-*' -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending | Select-Object -First 1
-    if (-not $latest -or $latest.Name -notmatch 'gssg-backup-(\d{8}-\d{6})') { return $null }
-    $stamp = [datetime]::ParseExact($Matches[1], 'yyyyMMdd-HHmmss', $null)
-    return [pscustomobject]@{ Name = $latest.Name; Age = (Get-Date) - $stamp }
-}
-
-function Get-AppProcesses {
-    # Every python process whose command line runs serve.py (the service's
-    # process + any child worker it spawned).
-    Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -match 'serve\.py' }
-}
-
-function Get-Health([int] $port) {
-    try {
-        return Invoke-RestMethod -Uri ("http://127.0.0.1:{0}/api/v1/system/health" -f $port) -TimeoutSec 4
-    } catch {
-        return $null
-    }
-}
 
 function Test-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -172,19 +174,67 @@ function Test-Admin {
 
 function Assert-Admin([string] $verb) {
     if (Test-Admin) { return }
-    Write-Host "  '$verb' needs administrator rights - relaunching elevated..." -ForegroundColor Yellow
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    if ($FromElevation -or -not [Environment]::UserInteractive -or $session -eq 0 -or
+        $env:SSH_CONNECTION -or $env:SSH_CLIENT -or [Console]::IsInputRedirected -or
+        ([Environment]::GetCommandLineArgs() -like '-NonI*')) {
+        throw "'$verb' needs administrator rights. Run mng from an elevated PowerShell session."
+    }
+    Write-Host "  '$verb' needs administrator rights - waiting for elevated command..." -ForegroundColor Yellow
     $psArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath),
         $verb, '-FromElevation')
-    if ($verb -eq 'logs') {
-        $psArgs += @('-Tail', $Tail)
-        if ($Stderr) { $psArgs += '-Stderr' }
-    }
+    if ($Force -and $verb -in @('deploy', 'update')) { $psArgs += '-Force' }
     try {
-        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $psArgs
+        $child = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $psArgs -Wait -PassThru
     } catch {
-        Write-Host "  Elevation cancelled. Run mng from an admin PowerShell instead." -ForegroundColor Red
+        throw 'Elevation did not start. Run mng from an elevated PowerShell session.'
     }
-    exit
+    exit $child.ExitCode
+}
+
+function Get-MngNssmRegistration([switch] $AllowMissing) {
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Service"
+    try {
+        if ($AllowMissing -and -not (Test-Path -LiteralPath $key -ErrorAction Stop)) { return }
+        Get-ItemProperty -LiteralPath (Join-Path $key 'Parameters') -ErrorAction Stop
+    } catch {
+        throw 'The installed NSSM service registration could not be read. Verify service configuration before retrying.'
+    }
+}
+
+function Test-MngLaunchPath([string] $Actual, [string] $Expected) {
+    if (-not $Actual -or -not [IO.Path]::IsPathRooted($Actual)) { return $false }
+    try {
+        $actualPath = [IO.Path]::GetFullPath($Actual)
+        return ($actualPath.TrimEnd('\', '/') -ieq $Expected.TrimEnd('\', '/'))
+    } catch { return $false }
+}
+
+function Get-MngRegisteredEntrypoint($Registration) {
+    $arguments = [string]$Registration.AppParameters
+    if ($arguments -match '^"([^"]+)"$') { return $Matches[1] }
+    if ($arguments -match '^[^\s"]+$') { return $arguments }
+}
+
+function Get-MngReleaseConfig {
+    $registration = Get-MngNssmRegistration
+    $entrypoint = Get-MngRegisteredEntrypoint $registration
+    $serve = Join-Path $Root 'backend/serve.py'
+    if (-not (Test-MngLaunchPath $registration.AppDirectory $Root) -or
+        -not (Test-MngLaunchPath $registration.Application $Python) -or
+        -not (Test-MngLaunchPath $entrypoint $serve)) {
+        throw 'NSSM does not launch this checkout with its venv and backend/serve.py. Verify Application, AppParameters and AppDirectory.'
+    }
+    if (-not (Test-Path -LiteralPath $Python -PathType Leaf) -or -not (Test-Path -LiteralPath $serve -PathType Leaf)) {
+        throw 'The registered venv Python or backend/serve.py is missing.'
+    }
+    $config = Get-MngConfig -Root $Root -Service $Service
+    if ($config.PortConfigured -ne $true -or $config.Port -lt 1 -or $config.Port -gt 65535 -or
+        -not $config.DataDir -or -not [IO.Path]::IsPathRooted($config.DataDir) -or
+        ($config.Problems | Where-Object { $_ -in @('dotenv_unreadable', 'nssm_settings_unreadable', 'unsupported_service_directory') })) {
+        throw 'Cannot prove the service port and data directory. Check the effective GSSG_PORT/GSSG_DATA_DIR in NSSM or .env.'
+    }
+    return $config
 }
 
 # -- Commands -----------------------------------------------------------------
@@ -249,6 +299,12 @@ function Resolve-GitRemoteUrl([string] $remoteUrl) {
     return $bestReplacement + $remoteUrl.Substring($bestPrefix.Length)
 }
 
+function Assert-CanonicalOrigin([string] $Url) {
+    if ($Url -notmatch '^(?:https://github\.com(?::443)?/|git@github\.com:|ssh://git@github\.com(?::22)?/|ssh://git@ssh\.github\.com:443/)janooh37-hue/sentinel(?:\.git)?/?$') {
+        throw 'Unexpected Git origin. Use the canonical janooh37-hue/sentinel GitHub HTTPS or SSH remote.'
+    }
+}
+
 function Get-UpdateGitAuthentication([string] $remoteUrl) {
     # SSH remotes and local remotes already have their own authentication.
     # HTTPS credentials are only safe to use for this repository's canonical
@@ -297,14 +353,17 @@ function Get-UpdateGitAuthentication([string] $remoteUrl) {
     return [pscustomobject]@{ Username = $username; Token = $token }
 }
 
-function Invoke-AuthenticatedGitPull($authentication) {
+function Invoke-AuthenticatedGitFetch($authentication) {
     $askPassPath = $null
     $askPassCommandPath = $null
     $oldAskPass = $env:GIT_ASKPASS
     $oldTerminalPrompt = $env:GIT_TERMINAL_PROMPT
     $oldUsername = $env:MNG_UPDATE_GIT_USERNAME
     $oldToken = $env:MNG_UPDATE_GIT_TOKEN
+    $refspec = '+refs/heads/main:refs/remotes/origin/main'
+    $fetchArguments = @('fetch', '--no-tags', '--no-recurse-submodules', '--', 'origin', $refspec)
     try {
+        $env:GIT_TERMINAL_PROMPT = '0'
         if ($authentication) {
             $askPassDir = Join-Path ([IO.Path]::GetTempPath()) ('mng-git-' + [Guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $askPassDir -Force | Out-Null
@@ -340,11 +399,9 @@ exit 1
             if ($authentication) {
                 # Disable credential helpers while PAT credentials are active so
                 # stale helpers cannot override the repository PAT.
-                & git -c credential.helper= pull --ff-only 2>&1 | ForEach-Object { Write-Host $_ }
+                & git -c credential.helper= -c http.followRedirects=false @fetchArguments *> $null
             } else {
-                # Preserve the user's configured helper for SSH, local, and
-                # non-HTTPS remotes, matching the historical plain `git pull`.
-                & git pull --ff-only 2>&1 | ForEach-Object { Write-Host $_ }
+                & git @fetchArguments *> $null
             }
             $gitExitCode = $LASTEXITCODE
         } finally {
@@ -362,387 +419,688 @@ exit 1
     return $gitExitCode
 }
 
-function Show-Status {
-    $port = Get-Port
-    $svc  = Get-Service -Name $Service -ErrorAction SilentlyContinue
+function Test-MngSameListener($First, $Second) {
+    return ($First.ListenerPid -gt 0 -and $First.ListenerStartedUtc -and
+        $First.ListenerPid -eq $Second.ListenerPid -and
+        [datetimeoffset]$First.ListenerStartedUtc -eq [datetimeoffset]$Second.ListenerStartedUtc)
+}
 
-    Write-Host ''
-    Write-Host '  GSSG Manager' -ForegroundColor Cyan
 
-    if (-not $svc) {
-        Write-Row 'Service' "$Service (not installed?)" 'Red'
-        Write-Host ''
-        return
-    }
-
-    $running   = $svc.Status -eq 'Running'
-    Write-Row 'Service' $svc.Status ($(if ($running) { 'Green' } else { 'Red' }))
-
-    $health = if ($running) { Get-Health $port } else { $null }
-    if ($health) {
-        Write-Row 'Health' ("ok  (v{0})" -f $health.version) 'Green'
-        Write-Row 'Uptime' (Format-Uptime $health.uptime_seconds)
-    } elseif ($running) {
-        Write-Row 'Health' 'service up, HTTP not responding yet' 'Yellow'
-    } else {
-        Write-Row 'Health' 'down' 'Red'
-    }
-
-    Write-Row 'URL' ("http://localhost:{0}" -f $port) 'Cyan'
-
-    $procs = @(Get-AppProcesses)
-    if ($procs.Count -gt 0) {
-        $ids = ($procs | ForEach-Object { $_.ProcessId }) -join ', '
-        $ram = 0
-        foreach ($p in $procs) {
-            $po = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
-            if ($po) { $ram += $po.WorkingSet64 }
+function Invoke-MngServiceCommand([string] $Verb) {
+    Assert-Admin $Verb
+    Use-MngMutation {
+        if ($Verb -eq 'stop') {
+            Set-MngServiceRunning $false
+            try {
+                Invalidate-MngReceipt 'stop does not verify a release; run mng update to verify it.'
+            } catch {
+                Write-Warning 'Could not invalidate mng release metadata; inspect the private data directory before retrying.'
+            }
+            Write-Host "  $Service stopped."
+            return
         }
-        Write-Row 'PID(s)' $ids
-        Write-Row 'Memory' (Format-MB $ram)
 
-        $listener = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($listener) { Write-Row 'Listening' ("{0}:{1}" -f $listener.LocalAddress, $listener.LocalPort) }
+        $config = Get-MngReleaseConfig
+        if ((Read-MngState $ReceiptPath).result -in @('running', 'failed')) {
+            throw 'An unfinished deployment may have left an unsafe checkout. Recover it with mng deploy or mng update before starting the service.'
+        }
+        $before = Get-MngServiceIdentity -Service $Service -Port $config.Port
+        Invalidate-MngReceipt "$Verb does not verify a release; run mng update to verify it."
+        if ($Verb -eq 'restart') { Set-MngServiceRunning $false }
+        $notBefore = if ($Verb -eq 'restart') { [datetime]::UtcNow } else { [datetime]::MinValue }
+        Set-MngServiceRunning $true
+        $null = Wait-Healthy $config.Port $notBefore $before
+        Show-MngStatus -Root $Root -Service $Service
     }
-
-    Write-Row 'Logs' $LogDir
-    Write-Host ''
 }
 
-function Show-Health {
-    $port = Get-Port
-    $h = Get-Health $port
-    if ($h) {
-        Write-Host ("UP   v{0}   uptime {1}" -f $h.version, (Format-Uptime $h.uptime_seconds)) -ForegroundColor Green
-        exit 0
+
+function Set-MngServiceRunning([bool] $Running) {
+    # Windows PowerShell 5.1 does not load this assembly in an ssh session.
+    Add-Type -AssemblyName System.ServiceProcess
+    $controller = [System.ServiceProcess.ServiceController]::new($Service)
+    try {
+        $desired = if ($Running) { 'Running' } else { 'Stopped' }
+        if ($controller.Status -ne $desired) {
+            Write-Host "  Waiting for $Service to reach $desired ..."
+            if ($Running) {
+                if ($controller.Status -ne 'StartPending') { $controller.Start() }
+            } elseif ($controller.Status -ne 'StopPending') {
+                $controller.Stop()
+            }
+            $controller.WaitForStatus($desired, [timespan]::FromSeconds(30))
+        }
+    } catch {
+        throw "Windows service $Service did not reach $desired; check service events (mng logs -Source events)."
+    } finally {
+        $controller.Dispose()
     }
-    Write-Host ("DOWN   (no response on http://127.0.0.1:{0})" -f $port) -ForegroundColor Red
-    exit 1
 }
 
-function Invoke-Start {
-    Assert-Admin 'start'
-    Write-Host "  Starting $Service ..." -ForegroundColor Cyan
-    Start-Service -Name $Service
-    Wait-Healthy
-    Show-Status
-}
-
-function Invoke-Stop {
-    Assert-Admin 'stop'
-    Write-Host "  Stopping $Service ..." -ForegroundColor Cyan
-    Stop-Service -Name $Service -Force
-    Write-Host '  Stopped.' -ForegroundColor Yellow
-}
-
-function Invoke-Restart {
-    Assert-Admin 'restart'
-    Write-Host "  Restarting $Service ..." -ForegroundColor Cyan
-    Restart-Service -Name $Service -Force
-    Wait-Healthy
-    Show-Status
-}
-
-function Wait-Healthy {
-    $port = Get-Port
-    for ($i = 0; $i -lt 20; $i++) {
-        if (Get-Health $port) { return }
-        Start-Sleep -Milliseconds 500
+function Wait-Healthy([int] $Port, [datetime] $NotBefore, $Previous, [int] $TimeoutMilliseconds = 30000) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $reason = 'the expected service has not opened its listener'
+    while ($clock.ElapsedMilliseconds -lt $TimeoutMilliseconds) {
+        $current = Get-MngServiceIdentity -Service $Service -Port $Port
+        if ($current.State -eq 'Running' -and $current.Owned -eq $true -and
+            $current.ListenerPid -gt 0 -and $current.ListenerStartedUtc) {
+            if ($NotBefore -ne [datetime]::MinValue -and
+                (([datetimeoffset]$current.ListenerStartedUtc).UtcDateTime -lt $NotBefore -or
+                 (Test-MngSameListener $Previous $current))) {
+                $reason = 'the listener is not a fresh service process'
+            } else {
+                $remaining = $TimeoutMilliseconds - $clock.ElapsedMilliseconds
+                if ($remaining -le 0) { break }
+                $probe = Get-MngProbe -Port $Port -TimeoutMilliseconds ([math]::Min(2000, $remaining))
+                $reason = $probe.Detail
+                if ($probe.Ok) {
+                    $after = Get-MngServiceIdentity -Service $Service -Port $Port
+                    if ($clock.ElapsedMilliseconds -lt $TimeoutMilliseconds -and $after.Owned -eq $true -and
+                        $after.State -eq 'Running' -and (Test-MngSameListener $current $after)) { return $after }
+                    $reason = 'the listener changed during the health probe'
+                }
+            }
+        } elseif ($current.ListenerPid -gt 0) {
+            $reason = 'the listener is not confirmed to belong to the Windows service'
+        }
+        $remaining = $TimeoutMilliseconds - $clock.ElapsedMilliseconds
+        if ($remaining -gt 0) { Start-Sleep -Milliseconds ([math]::Min(300, $remaining)) }
     }
+    throw "Readiness failed on port ${Port}: $reason. Check mng logs -Source stderr or events."
+}
+
+function Invoke-ReleaseTool([string] $Program, [string[]] $Arguments, [string] $Operation, [switch] $Capture) {
+    $command = Get-Command -Name $Program -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if (-not $command) { throw "$Operation could not start." }
+    # PS 5.1 surfaces native stderr as ErrorRecords even on exit 0. Only
+    # surface bounded diagnostic codes, never raw pip URLs, arguments, or logs.
+    $ErrorActionPreference = 'Continue'
+    $diagnostics = [Collections.Generic.List[string]]::new()
+    $output = @(& $command.Source @Arguments 2>&1 | ForEach-Object {
+        $line = [string]$_
+        if ($diagnostics.Count -lt 6 -and
+            $line -cmatch '(?:error (TS\d{4,5})\b|\b(ERR_PNPM_[A-Z0-9_]{1,48})\b|^(?:(?:sqlalchemy\.exc\.)?([A-Za-z]{1,24}Error)):|^(ERROR: No matching distribution found)\b)') {
+            foreach ($i in 1..4) {
+                if ($Matches[$i] -and -not $diagnostics.Contains($Matches[$i])) { $diagnostics.Add($Matches[$i]) }
+            }
+        }
+        if ($Capture -and $_ -is [string]) { $_ }
+    })
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        $codes = if ($diagnostics.Count) { ' Diagnostics: ' + ($diagnostics -join ', ') + '.' } else { '' }
+        throw "$Operation failed (exit $exitCode).$codes"
+    }
+    if ($Capture) { return $output -join "`n" }
 }
 
 function Sync-BackendDependencies {
-    $venvPy      = Join-Path $Root 'venv\Scripts\python.exe'
-    $requirements = Join-Path $Root 'requirements.txt'
-    if (-not (Test-Path $venvPy)) { throw "venv python not found at $venvPy" }
-    if (-not (Test-Path $requirements)) { throw "requirements file not found at $requirements" }
-
-    Write-Host '  Syncing backend dependencies (pip install -r requirements.txt) ...' -ForegroundColor Cyan
-    $prevEAP = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        & $venvPy -m pip install --disable-pip-version-check -r $requirements 2>&1 |
-            ForEach-Object { Write-Host "    $_" }
-    } finally {
-        $ErrorActionPreference = $prevEAP
-    }
-    if ($LASTEXITCODE -ne 0) {
-        throw "backend dependency sync failed (exit $LASTEXITCODE) - service not restarted"
-    }
-    Write-Host '  Backend dependencies ready.' -ForegroundColor Green
+    if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'The backend venv Python is missing.' }
+    Invoke-ReleaseTool $Python @('-m', 'pip', 'install', '--no-input', '--disable-pip-version-check',
+        '-r', (Join-Path $Root 'requirements.txt')) 'Backend dependency sync'
 }
 
 function Build-Frontend {
-    # Compiles the frontend into frontend\dist without touching the live
-    # backend\app\static bundle. Deploy/update publish it separately
-    # (Publish-Frontend) only after migrate + smoke check succeed, so a
-    # failure partway through never leaves a newer frontend live against an
-    # older, un-migrated backend ("shipped only the frontend").
-    if (-not (Test-Path (Join-Path $FrontendDir 'node_modules\.bin'))) {
-        throw "frontend\node_modules missing. Run 'pnpm install' in $FrontendDir first."
-    }
     Assert-BuildMemory
-    Write-Host '  Building frontend (pnpm run build) ...' -ForegroundColor Cyan
+    $oldCi = $env:CI
     Push-Location $FrontendDir
     try {
-        # pnpm/vite emit progress and warnings (notably the chunk-size notice)
-        # on stderr. Under the script-wide $ErrorActionPreference='Stop',
-        # PowerShell 5.1 promotes ANY native-command stderr line to a
-        # terminating NativeCommandError — a false "build failed" even when the
-        # build exits 0. Demote stderr to plain output for this call and judge
-        # success solely by the exit code.
-        $prevEAP = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            pnpm run build 2>&1 | ForEach-Object { Write-Host $_ }
-        } finally {
-            $ErrorActionPreference = $prevEAP
+        $env:CI = 'true'
+        $package = Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json
+        $version = Invoke-ReleaseTool 'pnpm' @('--version') 'pnpm version check' -Capture
+        if ($package.packageManager -ne "pnpm@$($version.Trim())") {
+            throw 'Use the pnpm version pinned in frontend/package.json.'
         }
-        if ($LASTEXITCODE -eq 134) {
-            # SIGABRT - V8 aborted on a failed allocation. Report it as memory
-            # rather than letting the native stack trace above stand as the
-            # explanation, because the fix is freeing memory, not the code.
-            $m = Get-Commit
-            throw ('frontend build ran out of memory (node aborted, exit 134); {0:N0} MB commit available now. Free memory and rerun: mng deploy' -f $m.AvailableMB)
-        }
-        if ($LASTEXITCODE -ne 0) { throw "frontend build failed (exit $LASTEXITCODE)" }
+        Invoke-ReleaseTool 'pnpm' @('install', '--frozen-lockfile') 'Frozen frontend dependency install'
+        # dist is staging only. Never touch the active bundle before a complete build.
+        if (Test-Path -LiteralPath $DistDir) { Remove-Item -LiteralPath $DistDir -Recurse -Force }
+        Invoke-ReleaseTool 'pnpm' @('run', 'build') 'Frontend build'
+        return Get-MngBundleEvidence $DistDir
     } finally {
+        $env:CI = $oldCi
         Pop-Location
     }
-    if (-not (Test-Path $DistDir)) { throw "build produced no dist\ at $DistDir" }
 }
 
-function Publish-Frontend {
-    Write-Host '  Copying dist -> backend\app\static ...' -ForegroundColor Cyan
-    if (Test-Path $StaticDir) {
-        Get-ChildItem -Path $StaticDir -Force | Remove-Item -Recurse -Force
-    } else {
-        New-Item -ItemType Directory -Path $StaticDir | Out-Null
+function Get-MngBundleEvidence([string] $Directory) {
+    $indexPath = Join-Path $Directory 'index.html'
+    if (-not (Test-Path -LiteralPath $indexPath -PathType Leaf)) { throw 'The bundle has no index.html.' }
+    $html = [IO.File]::ReadAllText($indexPath)
+    $links = [regex]::Matches($html, '(?:src|href)=["'']/assets/([A-Za-z0-9_.-]+\.(?:js|css))["'']')
+    if (-not ($links | Where-Object { $_.Groups[1].Value.EndsWith('.js') })) {
+        throw 'The bundle index does not reference a JavaScript entry asset.'
     }
-    Copy-Item -Path (Join-Path $DistDir '*') -Destination $StaticDir -Recurse -Force
-    Write-Host '  Build complete.' -ForegroundColor Green
+    $entryAssets = foreach ($link in $links) {
+        $path = 'assets/' + $link.Groups[1].Value
+        $asset = Join-Path $Directory $path
+        if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) { throw "The bundle is missing its entry asset $path." }
+        [pscustomobject]@{ path = $path; sha256 = (Get-FileHash -LiteralPath $asset).Hash }
+    }
+    $files = foreach ($file in Get-ChildItem -LiteralPath $Directory -File -Recurse) {
+        [pscustomobject]@{
+            path = $file.FullName.Substring($Directory.Length + 1).Replace('\', '/')
+            size = $file.Length
+        }
+    }
+    return [pscustomobject]@{
+        index_sha256 = (Get-FileHash -LiteralPath $indexPath).Hash
+        entry_assets = @($entryAssets)
+        files = @($files)
+    }
+}
+
+function Test-MngBundleEvidence([string] $Directory, $Bundle) {
+    if (-not $Bundle.index_sha256 -or -not $Bundle.entry_assets -or -not $Bundle.files) { return $false }
+    foreach ($item in $Bundle.files) {
+        $file = Get-Item -LiteralPath (Join-Path $Directory $item.path) -ErrorAction SilentlyContinue
+        if (-not $file -or $file.PSIsContainer -or $file.Length -ne $item.size) { return $false }
+    }
+    if ((Get-FileHash -LiteralPath (Join-Path $Directory 'index.html')).Hash -ne $Bundle.index_sha256) { return $false }
+    foreach ($item in $Bundle.entry_assets) {
+        if ((Get-FileHash -LiteralPath (Join-Path $Directory $item.path)).Hash -ne $item.sha256) { return $false }
+    }
+    return $true
+}
+
+function Copy-MngBundleFile([string] $RelativePath) {
+    $destination = Join-Path $StaticDir $RelativePath
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
+    $temporary = "$destination.$([Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::Copy((Join-Path $DistDir $RelativePath), $temporary)
+        Move-MngFile $temporary $destination
+    } finally {
+        if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+    }
+}
+
+function Publish-Frontend($Bundle) {
+    $previous = Read-MngBundleState
+    $index = Join-Path $StaticDir 'index.html'
+    $knownPrevious = $previous -and (Test-Path -LiteralPath $index -PathType Leaf) -and
+        $previous.index_sha256 -eq (Get-FileHash -LiteralPath $index).Hash
+    foreach ($file in $Bundle.files) {
+        if ($file.path -ne 'index.html') { Copy-MngBundleFile $file.path }
+    }
+    # All new files are in place before the entry switches. Individual
+    # replacements are atomic on NTFS; never delete the live static tree.
+    Copy-MngBundleFile 'index.html'
+    Write-MngState $BundlePath $Bundle
+
+    # Unrecognized or interrupted publication: keep older hashed chunks once
+    # rather than guessing which previous browser generation still needs them.
+    if ($knownPrevious) {
+        $keep = @{}
+        foreach ($file in @($previous.files) + @($Bundle.files)) { $keep[$file.path] = $true }
+        $assets = Join-Path $StaticDir 'assets'
+        foreach ($file in Get-ChildItem -LiteralPath $assets -File -Recurse) {
+            $relative = $file.FullName.Substring($StaticDir.Length + 1).Replace('\', '/')
+            if ($file.Name -match '-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$' -and -not $keep.ContainsKey($relative)) {
+                Remove-Item -LiteralPath $file.FullName -ErrorAction Continue
+            }
+        }
+    }
+}
+
+function Assert-MngWebEvidence([int] $Port, $Bundle) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $handler.AllowAutoRedirect = $false
+    $client = [Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [timespan]::FromSeconds(4)
+    $client.MaxResponseContentBufferSize = 16MB
+    $digest = [Security.Cryptography.SHA256]::Create()
+    try {
+        $expected = @([pscustomobject]@{ path = ''; sha256 = $Bundle.index_sha256 }) + @($Bundle.entry_assets)
+        foreach ($file in $expected) {
+            $path = '/' + $file.path
+            try {
+                $response = $client.GetAsync("http://127.0.0.1:$Port$path").GetAwaiter().GetResult()
+                try {
+                    $bytes = $response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+                    $type = $response.Content.Headers.ContentType.MediaType
+                    $expectedType = if ($path -eq '/') { '^text/html$' } elseif ($path.EndsWith('.css')) {
+                        '^text/css$'
+                    } else { '^(?:text|application)/(?:javascript|ecmascript)$' }
+                    $hash = [BitConverter]::ToString($digest.ComputeHash($bytes)).Replace('-', '')
+                    if ([int]$response.StatusCode -ne 200 -or $type -notmatch $expectedType -or $hash -ne $file.sha256) {
+                        throw 'unexpected response'
+                    }
+                } finally { $response.Dispose() }
+            } catch {
+                throw "The running app did not serve the expected bundle bytes and MIME at $path."
+            }
+        }
+    } finally {
+        $digest.Dispose()
+        $client.Dispose()
+    }
 }
 
 function Invoke-Build {
-    # Standalone `mng build`: compile and publish immediately (no migrate to
-    # gate on). Deploy/update call Build-Frontend / Publish-Frontend
-    # separately instead of this wrapper.
-    Build-Frontend
-    Publish-Frontend
-}
-
-function Invoke-Migrate {
-    # Apply any pending Alembic migrations so a deploy that ships a new migration
-    # can't leave the live DB behind the code (a mismatch that manifests as
-    # "no such column" 500s once the new code queries the not-yet-added column).
-    # Additive migrations are safe to run while the old code is still serving.
-    $venvPy = Join-Path $Root 'venv\Scripts\python.exe'
-    if (-not (Test-Path $venvPy)) { throw "venv python not found at $venvPy" }
-
-    $recent = Get-LatestBackup $BackupDir
-    if ($recent -and $recent.Age.TotalDays -lt $BackupMaxAgeDays) {
-        # Skipping the backup removes its implicit "DB is reachable and there is
-        # disk headroom" check, so do an explicit RAM check before migrating.
-        Assert-BuildMemory
-        Write-Host ('  Recent backup {0} is {1} old (< {2}d) - skipping a new pre-migration backup.' -f $recent.Name, (Format-Uptime $recent.Age.TotalSeconds), $BackupMaxAgeDays) -ForegroundColor DarkGray
-    } else {
-        # Back up the DB first: once alembic migrates, rolling back means restoring
-        # data, and there is no other automatic copy. The CLI reads data_dir from
-        # settings and copies the DB via SQLite's online-backup API (WAL-safe while
-        # the service is running), pre-prunes completed copies to make room, then
-        # enforces the configured final retention count. The app package only
-        # resolves with backend\ as the working directory.
-        Write-Host '  Backing up the database before migrating ...' -ForegroundColor Cyan
-        Push-Location (Join-Path $Root 'backend')
-        try {
-            # backup_service logs to stderr; same EAP demotion as the alembic call
-            # below, judged by exit code alone.
-            $prevEAP = $ErrorActionPreference
-            $ErrorActionPreference = 'Continue'
-            try {
-                & $venvPy -m app.services.backup_service --keep $BackupKeep 2>&1 | ForEach-Object { Write-Host "    $_" }
-            } finally {
-                $ErrorActionPreference = $prevEAP
+    Use-MngMutation {
+        if (Test-MngWindows) {
+            $registration = Get-MngNssmRegistration -AllowMissing
+            if ($registration) {
+                $entrypoint = Get-MngRegisteredEntrypoint $registration
+                foreach ($path in @($registration.AppDirectory, $registration.Application, $entrypoint)) {
+                    if (-not $path -or -not [IO.Path]::IsPathRooted($path)) {
+                        throw 'Cannot establish that the installed NSSM service uses another checkout. Verify its registration before building.'
+                    }
+                }
+                if ((Test-MngLaunchPath $registration.AppDirectory $Root) -or
+                    (Test-MngLaunchPath $registration.Application $Python) -or
+                    (Test-MngLaunchPath $entrypoint (Join-Path $Root 'backend/serve.py'))) {
+                    throw 'Standalone build cannot publish into the installed service checkout. Run gated mng deploy or mng update.'
+                }
             }
-            if ($LASTEXITCODE -ne 0) { throw "pre-migration backup failed (exit $LASTEXITCODE) - migration aborted; fix the backup error above and rerun" }
-        } finally {
-            Pop-Location
         }
-        Write-Host '  Pre-migration backup complete.' -ForegroundColor Green
+        $bundle = Build-Frontend
+        Invalidate-MngReceipt 'Standalone build changed the bundle without verifying a release.'
+        Publish-Frontend $bundle
+        Write-Host '  Frontend bundle published.'
     }
-
-    Write-Host '  Applying DB migrations (alembic upgrade head) ...' -ForegroundColor Cyan
-    Push-Location $Root
-    try {
-        # alembic logs to stderr; under $ErrorActionPreference='Stop' PS 5.1 would
-        # promote those lines to a terminating error (same gotcha as Invoke-Build).
-        $prevEAP = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            & $venvPy -m alembic upgrade head 2>&1 | ForEach-Object { Write-Host "    $_" }
-        } finally {
-            $ErrorActionPreference = $prevEAP
-        }
-        if ($LASTEXITCODE -ne 0) { throw "alembic upgrade head failed (exit $LASTEXITCODE) - DB not migrated; aborting before restart" }
-    } finally {
-        Pop-Location
-    }
-    Write-Host '  Migrations applied.' -ForegroundColor Green
 }
-function Invoke-SmokeCheck {
-    # Restart is the point of no return: a dead-on-arrival import (syntax error,
-    # bad router wiring) currently takes the service down with it. Building the
-    # FastAPI app exercises every module import and router registration without
-    # touching the DB or binding a port, so it is safe while the service runs.
-    Write-Host '  Smoke-checking backend import (create_app) ...' -ForegroundColor Cyan
-    $venvPy = Join-Path $Root 'venv\Scripts\python.exe'
-    if (-not (Test-Path $venvPy)) { throw "venv python not found at $venvPy" }
+
+function Get-MngMigrationState([string] $DataDir, [switch] $Checkpoint) {
+    $mode = if ($Checkpoint) { '--migration-checkpoint' } else { '--migration-state' }
     Push-Location (Join-Path $Root 'backend')
     try {
-        # The app logs to stderr during startup; same EAP demotion as the
-        # alembic/backup calls, judged by exit code alone.
-        $prevEAP = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            # Importing app.main runs its module-level `app = create_app()`; a
-            # second explicit call would just build (and log) the app twice.
-            & $venvPy -c "import app.main" 2>&1 | ForEach-Object { Write-Host "    $_" }
-        } finally {
-            $ErrorActionPreference = $prevEAP
-        }
-        if ($LASTEXITCODE -ne 0) { throw "backend smoke check failed (exit $LASTEXITCODE) - fix the import error above before restarting the service" }
-    } finally {
-        Pop-Location
-    }
-    Write-Host '  Smoke check passed.' -ForegroundColor Green
+        $payload = Invoke-ReleaseTool $Python @('-X', 'utf8', '-m', 'app.services.backup_service',
+            $mode, '--data-dir', $DataDir) 'Migration state or checkpoint (database state unknown)' -Capture
+        return $payload | ConvertFrom-Json
+    } finally { Pop-Location }
 }
 
-function Invoke-Deploy {
-    Assert-Admin 'deploy'
-    Sync-BackendDependencies
-    Build-Frontend
-    Invoke-Migrate
-    Invoke-SmokeCheck
-    Publish-Frontend
-    Write-Host "  Restarting $Service to load backend changes ..." -ForegroundColor Cyan
-    Restart-Service -Name $Service -Force
-    Wait-Healthy
-    Show-Status
-}
-
-function Invoke-Update {
-    Assert-Admin 'update'
+function Invoke-Migrate([string] $DataDir) {
+    $old = $env:GSSG_DATA_DIR
     Push-Location $Root
     try {
-        Write-Host '  Fetching latest from git ...' -ForegroundColor Cyan
-        $before = (git rev-parse HEAD).Trim()
-        $remoteOutput = @(git config --get remote.origin.url 2>$null)
-        $remoteConfigExitCode = $LASTEXITCODE
-        $remoteUrl = [string]($remoteOutput | Select-Object -First 1)
-        $remoteUrl = $remoteUrl.Trim()
-        if ($remoteConfigExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($remoteUrl)) {
-            throw 'git origin remote is not configured; set origin to the Sentinel repository, then rerun: mng update'
-        }
-        $authentication = Get-UpdateGitAuthentication $remoteUrl
-        $gitExitCode = Invoke-AuthenticatedGitPull $authentication
-        if ($gitExitCode -ne 0) { throw 'git pull failed (resolve manually, then run: mng deploy)' }
-        $after = (git rev-parse HEAD).Trim()
-        # Pathspecs are cwd-relative, so the frontend diff must run while we are
-        # still at the repo root. `git diff --name-only` prints nothing when the
-        # range left frontend/ untouched.
-        $frontendFiles = @(git diff --name-only $before $after -- 'frontend/')
+        $env:GSSG_DATA_DIR = $DataDir
+        Invoke-ReleaseTool $Python @('-m', 'alembic', 'upgrade', 'head') 'Alembic upgrade; database state is unknown'
     } finally {
+        $env:GSSG_DATA_DIR = $old
         Pop-Location
     }
-    if ($before -eq $after) {
-        Write-Host '  Already up to date - nothing to deploy.' -ForegroundColor Green
-        Show-Status
-        return
-    }
-    Write-Host ("  Updated {0} -> {1}. Deploying ..." -f $before.Substring(0, 7), $after.Substring(0, 7)) -ForegroundColor Cyan
-    $builtFrontend = $false
+}
+function Invoke-SmokeCheck {
+    # Import in isolated data before running Alembic.
+    # It exercises imports/router registration, not lifespan or real data.
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('mng-import-' + [Guid]::NewGuid().ToString('N'))
+    $old = $env:GSSG_DATA_DIR
+    Push-Location $Root
     try {
-        Sync-BackendDependencies
-        if ($frontendFiles.Count -eq 0) {
-            # The bundle in backend\app\static already matches this range, and a
-            # rebuild needs commit headroom (see Assert-BuildMemory) for no gain - skip it.
-            Write-Host '  No frontend changes in this range - skipping the frontend build.' -ForegroundColor DarkGray
-        } else {
-            Build-Frontend
-            $builtFrontend = $true
-        }
-        Invoke-Migrate
-        Invoke-SmokeCheck
-        # Publish only after migrate + smoke check succeed, so a failure never
-        # leaves a newer frontend live against an older, un-migrated backend.
-        if ($builtFrontend) { Publish-Frontend }
-    } catch {
-        # The pull already moved the checkout forward. If the build or migration
-        # fails the service keeps serving the PREVIOUS bundle, so the code on disk
-        # is newer than what users see - say so rather than leave a silent mismatch.
-        Write-Host ''
-        Write-Host ('  DEPLOY ABORTED - checkout is now {0} but the service still serves the bundle built from {1}.' -f $after.Substring(0, 7), $before.Substring(0, 7)) -ForegroundColor Red
-        Write-Host '  Nothing was restarted. Fix the error above, then run: mng deploy' -ForegroundColor Red
-        throw
+        $env:GSSG_DATA_DIR = $scratch
+        Invoke-ReleaseTool $Python @('-c', "import sys; sys.path.insert(0, 'backend'); import app.main") 'Backend import smoke check'
+    } finally {
+        $env:GSSG_DATA_DIR = $old
+        Pop-Location
+        if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
     }
-    Restart-Service -Name $Service -Force
-    Wait-Healthy
-    Show-Status
 }
 
-function Show-Logs {
-    $path = if ($Stderr) { $StderrLog } else { $StdoutLog }
-    if (-not (Test-Path $path)) { Write-Host "No log at $path" -ForegroundColor Yellow; return }
-    Write-Host ("==> {0}  (last {1} lines) <==" -f $path, $Tail) -ForegroundColor Cyan
-    Get-Content -Path $path -Tail $Tail
+
+function Get-MngGitHub([string] $Path) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    Invoke-RestMethod -Uri "https://api.github.com/repos/$GitHubRepo/$Path" -Headers @{
+        Accept = 'application/vnd.github+json'
+    } -UserAgent 'sentinel-mng' -TimeoutSec 10 -MaximumRedirection 0 -UseBasicParsing
+}
+
+function Get-MngRequiredChecks([string] $Before) {
+    # Read deployed policy from the committed base, not the working file or
+    # the as-yet-unapproved candidate's version of the rules.
+    $policy = Invoke-ReleaseTool git @('show', "${Before}:.github/rulesets/main.json") 'Read committed main ruleset' -Capture
+    $ruleset = $policy | ConvertFrom-Json
+    $rule = @($ruleset.rules | Where-Object { $_.type -eq 'required_status_checks' })
+    if ($ruleset.name -ne 'main' -or $ruleset.target -ne 'branch' -or $ruleset.enforcement -ne 'active' -or $rule.Count -ne 1) {
+        throw 'The installed main ruleset does not define an active deploy check policy.'
+    }
+    $checks = @($rule[0].parameters.required_status_checks)
+    $names = @{}
+    if ($checks.Count -eq 0) { throw 'The installed main ruleset has no required checks.' }
+    foreach ($check in $checks) {
+        if ($check.context -cnotmatch '^[a-z0-9][a-z0-9-]*$' -or $check.integration_id -ne 15368 -or
+            $names.ContainsKey($check.context)) {
+            throw 'The installed main ruleset contains an invalid or non-Actions deploy context.'
+        }
+        $names[$check.context] = $true
+        $check
+    }
+}
+
+function Assert-CommitGreen([string] $Commit, [string] $Before, [switch] $Force) {
+    $prefix = "Commit $Commit is not green"
+    if ($Force) {
+        Write-Warning "-Force skips CI approval for $Commit only. Checkout and release verification still apply."
+        return
+    }
+    $required = @(Get-MngRequiredChecks $Before)
+    $workflow = 379282472 # .github/workflows/checks.yml in the canonical repository
+    try {
+        $runs = Get-MngGitHub "actions/workflows/$workflow/runs?head_sha=$Commit&branch=main&event=push&per_page=100"
+    } catch { throw "${prefix}: GitHub could not report a canonical push workflow." }
+    $runsList = @($runs.workflow_runs | Where-Object { $_ })
+    if ($runs.total_count -ne 1 -or $runsList.Count -ne 1) {
+        throw "${prefix}: expected exactly one canonical checks push run."
+    }
+    $run = $runsList[0]
+    if ($run.workflow_id -ne $workflow -or $run.path -cne '.github/workflows/checks.yml' -or
+        $run.event -cne 'push' -or $run.head_branch -cne 'main' -or $run.head_sha -cne $Commit -or
+        $run.repository.full_name -ine $GitHubRepo -or $run.head_repository.full_name -ine $GitHubRepo -or
+        [string]$run.id -notmatch '^[1-9]\d*$' -or [string]$run.run_attempt -notmatch '^[1-9]\d*$') {
+        throw "${prefix}: unexpected workflow, repository, SHA or run attempt."
+    }
+    if ($run.status -cne 'completed' -or $run.conclusion -cne 'success') {
+        throw "${prefix}: the canonical checks push run has not completed successfully."
+    }
+    $runPath = "actions/runs/$($run.id)"
+    try {
+        $jobs = Get-MngGitHub "$runPath/jobs?filter=all&per_page=100"
+    } catch { throw "${prefix}: GitHub could not report jobs for the canonical push run." }
+    $list = @($jobs.jobs | Where-Object { $_ })
+    if ($null -eq $jobs.total_count -or $list.Count -ne $jobs.total_count) {
+        throw "${prefix}: GitHub returned an incomplete job list."
+    }
+    # A partial rerun reuses successful jobs from older attempts; only the
+    # newest job for each required name contributes, never an older success.
+    $checkRunUrl = '\A' + [regex]::Escape("https://api.github.com/repos/$GitHubRepo/check-runs/") + '([1-9][0-9]*)\z'
+    foreach ($check in $required) {
+        $name = $check.context
+        $candidates = @($list | Where-Object { $_.name -ceq $name })
+        foreach ($candidate in $candidates) {
+            if ($candidate.run_id -ne $run.id -or $candidate.head_sha -cne $Commit -or
+                [string]$candidate.run_attempt -notmatch '^[1-9]\d*$' -or
+                [long]$candidate.run_attempt -gt [long]$run.run_attempt) {
+                throw "${prefix}: required job $name has unexpected run metadata."
+            }
+        }
+        $ordered = @($candidates | Sort-Object -Property @{ Expression = { [long]$_.run_attempt }; Descending = $true })
+        if ($ordered.Count -gt 1 -and $ordered[0].run_attempt -eq $ordered[1].run_attempt) {
+            throw "${prefix}: required job $name has no unambiguous latest result."
+        }
+        $job = $ordered | Select-Object -First 1
+        if (-not $job -or $job.name -cne $name -or $job.run_id -ne $run.id -or
+            $job.head_sha -cne $Commit -or
+            [string]$job.id -notmatch '^[1-9]\d*$' -or
+            [string]$job.check_run_url -cnotmatch $checkRunUrl) {
+            throw "${prefix}: required job $name is missing or has the wrong source."
+        }
+        $checkRunId = $Matches[1]
+        if ($job.status -cne 'completed' -or $job.conclusion -cne 'success') {
+            throw "${prefix}: required job $name has not succeeded."
+        }
+        try { $result = Get-MngGitHub "check-runs/$checkRunId" }
+        catch { throw "${prefix}: GitHub could not identify the source for required job $name." }
+        if ([string]$result.id -cne $checkRunId -or $result.name -cne $name -or $result.head_sha -cne $Commit -or
+            $result.app.id -ne $check.integration_id -or $result.check_suite.id -ne $run.check_suite_id -or
+            $result.status -cne 'completed' -or $result.conclusion -cne 'success') {
+            throw "${prefix}: required check $name lacks a successful GitHub Actions result for this attempt."
+        }
+    }
+    try { $current = Get-MngGitHub $runPath }
+    catch { throw "${prefix}: GitHub could not confirm the latest attempt." }
+    if ($current.id -ne $run.id -or $current.run_attempt -ne $run.run_attempt -or $current.head_sha -cne $Commit -or
+        $current.check_suite_id -ne $run.check_suite_id -or $current.event -cne 'push' -or
+        $current.head_branch -cne 'main' -or $current.workflow_id -ne $workflow -or
+        $current.status -cne 'completed' -or $current.conclusion -cne 'success') {
+        throw "${prefix}: the push run changed during verification."
+    }
+    Write-Host "  Checks green for $Commit (run $($run.id), attempt $($run.run_attempt))." -ForegroundColor Green
+    return [pscustomobject]@{ run_id = $run.id; attempt = $run.run_attempt }
+}
+
+function Assert-MngCheckout([string] $Expected) {
+    $top = Invoke-ReleaseTool git @('rev-parse', '--show-toplevel') 'Locate the Git checkout' -Capture
+    if (-not (Test-MngLaunchPath $top $Root)) { throw 'Git is not operating on the expected service checkout.' }
+    $branch = Invoke-ReleaseTool git @('symbolic-ref', '--quiet', 'HEAD') 'Read local Git branch' -Capture
+    if ($branch -cne 'refs/heads/main') { throw 'The release checkout must be on the local main branch.' }
+    $dirty = Invoke-ReleaseTool git @('status', '--porcelain=v1', '-uno') 'Check tracked Git paths' -Capture
+    if ($dirty) { throw 'Tracked checkout paths are dirty. Review git status before retrying.' }
+    $head = Invoke-ReleaseTool git @('rev-parse', '--verify', 'HEAD^{commit}') 'Resolve checkout commit' -Capture
+    if ($head -notmatch '^[0-9a-f]{40}$' -or ($Expected -and $head -cne $Expected)) {
+        throw 'The checkout does not match the selected release SHA.'
+    }
+    return $head
+}
+
+function Test-MngBuildOverrides {
+    foreach ($name in '.env', '.env.local', '.env.production', '.env.production.local') {
+        if (Test-Path -LiteralPath (Join-Path $FrontendDir $name)) { return $true }
+    }
+    return [bool](Get-ChildItem Env:VITE_*)
+}
+
+function Test-MngReuseBundle($Receipt, [string] $Target, $Bundle) {
+    if ($Receipt.result -ne 'verified' -or $Receipt.bundle_reusable -ne $true -or
+        $Receipt.last_verified_sha -notmatch '^[0-9a-f]{40}$' -or
+        -not $Bundle -or $Receipt.bundle_manifest_sha256 -ne (Get-FileHash -LiteralPath $BundlePath).Hash -or
+        -not (Test-MngBundleEvidence $StaticDir $Bundle) -or (Test-MngBuildOverrides)) { return $false }
+    $changed = Invoke-ReleaseTool git @('diff', '--name-only', $Receipt.last_verified_sha, $Target, '--',
+        'frontend/', 'backend/templates/vehicle_classes.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+        'package.json', '.npmrc', '.pnpmfile.cjs', 'pnpmfile.cjs', 'patches/') 'Compare frontend build inputs' -Capture
+    return -not $changed
+}
+
+function Test-MngAlreadyVerified($Receipt, [string] $Target, $Config, $Bundle) {
+    if ($Receipt.last_verified_sha -cne $Target -or $Receipt.port -ne $Config.Port -or
+        $Receipt.data_dir -ne $Config.DataDir) { return $false }
+    $listener = Get-MngServiceIdentity -Service $Service -Port $Config.Port
+    if ($listener.Owned -ne $true -or $listener.State -ne 'Running' -or
+        -not (Test-MngSameListener ([pscustomobject]@{
+            ListenerPid = $Receipt.listener_pid; ListenerStartedUtc = $Receipt.listener_started_utc
+        }) $listener)) { return $false }
+    try {
+        if (-not (Get-MngProbe -Port $Config.Port -TimeoutMilliseconds 2000).Ok) { return $false }
+        if ((Get-MngMigrationState $Config.DataDir).migration_needed -ne $false) { return $false }
+        Assert-MngWebEvidence $Config.Port $Bundle
+        $after = Get-MngServiceIdentity -Service $Service -Port $Config.Port
+        return ($after.Owned -eq $true -and $after.State -eq 'Running' -and (Test-MngSameListener $listener $after))
+    } catch { return $false }
+}
+
+
+function Invoke-Update([switch] $Force, [switch] $Deploy) {
+    $verb = if ($Deploy) { 'deploy' } else { 'update' }
+    Assert-Admin $verb
+    Use-MngMutation {
+        Push-Location $Root
+        try {
+            $before = Assert-MngCheckout
+            $config = Get-MngReleaseConfig
+            $remote = Invoke-ReleaseTool git @('config', '--get-all', 'remote.origin.url') 'Read Git origin' -Capture
+            Assert-CanonicalOrigin $remote
+            Assert-CanonicalOrigin (Resolve-GitRemoteUrl $remote)
+            $authentication = Get-UpdateGitAuthentication $remote
+            Write-Host '  Fetching canonical origin/main ...'
+            $fetchCode = Invoke-AuthenticatedGitFetch $authentication
+            if ($fetchCode -ne 0) {
+                throw "Fetch of canonical origin/main failed (exit $fetchCode). Check Git network access, the SSH key/agent or the configured HTTPS credentials."
+            }
+            $main = Invoke-ReleaseTool git @('rev-parse', '--verify', 'refs/remotes/origin/main^{commit}') 'Resolve canonical main SHA' -Capture
+            if ($main -notmatch '^[0-9a-f]{40}$') { throw 'The fetched main ref is not a Git commit.' }
+            $ErrorActionPreference = 'Continue'
+            try {
+                & git merge-base --is-ancestor $before $main *> $null
+                $ancestorResult = $LASTEXITCODE
+            } finally { $ErrorActionPreference = 'Stop' }
+            if ($ancestorResult -ne 0) { throw 'Local main is ahead of or diverged from canonical origin/main (or ancestry could not be verified).' }
+            $target = if ($Deploy) { $before } else { $main }
+            $approval = Assert-CommitGreen $target $before -Force:$Force
+            $null = Assert-MngCheckout $before
+            $previous = Read-MngState $ReceiptPath
+            $bundle = Read-MngBundleState
+            $reuse = -not $Deploy -and (Test-MngReuseBundle $previous $target $bundle)
+            if ($reuse -and $before -ceq $target -and -not $Force -and
+                (Test-MngAlreadyVerified $previous $target $config $bundle)) {
+                Write-Host "  Already verified: $target." -ForegroundColor Green
+                Show-MngStatus -Root $Root -Service $Service
+                return
+            }
+            $receipt = [ordered]@{
+                target_sha = $target; last_verified_sha = $previous.last_verified_sha
+                stage = 'checkout'; result = 'running'; started_utc = [datetime]::UtcNow.ToString('o')
+                updated_utc = $null; detail = $null
+                listener_pid = $null; listener_started_utc = $null
+                ci_forced = [bool]$Force; ci_run = $approval
+                checkpoint = $null; schema_before = $null; schema_after = $null; bundle_manifest_sha256 = $null
+                bundle_reusable = $false
+                port = $config.Port; data_dir = $config.DataDir
+            }
+            $previousListener = Get-MngServiceIdentity -Service $Service -Port $config.Port
+            Set-MngStage $receipt 'stop' "Intent recorded for $target. Stopping the service before modifying its checkout or venv."
+            try {
+                Set-MngServiceRunning $false
+                $stopped = Get-MngServiceIdentity -Service $Service -Port $config.Port
+                if ($stopped.State -ne 'stopped' -or $stopped.ListenerState -ne 'none') {
+                    throw 'SCM or loopback could not confirm that the old service is stopped and its port is free.'
+                }
+                Set-MngStage $receipt 'checkout' 'Using the approved, pinned main SHA.'
+                if ($before -cne $target) {
+                    Invoke-ReleaseTool git @('merge', '--ff-only', '--no-edit', '--', $target) 'Fast-forward to the approved SHA'
+                }
+                $null = Assert-MngCheckout $target
+                Invoke-MngActivation $receipt $config $bundle $previousListener -ReuseBundle:$reuse
+            } catch {
+                $failure = $_.Exception.Message
+                if ($receipt.stage -eq 'migrate') {
+                    try { $receipt.schema_after = (Get-MngMigrationState $config.DataDir).current_revisions }
+                    catch { $receipt.schema_after = $null }
+                    $failure += ' Database state is unknown; inspect the recorded revisions and checkpoint before retrying.'
+                }
+                $receipt.last_verified_sha = $previous.last_verified_sha
+                $receipt.listener_pid = $null
+                $receipt.listener_started_utc = $null
+                $receipt.result = 'failed'
+                Set-MngStage $receipt $receipt.stage $failure
+                throw "Deploy failed at $($receipt.stage): $failure"
+            }
+            Show-MngStatus -Root $Root -Service $Service
+        } finally { Pop-Location }
+    }
+}
+
+function Invoke-MngActivation($Receipt, $Config, $Bundle, $PreviousListener, [switch] $ReuseBundle) {
+    Set-MngStage $Receipt 'dependencies' 'Syncing candidate backend dependencies.'
+    Sync-BackendDependencies
+    if (-not $ReuseBundle) {
+        Set-MngStage $Receipt 'frontend' 'Building the candidate frontend into staging.'
+        $Bundle = Build-Frontend
+    }
+    Set-MngStage $Receipt 'import' 'Checking the candidate app import before migration.'
+    Invoke-SmokeCheck
+    Set-MngStage $Receipt 'schema-check' 'Inspecting active SQLite revisions read-only.'
+    $schema = Get-MngMigrationState $Config.DataDir
+    $Receipt.schema_before = $schema.current_revisions
+    $null = Assert-MngCheckout $Receipt.target_sha
+
+    if ($schema.migration_needed) {
+        Set-MngStage $Receipt 'checkpoint' 'Preparing a DB-only recovery point for pending migrations.'
+        $checkpoint = Get-MngMigrationState $Config.DataDir -Checkpoint
+        if ($checkpoint.database_exists -ne $schema.database_exists -or
+            ($checkpoint.current_revisions -join ',') -cne ($schema.current_revisions -join ',') -or
+            ($checkpoint.candidate_revisions -join ',') -cne ($schema.candidate_revisions -join ',') -or
+            ($checkpoint.database_exists -and -not $checkpoint.checkpoint)) {
+            throw 'SQLite changed before the migration checkpoint could be verified.'
+        }
+        $Receipt.checkpoint = $checkpoint.checkpoint
+        Set-MngStage $Receipt 'migrate' 'Applying pending Alembic migrations; never auto-rolling back.'
+        Invoke-Migrate $Config.DataDir
+    }
+    Set-MngStage $Receipt 'schema-proof' 'Confirming SQLite is at the candidate Alembic head.'
+    $schema = Get-MngMigrationState $Config.DataDir
+    $Receipt.schema_after = $schema.current_revisions
+    if (-not $schema.database_exists -or $schema.migration_needed -ne $false) {
+        throw 'Candidate Alembic head could not be verified.'
+    }
+    if (-not $ReuseBundle) {
+        Set-MngStage $Receipt 'publish' 'Activating the staged bundle.'
+        Publish-Frontend $Bundle
+        $Receipt.bundle_reusable = -not (Test-MngBuildOverrides)
+    }
+    $Receipt.bundle_manifest_sha256 = (Get-FileHash -LiteralPath $BundlePath).Hash
+    if ($ReuseBundle) { $Receipt.bundle_reusable = $true }
+    $currentConfig = Get-MngReleaseConfig
+    if ($currentConfig.Port -ne $Config.Port -or $currentConfig.DataDir -ne $Config.DataDir) {
+        throw 'The service configuration changed before startup.'
+    }
+    Set-MngStage $Receipt 'readiness' 'Starting the service and waiting for a fresh, owned HTTP listener.'
+    $notBefore = [datetime]::UtcNow
+    Set-MngServiceRunning $true
+    $listener = Wait-Healthy $Config.Port $notBefore $PreviousListener
+    Set-MngStage $Receipt 'static-proof' 'Comparing served HTML and entry assets to the expected bundle.'
+    Assert-MngWebEvidence $Config.Port $Bundle
+    $after = Get-MngServiceIdentity -Service $Service -Port $Config.Port
+    $finalConfig = Get-MngReleaseConfig
+    if ($after.Owned -ne $true -or $after.State -ne 'Running' -or -not (Test-MngSameListener $listener $after) -or
+        $finalConfig.Port -ne $Config.Port -or $finalConfig.DataDir -ne $Config.DataDir) {
+        throw 'The listener or service configuration changed during release verification.'
+    }
+    $null = Assert-MngCheckout $Receipt.target_sha
+    $Receipt.listener_pid = $after.ListenerPid
+    $Receipt.listener_started_utc = $after.ListenerStartedUtc
+    $Receipt.last_verified_sha = $Receipt.target_sha
+    $Receipt.result = 'verified'
+    Set-MngStage $Receipt 'complete' "Verified checkout, schema, static assets and running service for $($Receipt.target_sha)."
 }
 
 function Open-App {
-    $port = Get-Port
-    Start-Process ("http://localhost:{0}" -f $port)
+    $config = Get-MngConfig -Root $Root -Service $Service
+    Start-Process ("http://localhost:{0}" -f $config.Port)
 }
 
 function Show-Help {
     Write-Host ''
     Write-Host '  mng - GSSG Manager control' -ForegroundColor Cyan
-    Write-Host ''
-    Write-Host '    mng status      service state, health, uptime, version, RAM, URL'
-    Write-Host '    mng health      quick UP/DOWN check (exit code 0/1)'
-    Write-Host '    mng start       start the service'
-    Write-Host '    mng stop        stop the service'
-    Write-Host '    mng restart     restart the service'
-    Write-Host '    mng build       rebuild frontend bundle -> backend\app\static'
-    Write-Host '    mng deploy      sync deps + backup + build + migrate + smoke check + restart'
-    Write-Host '    mng update      git pull; if changed -> sync deps + deploy (skips untouched frontend)'
-    Write-Host '  update HTTPS remotes use MNG_GIT_USERNAME and MNG_GIT_TOKEN from .env.' -ForegroundColor Gray
-    Write-Host '    mng logs        tail service log   (-Tail N, -Stderr)'
-    Write-Host '    mng open        open the app in the browser'
-    Write-Host ''
-    Write-Host '  start/stop/restart/deploy/update auto-elevate (UAC) when needed.' -ForegroundColor Gray
-    Write-Host '  build uses the committed api.types.ts (no OpenAPI regen) - to refresh' -ForegroundColor Gray
-    Write-Host '  generated types, run scripts\build.ps1 instead.' -ForegroundColor Gray
+    Write-Host '    mng status [-Json]   uptime, RAM, Windows service, readiness and release evidence'
+    Write-Host '    mng doctor [-Json]   read-only checks and next steps (alias: docter; exits 0/1/2)'
+    Write-Host '    mng health [-Json]   quick UP/DOWN check (exit code 0/1)'
+    Write-Host '    mng start / stop / restart   control the Windows service'
+    Write-Host '    mng build       rebuild and publish the frontend in a non-service checkout'
+    Write-Host '    mng deploy      recover or rebuild the checked-out main ancestor, with the same CI gate'
+    Write-Host '    mng update      fetch and approve canonical origin/main; deploy and verify that exact SHA'
+    Write-Host '    mng update -Force   bypass CI only (also accepted by deploy)'
+    Write-Host '    mng logs        app logs; -Source app|stdout|stderr|events, -Level, -Since, -Tail, -Follow'
+    Write-Host '    mng warnings / errors   shortcuts for app warnings and errors; -Stderr selects raw service stderr'
+    Write-Host '  start/stop/restart/deploy/update require an administrator; interactive shells can use UAC.' -ForegroundColor Gray
+    Write-Host '  HTTPS fetches use MNG_GIT_USERNAME and MNG_GIT_TOKEN from .env.' -ForegroundColor Gray
     Write-Host ''
 }
 
 # -- Dispatch -----------------------------------------------------------------
 try {
+    if ($Force -and $Command -notin @('deploy', 'update')) { throw '-Force only bypasses the CI gate for deploy or update.' }
     switch ($Command) {
-        'status'  { Show-Status }
-        'health'  { Show-Health }
-        'start'   { Invoke-Start }
-        'stop'    { Invoke-Stop }
-        'restart' { Invoke-Restart }
-        'build'   { Invoke-Build }
-        'deploy'  { Invoke-Deploy }
-        'update'  { Invoke-Update }
-        'logs'    { Show-Logs }
-        'open'    { Open-App }
-        'help'    { Show-Help }
+        'status' { Show-MngStatus -Root $Root -Service $Service -Json:$Json -Metrics }
+        { $_ -in @('doctor', 'docter') } { exit (Show-MngDoctor -Root $Root -Service $Service -Json:$Json) }
+        'health' { exit (Show-MngHealth -Root $Root -Service $Service -Json:$Json) }
+        { $_ -in @('start', 'stop', 'restart') } { Invoke-MngServiceCommand $Command }
+        'build'  { Invoke-Build }
+        'deploy' { Invoke-Update -Force:$Force -Deploy }
+        'update' { Invoke-Update -Force:$Force }
+        { $_ -in @('logs', 'warnings', 'errors') } {
+            if ($Stderr) {
+                if ($Command -ne 'logs' -or ($PSBoundParameters.ContainsKey('Source') -and $Source -ne 'stderr')) {
+                    throw '-Stderr cannot be combined with another log source.'
+                }
+                $Source = 'stderr'
+            }
+            if ($Command -ne 'logs') {
+                if ($Source -ne 'app' -or $Level) { throw "$Command selects an app log level; use logs to choose other filters." }
+                $Level = if ($Command -eq 'warnings') { 'Warning' } else { 'Error' }
+            }
+            $logArguments = @{ Root = $Root; Service = $Service; Source = $Source; Tail = $Tail; Follow = $Follow }
+            if ($Level) { $logArguments.Level = $Level }
+            if ($Since) { $logArguments.Since = $Since }
+            Show-MngLogs @logArguments
+        }
+        'open' { Open-App }
+        'help' { Show-Help }
     }
 } catch {
-    Write-Host ("  ERROR: {0}" -f $_.Exception.Message) -ForegroundColor Red
-    if ($FromElevation) { Read-Host '  Press Enter to close' }
+    [Console]::Error.WriteLine("  ERROR: $($_.Exception.Message)")
     exit 1
 }
 
-if ($FromElevation) { Read-Host '  Press Enter to close' }

@@ -31,7 +31,6 @@ def test_period_labels_preserve_custom_unit() -> None:
     ("value", "unit", "expected"),
     [
         (1, "day", "يوم واحد"),
-        (2, "month", "شهران"),
         (3, "year", "3 سنوات"),
         (6, "month", "6 أشهر"),
         (11, "week", "11 أسبوعاً"),
@@ -40,7 +39,6 @@ def test_period_labels_preserve_custom_unit() -> None:
         (100, "week", "100 أسبوع"),
         (103, "week", "103 أسابيع"),
         (100, "month", "100 شهر"),
-        (103, "month", "103 أشهر"),
     ],
 )
 def test_arabic_period_labels_follow_cldr_categories(

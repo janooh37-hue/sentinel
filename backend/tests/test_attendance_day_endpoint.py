@@ -102,6 +102,7 @@ def test_shift_code_filter_narrows_the_day(db_session) -> None:
     )
     codes = {row["shift_code"] for row in everything}
     assert codes == {"morning", "night"}, "19 Aug is the rotation's double day"
+    assert len(everything) == 2 * len(fixture.employees)
 
     narrowed = workforce_read_service.list_attendance_day(
         db_session, scope=scope, operational_date=DAY, shift_code="morning"

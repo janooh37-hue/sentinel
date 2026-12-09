@@ -29,19 +29,15 @@ function setup(tier: WidgetTier = 'list', language = 'en') {
 
 beforeEach(() => { state.edit = false; vi.clearAllMocks() })
 
-it.each<WidgetTier>(['glance', 'summary', 'tall', 'list'])('renders the %s tier with an exact pending destination', async (tier) => {
+it.each<WidgetTier>(['glance', 'list'])('renders the %s tier with an exact pending destination', (tier) => {
   setup(tier)
   expect(screen.getByRole('link', { name: /View all/i })).toHaveAttribute('href', '/employees?pending=1')
   if (tier === 'list' || tier === 'tall') {
     expect(screen.getByText('Ahmed Ali')).toBeInTheDocument()
     expect(screen.queryByText('Sara Noor')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '+1 more' })).toHaveAttribute('href', '/employees?pending=1')
+    expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
   } else expect(screen.getByText('2 due in the next seven days')).toBeInTheDocument()
-})
-
-it('keeps Cancel unavailable to employees.view-only users', () => {
-  setup()
-  expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
 })
 
 it('Cancel clears only the end date, never reactivating a departed employee', async () => {

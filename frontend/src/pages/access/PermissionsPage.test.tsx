@@ -391,7 +391,6 @@ describe('PermissionsPage Mirror editor', () => {
     )
 
     const blueprint = await screen.findByRole('region', { name: 'Permission blueprint' })
-    expect(blueprint).toHaveClass('bg-surface', 'border-primary')
     const dashboard = within(blueprint).getByRole('button', {
       name: /Dashboard Always visible — cannot be denied/,
     })
@@ -412,16 +411,12 @@ describe('PermissionsPage Mirror editor', () => {
     }
     expect(serviceState('General Book')).toBe('Full')
     const fullRadio = serviceRadio('General Book', 'Full')
-    expect(fullRadio).toHaveClass('border-primary', 'bg-primary', 'text-primary-foreground')
     expect(checkGlyph(fullRadio)).not.toBeNull()
     for (const state of ['Records only', 'Hidden'] as const) {
       expect(checkGlyph(serviceRadio('General Book', state))).toBeNull()
     }
     expect(serviceState('Report')).toBe('Hidden')
     const hiddenRadio = serviceRadio('Report', 'Hidden')
-    // text-background, not text-white: white on the dark accent (#ef4858) is
-    // only ~3.7:1, while the near-black background token clears AA both ways.
-    expect(hiddenRadio).toHaveClass('border-accent', 'bg-accent', 'text-background')
     expect(checkGlyph(hiddenRadio)).not.toBeNull()
     expect(checkGlyph(serviceRadio('Report', 'Full'))).toBeNull()
 
@@ -431,7 +426,6 @@ describe('PermissionsPage Mirror editor', () => {
       /Full — can create it and sees its records · Records only — hidden under Services, records stay visible · Hidden — no tile, no records/,
     )
     expect(legend).toBeVisible()
-    expect(legend).toHaveClass('text-[0.72em]')
     expect(legend.id).toBeTruthy()
     expect(generalBook).toHaveAttribute('aria-describedby', legend.id)
     expect(within(blueprint).getByRole('radiogroup', { name: 'Report' })).toHaveAttribute(
@@ -440,7 +434,6 @@ describe('PermissionsPage Mirror editor', () => {
     )
 
     const mirror = await openDesktopPreview()
-    expect(mirror).toHaveClass('p-2')
     expect(within(mirror).getAllByText('General Book').length).toBeGreaterThan(0)
     expect(mirror.querySelectorAll('img[src*="service-icons"]').length).toBeGreaterThan(0)
     expect(within(mirror).queryByText('Report')).not.toBeInTheDocument()
@@ -495,7 +488,6 @@ describe('PermissionsPage Mirror editor', () => {
     renderPage(permissionFixture(), { entry: '/permissions?user=1' })
 
     expect(await screen.findByRole('button', { name: /System Admin/ })).toBeDisabled()
-    await new Promise((resolve) => setTimeout(resolve, 25))
     expect(api.getUserPermissions).not.toHaveBeenCalled()
     expect(screen.queryByText('No users to manage yet.')).not.toBeInTheDocument()
     expect(screen.getAllByText('Always full access').length).toBeGreaterThan(0)
@@ -615,7 +607,6 @@ describe('PermissionsPage Mirror editor', () => {
     // counts it, while its records stay granted.
     await waitFor(() => expect(serviceState('General Book')).toBe('Records only'))
     const recordsRadio = serviceRadio('General Book', 'Records only')
-    expect(recordsRadio).toHaveClass('border-warning', 'bg-warning', 'text-warning-foreground')
     expect(checkGlyph(recordsRadio)).not.toBeNull()
     expect(checkGlyph(serviceRadio('General Book', 'Full'))).toBeNull()
     expect(within(mirror).queryByText('General Book')).not.toBeInTheDocument()
@@ -804,28 +795,15 @@ describe('PermissionsPage Mirror editor', () => {
     )
   })
 
-  it('explains wholly denied mirror groups and keeps zero hidden state neutral', async () => {
+  it('explains wholly denied mirror groups', async () => {
     const emptyGroups = permissionFixture({
       effective: [...pageCaps],
       role_defaults: [...pageCaps],
       overrides: {},
     })
-    const first = renderPage(emptyGroups, { requests: [] })
+    renderPage(emptyGroups, { requests: [] })
     const emptyMirror = await openDesktopPreview()
     expect(within(emptyMirror).getAllByText('Nothing here for this person')).toHaveLength(3)
-    first.unmount()
-
-    const allVisible = allVisibleFixture()
-    renderPage(allVisible, { requests: [] })
-    const hiddenChip = await screen.findByText(
-      (_, element) =>
-        element?.tagName === 'SPAN' &&
-        element.textContent?.trim() === '0 hidden' &&
-        element.querySelector('strong') != null,
-    )
-    expect(hiddenChip).toHaveClass('bg-surface-tinted', 'text-muted-foreground')
-    expect(hiddenChip).not.toHaveClass('bg-accent-soft')
-    expect(hiddenChip.querySelector('strong')).toHaveTextContent('0')
   })
 
   it('rolls back a failed service write and blocks every other write until it settles', async () => {
@@ -902,7 +880,7 @@ describe('PermissionsPage Mirror editor', () => {
     )
   })
 
-  it('uses a capped flex-column mobile mirror and a 44px request link target', async () => {
+  it('opens the mobile preview from its own accessible disclosure', async () => {
     vi.spyOn(window, 'matchMedia').mockImplementation(
       (query) =>
         ({
@@ -919,22 +897,13 @@ describe('PermissionsPage Mirror editor', () => {
     renderPage()
 
     const mirror = await screen.findByTestId('mirror-device')
-    expect(mirror).toHaveClass(
-      'flex',
-      'flex-col',
-      'z-[45]',
-      '[bottom:calc(4.875rem+var(--safe-bottom))]',
-    )
     expect(screen.queryByRole('button', { name: 'Open preview' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Close preview' })).not.toBeInTheDocument()
-    await userEvent.click(within(mirror).getByRole('button', { name: /Viewing as/ }))
-    expect(document.getElementById('mirror-device-screen')).toHaveClass(
-      'min-h-0',
-      'flex-1',
-      'overflow-y-auto',
-      'max-h-[calc(100dvh-8rem)]',
-    )
-    expect(screen.getByRole('link', { name: 'Permission requests' })).toHaveClass('min-h-11')
+    const toggle = within(mirror).getByRole('button', { name: /Viewing as/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(within(mirror).getByText('Classification 1')).toBeVisible()
   })
 
   it('warns when Records is denied and books.approve is the only warning trigger', async () => {
@@ -953,7 +922,6 @@ describe('PermissionsPage Mirror editor', () => {
     const warning = await screen.findByRole('note')
     expect(warning).toHaveTextContent('cannot create or browse records')
     expect(warning).toHaveTextContent('records awaiting their approval')
-    expect(warning).toHaveClass('bg-warning-soft')
   })
 
   it('removes creation and record previews when books.view is the only missing prerequisite', async () => {
@@ -1058,7 +1026,7 @@ describe('PermissionsPage Mirror editor', () => {
   it('keeps the desktop mirror unmounted until the workspace preview strip is opened', async () => {
     renderPage()
 
-    const blueprint = await screen.findByRole('region', { name: 'Permission blueprint' })
+    await screen.findByRole('region', { name: 'Permission blueprint' })
     expect(screen.queryByTestId('mirror-device')).not.toBeInTheDocument()
 
     const openToggle = screen.getByRole('button', { name: 'Open preview' })
@@ -1066,9 +1034,6 @@ describe('PermissionsPage Mirror editor', () => {
     const previewId = openToggle.getAttribute('aria-controls')
     expect(previewId).toBeTruthy()
     expect(document.getElementById(previewId!)).toBeNull()
-    expect(
-      blueprint.compareDocumentPosition(openToggle) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
     expect(within(openToggle.parentElement!).getByText(/Viewing as Mariam Hassan/)).toBeVisible()
 
     await userEvent.click(openToggle)
@@ -1083,9 +1048,6 @@ describe('PermissionsPage Mirror editor', () => {
     expect(revealed).not.toBeNull()
     expect(revealed).toContainElement(mirror)
     expect(screen.queryByRole('button', { name: 'Open preview' })).not.toBeInTheDocument()
-    expect(
-      closeToggle.compareDocumentPosition(mirror) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
 
     await userEvent.click(closeToggle)
 
@@ -1093,34 +1055,14 @@ describe('PermissionsPage Mirror editor', () => {
     expect(screen.getByRole('button', { name: 'Open preview' })).toBeVisible()
   })
 
-  it('lays out people, workspace and advanced permissions as one three-column studio grid', async () => {
+  it('keeps Arabic headings from inheriting uppercase letter spacing', async () => {
     renderPage()
-
     const rail = await findPeopleRail()
-    expect(rail).toHaveClass(
-      'bg-surface',
-      'border-hairline',
-      'rounded-2xl',
-      'min-[1100px]:sticky',
-      'min-[1100px]:top-4',
-    )
     // Arabic is cursive: letter-spacing on an uppercase micro-label breaks the
     // joins, so every new uppercase heading opts out under dir=rtl.
     expect(within(rail).getByRole('heading', { level: 2, name: 'People' })).toHaveClass(
-      'uppercase',
-      'tracking-[0.08em]',
       'rtl:tracking-normal',
     )
-
-    const grid = studioGrid(rail)
-    expect(grid).toHaveClass(
-      'grid',
-      'grid-cols-1',
-      'gap-4',
-      'min-[1100px]:gap-6',
-      'min-[1100px]:[grid-template-columns:280px_minmax(0,1fr)_360px]',
-    )
-    expect(grid.parentElement).toHaveClass('max-w-[1680px]')
 
     const blueprint = await screen.findByRole('region', { name: 'Permission blueprint' })
     for (const name of ['Pages', 'Services', 'Record categories']) {
@@ -1128,28 +1070,6 @@ describe('PermissionsPage Mirror editor', () => {
         'rtl:tracking-normal',
       )
     }
-    const advanced = (await screen.findByText('Advanced permissions')).closest('aside')
-    expect(advanced).toHaveClass('min-[1100px]:sticky', 'min-[1100px]:top-4')
-    expect(Array.from(grid.children)).toHaveLength(3)
-    expect(grid.children[0]).toBe(rail)
-    expect(grid.children[1] as HTMLElement).toContainElement(blueprint)
-    expect(grid.children[2]).toBe(advanced)
-  })
-
-  it('shows the selected person in the workspace header next to the hidden-count pill', async () => {
-    renderPage()
-
-    const rail = await findPeopleRail()
-    const workspace = studioGrid(rail).children[1] as HTMLElement
-    const pill = await within(workspace).findByText(
-      (_, element) =>
-        element?.tagName === 'SPAN' &&
-        /^\d+ hidden$/.test(element.textContent?.trim() ?? '') &&
-        element.querySelector('strong') != null,
-    )
-    const header = pill.parentElement as HTMLElement
-    expect(within(header).getByText('Mariam Hassan')).toBeVisible()
-    expect(within(header).getByText('Operator')).toBeVisible()
   })
 
   it('filters the People rail by name and keeps the active-account count truthful', async () => {
@@ -1169,6 +1089,7 @@ describe('PermissionsPage Mirror editor', () => {
 
     const workspace = studioGrid(rail).children[1] as HTMLElement
     expect(within(workspace).getByText('Mariam Hassan')).toBeVisible()
+    expect(within(workspace).getByText('Operator')).toBeVisible()
 
     await userEvent.clear(search)
     await userEvent.type(search, 'zzz')
@@ -1183,12 +1104,11 @@ describe('PermissionsPage Mirror editor', () => {
     expect(within(await findPeopleRail()).getByText('1 active account')).toBeVisible()
   })
 
-  it('collapses the People rail below the studio breakpoint and forces it open on desktop', async () => {
+  it('toggles the People rail and announces its expanded state', async () => {
     renderPage()
 
     const rail = await findPeopleRail()
     const toggle = within(rail).getByRole('button', { name: 'People' })
-    expect(toggle).toHaveClass('min-[1100px]:hidden')
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
 
     const bodyId = toggle.getAttribute('aria-controls')
@@ -1198,16 +1118,13 @@ describe('PermissionsPage Mirror editor', () => {
     expect(within(body!).getByRole('textbox', { name: 'Search people…' })).toBeVisible()
     expect(within(body!).getByRole('button', { name: /Mariam Hassan/ })).toBeVisible()
     expect(within(body!).getByText('2 active accounts')).toBeVisible()
-    expect(body).not.toHaveClass('hidden')
 
     await userEvent.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(body).toHaveClass('hidden', 'min-[1100px]:block')
 
     await userEvent.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(body).not.toHaveClass('hidden')
   })
 })

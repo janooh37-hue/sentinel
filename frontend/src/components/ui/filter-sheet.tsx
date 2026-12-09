@@ -8,13 +8,18 @@
  * the start-edge `Sheet` wrapper, which only slides horizontally.
  */
 
+import { useState } from 'react'
 import * as RadixDialog from '@radix-ui/react-dialog'
 import { SlidersHorizontal, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { useSwipeDownDismiss } from '@/lib/useSwipeDownDismiss'
 import { cn } from '@/lib/utils'
 
 interface FilterSheetProps {
+  open?: boolean
+  defaultOpen?: boolean
+  onOpenChange?: (open: boolean) => void
   /** Title shown in the sheet header. */
   title: string
   /** Trigger button label. */
@@ -28,6 +33,9 @@ interface FilterSheetProps {
 }
 
 export function FilterSheet({
+  open: controlledOpen,
+  defaultOpen = false,
+  onOpenChange,
   title,
   triggerLabel,
   activeCount,
@@ -35,9 +43,16 @@ export function FilterSheet({
   footer,
 }: FilterSheetProps): React.JSX.Element {
   const { t } = useTranslation()
+  const [internalOpen, setInternalOpen] = useState(defaultOpen)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next)
+    onOpenChange?.(next)
+  }
+  const swipe = useSwipeDownDismiss(() => setOpen(false))
 
   return (
-    <RadixDialog.Root>
+    <RadixDialog.Root open={open} onOpenChange={setOpen}>
       <RadixDialog.Trigger asChild>
         <button
           type="button"
@@ -76,33 +91,35 @@ export function FilterSheet({
           )}
           aria-modal
         >
-          {/* grabber */}
-          <span
-            aria-hidden
-            className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-hairline"
-          />
+          <div {...swipe} className="shrink-0 touch-none">
+            {/* grabber */}
+            <span
+              aria-hidden
+              className="mx-auto mt-2.5 block h-1 w-10 shrink-0 rounded-full bg-hairline"
+            />
 
-          {/* header */}
-          <header className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-3">
-            <RadixDialog.Title className="text-[0.95em] font-semibold text-foreground">
-              {title}
-            </RadixDialog.Title>
-            <RadixDialog.Close asChild>
-              <button
-                type="button"
-                aria-label={t('common.close')}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground"
-              >
-                <X className="h-4 w-4" strokeWidth={1.8} />
-              </button>
-            </RadixDialog.Close>
-          </header>
+            {/* header */}
+            <header className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-3">
+              <RadixDialog.Title className="text-[0.95em] font-semibold text-foreground">
+                {title}
+              </RadixDialog.Title>
+              <RadixDialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label={t('common.close')}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.8} />
+                </button>
+              </RadixDialog.Close>
+            </header>
+          </div>
 
           {/* scrollable body */}
-          <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 last:pb-[calc(1rem+var(--safe-bottom))]">{children}</div>
 
           {footer && (
-            <footer className="border-t border-hairline px-5 py-3">{footer}</footer>
+            <footer className="shrink-0 border-t border-hairline px-5 pt-3 pb-[calc(0.75rem+var(--safe-bottom))]">{footer}</footer>
           )}
         </RadixDialog.Content>
       </RadixDialog.Portal>

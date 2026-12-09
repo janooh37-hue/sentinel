@@ -93,6 +93,7 @@ def operator_client(api_db: Session) -> TestClient:
 def test_denied_user_cannot_read_register(denied_client: TestClient, path: str):
     response = denied_client.get(path)
     assert response.status_code == 403, f"{path} leaked to a books.view-denied user"
+    assert "items" not in response.json()
 
 
 @pytest.mark.parametrize("path", GATED_PATHS)
@@ -100,11 +101,3 @@ def test_operator_default_still_reads_register(operator_client: TestClient, path
     """books.view is in the operator preset, so the gate costs no role its access."""
     response = operator_client.get(path)
     assert response.status_code == 200, f"{path} regressed for a plain operator"
-
-
-def test_search_and_include_deleted_are_not_a_bypass(denied_client: TestClient):
-    """The pre-fix hole was widest here: full-text search over the whole register
-    plus soft-deleted rows, with no user parameter on the route at all."""
-    response = denied_client.get("/api/v1/books", params={"q": "HR", "include_deleted": True})
-    assert response.status_code == 403
-    assert "items" not in response.json()

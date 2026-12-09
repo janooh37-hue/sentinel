@@ -289,11 +289,11 @@ export function SignaturePlacementPage(): React.JSX.Element {
       }
     />
   ) : (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row">
-      {/* On a phone the controls stack below, so the canvas keeps most of the
-          screen height instead of shrinking to the space they leave. */}
+    <div className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-4 md:flex-row">
+      {/* On a phone the controls stack below, so cap the canvas at 56dvh to keep
+          placement/confirm controls visible without excessive scrolling. */}
       <div
-        className="flex min-h-[70svh] flex-1 justify-center overflow-auto rounded-xl border border-hairline bg-surface p-4 md:min-h-0"
+        className="flex max-h-[56dvh] min-h-[40dvh] flex-1 justify-center overflow-auto rounded-xl border border-hairline bg-surface p-3 md:max-h-none md:min-h-0 md:p-4"
         style={{ direction: 'ltr' }}
       >
         <div className="w-full">
@@ -327,7 +327,7 @@ export function SignaturePlacementPage(): React.JSX.Element {
                 type="button"
                 onClick={() => setSelectedId(s.id)}
                 className={cn(
-                  'rounded-md px-2.5 py-1 text-[0.78em] font-medium',
+                  'rounded-md px-2.5 py-1 text-[0.78em] font-medium pointer-coarse:min-h-[44px]',
                   s.id === selected?.id
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-muted',
@@ -418,21 +418,21 @@ function PlacementShell({
   const { t } = useTranslation()
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="flex flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex shrink-0 items-center gap-3 border-b border-hairline px-4 py-3 md:px-6">
+      <header className="flex shrink-0 items-center gap-2.5 border-b border-hairline px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted"
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted pointer-coarse:min-h-[44px] sm:min-h-0"
         >
           <ArrowLeft className={cn('h-4 w-4', isAr && 'rotate-180')} />
           {t('signaturePlacement.back')}
         </button>
         <div className="min-w-0">
-          <h1 className="truncate text-lg font-bold tracking-tight text-foreground">{title}</h1>
-          <p className="text-[0.78em] text-muted-foreground">{t('signaturePlacement.scopeNote')}</p>
+          <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">{title}</h1>
+          <p className="hidden text-[0.78em] text-muted-foreground sm:block">{t('signaturePlacement.scopeNote')}</p>
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-4 md:p-6">{body}</div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3 sm:p-6">{body}</div>
     </div>
   )
 }
@@ -899,12 +899,13 @@ function PlacementControls({
           type="button"
           variant="outline"
           size="sm"
+          className="pointer-coarse:min-h-[44px]"
           disabled={!canReset || !previewReady || saving}
           onClick={onReset}
         >
           {t('signaturePlacement.reset')}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-[44px]" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
         <Button
@@ -912,7 +913,7 @@ function PlacementControls({
           size="sm"
           disabled={!dirty || saving || !previewReady}
           onClick={onSave}
-          className="ms-auto"
+          className="ms-auto pointer-coarse:min-h-[44px]"
         >
           {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('signaturePlacement.save')}
         </Button>

@@ -127,7 +127,7 @@ export function ScanBackDock(): React.JSX.Element | null {
         // No gap: the open body and the pill are one toast shape.
         'scanback-dock fixed z-30 flex flex-col items-end end-4',
         // This dock rests above the mobile BottomTabBar, independently of toasts.
-        '[--dock-rest:calc(5.5rem+var(--safe-bottom))] md:[--dock-rest:1.5rem]',
+        '[--dock-rest:calc(var(--mobile-dock-h)+0.75rem)] md:[--dock-rest:max(1.5rem,var(--safe-bottom))]',
         'bottom-[var(--dock-rest)]',
       )}
     >

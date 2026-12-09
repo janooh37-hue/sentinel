@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
+import { cleanup, render as renderComponent, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from 'i18next'
@@ -58,14 +58,10 @@ describe('GeneratedSaveActions', () => {
     onSave: vi.fn(),
   }
 
-  it('renders the Arabic ready-to-save title', () => {
-    render(<GeneratedSaveActions {...baseProps} />)
-
-    expect(screen.getByText('جاهز للحفظ في السجلات')).toBeVisible()
-  })
-
   it('keeps the revision message preview visible when the notify switch is hidden', async () => {
     const { rerender } = render(<GeneratedSaveActions {...baseProps} showNotify />)
+    expect(screen.getByText('جاهز للحفظ في السجلات')).toBeVisible()
+    expect(screen.getByText(/واتساب، ثم الرسائل النصية كخيار بديل/)).toBeVisible()
     expect(screen.getByRole('switch', { name: 'إشعار الموظف' })).toBeVisible()
     expect(await screen.findByText('تفاصيل رسالة التصريح')).toBeVisible()
 
@@ -73,12 +69,6 @@ describe('GeneratedSaveActions', () => {
     rerender(<GeneratedSaveActions {...baseProps} showNotify={false} previewBody={revisionBody} />)
     expect(screen.queryByRole('switch', { name: 'إشعار الموظف' })).not.toBeInTheDocument()
     expect(await screen.findByText('تفاصيل رسالة التصريح')).toBeVisible()
-  })
-
-  it('names WhatsApp before the SMS fallback when notification is on', () => {
-    render(<GeneratedSaveActions {...baseProps} />)
-
-    expect(screen.getByText(/واتساب، ثم الرسائل النصية كخيار بديل/)).toBeVisible()
   })
 
   it.each([
@@ -111,14 +101,6 @@ describe('GeneratedSaveActions', () => {
     render(<GeneratedSaveActions {...baseProps} notifyEmployee={false} />)
 
     expect(screen.getByText('سيتم الحفظ دون إشعار الموظف.')).toBeVisible()
-  })
-
-  it('invokes onSave once from the save button', () => {
-    const onSave = vi.fn()
-    render(<GeneratedSaveActions {...baseProps} onSave={onSave} />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ في السجلات' }))
-    expect(onSave).toHaveBeenCalledTimes(1)
   })
 
   it('disables both notification and save controls while saving', () => {

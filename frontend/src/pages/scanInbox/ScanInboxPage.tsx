@@ -42,15 +42,15 @@ export function ScanInboxPage(): React.JSX.Element {
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
-      <div className="mx-auto w-full max-w-[820px] flex-1 px-4 pb-10 pt-6 md:px-8">
-        <header className="mb-6">
-          <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+      <div className="mx-auto w-full max-w-[820px] flex-1 px-3 pb-10 pt-3 sm:px-6 sm:pt-6 md:px-8">
+        <header className="mb-3 sm:mb-6">
+          <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:block">
             {t('scanInbox.eyebrow')}
           </div>
-          <h2 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
+          <h2 className="text-[1.3em] font-bold tracking-tight text-foreground sm:mt-1 sm:text-[1.7em]">
             {t('scanInbox.pageTitle')}
           </h2>
-          <div className="mt-1 text-[0.86em] text-muted-foreground">
+          <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
             {t('scanInbox.pageSubtitle')}
           </div>
         </header>
@@ -64,7 +64,7 @@ export function ScanInboxPage(): React.JSX.Element {
             {t('scanInbox.empty')}
           </p>
         ) : (
-          <div className="flex flex-col gap-8">
+          <div className="flex flex-col gap-5 sm:gap-8">
             {SECTIONS.map(({ key, states }) => {
               const group = items.filter((i) => states.includes(i.state))
               if (group.length === 0) return null

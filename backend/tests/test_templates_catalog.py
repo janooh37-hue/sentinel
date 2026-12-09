@@ -9,16 +9,11 @@ from app.core.form_kind import SERVICE_ALIASES
 from app.services import notify_format, template_service
 
 
-def test_companions_excluded_from_listing():
-    ids = {m.id for m in template_service.list_templates().items}
-    assert "Leave Undertaking" not in ids
-    assert "Resignation Declaration" not in ids
-
-
 def test_non_companions_all_listed() -> None:
     ids = {m.id for m in template_service.list_templates().items}
     expected = set(TEMPLATE_FILES) - set(COMPANION_TEMPLATE_IDS) - set(SERVICE_ALIASES)
     assert ids == expected
+    assert ids.isdisjoint({"Leave Undertaking", "Resignation Declaration"})
 
 
 def test_aliased_template_is_hidden_but_still_generatable() -> None:
@@ -144,10 +139,3 @@ def test_every_auto_notifying_template_publishes_capability():
 def test_non_notifying_word_templates_publish_false():
     assert template_service.get_template_fields("General Book").meta.notifies_employee is False
     assert template_service.get_template_fields("Report").meta.notifies_employee is False
-
-
-def test_auto_notify_capability_is_union_of_mapped_and_special_routes():
-    assert (
-        frozenset(set(notify_format.TEMPLATE_EVENTS) | set(notify_format.SPECIAL_TEMPLATE_ROUTES))
-        == notify_format.AUTO_NOTIFY_TEMPLATE_IDS
-    )

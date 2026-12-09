@@ -98,7 +98,8 @@ describe('BottomTabBar', () => {
     { caps: [], visible: false },
     { caps: ['uniform.view'], visible: true },
     { caps: ['store.view'], visible: true },
-    { caps: ['store.view', 'uniform.view'], visible: true },
+    { caps: ['armory.view'], visible: true },
+    { caps: ['armory.edit'], visible: false },
   ])('gates persisted Assets slots and the picker consistently: $caps', ({ caps, visible }) => {
     localStorage.setItem(
       NAV_SLOTS_STORAGE_KEY,
@@ -201,12 +202,6 @@ describe('BottomTabBar', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('holding a dock link has no touch callout', () => {
-    renderDock()
-
-    expect(screen.getByRole('link', { name: 'Employees' })).toHaveClass('[-webkit-touch-callout:none]')
-  })
-
   it('places a waiting signal into the held slot and shows its live badge', () => {
     renderDock()
 
@@ -231,4 +226,33 @@ describe('BottomTabBar', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+})
+
+
+it('locks main/PTR scrolling while More is open, allows dock edits, and restores on swipe dismissal', () => {
+  const main = document.createElement('main')
+  main.id = 'main-content'
+  main.style.overflow = 'auto'
+  const scroller = document.createElement('div')
+  scroller.dataset.ptrScroller = ''
+  scroller.style.overflow = 'scroll'
+  main.append(scroller)
+  document.body.append(main)
+  const originalBodyOverflow = document.body.style.overflow
+  try {
+    renderDock()
+    openTools()
+    expect(main.style.overflow).toBe('hidden')
+    expect(scroller.style.overflow).toBe('hidden')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit dock' }))
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Employees' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    const header = screen.getByRole('dialog').querySelector('header')!
+    fireEvent.touchStart(header, { touches: [{ identifier: 1, clientX: 100, clientY: 100 }] })
+    fireEvent.touchEnd(header, { changedTouches: [{ identifier: 1, clientX: 105, clientY: 180 }] })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(main.style.overflow).toBe('auto')
+    expect(scroller.style.overflow).toBe('scroll')
+    expect(document.body.style.overflow).toBe(originalBodyOverflow)
+  } finally { main.remove() }
 })

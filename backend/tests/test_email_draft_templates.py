@@ -148,9 +148,18 @@ def test_unknown_keys(client: TestClient, api_db: Session, key: str) -> None:
     assert api_db.scalars(select(AuditLog)).all() == []
 
 
-@pytest.mark.parametrize("part", ["subject", "intro", "closing"])
 @pytest.mark.parametrize(
-    "token", ["missing", "ref.__class__", "a.b", "", "ref-name", "ref!s", "ref:>10", "{ref"]
+    ("part", "token"),
+    [
+        ("subject", "missing"),
+        ("intro", "ref.__class__"),
+        ("closing", "a.b"),
+        ("subject", ""),
+        ("intro", "ref-name"),
+        ("closing", "ref!s"),
+        ("subject", "ref:>10"),
+        ("intro", "{ref"),
+    ],
 )
 def test_unknown_tokens(client: TestClient, part: str, token: str) -> None:
     response = client.put(_url("General Book"), json={part: "{" + token + "}"})
@@ -189,18 +198,17 @@ def test_family_token_whitelists(client: TestClient, key: str, family: str) -> N
     assert response.json()["error"]["details"]["tokens"] == [forbidden]
 
 
-@pytest.mark.parametrize("part", ["subject", "intro", "closing"])
 @pytest.mark.parametrize(
-    "text",
+    ("part", "text"),
     [
-        "<b>text</b>",
-        "</p>",
-        "<!DOCTYPE html>",
-        "<أ>",
-        "&nbsp;",
-        "&#60;",
-        "&#x3c;",
-        "text &amp; more",
+        ("subject", "<b>text</b>"),
+        ("intro", "</p>"),
+        ("closing", "<!DOCTYPE html>"),
+        ("subject", "<أ>"),
+        ("intro", "&nbsp;"),
+        ("closing", "&#60;"),
+        ("subject", "&#x3c;"),
+        ("intro", "text &amp; more"),
     ],
 )
 def test_html_rejected(client: TestClient, api_db: Session, part: str, text: str) -> None:

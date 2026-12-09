@@ -10,19 +10,14 @@ if ($errors.Count -gt 0) {
     throw "Unable to parse mng.ps1: $($errors -join '; ')"
 }
 
-$functionNames = @(
-    'Get-DotEnvValue',
-    'Read-DotEnv',
-    'Resolve-GitRemoteUrl',
-    'Get-UpdateGitAuthentication',
-    'Invoke-AuthenticatedGitPull',
-    'Invoke-Update'
-)
+# Load implementation functions without executing the CLI or touching NSSM.
 $definitions = $ast.FindAll({
     param($node)
-    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-        $functionNames -contains $node.Name
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ne 'Assert-Admin'
 }, $true) | ForEach-Object { $_.Extent.Text }
+$GitHubRepo = 'janooh37-hue/sentinel'
+$onWindows = $env:OS -eq 'Windows_NT'
+$mainRules = Join-Path (Split-Path -Parent $PSScriptRoot) '.github/rulesets/main.json'
 
 function Invoke-TestGit {
     param(
@@ -42,15 +37,36 @@ function Invoke-TestGit {
     }
 }
 
-# The update's post-pull deployment is intentionally stubbed in this suite.
-# The pull itself remains a real git client operation against the fixture.
 function Assert-Admin([string] $verb) {}
-function Sync-BackendDependencies {}
-function Invoke-Migrate {}
-function Invoke-SmokeCheck {}
-function Restart-Service([string] $Name) {}
-function Wait-Healthy {}
-function Show-Status {}
+function Test-MngWindows { return $true } # Exercise Windows control gates without touching SCM.
+function Get-MngConfig([string] $Root, [string] $Service) {
+    if ($script:invalidConfig) { return [pscustomobject]@{ Port = 8765; PortConfigured = $false; DataDir = $null } }
+    return [pscustomobject]@{ Port = 8765; PortConfigured = $true; DataDir = (Join-Path $Root 'data'); Problems = @() }
+}
+function Get-MngServiceIdentity([string] $Service, [int] $Port) { throw 'Unmocked service identity' }
+function Get-MngProbe([int] $Port, [int] $TimeoutMilliseconds) { throw 'Unmocked readiness probe' }
+function Show-MngStatus([string] $Root, [string] $Service) {}
+function Set-TestReleasePaths([string] $Checkout) {
+    $script:Root = $Checkout
+    $script:Service = 'GSSGManager-fixture'
+    $script:ReleaseDir = Join-Path $Checkout 'data'
+    $script:ReceiptPath = Join-Path $script:ReleaseDir 'mng-deploy.json'
+    $script:BundlePath = Join-Path $script:ReleaseDir 'mng-frontend.json'
+    $script:FrontendDir = Join-Path $Checkout 'frontend'
+    $script:DistDir = Join-Path $script:FrontendDir 'dist'
+    $script:StaticDir = Join-Path $Checkout 'backend/app/static'
+    $script:Python = Join-Path $Checkout 'venv/Scripts/python.exe'
+}
+function New-TestRegistration {
+    $serve = Join-Path $script:Root 'backend/serve.py'
+    foreach ($file in $serve, $script:Python) {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
+        Set-Content -LiteralPath $file -Value 'fixture only'
+    }
+    return [pscustomobject]@{
+        Application = $script:Python; AppDirectory = $script:Root; AppParameters = "`"$serve`""
+    }
+}
 . ([scriptblock]::Create(($definitions -join "`n")))
 
 $savedUsername = [Environment]::GetEnvironmentVariable('MNG_GIT_USERNAME', 'Process')
@@ -174,7 +190,7 @@ Describe 'mng update repository authentication' {
         $authentication.Token | Should Be $token
     }
 
-    It 'uses a temporary askpass helper and restores the process environment' {
+    It 'uses a temporary askpass helper and restores the process environment' -Skip:(-not $onWindows) {
         $token = [Guid]::NewGuid().ToString('N')
         $authentication = [pscustomobject]@{
             Username = 'sentinel-test-user'
@@ -190,7 +206,7 @@ Describe 'mng update repository authentication' {
         $oldPath = $env:PATH
         try {
             $env:PATH = "$fakeGitDir;$oldPath"
-            $result = @(Invoke-AuthenticatedGitPull $authentication)
+            $result = @(Invoke-AuthenticatedGitFetch $authentication)
         } finally {
             $env:PATH = $oldPath
         }
@@ -200,7 +216,7 @@ Describe 'mng update repository authentication' {
         [Environment]::GetEnvironmentVariable('GIT_TERMINAL_PROMPT', 'Process') | Should Be $savedTerminalPrompt
     }
 
-    It 'pulls a private Sentinel update with a real git client without leaking the token' {
+    It 'pulls a private Sentinel update with a real git client without leaking the token' -Skip:(-not $onWindows) {
         $repoRoot = Join-Path $TestDrive 'checkout'
         $seedRoot = Join-Path $TestDrive 'seed'
         $bareRoot = Join-Path $TestDrive 'sentinel.git'
@@ -324,8 +340,8 @@ server.serve_forever()
             $env:MNG_TEST_SERVER_ROOT = $TestDrive
             $env:MNG_TEST_SERVER_USERNAME = $username
             $env:MNG_TEST_SERVER_TOKEN = $token
-            $python = (Get-Command python.exe -ErrorAction Stop).Source
-            $server = Start-Process -FilePath $python -ArgumentList @($serverScript, $port) `
+            $fixturePythonExe = (Get-Command python.exe -ErrorAction Stop).Source
+            $server = Start-Process -FilePath $fixturePythonExe -ArgumentList @($serverScript, $port) `
                 -WorkingDirectory $TestDrive -RedirectStandardOutput $serverOutput `
                 -RedirectStandardError $serverError -PassThru
             $ready = $false
@@ -340,7 +356,7 @@ server.serve_forever()
             $ready | Should Be $true
 
             $Root = $repoRoot
-            $script:Root = $repoRoot
+            Set-TestReleasePaths $repoRoot
             $envFile = Join-Path $repoRoot '.env'
             Set-Content -LiteralPath $envFile -Encoding UTF8 -Value @(
                 "MNG_GIT_USERNAME=$username"
@@ -369,6 +385,12 @@ server.serve_forever()
             Invoke-TestGit $seedRoot @('add', 'README.txt')
             Invoke-TestGit $seedRoot @('commit', '-qm', 'authenticated fixture update')
             Invoke-TestGit $seedRoot @('push', '-q', 'origin', 'main')
+            Mock Assert-CommitGreen {}
+            $script:registration = New-TestRegistration
+            Mock Get-MngNssmRegistration { $script:registration }
+            Mock Get-MngServiceIdentity { [pscustomobject]@{ State = 'stopped'; ListenerState = 'none' } }
+            Mock Set-MngServiceRunning {}
+            Mock Invoke-MngActivation {}
 
             $pullOutput = & {
                 Push-Location $repoRoot
@@ -398,7 +420,7 @@ server.serve_forever()
                 $helperResult = & {
                     Push-Location $repoRoot
                     try {
-                        Invoke-AuthenticatedGitPull $null
+                        Invoke-AuthenticatedGitFetch $null
                     } finally {
                         Pop-Location
                     }
@@ -407,7 +429,7 @@ server.serve_forever()
                 $env:PATH = $oldPath
             }
             $helperResult | Should Match '0'
-            (Get-Content -LiteralPath $helperMarker -Raw) | Should Match 'pull --ff-only'
+            (Get-Content -LiteralPath $helperMarker -Raw) | Should Match 'fetch'
             (Get-Content -LiteralPath $helperMarker -Raw) | Should Not Match 'credential\.helper='
             (Get-Content -LiteralPath (Join-Path $repoRoot 'README.txt') -Raw) | Should Match 'pulled update'
 
@@ -435,5 +457,524 @@ server.serve_forever()
             Remove-Item Env:MNG_TEST_SERVER_USERNAME -ErrorAction SilentlyContinue
             Remove-Item Env:MNG_TEST_SERVER_TOKEN -ErrorAction SilentlyContinue
         }
+    }
+}
+
+Describe 'mng canonical release and recovery' {
+    BeforeEach {
+        $fixtureRoot = Join-Path $TestDrive ('gate-' + [Guid]::NewGuid().ToString('N'))
+        $bareRoot = Join-Path $fixtureRoot 'origin.git'
+        $seedRoot = Join-Path $fixtureRoot 'seed'
+        $repoRoot = Join-Path $fixtureRoot 'checkout'
+        New-Item -ItemType Directory -Path $seedRoot -Force | Out-Null
+        Invoke-TestGit $fixtureRoot @('init', '--bare', '-q', $bareRoot)
+        Invoke-TestGit $seedRoot @('init', '-q')
+        Invoke-TestGit $seedRoot @('config', 'user.email', 'sentinel-test@example.invalid')
+        Invoke-TestGit $seedRoot @('config', 'user.name', 'Sentinel Test')
+        New-Item -ItemType Directory -Path (Join-Path $seedRoot '.github/rulesets') -Force | Out-Null
+        Copy-Item -LiteralPath $mainRules -Destination (Join-Path $seedRoot '.github/rulesets/main.json')
+        Set-Content -LiteralPath (Join-Path $seedRoot 'README.txt') -Value 'deployed' -Encoding UTF8
+        Invoke-TestGit $seedRoot @('add', 'README.txt', '.github/rulesets/main.json')
+        Invoke-TestGit $seedRoot @('commit', '-qm', 'deployed commit')
+        Invoke-TestGit $seedRoot @('branch', '-M', 'main')
+        Invoke-TestGit $seedRoot @('remote', 'add', 'origin', $bareRoot)
+        Invoke-TestGit $seedRoot @('push', '-q', 'origin', 'main')
+        Invoke-TestGit $TestDrive @('clone', '-q', '--branch', 'main', $bareRoot, $repoRoot)
+        # Set upstream deliberately to a different ref. The production release
+        # must fetch/select main without relying on tracking configuration.
+        Invoke-TestGit $repoRoot @('config', 'branch.main.merge', 'refs/heads/not-main')
+        Set-Content -LiteralPath (Join-Path $seedRoot 'README.txt') -Value 'next release' -Encoding UTF8
+        Invoke-TestGit $seedRoot @('add', 'README.txt')
+        Invoke-TestGit $seedRoot @('commit', '-qm', 'next release')
+        Invoke-TestGit $seedRoot @('push', '-q', 'origin', 'main')
+
+        Set-TestReleasePaths $repoRoot
+        $script:registration = New-TestRegistration
+        $script:stoppedForUpdate = $false
+        $script:invalidConfig = $false
+        $script:stopHead = $null
+        $script:stopIntent = $null
+        Mock Get-MngNssmRegistration { $script:registration }
+        Mock Get-MngServiceIdentity {
+            if ($script:stoppedForUpdate) { return [pscustomobject]@{ State = 'stopped'; ListenerState = 'none' } }
+            [pscustomobject]@{ State = 'running'; Owned = $true; ListenerPid = 44; ListenerStartedUtc = [datetime]::UtcNow }
+        }
+        Mock Set-MngServiceRunning {
+            if (-not $Running) {
+                $script:stopHead = Get-GateHead
+                $script:stopIntent = Get-ReleaseReceipt
+                $script:stoppedForUpdate = $true
+            }
+        }
+        $script:gateBefore = (& git -C $repoRoot rev-parse HEAD).Trim()
+        $script:gateTarget = (& git -C $seedRoot rev-parse HEAD).Trim()
+        $script:gateRepo = $repoRoot
+        $script:gateSeed = $seedRoot
+        $script:run = [pscustomobject]@{
+            id = 42; name = 'checks'; path = '.github/workflows/checks.yml'; workflow_id = 379282472
+            event = 'push'; head_branch = 'main'; head_sha = $script:gateTarget
+            repository = @{ full_name = 'janooh37-hue/sentinel' }
+            head_repository = @{ full_name = 'janooh37-hue/sentinel' }
+            run_attempt = 2; check_suite_id = 77
+            status = 'completed'; conclusion = 'success'
+        }
+        $script:checkJobs = @{}
+        $script:jobs = @(
+            $jobId = 100
+            $checkRunId = 600
+            foreach ($name in 'backend-static', 'frontend-static', 'backend-tests', 'frontend-tests', 'api-contract') {
+                $jobId++
+                $checkRunId++
+                $job = [pscustomobject]@{
+                    id = $jobId; name = $name; run_id = 42; run_attempt = 2; head_sha = $script:gateTarget
+                    status = 'completed'; conclusion = 'success'
+                    check_run_url = "https://api.github.com/repos/janooh37-hue/sentinel/check-runs/$checkRunId"
+                }
+                $script:checkJobs[$checkRunId] = $job
+                $job
+            }
+        )
+        $script:apiDown = $false
+        $script:appId = 15368
+        $script:wrongCheckRunId = $false
+        $script:partialJobs = $false
+        $script:newAttempt = $false
+        $script:activationFails = $false
+        $script:intent = $null
+
+        Mock Assert-CanonicalOrigin {} # Only transport changes; real Git still fetches a bare repo.
+        Mock Invoke-RestMethod {
+            if ($script:apiDown -or $Headers.Authorization -or $Credential) { throw 'GitHub unavailable' }
+            switch -Regex ([string]$Uri) {
+                "/actions/workflows/379282472/runs\?head_sha=$($script:gateTarget)&branch=main&event=push&" {
+                    return [pscustomobject]@{ total_count = 1; workflow_runs = @($script:run) }
+                }
+                '/actions/runs/42/jobs\?filter=all&' {
+                    $count = $script:jobs.Count + [int]$script:partialJobs
+                    return [pscustomobject]@{ total_count = $count; jobs = $script:jobs }
+                }
+                '/check-runs/([0-9]+)$' {
+                    $checkRunId = [int]$Matches[1]
+                    $job = $script:checkJobs[$checkRunId]
+                    if (-not $job) { throw "unexpected fixture check run: $Uri" }
+                    return [pscustomobject]@{
+                        id = $(if ($script:wrongCheckRunId) { $job.id } else { $checkRunId })
+                        name = $job.name; head_sha = $job.head_sha; app = @{ id = $script:appId }
+                        check_suite = @{ id = 77 }; status = $job.status; conclusion = $job.conclusion
+                    }
+                }
+                '/actions/runs/42$' {
+                    return [pscustomobject]@{
+                        id = 42; run_attempt = (2 + [int]$script:newAttempt); head_sha = $script:gateTarget
+                        check_suite_id = 77; event = 'push'; head_branch = 'main'; workflow_id = 379282472
+                        status = $script:run.status; conclusion = $script:run.conclusion
+                    }
+                }
+                default { throw "unexpected fixture route: $Uri" }
+            }
+        }
+        Mock Invoke-MngActivation {
+            $script:intent = Get-ReleaseReceipt
+            if ($script:activationFails) {
+                Set-MngStage $Receipt 'readiness' 'Waiting for listener.'
+                throw 'Synthetic readiness failed'
+            }
+            $Receipt.last_verified_sha = $Receipt.target_sha
+            $Receipt.result = 'verified'
+            Set-MngStage $Receipt 'complete' 'Synthetic release verified.'
+        }
+    }
+
+    function Get-GateHead { return (& git -C $script:gateRepo rev-parse HEAD).Trim() }
+    function Get-ReleaseReceipt {
+        return Get-Content -LiteralPath $script:ReceiptPath -Raw | ConvertFrom-Json
+    }
+    function Invoke-GateUpdate([switch] $Force, [switch] $Deploy) {
+        $script:gateError = $null
+        return (& {
+            try { Invoke-Update -Force:$Force -Deploy:$Deploy }
+            catch { $script:gateError = $_.Exception.Message }
+        } 3>&1 6>&1 | Out-String)
+    }
+
+    It 'records intent and stops the old service before fast-forwarding to a pre-feature main SHA' {
+        New-Item -ItemType Directory -Path $script:ReleaseDir | Out-Null
+        Write-MngState $script:ReceiptPath @{
+            result = 'verified'; last_verified_sha = $script:gateBefore
+            listener_pid = 44; listener_started_utc = [datetime]::UtcNow.ToString('o')
+        }
+        $output = Invoke-GateUpdate
+        $script:gateError | Should BeNullOrEmpty
+        Get-GateHead | Should Be $script:gateTarget
+        $output | Should Match 'run 42, attempt 2'
+        $script:stopHead | Should Be $script:gateBefore
+        $script:stopIntent.result | Should Be 'running'
+        $script:stopIntent.listener_pid | Should BeNullOrEmpty
+        $script:stopIntent.last_verified_sha | Should Be $script:gateBefore
+        $script:intent.result | Should Be 'running'
+        $script:intent.target_sha | Should Be $script:gateTarget
+        $script:intent.listener_pid | Should BeNullOrEmpty
+        (Get-ReleaseReceipt).last_verified_sha | Should Be $script:gateTarget
+    }
+
+    It 'accepts the latest successful job per required context after a partial rerun' {
+        $oldJob = $script:jobs[0].PSObject.Copy()
+        $oldJob.id = 999
+        $oldJob.run_attempt = 1
+        $oldJob.conclusion = 'failure'
+        $oldJob.check_run_url = 'https://api.github.com/repos/janooh37-hue/sentinel/check-runs/1999'
+        $script:checkJobs[1999] = $oldJob
+        foreach ($job in $script:jobs | Select-Object -Skip 1) { $job.run_attempt = 1 }
+        $script:jobs = @($oldJob) + $script:jobs
+        Invoke-GateUpdate | Out-Null
+        $script:gateError | Should BeNullOrEmpty
+        Get-GateHead | Should Be $script:gateTarget
+    }
+
+    It 'fails before mutation on mismatched NSSM <Field> even with Force' -TestCases @(
+        @{ Field = 'Application' }, @{ Field = 'AppDirectory' }, @{ Field = 'AppParameters' }
+    ) {
+        param($Field)
+        $script:registration.$Field = Join-Path $script:Root 'other-checkout'
+        Invoke-GateUpdate -Force | Out-Null
+        $script:gateError | Should Match 'NSSM does not launch this checkout'
+        Get-GateHead | Should Be $script:gateBefore
+        $script:stopHead | Should BeNullOrEmpty
+        (Test-Path -LiteralPath $script:ReceiptPath) | Should Be $false
+    }
+
+    It 'fails before mutation when effective port or data directory is unresolved' {
+        $script:invalidConfig = $true
+        Invoke-GateUpdate -Force | Out-Null
+        $script:gateError | Should Match 'Cannot prove the service port and data directory'
+        Get-GateHead | Should Be $script:gateBefore
+        $script:stopHead | Should BeNullOrEmpty
+        (Test-Path -LiteralPath $script:ReceiptPath) | Should Be $false
+    }
+
+    It 'fails without moving HEAD when <Case>' -TestCases @(
+        @{ Case = 'the rollup is missing'; Reason = 'backend-tests is missing' },
+        @{ Case = 'a required job is still running'; Reason = 'backend-static has not succeeded' },
+        @{ Case = 'a required job was skipped'; Reason = 'backend-static has not succeeded' },
+        @{ Case = 'the check-run URL points to another repository'; Reason = 'backend-static is missing or has the wrong source' },
+        @{ Case = 'the check-run URL has a trailing newline'; Reason = 'backend-static is missing or has the wrong source' },
+        @{ Case = 'the check-run URL has a non-ASCII digit'; Reason = 'backend-static is missing or has the wrong source' },
+        @{ Case = 'the check-run URL has a zero ID'; Reason = 'backend-static is missing or has the wrong source' },
+        @{ Case = 'the check response returns the job ID'; Reason = 'successful GitHub Actions result' },
+        @{ Case = 'the check is from another app'; Reason = 'successful GitHub Actions result' },
+        @{ Case = 'this is a pull request run'; Reason = 'unexpected workflow' },
+        @{ Case = 'the job list is truncated'; Reason = 'incomplete job list' },
+        @{ Case = 'an attempt restarted'; Reason = 'changed during verification' },
+        @{ Case = 'the Windows job leaves the push workflow red'; Reason = 'push run has not completed successfully' },
+        @{ Case = 'the push workflow is still running'; Reason = 'push run has not completed successfully' },
+        @{ Case = 'latest required results tie'; Reason = 'no unambiguous latest result' },
+        @{ Case = 'the public API is unavailable'; Reason = 'could not report a canonical push' }
+    ) {
+        param($Case, $Reason)
+        switch ($Case) {
+            'the rollup is missing' { $script:jobs = @($script:jobs | Where-Object { $_.name -ne 'backend-tests' }) }
+            'a required job is still running' { $script:jobs[0].status = 'in_progress' }
+            'a required job was skipped' { $script:jobs[0].conclusion = 'skipped' }
+            'the check-run URL points to another repository' { $script:jobs[0].check_run_url = $script:jobs[0].check_run_url.Replace('/sentinel/', '/other/') }
+            'the check-run URL has a trailing newline' { $script:jobs[0].check_run_url += "`n" }
+            'the check-run URL has a non-ASCII digit' { $script:jobs[0].check_run_url += [char]0x0661 }
+            'the check-run URL has a zero ID' { $script:jobs[0].check_run_url = 'https://api.github.com/repos/janooh37-hue/sentinel/check-runs/0' }
+            'the check response returns the job ID' { $script:wrongCheckRunId = $true }
+            'the check is from another app' { $script:appId = 12345 }
+            'this is a pull request run' { $script:run.event = 'pull_request' }
+            'the job list is truncated' { $script:partialJobs = $true }
+            'an attempt restarted' { $script:newAttempt = $true }
+            'the Windows job leaves the push workflow red' { $script:run.conclusion = 'failure' }
+            'the push workflow is still running' { $script:run.status = 'in_progress' }
+            'latest required results tie' { $script:jobs += $script:jobs[0].PSObject.Copy() }
+            'the public API is unavailable' { $script:apiDown = $true }
+        }
+        Invoke-GateUpdate | Out-Null
+        $script:gateError | Should Match $Reason
+        Get-GateHead | Should Be $script:gateBefore
+        (Test-Path -LiteralPath $script:ReceiptPath) | Should Be $false
+    }
+
+    It 'records a CI-only Force decision but still refuses dirty tracked paths' {
+        $script:apiDown = $true
+        $file = Join-Path $script:gateRepo 'README.txt'
+        Set-Content -LiteralPath $file -Value 'dirty'
+        Invoke-GateUpdate -Force | Out-Null
+        $script:gateError | Should Match 'dirty'
+        Get-GateHead | Should Be $script:gateBefore
+        Invoke-TestGit $script:gateRepo @('checkout', '--', 'README.txt')
+        $output = Invoke-GateUpdate -Force
+        $script:gateError | Should BeNullOrEmpty
+        $output | Should Match '-Force skips CI approval'
+        (Get-ReleaseReceipt).ci_forced | Should Be $true
+        Get-GateHead | Should Be $script:gateTarget
+    }
+
+    It 'rejects a diverged checkout even with Force' {
+        Invoke-TestGit $script:gateRepo @('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+            'commit', '--allow-empty', '-qm', 'local commit')
+        $diverged = Get-GateHead
+        Invoke-GateUpdate -Force | Out-Null
+        $script:gateError | Should Match 'ahead of or diverged'
+        Get-GateHead | Should Be $diverged
+    }
+
+    It 'rechecks CI for failed same-SHA recovery and never certifies a readiness failure' {
+        $script:activationFails = $true
+        Invoke-GateUpdate | Out-Null
+        $script:gateError | Should Match 'Deploy failed at readiness'
+        Get-GateHead | Should Be $script:gateTarget
+        (Get-ReleaseReceipt).result | Should Be 'failed'
+        (Get-ReleaseReceipt).last_verified_sha | Should BeNullOrEmpty
+        $script:appId = 12345
+        Invoke-GateUpdate -Deploy | Out-Null
+        $script:gateError | Should Match 'successful GitHub Actions result'
+        (Get-ReleaseReceipt).result | Should Be 'failed'
+        $script:appId = 15368
+        $script:activationFails = $false
+        Invoke-GateUpdate | Out-Null
+        $script:gateError | Should BeNullOrEmpty
+        (Get-ReleaseReceipt).result | Should Be 'verified'
+    }
+
+    It 'recovers the failed checkout after canonical main advances without deploying the new tip' {
+        $script:activationFails = $true
+        Invoke-GateUpdate | Out-Null
+        Get-GateHead | Should Be $script:gateTarget
+        Invoke-TestGit $script:gateSeed @('commit', '--allow-empty', '-qm', 'newer canonical main')
+        Invoke-TestGit $script:gateSeed @('push', '-q', 'origin', 'main')
+        $main = (& git -C $script:gateSeed rev-parse HEAD).Trim()
+        $script:activationFails = $false
+        Invoke-GateUpdate -Deploy | Out-Null
+        $script:gateError | Should BeNullOrEmpty
+        Get-GateHead | Should Be $script:gateTarget
+        (& git -C $script:gateRepo rev-parse origin/main).Trim() | Should Be $main
+        (Get-ReleaseReceipt).target_sha | Should Be $script:gateTarget
+    }
+}
+
+Describe 'mng readiness and assets' {
+    It 'rejects a valid-looking listener outside the service' {
+        Mock Get-MngServiceIdentity {
+            [pscustomobject]@{ State = 'running'; Owned = $false; ListenerPid = 42; ListenerStartedUtc = [datetime]::UtcNow }
+        }
+        { Wait-Healthy 8765 ([datetime]::MinValue) $null 100 } | Should Throw 'not confirmed to belong'
+    }
+
+    It 'rejects a stale process after restart, even if service-owned' {
+        Mock Get-MngServiceIdentity {
+            [pscustomobject]@{ State = 'running'; Owned = $true; ListenerPid = 42; ListenerStartedUtc = [datetime]::UtcNow.AddSeconds(-1) }
+        }
+        { Wait-Healthy 8765 ([datetime]::UtcNow) $null 100 } | Should Throw 'not a fresh service process'
+    }
+
+    It 'uses the readiness probe result rather than SCM alone' {
+        $script:listenerStart = [datetime]::UtcNow
+        Mock Get-MngServiceIdentity {
+            [pscustomobject]@{ State = 'running'; Owned = $true; ListenerPid = 42; ListenerStartedUtc = $script:listenerStart }
+        }
+        Mock Get-MngProbe { [pscustomobject]@{ Ok = $false; Detail = 'Health payload is invalid.' } }
+        { Wait-Healthy 8765 ([datetime]::MinValue) $null 100 } | Should Throw 'payload is invalid'
+        Mock Get-MngProbe { [pscustomobject]@{ Ok = $true; Detail = 'ok' } }
+        (Wait-Healthy 8765 ([datetime]::MinValue) $null 500).ListenerPid | Should Be 42
+    }
+
+    It 'keeps the last hashed generation, checks every built file and prunes older hashes' {
+        Set-TestReleasePaths (Join-Path $TestDrive 'bundle')
+        New-Item -ItemType Directory -Path $script:ReleaseDir -Force | Out-Null
+        foreach ($generation in 'aaaaaaaa', 'bbbbbbbb', 'cccccccc') {
+            if (Test-Path -LiteralPath $script:DistDir) { Remove-Item -LiteralPath $script:DistDir -Recurse }
+            $assets = Join-Path $script:DistDir 'assets'
+            New-Item -ItemType Directory -Path $assets -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $script:DistDir 'index.html') -Value "<script src=`"/assets/index-$generation.js`"></script>"
+            Set-Content -LiteralPath (Join-Path $assets "index-$generation.js") -Value $generation
+            Set-Content -LiteralPath (Join-Path $assets "lazy-$generation.js") -Value $generation
+            $bundle = Get-MngBundleEvidence $script:DistDir
+            Publish-Frontend $bundle
+            (Test-MngBundleEvidence $script:StaticDir $bundle) | Should Be $true
+        }
+        (Test-Path -LiteralPath (Join-Path $script:StaticDir 'assets/lazy-aaaaaaaa.js')) | Should Be $false
+        (Test-Path -LiteralPath (Join-Path $script:StaticDir 'assets/lazy-bbbbbbbb.js')) | Should Be $true
+        Remove-Item -LiteralPath (Join-Path $script:StaticDir 'assets/lazy-cccccccc.js')
+        (Test-MngBundleEvidence $script:StaticDir $bundle) | Should Be $false
+    }
+}
+
+Describe 'mng activation proof' {
+    BeforeEach {
+        Set-TestReleasePaths (Join-Path $TestDrive ('activation-' + [Guid]::NewGuid().ToString('N')))
+        New-Item -ItemType Directory -Path $script:ReleaseDir -Force | Out-Null
+        $script:steps = [Collections.Generic.List[string]]::new()
+        $script:revised = $false
+        $script:servedWrongAsset = $false
+        $script:activationConfig = Get-MngConfig -Root $script:Root -Service $script:Service
+        $script:activationReceipt = [ordered]@{
+            target_sha = 'c' * 40; result = 'running'; last_verified_sha = 'a' * 40
+            listener_pid = $null; listener_started_utc = $null
+        }
+        $script:freshListener = [pscustomobject]@{
+            State = 'running'; Owned = $true; ListenerPid = 95; ListenerStartedUtc = [datetime]::UtcNow.ToString('o')
+        }
+        Mock Sync-BackendDependencies { $script:steps.Add('deps') }
+        Mock Build-Frontend {
+            $script:steps.Add('build')
+            return @{ index_sha256 = 'candidate proof' }
+        }
+        Mock Invoke-SmokeCheck { $script:steps.Add('import') }
+        Mock Assert-MngCheckout {}
+        Mock Get-MngMigrationState {
+            $mode = if ($Checkpoint) { 'checkpoint' } else { 'inspect' }
+            $script:steps.Add($mode)
+            $version = if ($script:revised) { 'new revision' } else { 'old revision' }
+            [pscustomobject]@{
+                database_exists = $true; migration_needed = (-not $script:revised)
+                current_revisions = @($version); candidate_revisions = @('new revision')
+                checkpoint = $(if ($Checkpoint) { 'verified-checkpoint' })
+            }
+        }
+        Mock Invoke-Migrate {
+            $script:steps.Add('migrate')
+            $script:revised = $true
+        }
+        Mock Publish-Frontend {
+            $script:steps.Add('publish')
+            Write-MngState $script:BundlePath $Bundle
+        }
+        Mock Get-MngReleaseConfig { $script:activationConfig }
+        Mock Set-MngServiceRunning { if ($Running) { $script:steps.Add('start') } }
+        Mock Wait-Healthy {
+            $script:steps.Add('readiness')
+            return $script:freshListener
+        }
+        Mock Assert-MngWebEvidence {
+            $script:steps.Add('static-proof')
+            if ($script:servedWrongAsset) { throw 'unexpected bundle bytes' }
+        }
+        Mock Get-MngServiceIdentity { $script:freshListener }
+    }
+
+    It 'imports before migration and certifies only after candidate revisions, health and asset proofs' {
+        Invoke-MngActivation $script:activationReceipt $script:activationConfig $null $null
+        ($script:steps -join ',') | Should Be 'deps,build,import,inspect,checkpoint,migrate,inspect,publish,start,readiness,static-proof'
+        $receipt = Get-Content -LiteralPath $script:ReceiptPath -Raw | ConvertFrom-Json
+        $receipt.checkpoint | Should Be 'verified-checkpoint'
+        $receipt.schema_before[0] | Should Be 'old revision'
+        $receipt.schema_after[0] | Should Be 'new revision'
+        $receipt.last_verified_sha | Should Be $receipt.target_sha
+        $receipt.listener_pid | Should Be 95
+        $receipt.result | Should Be 'verified'
+    }
+
+    It 'never substitutes a healthy probe for correct static bytes' {
+        $script:servedWrongAsset = $true
+        { Invoke-MngActivation $script:activationReceipt $script:activationConfig $null $null } |
+            Should Throw 'unexpected bundle bytes'
+        $receipt = Get-Content -LiteralPath $script:ReceiptPath -Raw | ConvertFrom-Json
+        $receipt.stage | Should Be 'static-proof'
+        $receipt.result | Should Be 'running'
+        $receipt.listener_pid | Should BeNullOrEmpty
+        $receipt.last_verified_sha | Should Be ('a' * 40)
+    }
+}
+
+Describe 'mng active checkout safeguards' {
+    BeforeEach {
+        Set-TestReleasePaths (Join-Path $TestDrive ('control-' + [Guid]::NewGuid().ToString('N')))
+        New-Item -ItemType Directory -Path $script:ReleaseDir -Force | Out-Null
+        $script:registration = New-TestRegistration
+        $script:registrationUnreadable = $false
+        $script:invalidConfig = $false
+        Mock Get-MngNssmRegistration {
+            if ($script:registrationUnreadable) { throw 'installed NSSM service registration could not be read' }
+            return $script:registration
+        }
+        Mock Get-MngServiceIdentity { [pscustomobject]@{ State = 'stopped'; ListenerState = 'none' } }
+        Mock Build-Frontend { return @{ index_sha256 = 'development fixture' } }
+        Mock Publish-Frontend {}
+        Mock Set-MngServiceRunning {}
+    }
+
+    It 'rejects a standalone active-checkout publish before building' {
+        { Invoke-Build } | Should Throw 'Standalone build cannot publish into the installed service checkout'
+        Assert-MockCalled Build-Frontend -Scope It -Times 0 -Exactly
+        Assert-MockCalled Publish-Frontend -Scope It -Times 0 -Exactly
+    }
+
+    It 'fails closed before building when registration is unreadable' {
+        $script:registrationUnreadable = $true
+        { Invoke-Build } | Should Throw 'registration could not be read'
+        Assert-MockCalled Build-Frontend -Scope It -Times 0 -Exactly
+    }
+
+    It 'publishes for a development checkout not used by the service' {
+        $serviceCheckout = Join-Path $TestDrive 'different-service-checkout'
+        $script:registration.AppDirectory = $serviceCheckout
+        $script:registration.Application = Join-Path $serviceCheckout 'venv/Scripts/python.exe'
+        $script:registration.AppParameters = '"' + (Join-Path $serviceCheckout 'backend/serve.py') + '"'
+        Invoke-Build
+        Assert-MockCalled Build-Frontend -Scope It -Times 1 -Exactly
+        Assert-MockCalled Publish-Frontend -Scope It -Times 1 -Exactly
+    }
+
+    It 'refuses start and restart but still allows stop for a <Result> deployment' -TestCases @(
+        @{ Result = 'failed' }, @{ Result = 'running' }
+    ) {
+        param($Result)
+        Write-MngState $script:ReceiptPath @{
+            result = $Result; last_verified_sha = 'a' * 40; listener_pid = $null; listener_started_utc = $null
+            updated_utc = $null; detail = $null
+        }
+        { Invoke-MngServiceCommand start } | Should Throw 'Recover it with mng deploy or mng update'
+        { Invoke-MngServiceCommand restart } | Should Throw 'Recover it with mng deploy or mng update'
+        Assert-MockCalled Set-MngServiceRunning -Scope It -Times 0 -Exactly
+        Invoke-MngServiceCommand stop
+        Assert-MockCalled Set-MngServiceRunning -Scope It -Times 1 -Exactly -ParameterFilter { -not $Running }
+    }
+
+    It 'stops with invalid release configuration without inspecting the listener or discarding release history' {
+        $script:invalidConfig = $true
+        $lastVerified = 'a' * 40
+        Write-MngState $script:ReceiptPath @{
+            result = 'verified'; last_verified_sha = $lastVerified
+            listener_pid = 44; listener_started_utc = [datetime]::UtcNow.ToString('o')
+            updated_utc = $null; detail = $null
+        }
+        Mock Wait-Healthy { throw 'Stop should not wait for readiness.' }
+
+        Invoke-MngServiceCommand stop
+
+        Assert-MockCalled Set-MngServiceRunning -Scope It -Times 1 -Exactly -ParameterFilter { -not $Running }
+        Assert-MockCalled Get-MngNssmRegistration -Scope It -Times 0 -Exactly
+        Assert-MockCalled Get-MngServiceIdentity -Scope It -Times 0 -Exactly
+        Assert-MockCalled Wait-Healthy -Scope It -Times 0 -Exactly
+        $receipt = Read-MngState $script:ReceiptPath
+        $receipt.result | Should Be 'verified'
+        $receipt.last_verified_sha | Should Be $lastVerified
+        $receipt.listener_pid | Should BeNullOrEmpty
+        $receipt.listener_started_utc | Should BeNullOrEmpty
+    }
+
+    It 'stops and warns without changing a malformed release receipt' {
+        [IO.File]::WriteAllText($script:ReceiptPath, '{"result":')
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($script:ReceiptPath))
+
+        $warnings = Invoke-MngServiceCommand stop 3>&1
+
+        Assert-MockCalled Set-MngServiceRunning -Scope It -Times 1 -Exactly -ParameterFilter { -not $Running }
+        ($warnings | Out-String) | Should Match 'Could not invalidate mng release metadata'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($script:ReceiptPath)) | Should BeExactly $before
+    }
+
+    It 'reports a service stop failure without changing the release receipt' {
+        Write-MngState $script:ReceiptPath @{
+            result = 'verified'; last_verified_sha = 'a' * 40
+            listener_pid = 44; listener_started_utc = [datetime]::UtcNow.ToString('o')
+            updated_utc = $null; detail = $null
+        }
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($script:ReceiptPath))
+        Mock Set-MngServiceRunning { throw 'Service controller could not stop.' }
+
+        { Invoke-MngServiceCommand stop } | Should Throw 'Service controller could not stop.'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($script:ReceiptPath)) | Should BeExactly $before
     }
 }

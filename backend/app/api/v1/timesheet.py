@@ -8,22 +8,23 @@ Routes:
   PUT    /timesheet/{year}/{month}/roster                     — replace assignments
   GET    /timesheet/{year}/{month}                            — the grid
   PUT    /timesheet/{year}/{month}/cell                       — force one cell
-  PATCH  /timesheet/{year}/{month}                            — posts + fillers
+  PATCH  /timesheet/{year}/{month}                            — post count
   POST   /timesheet/{year}/{month}/close                      — seal it
   POST   /timesheet/{year}/{month}/reopen                     — break the seal
   POST   /timesheet/{year}/{month}/start-ack                  — accept a joiner
-  GET    /timesheet/{year}/{month}/export                     — the workbook
+  GET    /timesheet/{year}/{month}/export                     — the workbook or statistics draft
   GET    /timesheet/employee/{id}/{year}/{month}/export        — one man's sheet
 
 Static catalog and roster routes are declared before the dynamic month routes.
 Otherwise a two-segment ``PATCH /designations/{id}`` would be captured as a
 month path and fail its integer conversion.
 
-The month export freezes the month, so it is gated on ``timesheet.edit`` while
+The month export can freeze the month, so it is gated on ``timesheet.edit`` while
 the per-employee export freezes nothing and needs only ``timesheet.view``.
 Every write passes the signed-in user down for audit columns.
 """
 
+import logging
 from datetime import date
 from typing import Annotated
 from urllib.parse import quote
@@ -53,6 +54,8 @@ from app.schemas.timesheet import (
 )
 from app.services import timesheet_service as svc
 
+log = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/timesheet", tags=["timesheet"])
 
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -70,28 +73,34 @@ def _grid(db: Session, year: int, month: int, sheet: str) -> TimesheetGridRespon
     return TimesheetGridResponse.model_validate(svc.build_month(db, year, month, sheet=sheet))
 
 
-def _preflight(db: Session, year: int, month: int) -> dict[str, svc.MonthGrid]:
-    """Build both deliverables and refuse to seal if either one is blocked."""
+def _preflight(
+    db: Session, year: int, month: int, *, allow_blocked: bool = False
+) -> tuple[dict[str, svc.MonthGrid], int]:
+    """Build both deliverables, requiring both to pass unless exporting a draft."""
 
     grids = {sheet: svc.build_month(db, year, month, sheet=sheet) for sheet in svc.SHEETS}
-    blocking = [
-        {
-            "sheet": sheet,
-            "employee_id": issue.employee_id,
-            "kind": issue.kind,
-            "detail": issue.detail,
-        }
-        for sheet, grid in grids.items()
-        for issue in grid.blocking
-    ]
-    if blocking:
-        blocked_sheets = ", ".join(sorted({issue["sheet"] for issue in blocking}))
+    blocking_count = sum(len(grid.blocking) for grid in grids.values())
+    if blocking_count and not allow_blocked:
+        blocking = [
+            {
+                "sheet": sheet,
+                "employee_id": issue.employee_id,
+                "kind": issue.kind,
+                "detail": issue.detail,
+                "count": issue.count,
+            }
+            for sheet, grid in grids.items()
+            for issue in grid.blocking
+        ]
+        blocked_sheets = ", ".join(
+            sorted({sheet for sheet, grid in grids.items() if grid.blocking})
+        )
         raise ValidationFailedError(
             "TIMESHEET_BLOCKED",
             f"Fix the blocking issues on the following sheet(s) before downloading: {blocked_sheets}.",
             blocking=blocking,
         )
-    return grids
+    return grids, blocking_count
 
 
 def _attachment(payload: bytes, filename: str) -> Response:
@@ -272,19 +281,10 @@ def patch_month(
     _user: Annotated[User, Depends(require_capability("timesheet.edit"))],
     sheet: Sheet = "main",
 ) -> TimesheetGridResponse:
-    """The post count and any filler choices, applied as one unit.
-
-    Both writers are handed ``commit=False`` and the transaction is closed once
-    here: each of them commits on its own by default, so a bad filler halfway
-    down the list would otherwise persist the post count and the fillers before
-    it and still answer with a failure.
-    """
+    """The contracted post count: the line that splits the statistics."""
 
     if payload.post_count is not None:
-        svc.set_post_count(db, year, month, payload.post_count, commit=False)
-    for filler in payload.fillers:
-        svc.set_filler(db, year, month, filler.employee_id, filler.code, commit=False)
-    db.commit()
+        svc.set_post_count(db, year, month, payload.post_count)
     return _grid(db, year, month, sheet)
 
 
@@ -345,18 +345,34 @@ def export_month(
     user: Annotated[User, Depends(require_capability("timesheet.edit"))],
     sheet: Sheet = "main",
     variant: Variant = "attendance",
+    force: Annotated[bool, Query()] = False,
 ) -> Response:
-    """Both deliverables come from here — and downloading one freezes the month.
+    """Download a workbook and seal the month, or export blocked statistics as a draft.
 
-    The preflight runs before the seal, so a refused download freezes nothing.
-    The grid built for the check is the one rendered: ``close_month`` snapshots
-    exactly it, so re-rendering after the seal would be the same bytes twice.
+    Preflight and rendering run before the seal so a refused download freezes nothing.
+    Unsealed statistics drafts carry ``X-Timesheet-Draft: true``.
     """
-    grids = _preflight(db, year, month)
+    if force and variant != "statistics":
+        raise ValidationFailedError(
+            "TIMESHEET_FORCE_STATISTICS_ONLY",
+            "Download anyway is available only for the statistics workbook.",
+        )
+    grids, blocking_count = _preflight(db, year, month, allow_blocked=force)
     grid = grids[sheet]
     payload = timesheet_xlsx.render(grid, variant=variant)
-    svc.close_month(db, year, month, user_id=user.id)
-    return _attachment(payload, timesheet_xlsx.filename_for(grid, variant=variant))
+    response = _attachment(payload, timesheet_xlsx.filename_for(grid, variant=variant))
+    if not blocking_count:
+        svc.close_month(db, year, month, user_id=user.id)
+    elif grid.closed_at is None:
+        response.headers["X-Timesheet-Draft"] = "true"
+        log.info(
+            "Statistics draft downloaded: user_id=%s month=%04d-%02d blocking_count=%d",
+            user.id,
+            year,
+            month,
+            blocking_count,
+        )
+    return response
 
 
 @router.get("/employee/{employee_id}/{year}/{month}/export")

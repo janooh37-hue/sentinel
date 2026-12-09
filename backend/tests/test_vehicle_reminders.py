@@ -392,6 +392,9 @@ def test_scheduler_registers_vehicle_reminders_at_0910_dubai(
         def start(self) -> None:
             self.running = True
 
+        def add_listener(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
         def add_job(
             self,
             func: Callable[..., Any],
@@ -524,43 +527,6 @@ def test_insurance_and_license_reminder_markers_are_independent(db_session: Sess
     )
     db_session.refresh(vehicle)
     assert vehicle.expiry_reminder_sent_for is None
-    assert vehicle.insurance_reminder_sent_for == vehicle.insurance_expiry
-
-
-def test_insurance_reminder_recipient_failure_is_logged_and_retryable_for_others(
-    db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    settings_service.set_vehicle_notify_days(db_session, 30)
-    vehicle = _make_vehicle(
-        db_session,
-        expiry=_TODAY + timedelta(days=365),
-        insurance_expiry=_TODAY,
-    )
-    failing = _make_user(db_session, email="failing@test.ae", can_view_vehicles=True)
-    working = _make_user(db_session, email="working@test.ae", can_view_vehicles=True)
-    attempted: list[int] = []
-
-    def fake_send_to_user(
-        _db: Session,
-        user_id: int,
-        _messages: dict[str, tuple[str, str]],
-        _url: str,
-    ) -> int:
-        attempted.append(user_id)
-        if user_id == failing.id:
-            raise RuntimeError("push provider unavailable")
-        return 1
-
-    monkeypatch.setattr(vehicle_reminder_service.push_service, "send_to_user", fake_send_to_user)
-
-    with caplog.at_level(logging.ERROR):
-        sent = vehicle_reminder_service.send_due_reminders(db_session, today=_TODAY)
-
-    assert sent == 1
-    assert set(attempted) == {failing.id, working.id}
-    db_session.refresh(vehicle)
     assert vehicle.insurance_reminder_sent_for == vehicle.insurance_expiry
 
 

@@ -102,7 +102,6 @@ def _add_header_block(doc: Document) -> None:
     header.add_paragraph("1/5/141+20260720")
 
 
-
 def _plain_docx(path: Path) -> None:
     """Retokenized General Book docx with no table."""
     doc = Document()
@@ -169,6 +168,7 @@ def test_get_table_missing_template_404(api_db, monkeypatch, tmp_path):
     c, _ = _admin_client(api_db, monkeypatch, tmp_path)
     r = c.get("/api/v1/books/word-templates/ghost.docx/table")
     assert r.status_code == 404
+    assert r.json()["error"]["code"] == "TEMPLATE_NOT_FOUND"
 
 
 def test_get_table_requires_books_templates(api_db, monkeypatch, tmp_path):
@@ -207,6 +207,7 @@ def test_delete_missing_template_404(api_db, monkeypatch, tmp_path):
     c, _ = _admin_client(api_db, monkeypatch, tmp_path)
     r = c.delete("/api/v1/books/word-templates/ghost.docx")
     assert r.status_code == 404
+    assert r.json()["error"]["code"] == "TEMPLATE_NOT_FOUND"
 
 
 def test_delete_requires_books_templates(api_db, monkeypatch, tmp_path):

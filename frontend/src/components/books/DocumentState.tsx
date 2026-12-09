@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 
 import { buttonVariants } from '@/components/ui/button-variants'
 import { Button } from '@/components/ui/button'
+import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
 
 export type DocumentStateKind = 'empty' | 'loading' | 'error' | 'forbidden'
@@ -98,13 +99,28 @@ export function DocumentState({
             </Button>
           )}
           {openUrl && (
-            <a href={openUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+            <a
+              href={openUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                interceptPwaFileClick(e, openUrl, 'document.pdf')
+              }}
+              className={linkClass}
+            >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden />
               {t('books.paper.openNewTab')}
             </a>
           )}
           {docxUrl && (
-            <a href={docxUrl} download className={linkClass}>
+            <a
+              href={docxUrl}
+              download
+              onClick={(e) => {
+                interceptPwaFileClick(e, docxUrl, 'document.docx')
+              }}
+              className={linkClass}
+            >
               <Download className="h-3.5 w-3.5" aria-hidden />
               {t('application.downloadDocx')}
             </a>

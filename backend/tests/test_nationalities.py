@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.core.constants import NATIONALITY_EN
+from app.core.constants import TIMESHEET_NATIONALITY_LABELS
 from app.core.nationalities import (
     NATIONALITIES,
     NATIONALITY_CODE_STATELESS,
@@ -11,6 +11,7 @@ from app.core.nationalities import (
     Nationality,
     is_citizen,
     nationality_by_code,
+    resolve_country,
     resolve_nationality,
 )
 
@@ -62,9 +63,9 @@ def test_sentinel_and_citizen_semantics_are_distinct():
     ] == ["الإمارات"]
 
 
-@pytest.mark.parametrize("nationality", NATIONALITIES)
-def test_every_canonical_arabic_label_round_trips(nationality):
-    assert resolve_nationality(nationality.label_ar) == nationality
+def test_every_canonical_arabic_label_round_trips():
+    for entry in NATIONALITIES:
+        assert resolve_nationality(entry.label_ar) == entry, entry.code
 
 
 def test_registry_keys_and_arabic_labels_are_unique():
@@ -119,13 +120,45 @@ def test_historical_aliases_and_normalized_variants_resolve(alias, expected_code
     assert resolved.code == expected_code
 
 
-@pytest.mark.parametrize("stored_label", NATIONALITY_EN)
-def test_every_timesheet_nationality_is_a_real_country(stored_label):
-    resolved = resolve_nationality(stored_label)
+@pytest.mark.parametrize("code", TIMESHEET_NATIONALITY_LABELS)
+def test_every_timesheet_office_label_is_a_real_country(code):
+    resolved = nationality_by_code(code)
 
     assert resolved is not None
-    assert resolved.code not in {NATIONALITY_CODE_STATELESS, NATIONALITY_CODE_UNSPECIFIED}
-    assert nationality_by_code(resolved.code) == resolved
+    assert resolved.selectable
+    assert code not in {NATIONALITY_CODE_STATELESS, NATIONALITY_CODE_UNSPECIFIED}
+
+
+def test_the_loose_resolver_returns_every_catalog_entry_by_either_label():
+    for entry in NATIONALITIES:
+        for label in (entry.label_ar, entry.label_en):
+            assert resolve_country(label) == entry, (entry.code, label)
+
+
+@pytest.mark.parametrize(
+    ("variant", "expected_code"),
+    [
+        ("السعوديه", "SA"),
+        ("ٱلسعودية", "SA"),  # alef wasla
+        ("المملكه العربيه السعوديه", "SA"),
+        ("دولة قطر", "QA"),
+        ("جمهورية اليمن", "YE"),
+        ("ليبيا", "LY"),
+        ("الفلبين", "PH"),
+        ("The Sudan", "SD"),
+        ("Republic of Yemen", "YE"),
+    ],
+)
+def test_the_loose_resolver_folds_spelling_and_state_prefixes(variant, expected_code):
+    resolved = resolve_country(variant)
+
+    assert resolved is not None
+    assert resolved.code == expected_code
+
+
+@pytest.mark.parametrize("unknown", [None, "", "   ", "not a nationality", "غير معروف"])
+def test_the_loose_resolver_returns_none_for_unknown_text(unknown):
+    assert resolve_country(unknown) is None
 
 
 def test_unknown_nonblank_text_uses_the_unselectable_sentinel():

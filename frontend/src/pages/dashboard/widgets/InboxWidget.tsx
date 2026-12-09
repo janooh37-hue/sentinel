@@ -32,7 +32,7 @@ export function InboxWidget({ tier, rows }: WidgetProps): React.JSX.Element {
   return (
     <WidgetFrame title={t('dashboard.widgets.inbox.title')} viewAllTo={RECEIVED_URL} compact={tier === 'glance'}>
       {query.isPending || query.isError || !summary ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
-        <Link to={RECEIVED_URL} className={`${INLINE_LINK} flex shrink-0 items-baseline gap-2`}><bdi dir="ltr" className={BIG_NUMBER}>{summary.unread}</bdi>{' '}<span className="text-[0.75em] text-muted-foreground">{t('dashboard.widgets.inbox.unread')}</span></Link>
+        <Link to={RECEIVED_URL} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}><bdi dir="ltr" className={BIG_NUMBER}>{summary.unread}</bdi>{' '}<span className="min-w-0 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.inbox.unread')}</span></Link>
         {tier === 'glance' ? summary.received > 0 && <p className="pt-2 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.inbox.needAction', { count: summary.by_purpose.action })}</p> : <>
           {(summary.received > 0 || summary.sent > 0) && <div className="flex shrink-0 flex-wrap gap-x-3 gap-y-1 py-1 text-[0.75em] text-muted-foreground">
             <Link to={RECEIVED_URL} className={INLINE_LINK}>{t('dashboard.widgets.inbox.received')}: <bdi dir="ltr">{summary.received}</bdi></Link>

@@ -72,23 +72,23 @@ export function ScanMatchDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="flex max-h-[85vh] w-full max-w-[820px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-xl md:flex-row">
+      <div className="flex max-h-[85dvh] w-full max-w-[820px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-xl md:flex-row">
         {/* Scan preview: strip above search on mobile, side pane on md+ */}
-        <div className="flex-none border-b border-hairline bg-surface-raised p-3 md:w-[45%] md:border-b-0 md:border-e">
-          <div className="mx-auto max-w-[220px] md:max-w-none">
+        <div className="flex-none border-b border-hairline bg-surface-raised p-2.5 sm:p-3 md:w-[45%] md:border-b-0 md:border-e">
+          <div className="mx-auto max-w-[180px] sm:max-w-[220px] md:max-w-none">
             <ScanPreview itemId={item.id} filename={item.filename} variant="dialog" />
           </div>
         </div>
 
         {/* Search */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="border-b border-hairline p-3">
             <div className="mb-2 text-sm font-semibold text-foreground">{t('scanInbox.match.title')}</div>
             <input
@@ -100,7 +100,7 @@ export function ScanMatchDialog({
               onKeyDown={(e) => e.key === 'Escape' && onClose()}
               placeholder={t('scanInbox.match.searchPlaceholder')}
               aria-label={t('scanInbox.match.searchPlaceholder')}
-              className="w-full rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+              className="w-full rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-sm outline-none pointer-coarse:min-h-[44px] focus:ring-2 focus:ring-ring"
             />
           </div>
 
@@ -118,7 +118,7 @@ export function ScanMatchDialog({
                     onClick={() => route.mutate({
                       employee_id: e.id, description: pickEmployeeName(e, i18n.language),
                     })}
-                    className="flex w-full items-center gap-2.5 px-3 py-1.5 text-start text-sm hover:bg-surface-tinted"
+                    className="flex min-h-[44px] w-full items-center gap-2.5 px-3 py-2 text-start text-sm hover:bg-surface-tinted"
                   >
                     <span className="flex-none rounded-sm bg-primary-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
                       {e.id}
@@ -141,7 +141,7 @@ export function ScanMatchDialog({
                     type="button"
                     disabled={route.isPending}
                     onClick={() => route.mutate({ book_id: b.id, reference: b.ref_number })}
-                    className="flex w-full items-center gap-2.5 px-3 py-1.5 text-start text-sm hover:bg-surface-tinted"
+                    className="flex min-h-[44px] w-full items-center gap-2.5 px-3 py-2 text-start text-sm hover:bg-surface-tinted"
                   >
                     <span className="flex-none rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-accent">
                       {b.ref_number}
@@ -158,11 +158,11 @@ export function ScanMatchDialog({
             )}
           </div>
 
-          <div className="flex justify-end border-t border-hairline p-2.5">
+          <div className="flex justify-end border-t border-hairline px-3 pb-[calc(0.75rem+var(--safe-bottom))] pt-2.5 md:pb-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-border px-3 py-1 text-xs font-medium text-muted-foreground hover:bg-surface-tinted"
+              className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-surface-tinted pointer-coarse:min-h-[44px] pointer-coarse:px-4"
             >
               {t('scanInbox.match.cancel')}
             </button>

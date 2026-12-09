@@ -17,6 +17,25 @@ application only. It is pulled to the office server.
 - Shared vehicle-photo library with reusable named images and lightweight WebP previews
 - Runs as an always-on Windows service on the office LAN
 
+Arabic employee search matches name components in order within one stored name.
+You can search for a first name with a second, third, or last name, or search by
+surname alone. Matches starting with the stored first component rank above
+matches found only later in the name. Autocomplete can match a prefix of the
+final query component; it cannot match text inside a word.
+
+Search tolerates common alef spellings, diacritics, and spacing, including
+explicit variants of common Abd compounds such as `عبد الله` and `عبدالله`.
+Displayed names stay unchanged. Arabic name searches do not use raw substring
+or fuzzy matching. English keeps its existing raw and typo fallback, and
+G-number, former-number, and document searches retain their existing behavior.
+Filters, totals, pagination, and date-priority sorting for pending departures
+still apply.
+
+The employee search dropdown highlights matching parts of names and current or
+former employee numbers. A typo result is labeled as a similar name. Passport
+and Emirates ID results identify which document matched without revealing its
+stored number in the dropdown.
+
 Expanded leave details show the original filer's G-number beside the submission
 date in English and Arabic, including the mobile detail drawer. For generated
 leaves this comes from the first primary document's Record creator, not the
@@ -180,8 +199,11 @@ Service forms can look up employee names with `documents.generate` even when
 the Employees page (`employees.view`) is blocked. `GET /api/v1/employees/lookup`
 returns only the employee ID, English/Arabic names, department, designation, and
 duty unit/post. The selected-employee lookup (`/employees/lookup/{id}`) also
-returns nationality and passport number, only to users who can use the Passport
-Release service (`books.service.Passport Release List`), for its prefill; those
+returns each release list's prefill only to users who can use that service:
+passport number for Passport Release (`books.service.Passport Release List`),
+Emirates ID number and expiry for UAE ID Release (`books.service.UAE ID Release List`),
+and nationality for either of those or for Work ID Release
+(`books.service.Work ID Release List`); those
 fields are never included in search results. Employee profiles, photos, vaults, activity,
 and HR pages keep their existing permission gates. Announcement recipient and
 WhatsApp-mention searches still require `employees.view` because they use
@@ -319,6 +341,8 @@ PowerShell installers under `scripts/`:
 - `scripts/firewall-lan.ps1` — open the LAN port
 - `scripts/install-backup-task.ps1` — schedule nightly backups
 - `scripts/secure_key_acls.ps1` — lock down credential key files
+
+See [the `mng` operator guide](docs/mng.md) for service status, health probes, and logs.
 
 HTTPS (required for PWA install + Web Push) is configured via `deploy/Caddyfile`;
 set `GSSG_SECURE_COOKIES=1` once TLS is terminated.

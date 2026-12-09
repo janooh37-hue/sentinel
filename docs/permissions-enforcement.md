@@ -39,6 +39,11 @@ box — yet it is deliberately *not* in `_SENSITIVE_CAPS`, so an admin can grant
 specific manager. Contrast `users.manage` / `system.admin`, which no override can hand
 out. See §6.
 
+Moving a voided record to the bin requires both `books.delete` and
+`books.delete_voided`. The latter is sensitive, non-requestable and admin-only;
+delegating `books.delete` or `books.override_state` does not grant it. An active
+Word session still blocks deletion, even for an admin.
+
 **Secret clearance.** `books.secret` (added 2026-10-12) is likewise in no preset except
 admin's. It is not sensitive, but `requestable=False`: users cannot ask for it through
 permission requests. Admins and managers grant or remove it with

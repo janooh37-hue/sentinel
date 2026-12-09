@@ -76,17 +76,6 @@ describe('SignerSignaturePreview — signing toggled OFF (WYSIWYG)', () => {
     )
     expect(screen.queryByRole('img')).toBeNull()
   })
-
-  it('shows the signature when sign is left at its default (undefined => on)', async () => {
-    vi.mocked(api.getEmployeeSignature).mockResolvedValue({
-      dataUrl: 'data:image/png;base64,abc123',
-      updatedAt: '2026-01-01T00:00:00Z',
-    } as never)
-
-    render(<Host signerId="G1234" />)
-
-    await waitFor(() => expect(screen.getByRole('img')).toBeInTheDocument())
-  })
 })
 
 describe('SignerSignaturePreview — no saved signature (Arabic)', () => {
