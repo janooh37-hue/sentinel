@@ -19,11 +19,17 @@ def scope(event: str, paths: Iterable[str]) -> tuple[str, bool, bool]:
         ):
             # ADR numbering and generated skill pointers still run in backend-static.
             continue
-        if path.startswith(("frontend/src/", "frontend/public/")):
+        if path == "frontend/index.html" or path.startswith(
+            ("frontend/src/", "frontend/public/", "frontend/e2e/")
+        ):
             frontend = True
             if backend == "none":
                 backend = "shared"  # Capability literals and the shared attendance fixtures.
-        elif path.startswith(("backend/app/", "backend/tests/", "backend/templates/")):
+        elif path == "backend/openapi.json":
+            backend, frontend = "full", True
+        elif path.startswith(
+            ("backend/app/", "backend/tests/", "backend/scripts/", "backend/templates/")
+        ):
             backend = "full"
             if path == "backend/app/core/permissions.py" or path.startswith("backend/templates/"):
                 frontend = True  # Vitest reads the catalog; Vite imports vehicle_classes.json.
