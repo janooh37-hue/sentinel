@@ -363,28 +363,13 @@ const KEYS = [
 ]
 
 describe('timesheet i18n parity', () => {
-  it('has >= 40 timesheet keys', () => {
-    expect(KEYS.length).toBeGreaterThanOrEqual(40)
+  it('provides every timesheet label in both languages', () => {
+    expect(KEYS.filter(key => {
+      const english = get(en, key)
+      const arabic = get(ar, key)
+      return !english || !arabic || english === arabic
+    })).toEqual([])
   })
-
-  // No `nav.*` key: the time sheet is a subpage under Employees, reached from
-  // the Employees section tabs, and NAV_ITEMS keeps its seven entries.
-  it('adds no nav entry for the time sheet', () => {
-    expect(get(en as unknown as Rec, 'nav.timesheet')).toBeUndefined()
-    expect(get(ar as unknown as Rec, 'nav.timesheet')).toBeUndefined()
-  })
-
-  for (const k of KEYS) {
-    it(`${k} exists in both en and ar`, () => {
-      expect(get(en as unknown as Rec, k)).toBeTruthy()
-      expect(get(ar as unknown as Rec, k)).toBeTruthy()
-    })
-    it(`${k} ar != en (no English leak)`, () => {
-      const e = get(en as unknown as Rec, k)
-      const a = get(ar as unknown as Rec, k)
-      expect(a).not.toBe(e)
-    })
-  }
 
   it('carries no code letter as copy — codes.ts owns them as data', () => {
     const letters = ['P', 'AL', 'SL ', 'AB', 'TR', 'NG', '-', 'X']

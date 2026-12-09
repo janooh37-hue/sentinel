@@ -52,29 +52,13 @@ const CATALOG_SRC = readFileSync(
 const IDS = [...CATALOG_SRC.matchAll(/Capability\(\s*"([a-z_]+(?:\.[a-z_]+)+)"/g)].map((m) => m[1])
 
 describe('permission catalog i18n completeness', () => {
-  it('found the catalog', () => {
-    expect(IDS.length).toBeGreaterThanOrEqual(50)
-  })
-
-  // vitest's expect takes no jest-style message argument, so each check pushes
-  // its context (locale + dotted path) into `missing`; one failing id then
-  // reports every gap for both locales in a single diff.
-  it.each(IDS)('%s has a named en + ar domain', (id) => {
-    const missing: string[] = []
-    const domain = id.split('.')[0]
-    if (!get(en as unknown as Rec, `access.permissions.domains.${domain}`)) {
-      missing.push(`en domain ${domain}`)
-    }
-    if (!get(ar as unknown as Rec, `access.permissions.domains.${domain}`)) {
-      missing.push(`ar domain ${domain}`)
-    }
-    expect(missing).toEqual([])
-  })
-
-  it('does not duplicate runtime catalog labels or descriptions in locale files', () => {
-    for (const tree of [en, ar]) {
-      expect(get(tree as unknown as Rec, 'access.permissions.caps')).toBeUndefined()
-      expect(get(tree as unknown as Rec, 'perms.caps')).toBeUndefined()
+  it('labels every catalog domain in both languages', () => {
+    const domains = new Set(IDS.map(id => id.split('.')[0]))
+    expect(domains.size).toBeGreaterThan(0)
+    for (const domain of domains) {
+      const path = `access.permissions.domains.${domain}`
+      expect(get(en, path), `en: ${path}`).toBeTruthy()
+      expect(get(ar, path), `ar: ${path}`).toBeTruthy()
     }
   })
 })

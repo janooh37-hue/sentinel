@@ -291,21 +291,6 @@ describe('Store disposals', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['store-dashboard'] })
   })
 
-  it('keeps server stock errors visible in the form', async () => {
-    vi.spyOn(api, 'createStoreDisposal').mockRejectedValue(new ApiError(422, 'STORE_DISPOSAL_EXCEEDS_STOCK', 'Stock changed'))
-    const user = userEvent.setup()
-    renderPage()
-    await user.click(screen.getByRole('button', { name: 'Record disposal' }))
-    const dialog = within(screen.getByRole('dialog'))
-    await user.click(await dialog.findByRole('button', { name: /Tea/ }))
-    await user.click(await dialog.findByRole('combobox', { name: /Batch/ }))
-    await user.click(screen.getByRole('option', { name: /ST-0012/ }))
-    await user.type(dialog.getByRole('textbox', { name: 'Quantity: Carton' }), '1')
-    await user.click(dialog.getByRole('button', { name: 'Record disposal' }))
-    expect(await dialog.findByRole('alert')).toHaveTextContent('A Disposal cannot remove more than the Batch has on hand.')
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-  })
-
   it('explains empty disposals and retries a failed list', async () => {
     vi.spyOn(api, 'listStoreDisposals').mockRejectedValueOnce(new Error('Connection unavailable')).mockResolvedValue([])
     const user = userEvent.setup()

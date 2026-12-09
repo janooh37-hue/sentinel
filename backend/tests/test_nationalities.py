@@ -63,9 +63,9 @@ def test_sentinel_and_citizen_semantics_are_distinct():
     ] == ["الإمارات"]
 
 
-@pytest.mark.parametrize("nationality", NATIONALITIES)
-def test_every_canonical_arabic_label_round_trips(nationality):
-    assert resolve_nationality(nationality.label_ar) == nationality
+def test_every_canonical_arabic_label_round_trips():
+    for entry in NATIONALITIES:
+        assert resolve_nationality(entry.label_ar) == entry, entry.code
 
 
 def test_registry_keys_and_arabic_labels_are_unique():
@@ -129,11 +129,10 @@ def test_every_timesheet_office_label_is_a_real_country(code):
     assert code not in {NATIONALITY_CODE_STATELESS, NATIONALITY_CODE_UNSPECIFIED}
 
 
-@pytest.mark.parametrize("nationality", NATIONALITIES)
-def test_the_loose_resolver_returns_every_catalog_entry_by_either_label(nationality):
-    # The timesheet picker stores label_ar; it must read back as the same country.
-    assert resolve_country(nationality.label_ar) == nationality
-    assert resolve_country(nationality.label_en) == nationality
+def test_the_loose_resolver_returns_every_catalog_entry_by_either_label():
+    for entry in NATIONALITIES:
+        for label in (entry.label_ar, entry.label_en):
+            assert resolve_country(label) == entry, (entry.code, label)
 
 
 @pytest.mark.parametrize(

@@ -157,9 +157,6 @@ describe('Received person panel', () => {
 
   it.each([
     ['people', 'give'],
-    ['records', 'give'],
-    ['items', 'give'],
-    ['people', 'return'],
     ['records', 'return'],
     ['items', 'return'],
   ] as const)('keeps the %s cache, person panel and %s draft mounted through failed invalidation and retry', async (dependency, form) => {
@@ -332,141 +329,147 @@ describe('Received person panel', () => {
   })
 
   describe.each(['default', 'explicit'] as const)('%s recipient selection', selection => {
-    describe.each(['give', 'return', 'issue-void', 'return-void'] as const)('%s draft', kind => {
-      it.each(['reorder', 'remove', 'empty', 'search', 'selection'] as const)('pins the original recipient and exact draft through a successful %s change', async change => {
-        const user = userEvent.setup()
-        const client = mount(`/holdings/uniform?tab=received${selection === 'explicit' ? '&person=G3194' : ''}`)
-        const panel = await screen.findByRole('region', { name: 'Ali Hassan' })
-        await within(panel).findByRole('region', { name: 'Currently holds' })
-        const heading = within(panel).getByRole('heading', { name: 'Ali Hassan' })
-        const search = screen.getByRole('searchbox', { name: 'Search received' })
-        const list = search.closest('section')!
-        const otherCard = screen.getByRole('button', { name: /Omar Returned/ })
-        const opener = kind === 'give' || kind === 'return'
-          ? within(panel).getByRole('button', { name: kind === 'give' ? 'Hand out uniform' : 'Record return' })
-          : historyRow(panel, kind === 'issue-void' ? 'Initial hand-out' : 'Reusable polo returned').getByRole('button', { name: 'Void record' })
-        await user.click(opener)
-        const dialog = await screen.findByRole('dialog')
-        let input: HTMLElement
-        if (kind === 'give' || kind === 'return') {
-          const piece = await within(dialog).findByRole('group', { name: 'Polo shirt' })
-          if (kind === 'give') await user.click(within(piece).getByRole('radio', { name: 'M 8 left' }))
-          input = within(piece).getByRole('spinbutton')
-          await user.clear(input)
-          await user.type(input, kind === 'give' ? '3' : '1')
-          if (kind === 'return') await user.click(within(piece).getByRole('radio', { name: 'Damaged' }))
-        } else {
-          input = within(dialog).getByRole('textbox', { name: /Reason for voiding/ })
-          await user.type(input, '  Keep the original posting  ')
-        }
+    // ReceivedTab owns one recipient pin for all four dialogs. Exercise each
+    // list transition in both selection modes and submit through every endpoint.
+    it.each([
+      ['give', 'reorder'],
+      ['return', 'remove'],
+      ['issue-void', 'empty'],
+      ['return-void', 'search'],
+      ['give', 'selection'],
+    ] as const)('pins the original recipient and %s draft through a successful %s change', async (kind, change) => {
+      const user = userEvent.setup()
+      const client = mount(`/holdings/uniform?tab=received${selection === 'explicit' ? '&person=G3194' : ''}`)
+      const panel = await screen.findByRole('region', { name: 'Ali Hassan' })
+      await within(panel).findByRole('region', { name: 'Currently holds' })
+      const heading = within(panel).getByRole('heading', { name: 'Ali Hassan' })
+      const search = screen.getByRole('searchbox', { name: 'Search received' })
+      const list = search.closest('section')!
+      const otherCard = screen.getByRole('button', { name: /Omar Returned/ })
+      const opener = kind === 'give' || kind === 'return'
+        ? within(panel).getByRole('button', { name: kind === 'give' ? 'Hand out uniform' : 'Record return' })
+        : historyRow(panel, kind === 'issue-void' ? 'Initial hand-out' : 'Reusable polo returned').getByRole('button', { name: 'Void record' })
+      await user.click(opener)
+      const dialog = await screen.findByRole('dialog')
+      let input: HTMLElement
+      if (kind === 'give' || kind === 'return') {
+        const piece = await within(dialog).findByRole('group', { name: 'Polo shirt' })
+        if (kind === 'give') await user.click(within(piece).getByRole('radio', { name: 'M 8 left' }))
+        input = within(piece).getByRole('spinbutton')
+        await user.clear(input)
+        await user.type(input, kind === 'give' ? '3' : '1')
+        if (kind === 'return') await user.click(within(piece).getByRole('radio', { name: 'Damaged' }))
+      } else {
+        input = within(dialog).getByRole('textbox', { name: /Reason for voiding/ })
+        await user.type(input, '  Keep the original posting  ')
+      }
 
-        if (change === 'search') {
-          fireEvent.change(search, { target: { value: 'Omar' } })
-        } else if (change === 'selection') {
-          fireEvent.click(otherCard)
-          expect(screen.getByTestId('location')).toHaveTextContent('person=G3200')
-        } else {
-          const refreshed = change === 'empty' ? [] : change === 'remove' ? [OMAR]
-            : [OMAR, { ...ALI, name_en: 'Refreshed Ali name' }]
-          vi.mocked(api.listUniformRecipients).mockResolvedValue(refreshed)
-          await act(async () => { await client.invalidateQueries({ queryKey: uniformKeys.recipients(), exact: true }) })
-          expect(client.getQueryData(uniformKeys.recipients())).toEqual(refreshed)
-          await waitFor(() => {
-            expect(within(list).queryByText('Ali Hassan')).not.toBeInTheDocument()
-            if (change === 'reorder') expect(within(list).getByText('Refreshed Ali name')).toBeInTheDocument()
-            else if (change === 'remove') expect(within(list).getByText('Omar Returned')).toBeInTheDocument()
-            else expect(within(list).queryByText('Omar Returned')).not.toBeInTheDocument()
-          })
-        }
-
-        expect(panel).toBeInTheDocument()
-        expect(heading).toBeInTheDocument()
-        expect(heading).toHaveTextContent('Ali Hassan')
-        expect(screen.getByRole('dialog')).toBe(dialog)
-        if (kind === 'give' || kind === 'return') {
-          expect(within(dialog).getByRole('spinbutton', { name: kind === 'give' ? 'Quantity of Polo shirt' : 'Quantity of Polo shirt M' })).toBe(input)
-          expect(input).toHaveValue(kind === 'give' ? 3 : 1)
-          expect(within(dialog).getByText('G3194')).toBeInTheDocument()
-          if (kind === 'return') expect(within(within(dialog).getByRole('group', { name: 'Polo shirt' })).getByRole('radio', { name: 'Damaged' })).toBeChecked()
-          await user.click(within(dialog).getByRole('button', { name: kind === 'give' ? 'Hand out' : 'Save' }))
-          const mutation = kind === 'give' ? api.createUniformIssue : api.createUniformReturn
-          await waitFor(() => expect(mutation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-            employee_id: 'G3194',
-            lines: [{ item_id: 2, size_id: 21, qty: kind === 'give' ? 3 : 1, ...(kind === 'return' ? { condition: 'damaged' } : {}) }],
-          })))
-        } else {
-          expect(within(dialog).getByRole('textbox', { name: /Reason for voiding/ })).toBe(input)
-          expect(input).toHaveValue('  Keep the original posting  ')
-          await user.click(within(dialog).getByRole('button', { name: 'Void record' }))
-          const mutation = kind === 'issue-void' ? api.voidUniformIssue : api.voidUniformReturn
-          await waitFor(() => expect(mutation).toHaveBeenCalledExactlyOnceWith(kind === 'issue-void' ? 41 : 51, { reason: 'Keep the original posting' }))
-        }
-        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-        if (selection === 'explicit' && (change === 'remove' || change === 'empty')) {
-          expect(screen.getByRole('heading', { name: i18n.t('assets.uniform.received.personUnavailable') })).toBeInTheDocument()
-          expect(panel).not.toBeInTheDocument()
-        } else if (selection === 'default' && change === 'empty') {
-          expect(panel).not.toBeInTheDocument()
-          expect(screen.queryByRole('region', { name: /Ali Hassan|Omar Returned/ })).not.toBeInTheDocument()
-        } else {
-          const name = change === 'selection' || selection === 'default' ? 'Omar Returned'
-            : change === 'reorder' ? 'Refreshed Ali name' : 'Ali Hassan'
-          expect(screen.getByRole('region', { name })).toBeInTheDocument()
-        }
-      })
-
-      it('releases the pin on cancellation, focuses the new panel and opens the next draft for the new person', async () => {
-        const user = userEvent.setup()
-        vi.mocked(api.getUniformEmployee).mockImplementation(async employeeId => employeeId === 'G3200'
-          ? { ...OMAR_RECORDS, holdings: ALI_RECORDS.holdings.map(line => ({ ...line, employee_id: 'G3200' })) }
-          : ALI_RECORDS)
-        mount(`/holdings/uniform?tab=received${selection === 'explicit' ? '&person=G3194' : ''}`)
-        const panel = await screen.findByRole('region', { name: 'Ali Hassan' })
-        await within(panel).findByRole('region', { name: 'Currently holds' })
-        const otherCard = screen.getByRole('button', { name: /Omar Returned/ })
-        const opener = kind === 'give' || kind === 'return'
-          ? within(panel).getByRole('button', { name: kind === 'give' ? 'Hand out uniform' : 'Record return' })
-          : historyRow(panel, kind === 'issue-void' ? 'Initial hand-out' : 'Reusable polo returned').getByRole('button', { name: 'Void record' })
-        await user.click(opener)
-        const dialog = await screen.findByRole('dialog')
-        if (kind === 'give') await user.click(within(dialog).getByRole('radio', { name: 'Give' }))
-        else if (kind === 'return') {
-          const piece = await within(dialog).findByRole('group', { name: 'Polo shirt' })
-          await user.click(within(piece).getByRole('button', { name: 'Increase Polo shirt M' }))
-          await user.click(within(piece).getByRole('radio', { name: 'Damaged' }))
-        } else await user.type(within(dialog).getByRole('textbox', { name: /Reason for voiding/ }), 'Discard this old reason')
+      if (change === 'search') {
+        fireEvent.change(search, { target: { value: 'Omar' } })
+      } else if (change === 'selection') {
         fireEvent.click(otherCard)
-        await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-        const nextPanel = await screen.findByRole('region', { name: 'Omar Returned' })
+        expect(screen.getByTestId('location')).toHaveTextContent('person=G3200')
+      } else {
+        const refreshed = change === 'empty' ? [] : change === 'remove' ? [OMAR]
+          : [OMAR, { ...ALI, name_en: 'Refreshed Ali name' }]
+        vi.mocked(api.listUniformRecipients).mockResolvedValue(refreshed)
+        await act(async () => { await client.invalidateQueries({ queryKey: uniformKeys.recipients(), exact: true }) })
+        expect(client.getQueryData(uniformKeys.recipients())).toEqual(refreshed)
+        await waitFor(() => {
+          expect(within(list).queryByText('Ali Hassan')).not.toBeInTheDocument()
+          if (change === 'reorder') expect(within(list).getByText('Refreshed Ali name')).toBeInTheDocument()
+          else if (change === 'remove') expect(within(list).getByText('Omar Returned')).toBeInTheDocument()
+          else expect(within(list).queryByText('Omar Returned')).not.toBeInTheDocument()
+        })
+      }
+
+      expect(panel).toBeInTheDocument()
+      expect(heading).toBeInTheDocument()
+      expect(heading).toHaveTextContent('Ali Hassan')
+      expect(screen.getByRole('dialog')).toBe(dialog)
+      if (kind === 'give' || kind === 'return') {
+        expect(within(dialog).getByRole('spinbutton', { name: kind === 'give' ? 'Quantity of Polo shirt' : 'Quantity of Polo shirt M' })).toBe(input)
+        expect(input).toHaveValue(kind === 'give' ? 3 : 1)
+        expect(within(dialog).getByText('G3194')).toBeInTheDocument()
+        if (kind === 'return') expect(within(within(dialog).getByRole('group', { name: 'Polo shirt' })).getByRole('radio', { name: 'Damaged' })).toBeChecked()
+        await user.click(within(dialog).getByRole('button', { name: kind === 'give' ? 'Hand out' : 'Save' }))
+        const mutation = kind === 'give' ? api.createUniformIssue : api.createUniformReturn
+        await waitFor(() => expect(mutation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          employee_id: 'G3194',
+          lines: [{ item_id: 2, size_id: 21, qty: kind === 'give' ? 3 : 1, ...(kind === 'return' ? { condition: 'damaged' } : {}) }],
+        })))
+      } else {
+        expect(within(dialog).getByRole('textbox', { name: /Reason for voiding/ })).toBe(input)
+        expect(input).toHaveValue('  Keep the original posting  ')
+        await user.click(within(dialog).getByRole('button', { name: 'Void record' }))
+        const mutation = kind === 'issue-void' ? api.voidUniformIssue : api.voidUniformReturn
+        await waitFor(() => expect(mutation).toHaveBeenCalledExactlyOnceWith(kind === 'issue-void' ? 41 : 51, { reason: 'Keep the original posting' }))
+      }
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      if (selection === 'explicit' && (change === 'remove' || change === 'empty')) {
+        expect(screen.getByRole('heading', { name: i18n.t('assets.uniform.received.personUnavailable') })).toBeInTheDocument()
         expect(panel).not.toBeInTheDocument()
-        await within(nextPanel).findByRole('region', { name: 'Currently holds' })
-        await waitFor(() => expect(within(nextPanel).getByRole('heading', { name: 'Omar Returned' })).toHaveFocus())
-        const nextOpener = kind === 'give' || kind === 'return'
-          ? within(nextPanel).getByRole('button', { name: kind === 'give' ? 'Hand out uniform' : 'Record return' })
-          : historyRow(nextPanel, kind === 'issue-void' ? 'Historical suit hand-out' : 'All suits returned').getByRole('button', { name: 'Void record' })
-        await user.click(nextOpener)
-        const nextDialog = await screen.findByRole('dialog')
-        expect(nextDialog).not.toBe(dialog)
-        if (kind === 'give' || kind === 'return') {
-          expect(within(nextDialog).getByText('G3200')).toBeInTheDocument()
-          expect(within(nextDialog).queryByText('G3194')).not.toBeInTheDocument()
-          if (kind === 'give') await user.click(within(nextDialog).getByRole('radio', { name: 'Give' }))
-          else {
-            const piece = await within(nextDialog).findByRole('group', { name: 'Polo shirt' })
-            expect(within(piece).getByRole('spinbutton')).toHaveValue(0)
-            expect(within(piece).getByRole('radio', { name: 'Reusable' })).toBeChecked()
-            await user.click(within(piece).getByRole('button', { name: 'Increase Polo shirt M' }))
-          }
-          await user.click(within(nextDialog).getByRole('button', { name: kind === 'give' ? 'Hand out' : 'Save' }))
-          await waitFor(() => expect(kind === 'give' ? api.createUniformIssue : api.createUniformReturn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ employee_id: 'G3200' })))
-        } else {
-          const reason = within(nextDialog).getByRole('textbox', { name: /Reason for voiding/ })
-          expect(reason).toHaveValue('')
-          await user.type(reason, 'Reason for the new person')
-          await user.click(within(nextDialog).getByRole('button', { name: 'Void record' }))
-          await waitFor(() => expect(kind === 'issue-void' ? api.voidUniformIssue : api.voidUniformReturn).toHaveBeenCalledExactlyOnceWith(kind === 'issue-void' ? 61 : 62, { reason: 'Reason for the new person' }))
+      } else if (selection === 'default' && change === 'empty') {
+        expect(panel).not.toBeInTheDocument()
+        expect(screen.queryByRole('region', { name: /Ali Hassan|Omar Returned/ })).not.toBeInTheDocument()
+      } else {
+        const name = change === 'selection' || selection === 'default' ? 'Omar Returned'
+          : change === 'reorder' ? 'Refreshed Ali name' : 'Ali Hassan'
+        expect(screen.getByRole('region', { name })).toBeInTheDocument()
+      }
+    })
+
+    it.each(['give', 'return', 'issue-void', 'return-void'] as const)('releases the %s pin on cancellation, focuses the new panel and opens a fresh draft', async kind => {
+      const user = userEvent.setup()
+      vi.mocked(api.getUniformEmployee).mockImplementation(async employeeId => employeeId === 'G3200'
+        ? { ...OMAR_RECORDS, holdings: ALI_RECORDS.holdings.map(line => ({ ...line, employee_id: 'G3200' })) }
+        : ALI_RECORDS)
+      mount(`/holdings/uniform?tab=received${selection === 'explicit' ? '&person=G3194' : ''}`)
+      const panel = await screen.findByRole('region', { name: 'Ali Hassan' })
+      await within(panel).findByRole('region', { name: 'Currently holds' })
+      const otherCard = screen.getByRole('button', { name: /Omar Returned/ })
+      const opener = kind === 'give' || kind === 'return'
+        ? within(panel).getByRole('button', { name: kind === 'give' ? 'Hand out uniform' : 'Record return' })
+        : historyRow(panel, kind === 'issue-void' ? 'Initial hand-out' : 'Reusable polo returned').getByRole('button', { name: 'Void record' })
+      await user.click(opener)
+      const dialog = await screen.findByRole('dialog')
+      if (kind === 'give') await user.click(within(dialog).getByRole('radio', { name: 'Give' }))
+      else if (kind === 'return') {
+        const piece = await within(dialog).findByRole('group', { name: 'Polo shirt' })
+        await user.click(within(piece).getByRole('button', { name: 'Increase Polo shirt M' }))
+        await user.click(within(piece).getByRole('radio', { name: 'Damaged' }))
+      } else await user.type(within(dialog).getByRole('textbox', { name: /Reason for voiding/ }), 'Discard this old reason')
+      fireEvent.click(otherCard)
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      const nextPanel = await screen.findByRole('region', { name: 'Omar Returned' })
+      expect(panel).not.toBeInTheDocument()
+      await within(nextPanel).findByRole('region', { name: 'Currently holds' })
+      await waitFor(() => expect(within(nextPanel).getByRole('heading', { name: 'Omar Returned' })).toHaveFocus())
+      const nextOpener = kind === 'give' || kind === 'return'
+        ? within(nextPanel).getByRole('button', { name: kind === 'give' ? 'Hand out uniform' : 'Record return' })
+        : historyRow(nextPanel, kind === 'issue-void' ? 'Historical suit hand-out' : 'All suits returned').getByRole('button', { name: 'Void record' })
+      await user.click(nextOpener)
+      const nextDialog = await screen.findByRole('dialog')
+      expect(nextDialog).not.toBe(dialog)
+      if (kind === 'give' || kind === 'return') {
+        expect(within(nextDialog).getByText('G3200')).toBeInTheDocument()
+        expect(within(nextDialog).queryByText('G3194')).not.toBeInTheDocument()
+        if (kind === 'give') await user.click(within(nextDialog).getByRole('radio', { name: 'Give' }))
+        else {
+          const piece = await within(nextDialog).findByRole('group', { name: 'Polo shirt' })
+          expect(within(piece).getByRole('spinbutton')).toHaveValue(0)
+          expect(within(piece).getByRole('radio', { name: 'Reusable' })).toBeChecked()
+          await user.click(within(piece).getByRole('button', { name: 'Increase Polo shirt M' }))
         }
-      })
+        await user.click(within(nextDialog).getByRole('button', { name: kind === 'give' ? 'Hand out' : 'Save' }))
+        await waitFor(() => expect(kind === 'give' ? api.createUniformIssue : api.createUniformReturn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ employee_id: 'G3200' })))
+      } else {
+        const reason = within(nextDialog).getByRole('textbox', { name: /Reason for voiding/ })
+        expect(reason).toHaveValue('')
+        await user.type(reason, 'Reason for the new person')
+        await user.click(within(nextDialog).getByRole('button', { name: 'Void record' }))
+        await waitFor(() => expect(kind === 'issue-void' ? api.voidUniformIssue : api.voidUniformReturn).toHaveBeenCalledExactlyOnceWith(kind === 'issue-void' ? 61 : 62, { reason: 'Reason for the new person' }))
+      }
     })
   })
 

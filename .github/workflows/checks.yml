@@ -116,9 +116,13 @@ jobs:
       - name: vite build
         run: pnpm exec vite build
 
-  # Whole Vitest suite, no paths filter: a required check must always report.
-  frontend-tests:
+  # Let Vitest partition discovery, so new files are covered without a path list.
+  frontend-tests-shard:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         working-directory: frontend
@@ -134,7 +138,14 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: vitest
-        run: pnpm test
+        run: pnpm test --shard=${{ matrix.shard }}/2
+
+  frontend-tests:
+    if: always()
+    needs: frontend-tests-shard
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.frontend-tests-shard.result }}" = success
 
   # FastAPI -> backend/openapi.json -> frontend/src/lib/api.types.ts, regenerated
   # with the sync-api-types generators. A route or schema change committed

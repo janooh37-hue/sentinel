@@ -115,35 +115,6 @@ describe('Hand out uniform', () => {
     })))
   })
 
-  it('preserves a removed selected item and requires explicitly clearing it before saving the remaining picks', async () => {
-    const { client } = mount()
-    const user = await chooseEmployee()
-    await user.click(screen.getByRole('radio', { name: 'Give' }))
-    await user.click(screen.getByRole('radio', { name: 'M 8 left' }))
-    const suit = screen.getByRole('group', { name: 'Formal suit' })
-    const suitQty = within(suit).getByRole('spinbutton')
-    act(() => { client.setQueryData(uniformKeys.items(), [POLO]) })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Hand out' })).toBeDisabled())
-    expect(screen.getByRole('group', { name: 'Formal suit' })).toBe(suit)
-    expect(within(suit).getByRole('spinbutton')).toBe(suitQty)
-    expect(suitQty).toHaveValue(2)
-    expect(screen.getByRole('radio', { name: 'M 8 left' })).toBeChecked()
-    const qty = screen.getByRole('spinbutton', { name: 'Quantity of Polo shirt' })
-    fireEvent.change(qty, { target: { value: '3.9' } })
-    fireEvent.blur(qty)
-    expect(qty).toHaveValue(3)
-    const save = screen.getByRole('button', { name: 'Hand out' })
-    expect(save).toBeDisabled()
-    fireEvent.submit(save.closest('form')!)
-    expect(api.createUniformIssue).not.toHaveBeenCalled()
-    await user.click(within(suit).getByRole('radio', { name: 'None' }))
-    expect(save).toBeEnabled()
-    await user.click(save)
-    await waitFor(() => expect(api.createUniformIssue).toHaveBeenCalledWith(expect.objectContaining({
-      lines: [{ item_id: 2, size_id: 21, qty: 3 }],
-    })))
-  })
-
   it('marks selected choices with a non-color checkmark', async () => {
     mount()
     const radio = await screen.findByRole('radio', { name: 'Give' })

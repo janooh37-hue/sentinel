@@ -6,7 +6,7 @@ from contextlib import contextmanager
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import session as session_mod
@@ -50,18 +50,39 @@ def _block_live_evg_gateway(monkeypatch) -> None:
     monkeypatch.setattr(evg_client, "_transport", httpx.MockTransport(refuse))
 
 
+@pytest.fixture(scope="session")
+def fresh_schema() -> Iterator[Callable[[Engine], None]]:
+    """Build the baseline once per worker; copy it into a private database per test."""
+    template = create_engine("sqlite://")
+    attach_sqlite_pragmas(template, wal=False)
+    try:
+        Base.metadata.create_all(template)
+        with Session(template) as db:
+            perm_service.seed_role_defaults(db)
+        with template.connect() as source:
+
+            def copy_into(engine: Engine) -> None:
+                with engine.connect() as destination:
+                    source.connection.driver_connection.backup(
+                        destination.connection.driver_connection
+                    )
+
+            yield copy_into
+    finally:
+        template.dispose()
+
+
 @pytest.fixture()
-def db_session(monkeypatch) -> Session:
+def db_session(monkeypatch, fresh_schema) -> Iterator[Session]:
     # A single shared in-memory connection so the schema survives across calls.
     eng = create_engine("sqlite://", future=True)
     attach_sqlite_pragmas(eng, wal=False)
-    Base.metadata.create_all(eng)
+    fresh_schema(eng)
     TestSession = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False, future=True)
     # Point app code (services) at this engine/session factory.
     monkeypatch.setattr(session_mod, "engine", eng)
     monkeypatch.setattr(session_mod, "SessionLocal", TestSession)
     db = TestSession()
-    perm_service.seed_role_defaults(db)
     try:
         yield db
     finally:
@@ -116,7 +137,7 @@ def admin_user(db_session: Session) -> User:
 
 
 @pytest.fixture()
-def api_db(monkeypatch, tmp_path) -> Iterator[Session]:
+def api_db(monkeypatch, tmp_path, fresh_schema) -> Iterator[Session]:
     """A file-backed SQLite database shared by API handlers and test setup.
 
     Lives here rather than in one test module because more than one suite needs
@@ -131,12 +152,11 @@ def api_db(monkeypatch, tmp_path) -> Iterator[Session]:
         connect_args={"check_same_thread": False},
     )
     attach_sqlite_pragmas(engine, wal=False)
-    Base.metadata.create_all(engine)
+    fresh_schema(engine)
     test_session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
     monkeypatch.setattr(session_mod, "engine", engine)
     monkeypatch.setattr(session_mod, "SessionLocal", test_session)
     db = test_session()
-    perm_service.seed_role_defaults(db)
     try:
         yield db
     finally:
