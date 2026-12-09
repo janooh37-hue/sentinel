@@ -21,7 +21,11 @@ def test_scopes_combine_and_never_downgrade_a_required_suite():
     assert scope("pull_request", [api]) == ("full", False, False)
     for paths in ([browser, api], [api, browser]):
         assert scope("pull_request", paths) == ("full", True, False)
-    for path in ("backend/app/core/permissions.py", "backend/templates/vehicle_classes.json"):
+    for path in (
+        "backend/app/core/permissions.py",
+        "backend/templates/vehicle_classes.json",
+        "backend/openapi.json",
+    ):
         assert scope("pull_request", [path]) == ("full", True, False), path
     assert scope("pull_request", [browser, "scripts/mng.ps1"]) == ("shared", True, True)
     assert scope("pull_request", ["docs/adr/0011-deploy.md"]) == ("none", False, False)
