@@ -4593,7 +4593,8 @@
       "passport": "جواز السفر",
       "other": "مستندات أخرى",
       "leaves": "نماذج الإجازات",
-      "violations": "نماذج المخالفات"
+      "violations": "نماذج المخالفات",
+      "profile_pdfs": "ملفات PDF المرفوعة"
     },
     "upload": "رفع",
     "dropHere": "أفلت الملفات هنا أو انقر للرفع",
@@ -6584,7 +6585,57 @@
     },
     "docs": {
       "total": "الإجمالي: {{count}} مستندات لـ {{name}}",
-      "empty": "لا توجد مستندات بعد."
+      "empty": "لا توجد مستندات بعد.",
+      "scope": "الملفات المحفوظة في ملف الموظف",
+      "emptyUploaded": "لا توجد ملفات PDF مرفوعة بعد.",
+      "emptyGenerated": "لا توجد مستندات مُنشأة بعد.",
+      "vaultLoadError": "تعذّر تحميل ملفات PDF المرفوعة. أعد المحاولة للتحقق مجددًا.",
+      "showingRecentBooks": "عرض أحدث {{shown}} من أصل {{total}} مستند مُنشأ",
+      "provenance": {
+        "uploaded": "مرفوع"
+      },
+      "filters": {
+        "label": "تصفية المستندات",
+        "all": "الكل",
+        "uploaded": "مرفوع",
+        "generated": "مُنشأ"
+      },
+      "upload": {
+        "button": "رفع ملف PDF",
+        "title": "رفع ملف PDF",
+        "destinationPrefix": "الحفظ في ملف {{name}} ·",
+        "destinationNote": "دون إنشاء مستند جديد أو طلب اعتماد.",
+        "choose": "اختيار ملفات PDF",
+        "dropHint": "أو اسحب ملفات PDF وأفلتها هنا (حتى 25 ميجابايت لكل ملف).",
+        "queueLabel": "ملفات PDF المختارة",
+        "documentName": "اسم المستند",
+        "originalFile": "الملف الأصلي:",
+        "filedAs": "تم الحفظ باسم:",
+        "itemFiled": "تم الحفظ",
+        "uploading": "جارٍ الرفع…",
+        "removeFile": "إزالة {{name}}",
+        "submit": "حفظ في ملف الموظف",
+        "filing": "جارٍ الحفظ…",
+        "retryFailed": "إعادة محاولة الملفات الفاشلة",
+        "invalidPdfOnly": "اختر ملفات PDF فقط.",
+        "filedFeedback_zero": "حُفظ في ملف {{name}}.",
+        "filedFeedback_one": "حُفظ في ملف {{name}}.",
+        "filedFeedback_two": "تم حفظ ملفَّي PDF في ملف {{name}}.",
+        "filedFeedback_few": "تم حفظ {{count}} ملفات PDF في ملف {{name}}.",
+        "filedFeedback_many": "تم حفظ {{count}} ملف PDF في ملف {{name}}.",
+        "filedFeedback_other": "تم حفظ {{count}} ملف PDF في ملف {{name}}.",
+        "partialFailure": "تم حفظ {{succeeded}} وفشل {{failed}}. أعد محاولة الملفات الفاشلة أو أزلها.",
+        "allFailed": "تعذّر حفظ {{count}} من الملفات. صحّح المشكلة أو أعد المحاولة."
+      },
+      "errors": {
+        "emptyFile": "هذا الملف فارغ.",
+        "fileTooLarge": "يتجاوز الملف الحد المسموح به (25 ميجابايت).",
+        "badExtension": "نوع هذا الملف غير مسموح به.",
+        "pdfOnly": "اختر ملفات PDF فقط.",
+        "invalidPdf": "هذا الملف ليس ملف PDF صالحًا وقابلاً للقراءة.",
+        "badFilename": "أدخل اسم مستند صالحًا دون فواصل مسار أو «..».",
+        "filenameTooLong": "اسم المستند طويل جدًا."
+      }
     },
     "leaves": {
       "empty": "لا توجد سجلات إجازات."

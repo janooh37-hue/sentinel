@@ -48,6 +48,7 @@ vi.mock('@/lib/api', () => ({
   },
   api: {
     getEmployeeDetail: vi.fn(),
+    getVault: vi.fn(),
     getArmoryEmployee: vi.fn(),
     updateEmployee: vi.fn(),
     fetchTimesheetEmployeeExport: vi.fn(),
@@ -87,12 +88,18 @@ vi.mock('./EmployeeGapsCard', () => ({
 vi.mock('./EmployeeTabChips', () => ({
   EmployeeTabChips: ({ active, counts, onChange, showArmory }: {
     active: string
-    counts: { leaves: string }
+    counts: { documents: number | null; leaves: string }
     onChange: (tab: string) => void
     showArmory?: boolean
   }) => (
     <>
-      <div data-testid="tab-chips" data-active={active} data-leaves={counts.leaves} data-show-armory={showArmory} />
+      <div
+        data-testid="tab-chips"
+        data-active={active}
+        data-documents={counts.documents === null ? '' : String(counts.documents)}
+        data-leaves={counts.leaves}
+        data-show-armory={showArmory}
+      />
       <button type="button" onClick={() => onChange('documents')}>change-tab</button>
     </>
   ),
@@ -215,6 +222,10 @@ beforeEach(() => {
   mockLanguage.current = 'en'
   mockHasCapability.mockReturnValue(true)
   vi.mocked(api.getArmoryEmployee).mockReset()
+  vi.mocked(api.getVault).mockResolvedValue({
+    employee_id: 'G100',
+    folders: { uae_id: [], passport: [], other: [], leaves: [], violations: [], profile_pdfs: [] },
+  } as never)
 
   URL.createObjectURL = vi.fn(() => 'blob:sheet') as unknown as typeof URL.createObjectURL
   URL.revokeObjectURL = vi.fn()
@@ -508,4 +519,74 @@ test('mobile collapsed identity card shows both Create document and Add leave wh
   } finally {
     matchMedia.mockRestore()
   }
+})
+
+test('documents chip count sums authorized book total and eligible profile_pdfs only', async () => {
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  vi.mocked(api.getVault).mockResolvedValue({
+    employee_id: 'G100',
+    folders: {
+      uae_id: [{ filename: 'id.pdf', kind: 'uae_id', size_bytes: 100, modified: '2026-12-01T00:00:00', is_pdf: true }],
+      passport: [],
+      other: [{ filename: 'legacy.pdf', kind: 'other', size_bytes: 100, modified: '2026-12-01T00:00:00', is_pdf: true }],
+      leaves: [],
+      violations: [],
+      profile_pdfs: [
+        { filename: 'Training certificate.pdf', kind: 'profile_pdfs', size_bytes: 500, modified: '2026-12-08T10:00:00', is_pdf: true },
+        { filename: 'تعهد موقّع.pdf', kind: 'profile_pdfs', size_bytes: 600, modified: '2026-12-07T10:00:00', is_pdf: true },
+      ],
+    },
+  } as never)
+
+  renderPage()
+
+  await waitFor(() => {
+    // 3 authorized books + 2 profile_pdfs = 5 (legacy other/uae_id excluded).
+    expect(screen.getByTestId('tab-chips')).toHaveAttribute('data-documents', '5')
+  })
+})
+
+test('documents chip hides count when vault response belongs to a different employee', async () => {
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  vi.mocked(api.getVault).mockResolvedValue({
+    employee_id: 'G999',
+    folders: {
+      uae_id: [],
+      passport: [],
+      other: [],
+      leaves: [],
+      violations: [],
+      profile_pdfs: [
+        { filename: 'Wrong person.pdf', kind: 'profile_pdfs', size_bytes: 500, modified: '2026-12-08T10:00:00', is_pdf: true },
+      ],
+    },
+  } as never)
+
+  renderPage()
+
+  await waitFor(() => {
+    expect(screen.getByTestId('tab-chips')).toHaveAttribute('data-documents', '')
+  })
+})
+
+test('documents chip hides count while vault is loading or errored on desktop and mobile', async () => {
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  vi.mocked(api.getVault).mockReturnValue(new Promise(() => {}) as never)
+
+  const matchMedia = mockBelowLg()
+  try {
+    const { unmount } = renderPage()
+    const mobileChips = await screen.findByTestId('tab-chips')
+    expect(screen.getByTestId('employee-mobile-identity')).toBeInTheDocument()
+    expect(mobileChips).toHaveAttribute('data-documents', '')
+    unmount()
+  } finally {
+    matchMedia.mockRestore()
+  }
+
+  vi.mocked(api.getVault).mockRejectedValue(new Error('vault unavailable'))
+  renderPage()
+  await waitFor(() => {
+    expect(screen.getByTestId('tab-chips')).toHaveAttribute('data-documents', '')
+  })
 })

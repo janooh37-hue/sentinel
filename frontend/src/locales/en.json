@@ -4221,7 +4221,8 @@
       "passport": "Passport",
       "other": "Other documents",
       "leaves": "Leave forms",
-      "violations": "Violation forms"
+      "violations": "Violation forms",
+      "profile_pdfs": "Uploaded PDFs"
     },
     "upload": "Upload",
     "dropHere": "Drop files here or click to upload",
@@ -6058,7 +6059,53 @@
     },
     "docs": {
       "total": "Total: {{count}} documents for {{name}}",
-      "empty": "No documents on file yet."
+      "empty": "No documents on file yet.",
+      "scope": "Files in this employee’s profile",
+      "emptyUploaded": "No uploaded PDFs yet.",
+      "emptyGenerated": "No generated documents yet.",
+      "vaultLoadError": "Could not load uploaded PDFs. Retry to check again.",
+      "showingRecentBooks": "Showing {{shown}} most recent of {{total}} generated documents",
+      "provenance": {
+        "uploaded": "Uploaded"
+      },
+      "filters": {
+        "label": "Filter documents",
+        "all": "All",
+        "uploaded": "Uploaded",
+        "generated": "Generated"
+      },
+      "upload": {
+        "button": "Upload PDF",
+        "title": "Upload PDF",
+        "destinationPrefix": "File under {{name}} ·",
+        "destinationNote": "No new document or approval request.",
+        "choose": "Choose PDFs",
+        "dropHint": "Or drag and drop PDF files here (up to 25 MB each).",
+        "queueLabel": "Selected PDFs",
+        "documentName": "Document name",
+        "originalFile": "Original file:",
+        "filedAs": "Filed as:",
+        "itemFiled": "Filed",
+        "uploading": "Uploading…",
+        "removeFile": "Remove {{name}}",
+        "submit": "File to profile",
+        "filing": "Filing…",
+        "retryFailed": "Retry failed",
+        "invalidPdfOnly": "Choose PDF files only.",
+        "filedFeedback_one": "Filed under {{name}}.",
+        "filedFeedback_other": "Filed {{count}} PDFs under {{name}}.",
+        "partialFailure": "Filed {{succeeded}} file(s); {{failed}} failed. Retry failed files or remove them.",
+        "allFailed": "Could not file {{count}} file(s). Fix the issue or retry."
+      },
+      "errors": {
+        "emptyFile": "This file is empty.",
+        "fileTooLarge": "File exceeds the 25 MB limit.",
+        "badExtension": "This file type is not allowed.",
+        "pdfOnly": "Choose PDF files only.",
+        "invalidPdf": "This file is not a valid readable PDF.",
+        "badFilename": "Enter a valid document name without path separators or \"..\".",
+        "filenameTooLong": "Document name is too long."
+      }
     },
     "leaves": {
       "empty": "No leave records on file."
