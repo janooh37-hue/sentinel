@@ -3,11 +3,9 @@
 > Part of [DESIGN.md](../../DESIGN.md); its conventions apply here. Source paths are
 > relative to `frontend/src/` unless noted.
 
-**Sources:** `pages/assets/store/StoreDeliveryScanPage.tsx`,
-`components/ScanDeliveryConfirm.tsx`, `components/ScanNotePreview.tsx`.
+**Sources:** [Scan page](../../frontend/src/pages/assets/store/StoreDeliveryScanPage.tsx), [confirmation](../../frontend/src/pages/assets/store/components/ScanDeliveryConfirm.tsx), [note preview](../../frontend/src/pages/assets/store/components/ScanNotePreview.tsx).
 
-- `/holdings/store/deliveries/scan` stays under the Deliveries tab and requires
-  `store.edit`. Desktop uses the header entry; phones have a list-level entry.
+- The scan route under Deliveries requires both `store.view` and `store.edit`. Desktop uses the header entry; phones have a list-level entry and can capture a photo.
 - The local photo/PDF is scanned once. Reading is announced and cancellable;
   unavailable OCR or an empty result offers the manual delivery dialog with
   the chosen file already attached.

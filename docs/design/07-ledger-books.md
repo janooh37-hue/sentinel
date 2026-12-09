@@ -3,14 +3,9 @@
 > Part of [DESIGN.md](../../DESIGN.md); its conventions apply here. Source paths are
 > relative to `frontend/src/` unless noted.
 
-**Sources:** `pages/ledger/LedgerPage.tsx`, `pages/ledger/BooksRoutingDesk.tsx`,
-`components/books/PurposeMark.tsx`.
+**Sources:** [Ledger tab selection](../../frontend/src/pages/ledger/LedgerPage.tsx), [Books routing desk](../../frontend/src/pages/ledger/BooksRoutingDesk.tsx), [purpose mark](../../frontend/src/components/books/PurposeMark.tsx).
 
-- Books is the first Ledger tab and the landing tab. Email opens for
-  `?tab=email`, `?mail=` or `?action=`; the resolved tab is pinned in the URL
-  with replace. Email hand-offs (`composePrefill`, `ledgerView` state) navigate
-  to `/ledger?tab=email` so the pin never rewrites their entry. Users without
-  `books.view` (and inmate reporters) land on Email.
+- Books is the default when available. Explicit Email and mail deep links open Email when permitted; a user with access to just one desk stays on that desk. The resolved tab is written to the URL with replace, so clearing a message selection does not switch workspaces.
 - Incoming / Done / Outgoing / Archived are personal routing scopes. Done means
   the caller marked their received book done; Archived takes precedence over
   Incoming and Done. Incoming shows the unread count as plain mono text.
@@ -73,3 +68,5 @@
   book in place (replace), or return to the list when the scope is empty.
 - Dates are `DD/MM/YYYY` with Western digits (`formatDmy`, `dir="ltr"` mono) in
   both languages, per §1.7.
+
+**Actions after opening a record.** The row context menu, preview pane's More menu, full record's Tools menu and phone More sheet use [one action list](../../frontend/src/pages/books/recordMenu.tsx). Omit actions without permission. Keep state-blocked actions with the reason; keep Delete last under Administration. A Word-only action on a phone explains that it needs a PC.

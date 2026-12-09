@@ -7,8 +7,7 @@
 
 **Source:** `pages/dashboard/DashboardPage.tsx`.
 
-The hero is unchanged. Below the “My widgets” strap, one packed CSS grid
-replaces the former zones and separate quick-actions band.
+Below “My widgets,” one packed CSS grid holds the available widgets, including quick actions.
 
 - Compact canvas: centered `max-w-[1180px]`, 4 logical columns.
 - Wide canvas: full available width, 6 logical columns.
@@ -44,7 +43,8 @@ replaces the former zones and separate quick-actions band.
 ┌──────────────────────────────────────────────────────────────────┐
 │ Greeting                                                         │
 │ Welcome back, Hamdan                                             │
-│ Gregorian and Hijri date · [On-leave status]                     │
+│ Gregorian and Hijri date [On-leave status]                       │
+│ [On duty now] [Local weather]                                    │
 │ Leave insight (md+)                                              │
 └──────────────────────────────────────────────────────────────────┘
    rounded-2xl px-4 py-4 md:px-8 md:py-6
@@ -88,6 +88,20 @@ above it. While `isLoading && !name`:
   that opens leave review, or show “All present today”.
 - At `md` and up, the insight line adds on-site and upcoming-leave
   counts or today's returners, with a leave-review link when applicable.
+- Compact on-duty and local-weather badges wrap below the date in either
+  language on desktop and phone. They are built into the generic Dashboard
+  hero: dedicated reporter Homes and saved widget layouts are unchanged.
+- On-duty shows the names of companies scheduled now in the viewer's
+  authorized scope, not attendance or the next shift. No workforce access
+  means no badge. Confirmed names stay visible during a refresh in the
+  same scope, until a confirmed shift end. A failed refresh or scope change
+  clears the old names; an empty scope result or unavailable schedule has
+  its own neutral message.
+- The weather badge is display-only. Use the profile menu to show or hide
+  Dashboard weather. It starts off; before enabling it the menu explains
+  BigDataCloud's IP-based location estimate and the coordinates sent to
+  Open-Meteo. The choice is per account in the current browser and does not
+  change lock-screen weather or workforce access. Hiding removes the badge.
 
 **Dark theme:** hero gradient deepens (`--hero-grad` flips to its dark
 recipe). Text stays explicit `text-white`. Skeleton bar uses `bg-white/20`
@@ -102,6 +116,9 @@ the bottom overlay spans both edges.
 - Headline is a real `<h2>` (semantic page heading).
 - The bottom depth overlay and the returner avatar cluster are
   decorative (`aria-hidden`).
+- Crew and place names are bidirectionally isolated, and temperatures use
+  Western digits. The weather disclosure returns focus to its trigger
+  after enabling or canceling; phone weather controls are at least 44px tall.
 
 ---
 
@@ -290,72 +307,11 @@ empty state (§4.6).
 
 ---
 
-### 4.6 ServiceTile (shared service tile)
+### 4.6 Service gallery and dashboard quick actions
 
-**Source:** `components/ui/service-tile.tsx`.
+In the [Services gallery](../../frontend/src/pages/application/ApplicationPage.tsx), each form is a whole-card button with a primary top border, artwork, name and category. Use [ServiceArtwork](../../frontend/src/components/ui/service-artwork.tsx) when available and the service's glyph otherwise. The title remains visible in both languages. Hover and focus can move the artwork; reduced motion leaves it still.
 
-Shared whole-surface service button. The packed dashboard does not render
-this component: `QuickActionsWidget` uses `ServiceArtwork` link tiles inside
-`WidgetFrame`, with a tier-dependent count and column layout (§1.3).
-
-**Surface:**
-
-```
-button.group.relative
-.flex.min-h-[190px].w-full.flex-col.overflow-hidden
-.rounded-2xl.bg-surface.p-5.text-start
-.border-t-[4px].border-t-primary
-.transition-all.duration-200
-.hover:-translate-y-1.hover:shadow-lg
-.focus-visible:* (same as §2.2)
-```
-
-- **Distinctive feature:** `border-t-[4px] border-t-primary` — a 4px navy
-  cap on the top edge. Every service tile shares the same primary cap;
-  the visual rhythm reads as a "rail" of uniform GSSG-branded tiles.
-
-**Content:**
-
-```
-1. Artwork       ServiceArtwork when artwork is supplied; otherwise
-                 emoji text-[2em] leading-none, aria-hidden
-                 wrapper: block w-14 transition-transform duration-300
-                 group-hover:-translate-y-1.5 group-focus-visible:-translate-y-1.5
-2. Title         mt-3 text-[0.95em] font-semibold tracking-tight text-foreground
-3. Description   mt-1 text-[0.72em] leading-relaxed text-muted-foreground
-```
-
-- `ServiceTile` receives `artwork`, fallback `emoji`, `title` and `description`
-  as props. It does not select dashboard translation keys itself.
-- Dashboard tiles use `QUICK_ACTION_META` from `lib/quickActions.ts`:
-  `ServiceArtwork` with `size="gallery"` and `className="shrink-0"`,
-  then `dashboard.quickActionLabels.${meta.slug}`. They have no description;
-  `dashboard.quickActionDesc.*` keys have been removed.
-- Dashboard links use `rounded-md px-2 py-0.5 text-[0.8em] font-semibold leading-normal text-foreground`,
-  `hover:bg-surface-tinted`, `focus-visible:bg-surface-tinted` and an inset
-  focus ring. Glance uses `gap-2 text-start`; other tiers use
-  `flex-col justify-center gap-1 text-center`. No shared `ServiceTile`
-  border cap, lift or shadow is applied.
-
-**Hover composite:**
-
-- Card lifts 4px + `shadow-lg`.
-- Artwork/emoji wrapper bobs upward 0.375rem over 300ms on hover and keyboard
-  focus, slower than the shared card lift's 200ms.
-
-**RTL:** No physical-direction utilities used. The whole tile flips
-naturally with `dir="rtl"`.
-
-**Dashboard quick-action empty state:** no selected/allowed tiles renders
-`text-[0.78em] text-muted-foreground` copy inside the existing frame,
-directing the user to Customize, then Edit tiles. The frame's View all
-destination remains `/services`; there is no separate dashed-outline card
-or inline `WidgetEmpty` action.
-
-**Reduced motion:** Card and artwork/emoji translations use
-`motion-reduce:!translate-none motion-reduce:transition-none`.
-
----
+The [dashboard quick-actions widget](../../frontend/src/pages/dashboard/widgets/QuickActionsWidget.tsx) uses compact **links**, not copies of the gallery cards. Its packed size determines how many links fit. Only show permitted services. When no selected actions can be shown, direct the user to Customize → Edit tiles and keep the link to Services.
 
 ### 4.8 Widget list rows
 
@@ -591,14 +547,8 @@ Arabic and RTL. The paper is fixed to A4 portrait and retains physical
 reference proportions; application language, theme, and font scale do not
 change the official document's language, colors, measurements, or typography.
 IDs, dates, references, and wing codes inside the RTL report use explicit LTR
-change the official document's language, colors, measurements, or typography.
-IDs, dates, references, and wing codes inside the RTL report use explicit LTR
 direction. There are no report language or orientation controls. Save as PDF
 suggests the Arabic report title plus the selected year and month
-(`سجل مخالفات المسلكية الشهـري_2026-09`), never the application's generic tab
-title, and the tab title is restored once the print dialog closes.
-
-Save as PDF suggests the Arabic report title plus the selected year and month
 (`سجل مخالفات المسلكية الشهـري_2026-09`), never the application's generic tab
 title, and the tab title is restored once the print dialog closes.
 
