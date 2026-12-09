@@ -16,12 +16,25 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.plan.outputs.backend }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      windows: ${{ steps.plan.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: plan
+        run: python3 scripts/ci_scope.py
+
   backend-static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -40,9 +53,8 @@ jobs:
       # touches are format-checked. Repo-wide once main gets a format commit.
       - name: ruff format (changed files)
         if: github.event_name == 'pull_request'
-        run: |
-          files=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- '*.py')
-          if [ -n "$files" ]; then ruff format --check $files; fi
+        shell: bash
+        run: git diff --name-only --diff-filter=ACMR -z HEAD^1 HEAD -- '*.py' | xargs -0 -r ruff format --check --
       # mypy needs the real dependencies (SQLAlchemy and pydantic types, the
       # pydantic plugin). Installed last: requirements.txt would replace the
       # pinned ruff above. Config lives in pyproject.toml [tool.mypy].
@@ -51,18 +63,23 @@ jobs:
           pip install -r requirements.txt
           mypy
 
-  # Whole backend suite, no paths filter: a required check must always report.
-  # GSSG_DATA_DIR keeps app.config from creating a repo data/; no secrets, .env
-  # or network are needed (the gateways are blocked by autouse fixtures).
-  # One unsharded run took 27 min on a 4-vCPU runner, so test files are dealt
-  # round-robin across 4 shards; `backend-tests` (the required check) rolls
-  # them up.
+      - name: FastAPI matches the committed OpenAPI document
+        env:
+          GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
+        run: |
+          git ls-files --error-unmatch backend/openapi.json
+          python -X utf8 scripts/dump_openapi.py
+          git diff --exit-code -- backend/openapi.json
+
+  # Shared mode tests the Python consumers of frontend sources and fixtures once.
   backend-tests-shard:
+    needs: scope
+    if: needs.scope.outputs.backend != 'none'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: ${{ fromJSON(needs.scope.outputs.backend == 'shared' && '[0]' || '[0,1,2,3]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -72,22 +89,39 @@ jobs:
           cache-dependency-path: requirements.txt
       - run: pip install -r requirements.txt
       - name: pytest
+        if: needs.scope.outputs.backend == 'full'
+        shell: bash
         env:
           GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
         # The same files a local `pytest` collects: testpaths is backend/tests,
         # searched recursively for pytest's default test_*.py and *_test.py.
         run: |
-          files=$(find backend/tests \( -name 'test_*.py' -o -name '*_test.py' \) | sort | awk -v s=${{ matrix.shard }} 'NR % 4 == s')
-          pytest -n auto $files
+          find backend/tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) -print0 | sort -z > "$RUNNER_TEMP/pytest-files"
+          mapfile -d '' -t files < "$RUNNER_TEMP/pytest-files"
+          selected=()
+          for ((i=${{ matrix.shard }}; i<${#files[@]}; i+=4)); do selected+=("${files[i]}"); done
+          (( ${#selected[@]} > 0 ))
+          pytest -n auto "${selected[@]}"
+      - name: Python checks of frontend inputs
+        if: needs.scope.outputs.backend == 'shared'
+        env:
+          GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
+        run: pytest backend/tests/test_capability_references.py backend/tests/test_attendance_verdict_contract.py
       - name: No repo data/ created
         run: test ! -e data
 
   backend-tests:
     if: always()
-    needs: backend-tests-shard
+    needs: [scope, backend-tests-shard]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.backend-tests-shard.result }}" = success
+      - name: Require the scheduled test result
+        run: |
+          test "${{ needs.scope.result }}" = success
+          case "${{ needs.scope.outputs.backend }}:${{ needs.backend-tests-shard.result }}" in
+            full:success|shared:success|none:skipped) ;;
+            *) exit 1 ;;
+          esac
 
   # The deploy runs `tsc -b && vite build`; type-check here so a broken
   # frontend fails the PR instead of aborting `mng deploy`.
@@ -115,9 +149,16 @@ jobs:
       # The other half of `pnpm build`, which `mng deploy` runs; tsc ran above.
       - name: vite build
         run: pnpm exec vite build
+      - name: Committed OpenAPI document matches the TypeScript contract
+        run: |
+          git ls-files --error-unmatch src/lib/api.types.ts
+          pnpm run gen:api
+          git diff --exit-code -- src/lib/api.types.ts
 
   # Let Vitest partition discovery, so new files are covered without a path list.
   frontend-tests-shard:
+    needs: scope
+    if: needs.scope.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -142,51 +183,31 @@ jobs:
 
   frontend-tests:
     if: always()
-    needs: frontend-tests-shard
+    needs: [scope, frontend-tests-shard]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.frontend-tests-shard.result }}" = success
-
-  # FastAPI -> backend/openapi.json -> frontend/src/lib/api.types.ts, regenerated
-  # with the sync-api-types generators. A route or schema change committed
-  # without both regenerated files fails here, diff printed.
-  api-contract:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: frontend/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-        working-directory: frontend
-      - name: Regenerate backend/openapi.json
-        env:
-          # Importing the app creates its data folder; keep it out of the checkout.
-          GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
-        run: python -X utf8 scripts/dump_openapi.py
-      - name: Regenerate frontend/src/lib/api.types.ts
-        run: pnpm run gen:api
-        working-directory: frontend
-      - name: Committed contract matches the backend
+      - name: Require the scheduled test result
         run: |
-          if ! git diff --exit-code -- backend/openapi.json frontend/src/lib/api.types.ts; then
-            echo "::error::API contract drift: run the sync-api-types skill (scripts/dump_openapi.py, then pnpm -C frontend run gen:api) and commit both files."
-            exit 1
-          fi
+          test "${{ needs.scope.result }}" = success
+          case "${{ needs.scope.outputs.frontend }}:${{ needs.frontend-tests-shard.result }}" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac
+
+  # Each generator compares to its committed artifact in the job that already
+  # has its dependencies. Preserve the required deploy/branch-protection context.
+  api-contract:
+    needs: [backend-static, frontend-static]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.backend-static.result }}:${{ needs.frontend-static.result }}" = success:success
 
   # Isolated Git, SCM mocks and loopback HTTP; no production access.
   # This is not a required PR context but reports on the canonical push run.
   mng-windows:
+    needs: scope
+    if: needs.scope.outputs.windows == 'true'
     runs-on: windows-2025
     timeout-minutes: 8
     defaults:
