@@ -21,8 +21,8 @@ Never base a writer on `dev`, and never merge a writer's branch into `dev` by ha
 ## Start a writer
 
 1. Worktree: `ssh dtop 'cd ~/Projects/sentinel && ~/.local/bin/sentinel-wt new <name> -b <branch> --base <base>'` where `<base>` is `origin/main` or the feature branch.
-2. Create a fresh attempt directory under the worktree's ignored `.tmp/` **on dtop**. Put `brief.md` there with the branch, owned files, exclusions, narrow checks, commit instructions and required final report (SHA, paths, checks, blockers). Do not reuse an attempt directory or launch a second writer on an occupied branch.
-3. Target Rex on **dtop** for the whole attempt. In Bash on the laptop use `rx=(rex -S ssh://dtop)`; on dtop use `rx=(rex)`. Select the full dtop session ID from `"${rx[@]}" ls --json`. Set `session` to that ID, `wt` and `attempt` to absolute **dtop** paths, and `lane` to a short label. Pass arguments separately; a laptop path or `$REX_BLOCK` is not a remote target.
+2. Create a fresh attempt directory under the worktree's ignored `.tmp/` **on dtop**. Put `brief.md` there with the branch, owned files, exclusions, narrow checks, commit instructions and required final report (SHA, paths, checks, blockers). If delegating subagents, name their independent slices in the brief; the writer remains responsible for the result. Do not reuse an attempt directory or launch a second writer on an occupied branch.
+3. Target Rex on **dtop** for the whole attempt. In Bash on the laptop use `rx=(rex -S dtop)` (the configured Rex host label); on dtop use `rx=(rex)`. Verify the endpoint with `"${rx[@]}" whoami --json`, then select the full dtop session ID from `"${rx[@]}" ls --json`. If the host is unavailable, stop instead of launching locally. Set `session` to that ID, `wt` and `attempt` to absolute **dtop** paths, `lane` to a short label, and `model` to an available omp model (cheap for exploration, strong for writing or review).
 4. Launch one finite omp worker per worktree. Save its returned block ID with the attempt. The explicit `cd` fails closed if Rex starts in the home directory; the final report only appears after a successful process exit.
 
 ```bash
@@ -30,9 +30,9 @@ created=$("${rx[@]}" run -s "$session" -c "$wt" --label "$lane" \
   --shell=none --keep-open --focus=false --json -- /bin/bash -c '
     set -eu; umask 077
     cd -- "$1"; test -r "$2/brief.md"
-    omp -p --wait-async "@$2/brief.md" > "$2/report.part"
+    /usr/bin/omp -p --model "$3" --wait-async "@$2/brief.md" > "$2/report.part"
     test -s "$2/report.part"; mv -- "$2/report.part" "$2/report.md"
-  ' writer "$wt" "$attempt") || exit 1
+  ' writer "$wt" "$attempt" "$model") || exit 1
 block=$(jq -er '.block_ids[0]' <<<"$created") || exit 1
 ```
 
