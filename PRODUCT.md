@@ -14,6 +14,10 @@ GSSG staff use desktop browsers and phones to look up employees, file service fo
 
 GSSG Manager keeps an operational action connected to its evidence: who requested it, what document was produced, who reviewed it, and where the signed copy was filed. A saved draft, a generated reference, a submitted approval and a completed action are different states. Name the state the system can establish.
 
+## Positioning
+
+An employee file, an official paper and its correspondence are parts of the same workflow. Keep the generated reference and approval history available when staff move between them.
+
 ## Operating Context
 
 The office runs a same-origin web application on the LAN. The Windows server uses Microsoft Word for DOCX-to-PDF conversion; a phone does not need Word to browse records or review a paper. Actions that require desktop Word should say so. The packaged Windows webview is another client, not the baseline for layout or input.
@@ -29,6 +33,14 @@ The office runs a same-origin web application on the LAN. The Windows server use
 ## Brand Commitments
 
 Use the GSSG wordmark. Labels should match the form or record the operator is handling. Errors identify what needs correction; confirmations say what was saved or filed. Service-specific artwork helps staff recognize a form before reading its title; keep the title, and use the established glyph fallback when artwork is unavailable.
+
+## Anti-references
+
+Avoid generic metric walls, promotional animation and crowded enterprise toolbars. Purposeful exceptions are part of the shipped design: the dashboard uses a navy gradient for its greeting and the lock screen blurs sensitive work behind it. Neither treatment belongs on every card.
+
+## Evidence on Hand
+
+Use the [route map](frontend/src/App.tsx), [official templates](backend/templates/) and [design guide](DESIGN.md) as references. A mockup is not evidence that a feature shipped.
 
 ## Product Principles
 

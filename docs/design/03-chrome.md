@@ -7,27 +7,409 @@ The signed-in shell switches navigation by viewport ([§6 Phone navigation](06-p
 
 ### 3.1 TopNav
 
-[TopNav](../../frontend/src/components/shell/TopNav.tsx) links the wordmark to Home, then shows the destinations available to this user. At narrower desktop widths, labels collapse before utilities become unreachable. Icon-only destinations retain a translated accessible name and the active-page indicator. Touch users can scroll an overflowing destination strip.
+**Source:** `components/shell/TopNav.tsx`.
 
-### 3.2 Text size
+**Anatomy:**
 
-[AaSlider](../../frontend/src/components/shell/AaSlider.tsx) offers four stops: 16, 19, 22 and 24 px. The end buttons and slider control the same setting. Keep them usable with a keyboard and on a coarse pointer.
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ bg-surface · flex-nowrap · border-b                                 │
+│                                                                     │
+│ [GSSG wordmark │ tagline]  [Destinations]  [Aa · Lang · Theme · …]  │
+│  dashboard link            NAV_ITEMS       utilities · ms-auto      │
+└─────────────────────────────────────────────────────────────────────┘
+   Widest tier shown; see adaptation below.
+```
 
-### 3.3 Language
+**Container:**
 
-[LanguageToggle](../../frontend/src/components/shell/LanguageToggle.tsx) switches the working language. Navigation, panels and their accessible labels follow the language; employee IDs and references keep their reading direction.
+```
+flex flex-nowrap items-center gap-7
+border-b border-border bg-surface
+px-8 pb-3.5 pt-[max(0.875rem, safe-top + 0.75rem)]
+```
 
-### 3.4 Theme
+- Total height scales with `[data-font-scale]` — the 0.875rem bottom padding, the top padding and the tallest
+  control (the avatar trigger) determine it. Approximately 64px at root 16px; ~76px at root 19px.
+- The top padding is `max(0.875rem, --safe-top + 0.75rem)`: with no inset (a desktop, a landscape phone) it is
+  the unchanged 0.875rem; under a status bar / notch inset (a standalone iPad, any >= 768px touch window with a
+  top inset) the controls start >= 12px below it, like the phone bar. `[data-topnav]` side padding already
+  follows the side insets.
+- Header gap: `gap-7` (1.75rem) at 1960px and up; `0.5rem` below, with
+  side padding `max(1rem, --safe-left/--safe-right)` per physical side.
+  Content scales 20–24 also use the compact gap and padding.
 
-[ThemeToggle](../../frontend/src/components/shell/ThemeToggle.tsx) switches between the light and dark palettes. Use the app's `data-theme` attribute for themed assets, not the operating system's color preference.
+**Brand link:**
 
-### 3.5 Notifications
+- `BrandWordmark` (`surface`, `w-[126px] shrink-0`), linking to `/`
+  with the localized Dashboard label.
+- Tagline sits beside the mark behind a hairline divider
+  (`border-s border-border ps-4`), in `text-[0.8em]` with
+  `rtl:tracking-normal`. It is visible only from 1960px, and is also
+  hidden at content scales 20–24.
 
-[NavBell](../../frontend/src/components/shell/NavBell.tsx) shows a bell glyph, no badge for zero, and `99+` above 99. Assistive technology gets the actual unread count and expanded state. The [popover](../../frontend/src/components/shell/NavBellPopover.tsx) keeps “Mark all read” disabled while it is pending. Give the panel room to wrap at large text sizes and one scroll surface on touch.
+**Nav:**
 
-### 3.6 Account menu
+- `NAV_ITEMS` order (`components/shell/navItems.ts`): Dashboard,
+  Employees, Vehicles, Assets, Ledger, Leaves, Services, Records,
+  Permits. Visibility follows role and capabilities.
+- `.topnav-destinations` uses `ms-5` and `gap-1` in the widest tier.
+  Below 1960px, `margin-inline-start: 0.75rem` keeps the mark from
+  reading as destination zero, and the link gap is `0.125rem`.
+  At content scales 20–24 the extra start margin is zero.
+- `text-[0.95em]`.
+- Inactive / active states: see §2.6.
+
+**Adaptation** (`index.css`, changes accumulate):
+
+| Width | Change |
+| ----- | ------ |
+| Below `1960px` | Hide the tagline; tighten the header and destination gaps. |
+| Below `1640px` | Hide the Aa range and language word; keep the Aa buttons and language icon. |
+| Below `1380px` | Set destination link inline padding to `0.5rem`. |
+| Below `1280px` | Show icon-only destinations; each link keeps its accessible name. |
+
+Content scales 20–24 use icon-only destinations and hide the tagline,
+Aa range and language word at any width; the header font is capped at
+`18px`.
+
+**Right cluster:**
+
+- `ms-auto flex shrink-0 items-center gap-3.5` — pinned to the inline-end.
+- AaSlider, LanguageToggle and ThemeToggle lead; AccountMenu is last.
+  Intake, email baskets, gateway status, notifications, debug and
+  settings appear between them as permitted.
+
+**Dark theme:** TopNav inherits `bg-surface` and `border-border` which both
+flip via the dark token set — chrome darkens to `#131826` with a `#2a3148`
+underline. The wordmark follows the app theme via `tone="surface"` (§1.8).
+
+**RTL:**
+
+- `ms-/me-` utilities flip correctly.
+- The nav itself doesn't reverse — DOM order is preserved; only the
+  cluster mirrors via `ms-auto`.
+- Active underline (`after:left-0 after:right-0`) spans both edges, so
+  it's symmetric in both directions.
+
+---
+
+### 3.2 AaSlider
+
+**Source:** `components/shell/AaSlider.tsx`. Snaps to one of `[16, 19, 22, 24]`.
+
+**Anatomy:**
+
+```
+┌─────────────────────────────────────┐
+│ [ A ]  ▬▬●▬▬▬▬▬▬▬▬▬▬  [ A ]         │
+│  small   track + thumb   large       │
+└─────────────────────────────────────┘
+   rounded-full bg-surface-tinted px-3 py-1.5 gap-2
+```
+
+**Pill (outer container):**
+
+```
+inline-flex items-center gap-2
+rounded-full bg-surface-tinted
+px-3 py-1.5
+```
+
+**Small "A" button:** `text-[0.78em] font-semibold text-muted-foreground`.
+Click decrements one stop. Disabled at min.
+
+**Big "A" button:** `text-[1.15em] font-bold text-foreground`. Click
+increments one stop. Disabled at max.
+
+**Range input:** Native `<input type="range">`, `h-1 w-[100px]`,
+`appearance-none rounded-full bg-border`. The thumb is custom-styled via
+the `.aa-slider::-webkit-slider-thumb` + `::-moz-range-thumb` rules in
+`index.css`:
+
+```css
+.aa-slider::-webkit-slider-thumb {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--primary);
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.aa-slider::-webkit-slider-thumb:hover { transform: scale(1.2); }
+```
+
+- Thumb is a navy disc, ringed by `--surface` so it pops against the
+  tinted pill.
+- Hover scales 1.2× over 150ms.
+- Firefox version uses `::-moz-range-thumb` with no transition (Firefox
+  parity intentionally simpler).
+
+**a11y:**
+
+- Range carries `aria-label="Text size"`, `aria-valuemin`,
+  `aria-valuemax`, `aria-valuenow` (the current snapped px value).
+- Buttons carry `aria-label="Decrease text size"` / `"Increase text size"`.
+
+**Dark theme:** Pill stays on `--surface-tinted` (dark navy). Thumb
+becomes the dark-mode `--primary` (light blue) ringed by the dark
+`--surface`.
+
+---
+
+### 3.3 LanguageToggle
+
+[LanguageToggle](../../frontend/src/components/shell/LanguageToggle.tsx) switches the working language. The app updates the document language and reading direction; employee IDs and references keep their own direction.
+
+The visible label names the current language; the accessible button name describes the destination. The narrow desktop tier keeps the globe when it hides the text.
+
+### 3.4 ThemeToggle
+
+**Source:** `components/shell/ThemeToggle.tsx`.
+
+**Anatomy:** Sliding switch with a sun on the right and a moon on the left.
+The thumb (white circle) hides the active mode and reveals the other.
+
+```
+<label class="theme-switch relative inline-block h-[30px] w-[56px] cursor-pointer">
+  <input type="checkbox" role="switch" .../>            (visually hidden)
+  <span class="theme-switch-slider absolute inset-0 rounded-[30px]"/>  (track)
+  <span class="theme-switch-sun absolute left-[32px] top-[6px] h-[18px] w-[18px]">   (sun SVG)
+  <span class="theme-switch-moon absolute left-[6px] top-[4px] h-[18px] w-[18px]">    (moon SVG)
+</label>
+```
+
+**Track:**
+
+- Light theme (checked = false): `background-color: #73C0FC` (a sky blue —
+  **hard-coded color, does not theme**).
+- Dark theme (checked = true): `background-color: #183153` (a deep navy —
+  also hard-coded).
+- Transition: `transition-colors duration-300`.
+
+**Thumb (`::before` pseudo-element):**
+
+- `26 × 26 px`, `border-radius: 16px`, `background-color: #e8e8e8` (off-
+  white, hard-coded).
+- Positioned `left: 2px; bottom: 2px` when off (sun visible on right).
+- `transform: translateX(26px)` when on (moon visible on left).
+- Transition: `transition: transform 0.4s`.
+
+**Icons:**
+
+- **Sun**: filled yellow `#ffd43b`, rotates 360° over 15s (`linear infinite`).
+- **Moon**: filled `#73C0FC`, tilts -10°→+10°→0 over 5s (`linear infinite`).
+- Both `pointer-events-none` so the click always lands on the underlying
+  checkbox.
+
+**Focus:**
+
+- Visible-focus shows `box-shadow: 0 0 0 2px #183153` around the track.
+
+**Reduced motion:**
+
+- Sun rotation and moon tilt both `animation: none`.
+- Thumb `transition: none` — the slide-over still happens, just instantly.
+
+The switch keeps its own sun and moon colors in both locales.
+
+---
+
+### 3.5 NavBell + NavBellPopover
+
+**Source:** `components/shell/NavBell.tsx`, `NavBellPopover.tsx`.
+
+#### NavBell (trigger only)
+
+```
+relative rounded-lg p-2
+transition-colors
+hover:bg-surface-tinted
+pointer-coarse: inline-flex min-h-[44px] min-w-[44px] items-center justify-center
+```
+
+- On a coarse pointer (touch) the button is a real 44 x 44 CSS px target (px, not rem, so it stays 44px
+  at any text size); a mouse keeps the compact box. In the phone bar (`MobileTopBar`) the trigger also
+  drops its padding and line-height so the box is exactly 44px at every text size.
+- 20px Lucide `Bell`, 1.8 stroke, decorative; the button supplies the accessible name.
+- Badge (when `count > 0`):
+
+```
+absolute -end-0.5 -top-0.5
+flex h-[18px] min-w-[18px] items-center justify-center
+rounded-full bg-accent
+px-1 text-[10px] font-bold leading-none text-white
+ring-2 ring-surface
+```
+
+- `min-w-[18px]` keeps the badge a circle when the count is a single digit
+  and an oval when it's two digits.
+- Label is `"99+"` when count > 99.
+- White badge text on `--accent`, ringed by the surrounding surface.
+- `ring-2 ring-surface` provides the "punched-out of the chrome" look.
+
+**Accessibility:** `aria-label` is localised (`appBar.notifications` / `appBar.notificationsUnread`:
+`"Notifications, N unread"` in English, `"الإشعارات، N غير مقروءة"` in Arabic); `aria-haspopup="dialog"`,
+`aria-expanded` reflects the panel.
+
+#### NavBellPopover (panel)
+
+```
+absolute end-0 top-full z-50 mt-2 w-[380px]
+rounded-2xl
+border border-hairline bg-surface
+shadow-xl
+```
+
+- 380px wide, anchored to the inline-end of the bell on the TopNav. On the phone bar it uses the shared header
+  placement (see §3.6 Panel), and the PANEL is the only scroller on a phone/touch screen.
+- `shadow-xl` — heaviest shadow on the page; the panel needs to read
+  clearly over arbitrary content beneath it.
+
+**Header:**
+
+```
+flex items-center justify-between
+border-b border-hairline px-4 py-3
+  ├ <h3 text-sm font-semibold text-foreground>Notifications</h3>
+  └ "Mark all read" button (§2.4 pattern) — hidden when count = 0; 44 x 44 minimum on touch
+```
+
+**Body (3 states):**
+
+| State              | Render                                                        |
+| ------------------ | ------------------------------------------------------------- |
+| Loading            | 3 fake rows: animated `bg-border` rounds + bars, gap-2, py-6  |
+| Empty              | `<EmptyState icon={Inbox}>` with i18n message, `py-10`        |
+| Has items          | `<ul>` of row-as-button entries (§2.3). Desktop mouse: `md:max-h-[360px] md:overflow-auto`. Phone and any touch screen: no list scroller — the capped panel scrolls, so the footer link is one drag away |
+
+**Row layout:**
+
+- `h-8 w-8` avatar with initials, `bg-primary-soft text-primary`
+- Subject line (truncated, `text-[0.9em] font-semibold`, `dir="auto"`)
+  + optional Paperclip icon for attachments
+- Date stamp on the end: `font-mono text-[0.7em] text-muted-foreground`,
+  format = `HH:mm` if today else `dd MMM`
+- Counterparty name below subject (truncated, `text-xs`, `dir="auto"`)
+- Preview snippet below that (truncated, `text-xs text-muted-foreground/80`,
+  `dir="auto"`)
+
+**Submitter decision rows:**
+
+- Immediately below the awaiting-approval reminder, show up to five unseen signing-manager
+  decisions, newest first. They share the mail row's keyboard focus, logical layout,
+  truncated subject (`dir="auto"`), and short date format. The shared phone panel remains
+  the sole touch scroller; row targets have a 44px minimum on coarse pointers.
+- A 32px tone-soft circle contains Check (`bg-success-soft text-success`) for approval,
+  Undo2 (`bg-warning-soft text-warning`) for return, or X (`bg-accent-soft text-accent`)
+  for rejection. The verdict word also leads the title, so color is never the only signal.
+- Title: `Approved · REF` (or Returned / Rejected); approved reports say Reviewed.
+  The reference is direction-isolated. Below it: subject, then the localized manager name
+  with a “By” label and the timestamp at inline-end. Returned/rejected notes have one
+  muted, truncated, direction-aware preview line.
+- Decision totals contribute to the trigger badge and empty-state check. “+N more decisions”
+  opens Approvals → Sent; opening a decision marks the record seen and opens its pinned
+  version in the Sent context. “Mark all read” is available for unread mail or decisions
+  and clears both authorized categories. Inmate reporters do not receive this panel.
+
+**Footer:**
+
+- Optional `"+ N more unread"` line when `total_unread > items.length`.
+- `<Link to="/ledger?tab=email">` styled like the inline-button-link pattern, with
+  an `ArrowRight` icon (`min-h-[44px]` on touch). The arrow rotates 180° in RTL.
+
+**Open/close:**
+
+- Toggle on bell click.
+- Closes on Escape key or outside click (`mousedown` listener).
+- Closes when any row is clicked (after navigation fires).
+
+---
+
+### 3.6 AccountMenu
+
+**Source:** `components/shell/AccountMenu.tsx`.
+
+#### Trigger
+
+Avatar-only button (see §2.7d). Renders the linked employee's photo when
+available; falls back to initials from `identity.name_en[0]` or the
+configured email's local-part initials.
+
+```
+<button class="flex items-center justify-center gap-2 rounded-full p-0.5
+               transition-colors hover:bg-surface-tinted
+               pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]">
+  <Avatar h-9 w-9 (phone bar: 36px) bg-primary-soft text-primary ring-1 ring-border>
+    [AvatarImage from identity.photo_url] OR
+    [AvatarFallback (initials)]
+  </Avatar>
+</button>
+```
+
+#### Panel
+
+```
+absolute z-50 mt-2 top-full
+rounded-2xl border border-hairline bg-surface shadow-xl
+focus-visible:outline-none
+TopNav:     end-0 w-80   max-h-[calc(100dvh - safe-bottom - max(0.875rem, safe-top + 0.75rem)
+                                    - max(2.5rem, 44px) - 0.5rem - 0.75rem)]
+phone bar:  inset-x-[max(0.75rem, safe-left, safe-right)] ms-auto max-w-80
+            max-h-[calc(100dvh - safe-top - safe-bottom - 1.75rem - 45px)]
+overflow-y-auto overflow-x-hidden overscroll-contain
+```
+
+Placement is shared with the notifications popover (`components/shell/headerPopover.ts`) and is chosen by the BAR
+THAT RENDERS, not by a breakpoint: `MobileTopBar` passes `phone` to `AccountMenu` / `NavBellPopover`, the TopNav
+passes nothing, and no placement class is an `md:` variant. Which bar renders is a JS px query (`useIsMobile`,
+767px). The phone cap subtracts the safe insets, two 0.25rem vertical pads, the 44px control, a 1px border, the panel gap and bottom margin. Keep the header and cap in sync.
+
+- 20rem wide (`w-80`) on the TopNav — scales with font-scale.
+- **Phone bar:** the trigger wrapper is `static`, so the panel is positioned against the phone
+  `<header>` (`relative`) instead of the 44px avatar. It hangs under the header, spans the width between
+  the safe insets (capped at 20rem, flush with the inline-end edge via `ms-auto`, so it mirrors in RTL
+  without a variant), is capped to the dynamic viewport and scrolls inside itself. No row can end up
+  off-screen at 320px, landscape, or the largest Aa size.
+- **Touch targets:** on a coarse pointer every control in the panel is >= 44 x 44 CSS px: the lock-timer
+  steppers (`44px` columns), the lock-screen layout segments, the "Link this account" row and all full-width
+  rows. The timer and layout rows wrap their stepper under the label instead of overflowing at large text.
+  A mouse keeps the compact 28x30 / 36x30 widgets (pinned by the desktop assertion in `mobile-header.spec.ts`).
+- `role="dialog"` + `aria-label="Account"`, `tabindex="-1"`. Focus moves into the dialog on open and returns
+  to the avatar on Escape, an outside tap or an item (`usePopoverFocus` finds the trigger in the DOM, so it
+  works when a tap — as in Safari — never focused the button); a tap that lands on another focusable control
+  keeps focus there.
+
+**Identity:** The account panel shows the available name, role, linked employee metadata, email and last-sync state. Names and addresses wrap at narrow widths. An account-link callout requires a configured mailbox, an unlinked identity and access to Settings.
+
+```
+flex w-full items-center gap-2
+border-b border-hairline bg-warning-soft
+px-4 py-2.5
+text-start text-[0.82em] font-medium text-warning
+transition-colors
+hover:bg-warning-soft/80
+```
+
+- Amber callout. `LinkIcon` `h-3.5 w-3.5` stroke 1.7.
+- Click opens Settings page (parent's `onOpenSettings`).
 
 The [profile menu](../../frontend/src/components/shell/AccountMenu.tsx) holds identity, account actions, lock timeout and lock layout. Dashboard weather is a separate preference here for accounts using the generic dashboard; the badge itself is not a settings control. Enabling weather explains the location lookup before the first request. Choosing or cancelling returns focus to the trigger. See [§4.2](04-dashboard.md#42-hero).
+
+Regular action buttons use `flex w-full items-center gap-2.5 px-4 py-2.5
+text-start text-[0.9em] text-foreground`, a `bg-surface-tinted` hover, and
+`h-4 w-4 text-muted-foreground` icons at stroke 1.7.
+
+The timer row is a `min-h-[54px]` `bg-surface-raised` band between hairline
+rules. Its compact `[-] value [+]` stepper moves only through 30 seconds, 1,
+2, 5, 15, and 30 minutes. The current value is a mono `role="status"`
+output; boundary and in-flight controls are disabled. RTL reverses the
+physical order naturally, while Arabic labels keep the app's prevailing
+Western digits.
+
+**Open/close:** Same `Escape` + outside-click pattern as NavBellPopover.
+
+---
 
 ### 3.7 LockOverlay
 
