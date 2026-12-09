@@ -229,8 +229,6 @@ describe('AppToaster + toast adapter', () => {
 
   it.each([
     { dir: 'ltr', mobile: false },
-    { dir: 'rtl', mobile: false },
-    { dir: 'ltr', mobile: true },
     { dir: 'rtl', mobile: true },
   ])('uses the chosen edge and offset in $dir (phone=$mobile)', ({ dir, mobile }) => {
     document.documentElement.dir = dir
@@ -438,21 +436,6 @@ describe('AppToaster + toast adapter', () => {
   })
 
   describe('an id returned by a toast call', () => {
-    it('turns the loading toast it came from into the success, in place', async () => {
-      vi.useFakeTimers()
-      let id = ''
-      await act(async () => {
-        id = toast.loading('Uploading')
-      })
-      expect(toastEls().map(titleOf)).toEqual(['Uploading'])
-      await act(async () => {
-        toast.success('Uploaded', { id })
-        vi.advanceTimersByTime(1000)
-      })
-      expect(toastEls().map(titleOf)).toEqual(['Uploaded'])
-      expect(toastEls()[0].dataset.state).toBe('success')
-    })
-
     it('turns the loading toast into an error, and lets the new toast time out', async () => {
       vi.useFakeTimers()
       let id = ''

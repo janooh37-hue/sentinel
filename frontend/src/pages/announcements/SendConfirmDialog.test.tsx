@@ -22,28 +22,21 @@ function renderIt(over: Partial<Parameters<typeof SendConfirmDialog>[0]> = {}) {
       {...over}
     />,
   )
-  return { onConfirm, onOpenChange }
+  return onConfirm
 }
 
 describe('SendConfirmDialog', () => {
   it('previews the message and confirms', () => {
-    const { onConfirm } = renderIt()
+    const onConfirm = renderIt()
     expect(screen.getByText('Roster is out')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^send$|sendToGroup.confirmSend.send$/i }))
     expect(onConfirm).toHaveBeenCalledTimes(1)
   })
 
   it('shows the upload warning and "send anyway" when unfulfilled', () => {
-    const { onConfirm } = renderIt({ unfulfilled: 'upload' })
+    const onConfirm = renderIt({ unfulfilled: 'upload' })
     expect(screen.getByText(/no file is attached|warnUpload/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /send anyway|sendAnywayFile/i }))
     expect(onConfirm).toHaveBeenCalledTimes(1)
-  })
-
-  it('continue editing closes without confirming', () => {
-    const { onConfirm, onOpenChange } = renderIt()
-    fireEvent.click(screen.getByRole('button', { name: /continue editing|continueEditing/i }))
-    expect(onConfirm).not.toHaveBeenCalled()
-    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })

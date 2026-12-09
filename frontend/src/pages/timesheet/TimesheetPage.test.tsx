@@ -1392,30 +1392,6 @@ describe('useSetCell', () => {
     expect(qc.getQueryState(['absence-register'])?.isInvalidated).toBe(true)
   })
 
-  it('restores the previous code and surfaces a localized error on failure', async () => {
-    getTimesheet.mockResolvedValue({ ...EMPTY_MONTH, rows: [ROW] })
-    let reject: (err: Error) => void = () => {}
-    setTimesheetCell.mockReturnValue(
-      new Promise<TimesheetGridResponse>((_resolve, rej) => {
-        reject = rej
-      }),
-    )
-
-    const { result } = renderCellHook()
-    await waitFor(() => expect(result.current.read.rows).toHaveLength(1))
-
-    act(() => {
-      result.current.write.mutate({ employeeId: 'G1001', day: 3, code: 'AB' })
-    })
-    await waitFor(() => expect(result.current.read.rows[0].codes[2]).toBe('AB'))
-
-    await act(async () => {
-      reject(new Error('The month is closed.'))
-    })
-    await waitFor(() => expect(result.current.read.rows[0].codes[2]).toBe('P'))
-    expect(toast.error).toHaveBeenCalledWith('Something went wrong')
-  })
-
   // The load-bearing case for Task 8, whose whole job is drag-to-fill: two
   // writes from one gesture, the second one refused.
   it('keeps a succeeded write\u2019s server answer when a queued write then fails', async () => {

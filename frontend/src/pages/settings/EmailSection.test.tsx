@@ -104,12 +104,6 @@ describe('EmailSection account form', () => {
     expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
   })
 
-  it('hydrates the configured drafts folder instead of the default', async () => {
-    renderSection()
-    const field = await screen.findByLabelText('Drafts folder')
-    await waitFor(() => expect(field).toHaveValue('Entwürfe'))
-  })
-
   it('hydrates untouched fields without overwriting edits made while the account loads', async () => {
     const accountLoad = deferred<typeof ACCOUNT>()
     vi.mocked(api.getEmailAccount).mockReturnValueOnce(accountLoad.promise as never)

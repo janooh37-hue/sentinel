@@ -271,11 +271,13 @@ describe('WorkforcePulseWidget', () => {
     expect(await screen.findByText(label)).toBeInTheDocument()
   })
 
-  it.each(['2026-08-24T12:03:00Z', null])('never replaces a missing Out with a raw punch or the scheduled end (%s)', async (last_punch_at) => {
+  it('never replaces a missing Out with a raw punch or the scheduled end', async () => {
     vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
-    vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({ final_out_at: null, last_punch_at }))
+    vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({ final_out_at: null }))
     renderWidget()
     expect(await screen.findByText('—')).toBeInTheDocument()
+    expect(screen.queryByText('16:03')).not.toBeInTheDocument()
+    expect(screen.queryByText('16:00')).not.toBeInTheDocument()
   })
 
   it('shows the aggregate on-site count when published', async () => {

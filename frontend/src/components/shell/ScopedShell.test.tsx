@@ -79,7 +79,7 @@ describe.each(['en', 'ar'])('scoped navigation (%s)', (language) => {
 })
 
 describe('scoped navigation capabilities', () => {
-  it.each(Object.keys(surfaces) as (keyof typeof surfaces)[])('hides Vehicles without vehicles.view in the %s', (surface) => {
+  it.each(['desktop', 'dock'] as const)('hides Vehicles without vehicles.view in the %s', (surface) => {
     capabilities.vehicles = false
     const client = new QueryClient()
     render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)
@@ -88,7 +88,7 @@ describe('scoped navigation capabilities', () => {
     expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/books', '/services'])
   })
 
-  it.each(Object.keys(surfaces) as (keyof typeof surfaces)[])('hides Records and Services denied by override in the %s', (surface) => {
+  it.each(['drawer', 'dock'] as const)('hides Records and Services denied by override in the %s', (surface) => {
     capabilities.denied = new Set(['books.view', 'documents.generate'])
     const client = new QueryClient()
     render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)

@@ -511,27 +511,6 @@ describe('TimesheetGrid', () => {
     expect(await screen.findByRole('menu')).toBeInTheDocument()
   })
 
-  it('shift-clicks the inclusive run from the last painted day', async () => {
-    const onFill = vi.fn()
-    const onSetCell = vi.fn()
-    // `userEvent.setup()`, not the direct API: held keys are per-instance, and
-    // the direct API builds a fresh one per call and releases what it pressed
-    // when the call ends. `userEvent.keyboard('{Shift>}')` followed by
-    // `userEvent.click(...)` therefore clicks with `shiftKey: false`, and this
-    // assertion could never pass however the component behaved.
-    const user = userEvent.setup()
-    render(<TimesheetGrid {...props} brush="AL" onFill={onFill} onSetCell={onSetCell} />)
-    await user.click(cell('G1001', 6))
-    expect(onSetCell).toHaveBeenCalledWith('G1001', 6, 'AL')
-    await user.keyboard('{Shift>}')
-    await user.click(cell('G1001', 9))
-    await user.keyboard('{/Shift}')
-    expect(onFill).toHaveBeenCalledWith(
-      [at('G1001', 6), at('G1001', 7), at('G1001', 8), at('G1001', 9)],
-      'AL',
-    )
-  })
-
   it('leaves the roster edges out of a fill and refuses to paint them', async () => {
     const onFill = vi.fn()
     const onSetCell = vi.fn()

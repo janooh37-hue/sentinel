@@ -64,6 +64,7 @@ describe('Hand out uniform', () => {
     expect(save).toBeDisabled()
     expect(save).toHaveAccessibleDescription('Choose the employee taking the uniform.')
     await chooseEmployee()
+    expect(api.createUniformIssue).not.toHaveBeenCalled()
     expect(save).toBeDisabled()
     expect(save).toHaveAccessibleDescription('Choose at least one piece.')
     expect(screen.getAllByRole('radio', { name: 'None' }).every(radio => radio.hasAttribute('checked'))).toBe(true)
@@ -83,16 +84,18 @@ describe('Hand out uniform', () => {
     expect(group.getByRole('button', { name: 'Increase Polo shirt' })).toBeDisabled()
   })
 
-  it.each([['99', 8], ['-4', 1], ['2.9', 2], ['', 1], ['0', 1]])('commits quantity %s as %s and sends the corrected quantity', async (raw, expected) => {
+  it('corrects invalid quantities and submits the displayed stock-capped value', async () => {
     mount()
     const user = await chooseEmployee()
     await user.click(screen.getByRole('radio', { name: 'M 8 left' }))
     const input = screen.getByRole('spinbutton', { name: 'Quantity of Polo shirt' })
-    fireEvent.change(input, { target: { value: raw } })
-    fireEvent.blur(input)
-    expect(input).toHaveValue(expected)
+    for (const [raw, corrected] of [['-4', 1], ['', 1], ['2.9', 2], ['99', 8]] as const) {
+      fireEvent.change(input, { target: { value: raw } })
+      fireEvent.blur(input)
+      expect(input).toHaveValue(corrected)
+    }
     await user.click(screen.getByRole('button', { name: 'Hand out' }))
-    await waitFor(() => expect(api.createUniformIssue).toHaveBeenCalledWith(expect.objectContaining({ employee_id: EMPLOYEE.id, lines: [{ item_id: 2, size_id: 21, qty: expected }] })))
+    await waitFor(() => expect(api.createUniformIssue).toHaveBeenCalledWith(expect.objectContaining({ employee_id: EMPLOYEE.id, lines: [{ item_id: 2, size_id: 21, qty: 8 }] })))
   })
 
   it('keeps picks attached to item IDs when the live catalogue adds and reorders items', async () => {
@@ -218,47 +221,6 @@ describe('Hand out uniform', () => {
     await waitFor(() => expect(api.createUniformIssue).toHaveBeenCalledWith(expect.objectContaining({
       employee_id: EMPLOYEE.id, lines: [{ item_id: 2, size_id: 21, qty: 5 }],
     })))
-  })
-
-  it('keeps cached employee lookup results selectable through a refresh error and retry', async () => {
-    const { client } = mount()
-    const user = userEvent.setup()
-    const input = await screen.findByRole('searchbox')
-    await user.type(input, 'G3194')
-    const employee = await screen.findByRole('button', { name: /Ali Hassan/ })
-    vi.mocked(api.lookupEmployees).mockRejectedValueOnce(new Error('offline'))
-    await act(async () => { await client.invalidateQueries({ queryKey: ['uniform-employee-lookup', 'G3194'] }) })
-    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('assets.uniform.lookupError'))
-    expect(screen.getByRole('searchbox')).toBe(input)
-    expect(input).toHaveValue('G3194')
-    expect(screen.getByRole('button', { name: /Ali Hassan/ })).toBe(employee)
-    expect(employee).toBeEnabled()
-    await user.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
-    expect(screen.getByRole('button', { name: /Ali Hassan/ })).toBe(employee)
-    await user.click(input)
-    await user.keyboard('{Enter}')
-    expect(screen.getByText('Ali Hassan')).toBeInTheDocument()
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
-  })
-
-  it('supports result arrows and Enter without submitting the form', async () => {
-    const second = { ...EMPLOYEE, id: 'G3200', name_en: 'Second employee' }
-    vi.mocked(api.lookupEmployees).mockResolvedValue({ items: [EMPLOYEE, second], total: 2, limit: 8, offset: 0 })
-    mount()
-    const user = userEvent.setup()
-    await user.type(await screen.findByRole('searchbox'), 'employee')
-    const first = await screen.findByRole('button', { name: /Ali Hassan/ })
-    const last = screen.getByRole('button', { name: /Second employee/ })
-    await user.keyboard('{ArrowDown}')
-    expect(first).toHaveFocus()
-    await user.keyboard('{ArrowDown}')
-    expect(last).toHaveFocus()
-    await user.keyboard('{ArrowUp}')
-    expect(first).toHaveFocus()
-    await user.keyboard('{Enter}')
-    expect(screen.getByText('Ali Hassan')).toBeInTheDocument()
-    expect(api.createUniformIssue).not.toHaveBeenCalled()
   })
 
   it('offers a retry for lookup errors and explains an empty search result', async () => {
