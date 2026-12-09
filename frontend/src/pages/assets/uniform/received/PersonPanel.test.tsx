@@ -332,16 +332,15 @@ describe('Received person panel', () => {
   })
 
   describe.each(['default', 'explicit'] as const)('%s recipient selection', selection => {
-    // The recipient pin is shared. Exercise each list transition and endpoint,
-    // and keep both selection modes when the released panel differs.
-    const transitions = ([
+    // One recipient pin for all dialogs; removal and selection have different
+    // landing targets for a deep-linked person than for the default person.
+    it.each([
       ['give', 'reorder'],
       ['return', 'remove'],
       ['issue-void', 'empty'],
       ['return-void', 'search'],
       ['give', 'selection'],
-    ] as const).filter(([, change]) => selection === 'default' || (change !== 'empty' && change !== 'selection'))
-    it.each(transitions)('pins the original recipient and %s draft through a successful %s change', async (kind, change) => {
+    ] as const)('pins the original recipient and %s draft through a successful %s change', async (kind, change) => {
       const user = userEvent.setup()
       const client = mount(`/holdings/uniform?tab=received${selection === 'explicit' ? '&person=G3194' : ''}`)
       const panel = await screen.findByRole('region', { name: 'Ali Hassan' })
@@ -414,7 +413,7 @@ describe('Received person panel', () => {
         expect(kind === 'issue-void' ? api.voidUniformReturn : api.voidUniformIssue).not.toHaveBeenCalled()
       }
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      if (selection === 'explicit' && change === 'remove') {
+      if (selection === 'explicit' && (change === 'remove' || change === 'empty')) {
         expect(screen.getByRole('heading', { name: i18n.t('assets.uniform.received.personUnavailable') })).toBeInTheDocument()
         expect(panel).not.toBeInTheDocument()
       } else if (selection === 'default' && change === 'empty') {
