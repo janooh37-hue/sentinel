@@ -36,7 +36,9 @@ Use the GSSG wordmark. Labels should match the form or record the operator is ha
 
 ## Anti-references
 
-Avoid generic metric walls, promotional animation and crowded enterprise toolbars. Purposeful exceptions are part of the shipped design: the dashboard uses a navy gradient for its greeting and the lock screen blurs sensitive work behind it. Neither treatment belongs on every card.
+- **Marketing dashboards:** no generic hero metrics, identical KPI-card walls, decorative gradient text or glass effects on routine forms. The dashboard greeting uses a navy gradient; the lock screen blurs sensitive work behind it. Those treatments serve specific surfaces.
+- **Crowded enterprise chrome:** avoid SAP-style toolbars, stacked dialogs and dense tables without room for labels. A busy office workflow is not a reason to give every action equal prominence.
+- **Legacy desktop forms:** preserve the official paper, not the Tkinter panel layout. Use accessible web controls that work with a keyboard or a phone.
 
 ## Evidence on Hand
 
@@ -47,6 +49,9 @@ Use the [route map](frontend/src/App.tsx), [official templates](backend/template
 1. **Keep the paper authoritative.** Screen theme, font scale and UI language must not recolor or reshape a prescribed printed form. A bilingual workspace may produce an Arabic-only official document.
 2. **Keep the next action close to its evidence.** Put the review controls beside the paper and route back to the operator's queue. Do not make a phone user return to a desktop for an action the phone supports.
 3. **Keep sensitive details within scope.** A lock-screen count does not need employee names, mail subjects or record references. A personal draft is not a team-wide statistic.
+4. **Restraint over decoration.** Use navy for structure and red sparingly. A recognizable service icon helps a user find a form; an ornamental accent that competes with the title does not.
+5. **Bilingual as a peer.** Arabic users must be able to locate the same record, understand the same status and finish the same action as English users. Translating a label is not enough if it clips or the action moves out of reach.
+6. **Approval means the exact reviewed rows.** A preparer or reviewer does not seal the monthly register. If source rows or corrections change before final approval, submit the changed report for review again.
 
 ## Accessibility & Inclusion
 
