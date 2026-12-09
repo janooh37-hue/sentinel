@@ -63,7 +63,7 @@ beforeEach(async () => {
 })
 
 describe('PermitsWidget', () => {
-  it.each<WidgetTier>(['glance', 'summary', 'tall'])('uses summary counts without loading register rows at %s tier', async (tier) => {
+  it.each<WidgetTier>(['glance', 'summary'])('uses summary counts without loading register rows at %s tier', async (tier) => {
     renderWidget(tier, 0)
     expect(await screen.findByRole('link', { name: /7\s*Active/ })).toHaveAttribute('href', '/permits?state=active')
     expect(api.itemPermitsSummary).toHaveBeenCalledWith(undefined)

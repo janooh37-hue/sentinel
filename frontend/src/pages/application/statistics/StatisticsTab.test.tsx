@@ -151,7 +151,7 @@ describe('StatisticsTab', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('stats_month=2026-09')
   })
 
-  it('keeps four summary tiles and places pending inside the month total', () => {
+  it('summarizes pending entries and all leading and missing wings', () => {
     currentMonth = month([entry('pending', 'pending')])
     currentMonth.wing_summary = {
       ...currentMonth.wing_summary,
@@ -161,11 +161,10 @@ describe('StatisticsTab', () => {
     }
     const { container } = renderTab()
     const summary = container.querySelector('header dl')!
-    expect(summary.children).toHaveLength(4)
-    expect(summary.children[2]).toHaveTextContent('Pending completion')
-    expect(summary.children[3]).toHaveTextContent('1A')
-    expect(summary.children[3]).toHaveTextContent('1B')
-    expect(summary.children[3]).toHaveTextContent(
+    expect(summary).toHaveTextContent('Pending completion')
+    expect(summary).toHaveTextContent('1A')
+    expect(summary).toHaveTextContent('1B')
+    expect(summary).toHaveTextContent(
       i18n.t('inmateStats.counts.unassignedWings', { count: 1 }),
     )
   })

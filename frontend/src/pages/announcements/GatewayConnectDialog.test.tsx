@@ -69,10 +69,14 @@ afterEach(() => {
 })
 
 describe('GatewayConnectDialog', () => {
-  it('renders the QR image when a data-url is returned', async () => {
+  it('shows a ready QR and the pairing instructions', async () => {
     renderDialog()
     const img = await screen.findByRole('img', { name: /qr/i })
     expect(img).toHaveAttribute('src', 'data:image/png;base64,AAAA')
+    expect(screen.getByText('sendToGroup.qr.dialogTitle')).toBeInTheDocument()
+    expect(screen.getByText('sendToGroup.qr.step1')).toBeInTheDocument()
+    expect(screen.getByText('sendToGroup.qr.step2')).toBeInTheDocument()
+    expect(screen.getByText('sendToGroup.qr.step3')).toBeInTheDocument()
   })
 
   it('prefixes a bare base64 QR payload with a PNG data-url', async () => {
@@ -80,14 +84,6 @@ describe('GatewayConnectDialog', () => {
     renderDialog()
     const img = await screen.findByRole('img', { name: /qr/i })
     expect(img).toHaveAttribute('src', 'data:image/png;base64,BBBB')
-  })
-
-  it('renders all 3 step instructions and dialog title', async () => {
-    renderDialog()
-    expect(await screen.findByText('sendToGroup.qr.dialogTitle')).toBeInTheDocument()
-    expect(screen.getByText('sendToGroup.qr.step1')).toBeInTheDocument()
-    expect(screen.getByText('sendToGroup.qr.step2')).toBeInTheDocument()
-    expect(screen.getByText('sendToGroup.qr.step3')).toBeInTheDocument()
   })
 
   it('treats initial null QR as startup waiting, polls ~2s until ready, then slows down', async () => {

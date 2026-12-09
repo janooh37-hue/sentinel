@@ -39,7 +39,7 @@ describe('ScanBackDock', () => {
     await i18n.changeLanguage(lang)
     renderDock()
     expect(screen.queryByText('GS-0410')).not.toBeInTheDocument()
-    const toggle = screen.getByRole('button', { name: /to scan back|بانتظار المسح/i })
+    const toggle = screen.getByRole('button', { name: lang === 'ar' ? /بانتظار المسح/ : /to scan back/i })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -86,12 +86,6 @@ describe('ScanBackDock', () => {
   it('stays on the desktop record page', () => {
     renderDock('/books/48')
     expect(screen.getByRole('button', { name: /to scan back/i })).toBeInTheDocument()
-  })
-
-  it('labels the pill in Arabic under lng=ar', async () => {
-    await i18n.changeLanguage('ar')
-    renderDock()
-    expect(screen.getByRole('button', { name: /بانتظار المسح/ })).toBeInTheDocument()
   })
 
   // The dock floats over whatever is in that corner (the record pane's own

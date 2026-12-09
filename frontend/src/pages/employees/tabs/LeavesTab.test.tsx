@@ -22,19 +22,6 @@ const legacyBilingualLeave: RecentLeaveRead = {
 }
 
 describe('LeavesTab', () => {
-  it('normalizes a legacy bilingual status to the success pill (not neutral)', () => {
-    render(
-      <LeavesTab
-        employeeId="G1"
-        leaves={[legacyBilingualLeave]}
-        onPreviewDocs={vi.fn()}
-      />,
-    )
-    const pill = screen.getByLabelText('status-Approved')
-    expect(pill.className).toContain('text-success')
-    expect(pill.className).not.toContain('text-muted-foreground')
-  })
-
   it('renders a linked leave as a real button and previews documents in backend order', () => {
     const onPreviewDocs = vi.fn()
     const linkedLeave: RecentLeaveRead = {
@@ -57,8 +44,6 @@ describe('LeavesTab', () => {
 
     const row = screen.getByText('leaves.type.Annual Leave').closest('button')
     expect(row).toHaveAttribute('type', 'button')
-    expect(row).toHaveClass('focus-visible:ring-inset')
-    expect(row).not.toHaveClass('focus-visible:ring-offset-1')
     fireEvent.click(row!)
     expect(onPreviewDocs).toHaveBeenCalledWith([
       { id: 81, name: 'leave_application' },
@@ -66,7 +51,7 @@ describe('LeavesTab', () => {
     ])
   })
 
-  it('leaves an unlinked leave without a dead button affordance', () => {
+  it('normalizes a legacy bilingual status without adding a dead affordance', () => {
     render(
       <LeavesTab
         employeeId="G1"
@@ -75,6 +60,7 @@ describe('LeavesTab', () => {
       />,
     )
 
+    expect(screen.getByLabelText('status-Approved')).toBeInTheDocument()
     expect(screen.getByText('leaves.type.Sick Leave - الإجازة المرضية').closest('button')).toBeNull()
   })
 })

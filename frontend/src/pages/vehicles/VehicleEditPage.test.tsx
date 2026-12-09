@@ -184,7 +184,7 @@ describe('VehicleEditPage', () => {
     expect(screen.getByRole('link', { name: /Back to Vehicle Services/ })).toBeInTheDocument()
   })
 
-  it('sends only the changed fields on save', async () => {
+  it('sends only the changed fields on save, then returns to the vehicle file', async () => {
     const user = userEvent.setup()
     const vehicle = baseVehicle()
     vi.mocked(api.getVehicle).mockResolvedValue(vehicle)
@@ -199,19 +199,7 @@ describe('VehicleEditPage', () => {
     const [calledId, patch] = vi.mocked(api.updateVehicle).mock.calls[0] as [number, VehicleUpdate]
     expect(calledId).toBe(101)
     expect(patch).toEqual({ make: 'Toyota' })
-  })
-
-  it('navigates to the vehicle file after a successful save', async () => {
-    const user = userEvent.setup()
-    const vehicle = baseVehicle()
-    vi.mocked(api.getVehicle).mockResolvedValue(vehicle)
-    vi.mocked(api.updateVehicle).mockResolvedValue(vehicle)
-    renderEditor()
-
-    await screen.findByLabelText('Make')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-
-    await screen.findByText('DETAIL PAGE')
+    expect(await screen.findByText('DETAIL PAGE')).toBeInTheDocument()
   })
 
   it('confirms before discarding unsaved changes on Cancel', async () => {

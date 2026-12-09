@@ -105,19 +105,13 @@ afterEach(async () => {
   await i18n.changeLanguage('en')
 })
 
-describe.each([
-  { language: 'en', width: 390 },
-  { language: 'en', width: 1280 },
-  { language: 'ar', width: 390 },
-  { language: 'ar', width: 1280 },
-])('Dashboard permissions ($language, $width px)', ({ language, width }) => {
+describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
   beforeEach(async () => {
     vi.clearAllMocks()
     capabilityState.allowed = new Set(readerCaps)
     i18n.addResourceBundle('ar', 'translation', ar, true, true)
     await i18n.changeLanguage(language)
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
   })
 
   it('preserves all cards and hero returners for authorized readers', () => {

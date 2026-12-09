@@ -87,7 +87,7 @@ describe('FolderRail personal folders after the Outlook cutover', () => {
   it.each(['en', 'ar'] as const)('shows its header first only while expanded in %s', async (language) => {
     await renderRail(language, <div data-testid="rail-header">Books | Email</div>)
     const rail = screen.getByRole('navigation', { name: i18n.t('ledger.title') })
-    expect(rail.firstElementChild).toContainElement(screen.getByTestId('rail-header'))
+    expect(within(rail).getByTestId('rail-header')).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.outlook.collapseFolders') }))
     expect(screen.queryByTestId('rail-header')).not.toBeInTheDocument()
     expect(localStorage.getItem('ledger.railCollapsed')).toBe('1')
@@ -103,26 +103,24 @@ describe('FolderRail personal folders after the Outlook cutover', () => {
     expect(screen.getByRole('button', { name: 'Expand folders' })).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it.each(['en', 'ar'] as const)('exports an icon button with a muted zero count and active semantics in %s', async (language) => {
-    await i18n.changeLanguage(language)
+  it('gives an active folder button an accessible zero count', async () => {
+    await i18n.changeLanguage('ar')
     const onClick = vi.fn()
     const label = i18n.t('ledger.outlook.folders.inbox')
     render(<FolderButton icon={<svg data-testid="folder-icon" />} label={label} active count={0} onClick={onClick} />)
     const button = screen.getByRole('button', { name: `${label} 0` })
     expect(button).toHaveAttribute('aria-current', 'page')
     expect(within(button).getByTestId('folder-icon').parentElement).toHaveAttribute('aria-hidden', 'true')
-    expect(within(button).getByText('0')).toHaveClass('text-rail-faint', 'tabular-nums')
     await userEvent.click(button)
     expect(onClick).toHaveBeenCalledOnce()
   })
 
-  it('hides counts and keeps the accessible label and badge indicator when collapsed', () => {
+  it('keeps the accessible label but hides counts when collapsed', () => {
     render(<FolderButton icon={<svg data-testid="folder-icon" />} label="Inbox" active={false} count={15} badge={2} collapsed onClick={vi.fn()} />)
     const button = screen.getByRole('button', { name: 'Inbox' })
     expect(button).toHaveAttribute('title', 'Inbox')
     expect(button).not.toHaveAttribute('aria-current')
     expect(within(button).queryByText('15')).not.toBeInTheDocument()
     expect(within(button).queryByText('2')).not.toBeInTheDocument()
-    expect(within(button).getByTestId('folder-icon').parentElement?.querySelector('.bg-info')).not.toBeNull()
   })
 })

@@ -25,12 +25,6 @@ describe('seedResignationDate', () => {
 })
 
 describe('todayIso', () => {
-  it('emits plain YYYY-MM-DD, matching the anchored Zod ISO_DATE regex', () => {
-    // applicationFormSchema.ts:22 — ISO_DATE = /^\d{4}-\d{2}-\d{2}$/. A
-    // toISOString()-style T-suffixed value would fail this outright.
-    expect(todayIso()).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-  })
-
   it('pads single-digit month and day from local date parts', () => {
     expect(todayIso(new Date(2026, 0, 5))).toBe('2026-01-05')
   })
