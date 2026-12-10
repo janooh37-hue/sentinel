@@ -58,6 +58,7 @@ import {
   formatFull,
   inboxDetailKey,
   inboxErrorMessage,
+  inboxStatusText,
   isGithubUrl,
   isInAppPath,
   pickName,
@@ -282,7 +283,7 @@ function StatusControl({ detail }: { detail: Detail }): React.JSX.Element {
           >
             {FEEDBACK_STATUSES.map((value) => (
               <option key={value} value={value}>
-                {t(`feedback.status.${value}`)}
+                {inboxStatusText(t, value)}
               </option>
             ))}
           </select>
@@ -347,7 +348,7 @@ function Timeline({ detail, submitter }: { detail: Detail; submitter: string }):
               <span>{t('feedback.inbox.timeline.statusChange')}:</span>
               {event.from_status && (
                 <>
-                  <span>{t(`feedback.status.${event.from_status}`)}</span>
+                  <span>{inboxStatusText(t, event.from_status)}</span>
                   <ArrowRight className="h-3 w-3 shrink-0 rtl:rotate-180" strokeWidth={1.8} aria-hidden />
                 </>
               )}

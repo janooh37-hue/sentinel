@@ -12,6 +12,8 @@ import { apiErrorMessage } from '@/lib/api'
 import type { badgeVariants } from '@/components/ui/badge-variants'
 import {
   FEEDBACK_INBOX_KEY,
+  feedbackDateLocale,
+  formatFeedbackTime,
   type OWNER_CLOSURE_REASONS,
   type ClosureReason,
   type FeedbackStatus,
@@ -35,8 +37,13 @@ export const STATUS_TONE: Record<FeedbackStatus, BadgeTone> = {
   closed: 'neutral',
 }
 
+/** A Feedback status as the owner reads it: the shared label, except the one worded for the Submitter. */
+export function inboxStatusText(t: TFunction, status: FeedbackStatus): string {
+  return status === 'waiting_for_reply' ? t('feedback.inbox.statusWaitingForSubmitter') : t(`feedback.status.${status}`)
+}
+
 export function statusLabel(t: TFunction, status: FeedbackStatus, reason: ClosureReason | null): string {
-  const label = t(`feedback.status.${status}`)
+  const label = inboxStatusText(t, status)
   return reason ? `${label} · ${t(`feedback.closure.${reason}`)}` : label
 }
 
@@ -44,9 +51,7 @@ export function inboxErrorMessage(err: unknown): string {
   return apiErrorMessage(err, (code) => `feedback.inbox.errors.${code}`)
 }
 
-function localeOf(language: string): string {
-  return language.startsWith('ar') ? 'ar-u-nu-latn' : 'en-GB'
-}
+const localeOf = feedbackDateLocale
 
 /** List stamp: the time if today, else day and month. */
 export function formatShort(iso: string, language: string): string {
@@ -60,9 +65,7 @@ export function formatShort(iso: string, language: string): string {
   ).format(date)
 }
 
-export function formatFull(iso: string, language: string): string {
-  return new Intl.DateTimeFormat(localeOf(language), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
-}
+export const formatFull = formatFeedbackTime
 
 export function pickName(nameEn: string | null, nameAr: string | null, language: string): string | null {
   if (language.startsWith('ar') && nameAr?.trim()) return nameAr

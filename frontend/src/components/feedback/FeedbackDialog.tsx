@@ -103,7 +103,7 @@ export function FeedbackDialog({
 
   const details: [string, string][] = [
     [t('feedback.form.route'), context.route_pattern],
-    [t('feedback.form.language'), context.ui_language],
+    [t('feedback.form.language'), t(`feedback.inbox.context.languages.${context.ui_language}`)],
     [t('feedback.form.viewport'), context.viewport],
     ...(context.crash_report_id ? [[t('feedback.form.crashReport'), context.crash_report_id] as [string, string]] : []),
     ...(context.error_message ? [[t('feedback.form.errorMessage'), context.error_message] as [string, string]] : []),

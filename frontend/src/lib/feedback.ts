@@ -124,3 +124,15 @@ export const feedbackApi = {
   removeBrief: (id: number, briefId: number) =>
     request<FeedbackInboxDetail>('DELETE', `/feedback/inbox/${id}/briefs/${briefId}`),
 }
+
+/** Date locale for every App feedback surface: day-first English, Western digits in Arabic. */
+export function feedbackDateLocale(language: string): string {
+  return language.startsWith('ar') ? 'ar-u-nu-latn' : 'en-GB'
+}
+
+/** Full timestamp used by both My feedback and the Feedback inbox. */
+export function formatFeedbackTime(iso: string, language: string): string {
+  return new Intl.DateTimeFormat(feedbackDateLocale(language), { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(iso),
+  )
+}
