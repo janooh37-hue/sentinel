@@ -893,6 +893,9 @@ class Vehicle(Base):
     odometer_readings: Mapped[list[VehicleOdometerReading]] = relationship(
         back_populates="vehicle", cascade="all, delete-orphan"
     )
+    movements: Mapped[list[VehicleMovement]] = relationship(
+        back_populates="vehicle", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         Index("uq_vehicles_plate", "plate_code", "plate_number", unique=True),
@@ -1137,6 +1140,112 @@ class VehicleOdometerReading(Base):
             name="ck_vehicle_odometer_has_reading",
         ),
         UniqueConstraint("vehicle_id", "month", name="uq_vehicle_odometer_month"),
+    )
+
+
+class VehicleMovement(Base):
+    """Operational vehicle check-out and return movement register.
+
+    Kept independent of ``VehicleOdometerReading`` (the monthly mileage sheet).
+    At most one row per vehicle may have ``status = 'out'``, enforced by the
+    SQLite partial unique index ``uq_vehicle_movements_open_vehicle``.
+    """
+
+    __tablename__ = "vehicle_movements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    vehicle_id: Mapped[int] = mapped_column(
+        ForeignKey("vehicles.id", ondelete="CASCADE"), nullable=False
+    )
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="out", server_default="out"
+    )
+    checked_out_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    checkout_odometer_km: Mapped[int] = mapped_column(Integer, nullable=False)
+    checkout_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checked_out_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    checked_out_by_actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    return_odometer_km: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    distance_km: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fuel_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    cleanliness: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    condition_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    damage_zones: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    return_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    returned_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    returned_by_actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    vehicle: Mapped[Vehicle] = relationship(back_populates="movements")
+    employee: Mapped[Employee] = relationship()
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('out', 'returned')",
+            name="ck_vehicle_movements_status",
+        ),
+        CheckConstraint(
+            "checkout_odometer_km >= 0",
+            name="ck_vehicle_movements_checkout_km",
+        ),
+        CheckConstraint(
+            "return_odometer_km IS NULL OR return_odometer_km >= checkout_odometer_km",
+            name="ck_vehicle_movements_return_km",
+        ),
+        CheckConstraint(
+            "distance_km IS NULL OR distance_km = return_odometer_km - checkout_odometer_km",
+            name="ck_vehicle_movements_distance_km",
+        ),
+        CheckConstraint(
+            "returned_at IS NULL OR returned_at >= checked_out_at",
+            name="ck_vehicle_movements_return_time",
+        ),
+        CheckConstraint(
+            "fuel_level IS NULL OR fuel_level IN "
+            "('empty', 'quarter', 'half', 'three_quarters', 'full')",
+            name="ck_vehicle_movements_fuel_level",
+        ),
+        CheckConstraint(
+            "cleanliness IS NULL OR cleanliness IN ('clean', 'acceptable', 'dirty')",
+            name="ck_vehicle_movements_cleanliness",
+        ),
+        CheckConstraint(
+            "condition_status IS NULL OR condition_status IN ('no_damage', 'damaged')",
+            name="ck_vehicle_movements_condition",
+        ),
+        CheckConstraint(
+            "(status = 'out' AND returned_at IS NULL AND return_odometer_km IS NULL "
+            "AND distance_km IS NULL AND fuel_level IS NULL AND cleanliness IS NULL "
+            "AND condition_status IS NULL) OR "
+            "(status = 'returned' AND returned_at IS NOT NULL AND return_odometer_km IS NOT NULL "
+            "AND distance_km IS NOT NULL AND fuel_level IS NOT NULL AND cleanliness IS NOT NULL "
+            "AND condition_status IS NOT NULL)",
+            name="ck_vehicle_movements_state_fields",
+        ),
+        Index(
+            "uq_vehicle_movements_open_vehicle",
+            "vehicle_id",
+            unique=True,
+            sqlite_where=text("status = 'out'"),
+        ),
+        Index(
+            "ix_vehicle_movements_vehicle_checked_out",
+            "vehicle_id",
+            "checked_out_at",
+        ),
+        Index(
+            "ix_vehicle_movements_status_checked_out",
+            "status",
+            "checked_out_at",
+        ),
+        Index("ix_vehicle_movements_employee", "employee_id"),
     )
 
 

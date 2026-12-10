@@ -90,6 +90,7 @@ const SUMMARY: VehiclesSummary = {
   notify_days: 30,
   maintenance_contractor_id: null,
   maintenance_contractor_name: null,
+  vehicles_out: 1,
 }
 
 const SITES: VehicleSiteRead[] = [
@@ -133,6 +134,7 @@ const VEHICLES: VehicleListItem[] = [
     photo_url: '/api/v1/vehicles/photo-library/1/image/preview',
     photo_thumbnail_url: '/api/v1/vehicles/photo-library/1/image/thumbnail',
     photo_full_url: '/api/v1/vehicles/photo-library/1/image/full',
+    availability_status: 'available',
   },
   {
     id: 102,
@@ -157,6 +159,7 @@ const VEHICLES: VehicleListItem[] = [
     photo_url: null,
     photo_thumbnail_url: null,
     photo_full_url: null,
+    availability_status: 'available',
   },
   {
     id: 103,
@@ -181,6 +184,7 @@ const VEHICLES: VehicleListItem[] = [
     photo_url: null,
     photo_thumbnail_url: null,
     photo_full_url: null,
+    availability_status: 'available',
   },
 ]
 
@@ -578,5 +582,13 @@ describe('VehiclesHubPage', () => {
       expect(current).toBe('/vehicles?q=Coaster&site=1&expiry=attention&state=active'),
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('places Movements as the first service door linking to /vehicles/movements', async () => {
+    renderPage()
+    const doors = await screen.findByRole('region', { name: 'Vehicle Services' })
+    const links = within(doors).getAllByRole('link')
+    expect(links[0]).toHaveAttribute('href', '/vehicles/movements')
+    expect(links[0]).toHaveTextContent(/Movements/)
   })
 })

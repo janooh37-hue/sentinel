@@ -23,7 +23,11 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertCircle,
+  ArrowLeftRight,
   Car,
+  CheckCircle2,
+  Eye,
   FileText,
   History,
   Image as ImageIcon,
@@ -43,7 +47,9 @@ import { toast } from '@/lib/toast'
 
 import { FileTypeIcon } from '@/components/ledger/FileTypeIcon'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DocumentViewerDialog } from '@/components/ui/document-viewer-dialog'
 import type { DocViewerItem } from '@/components/ui/document-viewer-dialog'
@@ -65,6 +71,7 @@ import type {
   VehicleFineRead,
   VehicleMaintenanceRead,
   VehicleMaintenanceRequestRead,
+  VehicleMovementRead,
   VehicleRead,
 } from '@/lib/api'
 import { toBase64Url } from '@/lib/pdf'
@@ -82,11 +89,14 @@ import {
   EMPTY_VALUE,
   IMAGE_ACCEPT,
   VEHICLE_QUERY_KEYS,
+  cleanlinessTone,
+  conditionTone,
   employeeLabel,
   fileLabel,
   formatCount,
   formatDateTime,
   formatIsoDate,
+  formatMovementDateTime,
   invalidateVehicleQueries,
   plateLabel,
   vehicleErrorMessage,
@@ -94,13 +104,16 @@ import {
 import type { Translate } from './vehicleUtils'
 import { AccidentLedger } from './components/AccidentCard'
 import { AccidentDialog } from './components/AccidentDialog'
+import { CheckOutDialog } from './components/CheckOutDialog'
 import { FineActions, type FineActionCallbacks } from './components/FineActions'
 import { AedAmount, FineAmount } from './components/FineAmount'
 import { FineDialog } from './components/FineDialog'
 import { FinePaymentDialog, type FinePaymentMode } from './components/FinePaymentDialog'
 import { MaintenanceDialog } from './components/MaintenanceDialog'
 import { MaintenanceRequestDialog } from './components/MaintenanceRequestDialog'
+import { MovementDetailDialog } from './components/MovementDetailDialog'
 import { PlateChip } from './components/PlateChip'
+import { ReturnVehicleDialog } from './components/ReturnVehicleDialog'
 import { RegisterTabs, ServicePage } from './components/ServiceLayout'
 import { BAND_BUTTON, SERVICE_LIFT } from './components/serviceStyles'
 import { RenewLicenseDialog } from './components/RenewLicenseDialog'
@@ -110,11 +123,12 @@ import { VehiclePhotoPicker } from './components/VehiclePhotoPicker'
 
 /** The registers, in the order they are worked. `fines` is the default and is
  *  therefore the one state the URL does not spell out. */
-const TABS = ['fines', 'renewals', 'accidents', 'maintenance', 'photos', 'certificates'] as const
+const TABS = ['fines', 'movements', 'renewals', 'accidents', 'maintenance', 'photos', 'certificates'] as const
 type VehicleTab = (typeof TABS)[number]
 
 const TAB_LABELS: Record<VehicleTab, string> = {
   fines: 'vehicles.tabFines',
+  movements: 'vehicles.movements.tabMovements',
   renewals: 'vehicles.tabRenewals',
   accidents: 'vehicles.tabAccidents',
   maintenance: 'vehicles.tabMaintenance',
@@ -162,6 +176,7 @@ export function VehicleDetailPage(): React.JSX.Element {
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false)
   const [fineArchiveTarget, setFineArchiveTarget] = useState<VehicleFineRead | null>(null)
   const [showArchivedFines, setShowArchivedFines] = useState(false)
+  const [detailMovement, setDetailMovement] = useState<VehicleMovementRead | null>(null)
 
   const vehicleQuery = useQuery({
     queryKey: VEHICLE_QUERY_KEYS.detail(vehicleId ?? 0),
@@ -360,6 +375,8 @@ export function VehicleDetailPage(): React.JSX.Element {
   const canMutate = canEdit && !archived
   const canDeleteMutate = canDelete && !archived
   const fines = vehicle?.fines ?? []
+  const movements = vehicle?.movements ?? []
+  const activeMovement = movements.find((item) => item.status === 'out') ?? null
   const renewals = vehicle?.renewals ?? []
   const actionFine = linkedFineId == null
     ? null
@@ -375,10 +392,12 @@ export function VehicleDetailPage(): React.JSX.Element {
 
   useEffect(() => {
     if (capabilityLoading || vehicleQuery.isLoading || !action) return
-    const validAction = ['renew', 'fine', 'accident', 'maintenance', 'maintenance-request', 'photos', 'payment'].includes(action)
+    const validAction = ['checkout', 'return', 'renew', 'fine', 'accident', 'maintenance', 'maintenance-request', 'photos', 'payment'].includes(action)
     if (
       !validAction ||
       !canMutate ||
+      (action === 'checkout' && activeMovement != null) ||
+      (action === 'return' && activeMovement == null) ||
       (action === 'payment' && !actionFine) ||
       (action === 'fine' && linkedFineId != null && !actionFine) ||
       (action === 'maintenance' && linkedRequestId != null && requestsQuery.isSuccess && !maintenanceRequest) ||
@@ -390,6 +409,7 @@ export function VehicleDetailPage(): React.JSX.Element {
     action,
     actionFine,
     actionOverlay.close,
+    activeMovement,
     canMutate,
     capabilityLoading,
     linkedFineId,
@@ -424,6 +444,7 @@ export function VehicleDetailPage(): React.JSX.Element {
   }
   const counts: Record<VehicleTab, number> = {
     fines: fines.length,
+    movements: movements.length,
     renewals: renewals.length,
     accidents: accidents.length,
     maintenance: maintenance.length,
@@ -459,6 +480,9 @@ export function VehicleDetailPage(): React.JSX.Element {
             <h2 id="vehicle-requests-title" className="mb-2.5 text-[1rem] font-bold text-primary-text md:mb-4 md:text-[1.3rem]">{t('vehicles.newForVehicle')}</h2>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11.5rem,1fr))] sm:gap-3">
               {([
+                activeMovement
+                  ? { action: 'return', art: 'vehicle-register', label: 'vehicles.movements.recordReturn' } as const
+                  : { action: 'checkout', art: 'vehicle-register', label: 'vehicles.movements.checkOut' } as const,
                 { action: 'accident', art: 'vehicle-accident', label: 'vehicles.newReport' },
                 { action: 'maintenance', art: 'vehicle-maintenance', label: 'vehicles.addMaintenance' },
                 ...(summaryQuery.data?.maintenance_contractor_id ? [{ action: 'maintenance-request', art: 'vehicle-maintenance', label: 'vehicles.requestMaintenance' } as const] : []),
@@ -545,6 +569,16 @@ export function VehicleDetailPage(): React.JSX.Element {
                   }
                 />
               )}
+              {tab === 'movements' && (
+                <MovementsPanel
+                  vehicleId={vehicle.id}
+                  movements={movements}
+                  canMutate={canMutate}
+                  isMobile={isMobile}
+                  onReturn={() => actionOverlay.open('return')}
+                  onInspect={setDetailMovement}
+                />
+              )}
               {tab === 'renewals' && (
                 <RenewalsPanel
                   vehicle={vehicle}
@@ -619,6 +653,25 @@ export function VehicleDetailPage(): React.JSX.Element {
       {/* URL-backed non-destructive forms; destructive confirmations stay local. */}
       {vehicle && canMutate && (
         <>
+          {action === 'checkout' && !activeMovement && (
+            <CheckOutDialog
+              open
+              vehicle={vehicle}
+              onOpenChange={(open) => {
+                if (!open) actionOverlay.close()
+              }}
+            />
+          )}
+          {action === 'return' && activeMovement && (
+            <ReturnVehicleDialog
+              open
+              key={`return-${activeMovement.id}`}
+              movement={activeMovement}
+              onOpenChange={(open) => {
+                if (!open) actionOverlay.close()
+              }}
+            />
+          )}
           {action === 'renew' && (
             <RenewLicenseDialog
               open
@@ -776,6 +829,18 @@ export function VehicleDetailPage(): React.JSX.Element {
               photoAssetId: asset?.id ?? null,
             }).then(() => undefined)
           }
+        />
+      )}
+      {detailMovement && (
+        <MovementDetailDialog
+          open
+          key={`detail-movement-${detailMovement.id}`}
+          movement={detailMovement}
+          canEdit={canMutate}
+          onStartReturn={() => actionOverlay.open('return')}
+          onOpenChange={(open) => {
+            if (!open) setDetailMovement(null)
+          }}
         />
       )}
       {vehicle && canDelete && (
@@ -1044,6 +1109,36 @@ function OverviewPanel({
         </InfoItem>
         <InfoItem label={t('vehicles.odometer')}>
           <Mono>{vehicle.current_odometer_km == null ? EMPTY_VALUE : formatCount(vehicle.current_odometer_km)}</Mono>{' '}{t('vehicles.km')}
+        </InfoItem>
+        <InfoItem label={t('vehicles.movements.availabilityLabel')}>
+          <span className="flex flex-col items-start gap-1">
+            <VehicleStatusBadge
+              family="availability"
+              status={vehicle.availability_status ?? 'available'}
+            />
+            {vehicle.availability_status === 'out' && vehicle.active_movement_employee_id && (
+              <span className="text-[0.7rem] text-muted-foreground">
+                <span dir="auto" className="font-medium text-foreground">
+                  {employeeLabel(
+                    {
+                      employee_id: vehicle.active_movement_employee_id,
+                      employee_name_ar: vehicle.active_movement_employee_name_ar,
+                      employee_name_en: vehicle.active_movement_employee_name_en,
+                    },
+                    lang,
+                    vehicle.active_movement_employee_id,
+                  )}
+                </span>{' '}
+                <Mono>({vehicle.active_movement_employee_id})</Mono>
+              </span>
+            )}
+            <Link
+              to={`/vehicles/movements?vehicle=${vehicle.id}`}
+              className="text-[0.7rem] font-medium text-primary-text underline-offset-4 hover:underline"
+            >
+              {t('vehicles.movements.viewInRegister')}
+            </Link>
+          </span>
         </InfoItem>
         <InfoItem label={t('vehicles.contractNote')} className="col-span-2 sm:col-span-1">
           <span dir="auto">
@@ -2404,6 +2499,306 @@ function CertificatesPanel({
           setHistoricalTarget(null)
         }}
       />
+    </Panel>
+  )
+}
+
+// ── Movements history panel ─────────────────────────────────────────────────
+
+function MovementsPanel({
+  vehicleId,
+  movements,
+  canMutate,
+  isMobile,
+  onReturn,
+  onInspect,
+}: {
+  vehicleId: number
+  movements: readonly VehicleMovementRead[]
+  canMutate: boolean
+  isMobile: boolean
+  onReturn: () => void
+  onInspect: (movement: VehicleMovementRead) => void
+}): React.JSX.Element {
+  const { t, i18n } = useTranslation()
+  const lang = i18n.language
+
+  return (
+    <Panel>
+      <PanelHeader
+        title={t('vehicles.movements.historyTitle')}
+        subtitle={
+          <bdi>
+            {formatCount(movements.length)} {t('vehicles.records')}
+          </bdi>
+        }
+        actions={
+          <Link
+            to={`/vehicles/movements?vehicle=${vehicleId}`}
+            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden />
+            {t('vehicles.movements.viewInRegister')}
+          </Link>
+        }
+      />
+
+      {movements.length === 0 ? (
+        <EmptyState
+          icon={ArrowLeftRight}
+          message={t('vehicles.movements.empty')}
+          description={t('vehicles.movements.emptyDesc')}
+        />
+      ) : isMobile ? (
+        <div className="flex flex-col gap-2.5 p-2.5">
+          {movements.map((movement) => {
+            const driver = employeeLabel(movement, lang, movement.employee_id)
+            const canReturnNow = canMutate && movement.status === 'out'
+            return (
+              <article
+                key={movement.id}
+                className="rounded-xl border border-border bg-surface-raised p-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground" dir="auto">
+                      {driver}
+                    </p>
+                    <p className="font-mono text-[0.68rem] text-muted-foreground">
+                      <bdi dir="ltr">{movement.employee_id}</bdi>
+                    </p>
+                  </div>
+                  <VehicleStatusBadge family="movement" status={movement.status} />
+                </div>
+                <dl className="my-2 grid grid-cols-2 gap-2 border-y border-hairline py-2 text-xs">
+                  <div>
+                    <dt className="text-[0.65rem] text-muted-foreground">
+                      {t('vehicles.movements.checkedOutAt')}
+                    </dt>
+                    <dd className="mt-0.5 font-mono text-foreground">
+                      <bdi dir="ltr">{formatMovementDateTime(movement.checked_out_at, lang)}</bdi>
+                    </dd>
+                    <dd className="font-mono text-[0.68rem] text-muted-foreground">
+                      <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi>{' '}
+                      {t('vehicles.km')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[0.65rem] text-muted-foreground">
+                      {t('vehicles.movements.returnedAt')}
+                    </dt>
+                    {movement.status === 'returned' ? (
+                      <>
+                        <dd className="mt-0.5 font-mono text-foreground">
+                          <bdi dir="ltr">{formatMovementDateTime(movement.returned_at, lang)}</bdi>
+                        </dd>
+                        <dd className="font-mono text-[0.68rem] text-muted-foreground">
+                          <bdi dir="ltr">
+                            {movement.return_odometer_km != null
+                              ? formatCount(movement.return_odometer_km)
+                              : EMPTY_VALUE}
+                          </bdi>{' '}
+                          {t('vehicles.km')}
+                          {movement.distance_km != null && (
+                            <>
+                              {' · +'}
+                              <bdi dir="ltr" className="font-semibold text-primary-text">
+                                {formatCount(movement.distance_km)}
+                              </bdi>{' '}
+                              {t('vehicles.km')}
+                            </>
+                          )}
+                        </dd>
+                      </>
+                    ) : (
+                      <dd className="mt-0.5 text-muted-foreground">{EMPTY_VALUE}</dd>
+                    )}
+                  </div>
+                </dl>
+                {movement.status === 'returned' && (
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    {movement.fuel_level && (
+                      <Badge tone="neutral" className="text-[0.66rem]">
+                        {t(`vehicles.movements.fuel.${movement.fuel_level}`)}
+                      </Badge>
+                    )}
+                    {movement.cleanliness && (
+                      <Badge tone={cleanlinessTone(movement.cleanliness)} className="text-[0.66rem]">
+                        {t(`vehicles.movements.cleanliness.${movement.cleanliness}`)}
+                      </Badge>
+                    )}
+                    {movement.condition_status && (
+                      <Badge
+                        tone={conditionTone(movement.condition_status)}
+                        className="gap-1 text-[0.66rem]"
+                      >
+                        {movement.condition_status === 'damaged' ? (
+                          <AlertCircle className="h-3 w-3 shrink-0" aria-hidden />
+                        ) : (
+                          <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden />
+                        )}
+                        {movement.condition_status === 'damaged'
+                          ? t('vehicles.movements.damagedZonesCount', {
+                              count: movement.damage_zones?.length ?? 0,
+                            })
+                          : t('vehicles.movements.condition.no_damage')}
+                      </Badge>
+                    )}
+                  </div>
+                )}
+                <div className="flex justify-end">
+                  {canReturnNow ? (
+                    <Button type="button" size="sm" onClick={onReturn}>
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                      {t('vehicles.movements.recordReturn')}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onInspect(movement)}
+                    >
+                      <Eye className="h-3.5 w-3.5" aria-hidden />
+                      {t('vehicles.movements.viewRecord')}
+                    </Button>
+                  )}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[780px] text-sm">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('vehicles.movements.columns.status')}</TableHead>
+                <TableHead>{t('vehicles.movements.columns.employee')}</TableHead>
+                <TableHead>{t('vehicles.movements.columns.checkout')}</TableHead>
+                <TableHead>{t('vehicles.movements.columns.returnAssessment')}</TableHead>
+                <TableHead className="text-end">{t('vehicles.action')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {movements.map((movement) => {
+                const driver = employeeLabel(movement, lang, movement.employee_id)
+                const canReturnNow = canMutate && movement.status === 'out'
+                return (
+                  <TableRow key={movement.id}>
+                    <TableCell>
+                      <VehicleStatusBadge family="movement" status={movement.status} />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <strong className="text-xs font-semibold text-foreground" dir="auto">
+                          {driver}
+                        </strong>
+                        <small className="font-mono text-[0.68rem] text-muted-foreground">
+                          <bdi dir="ltr">{movement.employee_id}</bdi>
+                        </small>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col text-xs">
+                        <span className="font-mono font-medium tabular-nums text-foreground">
+                          <bdi dir="ltr">
+                            {formatMovementDateTime(movement.checked_out_at, lang)}
+                          </bdi>
+                        </span>
+                        <span className="font-mono text-[0.7rem] tabular-nums text-muted-foreground">
+                          <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi>{' '}
+                          {t('vehicles.km')}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {movement.status === 'returned' ? (
+                        <div className="flex flex-col text-xs">
+                          <span className="font-mono font-medium tabular-nums text-foreground">
+                            <bdi dir="ltr">
+                              {formatMovementDateTime(movement.returned_at, lang)}
+                            </bdi>
+                          </span>
+                          <span className="font-mono text-[0.7rem] tabular-nums text-muted-foreground">
+                            <bdi dir="ltr">
+                              {movement.return_odometer_km != null
+                                ? formatCount(movement.return_odometer_km)
+                                : EMPTY_VALUE}
+                            </bdi>{' '}
+                            {t('vehicles.km')}
+                            {movement.distance_km != null && (
+                              <>
+                                {' · +'}
+                                <bdi dir="ltr" className="font-semibold text-primary-text">
+                                  {formatCount(movement.distance_km)}
+                                </bdi>{' '}
+                                {t('vehicles.km')}
+                              </>
+                            )}
+                          </span>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {movement.fuel_level && (
+                              <Badge tone="neutral" className="text-[0.66rem]">
+                                {t(`vehicles.movements.fuel.${movement.fuel_level}`)}
+                              </Badge>
+                            )}
+                            {movement.cleanliness && (
+                              <Badge
+                                tone={cleanlinessTone(movement.cleanliness)}
+                                className="text-[0.66rem]"
+                              >
+                                {t(`vehicles.movements.cleanliness.${movement.cleanliness}`)}
+                              </Badge>
+                            )}
+                            {movement.condition_status && (
+                              <Badge
+                                tone={conditionTone(movement.condition_status)}
+                                className="gap-1 text-[0.66rem]"
+                              >
+                                {movement.condition_status === 'damaged' ? (
+                                  <AlertCircle className="h-3 w-3 shrink-0" aria-hidden />
+                                ) : (
+                                  <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden />
+                                )}
+                                {movement.condition_status === 'damaged'
+                                  ? t('vehicles.movements.damagedZonesCount', {
+                                      count: movement.damage_zones?.length ?? 0,
+                                    })
+                                  : t('vehicles.movements.condition.no_damage')}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{EMPTY_VALUE}</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-end">
+                      {canReturnNow ? (
+                        <Button type="button" size="sm" onClick={onReturn}>
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                          {t('vehicles.movements.recordReturn')}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => onInspect(movement)}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden />
+                          {t('vehicles.movements.viewRecord')}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </table>
+        </div>
+      )}
     </Panel>
   )
 }

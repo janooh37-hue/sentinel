@@ -14,8 +14,19 @@ import vehicleClassCatalog from '../../../../backend/templates/vehicle_classes.j
 
 import type { BadgeProps } from '@/components/ui/badge'
 import { apiErrorMessage } from '@/lib/api'
-import type { VehicleAccidentInsurance, VehicleAccidentRead, VehicleFileRead } from '@/lib/api'
+import type {
+  VehicleAccidentInsurance,
+  VehicleAccidentRead,
+  VehicleAvailabilityStatus,
+  VehicleCleanliness,
+  VehicleConditionStatus,
+  VehicleDamageZone,
+  VehicleFileRead,
+  VehicleFuelLevel,
+  VehicleMovementStatus,
+} from '@/lib/api'
 import { formatNumber, isArabic, localized } from '@/lib/language'
+import { parseUtcMs } from '@/lib/time'
 import { normalizeDigits } from '@/lib/utils'
 
 /** The Badge tones this module may use — derived from the design system so a
@@ -36,6 +47,37 @@ export const CLAIM_STATUSES: readonly ClaimStatus[] = [
   'settled',
 ]
 export const COST_PAYERS: readonly CostPayer[] = ['insurer', 'company', 'driver']
+
+export const FUEL_LEVELS: readonly VehicleFuelLevel[] = [
+  'empty',
+  'quarter',
+  'half',
+  'three_quarters',
+  'full',
+]
+export const CLEANLINESS_LEVELS: readonly VehicleCleanliness[] = [
+  'clean',
+  'acceptable',
+  'dirty',
+]
+export const CONDITION_STATUSES: readonly VehicleConditionStatus[] = ['no_damage', 'damaged']
+export const DAMAGE_ZONES: readonly VehicleDamageZone[] = [
+  'front_bumper',
+  'hood',
+  'windshield',
+  'roof',
+  'rear_window',
+  'trunk',
+  'rear_bumper',
+  'left_front_fender',
+  'left_front_door',
+  'left_rear_door',
+  'left_rear_quarter',
+  'right_front_fender',
+  'right_front_door',
+  'right_rear_door',
+  'right_rear_quarter',
+]
 
 /** The narrow `t` shape the helpers need — assignable from i18next's `t`. */
 export type Translate = (key: string, options?: Record<string, unknown>) => string
@@ -98,6 +140,25 @@ export function claimTone(status: ClaimStatus): VehicleTone {
       return 'warning'
     case 'settled':
       return 'active'
+  }
+}
+
+export function movementTone(status: VehicleMovementStatus | VehicleAvailabilityStatus): VehicleTone {
+  return status === 'out' ? 'warning' : 'active'
+}
+
+export function conditionTone(status: VehicleConditionStatus): VehicleTone {
+  return status === 'damaged' ? 'danger' : 'active'
+}
+
+export function cleanlinessTone(level: VehicleCleanliness): VehicleTone {
+  switch (level) {
+    case 'clean':
+      return 'active'
+    case 'acceptable':
+      return 'info'
+    case 'dirty':
+      return 'warning'
   }
 }
 
@@ -319,6 +380,74 @@ export function nowTime(): string {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
 }
 
+/** Format a local Date as `YYYY-MM-DDTHH:MM` for `<input type="datetime-local">`. */
+export function toLocalDateTimeInput(date: Date = new Date()): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mm = String(date.getMinutes()).padStart(2, '0')
+  return `${y}-${m}-${d}T${hh}:${mm}`
+}
+
+/** Convert an API UTC ISO timestamp into local `YYYY-MM-DDTHH:MM` for editing or comparison. */
+export function isoToLocalDateTimeInput(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const ms = parseUtcMs(iso)
+  if (!Number.isFinite(ms)) return ''
+  return toLocalDateTimeInput(new Date(ms))
+}
+
+/** Parse a `datetime-local` value (`YYYY-MM-DDTHH:MM`) in local time into an explicit UTC ISO string. */
+export function localDateTimeInputToIso(value: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim())
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = match[6] ? Number(match[6]) : 0
+  const local = new Date(year, month - 1, day, hour, minute, second, 0)
+  if (
+    Number.isNaN(local.getTime()) ||
+    local.getFullYear() !== year ||
+    local.getMonth() !== month - 1 ||
+    local.getDate() !== day ||
+    local.getHours() !== hour ||
+    local.getMinutes() !== minute
+  ) {
+    return null
+  }
+  return local.toISOString()
+}
+
+/** Localized timestamp display in Western digits (`numberingSystem: 'latn'`) for movements. */
+export function formatMovementDateTime(iso: string | null | undefined, language: string): string {
+  if (!iso) return EMPTY_VALUE
+  const ms = parseUtcMs(iso)
+  if (!Number.isFinite(ms)) return EMPTY_VALUE
+  const locale = isArabic(language) ? 'ar-AE' : 'en-GB'
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    numberingSystem: 'latn',
+  }).format(new Date(ms))
+}
+
+/** Parse an integer odometer reading, normalizing Arabic-Indic digits. */
+export function parseOdometerKm(raw: string): number | null {
+  const sanitized = normalizeDigits(raw).replace(/[\s,]/g, '').trim()
+  if (!/^\d{1,7}$/.test(sanitized)) return null
+  const parsed = Number(sanitized)
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 9_999_999) return null
+  return parsed
+}
+
 /** `yyyy-mm-dd` shifted by whole days (UTC arithmetic on a date-only value). */
 export function addDaysIso(iso: string, days: number): string {
   const parsed = parseIso(iso)
@@ -432,9 +561,11 @@ export const VEHICLE_QUERY_KEYS = {
   accidents: ['vehicle-accidents'] as const,
   maintenance: (month?: string) => month ? ['vehicle-maintenance', month] as const : ['vehicle-maintenance'] as const,
   odometer: (month?: string) => month ? ['vehicle-odometer', month] as const : ['vehicle-odometer'] as const,
+  movements: (params?: Record<string, unknown>) =>
+    params ? (['vehicle-movements', params] as const) : (['vehicle-movements'] as const),
 }
 
-export type VehicleRegister = 'fines' | 'accidents' | 'maintenance' | 'sites' | 'odometer'
+export type VehicleRegister = 'fines' | 'accidents' | 'maintenance' | 'sites' | 'odometer' | 'movements'
 
 /**
  * The invalidation fan-out every vehicle mutation performs: the hub summary,
@@ -501,6 +632,18 @@ const ERROR_MESSAGE_KEYS: Record<string, string> = {
   VEHICLE_FINE_RECEIPT_BAD_FORMAT: 'vehicles.fines.errors.receiptBadFormat',
   VEHICLE_FINE_REQUIRED_FIELD: 'vehicles.fines.errors.requiredField',
   VEHICLE_FINE_NOT_FOUND: 'vehicles.fines.errors.notFound',
+  VEHICLE_ARCHIVED: 'vehicles.movements.errors.vehicleArchived',
+  VEHICLE_CHECKED_OUT: 'vehicles.movements.errors.cannotArchiveOut',
+  VEHICLE_ALREADY_CHECKED_OUT: 'vehicles.movements.errors.alreadyOut',
+  VEHICLE_MOVEMENT_ALREADY_RETURNED: 'vehicles.movements.errors.alreadyReturned',
+  VEHICLE_MOVEMENT_NOT_FOUND: 'vehicles.movements.errors.notFound',
+  VEHICLE_MOVEMENT_TIME_OVERLAP: 'vehicles.movements.errors.timeOverlap',
+  VEHICLE_MOVEMENT_RETURN_BEFORE_CHECKOUT: 'vehicles.movements.errors.returnBeforeCheckout',
+  VEHICLE_MOVEMENT_ODOMETER_REGRESSION: 'vehicles.movements.errors.odometerRegression',
+  VEHICLE_MOVEMENT_FUTURE_TIMESTAMP: 'vehicles.movements.errors.futureTimestamp',
+  VEHICLE_MOVEMENT_INVALID_TIMESTAMP: 'vehicles.movements.errors.invalidTimestamp',
+  VEHICLE_MOVEMENT_CONFLICT: 'vehicles.movements.errors.conflict',
+  EMPLOYEE_NOT_FOUND: 'vehicles.movements.errors.employeeNotFound',
 }
 
 export function vehicleErrorMessage(err: unknown): string {

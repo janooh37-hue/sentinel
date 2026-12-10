@@ -29,16 +29,27 @@ export function VehicleEmployeeField({
   employeeId,
   onChange,
   hint,
+  required = false,
+  label,
 }: {
   employeeId: string | null
   onChange: (employeeId: string | null) => void
   hint: string
+  required?: boolean
+  label?: string
 }): React.JSX.Element {
   const { t } = useTranslation()
   const labelId = useId()
   return (
     <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
-      <Label id={labelId}>{t('vehicles.employeePicker')}</Label>
+      <Label id={labelId}>
+        {label ?? t('vehicles.employeePicker')}
+        {required && (
+          <span aria-hidden className="ms-0.5 text-accent">
+            *
+          </span>
+        )}
+      </Label>
       <div role="group" aria-labelledby={labelId}>
         <EmployeePicker selectedId={employeeId} onSelect={onChange} source={VEHICLE_EMPLOYEES} />
       </div>

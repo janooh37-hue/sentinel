@@ -36,6 +36,7 @@ function vehicle(overrides: Partial<VehicleListItem> = {}): VehicleListItem {
     photo_url: null,
     insurance_expiry: '2027-01-03',
     archived_at: null,
+    availability_status: 'available',
     ...overrides,
   }
 }

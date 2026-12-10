@@ -53,12 +53,14 @@ import { ServiceArtwork, type ServiceArtworkId } from '@/components/ui/service-a
 import {
   EMPTY_VALUE,
   VEHICLE_QUERY_KEYS,
+  employeeLabel,
   formatCount,
   formatIsoDate,
   invalidateVehicleQueries,
   vehicleErrorMessage,
 } from './vehicleUtils'
 import { AddVehicleDialog } from './components/AddVehicleDialog'
+import { CheckOutDialog } from './components/CheckOutDialog'
 import { EvgFetchDialog } from './components/EvgFetchDialog'
 import { MaintenanceContractorSetting } from './components/MaintenanceContractorSetting'
 import { PlateChip } from './components/PlateChip'
@@ -188,7 +190,7 @@ export function VehiclesHubPage(): React.JSX.Element {
   useEffect(() => {
     const action = actionOverlay.value
     if (!action || capabilityLoading) return
-    if (!canEdit || !['add', 'sites', 'evg', 'fine', 'renew', 'accident', 'maintenance'].includes(action)) actionOverlay.close()
+    if (!canEdit || !['add', 'sites', 'evg', 'checkout', 'fine', 'renew', 'accident', 'maintenance'].includes(action)) actionOverlay.close()
   }, [actionOverlay.close, actionOverlay.value, canEdit, capabilityLoading])
 
   useEffect(() => {
@@ -411,13 +413,14 @@ export function VehiclesHubPage(): React.JSX.Element {
     action: string
     label: string
   }[] = [
+    { artwork: 'vehicle-register', title: t('vehicles.movements.serviceTitle'), to: '/vehicles/movements', count: summary?.vehicles_out, unit: t('vehicles.movements.outUnit'), action: 'checkout', label: t('vehicles.movements.checkOut') },
     { artwork: 'vehicle-fines', title: t('vehicles.finesService'), to: '/vehicles/fines', count: summary?.fines_count, unit: t('vehicles.fines.status.unpaid'), action: 'fine', label: t('vehicles.addFine') },
     { artwork: 'vehicle-licence-renewal', title: t('vehicles.renewService'), to: '/vehicles/renewals', count: summary?.license_attention, unit: t('vehicles.attention'), action: 'renew', label: t('vehicles.renew') },
     { artwork: 'vehicle-accident', title: t('vehicles.accidentService'), to: '/vehicles/accidents', count: summary?.open_accidents, unit: t('vehicles.openStatus'), action: 'accident', label: t('vehicles.newReport') },
     { artwork: 'vehicle-maintenance', title: t('vehicles.maintenanceService'), to: '/vehicles/maintenance', count: summary?.maintenance_due, unit: t('vehicles.dueSoon'), action: 'maintenance', label: t('vehicles.addMaintenance') },
   ]
   const doors = (
-    <section aria-label={t('vehicles.heroTitle')} className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+    <section aria-label={t('vehicles.heroTitle')} className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5 md:gap-3 [&>*:first-child]:col-span-2 md:[&>*:first-child]:col-span-1">
       {services.map((service) => (
         <div key={service.action} className={cn('grid min-w-0 grid-rows-[1fr_auto] gap-2 rounded-md border border-border bg-surface p-2.5 md:gap-3 md:p-4', SERVICE_LIFT)}>
           <Link to={service.to} className="group grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-3">
@@ -783,6 +786,9 @@ export function VehiclesHubPage(): React.JSX.Element {
             }}
           />
           {/* Mounted per request, so each one starts from its own defaults. */}
+          {actionOverlay.value === 'checkout' && (
+            <CheckOutDialog open onOpenChange={(open) => { if (!open) actionOverlay.close() }} />
+          )}
           {actionOverlay.value === 'fine' && (
             <FineDialog open onOpenChange={(open) => { if (!open) actionOverlay.close() }} />
           )}
@@ -1070,8 +1076,29 @@ function VehicleRow({
         <VehiclePhoto vehicle={vehicle} />
       </TableCell>
       <TableCell>
-        <span className="flex flex-col gap-1">
+        <span className="flex flex-col items-start gap-1">
           <PlateChip plate={vehicle.plate_label || vehicle.plate_number} />
+          {!vehicle.archived_at && (
+            <span className="flex flex-wrap items-center gap-1">
+              <VehicleStatusBadge
+                family="availability"
+                status={vehicle.availability_status ?? 'available'}
+              />
+              {vehicle.availability_status === 'out' && vehicle.active_movement_employee_id && (
+                <span className="text-[0.66rem] text-muted-foreground" dir="auto">
+                  {employeeLabel(
+                    {
+                      employee_id: vehicle.active_movement_employee_id,
+                      employee_name_ar: vehicle.active_movement_employee_name_ar,
+                      employee_name_en: vehicle.active_movement_employee_name_en,
+                    },
+                    lang,
+                    vehicle.active_movement_employee_id,
+                  )}
+                </span>
+              )}
+            </span>
+          )}
           {vehicle.archived_at && (
             <span className="text-[0.66rem] font-medium text-muted-foreground">
               {t('vehicles.archivedStatus')}
@@ -1161,14 +1188,35 @@ function VehicleCard({
           onChange={onToggle}
         />
         <div className="min-w-0">
-          <span className="flex items-center gap-1.5">
+          <span className="flex flex-wrap items-center gap-1.5">
             <PlateChip plate={vehicle.plate_label || vehicle.plate_number} size="sm" />
+            {!vehicle.archived_at && (
+              <VehicleStatusBadge
+                family="availability"
+                status={vehicle.availability_status ?? 'available'}
+              />
+            )}
             {vehicle.archived_at && (
               <span className="text-[0.64rem] font-medium text-muted-foreground">
                 {t('vehicles.archivedStatus')}
               </span>
             )}
           </span>
+          {!vehicle.archived_at &&
+            vehicle.availability_status === 'out' &&
+            vehicle.active_movement_employee_id && (
+              <p className="mt-1 text-[0.68rem] text-muted-foreground" dir="auto">
+                {employeeLabel(
+                  {
+                    employee_id: vehicle.active_movement_employee_id,
+                    employee_name_ar: vehicle.active_movement_employee_name_ar,
+                    employee_name_en: vehicle.active_movement_employee_name_en,
+                  },
+                  lang,
+                  vehicle.active_movement_employee_id,
+                )}
+              </p>
+            )}
           <h4 className="mt-1.5 text-[0.82rem] font-semibold text-foreground" dir="auto">
             {localized(vehicle.type_ar, vehicle.type_en, lang)}
           </h4>

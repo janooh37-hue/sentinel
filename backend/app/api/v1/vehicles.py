@@ -59,6 +59,9 @@ from app.schemas.vehicle import (
     VehicleMaintenanceRequestCreate,
     VehicleMaintenanceRequestRead,
     VehicleMaintenanceRequestResult,
+    VehicleMovementCheckOutCreate,
+    VehicleMovementRead,
+    VehicleMovementReturnCreate,
     VehiclePhotoRead,
     VehicleProfileScan,
     VehicleRead,
@@ -75,6 +78,7 @@ from app.services import (
     vehicle_evg_service,
     vehicle_import_service,
     vehicle_letter_service,
+    vehicle_movement_service,
     vehicle_photo_service,
     vehicle_profile_scan_service,
     vehicle_service,
@@ -334,6 +338,73 @@ def create_vehicle_maintenance(
     )
 
 
+@router.get("/movements", response_model=list[VehicleMovementRead])
+def list_vehicle_movements(
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("vehicles.view"))],
+    movement_status: Annotated[
+        str,
+        Query(alias="status", pattern=r"^(?:all|out|returned)$"),
+    ] = "all",
+    vehicle_id: int | None = Query(default=None, ge=1),
+    q: str | None = None,
+) -> list[VehicleMovementRead]:
+    rows = vehicle_movement_service.list_movements(
+        db,
+        status=movement_status,  # type: ignore[arg-type]
+        vehicle_id=vehicle_id,
+        q=q,
+    )
+    return [vehicle_movement_service.movement_read(row) for row in rows]
+
+
+@router.post(
+    "/movements/checkout",
+    response_model=VehicleMovementRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def checkout_vehicle(
+    payload: VehicleMovementCheckOutCreate,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("vehicles.edit"))],
+) -> VehicleMovementRead:
+    row = vehicle_movement_service.checkout_vehicle(
+        db,
+        payload,
+        actor=user.email,
+        user_id=user.id,
+    )
+    return vehicle_movement_service.movement_read(row)
+
+
+@router.get("/movements/{movement_id}", response_model=VehicleMovementRead)
+def get_vehicle_movement(
+    movement_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("vehicles.view"))],
+) -> VehicleMovementRead:
+    return vehicle_movement_service.movement_read(
+        vehicle_movement_service.get_movement(db, movement_id)
+    )
+
+
+@router.post("/movements/{movement_id}/return", response_model=VehicleMovementRead)
+def return_vehicle_movement(
+    movement_id: int,
+    payload: VehicleMovementReturnCreate,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("vehicles.edit"))],
+) -> VehicleMovementRead:
+    row = vehicle_movement_service.return_vehicle(
+        db,
+        movement_id,
+        payload,
+        actor=user.email,
+        user_id=user.id,
+    )
+    return vehicle_movement_service.movement_read(row)
+
+
 @router.get("/odometer", response_model=OdometerMonthRead)
 def get_vehicle_odometer_month(
     db: Annotated[Session, Depends(get_db)],
@@ -459,7 +530,21 @@ def list_vehicles(
         today=today,
         notify_days=notify_days,
     )
-    return [vehicle_service.to_list_item(row, today=today, notify_days=notify_days) for row in rows]
+    vehicle_ids = [row.id for row in rows]
+    open_movements = vehicle_movement_service.get_open_movements_by_vehicle(db, vehicle_ids)
+    last_odometers = vehicle_movement_service.get_last_movement_odometers_by_vehicle(
+        db, vehicle_ids
+    )
+    return [
+        vehicle_service.to_list_item(
+            row,
+            today=today,
+            notify_days=notify_days,
+            open_movement=open_movements.get(row.id),
+            last_movement_odometer_km=last_odometers.get(row.id),
+        )
+        for row in rows
+    ]
 
 
 @router.post("", response_model=VehicleRead, status_code=status.HTTP_201_CREATED)
@@ -901,6 +986,16 @@ def delete_vehicle_accident(
 ) -> Response:
     vehicle_service.delete_accident(db, vehicle_id, accident_id, actor=user.email)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{vehicle_id}/movements", response_model=list[VehicleMovementRead])
+def list_single_vehicle_movements(
+    vehicle_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("vehicles.view"))],
+) -> list[VehicleMovementRead]:
+    rows = vehicle_movement_service.list_movements(db, vehicle_id=vehicle_id)
+    return [vehicle_movement_service.movement_read(row) for row in rows]
 
 
 @router.get(

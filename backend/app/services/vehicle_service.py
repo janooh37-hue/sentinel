@@ -7,7 +7,7 @@ import re
 import uuid
 from calendar import monthrange
 from collections.abc import Sequence
-from datetime import date
+from datetime import UTC, date
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -39,6 +39,7 @@ from app.db.models import (
     VehicleLicenseRenewal,
     VehicleMaintenance,
     VehicleMaintenanceRequest,
+    VehicleMovement,
     VehicleOdometerReading,
     VehiclePhotoAsset,
     VehicleSite,
@@ -46,6 +47,7 @@ from app.db.models import (
 from app.db.repos.audit_repo import append_audit
 from app.schemas.vehicle import (
     MONTH_PATTERN,
+    VEHICLE_DAMAGE_ZONES,
     LicenseRenewalRead,
     LicenseRenewCreate,
     OdometerMaintenanceItem,
@@ -66,6 +68,7 @@ from app.schemas.vehicle import (
     VehicleMaintenanceCreate,
     VehicleMaintenanceRead,
     VehicleMaintenanceRequestRead,
+    VehicleMovementRead,
     VehicleRead,
     VehicleSiteCreate,
     VehicleSiteRead,
@@ -231,11 +234,34 @@ def _renewal_read(row: VehicleLicenseRenewal, *, vehicle: Vehicle) -> LicenseRen
     )
 
 
+def movement_read(
+    row: VehicleMovement, *, vehicle: Vehicle | None = None
+) -> VehicleMovementRead:
+    owner = vehicle or row.vehicle
+    employee = row.employee
+    raw_zones = set(row.damage_zones or ())
+    zones = [zone for zone in VEHICLE_DAMAGE_ZONES if zone in raw_zones]
+    return VehicleMovementRead.model_validate(row).model_copy(
+        update={
+            "employee_name_ar": employee.name_ar if employee is not None else None,
+            "employee_name_en": employee.name_en if employee is not None else None,
+            "damage_zones": zones,
+            "vehicle_plate_label": plate_label(owner) if owner is not None else "",
+            "vehicle_type_ar": owner.type_ar if owner is not None else "",
+            "vehicle_type_en": owner.type_en if owner is not None else "",
+            "vehicle_site_id": owner.site_id if owner is not None else 0,
+            "vehicle_archived": owner.archived_at is not None if owner is not None else False,
+        }
+    )
+
+
 def to_list_item(
     row: Vehicle,
     *,
     today: date | None = None,
     notify_days: int | None = None,
+    open_movement: VehicleMovement | None = None,
+    last_movement_odometer_km: int | None = None,
 ) -> VehicleListItem:
     current_day = today or date.today()
     window = _notify_window(row, notify_days)
@@ -261,6 +287,20 @@ def to_list_item(
             sum(item.black_points for item in row.fines),
         )
     )
+    if open_movement is None and "movements" not in inspect(row).unloaded:
+        open_movement = next((m for m in row.movements if m.status == "out"), None)
+    if last_movement_odometer_km is None and "movements" not in inspect(row).unloaded:
+        odometers = [
+            m.return_odometer_km if m.return_odometer_km is not None else m.checkout_odometer_km
+            for m in row.movements
+        ]
+        if odometers:
+            last_movement_odometer_km = max(odometers)
+    active_out_at = (
+        open_movement.checked_out_at.replace(tzinfo=UTC)
+        if open_movement is not None and open_movement.checked_out_at.tzinfo is None
+        else (open_movement.checked_out_at if open_movement is not None else None)
+    )
     return VehicleListItem.model_validate(row).model_copy(
         update={
             "plate_label": plate_label(row),
@@ -274,6 +314,26 @@ def to_list_item(
             **photo_urls,
             "insurance_status": insurance_status,
             "days_to_insurance_expiry": days_to_insurance_expiry,
+            "availability_status": "out" if open_movement is not None else "available",
+            "active_movement_id": open_movement.id if open_movement is not None else None,
+            "active_movement_employee_id": (
+                open_movement.employee_id if open_movement is not None else None
+            ),
+            "active_movement_employee_name_ar": (
+                open_movement.employee.name_ar
+                if open_movement is not None and open_movement.employee is not None
+                else None
+            ),
+            "active_movement_employee_name_en": (
+                open_movement.employee.name_en
+                if open_movement is not None and open_movement.employee is not None
+                else None
+            ),
+            "active_movement_checked_out_at": active_out_at,
+            "active_movement_odometer_km": (
+                open_movement.checkout_odometer_km if open_movement is not None else None
+            ),
+            "last_movement_odometer_km": last_movement_odometer_km,
         }
     )
 
@@ -342,6 +402,18 @@ def to_read(
                     reverse=True,
                 )
             ],
+            "movements": [
+                movement_read(movement, vehicle=row)
+                for movement in sorted(
+                    row.movements,
+                    key=lambda item: (
+                        item.status == "out",
+                        item.checked_out_at,
+                        item.id,
+                    ),
+                    reverse=True,
+                )
+            ],
             "photos": [
                 _file_read(file_row)
                 for file_row in sorted(
@@ -390,6 +462,7 @@ def _detail_options() -> tuple[Any, ...]:
         selectinload(Vehicle.renewals),
         selectinload(Vehicle.accidents).selectinload(VehicleAccident.employee),
         selectinload(Vehicle.maintenance),
+        selectinload(Vehicle.movements).selectinload(VehicleMovement.employee),
     )
 
 
@@ -528,6 +601,21 @@ def archive_vehicle(db: Session, vehicle_id: int, *, actor: str | None = None) -
     row = get_vehicle(db, vehicle_id)
     if row.archived_at is not None:
         return row
+    open_movement = db.scalar(
+        select(VehicleMovement)
+        .where(
+            VehicleMovement.vehicle_id == row.id,
+            VehicleMovement.status == "out",
+        )
+        .limit(1)
+    )
+    if open_movement is not None:
+        raise ConflictError(
+            "VEHICLE_CHECKED_OUT",
+            "Return this vehicle before archiving it.",
+            id=row.id,
+            movement_id=open_movement.id,
+        )
     row.archived_at = utcnow()
     row.updated_at = utcnow()
     append_audit(
@@ -1876,6 +1964,13 @@ def summary(db: Session) -> VehiclesSummary:
             select(func.count(VehicleSite.id)).where(VehicleSite.active.is_(True))
         ).scalar_one()
     )
+    vehicles_out = int(
+        db.execute(
+            select(func.count(VehicleMovement.id))
+            .join(VehicleMovement.vehicle)
+            .where(VehicleMovement.status == "out", Vehicle.archived_at.is_(None))
+        ).scalar_one()
+    )
     contractor_id = settings_service.get_vehicle_maintenance_contractor_id(db)
     contractor_name = (
         recipient_service.resolve_name(db, contractor_id) if contractor_id is not None else None
@@ -1903,6 +1998,7 @@ def summary(db: Session) -> VehiclesSummary:
         notify_days=notify_days,
         maintenance_contractor_id=contractor_id if contractor_name else None,
         maintenance_contractor_name=contractor_name,
+        vehicles_out=vehicles_out,
     )
 
 

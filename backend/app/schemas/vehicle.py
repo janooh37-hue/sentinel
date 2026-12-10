@@ -17,6 +17,46 @@ MaintenanceType = Literal["service", "repair", "tires", "other"]
 AccidentStatus = Literal["open", "closed"]
 AccidentClaimStatus = Literal["not_submitted", "submitted", "under_repair", "settled"]
 AccidentCostPayer = Literal["insurer", "company", "driver"]
+VehicleAvailabilityStatus = Literal["available", "out"]
+VehicleMovementStatus = Literal["out", "returned"]
+VehicleFuelLevel = Literal["empty", "quarter", "half", "three_quarters", "full"]
+VehicleCleanliness = Literal["clean", "acceptable", "dirty"]
+VehicleConditionStatus = Literal["no_damage", "damaged"]
+VehicleDamageZone = Literal[
+    "front_bumper",
+    "hood",
+    "windshield",
+    "roof",
+    "rear_window",
+    "trunk",
+    "rear_bumper",
+    "left_front_fender",
+    "left_front_door",
+    "left_rear_door",
+    "left_rear_quarter",
+    "right_front_fender",
+    "right_front_door",
+    "right_rear_door",
+    "right_rear_quarter",
+]
+
+VEHICLE_DAMAGE_ZONES: tuple[VehicleDamageZone, ...] = (
+    "front_bumper",
+    "hood",
+    "windshield",
+    "roof",
+    "rear_window",
+    "trunk",
+    "rear_bumper",
+    "left_front_fender",
+    "left_front_door",
+    "left_rear_door",
+    "left_rear_quarter",
+    "right_front_fender",
+    "right_front_door",
+    "right_rear_door",
+    "right_rear_quarter",
+)
 
 _TIME_PATTERN = r"^(?:[01]\d|2[0-3]):[0-5]\d$"
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
@@ -232,6 +272,14 @@ class VehicleListItem(ORMBase):
     insurance_status: VehicleExpiryStatus | None = None
     days_to_insurance_expiry: int | None = None
     archived_at: datetime | None = None
+    availability_status: VehicleAvailabilityStatus = "available"
+    active_movement_id: int | None = None
+    active_movement_employee_id: str | None = None
+    active_movement_employee_name_ar: str | None = None
+    active_movement_employee_name_en: str | None = None
+    active_movement_checked_out_at: datetime | None = None
+    active_movement_odometer_km: int | None = None
+    last_movement_odometer_km: int | None = None
 
 
 VehicleFinePaymentStatus = Literal["unknown", "unpaid", "paid"]
@@ -549,6 +597,81 @@ class VehicleMaintenanceRequestResult(BaseModel):
     letter: LetterResult
 
 
+class VehicleMovementCheckOutCreate(BaseModel):
+    vehicle_id: int = Field(ge=1)
+    employee_id: str = Field(min_length=1, max_length=16)
+    checked_out_at: datetime
+    checkout_odometer_km: int = Field(ge=0, le=9_999_999)
+    checkout_notes: str | None = Field(default=None, max_length=2048)
+
+    @field_validator("employee_id")
+    @classmethod
+    def _clean_employee_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("employee_id must not be blank.")
+        return cleaned
+
+    @field_validator("checkout_notes")
+    @classmethod
+    def _blank_checkout_notes_is_absent(cls, value: str | None) -> str | None:
+        return _blank_to_none(value)
+
+
+class VehicleMovementReturnCreate(BaseModel):
+    returned_at: datetime
+    return_odometer_km: int = Field(ge=0, le=9_999_999)
+    fuel_level: VehicleFuelLevel
+    cleanliness: VehicleCleanliness
+    condition_status: VehicleConditionStatus
+    damage_zones: list[VehicleDamageZone] = Field(default_factory=list)
+    return_notes: str | None = Field(default=None, max_length=2048)
+
+    @field_validator("return_notes")
+    @classmethod
+    def _blank_return_notes_is_absent(cls, value: str | None) -> str | None:
+        return _blank_to_none(value)
+
+    @model_validator(mode="after")
+    def _validate_condition_and_zones(self) -> VehicleMovementReturnCreate:
+        seen = set(self.damage_zones)
+        self.damage_zones = [zone for zone in VEHICLE_DAMAGE_ZONES if zone in seen]
+        if self.condition_status == "no_damage" and self.damage_zones:
+            raise ValueError("damage_zones must be empty when condition_status is 'no_damage'.")
+        if self.condition_status == "damaged" and not self.damage_zones:
+            raise ValueError("At least one damage zone is required when condition_status is 'damaged'.")
+        return self
+
+
+class VehicleMovementRead(ORMBase):
+    id: int
+    vehicle_id: int
+    employee_id: str
+    employee_name_ar: str | None = None
+    employee_name_en: str | None = None
+    status: VehicleMovementStatus
+    checked_out_at: datetime
+    checkout_odometer_km: int
+    checkout_notes: str | None = None
+    checked_out_by_actor: str | None = None
+    returned_at: datetime | None = None
+    return_odometer_km: int | None = None
+    distance_km: int | None = None
+    fuel_level: VehicleFuelLevel | None = None
+    cleanliness: VehicleCleanliness | None = None
+    condition_status: VehicleConditionStatus | None = None
+    damage_zones: list[VehicleDamageZone] = Field(default_factory=list)
+    return_notes: str | None = None
+    returned_by_actor: str | None = None
+    created_at: datetime
+    updated_at: datetime | None = None
+    vehicle_plate_label: str = ""
+    vehicle_type_ar: str = ""
+    vehicle_type_en: str = ""
+    vehicle_site_id: int = 0
+    vehicle_archived: bool = False
+
+
 class VehicleRead(VehicleListItem):
     contract_note_ar: str | None
     contract_note_en: str | None
@@ -557,6 +680,7 @@ class VehicleRead(VehicleListItem):
     renewals: list[LicenseRenewalRead] = Field(default_factory=list)
     accidents: list[VehicleAccidentRead] = Field(default_factory=list)
     maintenance: list[VehicleMaintenanceRead] = Field(default_factory=list)
+    movements: list[VehicleMovementRead] = Field(default_factory=list)
     photos: list[VehicleFileRead] = Field(default_factory=list)
     inmate_capacity: int | None = None
     passenger_capacity: int | None = None
@@ -584,6 +708,7 @@ class VehiclesSummary(BaseModel):
     notify_days: int
     maintenance_contractor_id: int | None = None
     maintenance_contractor_name: str | None = None
+    vehicles_out: int = 0
 
 
 class NotifyDaysUpdate(BaseModel):

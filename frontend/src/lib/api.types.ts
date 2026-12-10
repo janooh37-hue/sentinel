@@ -6109,6 +6109,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Vehicle Movements */
+        get: operations["list_vehicle_movements_api_v1_vehicles_movements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/movements/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Checkout Vehicle */
+        post: operations["checkout_vehicle_api_v1_vehicles_movements_checkout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/movements/{movement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vehicle Movement */
+        get: operations["get_vehicle_movement_api_v1_vehicles_movements__movement_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/movements/{movement_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return Vehicle Movement */
+        post: operations["return_vehicle_movement_api_v1_vehicles_movements__movement_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/odometer": {
         parameters: {
             query?: never;
@@ -6602,6 +6670,23 @@ export interface paths {
         get?: never;
         /** Update Vehicle Accident Insurance */
         put: operations["update_vehicle_accident_insurance_api_v1_vehicles__vehicle_id__accidents__accident_id__insurance_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Single Vehicle Movements */
+        get: operations["list_single_vehicle_movements_api_v1_vehicles__vehicle_id__movements_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -21269,6 +21354,26 @@ export interface components {
             days_to_insurance_expiry?: number | null;
             /** Archived At */
             archived_at?: string | null;
+            /**
+             * Availability Status
+             * @default available
+             * @enum {string}
+             */
+            availability_status: "available" | "out";
+            /** Active Movement Id */
+            active_movement_id?: number | null;
+            /** Active Movement Employee Id */
+            active_movement_employee_id?: string | null;
+            /** Active Movement Employee Name Ar */
+            active_movement_employee_name_ar?: string | null;
+            /** Active Movement Employee Name En */
+            active_movement_employee_name_en?: string | null;
+            /** Active Movement Checked Out At */
+            active_movement_checked_out_at?: string | null;
+            /** Active Movement Odometer Km */
+            active_movement_odometer_km?: number | null;
+            /** Last Movement Odometer Km */
+            last_movement_odometer_km?: number | null;
         };
         /** VehicleMaintenanceCreate */
         VehicleMaintenanceCreate: {
@@ -21411,6 +21516,130 @@ export interface components {
         VehicleMaintenanceRequestResult: {
             request: components["schemas"]["VehicleMaintenanceRequestRead"];
             letter: components["schemas"]["LetterResult"];
+        };
+        /** VehicleMovementCheckOutCreate */
+        VehicleMovementCheckOutCreate: {
+            /** Vehicle Id */
+            vehicle_id: number;
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Checked Out At
+             * Format: date-time
+             */
+            checked_out_at: string;
+            /** Checkout Odometer Km */
+            checkout_odometer_km: number;
+            /** Checkout Notes */
+            checkout_notes?: string | null;
+        };
+        /** VehicleMovementRead */
+        VehicleMovementRead: {
+            /** Id */
+            id: number;
+            /** Vehicle Id */
+            vehicle_id: number;
+            /** Employee Id */
+            employee_id: string;
+            /** Employee Name Ar */
+            employee_name_ar?: string | null;
+            /** Employee Name En */
+            employee_name_en?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "out" | "returned";
+            /**
+             * Checked Out At
+             * Format: date-time
+             */
+            checked_out_at: string;
+            /** Checkout Odometer Km */
+            checkout_odometer_km: number;
+            /** Checkout Notes */
+            checkout_notes?: string | null;
+            /** Checked Out By Actor */
+            checked_out_by_actor?: string | null;
+            /** Returned At */
+            returned_at?: string | null;
+            /** Return Odometer Km */
+            return_odometer_km?: number | null;
+            /** Distance Km */
+            distance_km?: number | null;
+            /** Fuel Level */
+            fuel_level?: ("empty" | "quarter" | "half" | "three_quarters" | "full") | null;
+            /** Cleanliness */
+            cleanliness?: ("clean" | "acceptable" | "dirty") | null;
+            /** Condition Status */
+            condition_status?: ("no_damage" | "damaged") | null;
+            /** Damage Zones */
+            damage_zones?: ("front_bumper" | "hood" | "windshield" | "roof" | "rear_window" | "trunk" | "rear_bumper" | "left_front_fender" | "left_front_door" | "left_rear_door" | "left_rear_quarter" | "right_front_fender" | "right_front_door" | "right_rear_door" | "right_rear_quarter")[];
+            /** Return Notes */
+            return_notes?: string | null;
+            /** Returned By Actor */
+            returned_by_actor?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Vehicle Plate Label
+             * @default
+             */
+            vehicle_plate_label: string;
+            /**
+             * Vehicle Type Ar
+             * @default
+             */
+            vehicle_type_ar: string;
+            /**
+             * Vehicle Type En
+             * @default
+             */
+            vehicle_type_en: string;
+            /**
+             * Vehicle Site Id
+             * @default 0
+             */
+            vehicle_site_id: number;
+            /**
+             * Vehicle Archived
+             * @default false
+             */
+            vehicle_archived: boolean;
+        };
+        /** VehicleMovementReturnCreate */
+        VehicleMovementReturnCreate: {
+            /**
+             * Returned At
+             * Format: date-time
+             */
+            returned_at: string;
+            /** Return Odometer Km */
+            return_odometer_km: number;
+            /**
+             * Fuel Level
+             * @enum {string}
+             */
+            fuel_level: "empty" | "quarter" | "half" | "three_quarters" | "full";
+            /**
+             * Cleanliness
+             * @enum {string}
+             */
+            cleanliness: "clean" | "acceptable" | "dirty";
+            /**
+             * Condition Status
+             * @enum {string}
+             */
+            condition_status: "no_damage" | "damaged";
+            /** Damage Zones */
+            damage_zones?: ("front_bumper" | "hood" | "windshield" | "roof" | "rear_window" | "trunk" | "rear_bumper" | "left_front_fender" | "left_front_door" | "left_rear_door" | "left_rear_quarter" | "right_front_fender" | "right_front_door" | "right_rear_door" | "right_rear_quarter")[];
+            /** Return Notes */
+            return_notes?: string | null;
         };
         /** VehiclePhotoRead */
         VehiclePhotoRead: {
@@ -21561,6 +21790,26 @@ export interface components {
             days_to_insurance_expiry?: number | null;
             /** Archived At */
             archived_at?: string | null;
+            /**
+             * Availability Status
+             * @default available
+             * @enum {string}
+             */
+            availability_status: "available" | "out";
+            /** Active Movement Id */
+            active_movement_id?: number | null;
+            /** Active Movement Employee Id */
+            active_movement_employee_id?: string | null;
+            /** Active Movement Employee Name Ar */
+            active_movement_employee_name_ar?: string | null;
+            /** Active Movement Employee Name En */
+            active_movement_employee_name_en?: string | null;
+            /** Active Movement Checked Out At */
+            active_movement_checked_out_at?: string | null;
+            /** Active Movement Odometer Km */
+            active_movement_odometer_km?: number | null;
+            /** Last Movement Odometer Km */
+            last_movement_odometer_km?: number | null;
             /** Contract Note Ar */
             contract_note_ar: string | null;
             /** Contract Note En */
@@ -21575,6 +21824,8 @@ export interface components {
             accidents?: components["schemas"]["VehicleAccidentRead"][];
             /** Maintenance */
             maintenance?: components["schemas"]["VehicleMaintenanceRead"][];
+            /** Movements */
+            movements?: components["schemas"]["VehicleMovementRead"][];
             /** Photos */
             photos?: components["schemas"]["VehicleFileRead"][];
             /** Inmate Capacity */
@@ -21711,6 +21962,11 @@ export interface components {
             maintenance_contractor_id?: number | null;
             /** Maintenance Contractor Name */
             maintenance_contractor_name?: string | null;
+            /**
+             * Vehicles Out
+             * @default 0
+             */
+            vehicles_out: number;
         };
         /** VerifyPasswordRequest */
         VerifyPasswordRequest: {
@@ -36188,6 +36444,146 @@ export interface operations {
             };
         };
     };
+    list_vehicle_movements_api_v1_vehicles_movements_get: {
+        parameters: {
+            query?: {
+                status?: string;
+                vehicle_id?: number | null;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    checkout_vehicle_api_v1_vehicles_movements_checkout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleMovementCheckOutCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vehicle_movement_api_v1_vehicles_movements__movement_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                movement_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_vehicle_movement_api_v1_vehicles_movements__movement_id__return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                movement_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleMovementReturnCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_vehicle_odometer_month_api_v1_vehicles_odometer_get: {
         parameters: {
             query: {
@@ -37449,6 +37845,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VehicleAccidentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_single_vehicle_movements_api_v1_vehicles__vehicle_id__movements_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vehicle_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"][];
                 };
             };
             /** @description Validation Error */

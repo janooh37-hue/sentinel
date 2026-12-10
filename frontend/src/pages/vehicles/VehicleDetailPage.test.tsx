@@ -118,6 +118,8 @@ function baseVehicle(overrides: Partial<VehicleRead> = {}): VehicleRead {
     insurance_expiry: null,
     insurance_status: null,
     days_to_insurance_expiry: null,
+    availability_status: 'available',
+    movements: [],
     archived_at: null,
     contract_note_ar: null,
     contract_note_en: null,
@@ -153,7 +155,7 @@ const PHOTO_ASSET: VehiclePhotoRead = {
 }
 
 function renderPage(
-  tab?: 'renewals' | 'photos' | 'certificates' | 'maintenance',
+  tab?: 'movements' | 'renewals' | 'photos' | 'certificates' | 'maintenance',
   initialEntry?: string,
   onLocation?: (search: string) => void,
 ) {
@@ -216,6 +218,7 @@ beforeEach(async () => {
     license_attention: 0, insurance_attention: 0, open_accidents: 0,
     maintenance_due: 0, active_sites: 1, notify_days: 30,
     maintenance_contractor_id: 3, maintenance_contractor_name: 'Fleet garage',
+    vehicles_out: 0,
   })
   vi.mocked(api.listVehicleMaintenanceRequests).mockResolvedValue([])
   vi.mocked(api.listVehiclePhotos).mockResolvedValue([PHOTO_ASSET])
@@ -527,5 +530,52 @@ describe('VehicleDetailPage', () => {
     await user.keyboard('{Escape}')
 
     await waitFor(() => expect(current).toBe('/vehicles/101'))
+  })
+
+  it('shows per-vehicle movement history and links to the filtered movements register', async () => {
+    vi.mocked(api.getVehicle).mockResolvedValue(
+      baseVehicle({
+        availability_status: 'out',
+        active_movement_id: 55,
+        active_movement_employee_id: 'G1001',
+        active_movement_employee_name_en: 'Test Driver',
+        active_movement_employee_name_ar: 'سائق تجريبي',
+        movements: [
+          {
+            id: 55,
+            vehicle_id: 101,
+            employee_id: 'G1001',
+            employee_name_ar: 'سائق تجريبي',
+            employee_name_en: 'Test Driver',
+            status: 'out',
+            checked_out_at: '2026-12-10T04:00:00Z',
+            checkout_odometer_km: 12500,
+            checkout_notes: null,
+            checked_out_by_actor: 'ops@test.ae',
+            returned_at: null,
+            return_odometer_km: null,
+            distance_km: null,
+            fuel_level: null,
+            cleanliness: null,
+            condition_status: null,
+            damage_zones: [],
+            return_notes: null,
+            returned_by_actor: null,
+            created_at: '2026-12-10T04:00:00Z',
+            updated_at: null,
+            vehicle_plate_label: '14 \\ 58216',
+            vehicle_type_ar: 'تويوتا كوستر',
+            vehicle_type_en: 'Toyota Coaster',
+            vehicle_site_id: 1,
+            vehicle_archived: false,
+          },
+        ],
+      }),
+    )
+    renderPage('movements')
+
+    const registerLinks = await screen.findAllByRole('link', { name: /View in movements register/i })
+    expect(registerLinks.some((link) => link.getAttribute('href') === '/vehicles/movements?vehicle=101')).toBe(true)
+    expect(screen.getAllByText('Test Driver').length).toBeGreaterThan(0)
   })
 })

@@ -72,6 +72,7 @@ import {
   loadVehicleFinesPage,
   loadVehicleFinesReportPage,
   loadVehicleMaintenancePage,
+  loadVehicleMovementsPage,
   loadVehicleRenewalsPage,
   loadVehiclesHubPage,
   loadScanBackPage,
@@ -111,6 +112,7 @@ const VehicleFinesReportPage = lazy(loadVehicleFinesReportPage)
 const VehicleAccidentsPage = lazy(loadVehicleAccidentsPage)
 const VehicleAccidentLetterPage = lazy(loadVehicleAccidentLetterPage)
 const VehicleMaintenancePage = lazy(loadVehicleMaintenancePage)
+const VehicleMovementsPage = lazy(loadVehicleMovementsPage)
 const VehicleRenewalsPage = lazy(loadVehicleRenewalsPage)
 const StoreDashboardPage = lazy(loadStoreDashboardPage)
 const StoreItemsPage = lazy(loadStoreItemsPage)
@@ -489,6 +491,14 @@ function Shell(): React.JSX.Element {
                 element={
                   <RequireCapability cap="vehicles.view">
                     <VehiclesHubPage />
+                  </RequireCapability>
+                }
+              />
+              <Route
+                path="/vehicles/movements"
+                element={
+                  <RequireCapability cap="vehicles.view">
+                    <VehicleMovementsPage />
                   </RequireCapability>
                 }
               />
