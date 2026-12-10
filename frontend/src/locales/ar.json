@@ -8606,7 +8606,8 @@
         "messages": "الرسائل",
         "workforce": "القوى العاملة",
         "inmate_statistics": "تقارير مخالفات النزلاء الشهرية",
-        "armory": "خزنة السلاح"
+        "armory": "خزنة السلاح",
+        "feedback": "ملاحظات التطبيق"
       }
     }
   },
@@ -10580,6 +10581,27 @@
         "classifications": "تصنيفات الكتاب العام",
         "absences": "الغياب"
       }
+    }
+  },
+  "feedback": {
+    "kind": {
+      "problem": "مشكلة",
+      "improvement": "تحسين",
+      "help_question": "استفسار"
+    },
+    "status": {
+      "received": "مستلمة",
+      "waiting_for_reply": "بانتظار ردّك",
+      "planned": "مخطط لها",
+      "awaiting_rollout": "بانتظار تحديث التطبيق",
+      "resolved": "تم حلّها",
+      "closed": "مغلقة"
+    },
+    "closure": {
+      "already_available": "الميزة متاحة حاليًا",
+      "not_planned": "غير مخطط لها",
+      "not_about_the_app": "لا تتعلق بالتطبيق",
+      "withdrawn": "مسحوبة"
     }
   }
 }

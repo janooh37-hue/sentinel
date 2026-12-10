@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next'
 
 import { api, type NotificationCounts } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
+import { FEEDBACK_INBOX_KEY, FEEDBACK_MINE_KEY } from '@/lib/feedback'
 import { subscribeToPush } from '@/lib/push'
 
 const STREAM_URL = '/api/v1/notifications/stream'
@@ -38,6 +39,8 @@ const QUERIES_BY_COUNT: Record<Key, readonly (readonly string[])[]> = {
   monthly_reviews: [['inmate-register', 'awaiting-close']],
   monthly_approvals: [['inmate-register', 'awaiting-close']],
   inbox: [['books', 'inbox-summary']],
+  feedback_mine: [FEEDBACK_MINE_KEY],
+  feedback_inbox: [FEEDBACK_INBOX_KEY],
 }
 
 export function useNotificationStream(enabled = true, { pushEnabled = enabled }: { pushEnabled?: boolean } = {}): void {
@@ -98,7 +101,8 @@ export function useNotificationStream(enabled = true, { pushEnabled = enabled }:
     queryKeys.forEach((queryKey) => void qc.invalidateQueries({ queryKey }))
 
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
-    const titles: Record<Key, string> = {
+    // App feedback has no title here: its events already arrive by Web Push.
+    const titles: Partial<Record<Key, string>> = {
       approvals: t('nav.bell.notify.approval', {
         defaultValue: 'A document needs your approval',
       }),
@@ -118,9 +122,10 @@ export function useNotificationStream(enabled = true, { pushEnabled = enabled }:
       inbox: t('books.inbox.notify'),
     }
     changed.forEach((k) => {
-      if (counts[k] <= prev[k]) return
+      const title = titles[k]
+      if (title === undefined || counts[k] <= prev[k]) return
       try {
-        new Notification(titles[k], { tag: `gssg-${k}` })
+        new Notification(title, { tag: `gssg-${k}` })
       } catch {
         // Ignore — Notification constructor can throw in restricted contexts.
       }

@@ -7883,7 +7883,8 @@
         "messages": "Messages",
         "workforce": "Workforce",
         "inmate_statistics": "Inmate monthly reports",
-        "armory": "Armory"
+        "armory": "Armory",
+        "feedback": "App feedback"
       }
     }
   },
@@ -9751,6 +9752,27 @@
         "classifications": "General Book classifications",
         "absences": "Absences"
       }
+    }
+  },
+  "feedback": {
+    "kind": {
+      "problem": "Problem",
+      "improvement": "Improvement",
+      "help_question": "Help question"
+    },
+    "status": {
+      "received": "Received",
+      "waiting_for_reply": "Waiting for your reply",
+      "planned": "Planned",
+      "awaiting_rollout": "Awaiting rollout",
+      "resolved": "Resolved",
+      "closed": "Closed"
+    },
+    "closure": {
+      "already_available": "Already available",
+      "not_planned": "Not planned",
+      "not_about_the_app": "Not about the app",
+      "withdrawn": "Withdrawn"
     }
   }
 }

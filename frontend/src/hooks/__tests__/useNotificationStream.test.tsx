@@ -25,6 +25,8 @@ const ZERO: NotificationCounts = {
   monthly_reviews: 0,
   monthly_approvals: 0,
   inbox: 0,
+  feedback_mine: 0,
+  feedback_inbox: 0,
 }
 
 // The tsconfig lib predates Promise.withResolvers.
