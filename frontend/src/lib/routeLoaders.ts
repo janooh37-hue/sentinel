@@ -119,6 +119,8 @@ export const loadPermissionsPage = () =>
   import('@/pages/access/PermissionsPage').then((m) => ({ default: m.PermissionsPage }))
 export const loadExpiryPage = () =>
   import('@/pages/expiry/ExpiryPage').then((m) => ({ default: m.ExpiryPage }))
+export const loadFeedbackInboxPage = () =>
+  import('@/pages/feedbackInbox/FeedbackInboxPage').then((m) => ({ default: m.FeedbackInboxPage }))
 export const loadIntakePage = () =>
   import('@/pages/intake/IntakePage').then((m) => ({ default: m.IntakePage }))
 export const loadDutyLocationsPage = () =>
