@@ -22,7 +22,7 @@
  *    it never translates and never mirrors (dir="ltr").
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -101,6 +101,13 @@ export function EmployeeSignatureCard({
   })
   const submitterSig = submitterSigQuery.data?.dataUrl ?? null
 
+  // Bumped on every employee switch; an upload that finishes after a switch
+  // must not write the previous employee's signature into the new selection.
+  const selectionRef = useRef(0)
+  useEffect(() => {
+    selectionRef.current += 1
+  }, [employeeId])
+
   // Embed default — re-evaluated when the employee or the existence answer
   // changes (NOT on every render): saved signature on file → embed pre-ticked;
   // none → unticked. A drawn sig never survives an employee switch.
@@ -124,6 +131,7 @@ export function EmployeeSignatureCard({
       setReplaceMode(false)
       return
     }
+    const selection = selectionRef.current
     const toastId = toast.loading(t('application.attachments.uploading'))
     return (async () => {
       try {
@@ -131,13 +139,14 @@ export function EmployeeSignatureCard({
         await api.uploadSignature(employeeId, blob)
         toast.success(t('empSig.saved'), { id: toastId })
         invalidateSignatures(qc)
-        setValue(name, dataUrl, { shouldDirty: true })
-        setValue(embedName, true, { shouldDirty: true })
-        setReplaceMode(false)
       } catch (err) {
         toast.error(apiErrorMessage(err), { id: toastId })
         throw err
       }
+      if (selection !== selectionRef.current) return
+      setValue(name, dataUrl, { shouldDirty: true })
+      setValue(embedName, true, { shouldDirty: true })
+      setReplaceMode(false)
     })()
   }
 
