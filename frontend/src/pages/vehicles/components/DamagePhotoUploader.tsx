@@ -24,10 +24,15 @@ import { cn } from '@/lib/utils'
 import { IMAGE_ACCEPT, formatCount, type QueuedDamagePhoto } from '../vehicleUtils'
 import { VehicleFileThumb } from './VehicleFileViewer'
 
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+function formatFileSize(bytes: number, language: string): string {
+  const index = bytes < 1024 ? 0 : bytes < 1024 * 1024 ? 1 : 2
+  return new Intl.NumberFormat(language, {
+    style: 'unit',
+    unit: ['byte', 'kilobyte', 'megabyte'][index],
+    unitDisplay: 'short',
+    maximumFractionDigits: 1,
+    numberingSystem: 'latn',
+  }).format(bytes / 1024 ** index)
 }
 
 interface Props {
@@ -57,7 +62,7 @@ export function DamagePhotoUploader({
   hint,
   emptyPersistedText,
 }: Props): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const hintId = useId()
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const libraryInputRef = useRef<HTMLInputElement>(null)
@@ -212,7 +217,7 @@ export function DamagePhotoUploader({
                     {item.file.name}
                   </p>
                   <p className="font-mono text-[0.68rem] text-muted-foreground">
-                    <bdi dir="ltr">{formatFileSize(item.file.size)}</bdi>
+                    <bdi>{formatFileSize(item.file.size, i18n.language)}</bdi>
                     {item.status === 'uploading' && (
                       <>
                         {' · '}

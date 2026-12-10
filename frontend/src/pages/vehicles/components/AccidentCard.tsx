@@ -114,8 +114,9 @@ export function AccidentCard({
 }: Props): React.JSX.Element {
   const articleRef = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (highlighted && typeof articleRef.current?.scrollIntoView === 'function') {
-      articleRef.current.scrollIntoView({ block: 'nearest' })
+    if (highlighted) {
+      articleRef.current?.focus({ preventScroll: true })
+      articleRef.current?.scrollIntoView?.({ block: 'nearest' })
     }
   }, [highlighted])
   const { t, i18n } = useTranslation()
@@ -166,6 +167,8 @@ export function AccidentCard({
   return (
     <article
       ref={articleRef}
+      tabIndex={highlighted ? -1 : undefined}
+      aria-label={t('vehicles.movements.linkedAccidentShort', { id: formatCount(accident.id) })}
       id={`accident-${accident.id}`}
       data-highlighted={highlighted ? 'true' : undefined}
       className={cn(

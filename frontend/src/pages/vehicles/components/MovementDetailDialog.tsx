@@ -463,6 +463,7 @@ export function MovementDetailDialog({
                 type="button"
                 variant="secondary"
                 size="sm"
+                disabled={uploadingPhotos}
                 onClick={() => {
                   onOpenChange(false)
                   onViewAccident(liveMovement.accident_id!)
@@ -475,7 +476,11 @@ export function MovementDetailDialog({
               <Link
                 to={`/vehicles/${liveMovement.vehicle_id}?tab=accidents&accident=${liveMovement.accident_id}`}
                 className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-                onClick={() => onOpenChange(false)}
+                aria-disabled={uploadingPhotos || undefined}
+                onClick={(event) => {
+                  if (uploadingPhotos) event.preventDefault()
+                  else onOpenChange(false)
+                }}
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden />
                 {t('vehicles.movements.viewAccidentReport')}
@@ -519,7 +524,11 @@ export function MovementDetailDialog({
         <Link
           to={`/vehicles/${liveMovement.vehicle_id}?tab=movements`}
           className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-          onClick={() => onOpenChange(false)}
+          aria-disabled={uploadingPhotos || undefined}
+          onClick={(event) => {
+            if (uploadingPhotos) event.preventDefault()
+            else onOpenChange(false)
+          }}
         >
           {t('vehicles.movements.openVehicleFile')}
         </Link>

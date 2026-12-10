@@ -232,6 +232,37 @@ def test_damaged_return_without_and_with_delayed_photos_and_authorized_read(
     assert img_resp.headers["x-content-type-options"] == "nosniff"
 
 
+def test_retry_recovers_original_photo_after_post_commit_refresh_failure(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vehicle, employee = _seed_vehicle_and_employee(api_db)
+    editor = _make_user(
+        api_db,
+        role="operator",
+        email="retry@test.ae",
+        capabilities=("vehicles.view", "vehicles.edit"),
+    )
+    movement = _checkout_and_return(
+        _client_for(api_db, editor), vehicle_id=vehicle.id, employee_id=employee.id, damaged=True
+    )
+    data = _image_bytes("PNG", (80, 80, 80))
+
+    def fail_refresh(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("refresh unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(api_db, "refresh", fail_refresh)
+        with pytest.raises(RuntimeError, match="refresh unavailable"):
+            vehicle_movement_service.attach_damage_photo(
+                api_db, movement["id"], filename="scratch.png", data=data
+            )
+
+    recovered = vehicle_movement_service.attach_damage_photo(
+        api_db, movement["id"], filename="scratch.png", data=data
+    )
+    assert (get_settings().data_dir / recovered.path).read_bytes() == data
+
+
 def test_authorization_wrong_state_archive_and_invalid_image_validation(
     api_db: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -372,14 +403,14 @@ def test_authorization_wrong_state_archive_and_invalid_image_validation(
         files={"file": ("actually-png.jpg", png_bytes, "image/jpeg")},
     )
     assert ext_mismatch.status_code == 422
-    assert ext_mismatch.json()["error"]["code"] == "VEHICLE_FILE_BAD_EXTENSION"
+    assert ext_mismatch.json()["error"]["code"] == "VEHICLE_PHOTO_INVALID"
 
     media_mismatch = editor_client.post(
         f"/api/v1/vehicles/movements/{damaged['id']}/photos",
         files={"file": ("ok.png", png_bytes, "text/plain")},
     )
     assert media_mismatch.status_code == 422
-    assert media_mismatch.json()["error"]["code"] == "VEHICLE_FILE_MEDIA_MISMATCH"
+    assert media_mismatch.json()["error"]["code"] == "VEHICLE_PHOTO_INVALID"
 
     # Bounded byte cap enforced before decoding.
     monkeypatch.setattr("app.api.v1.vehicles.MAX_UPLOAD_BYTES", 64)

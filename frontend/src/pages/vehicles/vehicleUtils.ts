@@ -827,10 +827,10 @@ const ERROR_MESSAGE_KEYS: Record<string, string> = {
   VEHICLE_MOVEMENT_VEHICLE_MISMATCH: 'vehicles.movements.errors.vehicleMismatch',
   VEHICLE_MOVEMENT_ACCIDENT_EXISTS: 'vehicles.movements.errors.accidentExists',
   VEHICLE_MOVEMENT_PHOTO_LIMIT: 'vehicles.movements.errors.photoLimit',
-  VEHICLE_FILE_BAD_EXTENSION: 'vehicles.movements.errors.photoInvalid',
-  VEHICLE_FILE_MEDIA_MISMATCH: 'vehicles.movements.errors.photoInvalid',
-  VEHICLE_FILE_EMPTY: 'vehicles.photoLibrary.errors.invalid',
-  VEHICLE_FILE_TOO_LARGE: 'vehicles.photoLibrary.errors.tooLarge',
+  VEHICLE_FILE_BAD_EXTENSION: 'vehicles.certificateErrors.invalid',
+  VEHICLE_FILE_MEDIA_MISMATCH: 'vehicles.certificateErrors.invalid',
+  VEHICLE_FILE_EMPTY: 'vehicles.certificateErrors.invalid',
+  VEHICLE_FILE_TOO_LARGE: 'vehicles.certificateErrors.tooLarge',
   EMPLOYEE_NOT_FOUND: 'vehicles.movements.errors.employeeNotFound',
 }
 

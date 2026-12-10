@@ -1594,8 +1594,7 @@
         "notDamaged": "Damage photographs and linked accident reports are only available when damage was recorded on return.",
         "vehicleMismatch": "This movement belongs to a different vehicle.",
         "accidentExists": "An accident report is already linked to this movement.",
-        "photoLimit": "This movement has reached the maximum number of damage photographs.",
-        "photoInvalid": "Upload a valid PNG, JPG, or WebP photograph."
+        "photoLimit": "This movement has reached the maximum number of damage photographs."
       },
       "returnSavedTitle": "Vehicle return recorded",
       "returnSavedDesc": "Review attached damage photographs or start an accident report.",
@@ -1832,7 +1831,7 @@
     "deleteGalleryPhotoConfirm": "The photo will be permanently deleted. This cannot be undone.",
     "deletePhoto": "Delete photo",
     "photoDeleted": "Photo deleted.",
-    "vehicleFileInUse": "This photo is attached to an accident record and cannot be deleted.",
+    "vehicleFileInUse": "This file is attached to a vehicle record and cannot be deleted.",
     "replaceLicenceFile": "Replace licence file",
     "replaceLicenceFileHint": "Replaces only the attached scan; licence dates stay unchanged.",
     "previousLicenceFiles": "Previous licence files",
@@ -2526,25 +2525,13 @@
         "title": "In & out",
         "description": "Everything received into the store and everything that left it. Select a row for its details.",
         "handOut": "Hand out items",
-        "filter": {
-          "all": "All",
-          "in": "Received",
-          "out": "Handed out",
-          "disposed": "Disposed"
-        },
-        "kind": {
-          "in": "Monthly delivery",
-          "out": "Handover",
-          "disposed": "Disposal"
-        },
+        "filter": { "all": "All", "in": "Received", "out": "Handed out", "disposed": "Disposed" },
+        "kind": { "in": "Monthly delivery", "out": "Handover", "disposed": "Disposal" },
         "search": "Search by name or item",
         "toWho": "To {{name}}",
         "byWho": "recorded by {{name}}",
         "fromHQ": "From HQ",
-        "reason": {
-          "expired": "Expired",
-          "damaged": "Damaged"
-        },
+        "reason": { "expired": "Expired", "damaged": "Damaged" },
         "empty": "No records match this filter.",
         "trueEmpty": "No store records yet.",
         "trueEmptyDescription": "Deliveries, handovers and disposals will appear here once recorded.",
@@ -4549,16 +4536,8 @@
         "self": "{{ref}}: sending to yourself was skipped"
       },
       "relations": {
-        "outgoing": {
-          "reply": "Reply to",
-          "based_on": "Created from",
-          "reference": "References"
-        },
-        "incoming": {
-          "reply": "Replied by",
-          "based_on": "Used to create",
-          "reference": "Referenced by"
-        }
+        "outgoing": { "reply": "Reply to", "based_on": "Created from", "reference": "References" },
+        "incoming": { "reply": "Replied by", "based_on": "Used to create", "reference": "Referenced by" }
       },
       "errors": {
         "levelFloor": "The level cannot be below the original's minimum level.",
@@ -6984,13 +6963,7 @@
       "saved": "Dashboard layout saved",
       "controls": "Customize {{name}}",
       "size": "Size of {{name}}",
-      "sizes": {
-        "S": "Small · {{dims}}",
-        "M": "Summary · {{dims}}",
-        "L": "Large · {{dims}}",
-        "W": "Full width",
-        "XL": "Extra large · full width"
-      },
+      "sizes": { "S": "Small · {{dims}}", "M": "Summary · {{dims}}", "L": "Large · {{dims}}", "W": "Full width", "XL": "Extra large · full width" },
       "drag": "Drag {{name}} to move it",
       "earlier": "Move {{name}} earlier",
       "later": "Move {{name}} later",
@@ -8223,7 +8196,7 @@
   },
   "sendToGroup": {
     "title": "Send to Group",
-    "sending": "Sending…",
+    "sending": "Sending announcement…",
     "sendComplete": "Announcement sending complete",
     "subtitle": "Broadcast a message or attachment to one or more WhatsApp groups",
     "message": "Message",
@@ -8235,6 +8208,7 @@
     "confirm": "Send to {{count}} group(s)",
     "groupSendFailed": "failed to send",
     "send": "Send",
+    "sending": "Sending…",
     "resultSent": "Sent: {{count}}",
     "resultFailed": "Failed: {{count}}",
     "sendError": "Could not send the announcement. Please try again.",
@@ -8892,8 +8866,8 @@
     "comparison": {
       "title": "Detailed comparison",
       "relative": "Compared with the average per person across companies",
-      "leavesGroup": "Leave and excused absences · not rated",
-      "disciplineGroup": "Discipline · relative to average",
+      "leavesGroup": "Leave and excused absences\u00a0· not rated",
+      "disciplineGroup": "Discipline\u00a0· relative to average",
       "less": "<amount>{{amount}}</amount> below",
       "more": "<amount>{{amount}}</amount> above",
       "atAverage": "At the average",
@@ -8914,8 +8888,8 @@
       "leaves": "Leave",
       "allLeaveKinds": "All leave kinds",
       "episodes": "Episodes",
-      "summary_one": "Showing <number>{{shown}}</number> of <number>{{total}}</number> employee · Average score: <number>{{average}}</number>",
-      "summary_other": "Showing <number>{{shown}}</number> of <number>{{total}}</number> employees · Average score: <number>{{average}}</number>",
+      "summary_one": "Showing <number>{{shown}}</number> of <number>{{total}}</number> employee\u00a0· Average score: <number>{{average}}</number>",
+      "summary_other": "Showing <number>{{shown}}</number> of <number>{{total}}</number> employees\u00a0· Average score: <number>{{average}}</number>",
       "empty": "No employees had scheduled duties in this period.",
       "transferFrom": "Transferred from <company/> on <date/>",
       "transferTo": "Transferred to <company/> on <date/>",
@@ -9713,22 +9687,10 @@
     },
     "workflow": {
       "title": "Monthly report approval",
-      "states": {
-        "draft": "Preparation required",
-        "awaiting_review": "Awaiting review",
-        "awaiting_manager": "Awaiting manager approval",
-        "closed": "Approved and closed"
-      },
-      "stages": {
-        "prepared": "Preparation",
-        "reviewed": "Review",
-        "approved": "Manager approval"
-      },
+      "states": { "draft": "Preparation required", "awaiting_review": "Awaiting review", "awaiting_manager": "Awaiting manager approval", "closed": "Approved and closed" },
+      "stages": { "prepared": "Preparation", "reviewed": "Review", "approved": "Manager approval" },
       "notPerformed": "Not performed",
-      "selected": {
-        "reviewer": "Selected reviewer",
-        "manager": "Selected manager"
-      },
+      "selected": { "reviewer": "Selected reviewer", "manager": "Selected manager" },
       "unavailablePerson": "Account unavailable",
       "events": {
         "returned": "Returned for correction",
@@ -9736,10 +9698,7 @@
       },
       "assigneeUnavailable": "This assignment is no longer eligible. Prepare the report again.",
       "candidatesError": "The eligible people could not be loaded. Retry to select the next person.",
-      "select": {
-        "reviewer": "Select reviewer",
-        "manager": "Select approving manager"
-      },
+      "select": { "reviewer": "Select reviewer", "manager": "Select approving manager" },
       "choosePerson": "Choose a person",
       "noCandidates": "No eligible person is available for this stage. Ask an administrator to check account access and employee links.",
       "reason": "Reason",
@@ -9917,15 +9876,8 @@
           "badge": "Not sent"
         }
       },
-      "languages": {
-        "ar": "Arabic message",
-        "en": "English message"
-      },
-      "fields": {
-        "subject": "Subject",
-        "intro": "Introduction",
-        "closing": "Closing"
-      },
+      "languages": { "ar": "Arabic message", "en": "English message" },
+      "fields": { "subject": "Subject", "intro": "Introduction", "closing": "Closing" },
       "timing": {
         "on_approval": "Sent after manager approval",
         "on_save": "Sent when saved",

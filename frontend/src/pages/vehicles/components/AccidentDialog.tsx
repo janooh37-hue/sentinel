@@ -521,7 +521,7 @@ function AccidentForm({
                 </dt>
                 <dd className="mt-0.5 font-mono tabular-nums text-foreground">
                   <bdi dir="ltr">{formatCount(sourceMovement.checkout_odometer_km)}</bdi>
-                  {' → '}
+                  {arabicSession ? ' ← ' : ' → '}
                   <bdi dir="ltr">
                     {sourceMovement.return_odometer_km != null
                       ? formatCount(sourceMovement.return_odometer_km)

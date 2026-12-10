@@ -653,8 +653,6 @@ def attach_damage_photo(
             ensure_ascii=True,
         )
         db.commit()
-        db.refresh(file_row)
-        return file_row
     except IntegrityError as exc:
         db.rollback()
         if destination is not None:
@@ -672,3 +670,6 @@ def attach_damage_photo(
         if destination is not None:
             destination.unlink(missing_ok=True)
         raise
+
+    db.refresh(file_row)
+    return file_row

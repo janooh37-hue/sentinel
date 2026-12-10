@@ -339,7 +339,7 @@ def validate_image_upload(
             ext = canonical_ext
         elif ext not in allowed_exts:
             raise ValidationFailedError(
-                "VEHICLE_FILE_BAD_EXTENSION",
+                "VEHICLE_PHOTO_INVALID",
                 f"File extension {ext!r} does not match the decoded {image_format} image.",
                 extension=ext,
                 format=image_format,
@@ -353,7 +353,7 @@ def validate_image_upload(
             and normalized_media not in allowed_media
         ):
             raise ValidationFailedError(
-                "VEHICLE_FILE_MEDIA_MISMATCH",
+                "VEHICLE_PHOTO_INVALID",
                 "The upload media type does not match the image format.",
                 media_type=media_type,
                 format=image_format,
