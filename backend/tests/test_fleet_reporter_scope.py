@@ -55,6 +55,17 @@ ORIGINAL_INMATE_ROUTES = frozenset(
         ("GET", "/api/v1/documents/{document_id}/download"),
     }
 )
+# The only later addition: App feedback self-service (mockups/plan/in-app-feedback.md).
+APP_FEEDBACK_ROUTES = frozenset(
+    {
+        ("POST", "/api/v1/feedback"),
+        ("GET", "/api/v1/feedback/mine"),
+        ("GET", "/api/v1/feedback/mine/{submission_id}"),
+        ("POST", "/api/v1/feedback/mine/{submission_id}/messages"),
+        ("POST", "/api/v1/feedback/mine/{submission_id}/withdraw"),
+        ("POST", "/api/v1/feedback/mine/{submission_id}/reopen"),
+    }
+)
 
 
 def _assert_error(response: Response, status: int, code: str) -> None:
@@ -115,7 +126,7 @@ def test_operator_routes_are_not_scoped(fleet_env: FleetEnv) -> None:
 
 
 def test_inmate_reporter_allowlist_is_unchanged() -> None:
-    assert INMATE_REPORTER_ALLOWED_ROUTES == ORIGINAL_INMATE_ROUTES
+    assert INMATE_REPORTER_ALLOWED_ROUTES == ORIGINAL_INMATE_ROUTES | APP_FEEDBACK_ROUTES
 
 
 def test_inmate_reporter_preserves_route_error_code(fleet_env: FleetEnv) -> None:

@@ -601,6 +601,19 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "تعديل صياغة رسائل الموظفين ومسودات البريد أو إعادتها إلى الافتراضي.",
     ),
     Capability(
+        "feedback.manage",
+        "feedback",
+        "Manage app feedback",
+        "إدارة ملاحظات التطبيق",
+        "Read every Feedback submission in the Feedback inbox, reply, add owner notes, "
+        "set statuses, link related submissions and record engineering brief links.",
+        "قراءة جميع ملاحظات التطبيق في صندوق الملاحظات، والرد عليها، وتغيير حالاتها، "
+        "وربط الملاحظات ذات الصلة، وإضافة مذكرات داخلية لا يراها المرسل، "
+        "وتسجيل روابط الملخصات الهندسية.",
+        sensitive=True,
+        requestable=False,
+    ),
+    Capability(
         "workforce.self.view",
         "workforce",
         "View own workforce record",

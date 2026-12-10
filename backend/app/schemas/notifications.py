@@ -19,6 +19,8 @@ class NotificationCounts(BaseModel):
     monthly_approvals: int  # eligible monthly report assignments awaiting MY approval
     inbox: int  # unread direct sends to ME on records I can open
     decisions: int  # unseen signing-manager outcomes on MY submissions
+    feedback_mine: int  # MY Feedback submissions with an unread Reply or status change
+    feedback_inbox: int  # unread Feedback inbox submissions; 0 without feedback.manage
 
 
 class DecisionNotice(ORMBase):
