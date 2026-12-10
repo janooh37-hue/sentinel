@@ -1,7 +1,8 @@
 /**
- * Read-only movement record inspector: displays check-out details, return
- * readings, distance driven, tank level, cleanliness, and the read-only
- * top-view sedan diagram with persisted damage marks and comments.
+ * Read-only movement record inspector: displays check-out details (including
+ * departure fuel or "Not recorded" on legacy trips), return readings, distance
+ * driven, return fuel level, cleanliness, and — when damage was reported — the
+ * read-only top-view sedan diagram with persisted damage marks and comments.
  */
 
 import { useTranslation } from 'react-i18next'
@@ -45,6 +46,8 @@ export function MovementDetailDialog({
   const lang = i18n.language
   const driverName = employeeLabel(movement, lang, movement.employee_id)
   const isReturned = movement.status === 'returned'
+  const showDamageDiagram =
+    movement.condition_status === 'damaged' || (movement.damage_zones?.length ?? 0) > 0
 
   return (
     <DialogShell
@@ -96,6 +99,22 @@ export function MovementDetailDialog({
                   {t('vehicles.km')}
                 </dd>
               </div>
+              <div>
+                <dt className="text-muted-foreground">
+                  {t('vehicles.movements.checkoutFuelLevel')}
+                </dt>
+                <dd className="mt-0.5">
+                  {movement.checkout_fuel_level ? (
+                    <Badge tone="neutral">
+                      {t(`vehicles.movements.fuel.${movement.checkout_fuel_level}`)}
+                    </Badge>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {t('vehicles.movements.notRecorded')}
+                    </span>
+                  )}
+                </dd>
+              </div>
               {movement.checked_out_by_actor && (
                 <div>
                   <dt className="text-muted-foreground">{t('vehicles.movements.recordedBy')}</dt>
@@ -107,7 +126,7 @@ export function MovementDetailDialog({
               {movement.checkout_notes && (
                 <div>
                   <dt className="text-muted-foreground">
-                    {t('vehicles.movements.checkoutNotes')}
+                    {t('vehicles.movements.checkoutNoteLabel')}
                   </dt>
                   <dd className="mt-0.5 whitespace-pre-wrap text-foreground" dir="auto">
                     {movement.checkout_notes}
@@ -188,7 +207,7 @@ export function MovementDetailDialog({
             <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div className="rounded-lg border border-hairline bg-surface-raised px-2.5 py-2">
                 <dt className="text-[0.68rem] text-muted-foreground">
-                  {t('vehicles.movements.fuelLevel')}
+                  {t('vehicles.movements.returnFuelLevel')}
                 </dt>
                 <dd className="mt-1">
                   {movement.fuel_level ? (
@@ -196,7 +215,9 @@ export function MovementDetailDialog({
                       {t(`vehicles.movements.fuel.${movement.fuel_level}`)}
                     </Badge>
                   ) : (
-                    EMPTY_VALUE
+                    <span className="text-xs text-muted-foreground">
+                      {t('vehicles.movements.notRecorded')}
+                    </span>
                   )}
                 </dd>
               </div>
@@ -230,12 +251,14 @@ export function MovementDetailDialog({
               </div>
             </dl>
 
-            <VehicleInspectionDiagram
-              selectedZones={movement.damage_zones ?? []}
-              interactive={false}
-              showTextualSelector={false}
-              compact
-            />
+            {showDamageDiagram && (
+              <VehicleInspectionDiagram
+                selectedZones={movement.damage_zones ?? []}
+                interactive={false}
+                showTextualSelector={false}
+                compact
+              />
+            )}
 
             {movement.return_notes && (
               <div className="rounded-lg border border-hairline bg-surface-raised px-3 py-2 text-xs">

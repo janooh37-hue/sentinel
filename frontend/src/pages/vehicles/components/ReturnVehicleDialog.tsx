@@ -1,13 +1,16 @@
 /**
- * Vehicle Return dialog: displays the active check-out evidence and records the
- * return timestamp, closing odometer (with live distance driven), required fuel
- * level, required cleanliness, required exterior condition (`no_damage` or
- * marked zones on the top-view sedan inspection diagram), and optional comment.
+ * Vehicle Return dialog: fetches the active movement by ID (independent of any
+ * filtered history list), displays the check-out evidence (including departure
+ * fuel or "Not recorded" on legacy trips, and check-out notes), and records the
+ * return timestamp, closing odometer (with live distance driven), required
+ * return fuel level, required cleanliness, required exterior condition
+ * (`no_damage` or `damaged` with top-view inspection diagram & textual zone
+ * list revealed on demand), and optional comment.
  */
 
-import { useId, useMemo, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, CheckCircle2, Fuel, Loader2, Sparkles } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
@@ -19,14 +22,17 @@ import {
   FieldGrid,
   FormAlert,
 } from '@/components/forms/DialogShell'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { api } from '@/lib/api'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ApiError, api } from '@/lib/api'
 import type {
   VehicleCleanliness,
   VehicleConditionStatus,
   VehicleDamageZone,
   VehicleFuelLevel,
+  VehicleListItem,
   VehicleMovementRead,
 } from '@/lib/api'
 import { localized } from '@/lib/language'
@@ -36,38 +42,42 @@ import { cn } from '@/lib/utils'
 import {
   CLEANLINESS_LEVELS,
   DAMAGE_ZONES,
-  FUEL_LEVELS,
+  VEHICLE_QUERY_KEYS,
   employeeLabel,
   formatCount,
   formatMovementDateTime,
   invalidateVehicleQueries,
   localDateTimeInputToIso,
   parseOdometerKm,
+  plateLabel,
   toLocalDateTimeInput,
   vehicleErrorMessage,
 } from '../vehicleUtils'
+import { FuelLevelControl } from './FuelLevelControl'
 import { PlateChip } from './PlateChip'
 import { VehicleInspectionDiagram } from './VehicleInspectionDiagram'
-
-const FUEL_BAR_FRACTION: Record<VehicleFuelLevel, number> = {
-  empty: 0,
-  quarter: 1,
-  half: 2,
-  three_quarters: 3,
-  full: 4,
-}
 
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
-  movement: VehicleMovementRead
+  /** Movement ID to load directly via `GET /vehicles/movements/{id}`. */
+  movementId?: number
+  /** Optional already-loaded movement snapshot (verified against the server on open). */
+  movement?: VehicleMovementRead | null
+  /** Optional explicit vehicle context (keeps identity visible while loading and prevents mismatch). */
+  vehicle?: VehicleListItem | null
+  /** Focus target after the dialog closes. */
+  returnFocusRef?: React.RefObject<HTMLElement | null>
   onReturned?: (updated: VehicleMovementRead) => void
 }
 
 export function ReturnVehicleDialog({
   open,
   onOpenChange,
-  movement,
+  movementId,
+  movement: initialMovement = null,
+  vehicle = null,
+  returnFocusRef,
   onReturned,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -78,9 +88,69 @@ export function ReturnVehicleDialog({
   const returnedAtId = useId()
   const returnKmId = useId()
   const notesId = useId()
-  const fuelLegendId = useId()
   const cleanlinessLegendId = useId()
   const conditionLegendId = useId()
+
+  const targetMovementId = movementId ?? initialMovement?.id ?? null
+
+  const movementQuery = useQuery({
+    queryKey:
+      targetMovementId != null
+        ? VEHICLE_QUERY_KEYS.movement(targetMovementId)
+        : ['vehicle-movement', 'none'],
+    queryFn: () => api.getVehicleMovement(targetMovementId!),
+    enabled: open && targetMovementId != null,
+    initialData: initialMovement ?? undefined,
+    initialDataUpdatedAt: 0,
+    staleTime: 0,
+    retry: false,
+  })
+
+  // Guard against mismatched identity across overlapping requests or stale props.
+  const activeMovement: VehicleMovementRead | null = useMemo(() => {
+    const data = movementQuery.data
+    if (!data) return null
+    if (targetMovementId != null && data.id !== targetMovementId) return null
+    if (vehicle != null && data.vehicle_id !== vehicle.id) return null
+    return data
+  }, [movementQuery.data, targetMovementId, vehicle])
+
+  const identityMismatch = Boolean(
+    movementQuery.data &&
+      ((targetMovementId != null && movementQuery.data.id !== targetMovementId) ||
+        (vehicle != null && movementQuery.data.vehicle_id !== vehicle.id)),
+  )
+  const alreadyReturned = Boolean(activeMovement && activeMovement.status !== 'out')
+  const loadErrorMessage = movementQuery.isError ? vehicleErrorMessage(movementQuery.error) : null
+
+  // Refresh fleet & register status once if loading discovers a concurrent return or 404/409.
+  const refreshedConflictRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!open || targetMovementId == null) return
+    const isServerConflict =
+      alreadyReturned ||
+      identityMismatch ||
+      (movementQuery.isError &&
+        movementQuery.error instanceof ApiError &&
+        (movementQuery.error.status === 404 || movementQuery.error.status === 409))
+    if (!isServerConflict) return
+    if (refreshedConflictRef.current === targetMovementId) return
+    refreshedConflictRef.current = targetMovementId
+    invalidateVehicleQueries(queryClient, {
+      vehicleId: activeMovement?.vehicle_id ?? vehicle?.id,
+      registers: ['movements'],
+    })
+  }, [
+    activeMovement?.vehicle_id,
+    alreadyReturned,
+    identityMismatch,
+    movementQuery.error,
+    movementQuery.isError,
+    open,
+    queryClient,
+    targetMovementId,
+    vehicle?.id,
+  ])
 
   const [returnedAt, setReturnedAt] = useState<string>(() => toLocalDateTimeInput())
   const [returnOdometerText, setReturnOdometerText] = useState('')
@@ -93,9 +163,9 @@ export function ReturnVehicleDialog({
 
   const parsedReturnKm = parseOdometerKm(returnOdometerText)
   const liveDistanceKm = useMemo(() => {
-    if (parsedReturnKm === null) return null
-    return parsedReturnKm - movement.checkout_odometer_km
-  }, [parsedReturnKm, movement.checkout_odometer_km])
+    if (parsedReturnKm === null || !activeMovement) return null
+    return parsedReturnKm - activeMovement.checkout_odometer_km
+  }, [parsedReturnKm, activeMovement])
 
   const handleToggleZone = (zone: VehicleDamageZone): void => {
     setError(null)
@@ -118,7 +188,7 @@ export function ReturnVehicleDialog({
 
   const mutation = useMutation({
     mutationFn: (payload: Parameters<typeof api.returnVehicleMovement>[1]) =>
-      api.returnVehicleMovement(movement.id, payload),
+      api.returnVehicleMovement(targetMovementId!, payload),
     onSuccess: (updated) => {
       invalidateVehicleQueries(queryClient, {
         vehicleId: updated.vehicle_id,
@@ -130,19 +200,50 @@ export function ReturnVehicleDialog({
     },
     onError: (err) => {
       setError(vehicleErrorMessage(err))
+      invalidateVehicleQueries(queryClient, {
+        vehicleId: activeMovement?.vehicle_id ?? vehicle?.id,
+        registers: ['movements'],
+      })
+      if (targetMovementId != null) {
+        void queryClient.invalidateQueries({
+          queryKey: VEHICLE_QUERY_KEYS.movement(targetMovementId),
+        })
+      }
     },
   })
+
+  const conflictMessage = alreadyReturned
+    ? t('vehicles.movements.errors.alreadyReturned')
+    : identityMismatch
+      ? t('vehicles.movements.errors.conflict')
+      : !activeMovement && loadErrorMessage
+        ? loadErrorMessage
+        : null
+  const alertMessage = error ?? conflictMessage
+  const formDisabled = !activeMovement || alreadyReturned || identityMismatch || mutation.isPending
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
     setError(null)
 
+    if (!activeMovement || targetMovementId == null) {
+      setError(t('vehicles.movements.errors.notFound'))
+      return
+    }
+    if (activeMovement.status !== 'out') {
+      setError(t('vehicles.movements.errors.alreadyReturned'))
+      invalidateVehicleQueries(queryClient, {
+        vehicleId: activeMovement.vehicle_id,
+        registers: ['movements'],
+      })
+      return
+    }
     const iso = localDateTimeInputToIso(returnedAt)
     if (!iso) {
       setError(t('vehicles.movements.validation.timestampRequired'))
       return
     }
-    const checkoutMs = parseUtcMs(movement.checked_out_at)
+    const checkoutMs = parseUtcMs(activeMovement.checked_out_at)
     const returnMs = Date.parse(iso)
     if (Number.isFinite(checkoutMs) && Number.isFinite(returnMs) && returnMs < checkoutMs) {
       setError(t('vehicles.movements.errors.returnBeforeCheckout'))
@@ -152,10 +253,10 @@ export function ReturnVehicleDialog({
       setError(t('vehicles.movements.validation.odometerRequired'))
       return
     }
-    if (parsedReturnKm < movement.checkout_odometer_km) {
+    if (parsedReturnKm < activeMovement.checkout_odometer_km) {
       setError(
         t('vehicles.movements.validation.returnOdometerBelowStart', {
-          min: formatCount(movement.checkout_odometer_km),
+          min: formatCount(activeMovement.checkout_odometer_km),
         }),
       )
       return
@@ -188,7 +289,28 @@ export function ReturnVehicleDialog({
     })
   }
 
-  const driverName = employeeLabel(movement, lang, movement.employee_id)
+  const driverName = activeMovement
+    ? employeeLabel(activeMovement, lang, activeMovement.employee_id)
+    : vehicle?.active_movement_employee_id
+      ? employeeLabel(
+          {
+            employee_id: vehicle.active_movement_employee_id,
+            employee_name_ar: vehicle.active_movement_employee_name_ar,
+            employee_name_en: vehicle.active_movement_employee_name_en,
+          },
+          lang,
+          vehicle.active_movement_employee_id,
+        )
+      : null
+
+  const headerPlate =
+    activeMovement?.vehicle_plate_label ||
+    (vehicle ? vehicle.plate_label || plateLabel(vehicle) : '')
+  const headerType = activeMovement
+    ? localized(activeMovement.vehicle_type_ar, activeMovement.vehicle_type_en, lang)
+    : vehicle
+      ? localized(vehicle.type_ar, vehicle.type_en, lang)
+      : ''
 
   return (
     <DialogShell
@@ -198,10 +320,11 @@ export function ReturnVehicleDialog({
       description={t('vehicles.movements.returnDesc')}
       size="xl"
       busy={mutation.isPending}
+      returnFocusRef={returnFocusRef}
     >
       <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
-          <FormAlert id={alertId} message={error} />
+          <FormAlert id={alertId} message={alertMessage} />
 
           {/* Active check-out evidence banner */}
           <section
@@ -210,302 +333,326 @@ export function ReturnVehicleDialog({
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <PlateChip plate={movement.vehicle_plate_label} size="sm" />
-                <strong className="text-sm font-semibold text-foreground" dir="auto">
-                  {localized(movement.vehicle_type_ar, movement.vehicle_type_en, lang)}
-                </strong>
+                {headerPlate && <PlateChip plate={headerPlate} size="sm" />}
+                {headerType && (
+                  <strong className="text-sm font-semibold text-foreground" dir="auto">
+                    {headerType}
+                  </strong>
+                )}
               </div>
-              <span className="text-xs text-muted-foreground">
-                <span dir="auto" className="font-medium text-foreground">
-                  {driverName}
-                </span>{' '}
-                <bdi dir="ltr" className="font-mono">
-                  ({movement.employee_id})
-                </bdi>
-              </span>
+              {driverName && (
+                <span className="text-xs text-muted-foreground">
+                  <span dir="auto" className="font-medium text-foreground">
+                    {driverName}
+                  </span>{' '}
+                  <bdi dir="ltr" className="font-mono">
+                    ({activeMovement?.employee_id ?? vehicle?.active_movement_employee_id})
+                  </bdi>
+                </span>
+              )}
             </div>
-            <dl className="mt-2.5 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
-              <div>
-                <dt className="text-[0.68rem] text-muted-foreground">
-                  {t('vehicles.movements.checkedOutAt')}
-                </dt>
-                <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                  <bdi dir="ltr">{formatMovementDateTime(movement.checked_out_at, lang)}</bdi>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[0.68rem] text-muted-foreground">
-                  {t('vehicles.movements.startingOdometer')}
-                </dt>
-                <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                  <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi>{' '}
-                  {t('vehicles.km')}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[0.68rem] text-muted-foreground">
-                  {t('vehicles.movements.distanceDriven')}
-                </dt>
-                <dd
-                  className={cn(
-                    'mt-0.5 font-mono font-semibold tabular-nums',
-                    liveDistanceKm !== null && liveDistanceKm < 0
-                      ? 'text-destructive-text'
-                      : 'text-primary-text',
-                  )}
-                >
-                  {liveDistanceKm !== null && liveDistanceKm >= 0 ? (
-                    <>
-                      <bdi dir="ltr">{formatCount(liveDistanceKm)}</bdi> {t('vehicles.km')}
-                    </>
-                  ) : (
-                    '—'
-                  )}
-                </dd>
-              </div>
-            </dl>
+
+            {!activeMovement ? (
+              movementQuery.isError ? (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>{loadErrorMessage ?? t('common.loadError')}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void movementQuery.refetch()}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                    {t('common.retry')}
+                  </Button>
+                </div>
+              ) : (
+                <div role="status" className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <span className="sr-only">{t('common.loading')}</span>
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                </div>
+              )
+            ) : (
+              <>
+                <dl className="mt-2.5 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                  <div>
+                    <dt className="text-[0.68rem] text-muted-foreground">
+                      {t('vehicles.movements.checkedOutAt')}
+                    </dt>
+                    <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
+                      <bdi dir="ltr">
+                        {formatMovementDateTime(activeMovement.checked_out_at, lang)}
+                      </bdi>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[0.68rem] text-muted-foreground">
+                      {t('vehicles.movements.startingOdometer')}
+                    </dt>
+                    <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
+                      <bdi dir="ltr">{formatCount(activeMovement.checkout_odometer_km)}</bdi>{' '}
+                      {t('vehicles.km')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[0.68rem] text-muted-foreground">
+                      {t('vehicles.movements.checkoutFuelLevel')}
+                    </dt>
+                    <dd className="mt-0.5">
+                      {activeMovement.checkout_fuel_level ? (
+                        <Badge tone="neutral" className="text-[0.68rem]">
+                          {t(`vehicles.movements.fuel.${activeMovement.checkout_fuel_level}`)}
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          {t('vehicles.movements.notRecorded')}
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[0.68rem] text-muted-foreground">
+                      {t('vehicles.movements.distanceDriven')}
+                    </dt>
+                    <dd
+                      className={cn(
+                        'mt-0.5 font-mono font-semibold tabular-nums',
+                        liveDistanceKm !== null && liveDistanceKm < 0
+                          ? 'text-destructive-text'
+                          : 'text-primary-text',
+                      )}
+                    >
+                      {liveDistanceKm !== null && liveDistanceKm >= 0 ? (
+                        <>
+                          <bdi dir="ltr">{formatCount(liveDistanceKm)}</bdi> {t('vehicles.km')}
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+
+                {activeMovement.checkout_notes && (
+                  <div className="mt-2.5 rounded-lg border border-hairline bg-surface px-2.5 py-2 text-xs">
+                    <span className="block text-[0.68rem] font-medium text-muted-foreground">
+                      {t('vehicles.movements.checkoutNoteLabel')}
+                    </span>
+                    <p className="mt-0.5 whitespace-pre-wrap text-foreground" dir="auto">
+                      {activeMovement.checkout_notes}
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
           </section>
 
-          {/* Return timestamp + closing odometer */}
-          <FieldGrid>
-            <Field id={returnedAtId} label={t('vehicles.movements.returnedAt')} required>
-              <Input
-                id={returnedAtId}
-                type="datetime-local"
-                dir="ltr"
-                className="font-mono tabular-nums"
-                aria-describedby={error ? alertId : undefined}
-                value={returnedAt}
-                onChange={(event) => {
-                  setReturnedAt(event.target.value)
+          {activeMovement && (
+            <>
+              {/* Return timestamp + closing odometer */}
+              <FieldGrid>
+                <Field id={returnedAtId} label={t('vehicles.movements.returnedAt')} required>
+                  <Input
+                    id={returnedAtId}
+                    type="datetime-local"
+                    dir="ltr"
+                    className="font-mono tabular-nums"
+                    aria-describedby={alertMessage ? alertId : undefined}
+                    disabled={formDisabled}
+                    value={returnedAt}
+                    onChange={(event) => {
+                      setReturnedAt(event.target.value)
+                      setError(null)
+                    }}
+                    required
+                  />
+                </Field>
+
+                <Field
+                  id={returnKmId}
+                  label={t('vehicles.movements.returnOdometer')}
+                  required
+                  hint={t('vehicles.movements.minOdometerHint', {
+                    min: formatCount(activeMovement.checkout_odometer_km),
+                  })}
+                >
+                  <Input
+                    id={returnKmId}
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    className="font-mono tabular-nums"
+                    aria-describedby={alertMessage ? alertId : undefined}
+                    disabled={formDisabled}
+                    value={returnOdometerText}
+                    onChange={(event) => {
+                      setReturnOdometerText(event.target.value)
+                      setError(null)
+                    }}
+                    required
+                  />
+                </Field>
+              </FieldGrid>
+
+              {/* Required return tank level */}
+              <FuelLevelControl
+                value={fuelLevel}
+                onChange={(level) => {
+                  setFuelLevel(level)
                   setError(null)
                 }}
-                required
+                label={t('vehicles.movements.returnFuelLevel')}
+                describedBy={alertMessage ? alertId : undefined}
+                disabled={formDisabled}
               />
-            </Field>
 
-            <Field
-              id={returnKmId}
-              label={t('vehicles.movements.returnOdometer')}
-              required
-              hint={t('vehicles.movements.minOdometerHint', {
-                min: formatCount(movement.checkout_odometer_km),
-              })}
-            >
-              <Input
-                id={returnKmId}
-                type="text"
-                inputMode="numeric"
-                dir="ltr"
-                className="font-mono tabular-nums"
-                aria-describedby={error ? alertId : undefined}
-                value={returnOdometerText}
-                onChange={(event) => {
-                  setReturnOdometerText(event.target.value)
-                  setError(null)
-                }}
-                required
-              />
-            </Field>
-          </FieldGrid>
-
-          {/* Required tank level */}
-          <fieldset className="flex flex-col gap-2">
-            <legend
-              id={fuelLegendId}
-              className="flex items-center gap-1.5 text-sm font-medium text-foreground"
-            >
-              <Fuel className="h-4 w-4 text-primary" aria-hidden />
-              <span>{t('vehicles.movements.fuelLevel')}</span>
-              <span aria-hidden className="text-accent">
-                *
-              </span>
-            </legend>
-            <div
-              role="radiogroup"
-              aria-labelledby={fuelLegendId}
-              className="grid grid-cols-2 gap-2 sm:grid-cols-5"
-            >
-              {FUEL_LEVELS.map((level) => {
-                const active = fuelLevel === level
-                const filledSegments = FUEL_BAR_FRACTION[level]
-                return (
-                  <label
-                    key={level}
-                    className={cn(
-                      'flex flex-col items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors pointer-coarse:min-h-[48px]',
-                      'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
-                      active
-                        ? 'border-primary bg-primary-soft text-primary-text'
-                        : 'border-border bg-surface text-foreground hover:bg-surface-tinted',
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      className="sr-only"
-                      name={fuelLegendId}
-                      checked={active}
-                      onChange={() => {
-                        setFuelLevel(level)
-                        setError(null)
-                      }}
-                    />
-                    <span
-                      aria-hidden
-                      dir="ltr"
-                      className="grid w-full max-w-[4.25rem] grid-cols-4 gap-0.5"
-                    >
-                      {[1, 2, 3, 4].map((segment) => (
-                        <span
-                          key={segment}
-                          className={cn(
-                            'h-1.5 rounded-full',
-                            segment <= filledSegments
-                              ? active
-                                ? 'bg-primary'
-                                : 'bg-foreground/70'
-                              : 'bg-border',
-                          )}
+              {/* Required cleanliness */}
+              <fieldset className="flex flex-col gap-2" disabled={formDisabled}>
+                <legend
+                  id={cleanlinessLegendId}
+                  className="flex items-center gap-1.5 text-sm font-medium text-foreground"
+                >
+                  <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+                  <span>{t('vehicles.movements.cleanlinessLabel')}</span>
+                  <span aria-hidden className="text-accent">
+                    *
+                  </span>
+                </legend>
+                <div
+                  role="radiogroup"
+                  aria-labelledby={cleanlinessLegendId}
+                  className="grid grid-cols-3 gap-2"
+                >
+                  {CLEANLINESS_LEVELS.map((level) => {
+                    const active = cleanliness === level
+                    return (
+                      <label
+                        key={level}
+                        className={cn(
+                          'flex cursor-pointer items-center justify-center rounded-lg border px-3 py-2 text-center text-xs font-medium transition-colors pointer-coarse:min-h-[44px]',
+                          'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
+                          formDisabled && 'cursor-not-allowed opacity-60',
+                          active
+                            ? 'border-primary bg-primary-soft text-primary-text'
+                            : 'border-border bg-surface text-foreground hover:bg-surface-tinted',
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          className="sr-only"
+                          name={cleanlinessLegendId}
+                          checked={active}
+                          disabled={formDisabled}
+                          onChange={() => {
+                            setCleanliness(level)
+                            setError(null)
+                          }}
                         />
-                      ))}
-                    </span>
-                    <span>{t(`vehicles.movements.fuel.${level}`)}</span>
-                  </label>
-                )
-              })}
-            </div>
-          </fieldset>
+                        {t(`vehicles.movements.cleanliness.${level}`)}
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
 
-          {/* Required cleanliness */}
-          <fieldset className="flex flex-col gap-2">
-            <legend
-              id={cleanlinessLegendId}
-              className="flex items-center gap-1.5 text-sm font-medium text-foreground"
-            >
-              <Sparkles className="h-4 w-4 text-primary" aria-hidden />
-              <span>{t('vehicles.movements.cleanlinessLabel')}</span>
-              <span aria-hidden className="text-accent">
-                *
-              </span>
-            </legend>
-            <div
-              role="radiogroup"
-              aria-labelledby={cleanlinessLegendId}
-              className="grid grid-cols-3 gap-2"
-            >
-              {CLEANLINESS_LEVELS.map((level) => {
-                const active = cleanliness === level
-                return (
+              {/* Required condition — diagram & zone list revealed only when damage is reported */}
+              <fieldset
+                className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3"
+                disabled={formDisabled}
+              >
+                <legend
+                  id={conditionLegendId}
+                  className="px-1 text-sm font-semibold text-foreground"
+                >
+                  {t('vehicles.movements.conditionLabel')}
+                  <span aria-hidden className="ms-0.5 text-accent">
+                    *
+                  </span>
+                </legend>
+
+                <div
+                  role="radiogroup"
+                  aria-labelledby={conditionLegendId}
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                >
                   <label
-                    key={level}
                     className={cn(
-                      'rounded-lg border px-3 py-2 text-xs font-medium transition-colors pointer-coarse:min-h-[44px]',
+                      'inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors pointer-coarse:min-h-[44px]',
                       'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
-                      active
-                        ? 'border-primary bg-primary-soft text-primary-text'
-                        : 'border-border bg-surface text-foreground hover:bg-surface-tinted',
+                      formDisabled && 'cursor-not-allowed opacity-60',
+                      conditionStatus === 'no_damage'
+                        ? 'border-success bg-success-soft text-foreground'
+                        : 'border-border bg-surface-raised text-foreground hover:bg-surface-tinted',
                     )}
                   >
                     <input
                       type="radio"
                       className="sr-only"
-                      name={cleanlinessLegendId}
-                      checked={active}
-                      onChange={() => {
-                        setCleanliness(level)
-                        setError(null)
-                      }}
+                      name={conditionLegendId}
+                      checked={conditionStatus === 'no_damage'}
+                      disabled={formDisabled}
+                      onChange={() => handleConditionChoice('no_damage')}
                     />
-                    {t(`vehicles.movements.cleanliness.${level}`)}
+                    <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
+                    {t('vehicles.movements.condition.no_damage')}
                   </label>
-                )
-              })}
-            </div>
-          </fieldset>
+                  <label
+                    className={cn(
+                      'inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors pointer-coarse:min-h-[44px]',
+                      'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
+                      formDisabled && 'cursor-not-allowed opacity-60',
+                      conditionStatus === 'damaged'
+                        ? 'border-destructive bg-accent-soft text-destructive-text'
+                        : 'border-border bg-surface-raised text-foreground hover:bg-surface-tinted',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      className="sr-only"
+                      name={conditionLegendId}
+                      checked={conditionStatus === 'damaged'}
+                      disabled={formDisabled}
+                      onChange={() => handleConditionChoice('damaged')}
+                    />
+                    <AlertCircle className="h-4 w-4 text-destructive" aria-hidden />
+                    {t('vehicles.movements.condition.damaged')}
+                    {damageZones.length > 0 && (
+                      <bdi className="rounded-full bg-surface px-1.5 py-0.5 font-mono text-xs tabular-nums text-destructive-text">
+                        {formatCount(damageZones.length)}
+                      </bdi>
+                    )}
+                  </label>
+                </div>
 
-          {/* Required condition + Top-view sedan inspection diagram */}
-          <fieldset className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3">
-            <legend
-              id={conditionLegendId}
-              className="px-1 text-sm font-semibold text-foreground"
-            >
-              {t('vehicles.movements.conditionLabel')}
-              <span aria-hidden className="ms-0.5 text-accent">
-                *
-              </span>
-            </legend>
-
-            <div
-              role="radiogroup"
-              aria-labelledby={conditionLegendId}
-              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-            >
-              <label
-                className={cn(
-                  'inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors pointer-coarse:min-h-[44px]',
-                  'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
-                  conditionStatus === 'no_damage'
-                    ? 'border-success bg-success-soft text-foreground'
-                    : 'border-border bg-surface-raised text-foreground hover:bg-surface-tinted',
+                {conditionStatus === 'damaged' && (
+                  <VehicleInspectionDiagram
+                    selectedZones={damageZones}
+                    onToggleZone={handleToggleZone}
+                    interactive={!formDisabled}
+                    showTextualSelector
+                  />
                 )}
-              >
-                <input
-                  type="radio"
-                  className="sr-only"
-                  name={conditionLegendId}
-                  checked={conditionStatus === 'no_damage'}
-                  onChange={() => handleConditionChoice('no_damage')}
+              </fieldset>
+
+              {/* Optional condition comment / return notes */}
+              <Field id={notesId} label={t('vehicles.movements.returnNotes')}>
+                <textarea
+                  id={notesId}
+                  rows={2}
+                  dir="auto"
+                  maxLength={2048}
+                  disabled={formDisabled}
+                  placeholder={t('vehicles.movements.returnNotesPlaceholder')}
+                  value={returnNotes}
+                  onChange={(event) => setReturnNotes(event.target.value)}
+                  className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:opacity-60"
                 />
-                <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
-                {t('vehicles.movements.condition.no_damage')}
-              </label>
-              <label
-                className={cn(
-                  'inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors pointer-coarse:min-h-[44px]',
-                  'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
-                  conditionStatus === 'damaged'
-                    ? 'border-destructive bg-accent-soft text-destructive-text'
-                    : 'border-border bg-surface-raised text-foreground hover:bg-surface-tinted',
-                )}
-              >
-                <input
-                  type="radio"
-                  className="sr-only"
-                  name={conditionLegendId}
-                  checked={conditionStatus === 'damaged'}
-                  onChange={() => handleConditionChoice('damaged')}
-                />
-                <AlertCircle className="h-4 w-4 text-destructive" aria-hidden />
-                {t('vehicles.movements.condition.damaged')}
-                {damageZones.length > 0 && (
-                  <bdi className="rounded-full bg-surface px-1.5 py-0.5 font-mono text-xs tabular-nums text-destructive-text">
-                    {formatCount(damageZones.length)}
-                  </bdi>
-                )}
-              </label>
-            </div>
-
-            <VehicleInspectionDiagram
-              selectedZones={damageZones}
-              onToggleZone={handleToggleZone}
-              interactive
-              showTextualSelector
-            />
-          </fieldset>
-
-          {/* Optional condition comment / return notes */}
-          <Field id={notesId} label={t('vehicles.movements.returnNotes')}>
-            <textarea
-              id={notesId}
-              rows={2}
-              dir="auto"
-              maxLength={2048}
-              placeholder={t('vehicles.movements.returnNotesPlaceholder')}
-              value={returnNotes}
-              onChange={(event) => setReturnNotes(event.target.value)}
-              className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-            />
-          </Field>
+              </Field>
+            </>
+          )}
         </DialogBody>
 
         <DialogFooter>
@@ -515,9 +662,9 @@ export function ReturnVehicleDialog({
             disabled={mutation.isPending}
             onClick={() => onOpenChange(false)}
           >
-            {t('common.cancel')}
+            {alreadyReturned || identityMismatch ? t('common.close') : t('common.cancel')}
           </Button>
-          <Button type="submit" disabled={mutation.isPending}>
+          <Button type="submit" disabled={formDisabled}>
             {mutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
             {t('vehicles.movements.confirmReturn')}
           </Button>

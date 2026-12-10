@@ -2,20 +2,22 @@
  * Vehicle Movements register — `/vehicles/movements`.
  *
  * Operational check-out and return register following the «Counter and paper»
- * layout (`ServicePage` + `ServiceCounter` + `RegisterBar` + `RegisterSheet`).
+ * layout (`ServicePage` + `QuickHandoverCounter` + `RegisterBar` + `RegisterSheet`).
  *
- * - `vehicles.view` sees the register, current availability stats, and full
- *   read-only movement records (including return assessments and the top-view
- *   inspection diagram).
- * - `vehicles.edit` additionally gets the check-out counter for active
- *   available vehicles and the Return action on open movements.
+ * - `vehicles.view` sees the register, current availability stats, history
+ *   search (plate/vehicle/employee/G-number), and full read-only movement
+ *   records (including departure & return fuel and persisted inspection marks).
+ * - `vehicles.edit` additionally gets the plate-first quick handover counter
+ *   for checking out available vehicles or recording returns for checked-out
+ *   vehicles, with rapid repeat-handover focus restoration.
  */
 
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, ArrowLeftRight, CheckCircle2, Eye, RotateCcw, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { toast } from '@/lib/toast'
 
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { Badge } from '@/components/ui/badge'
@@ -31,23 +33,23 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { api } from '@/lib/api'
-import type { VehicleListItem, VehicleMovementRead } from '@/lib/api'
+import type { VehicleListItem, VehicleMovementRead, VehicleSiteRead } from '@/lib/api'
 import { localized } from '@/lib/language'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useIsMobile } from '@/lib/useIsMobile'
-import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
+import { useSearchParam } from '@/lib/urlState'
 
 import { CheckOutDialog } from './components/CheckOutDialog'
 import { MovementDetailDialog } from './components/MovementDetailDialog'
 import { PlateChip } from './components/PlateChip'
+import { QuickHandoverCounter } from './components/QuickHandoverCounter'
 import { ReturnVehicleDialog } from './components/ReturnVehicleDialog'
 import {
   RegisterBar,
   RegisterSheet,
   RegisterStats,
   RegisterTabs,
-  ServiceCounter,
   ServicePage,
 } from './components/ServiceLayout'
 import { VehicleStatusBadge } from './components/VehicleStatusBadge'
@@ -66,14 +68,25 @@ type StatusTab = (typeof STATUS_TABS)[number]
 
 const NO_MOVEMENTS: readonly VehicleMovementRead[] = []
 const NO_VEHICLES: readonly VehicleListItem[] = []
+const NO_SITES: readonly VehicleSiteRead[] = []
+
+interface ReturnTarget {
+  movementId: number
+  vehicle?: VehicleListItem | null
+  movement?: VehicleMovementRead | null
+}
 
 export function VehicleMovementsPage(): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const lang = i18n.language
   const { has, isLoading: capabilityLoading } = useCapabilities()
   const canEdit = has('vehicles.edit')
   const isMobile = useIsMobile()
 
   const searchId = useId()
+  const plateInputRef = useRef<HTMLInputElement | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+
   const [rawStatus, setRawStatus] = useSearchParam('status', { fallback: 'all' })
   const statusFilter: StatusTab = STATUS_TABS.includes(rawStatus as StatusTab)
     ? (rawStatus as StatusTab)
@@ -84,19 +97,21 @@ export function VehicleMovementsPage(): React.JSX.Element {
   const [query, setQuery] = useSearchParam('q')
   const debouncedQuery = useDebouncedValue(query.trim(), 250)
 
-  const {
-    value: actionOverlayValue,
-    open: openActionOverlay,
-    close: closeActionOverlay,
-  } = useUrlOverlay('action', ['vehicle'])
-  const [checkoutInitialVehicleId, setCheckoutInitialVehicleId] = useState<number | null>(null)
-  const [returnTarget, setReturnTarget] = useState<VehicleMovementRead | null>(null)
+  const [quickPlateQuery, setQuickPlateQuery] = useState('')
+  const [checkoutTarget, setCheckoutTarget] = useState<VehicleListItem | null>(null)
+  const [returnTarget, setReturnTarget] = useState<ReturnTarget | null>(null)
   const [detailTarget, setDetailTarget] = useState<VehicleMovementRead | null>(null)
 
   const fleetQuery = useQuery({
     queryKey: [...VEHICLE_QUERY_KEYS.list, { state: 'active' }],
     queryFn: () => api.listVehicles({ state: 'active' }),
     staleTime: 30_000,
+  })
+
+  const sitesQuery = useQuery({
+    queryKey: VEHICLE_QUERY_KEYS.sites,
+    queryFn: () => api.listVehicleSites(),
+    staleTime: 60_000,
   })
 
   const movementParams = useMemo(
@@ -112,14 +127,44 @@ export function VehicleMovementsPage(): React.JSX.Element {
     queryFn: () => api.listVehicleMovements(movementParams),
   })
 
-  useEffect(() => {
-    if (!actionOverlayValue || capabilityLoading) return
-    if (!canEdit || actionOverlayValue !== 'checkout') {
-      closeActionOverlay()
-    }
-  }, [actionOverlayValue, canEdit, capabilityLoading, closeActionOverlay])
-
   const vehicles = fleetQuery.data ?? NO_VEHICLES
+  const sites = sitesQuery.data ?? NO_SITES
+
+  const sitesById = useMemo(() => {
+    const map = new Map<number, VehicleSiteRead>()
+    for (const site of sites) map.set(site.id, site)
+    return map
+  }, [sites])
+
+  const focusQuickInput = (): void => {
+    queueMicrotask(() => {
+      if (plateInputRef.current?.isConnected) {
+        plateInputRef.current.focus()
+      }
+    })
+  }
+
+  // Handle entry from the Hub quick handover door (`?focus=plate`) or legacy `?action=checkout`.
+  const focusParam = searchParams.get('focus')
+  const actionParam = searchParams.get('action')
+  useEffect(() => {
+    if (capabilityLoading) return
+    if (focusParam !== 'plate' && !actionParam) return
+
+    if (canEdit && (focusParam === 'plate' || actionParam === 'checkout')) {
+      focusQuickInput()
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('focus')
+        next.delete('action')
+        return next
+      },
+      { replace: true },
+    )
+  }, [actionParam, canEdit, capabilityLoading, focusParam, setSearchParams])
+
   const availableVehicles = useMemo(
     () =>
       vehicles.filter(
@@ -149,9 +194,52 @@ export function VehicleMovementsPage(): React.JSX.Element {
     [vehicleIdFilter, vehicles],
   )
 
-  const openCheckout = (vehicleId?: number): void => {
-    setCheckoutInitialVehicleId(vehicleId ?? vehicleIdFilter ?? null)
-    openActionOverlay('checkout')
+  const liveCheckoutVehicle = useMemo(
+    () =>
+      checkoutTarget
+        ? vehicles.find((candidate) => candidate.id === checkoutTarget.id) ?? null
+        : null,
+    [checkoutTarget, vehicles],
+  )
+
+  const checkoutSiteLabel = useMemo(() => {
+    if (!checkoutTarget) return null
+    const site = sitesById.get(checkoutTarget.site_id)
+    return site ? localized(site.name_ar, site.name_en, lang) : null
+  }, [checkoutTarget, lang, sitesById])
+
+  const handleStartQuickCheckout = (vehicle: VehicleListItem): void => {
+    setReturnTarget(null)
+    setCheckoutTarget(vehicle)
+  }
+
+  const handleStartQuickReturn = (vehicle: VehicleListItem): void => {
+    if (vehicle.active_movement_id == null) {
+      toast.error(t('vehicles.movements.errors.conflict'))
+      void fleetQuery.refetch()
+      void movementsQuery.refetch()
+      return
+    }
+    setCheckoutTarget(null)
+    setReturnTarget({
+      movementId: vehicle.active_movement_id,
+      vehicle,
+      movement: null,
+    })
+  }
+
+  const handleRowReturn = (movement: VehicleMovementRead): void => {
+    setCheckoutTarget(null)
+    setReturnTarget({
+      movementId: movement.id,
+      vehicle: vehicles.find((candidate) => candidate.id === movement.vehicle_id) ?? null,
+      movement,
+    })
+  }
+
+  const handleHandoverSaved = (): void => {
+    setQuickPlateQuery('')
+    focusQuickInput()
   }
 
   return (
@@ -163,14 +251,17 @@ export function VehicleMovementsPage(): React.JSX.Element {
       }}
       counter={
         canEdit ? (
-          <ServiceCounter
-            artwork="vehicle-register"
-            title={t('vehicles.movements.startCheckout')}
-            description={t('vehicles.movements.startCheckoutDesc')}
-            actionLabel={t('vehicles.movements.checkOut')}
-            vehicles={fleetQuery.isSuccess ? availableVehicles : undefined}
-            onStart={(vehicleId) => openCheckout(vehicleId)}
-            onRetry={fleetQuery.isError ? () => void fleetQuery.refetch() : undefined}
+          <QuickHandoverCounter
+            vehicles={fleetQuery.isSuccess ? vehicles : undefined}
+            sitesById={sitesById}
+            query={quickPlateQuery}
+            onQueryChange={setQuickPlateQuery}
+            inputRef={plateInputRef}
+            isLoading={fleetQuery.isLoading}
+            isError={fleetQuery.isError}
+            onRetry={() => void fleetQuery.refetch()}
+            onStartCheckout={handleStartQuickCheckout}
+            onStartReturn={handleStartQuickReturn}
           />
         ) : null
       }
@@ -298,7 +389,7 @@ export function VehicleMovementsPage(): React.JSX.Element {
                 key={movement.id}
                 movement={movement}
                 canEdit={canEdit}
-                onReturn={() => setReturnTarget(movement)}
+                onReturn={() => handleRowReturn(movement)}
                 onInspect={() => setDetailTarget(movement)}
               />
             ))}
@@ -323,7 +414,7 @@ export function VehicleMovementsPage(): React.JSX.Element {
                     key={movement.id}
                     movement={movement}
                     canEdit={canEdit}
-                    onReturn={() => setReturnTarget(movement)}
+                    onReturn={() => handleRowReturn(movement)}
                     onInspect={() => setDetailTarget(movement)}
                   />
                 ))}
@@ -333,15 +424,18 @@ export function VehicleMovementsPage(): React.JSX.Element {
         )}
       </RegisterSheet>
 
-      {canEdit && actionOverlayValue === 'checkout' && (
+      {canEdit && checkoutTarget && (
         <CheckOutDialog
           open
-          initialVehicleId={checkoutInitialVehicleId}
+          key={`checkout-${checkoutTarget.id}`}
+          vehicle={checkoutTarget}
+          siteLabel={checkoutSiteLabel}
+          liveAvailabilityStatus={liveCheckoutVehicle?.availability_status ?? null}
+          liveMissing={fleetQuery.isSuccess && !liveCheckoutVehicle}
+          returnFocusRef={plateInputRef}
+          onCheckedOut={handleHandoverSaved}
           onOpenChange={(open) => {
-            if (!open) {
-              setCheckoutInitialVehicleId(null)
-              closeActionOverlay()
-            }
+            if (!open) setCheckoutTarget(null)
           }}
         />
       )}
@@ -349,8 +443,12 @@ export function VehicleMovementsPage(): React.JSX.Element {
       {canEdit && returnTarget && (
         <ReturnVehicleDialog
           open
-          key={`return-${returnTarget.id}`}
-          movement={returnTarget}
+          key={`return-${returnTarget.movementId}`}
+          movementId={returnTarget.movementId}
+          movement={returnTarget.movement ?? null}
+          vehicle={returnTarget.vehicle ?? null}
+          returnFocusRef={plateInputRef}
+          onReturned={handleHandoverSaved}
           onOpenChange={(open) => {
             if (!open) setReturnTarget(null)
           }}
@@ -363,7 +461,7 @@ export function VehicleMovementsPage(): React.JSX.Element {
           key={`detail-${detailTarget.id}`}
           movement={detailTarget}
           canEdit={canEdit}
-          onStartReturn={(target) => setReturnTarget(target)}
+          onStartReturn={(target) => handleRowReturn(target)}
           onOpenChange={(open) => {
             if (!open) setDetailTarget(null)
           }}
@@ -373,16 +471,33 @@ export function VehicleMovementsPage(): React.JSX.Element {
   )
 }
 
+function CheckoutFuelLine({ movement }: { movement: VehicleMovementRead }): React.JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <span className="mt-0.5 text-[0.68rem] text-muted-foreground">
+      {t('vehicles.movements.fuelOutShort')}:{' '}
+      {movement.checkout_fuel_level ? (
+        <span className="font-medium text-foreground">
+          {t(`vehicles.movements.fuel.${movement.checkout_fuel_level}`)}
+        </span>
+      ) : (
+        <span>{t('vehicles.movements.notRecorded')}</span>
+      )}
+    </span>
+  )
+}
+
 function AssessmentPills({ movement }: { movement: VehicleMovementRead }): React.JSX.Element {
   const { t } = useTranslation()
   const zonesCount = movement.damage_zones?.length ?? 0
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
-      {movement.fuel_level && (
-        <Badge tone="neutral" className="text-[0.66rem]">
-          {t(`vehicles.movements.fuel.${movement.fuel_level}`)}
-        </Badge>
-      )}
+      <Badge tone="neutral" className="text-[0.66rem]">
+        {t('vehicles.movements.fuelReturnShort')}:{' '}
+        {movement.fuel_level
+          ? t(`vehicles.movements.fuel.${movement.fuel_level}`)
+          : t('vehicles.movements.notRecorded')}
+      </Badge>
       {movement.cleanliness && (
         <Badge tone={cleanlinessTone(movement.cleanliness)} className="text-[0.66rem]">
           {t(`vehicles.movements.cleanliness.${movement.cleanliness}`)}
@@ -456,6 +571,7 @@ function MovementRow({
           <span className="font-mono text-[0.7rem] tabular-nums text-muted-foreground">
             <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi> {t('vehicles.km')}
           </span>
+          <CheckoutFuelLine movement={movement} />
         </div>
       </TableCell>
       <TableCell>
@@ -565,6 +681,9 @@ function MovementCard({
           <dd className="font-mono text-[0.68rem] tabular-nums text-muted-foreground">
             <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi> {t('vehicles.km')}
           </dd>
+          <dd>
+            <CheckoutFuelLine movement={movement} />
+          </dd>
         </div>
         <div>
           <dt className="text-[0.65rem] text-muted-foreground">
@@ -610,6 +729,7 @@ function MovementCard({
           <Button
             type="button"
             size="sm"
+            className="pointer-coarse:min-h-[44px]"
             onClick={onReturn}
             aria-label={`${t('vehicles.movements.recordReturn')} · ${movement.vehicle_plate_label}`}
           >
@@ -621,6 +741,7 @@ function MovementCard({
             type="button"
             variant="secondary"
             size="sm"
+            className="pointer-coarse:min-h-[44px]"
             onClick={onInspect}
             aria-label={`${t('vehicles.movements.viewRecord')} · ${movement.vehicle_plate_label}`}
           >

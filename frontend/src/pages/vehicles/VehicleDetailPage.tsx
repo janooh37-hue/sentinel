@@ -177,6 +177,8 @@ export function VehicleDetailPage(): React.JSX.Element {
   const [fineArchiveTarget, setFineArchiveTarget] = useState<VehicleFineRead | null>(null)
   const [showArchivedFines, setShowArchivedFines] = useState(false)
   const [detailMovement, setDetailMovement] = useState<VehicleMovementRead | null>(null)
+  const [lockedCheckout, setLockedCheckout] = useState(false)
+  const [lockedReturnId, setLockedReturnId] = useState<number | null>(null)
 
   const vehicleQuery = useQuery({
     queryKey: VEHICLE_QUERY_KEYS.detail(vehicleId ?? 0),
@@ -377,6 +379,8 @@ export function VehicleDetailPage(): React.JSX.Element {
   const fines = vehicle?.fines ?? []
   const movements = vehicle?.movements ?? []
   const activeMovement = movements.find((item) => item.status === 'out') ?? null
+  const activeMovementId = activeMovement?.id ?? vehicle?.active_movement_id ?? null
+  const effectiveReturnId = lockedReturnId ?? activeMovementId
   const renewals = vehicle?.renewals ?? []
   const actionFine = linkedFineId == null
     ? null
@@ -396,8 +400,8 @@ export function VehicleDetailPage(): React.JSX.Element {
     if (
       !validAction ||
       !canMutate ||
-      (action === 'checkout' && activeMovement != null) ||
-      (action === 'return' && activeMovement == null) ||
+      (action === 'checkout' && !lockedCheckout && activeMovementId != null) ||
+      (action === 'return' && effectiveReturnId == null) ||
       (action === 'payment' && !actionFine) ||
       (action === 'fine' && linkedFineId != null && !actionFine) ||
       (action === 'maintenance' && linkedRequestId != null && requestsQuery.isSuccess && !maintenanceRequest) ||
@@ -409,11 +413,13 @@ export function VehicleDetailPage(): React.JSX.Element {
     action,
     actionFine,
     actionOverlay.close,
-    activeMovement,
+    activeMovementId,
     canMutate,
     capabilityLoading,
+    effectiveReturnId,
     linkedFineId,
     linkedRequestId,
+    lockedCheckout,
     maintenanceRequest,
     requestsQuery.isSuccess,
     summaryQuery.isSuccess,
@@ -480,7 +486,7 @@ export function VehicleDetailPage(): React.JSX.Element {
             <h2 id="vehicle-requests-title" className="mb-2.5 text-[1rem] font-bold text-primary-text md:mb-4 md:text-[1.3rem]">{t('vehicles.newForVehicle')}</h2>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11.5rem,1fr))] sm:gap-3">
               {([
-                activeMovement
+                activeMovementId != null
                   ? { action: 'return', art: 'vehicle-register', label: 'vehicles.movements.recordReturn' } as const
                   : { action: 'checkout', art: 'vehicle-register', label: 'vehicles.movements.checkOut' } as const,
                 { action: 'accident', art: 'vehicle-accident', label: 'vehicles.newReport' },
@@ -489,7 +495,18 @@ export function VehicleDetailPage(): React.JSX.Element {
                 { action: 'fine', art: 'vehicle-fines', label: 'vehicles.addFine' },
                 { action: 'renew', art: 'vehicle-licence-renewal', label: 'vehicles.renew' },
               ] as const).map((request) => (
-                <button key={request.action} type="button" onClick={() => actionOverlay.open(request.action)} className={cn(
+                <button
+                  key={request.action}
+                  type="button"
+                  onClick={() => {
+                    if (request.action === 'checkout') {
+                      setLockedCheckout(true)
+                    } else if (request.action === 'return' && activeMovementId != null) {
+                      setLockedReturnId(activeMovementId)
+                    }
+                    actionOverlay.open(request.action)
+                  }}
+                  className={cn(
                   'grid min-h-11 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-md border px-2.5 py-1.5 text-start text-[0.78rem] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-[3.25rem] sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 sm:px-3 sm:py-2 sm:text-sm [&:last-child:nth-child(odd)]:col-span-full sm:[&:last-child:nth-child(odd)]:col-span-1',
                   request.action === 'renew' && vehicle.expiry_status !== 'valid' ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover' : 'border-border-strong bg-surface text-primary-text hover:border-primary hover:bg-primary-soft',
                 )}>
@@ -575,7 +592,10 @@ export function VehicleDetailPage(): React.JSX.Element {
                   movements={movements}
                   canMutate={canMutate}
                   isMobile={isMobile}
-                  onReturn={() => actionOverlay.open('return')}
+                  onReturn={(movementId) => {
+                    setLockedReturnId(movementId)
+                    actionOverlay.open('return')
+                  }}
                   onInspect={setDetailMovement}
                 />
               )}
@@ -653,22 +673,33 @@ export function VehicleDetailPage(): React.JSX.Element {
       {/* URL-backed non-destructive forms; destructive confirmations stay local. */}
       {vehicle && canMutate && (
         <>
-          {action === 'checkout' && !activeMovement && (
+          {action === 'checkout' && (lockedCheckout || activeMovementId == null) && (
             <CheckOutDialog
               open
+              key={`checkout-${vehicle.id}`}
               vehicle={vehicle}
+              siteLabel={siteLabel !== EMPTY_VALUE ? siteLabel : null}
+              liveAvailabilityStatus={vehicle.availability_status ?? 'available'}
               onOpenChange={(open) => {
-                if (!open) actionOverlay.close()
+                if (!open) {
+                  setLockedCheckout(false)
+                  actionOverlay.close()
+                }
               }}
             />
           )}
-          {action === 'return' && activeMovement && (
+          {action === 'return' && effectiveReturnId != null && (
             <ReturnVehicleDialog
               open
-              key={`return-${activeMovement.id}`}
-              movement={activeMovement}
+              key={`return-${effectiveReturnId}`}
+              movementId={effectiveReturnId}
+              movement={activeMovement?.id === effectiveReturnId ? activeMovement : null}
+              vehicle={vehicle}
               onOpenChange={(open) => {
-                if (!open) actionOverlay.close()
+                if (!open) {
+                  setLockedReturnId(null)
+                  actionOverlay.close()
+                }
               }}
             />
           )}
@@ -837,7 +868,10 @@ export function VehicleDetailPage(): React.JSX.Element {
           key={`detail-movement-${detailMovement.id}`}
           movement={detailMovement}
           canEdit={canMutate}
-          onStartReturn={() => actionOverlay.open('return')}
+          onStartReturn={(target) => {
+            setLockedReturnId(target.id)
+            actionOverlay.open('return')
+          }}
           onOpenChange={(open) => {
             if (!open) setDetailMovement(null)
           }}
@@ -2517,7 +2551,7 @@ function MovementsPanel({
   movements: readonly VehicleMovementRead[]
   canMutate: boolean
   isMobile: boolean
-  onReturn: () => void
+  onReturn: (movementId: number) => void
   onInspect: (movement: VehicleMovementRead) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -2582,6 +2616,16 @@ function MovementsPanel({
                       <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi>{' '}
                       {t('vehicles.km')}
                     </dd>
+                    <dd className="mt-0.5 text-[0.68rem] text-muted-foreground">
+                      {t('vehicles.movements.fuelOutShort')}:{' '}
+                      {movement.checkout_fuel_level ? (
+                        <span className="font-medium text-foreground">
+                          {t(`vehicles.movements.fuel.${movement.checkout_fuel_level}`)}
+                        </span>
+                      ) : (
+                        <span>{t('vehicles.movements.notRecorded')}</span>
+                      )}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-[0.65rem] text-muted-foreground">
@@ -2617,11 +2661,12 @@ function MovementsPanel({
                 </dl>
                 {movement.status === 'returned' && (
                   <div className="mb-2 flex flex-wrap gap-1">
-                    {movement.fuel_level && (
-                      <Badge tone="neutral" className="text-[0.66rem]">
-                        {t(`vehicles.movements.fuel.${movement.fuel_level}`)}
-                      </Badge>
-                    )}
+                    <Badge tone="neutral" className="text-[0.66rem]">
+                      {t('vehicles.movements.fuelReturnShort')}:{' '}
+                      {movement.fuel_level
+                        ? t(`vehicles.movements.fuel.${movement.fuel_level}`)
+                        : t('vehicles.movements.notRecorded')}
+                    </Badge>
                     {movement.cleanliness && (
                       <Badge tone={cleanlinessTone(movement.cleanliness)} className="text-[0.66rem]">
                         {t(`vehicles.movements.cleanliness.${movement.cleanliness}`)}
@@ -2648,7 +2693,7 @@ function MovementsPanel({
                 )}
                 <div className="flex justify-end">
                   {canReturnNow ? (
-                    <Button type="button" size="sm" onClick={onReturn}>
+                    <Button type="button" size="sm" onClick={() => onReturn(movement.id)}>
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden />
                       {t('vehicles.movements.recordReturn')}
                     </Button>
@@ -2710,6 +2755,16 @@ function MovementsPanel({
                           <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi>{' '}
                           {t('vehicles.km')}
                         </span>
+                        <span className="mt-0.5 text-[0.68rem] text-muted-foreground">
+                          {t('vehicles.movements.fuelOutShort')}:{' '}
+                          {movement.checkout_fuel_level ? (
+                            <span className="font-medium text-foreground">
+                              {t(`vehicles.movements.fuel.${movement.checkout_fuel_level}`)}
+                            </span>
+                          ) : (
+                            <span>{t('vehicles.movements.notRecorded')}</span>
+                          )}
+                        </span>
                       </div>
                     </TableCell>
                     <TableCell>
@@ -2738,11 +2793,12 @@ function MovementsPanel({
                             )}
                           </span>
                           <div className="mt-1 flex flex-wrap gap-1">
-                            {movement.fuel_level && (
-                              <Badge tone="neutral" className="text-[0.66rem]">
-                                {t(`vehicles.movements.fuel.${movement.fuel_level}`)}
-                              </Badge>
-                            )}
+                            <Badge tone="neutral" className="text-[0.66rem]">
+                              {t('vehicles.movements.fuelReturnShort')}:{' '}
+                              {movement.fuel_level
+                                ? t(`vehicles.movements.fuel.${movement.fuel_level}`)
+                                : t('vehicles.movements.notRecorded')}
+                            </Badge>
                             {movement.cleanliness && (
                               <Badge
                                 tone={cleanlinessTone(movement.cleanliness)}
@@ -2776,7 +2832,7 @@ function MovementsPanel({
                     </TableCell>
                     <TableCell className="text-end">
                       {canReturnNow ? (
-                        <Button type="button" size="sm" onClick={onReturn}>
+                        <Button type="button" size="sm" onClick={() => onReturn(movement.id)}>
                           <RotateCcw className="h-3.5 w-3.5" aria-hidden />
                           {t('vehicles.movements.recordReturn')}
                         </Button>

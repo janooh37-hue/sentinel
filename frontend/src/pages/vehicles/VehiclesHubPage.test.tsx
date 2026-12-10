@@ -584,11 +584,16 @@ describe('VehiclesHubPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('places Movements as the first service door linking to /vehicles/movements', async () => {
-    renderPage()
+  it('places Movements as the first service door linking to /vehicles/movements and routes its quick action to plate lookup', async () => {
+    const user = userEvent.setup()
+    let current = ''
+    renderPage('/vehicles', (location) => { current = location })
     const doors = await screen.findByRole('region', { name: 'Vehicle Services' })
     const links = within(doors).getAllByRole('link')
     expect(links[0]).toHaveAttribute('href', '/vehicles/movements')
     expect(links[0]).toHaveTextContent(/Movements/)
+
+    await user.click(within(doors).getByRole('button', { name: i18n.t('vehicles.movements.quickAction') }))
+    await waitFor(() => expect(current).toBe('/vehicles/movements?focus=plate'))
   })
 })

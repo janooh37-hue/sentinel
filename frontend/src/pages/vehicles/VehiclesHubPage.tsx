@@ -19,9 +19,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Car, ChevronRight, ClipboardCopy, DownloadCloud, Plus, Printer, Search } from 'lucide-react'
+import { ArrowLeftRight, Car, ChevronRight, ClipboardCopy, DownloadCloud, Plus, Printer, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { RefreshButton } from '@/components/refresh/RefreshButton'
@@ -60,7 +60,6 @@ import {
   vehicleErrorMessage,
 } from './vehicleUtils'
 import { AddVehicleDialog } from './components/AddVehicleDialog'
-import { CheckOutDialog } from './components/CheckOutDialog'
 import { EvgFetchDialog } from './components/EvgFetchDialog'
 import { MaintenanceContractorSetting } from './components/MaintenanceContractorSetting'
 import { PlateChip } from './components/PlateChip'
@@ -121,6 +120,7 @@ interface VehiclePrintOutput {
 export function VehiclesHubPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { has, isLoading: capabilityLoading } = useCapabilities()
   const canEdit = has('vehicles.edit')
@@ -190,8 +190,13 @@ export function VehiclesHubPage(): React.JSX.Element {
   useEffect(() => {
     const action = actionOverlay.value
     if (!action || capabilityLoading) return
-    if (!canEdit || !['add', 'sites', 'evg', 'checkout', 'fine', 'renew', 'accident', 'maintenance'].includes(action)) actionOverlay.close()
-  }, [actionOverlay.close, actionOverlay.value, canEdit, capabilityLoading])
+    if (action === 'checkout') {
+      if (canEdit) navigate('/vehicles/movements?focus=plate', { replace: true })
+      else actionOverlay.close()
+      return
+    }
+    if (!canEdit || !['add', 'sites', 'evg', 'fine', 'renew', 'accident', 'maintenance'].includes(action)) actionOverlay.close()
+  }, [actionOverlay.close, actionOverlay.value, canEdit, capabilityLoading, navigate])
 
   useEffect(() => {
     if (!renewOverlay.value || capabilityLoading || listQuery.isFetching) return
@@ -412,8 +417,9 @@ export function VehiclesHubPage(): React.JSX.Element {
     unit: string
     action: string
     label: string
+    navigateTo?: string
   }[] = [
-    { artwork: 'vehicle-register', title: t('vehicles.movements.serviceTitle'), to: '/vehicles/movements', count: summary?.vehicles_out, unit: t('vehicles.movements.outUnit'), action: 'checkout', label: t('vehicles.movements.checkOut') },
+    { artwork: 'vehicle-register', title: t('vehicles.movements.serviceTitle'), to: '/vehicles/movements', count: summary?.vehicles_out, unit: t('vehicles.movements.outUnit'), action: 'movements', label: t('vehicles.movements.quickAction'), navigateTo: '/vehicles/movements?focus=plate' },
     { artwork: 'vehicle-fines', title: t('vehicles.finesService'), to: '/vehicles/fines', count: summary?.fines_count, unit: t('vehicles.fines.status.unpaid'), action: 'fine', label: t('vehicles.addFine') },
     { artwork: 'vehicle-licence-renewal', title: t('vehicles.renewService'), to: '/vehicles/renewals', count: summary?.license_attention, unit: t('vehicles.attention'), action: 'renew', label: t('vehicles.renew') },
     { artwork: 'vehicle-accident', title: t('vehicles.accidentService'), to: '/vehicles/accidents', count: summary?.open_accidents, unit: t('vehicles.openStatus'), action: 'accident', label: t('vehicles.newReport') },
@@ -437,8 +443,17 @@ export function VehiclesHubPage(): React.JSX.Element {
             <ChevronRight className="hidden h-4 w-4 text-faint rtl:rotate-180 md:block" aria-hidden />
           </Link>
           {canEdit && (
-            <Button type="button" size="lg" className="h-auto min-h-11 whitespace-normal px-2 text-[0.78rem] md:px-4 md:text-sm" onClick={() => actionOverlay.open(service.action)}>
-              <Plus className="h-4 w-4 shrink-0" aria-hidden />
+            <Button
+              type="button"
+              size="lg"
+              className="h-auto min-h-11 whitespace-normal px-2 text-[0.78rem] md:px-4 md:text-sm"
+              onClick={() => (service.navigateTo ? navigate(service.navigateTo) : actionOverlay.open(service.action))}
+            >
+              {service.navigateTo ? (
+                <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden />
+              ) : (
+                <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              )}
               {service.label}
             </Button>
           )}
@@ -786,9 +801,6 @@ export function VehiclesHubPage(): React.JSX.Element {
             }}
           />
           {/* Mounted per request, so each one starts from its own defaults. */}
-          {actionOverlay.value === 'checkout' && (
-            <CheckOutDialog open onOpenChange={(open) => { if (!open) actionOverlay.close() }} />
-          )}
           {actionOverlay.value === 'fine' && (
             <FineDialog open onOpenChange={(open) => { if (!open) actionOverlay.close() }} />
           )}

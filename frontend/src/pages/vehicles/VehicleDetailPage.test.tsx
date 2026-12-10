@@ -48,6 +48,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
       promoteVehiclePhoto: vi.fn(),
       listVehiclePhotos: vi.fn(),
       uploadVehiclePhoto: vi.fn(),
+      getVehicleMovement: vi.fn(),
     },
   }
 })
@@ -532,7 +533,38 @@ describe('VehicleDetailPage', () => {
     await waitFor(() => expect(current).toBe('/vehicles/101'))
   })
 
-  it('shows per-vehicle movement history and links to the filtered movements register', async () => {
+  it('shows per-vehicle movement history with departure fuel, links to register, and keeps fixed vehicle identity on return', async () => {
+    const user = userEvent.setup()
+    const openMovement = {
+      id: 55,
+      vehicle_id: 101,
+      employee_id: 'G1001',
+      employee_name_ar: 'سائق تجريبي',
+      employee_name_en: 'Test Driver',
+      status: 'out' as const,
+      checked_out_at: '2026-12-10T04:00:00Z',
+      checkout_odometer_km: 12500,
+      checkout_fuel_level: null,
+      checkout_notes: 'Fixed vehicle handover note',
+      checked_out_by_actor: 'ops@test.ae',
+      returned_at: null,
+      return_odometer_km: null,
+      distance_km: null,
+      fuel_level: null,
+      cleanliness: null,
+      condition_status: null,
+      damage_zones: [],
+      return_notes: null,
+      returned_by_actor: null,
+      created_at: '2026-12-10T04:00:00Z',
+      updated_at: null,
+      vehicle_plate_label: '14 \\ 58216',
+      vehicle_type_ar: 'تويوتا كوستر',
+      vehicle_type_en: 'Toyota Coaster',
+      vehicle_site_id: 1,
+      vehicle_archived: false,
+    }
+    vi.mocked(api.getVehicleMovement).mockResolvedValue(openMovement)
     vi.mocked(api.getVehicle).mockResolvedValue(
       baseVehicle({
         availability_status: 'out',
@@ -540,36 +572,7 @@ describe('VehicleDetailPage', () => {
         active_movement_employee_id: 'G1001',
         active_movement_employee_name_en: 'Test Driver',
         active_movement_employee_name_ar: 'سائق تجريبي',
-        movements: [
-          {
-            id: 55,
-            vehicle_id: 101,
-            employee_id: 'G1001',
-            employee_name_ar: 'سائق تجريبي',
-            employee_name_en: 'Test Driver',
-            status: 'out',
-            checked_out_at: '2026-12-10T04:00:00Z',
-            checkout_odometer_km: 12500,
-            checkout_notes: null,
-            checked_out_by_actor: 'ops@test.ae',
-            returned_at: null,
-            return_odometer_km: null,
-            distance_km: null,
-            fuel_level: null,
-            cleanliness: null,
-            condition_status: null,
-            damage_zones: [],
-            return_notes: null,
-            returned_by_actor: null,
-            created_at: '2026-12-10T04:00:00Z',
-            updated_at: null,
-            vehicle_plate_label: '14 \\ 58216',
-            vehicle_type_ar: 'تويوتا كوستر',
-            vehicle_type_en: 'Toyota Coaster',
-            vehicle_site_id: 1,
-            vehicle_archived: false,
-          },
-        ],
+        movements: [openMovement],
       }),
     )
     renderPage('movements')
@@ -577,5 +580,13 @@ describe('VehicleDetailPage', () => {
     const registerLinks = await screen.findAllByRole('link', { name: /View in movements register/i })
     expect(registerLinks.some((link) => link.getAttribute('href') === '/vehicles/movements?vehicle=101')).toBe(true)
     expect(screen.getAllByText('Test Driver').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(0)
+
+    // Opening Record return from VehicleDetailPage preserves the fixed vehicle identity & shows checkout note.
+    const counter = screen.getByRole('region', { name: 'New for this vehicle' })
+    await user.click(within(counter).getByRole('button', { name: 'Record return' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('14 \\ 58216')).toBeInTheDocument()
+    expect(within(dialog).getByText('Fixed vehicle handover note')).toBeInTheDocument()
   })
 })

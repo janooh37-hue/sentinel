@@ -23,7 +23,9 @@ import type {
   VehicleDamageZone,
   VehicleFileRead,
   VehicleFuelLevel,
+  VehicleListItem,
   VehicleMovementStatus,
+  VehicleSiteRead,
 } from '@/lib/api'
 import { formatNumber, isArabic, localized } from '@/lib/language'
 import { parseUtcMs } from '@/lib/time'
@@ -501,6 +503,178 @@ export function parsePlate(
   return { plate_code: match[1] ?? null, plate_number: match[2] }
 }
 
+const PLATE_SEPARATORS = /[\s\\/\-_،,]+/g
+
+function stripLeadingZeros(value: string): string {
+  return value.replace(/^0+(?=\d)/, '')
+}
+
+function plateTokenMatches(candidate: string, query: string): 'exact' | 'prefix' | 'contains' | null {
+  if (!candidate || !query) return null
+  const cRaw = candidate.toLowerCase()
+  const qRaw = query.toLowerCase()
+  const cNoZero = stripLeadingZeros(cRaw)
+  const qNoZero = stripLeadingZeros(qRaw)
+  if (cRaw === qRaw || cNoZero === qNoZero) return 'exact'
+  if (cRaw.startsWith(qRaw) || cNoZero.startsWith(qNoZero)) return 'prefix'
+  if (cRaw.includes(qRaw) || cNoZero.includes(qNoZero)) return 'contains'
+  return null
+}
+
+/**
+ * Plate-first fleet matcher for the quick check-out/return counter.
+ *
+ * Accepts:
+ * - Arabic-Indic (`٠-٩`) and Persian/Extended Arabic-Indic (`۰-۹`) digits
+ * - bare plate numbers (`58216`, `421`)
+ * - full code + number with separators (`14 \ 58216`, `14/58216`, `14-58216`, `14 58216`)
+ * - full code + number without separators (`1458216`, `5421`, `0500421`)
+ * - leading zeroes in code or number (`05 / 00421` matched by `5/421`, `0421`, `421`)
+ * - duplicate bare plate numbers across different codes/types/sites (all returned)
+ * - vehicle type / site / active custodian text when non-digit letters are typed
+ */
+export function matchFleetVehiclesByPlate(
+  vehicles: readonly VehicleListItem[],
+  rawQuery: string,
+  sitesById?: ReadonlyMap<number, VehicleSiteRead>,
+): VehicleListItem[] {
+  const normalized = normalizeDigits(rawQuery).trim()
+  if (!normalized) return []
+
+  const lower = normalized.toLowerCase()
+  const tokens = normalized
+    .split(PLATE_SEPARATORS)
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean)
+  const compact = normalized.replace(PLATE_SEPARATORS, '').toLowerCase()
+  const compactNoZero = stripLeadingZeros(compact)
+  const hasLetters = /[^\d\s\\/\-_،,.]/.test(normalized)
+
+  const scored: { vehicle: VehicleListItem; score: number }[] = []
+
+  for (const vehicle of vehicles) {
+    const code = normalizeDigits(vehicle.plate_code ?? '').trim().toLowerCase()
+    const number = normalizeDigits(vehicle.plate_number).trim().toLowerCase()
+    const codeNoZero = stripLeadingZeros(code)
+    const numberNoZero = stripLeadingZeros(number)
+    const labelCompact = normalizeDigits(vehicle.plate_label || plateLabel(vehicle))
+      .replace(PLATE_SEPARATORS, '')
+      .toLowerCase()
+
+    const compactForms = Array.from(
+      new Set(
+        [
+          `${code}${number}`,
+          `${codeNoZero}${number}`,
+          `${code}${numberNoZero}`,
+          `${codeNoZero}${numberNoZero}`,
+          labelCompact,
+        ].filter(Boolean),
+      ),
+    )
+
+    let bestScore = 0
+
+    // 1. Two-part code + number query (with separator, e.g. `14/58216`, `05 421`, `14 582`)
+    if (tokens.length === 2) {
+      const [first, second] = tokens
+      const codeExact = Boolean(code) && (code === first || codeNoZero === stripLeadingZeros(first))
+      const numMatch = plateTokenMatches(number, second)
+      if (codeExact && numMatch === 'exact') {
+        bestScore = Math.max(bestScore, 100)
+      } else if (codeExact && numMatch === 'prefix') {
+        bestScore = Math.max(bestScore, 78)
+      } else if (codeExact && numMatch === 'contains') {
+        bestScore = Math.max(bestScore, 55)
+      }
+
+      // Tolerate RTL reversed input (`58216 14`) when code and number are distinct.
+      if (bestScore === 0 && code) {
+        const revCodeExact = code === second || codeNoZero === stripLeadingZeros(second)
+        const revNumMatch = plateTokenMatches(number, first)
+        if (revCodeExact && revNumMatch === 'exact') {
+          bestScore = Math.max(bestScore, 85)
+        } else if (revCodeExact && revNumMatch === 'prefix') {
+          bestScore = Math.max(bestScore, 65)
+        }
+      }
+    }
+
+    // 2. Single-token / compact queries (bare plate number or concatenated code+number)
+    if (tokens.length <= 1 && compact) {
+      // Exact full concatenated code+number (only counts as full when vehicle actually has a code)
+      if (code && compactForms.some((form) => form === compact || stripLeadingZeros(form) === compactNoZero)) {
+        bestScore = Math.max(bestScore, 100)
+      }
+
+      // Bare plate number match (exact / prefix / contains, leading-zero tolerant)
+      const numMatch = plateTokenMatches(number, compact)
+      if (numMatch === 'exact') {
+        bestScore = Math.max(bestScore, 90)
+      } else if (numMatch === 'prefix') {
+        bestScore = Math.max(bestScore, 62)
+      } else if (numMatch === 'contains') {
+        bestScore = Math.max(bestScore, 45)
+      }
+
+      // Exact plate code match (e.g. searching `14` finds vehicles with code `14`)
+      if (code && (code === compact || codeNoZero === compactNoZero)) {
+        bestScore = Math.max(bestScore, 48)
+      }
+
+      // Concatenated prefix/substring (e.g. `14582` -> `14 \ 58216`)
+      if (code && compact.length >= 2) {
+        if (compactForms.some((form) => form.startsWith(compact) || stripLeadingZeros(form).startsWith(compactNoZero))) {
+          bestScore = Math.max(bestScore, 60)
+        } else if (compactForms.some((form) => form.includes(compact))) {
+          bestScore = Math.max(bestScore, 30)
+        }
+      }
+    }
+
+    // 3. Secondary text search (vehicle type, site, active custodian) when non-digit letters are typed
+    if (bestScore === 0 && hasLetters) {
+      const site = sitesById?.get(vehicle.site_id)
+      const haystack = [
+        vehicle.type_en,
+        vehicle.type_ar,
+        vehicle.class_en,
+        vehicle.class_ar,
+        site?.name_en,
+        site?.name_ar,
+        vehicle.active_movement_employee_id,
+        vehicle.active_movement_employee_name_en,
+        vehicle.active_movement_employee_name_ar,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (haystack.includes(lower)) {
+        bestScore = 15
+      }
+    }
+
+    if (bestScore > 0) {
+      scored.push({ vehicle, score: bestScore })
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    const numCmp = a.vehicle.plate_number.localeCompare(b.vehicle.plate_number, 'en', {
+      numeric: true,
+    })
+    if (numCmp !== 0) return numCmp
+    const codeCmp = (a.vehicle.plate_code ?? '').localeCompare(b.vehicle.plate_code ?? '', 'en', {
+      numeric: true,
+    })
+    if (codeCmp !== 0) return codeCmp
+    return a.vehicle.id - b.vehicle.id
+  })
+
+  return scored.map((entry) => entry.vehicle)
+}
+
 // ── Fixed option lists ──────────────────────────────────────────────────────
 
 interface VehicleClassCatalog {
@@ -563,6 +737,7 @@ export const VEHICLE_QUERY_KEYS = {
   odometer: (month?: string) => month ? ['vehicle-odometer', month] as const : ['vehicle-odometer'] as const,
   movements: (params?: Record<string, unknown>) =>
     params ? (['vehicle-movements', params] as const) : (['vehicle-movements'] as const),
+  movement: (movementId: number) => ['vehicle-movement', movementId] as const,
 }
 
 export type VehicleRegister = 'fines' | 'accidents' | 'maintenance' | 'sites' | 'odometer' | 'movements'
@@ -589,6 +764,9 @@ export function invalidateVehicleQueries(
   }
   if (options.registers?.includes('maintenance')) {
     void queryClient.invalidateQueries({ queryKey: VEHICLE_QUERY_KEYS.odometer() })
+  }
+  if (options.registers?.includes('movements')) {
+    void queryClient.invalidateQueries({ queryKey: ['vehicle-movement'] })
   }
 }
 
