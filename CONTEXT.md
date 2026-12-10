@@ -433,8 +433,82 @@ _Avoid_: Run, session, test pass
 
 **Friction finding**:
 One observed UX obstacle from a Walk, raised as a single issue attributed to
-the Walker.
+the Walker. It never enters the Feedback inbox; it is not a Feedback submission.
 _Avoid_: Bug report, UX ticket, finding batch
+
+### App feedback
+
+**Feedback submission**:
+A message a signed-in user sends from inside the app about the app itself: a
+Problem, an Improvement, or a Help question. It is private to its Submitter and
+the owner.
+_Avoid_: Ticket, issue, report, request, Friction finding
+
+**Submitter**:
+The user who sent a Feedback submission and follows its status.
+_Avoid_: Reporter (taken by Fleet reporter and the inmate reporter role), requester
+
+**Problem**:
+A Feedback submission saying the app does not behave as the Submitter expected.
+_Avoid_: Bug, error report, incident
+
+**Improvement**:
+A Feedback submission asking the app to do something it does not do yet.
+_Avoid_: Feature request, suggestion, request
+
+**Help question**:
+A Feedback submission asking how to do something in the app, often answered by
+pointing to a feature that already exists or to the access process.
+_Avoid_: Support ticket, question
+
+**Feedback status**:
+Where a Feedback submission stands, as its Submitter sees it: Received, Waiting
+for your reply, Planned, Awaiting rollout, Resolved, or Closed. Engineering
+stages are not Feedback statuses.
+_Avoid_: Stage, pending, in progress, queued
+
+**Awaiting rollout**:
+The Feedback status of a submission whose fix is merged but not yet running in
+production.
+_Avoid_: Done, fixed, merged
+
+**Resolved**:
+The Feedback status of a submission whose fix is running in production, or whose
+Help question is answered. A merged fix or a closed GitHub issue is not enough.
+_Avoid_: Closed, completed, merged
+
+**Closed**:
+The Feedback status of a submission that ended without a fix, always with a
+Closure reason.
+_Avoid_: Rejected, declined, resolved
+
+**Closure reason**:
+Why a Feedback submission was Closed: Already available, Not planned, Withdrawn,
+or Not about the app.
+_Avoid_: Resolution, verdict
+
+**Related submission**:
+A link between two Feedback submissions that the owner believes share one cause.
+Each keeps its own conversation and Submitter, and the link can be undone.
+_Avoid_: Duplicate, merged submission
+
+**Reply**:
+An owner message on a Feedback submission that its Submitter reads.
+_Avoid_: Comment, note
+
+**Owner note**:
+An owner-only remark on a Feedback submission that its Submitter never sees.
+_Avoid_: Comment, internal reply
+
+**Feedback inbox**:
+The owner's queue of Feedback submissions.
+_Avoid_: Triage queue, support desk, issue list
+
+**Engineering brief**:
+A rewritten, de-identified description of the work behind one or more Feedback
+submissions, published as a GitHub issue. It never contains a Submitter's words,
+names, or screenshots.
+_Avoid_: Exported submission, mirrored issue, ticket
 
 ## Implementation mappings
 
