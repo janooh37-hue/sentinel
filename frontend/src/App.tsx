@@ -25,6 +25,7 @@ import { AuthProvider } from '@/lib/AuthProvider'
 import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
+import { FEEDBACK_MANAGE_CAP } from '@/lib/feedback'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useHomeScreenIconNotice } from '@/lib/useHomeScreenIconNotice'
 import { useIsMobile } from '@/lib/useIsMobile'
@@ -50,6 +51,7 @@ import {
   loadDebugConsolePage,
   loadEmployeesOrgTreePage,
   loadExpiryPage,
+  loadFeedbackInboxPage,
   loadPermissionsPage,
   loadIntakePage,
   loadLeavesPage,
@@ -144,6 +146,7 @@ const PermissionsPage = lazy(loadPermissionsPage)
 const SecretClearancePage = lazy(() => import('@/pages/access/SecretClearancePage').then((m) => ({ default: m.SecretClearancePage })))
 const DebugConsolePage = lazy(loadDebugConsolePage)
 const ExpiryPage = lazy(loadExpiryPage)
+const FeedbackInboxPage = lazy(loadFeedbackInboxPage)
 const IntakePage = lazy(loadIntakePage)
 const DutyLocationsPage = lazy(loadDutyLocationsPage)
 const ScanInboxPage = lazy(loadScanInboxPage)
@@ -732,6 +735,14 @@ function Shell(): React.JSX.Element {
                 element={
                   <RequireCapability cap="users.manage">
                     <AccessRequestsPage />
+                  </RequireCapability>
+                }
+              />
+              <Route
+                path="/feedback-inbox/:id?"
+                element={
+                  <RequireCapability cap={FEEDBACK_MANAGE_CAP}>
+                    <FeedbackInboxPage />
                   </RequireCapability>
                 }
               />

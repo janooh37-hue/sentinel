@@ -9773,6 +9773,133 @@
       "not_planned": "Not planned",
       "not_about_the_app": "Not about the app",
       "withdrawn": "Withdrawn"
+    },
+    "inbox": {
+      "title": "Feedback inbox",
+      "eyebrow": "App feedback",
+      "total_one": "{{count}} submission",
+      "total_other": "{{count}} submissions",
+      "filters": {
+        "title": "Filter feedback",
+        "button": "Filters",
+        "search": "Search summary, description or ref",
+        "status": "Status",
+        "kind": "Kind",
+        "allStatuses": "All statuses",
+        "allKinds": "All kinds",
+        "unread": "Unread only",
+        "route": "Route pattern",
+        "clear": "Clear filters"
+      },
+      "empty": "No feedback yet",
+      "emptyFiltered": "No feedback matches these filters",
+      "loadError": "Couldn't load the Feedback inbox",
+      "unread": "Unread",
+      "stopsWork": "Stops work",
+      "selectPrompt": "Choose a submission to read it",
+      "back": "Feedback inbox",
+      "submitter": "Submitter",
+      "unknownUser": "Unknown user",
+      "sent": "Sent",
+      "lastActivity": "Last activity",
+      "description": "Description",
+      "context": {
+        "title": "Technical details",
+        "route": "Route pattern",
+        "language": "App language",
+        "languages": {
+          "en": "English",
+          "ar": "Arabic"
+        },
+        "viewport": "Screen size",
+        "commit": "App version",
+        "userAgent": "Browser",
+        "crashReport": "Crash report",
+        "error": "Error message"
+      },
+      "timeline": {
+        "title": "Conversation",
+        "empty": "No messages yet",
+        "submitter": "Submitter",
+        "reply": "Reply",
+        "ownerNote": "Owner note",
+        "ownerNoteHint": "Never shown to the Submitter",
+        "statusChange": "Status changed",
+        "link": "Link shown to the Submitter"
+      },
+      "composer": {
+        "mode": "Message type",
+        "reply": "Reply",
+        "ownerNote": "Owner note",
+        "replyHint": "The Submitter reads this and is notified.",
+        "noteHint": "Only feedback managers see this. The Submitter never does.",
+        "body": "Message",
+        "link": "In-app link (optional)",
+        "linkHint": "Shown to the Submitter as a button. For example:",
+        "linkInvalid": "Enter an in-app path that starts with a single / and has no spaces.",
+        "sendReply": "Send reply",
+        "saveNote": "Save owner note",
+        "sent": "Reply sent",
+        "saved": "Owner note saved"
+      },
+      "status": {
+        "title": "Status",
+        "label": "Feedback status",
+        "reason": "Closure reason",
+        "reasonPlaceholder": "Choose a closure reason",
+        "reasonRequired": "Closing needs a closure reason.",
+        "save": "Update status",
+        "saved": "Status updated"
+      },
+      "related": {
+        "title": "Related submissions",
+        "hint": "Each keeps its own status and conversation. The Submitter only sees that theirs is tracked together with another.",
+        "empty": "No related submissions",
+        "find": "Find by ref",
+        "findPlaceholder": "FB-0042",
+        "search": "Find",
+        "noMatch": "No other submission matches",
+        "link": "Link",
+        "linkRef": "Link {{ref}}",
+        "unlink": "Unlink {{ref}}",
+        "linked": "Submissions linked",
+        "unlinked": "Link removed"
+      },
+      "briefs": {
+        "title": "Engineering briefs",
+        "hint": "GitHub issues written for this work. Never put the Submitter's words or name in them.",
+        "empty": "No Engineering brief links yet",
+        "issueNumber": "Issue number",
+        "url": "GitHub link",
+        "urlInvalid": "Enter a link that starts with",
+        "add": "Add link",
+        "open": "Open issue {{number}} on GitHub",
+        "remove": "Remove the link to issue {{number}}",
+        "added": "Brief link added",
+        "removed": "Brief link removed",
+        "copyTemplate": "Copy brief template",
+        "copyHint": "Copies the kind, route pattern and app version only, never the Submitter's words or name.",
+        "copied": "Brief template copied",
+        "copyFailed": "Couldn't copy the brief template"
+      },
+      "errors": {
+        "FEEDBACK_NOT_FOUND": "This submission no longer exists.",
+        "FEEDBACK_SELF_LINK": "A submission can't be related to itself.",
+        "FEEDBACK_ALREADY_RELATED": "These submissions are already related.",
+        "FEEDBACK_RELATION_NOT_FOUND": "These submissions are no longer related.",
+        "FEEDBACK_STATUS_UNCHANGED": "The status is already set.",
+        "FEEDBACK_CLOSURE_REASON_REQUIRED": "Closing needs a closure reason.",
+        "FEEDBACK_BRIEF_EXISTS": "This brief link is already recorded.",
+        "FEEDBACK_BRIEF_NOT_FOUND": "This brief link was already removed."
+      }
+    },
+    "bell": {
+      "inboxTitle": "Feedback inbox",
+      "inboxCount_one": "{{count}} unread submission",
+      "inboxCount_other": "{{count}} unread submissions",
+      "mineTitle": "My feedback",
+      "mineCount_one": "{{count}} submission has an update",
+      "mineCount_other": "{{count}} submissions have an update"
     }
   }
 }
