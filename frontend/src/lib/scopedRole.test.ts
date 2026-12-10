@@ -48,3 +48,17 @@ describe('unchanged inmate shell', () => {
     expect(scopedDestinations('inmate_reporter', () => true)).toEqual(['/', '/services', '/books'])
   })
 })
+
+describe('My feedback in both scoped shells', () => {
+  it.each(['inmate_reporter', 'fleet_reporter'] as const)('allows the list and a submission for the %s', (role) => {
+    for (const path of ['/feedback', '/feedback/', '/feedback/42']) {
+      expect(scopedRouteAllowed(role, path, noCapabilities)).toBe(true)
+    }
+  })
+
+  it.each(['inmate_reporter', 'fleet_reporter'] as const)('keeps the Feedback inbox and other paths closed for the %s', (role) => {
+    for (const path of ['/feedback-inbox', '/feedback-inbox/42', '/feedback/abc', '/feedback/42/edit']) {
+      expect(scopedRouteAllowed(role, path, () => true)).toBe(false)
+    }
+  })
+})
