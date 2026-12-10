@@ -106,7 +106,7 @@ jobs:
         if: needs.scope.outputs.backend == 'shared'
         env:
           GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
-        run: pytest backend/tests/test_capability_references.py backend/tests/test_attendance_verdict_contract.py
+        run: pytest backend/tests/test_capability_references.py backend/tests/test_attendance_verdict_contract.py backend/tests/test_feedback_push_labels.py
       - name: No repo data/ created
         run: test ! -e data
 

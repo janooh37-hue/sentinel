@@ -786,7 +786,7 @@ def test_push_copy_names_only_ref_kind_and_status(
                 "GSSG Manager",
                 f"Update on your feedback: Closed · Not planned\n{ref} · Problem",
             ),
-            "ar": ("GSSG Manager", f"حالة ملاحظتك: مغلقة · غير مخطط لها\n{ref} · مشكلة"),
+            "ar": ("GSSG Manager", f"تحديث على ملاحظتك: مغلقة · غير مخطط لها\n{ref} · مشكلة"),
         },
     ]
     assert "SECRET" not in json.dumps(pushes)

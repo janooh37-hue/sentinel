@@ -9775,6 +9775,7 @@
       "withdrawn": "Withdrawn"
     },
     "inbox": {
+      "statusWaitingForSubmitter": "Waiting for the Submitter's reply",
       "title": "Feedback inbox",
       "eyebrow": "App feedback",
       "total_one": "{{count}} submission",

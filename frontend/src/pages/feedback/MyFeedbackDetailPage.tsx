@@ -17,8 +17,14 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, apiErrorMessage } from '@/lib/api'
-import { BODY_MAX, FEEDBACK_MINE_KEY, feedbackApi, type FeedbackMineDetail, type FeedbackMineEvent } from '@/lib/feedback'
-import { parseUtcMs } from '@/lib/time'
+import {
+  BODY_MAX,
+  FEEDBACK_MINE_KEY,
+  feedbackApi,
+  formatFeedbackTime,
+  type FeedbackMineDetail,
+  type FeedbackMineEvent,
+} from '@/lib/feedback'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { NotFoundPage } from '@/pages/NotFoundPage'
@@ -48,9 +54,6 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
       return detail
     },
     retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
-  })
-  const date = new Intl.DateTimeFormat(i18n.language, {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', numberingSystem: 'latn',
   })
 
   function settle(detail: FeedbackMineDetail): void {
@@ -109,11 +112,11 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
         <h2 id="feedback-timeline" className="sr-only">{t('feedback.mine.timeline')}</h2>
         <ol className="flex flex-col gap-3">
           <li>
-            <Message author={t('feedback.mine.you')} time={date.format(parseUtcMs(detail.created_at))} body={detail.body} mine />
+            <Message author={t('feedback.mine.you')} time={formatFeedbackTime(detail.created_at, i18n.language)} body={detail.body} mine />
           </li>
           {detail.events.map((event) => (
             <li key={event.id}>
-              <TimelineEvent event={event} time={date.format(parseUtcMs(event.created_at))} />
+              <TimelineEvent event={event} time={formatFeedbackTime(event.created_at, i18n.language)} />
             </li>
           ))}
         </ol>

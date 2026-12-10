@@ -14,17 +14,13 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiErrorMessage } from '@/lib/api'
-import { FEEDBACK_MINE_KEY, feedbackApi } from '@/lib/feedback'
-import { parseUtcMs } from '@/lib/time'
+import { FEEDBACK_MINE_KEY, feedbackApi, formatFeedbackTime } from '@/lib/feedback'
 
 import { FeedbackStatusBadge } from './FeedbackStatusBadge'
 
 export function MyFeedbackPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const query = useQuery({ queryKey: FEEDBACK_MINE_KEY, queryFn: () => feedbackApi.listMine() })
-  const date = new Intl.DateTimeFormat(i18n.language, {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', numberingSystem: 'latn',
-  })
   const items = query.data ?? []
 
   return (
@@ -85,7 +81,7 @@ export function MyFeedbackPage(): React.JSX.Element {
                     {item.summary}
                   </span>
                   <span className="text-[0.75em] text-muted-foreground">
-                    {t('feedback.mine.updated', { date: date.format(parseUtcMs(item.activity_at)) })}
+                    {t('feedback.mine.updated', { date: formatFeedbackTime(item.activity_at, i18n.language) })}
                   </span>
                 </Link>
               </li>

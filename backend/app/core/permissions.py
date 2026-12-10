@@ -608,8 +608,8 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "Read every Feedback submission in the Feedback inbox, reply, add owner notes, "
         "set statuses, link related submissions and record engineering brief links.",
         "قراءة جميع ملاحظات التطبيق في صندوق الملاحظات، والرد عليها، وتغيير حالاتها، "
-        "وربط الملاحظات ذات الصلة، وإضافة مذكرات داخلية لا يراها المرسل، "
-        "وتسجيل روابط الملخصات الهندسية.",
+        "وربط الملاحظات ذات الصلة، وإضافة مذكرات داخلية لا يراها مقدّم الملاحظة، "
+        "وتسجيل روابط الموجزات الهندسية.",
         sensitive=True,
         requestable=False,
     ),

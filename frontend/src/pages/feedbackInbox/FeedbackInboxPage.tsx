@@ -32,7 +32,7 @@ import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import { FeedbackInboxDetail } from './FeedbackInboxDetail'
-import { INBOX_LIST_KEY, STATUS_TONE, formatShort, pickName, statusLabel } from './inboxModel'
+import { INBOX_LIST_KEY, STATUS_TONE, formatShort, inboxStatusText, pickName, statusLabel } from './inboxModel'
 
 const SELECT = cn(NATIVE_SELECT, 'w-full pointer-coarse:min-h-[44px]')
 
@@ -84,7 +84,7 @@ export function FeedbackInboxPage(): React.JSX.Element {
           <option value="">{t('feedback.inbox.filters.allStatuses')}</option>
           {FEEDBACK_STATUSES.map((value) => (
             <option key={value} value={value}>
-              {t(`feedback.status.${value}`)}
+              {inboxStatusText(t, value)}
             </option>
           ))}
         </select>

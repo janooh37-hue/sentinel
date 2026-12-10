@@ -83,7 +83,7 @@ def submitter_messages(
             reason_en, reason_ar = CLOSURE_LABELS[row.closure_reason]
             status_en, status_ar = f"{status_en} · {reason_en}", f"{status_ar} · {reason_ar}"
         head_en = f"Update on your feedback: {status_en}"
-        head_ar = f"حالة ملاحظتك: {status_ar}"
+        head_ar = f"تحديث على ملاحظتك: {status_ar}"
     return {"en": (_TITLE, f"{head_en}\n{line_en}"), "ar": (_TITLE, f"{head_ar}\n{line_ar}")}
 
 
