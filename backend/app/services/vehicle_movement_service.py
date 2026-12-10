@@ -2,7 +2,7 @@
 
 Owns the operational custody workflow for fleet vehicles:
 - Check-out of an active available vehicle to an existing responsible employee
-  with out timestamp and starting odometer reading.
+  with out timestamp, starting odometer reading, and starting fuel level.
 - Atomic return-once with return timestamp, closing odometer, distance driven,
   fuel tank level, cleanliness, and exterior condition / damage-zone marks.
 - Chronological nonoverlap, monotonic movement mileage, timestamp bounds,
@@ -14,6 +14,7 @@ Kept strictly independent from the monthly odometer register
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
@@ -42,6 +43,60 @@ MIN_MOVEMENT_YEAR = 2000
 MAX_MOVEMENT_YEAR = 2100
 
 MovementStatusFilter = Literal["all", "out", "returned"]
+
+_BIDI_MARKS = str.maketrans(
+    "",
+    "",
+    "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069",
+)
+_WHITESPACE_RE = re.compile(r"\s+")
+_SEPARATED_PLATE_QUERY_RE = re.compile(
+    r"^(\d{1,3})\s*(?:[\\/\-\u2013\u2014\u2212|\uff0f\uff3c\u2044]\s*|\s+)(\d{0,6})$"
+)
+
+
+def _normalize_search_text(value: str) -> str:
+    cleaned = normalize_arabic_digits(value.translate(_BIDI_MARKS))
+    return _WHITESPACE_RE.sub(" ", cleaned).strip().casefold()
+
+
+def _plate_matches_query(vehicle: Vehicle, normalized_query: str) -> bool:
+    code = _normalize_search_text(vehicle.plate_code or "")
+    number = _normalize_search_text(vehicle.plate_number or "")
+    if not code:
+        return False
+
+    separated = _SEPARATED_PLATE_QUERY_RE.match(normalized_query)
+    if separated is not None:
+        q_code, q_number = separated.group(1), separated.group(2)
+        return code == q_code and (not q_number or q_number in number)
+
+    if normalized_query.isdigit():
+        return f"{code}{number}".startswith(normalized_query)
+
+    return False
+
+
+def _movement_matches_query(row: VehicleMovement, needle: str) -> bool:
+    haystack = _normalize_search_text(
+        " ".join(
+            value
+            for value in (
+                vehicle_service.plate_label(row.vehicle),
+                row.vehicle.plate_code,
+                row.vehicle.plate_number,
+                row.vehicle.type_ar,
+                row.vehicle.type_en,
+                row.employee_id,
+                row.employee.name_ar if row.employee is not None else None,
+                row.employee.name_en if row.employee is not None else None,
+                row.checkout_notes,
+                row.return_notes,
+            )
+            if value
+        )
+    )
+    return needle in haystack or _plate_matches_query(row.vehicle, needle)
 
 
 def _normalize_timestamp(
@@ -194,30 +249,8 @@ def list_movements(
         .all()
     )
 
-    if q and (needle := normalize_arabic_digits(q.strip()).casefold()):
-        rows = [
-            row
-            for row in rows
-            if needle
-            in normalize_arabic_digits(
-                " ".join(
-                    value
-                    for value in (
-                        vehicle_service.plate_label(row.vehicle),
-                        row.vehicle.plate_code,
-                        row.vehicle.plate_number,
-                        row.vehicle.type_ar,
-                        row.vehicle.type_en,
-                        row.employee_id,
-                        row.employee.name_ar if row.employee is not None else None,
-                        row.employee.name_en if row.employee is not None else None,
-                        row.checkout_notes,
-                        row.return_notes,
-                    )
-                    if value
-                )
-            ).casefold()
-        ]
+    if q and (needle := _normalize_search_text(q)):
+        rows = [row for row in rows if _movement_matches_query(row, needle)]
     return rows
 
 
@@ -301,6 +334,7 @@ def checkout_vehicle(
         status="out",
         checked_out_at=checked_out_at,
         checkout_odometer_km=payload.checkout_odometer_km,
+        checkout_fuel_level=payload.checkout_fuel_level,
         checkout_notes=payload.checkout_notes,
         checked_out_by_user_id=user_id,
         checked_out_by_actor=actor,
@@ -344,6 +378,7 @@ def checkout_vehicle(
             "employee_id": employee.id,
             "checked_out_at": checked_out_at.replace(tzinfo=UTC).isoformat(),
             "checkout_odometer_km": payload.checkout_odometer_km,
+            "checkout_fuel_level": payload.checkout_fuel_level,
         },
         ensure_ascii=True,
     )

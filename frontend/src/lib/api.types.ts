@@ -21372,6 +21372,8 @@ export interface components {
             active_movement_checked_out_at?: string | null;
             /** Active Movement Odometer Km */
             active_movement_odometer_km?: number | null;
+            /** Active Movement Checkout Fuel Level */
+            active_movement_checkout_fuel_level?: ("empty" | "quarter" | "half" | "three_quarters" | "full") | null;
             /** Last Movement Odometer Km */
             last_movement_odometer_km?: number | null;
         };
@@ -21530,6 +21532,11 @@ export interface components {
             checked_out_at: string;
             /** Checkout Odometer Km */
             checkout_odometer_km: number;
+            /**
+             * Checkout Fuel Level
+             * @enum {string}
+             */
+            checkout_fuel_level: "empty" | "quarter" | "half" | "three_quarters" | "full";
             /** Checkout Notes */
             checkout_notes?: string | null;
         };
@@ -21557,6 +21564,8 @@ export interface components {
             checked_out_at: string;
             /** Checkout Odometer Km */
             checkout_odometer_km: number;
+            /** Checkout Fuel Level */
+            checkout_fuel_level?: ("empty" | "quarter" | "half" | "three_quarters" | "full") | null;
             /** Checkout Notes */
             checkout_notes?: string | null;
             /** Checked Out By Actor */
@@ -21808,6 +21817,8 @@ export interface components {
             active_movement_checked_out_at?: string | null;
             /** Active Movement Odometer Km */
             active_movement_odometer_km?: number | null;
+            /** Active Movement Checkout Fuel Level */
+            active_movement_checkout_fuel_level?: ("empty" | "quarter" | "half" | "three_quarters" | "full") | null;
             /** Last Movement Odometer Km */
             last_movement_odometer_km?: number | null;
             /** Contract Note Ar */

@@ -331,6 +331,9 @@ def to_list_item(
             "active_movement_odometer_km": (
                 open_movement.checkout_odometer_km if open_movement is not None else None
             ),
+            "active_movement_checkout_fuel_level": (
+                open_movement.checkout_fuel_level if open_movement is not None else None
+            ),
             "last_movement_odometer_km": last_movement_odometer_km,
         }
     )

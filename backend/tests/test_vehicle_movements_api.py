@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -20,6 +21,7 @@ from app.db.models import (
     User,
     UserPermission,
     Vehicle,
+    VehicleMovement,
     VehicleOdometerReading,
     VehicleSite,
 )
@@ -96,6 +98,7 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
             "employee_id": employee.id,
             "checked_out_at": out_time.isoformat(),
             "checkout_odometer_km": 15200,
+            "checkout_fuel_level": "full",
             "checkout_notes": "Synthetic site patrol",
         },
     )
@@ -106,6 +109,8 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
     assert checked_out["employee_id"] == employee.id
     assert checked_out["employee_name_en"] == "Synthetic Driver"
     assert checked_out["checkout_odometer_km"] == 15200
+    assert checked_out["checkout_fuel_level"] == "full"
+    assert checked_out["fuel_level"] is None
     assert checked_out["checked_out_by_actor"] == "fleet-editor@test.ae"
     assert checked_out["returned_at"] is None
     assert checked_out["distance_km"] is None
@@ -122,12 +127,30 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
     assert list_item["active_movement_id"] == checked_out["id"]
     assert list_item["active_movement_employee_id"] == employee.id
     assert list_item["active_movement_employee_name_en"] == "Synthetic Driver"
+    assert list_item["active_movement_employee_name_ar"] == "سائق تجريبي"
+    assert list_item["active_movement_checked_out_at"] is not None
+    assert list_item["active_movement_odometer_km"] == 15200
+    assert list_item["active_movement_checkout_fuel_level"] == "full"
 
     detail_res = client.get(f"/api/v1/vehicles/{vehicle.id}")
     assert detail_res.status_code == 200
     detail = detail_res.json()
     assert detail["availability_status"] == "out"
+    assert detail["active_movement_checkout_fuel_level"] == "full"
     assert len(detail["movements"]) == 1
+    assert detail["movements"][0]["checkout_fuel_level"] == "full"
+    assert detail["movements"][0]["fuel_level"] is None
+
+    # Both movement read paths expose checkout_fuel_level while out.
+    register_out = client.get("/api/v1/vehicles/movements", params={"status": "out"}).json()
+    assert len(register_out) == 1
+    assert register_out[0]["checkout_fuel_level"] == "full"
+    assert register_out[0]["fuel_level"] is None
+
+    per_vehicle_out = client.get(f"/api/v1/vehicles/{vehicle.id}/movements").json()
+    assert len(per_vehicle_out) == 1
+    assert per_vehicle_out[0]["checkout_fuel_level"] == "full"
+    assert per_vehicle_out[0]["fuel_level"] is None
 
     # 3. Return the vehicle with full assessment and damaged zones.
     return_res = client.post(
@@ -147,6 +170,7 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
     assert returned["status"] == "returned"
     assert returned["return_odometer_km"] == 15340
     assert returned["distance_km"] == 140
+    assert returned["checkout_fuel_level"] == "full"
     assert returned["fuel_level"] == "three_quarters"
     assert returned["cleanliness"] == "acceptable"
     assert returned["condition_status"] == "damaged"
@@ -165,6 +189,13 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
     per_vehicle = client.get(f"/api/v1/vehicles/{vehicle.id}/movements").json()
     assert len(per_vehicle) == 1
     assert per_vehicle[0]["id"] == checked_out["id"]
+    assert per_vehicle[0]["checkout_fuel_level"] == "full"
+    assert per_vehicle[0]["fuel_level"] == "three_quarters"
+
+    register_all = client.get("/api/v1/vehicles/movements").json()
+    assert len(register_all) == 1
+    assert register_all[0]["checkout_fuel_level"] == "full"
+    assert register_all[0]["fuel_level"] == "three_quarters"
 
     for query in ("٥٨٢١٦", "G۱۰۰۱"):  # noqa: RUF001 - operator-entered digits
         response = client.get("/api/v1/vehicles/movements", params={"q": query})
@@ -180,6 +211,13 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
     )
     assert [entry.action for entry in audits] == ["vehicle.checked_out", "vehicle.returned"]
     assert all(entry.actor == "fleet-editor@test.ae" for entry in audits)
+    assert audits[0].payload is not None
+    assert audits[1].payload is not None
+    checkout_audit = json.loads(audits[0].payload)
+    return_audit = json.loads(audits[1].payload)
+    assert checkout_audit["checkout_fuel_level"] == "full"
+    assert checkout_audit["checkout_odometer_km"] == 15200
+    assert return_audit["fuel_level"] == "three_quarters"
 
     # 7. Monthly mileage register remains strictly separate.
     assert api_db.scalars(select(VehicleOdometerReading)).all() == []
@@ -216,6 +254,7 @@ def test_movement_permissions(api_db: Session) -> None:
         "employee_id": employee.id,
         "checked_out_at": out_time,
         "checkout_odometer_km": 1000,
+        "checkout_fuel_level": "half",
     }
 
     # No vehicles.view -> 403 on reads.
@@ -268,6 +307,7 @@ def test_conflicts_validations_and_archive_interaction(api_db: Session) -> None:
             "employee_id": "G9999",
             "checked_out_at": t1.isoformat(),
             "checkout_odometer_km": 5000,
+            "checkout_fuel_level": "three_quarters",
         },
     )
     assert bad_emp.status_code == 404
@@ -281,6 +321,7 @@ def test_conflicts_validations_and_archive_interaction(api_db: Session) -> None:
             "employee_id": employee.id,
             "checked_out_at": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
             "checkout_odometer_km": 5000,
+            "checkout_fuel_level": "three_quarters",
         },
     )
     assert future_res.status_code == 422
@@ -294,6 +335,7 @@ def test_conflicts_validations_and_archive_interaction(api_db: Session) -> None:
             "employee_id": employee.id,
             "checked_out_at": t1.isoformat(),
             "checkout_odometer_km": 5000,
+            "checkout_fuel_level": "three_quarters",
         },
     )
     assert first.status_code == 201
@@ -307,6 +349,7 @@ def test_conflicts_validations_and_archive_interaction(api_db: Session) -> None:
             "employee_id": employee.id,
             "checked_out_at": t2.isoformat(),
             "checkout_odometer_km": 5000,
+            "checkout_fuel_level": "three_quarters",
         },
     )
     assert competing.status_code == 409
@@ -415,6 +458,7 @@ def test_conflicts_validations_and_archive_interaction(api_db: Session) -> None:
             "employee_id": employee.id,
             "checked_out_at": (t2 - timedelta(minutes=5)).isoformat(),
             "checkout_odometer_km": 5050,
+            "checkout_fuel_level": "full",
         },
     )
     assert overlap_res.status_code == 409
@@ -428,6 +472,7 @@ def test_conflicts_validations_and_archive_interaction(api_db: Session) -> None:
             "employee_id": employee.id,
             "checked_out_at": t3.isoformat(),
             "checkout_odometer_km": 5049,
+            "checkout_fuel_level": "full",
         },
     )
     assert regress_res.status_code == 422
@@ -445,6 +490,7 @@ def test_conflicts_validations_and_archive_interaction(api_db: Session) -> None:
             "employee_id": employee.id,
             "checked_out_at": t3.isoformat(),
             "checkout_odometer_km": 5050,
+            "checkout_fuel_level": "full",
         },
     )
     assert archived_checkout.status_code == 409
@@ -517,6 +563,7 @@ def test_concurrent_checkout_and_atomic_return_once(tmp_path: Path) -> None:
                     "employee_id": employee_id,
                     "checked_out_at": out_time,
                     "checkout_odometer_km": 9000,
+                    "checkout_fuel_level": "full",
                 },
             )
             return res.status_code, res.json()
@@ -572,6 +619,7 @@ def test_concurrent_checkout_and_atomic_return_once(tmp_path: Path) -> None:
                     "employee_id": employee_id,
                     "checked_out_at": return_time,
                     "checkout_odometer_km": km,
+                    "checkout_fuel_level": "half",
                 },
             )
             assert trip.status_code == 201, trip.text
@@ -602,6 +650,7 @@ def test_concurrent_checkout_and_atomic_return_once(tmp_path: Path) -> None:
                     "employee_id": employee_id,
                     "checked_out_at": return_time,
                     "checkout_odometer_km": 9122,
+                    "checkout_fuel_level": "half",
                 },
             ).status_code
 
@@ -612,3 +661,315 @@ def test_concurrent_checkout_and_atomic_return_once(tmp_path: Path) -> None:
 
     finally:
         engine.dispose()
+
+
+def test_checkout_fuel_level_required_and_validated(api_db: Session) -> None:
+    vehicle, employee = _seed_vehicle_and_employee(api_db)
+    editor = _make_user(
+        api_db,
+        role="operator",
+        email="fuel-validator@test.ae",
+        capabilities=("vehicles.view", "vehicles.edit"),
+    )
+    client = _client_for(api_db, editor)
+    out_time = (datetime.now(UTC) - timedelta(hours=1)).replace(microsecond=0).isoformat()
+
+    # Missing checkout_fuel_level -> 422.
+    missing_res = client.post(
+        "/api/v1/vehicles/movements/checkout",
+        json={
+            "vehicle_id": vehicle.id,
+            "employee_id": employee.id,
+            "checked_out_at": out_time,
+            "checkout_odometer_km": 1000,
+        },
+    )
+    assert missing_res.status_code == 422
+
+    # Explicit null checkout_fuel_level -> 422.
+    null_res = client.post(
+        "/api/v1/vehicles/movements/checkout",
+        json={
+            "vehicle_id": vehicle.id,
+            "employee_id": employee.id,
+            "checked_out_at": out_time,
+            "checkout_odometer_km": 1000,
+            "checkout_fuel_level": None,
+        },
+    )
+    assert null_res.status_code == 422
+
+    # Invalid enum value -> 422.
+    bad_enum_res = client.post(
+        "/api/v1/vehicles/movements/checkout",
+        json={
+            "vehicle_id": vehicle.id,
+            "employee_id": employee.id,
+            "checked_out_at": out_time,
+            "checkout_odometer_km": 1000,
+            "checkout_fuel_level": "overflow",
+        },
+    )
+    assert bad_enum_res.status_code == 422
+
+
+def test_legacy_null_checkout_fuel_reads_and_closes_without_invented_data(
+    api_db: Session,
+) -> None:
+    vehicle, employee = _seed_vehicle_and_employee(api_db)
+    editor = _make_user(
+        api_db,
+        role="operator",
+        email="legacy-editor@test.ae",
+        capabilities=("vehicles.view", "vehicles.edit"),
+    )
+    client = _client_for(api_db, editor)
+
+    t1 = (datetime.now(UTC) - timedelta(hours=6)).replace(tzinfo=None, microsecond=0)
+    t2 = (datetime.now(UTC) - timedelta(hours=4)).replace(tzinfo=None, microsecond=0)
+    t3 = (datetime.now(UTC) - timedelta(hours=2)).replace(tzinfo=None, microsecond=0)
+    t4 = (datetime.now(UTC) - timedelta(hours=1)).replace(microsecond=0)
+
+    legacy_returned = VehicleMovement(
+        vehicle_id=vehicle.id,
+        employee_id=employee.id,
+        status="returned",
+        checked_out_at=t1,
+        checkout_odometer_km=1000,
+        checkout_fuel_level=None,
+        returned_at=t2,
+        return_odometer_km=1080,
+        distance_km=80,
+        fuel_level="half",
+        cleanliness="clean",
+        condition_status="no_damage",
+        damage_zones=[],
+        created_at=t1,
+    )
+    legacy_open = VehicleMovement(
+        vehicle_id=vehicle.id,
+        employee_id=employee.id,
+        status="out",
+        checked_out_at=t3,
+        checkout_odometer_km=1080,
+        checkout_fuel_level=None,
+        damage_zones=[],
+        created_at=t3,
+    )
+    api_db.add_all([legacy_returned, legacy_open])
+    api_db.commit()
+    api_db.refresh(legacy_returned)
+    api_db.refresh(legacy_open)
+
+    # Vehicle list & detail expose open movement metadata with null checkout_fuel_level.
+    list_item = client.get("/api/v1/vehicles").json()[0]
+    assert list_item["availability_status"] == "out"
+    assert list_item["active_movement_id"] == legacy_open.id
+    assert list_item["active_movement_employee_id"] == employee.id
+    assert list_item["active_movement_checkout_fuel_level"] is None
+
+    detail = client.get(f"/api/v1/vehicles/{vehicle.id}").json()
+    assert detail["active_movement_checkout_fuel_level"] is None
+    assert {m["id"]: (m["checkout_fuel_level"], m["fuel_level"]) for m in detail["movements"]} == {
+        legacy_returned.id: (None, "half"),
+        legacy_open.id: (None, None),
+    }
+
+    # Both movement read paths preserve NULL checkout_fuel_level without inventing values.
+    for path in ("/api/v1/vehicles/movements", f"/api/v1/vehicles/{vehicle.id}/movements"):
+        rows = client.get(path).json()
+        assert {r["id"]: (r["checkout_fuel_level"], r["fuel_level"]) for r in rows} == {
+            legacy_returned.id: (None, "half"),
+            legacy_open.id: (None, None),
+        }
+
+    # Legacy open trip closes cleanly while keeping checkout_fuel_level NULL.
+    close_res = client.post(
+        f"/api/v1/vehicles/movements/{legacy_open.id}/return",
+        json={
+            "returned_at": t4.isoformat(),
+            "return_odometer_km": 1150,
+            "fuel_level": "quarter",
+            "cleanliness": "acceptable",
+            "condition_status": "no_damage",
+            "damage_zones": [],
+        },
+    )
+    assert close_res.status_code == 200, close_res.text
+    closed = close_res.json()
+    assert closed["status"] == "returned"
+    assert closed["checkout_fuel_level"] is None
+    assert closed["fuel_level"] == "quarter"
+    assert closed["distance_km"] == 70
+
+    reloaded = client.get(f"/api/v1/vehicles/movements/{legacy_open.id}").json()
+    assert reloaded["checkout_fuel_level"] is None
+    assert reloaded["fuel_level"] == "quarter"
+
+
+def test_register_history_plate_and_nonplate_search(api_db: Session) -> None:
+    site = VehicleSite(name_ar="المقر الرئيسي", name_en="Main HQ", active=True)
+    api_db.add(site)
+    api_db.flush()
+
+    v1 = Vehicle(
+        plate_code="14",
+        plate_number="58216",
+        traffic_code="1180021637",
+        type_ar="تويوتا كامري",
+        type_en="Toyota Camry",
+        class_ar="مركبة خفيفة",
+        class_en="Light vehicle",
+        site_id=site.id,
+        license_start=date(2026, 1, 1),
+        license_expiry=date(2099, 12, 31),
+    )
+    v2 = Vehicle(
+        plate_code="15",
+        plate_number="58216",
+        traffic_code="1180021638",
+        type_ar="نيسان باترول",
+        type_en="Nissan Patrol",
+        class_ar="مركبة خفيفة",
+        class_en="Light vehicle",
+        site_id=site.id,
+        license_start=date(2026, 1, 1),
+        license_expiry=date(2099, 12, 31),
+    )
+    v3 = Vehicle(
+        plate_code="1",
+        plate_number="458216",
+        traffic_code="1180021639",
+        type_ar="فورد ترانزيت",
+        type_en="Ford Transit",
+        class_ar="حافلة",
+        class_en="Bus",
+        site_id=site.id,
+        license_start=date(2026, 1, 1),
+        license_expiry=date(2099, 12, 31),
+    )
+    v4 = Vehicle(
+        plate_code=None,
+        plate_number="77321",
+        traffic_code="1180021640",
+        type_ar="حافلة هيونداي",
+        type_en="Hyundai Bus",
+        class_ar="حافلة",
+        class_en="Bus",
+        site_id=site.id,
+        license_start=date(2026, 1, 1),
+        license_expiry=date(2099, 12, 31),
+    )
+    emp1 = Employee(
+        id="G1001",
+        name_en="Synthetic Driver",
+        name_ar="سائق تجريبي",
+        doj=date(2024, 1, 1),
+    )
+    emp2 = Employee(
+        id="G2002",
+        name_en="Other Operator",
+        name_ar="موظف آخر",
+        doj=date(2024, 1, 1),
+    )
+    api_db.add_all([v1, v2, v3, v4, emp1, emp2])
+    api_db.commit()
+
+    editor = _make_user(
+        api_db,
+        role="operator",
+        email="search-editor@test.ae",
+        capabilities=("vehicles.view", "vehicles.edit"),
+    )
+    client = _client_for(api_db, editor)
+    out_time = (datetime.now(UTC) - timedelta(hours=2)).replace(microsecond=0).isoformat()
+
+    def checkout(vehicle_id: int, employee_id: str, notes: str) -> int:
+        res = client.post(
+            "/api/v1/vehicles/movements/checkout",
+            json={
+                "vehicle_id": vehicle_id,
+                "employee_id": employee_id,
+                "checked_out_at": out_time,
+                "checkout_odometer_km": 1000,
+                "checkout_fuel_level": "full",
+                "checkout_notes": notes,
+            },
+        )
+        assert res.status_code == 201, res.text
+        return int(res.json()["id"])
+
+    m1 = checkout(v1.id, emp1.id, "Airport dropoff")
+    m2 = checkout(v2.id, emp2.id, "Garage check")
+    m3 = checkout(v3.id, emp2.id, "Site shuttle")
+    m4 = checkout(v4.id, emp2.id, "Depot transfer")
+
+    def search_ids(query: str) -> set[int]:
+        res = client.get("/api/v1/vehicles/movements", params={"q": query})
+        assert res.status_code == 200, res.text
+        return {row["id"] for row in res.json()}
+
+    # Common separators + Arabic/Persian digits match only code 14 / number 58216 (m1),
+    # never code 15 / 58216 (m2), code 1 / 458216 (m3), or no-code 77321 (m4).
+    for query in (
+        "14 \\ 58216",
+        "14\\58216",
+        "14/58216",
+        "14 / 58216",
+        "14-58216",
+        "14 - 58216",
+        "14\u201358216",
+        "14\u201458216",
+        "14 58216",
+        "14   58216",
+        "14|58216",
+        "\u200e14 \\ 58216\u200f",
+        "14/582",
+        "14-216",
+        "14/",
+        "١٤/٥٨٢١٦",
+        "١٤\\٥٨٢١٦",
+        "١٤-٥٨٢١٦",
+        "١٤ ٥٨٢١٦",
+        "۱۴/۵۸۲۱۶",
+        "۱۴\\۵۸۲۱۶",
+        "۱۴-۵۸۲۱۶",
+        "۱۴ ۵۸۲۱۶",
+    ):
+        assert search_ids(query) == {m1}, f"Failed for query={query!r}"
+
+    # Full concatenated code+number (Latin, Arabic-Indic, Persian).
+    for query in (
+        "1458216",
+        "١٤٥٨٢١٦",
+        "۱۴۵۸۲۱۶",
+    ):
+        assert search_ids(query) == {m1, m3}, f"Failed for query={query!r}"
+
+    for query in (
+        "1558216",
+        "١٥٥٨٢١٦",
+        "۱۵۵۸۲۱۶",
+    ):
+        assert search_ids(query) == {m2}, f"Failed for query={query!r}"
+
+    # Bare plate number without code works for all digit scripts; separated code does not match no-code vehicle.
+    for query in (
+        "77321",
+        "٧٧٣٢١",
+        "۷۷۳۲۱",
+    ):
+        assert search_ids(query) == {m4}, f"Failed for query={query!r}"
+    assert search_ids("14/77321") == set()
+
+    # Non-plate and employee searches remain intact.
+    assert search_ids("G1001") == {m1}
+    assert search_ids("g1001") == {m1}
+    assert search_ids("G١٠٠١") == {m1}  # noqa: RUF001 - operator-entered Arabic digits
+    assert search_ids("G۱۰۰۱") == {m1}  # noqa: RUF001 - operator-entered Persian digits
+    assert search_ids("Synthetic Driver") == {m1}
+    assert search_ids("  synthetic   driver ") == {m1}
+    assert search_ids("سائق تجريبي") == {m1}
+    assert search_ids("Patrol") == {m2}
+    assert search_ids("باترول") == {m2}
+    assert search_ids("Airport") == {m1}

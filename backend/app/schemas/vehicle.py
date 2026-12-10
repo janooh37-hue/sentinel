@@ -279,6 +279,7 @@ class VehicleListItem(ORMBase):
     active_movement_employee_name_en: str | None = None
     active_movement_checked_out_at: datetime | None = None
     active_movement_odometer_km: int | None = None
+    active_movement_checkout_fuel_level: VehicleFuelLevel | None = None
     last_movement_odometer_km: int | None = None
 
 
@@ -602,6 +603,7 @@ class VehicleMovementCheckOutCreate(BaseModel):
     employee_id: str = Field(min_length=1, max_length=16)
     checked_out_at: datetime
     checkout_odometer_km: int = Field(ge=0, le=9_999_999)
+    checkout_fuel_level: VehicleFuelLevel
     checkout_notes: str | None = Field(default=None, max_length=2048)
 
     @field_validator("employee_id")
@@ -654,6 +656,7 @@ class VehicleMovementRead(ORMBase):
     status: VehicleMovementStatus
     checked_out_at: datetime
     checkout_odometer_km: int
+    checkout_fuel_level: VehicleFuelLevel | None = None
     checkout_notes: str | None = None
     checked_out_by_actor: str | None = None
     returned_at: datetime | None = None

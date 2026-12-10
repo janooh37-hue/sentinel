@@ -80977,6 +80977,24 @@
             ],
             "title": "Active Movement Odometer Km"
           },
+          "active_movement_checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checkout Fuel Level"
+          },
           "last_movement_odometer_km": {
             "anyOf": [
               {
@@ -81480,6 +81498,17 @@
             "minimum": 0.0,
             "title": "Checkout Odometer Km"
           },
+          "checkout_fuel_level": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "quarter",
+              "half",
+              "three_quarters",
+              "full"
+            ],
+            "title": "Checkout Fuel Level"
+          },
           "checkout_notes": {
             "anyOf": [
               {
@@ -81498,7 +81527,8 @@
           "vehicle_id",
           "employee_id",
           "checked_out_at",
-          "checkout_odometer_km"
+          "checkout_odometer_km",
+          "checkout_fuel_level"
         ],
         "title": "VehicleMovementCheckOutCreate"
       },
@@ -81554,6 +81584,24 @@
           "checkout_odometer_km": {
             "type": "integer",
             "title": "Checkout Odometer Km"
+          },
+          "checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Fuel Level"
           },
           "checkout_notes": {
             "anyOf": [
@@ -82443,6 +82491,24 @@
               }
             ],
             "title": "Active Movement Odometer Km"
+          },
+          "active_movement_checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checkout Fuel Level"
           },
           "last_movement_odometer_km": {
             "anyOf": [

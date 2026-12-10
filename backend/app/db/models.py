@@ -1163,6 +1163,7 @@ class VehicleMovement(Base):
     )
     checked_out_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     checkout_odometer_km: Mapped[int] = mapped_column(Integer, nullable=False)
+    checkout_fuel_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
     checkout_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     checked_out_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     checked_out_by_actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -1204,6 +1205,11 @@ class VehicleMovement(Base):
         CheckConstraint(
             "returned_at IS NULL OR returned_at >= checked_out_at",
             name="ck_vehicle_movements_return_time",
+        ),
+        CheckConstraint(
+            "checkout_fuel_level IS NULL OR checkout_fuel_level IN "
+            "('empty', 'quarter', 'half', 'three_quarters', 'full')",
+            name="ck_vehicle_movements_checkout_fuel_level",
         ),
         CheckConstraint(
             "fuel_level IS NULL OR fuel_level IN "

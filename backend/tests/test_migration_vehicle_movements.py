@@ -67,10 +67,14 @@ def test_upgrade_schema_model_parity_partial_unique_and_constraints(
     table = "vehicle_movements"
 
     columns = {column["name"]: column for column in inspector.get_columns(table)}
-    model_nullable = {col.name: col.nullable for col in VehicleMovement.__table__.columns}
+    # checkout_fuel_level is added by 0129_vehicle_checkout_fuel_level.
+    model_columns_0128 = [
+        col for col in VehicleMovement.__table__.columns if col.name != "checkout_fuel_level"
+    ]
+    model_nullable = {col.name: col.nullable for col in model_columns_0128}
     assert {name: col["nullable"] for name, col in columns.items()} == model_nullable
 
-    model_types = {col.name: str(col.type) for col in VehicleMovement.__table__.columns}
+    model_types = {col.name: str(col.type) for col in model_columns_0128}
     assert {name: str(col["type"]) for name, col in columns.items()} == model_types
 
     assert inspector.get_pk_constraint(table)["constrained_columns"] == ["id"]
