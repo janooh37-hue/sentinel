@@ -14,7 +14,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, ArrowLeftRight, CheckCircle2, Eye, RotateCcw, Search, X } from 'lucide-react'
+import { AlertCircle, ArrowLeftRight, Camera, CheckCircle2, Eye, FileCheck2, RotateCcw, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from '@/lib/toast'
@@ -40,6 +40,7 @@ import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useSearchParam } from '@/lib/urlState'
 
+import { AccidentDialog } from './components/AccidentDialog'
 import { CheckOutDialog } from './components/CheckOutDialog'
 import { MovementDetailDialog } from './components/MovementDetailDialog'
 import { PlateChip } from './components/PlateChip'
@@ -101,6 +102,8 @@ export function VehicleMovementsPage(): React.JSX.Element {
   const [checkoutTarget, setCheckoutTarget] = useState<VehicleListItem | null>(null)
   const [returnTarget, setReturnTarget] = useState<ReturnTarget | null>(null)
   const [detailTarget, setDetailTarget] = useState<VehicleMovementRead | null>(null)
+  const [accidentDraftMovement, setAccidentDraftMovement] =
+    useState<VehicleMovementRead | null>(null)
 
   const fleetQuery = useQuery({
     queryKey: [...VEHICLE_QUERY_KEYS.list, { state: 'active' }],
@@ -240,6 +243,13 @@ export function VehicleMovementsPage(): React.JSX.Element {
   const handleHandoverSaved = (): void => {
     setQuickPlateQuery('')
     focusQuickInput()
+  }
+
+  const handleStartAccidentReport = (movement: VehicleMovementRead): void => {
+    setQuickPlateQuery('')
+    setReturnTarget(null)
+    setDetailTarget(null)
+    setAccidentDraftMovement(movement)
   }
 
   return (
@@ -449,6 +459,7 @@ export function VehicleMovementsPage(): React.JSX.Element {
           vehicle={returnTarget.vehicle ?? null}
           returnFocusRef={plateInputRef}
           onReturned={handleHandoverSaved}
+          onStartAccidentReport={handleStartAccidentReport}
           onOpenChange={(open) => {
             if (!open) setReturnTarget(null)
           }}
@@ -462,8 +473,20 @@ export function VehicleMovementsPage(): React.JSX.Element {
           movement={detailTarget}
           canEdit={canEdit}
           onStartReturn={(target) => handleRowReturn(target)}
+          onStartAccidentReport={canEdit ? handleStartAccidentReport : undefined}
           onOpenChange={(open) => {
             if (!open) setDetailTarget(null)
+          }}
+        />
+      )}
+
+      {canEdit && accidentDraftMovement && (
+        <AccidentDialog
+          open
+          key={`accident-from-movement-${accidentDraftMovement.id}`}
+          sourceMovement={accidentDraftMovement}
+          onOpenChange={(open) => {
+            if (!open) setAccidentDraftMovement(null)
           }}
         />
       )}
@@ -490,6 +513,7 @@ function CheckoutFuelLine({ movement }: { movement: VehicleMovementRead }): Reac
 function AssessmentPills({ movement }: { movement: VehicleMovementRead }): React.JSX.Element {
   const { t } = useTranslation()
   const zonesCount = movement.damage_zones?.length ?? 0
+  const photosCount = movement.damage_photos?.length ?? 0
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
       <Badge tone="neutral" className="text-[0.66rem]">
@@ -513,6 +537,23 @@ function AssessmentPills({ movement }: { movement: VehicleMovementRead }): React
           {movement.condition_status === 'damaged'
             ? t('vehicles.movements.damagedZonesCount', { count: zonesCount })
             : t('vehicles.movements.condition.no_damage')}
+        </Badge>
+      )}
+      {photosCount > 0 && (
+        <Badge tone="neutral" className="gap-1 text-[0.66rem]">
+          <Camera className="h-3 w-3 shrink-0" aria-hidden />
+          {t('vehicles.movements.photos.countBadge', {
+            count: photosCount,
+            formattedCount: formatCount(photosCount),
+          })}
+        </Badge>
+      )}
+      {movement.accident_id != null && (
+        <Badge tone="info" className="gap-1 text-[0.66rem]">
+          <FileCheck2 className="h-3 w-3 shrink-0" aria-hidden />
+          {t('vehicles.movements.linkedAccidentShort', {
+            id: formatCount(movement.accident_id),
+          })}
         </Badge>
       )}
     </div>

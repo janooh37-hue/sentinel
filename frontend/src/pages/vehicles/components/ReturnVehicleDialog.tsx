@@ -10,7 +10,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Sparkles } from 'lucide-react'
+import { AlertCircle, CheckCircle2, FileWarning, Loader2, RefreshCw, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
@@ -31,6 +31,7 @@ import type {
   VehicleCleanliness,
   VehicleConditionStatus,
   VehicleDamageZone,
+  VehicleFileRead,
   VehicleFuelLevel,
   VehicleListItem,
   VehicleMovementRead,
@@ -51,8 +52,12 @@ import {
   parseOdometerKm,
   plateLabel,
   toLocalDateTimeInput,
+  createQueuedDamagePhoto,
+  revokeQueuedPhotoUrl,
   vehicleErrorMessage,
+  type QueuedDamagePhoto,
 } from '../vehicleUtils'
+import { DamagePhotoUploader } from './DamagePhotoUploader'
 import { FuelLevelControl } from './FuelLevelControl'
 import { PlateChip } from './PlateChip'
 import { VehicleInspectionDiagram } from './VehicleInspectionDiagram'
@@ -69,6 +74,8 @@ interface Props {
   /** Focus target after the dialog closes. */
   returnFocusRef?: React.RefObject<HTMLElement | null>
   onReturned?: (updated: VehicleMovementRead) => void
+  /** Opens the prefilled accident report dialog in one step after a damaged return. */
+  onStartAccidentReport?: (movement: VehicleMovementRead) => void
 }
 
 export function ReturnVehicleDialog({
@@ -79,6 +86,7 @@ export function ReturnVehicleDialog({
   vehicle = null,
   returnFocusRef,
   onReturned,
+  onStartAccidentReport,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
@@ -121,13 +129,29 @@ export function ReturnVehicleDialog({
       ((targetMovementId != null && movementQuery.data.id !== targetMovementId) ||
         (vehicle != null && movementQuery.data.vehicle_id !== vehicle.id)),
   )
-  const alreadyReturned = Boolean(activeMovement && activeMovement.status !== 'out')
+  const [savedMovement, setSavedMovement] = useState<VehicleMovementRead | null>(null)
+  const [queuedPhotos, setQueuedPhotos] = useState<QueuedDamagePhoto[]>([])
+  const [uploadingPhotos, setUploadingPhotos] = useState(false)
+  const queuedPhotosRef = useRef<QueuedDamagePhoto[]>([])
+  const notifiedReturnRef = useRef(false)
+  useEffect(() => {
+    queuedPhotosRef.current = queuedPhotos
+  }, [queuedPhotos])
+  useEffect(() => {
+    return () => {
+      for (const item of queuedPhotosRef.current) {
+        revokeQueuedPhotoUrl(item)
+      }
+    }
+  }, [])
+
+  const alreadyReturned = Boolean(!savedMovement && activeMovement && activeMovement.status !== 'out')
   const loadErrorMessage = movementQuery.isError ? vehicleErrorMessage(movementQuery.error) : null
 
   // Refresh fleet & register status once if loading discovers a concurrent return or 404/409.
   const refreshedConflictRef = useRef<number | null>(null)
   useEffect(() => {
-    if (!open || targetMovementId == null) return
+    if (!open || targetMovementId == null || savedMovement != null) return
     const isServerConflict =
       alreadyReturned ||
       identityMismatch ||
@@ -149,6 +173,7 @@ export function ReturnVehicleDialog({
     movementQuery.isError,
     open,
     queryClient,
+    savedMovement,
     targetMovementId,
     vehicle?.id,
   ])
@@ -179,25 +204,138 @@ export function ReturnVehicleDialog({
     })
   }
 
+  const clearQueuedPhotos = (): void => {
+    setQueuedPhotos((current) => {
+      for (const item of current) revokeQueuedPhotoUrl(item)
+      return []
+    })
+  }
+
   const handleConditionChoice = (next: VehicleConditionStatus): void => {
     setError(null)
     setConditionStatus(next)
     if (next === 'no_damage') {
       setDamageZones([])
+      clearQueuedPhotos()
     }
+  }
+
+  const appendSavedPhoto = (movementIdForPhoto: number, vehicleId: number, uploaded: VehicleFileRead): void => {
+    setSavedMovement((current) => {
+      if (!current || current.id !== movementIdForPhoto) return current
+      const existing = current.damage_photos ?? []
+      if (existing.some((item) => item.id === uploaded.id)) return current
+      const updatedMovement: VehicleMovementRead = {
+        ...current,
+        damage_photos: [...existing, uploaded],
+      }
+      queryClient.setQueryData(VEHICLE_QUERY_KEYS.movement(movementIdForPhoto), updatedMovement)
+      return updatedMovement
+    })
+    invalidateVehicleQueries(queryClient, {
+      vehicleId,
+      registers: ['movements'],
+    })
+  }
+
+  const uploadQueuedBatch = async (
+    movement: VehicleMovementRead,
+    items: readonly QueuedDamagePhoto[],
+  ): Promise<void> => {
+    if (items.length === 0) return
+    const targetIds = new Set(items.map((item) => item.localId))
+    setUploadingPhotos(true)
+    setQueuedPhotos((current) =>
+      current.map((item) =>
+        targetIds.has(item.localId) ? { ...item, status: 'uploading', error: null } : item,
+      ),
+    )
+
+    try {
+      await Promise.allSettled(
+        items.map(async (item) => {
+          try {
+            const uploaded = await api.uploadVehicleMovementPhoto(movement.id, item.file)
+            revokeQueuedPhotoUrl(item)
+            setQueuedPhotos((current) =>
+              current.filter((candidate) => candidate.localId !== item.localId),
+            )
+            appendSavedPhoto(movement.id, movement.vehicle_id, uploaded)
+          } catch (err) {
+            const message = vehicleErrorMessage(err)
+            setQueuedPhotos((current) =>
+              current.map((candidate) =>
+                candidate.localId === item.localId
+                  ? { ...candidate, status: 'failed', error: message }
+                  : candidate,
+              ),
+            )
+          }
+        }),
+      )
+    } finally {
+      setUploadingPhotos(false)
+    }
+  }
+
+  const handleAddFiles = (files: File[]): void => {
+    const created = files.map((file) => createQueuedDamagePhoto(file))
+    setQueuedPhotos((current) => [...current, ...created])
+    if (savedMovement != null) {
+      void uploadQueuedBatch(savedMovement, created)
+    }
+  }
+
+  const handleRemoveQueued = (localId: string): void => {
+    setQueuedPhotos((current) => {
+      const target = current.find((item) => item.localId === localId)
+      if (target) revokeQueuedPhotoUrl(target)
+      return current.filter((item) => item.localId !== localId)
+    })
+  }
+
+  const handleRetryFailed = (): void => {
+    if (!savedMovement || uploadingPhotos) return
+    const failed = queuedPhotos.filter((item) => item.status === 'failed')
+    if (failed.length > 0) {
+      void uploadQueuedBatch(savedMovement, failed)
+    }
+  }
+
+  const notifyReturnOnce = (movement: VehicleMovementRead): void => {
+    if (notifiedReturnRef.current) return
+    notifiedReturnRef.current = true
+    onReturned?.(movement)
+  }
+
+  const handleCloseDialog = (nextOpen: boolean): void => {
+    if (!nextOpen && (mutation.isPending || uploadingPhotos)) return
+    if (!nextOpen && savedMovement != null) {
+      notifyReturnOnce(savedMovement)
+    }
+    onOpenChange(nextOpen)
   }
 
   const mutation = useMutation({
     mutationFn: (payload: Parameters<typeof api.returnVehicleMovement>[1]) =>
       api.returnVehicleMovement(targetMovementId!, payload),
     onSuccess: (updated) => {
+      queryClient.setQueryData(VEHICLE_QUERY_KEYS.movement(updated.id), updated)
       invalidateVehicleQueries(queryClient, {
         vehicleId: updated.vehicle_id,
         registers: ['movements'],
       })
       toast.success(t('vehicles.movements.returnedToast'))
-      onReturned?.(updated)
-      onOpenChange(false)
+      if (updated.condition_status !== 'damaged') {
+        notifyReturnOnce(updated)
+        onOpenChange(false)
+        return
+      }
+      setSavedMovement(updated)
+      const pending = queuedPhotosRef.current
+      if (pending.length > 0) {
+        void uploadQueuedBatch(updated, pending)
+      }
     },
     onError: (err) => {
       setError(vehicleErrorMessage(err))
@@ -225,6 +363,7 @@ export function ReturnVehicleDialog({
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
+    if (savedMovement != null) return
     setError(null)
 
     if (!activeMovement || targetMovementId == null) {
@@ -314,10 +453,152 @@ export function ReturnVehicleDialog({
       ? localized(vehicle.type_ar, vehicle.type_en, lang)
       : ''
 
+  const failedPhotoCount = queuedPhotos.filter((item) => item.status === 'failed').length
+  const persistedPhotos = savedMovement?.damage_photos ?? []
+  const vehicleIdForPhotos = savedMovement?.vehicle_id ?? activeMovement?.vehicle_id ?? vehicle?.id ?? 0
+
+  if (savedMovement != null) {
+    return (
+      <DialogShell
+        open={open}
+        onOpenChange={handleCloseDialog}
+        title={t('vehicles.movements.returnSavedTitle')}
+        description={t('vehicles.movements.returnSavedDesc')}
+        size="lg"
+        busy={uploadingPhotos}
+        returnFocusRef={returnFocusRef}
+      >
+        <DialogBody>
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-xl border border-success/40 bg-success-soft p-3 text-sm text-foreground"
+          >
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{t('vehicles.movements.returnedToast')}</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <PlateChip plate={savedMovement.vehicle_plate_label || headerPlate} size="sm" />
+                {savedMovement.return_odometer_km != null && (
+                  <span className="font-mono tabular-nums text-foreground">
+                    <bdi dir="ltr">{formatCount(savedMovement.return_odometer_km)}</bdi>{' '}
+                    {t('vehicles.km')}
+                    {savedMovement.distance_km != null && (
+                      <>
+                        {' · +'}
+                        <bdi dir="ltr">{formatCount(savedMovement.distance_km)}</bdi>{' '}
+                        {t('vehicles.km')}
+                      </>
+                    )}
+                  </span>
+                )}
+                <Badge tone="danger" className="text-[0.68rem]">
+                  {t('vehicles.movements.damagedZonesCount', {
+                    count: savedMovement.damage_zones?.length ?? 0,
+                  })}
+                </Badge>
+              </div>
+            </div>
+          </div>
+
+          {failedPhotoCount > 0 && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-destructive/40 bg-accent-soft p-3 text-xs text-destructive-text"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{t('vehicles.movements.photos.partialFailureTitle')}</p>
+                <p className="mt-0.5">{t('vehicles.movements.photos.partialFailureDesc')}</p>
+              </div>
+            </div>
+          )}
+
+          <section
+            aria-label={t('vehicles.movements.photos.sectionTitle')}
+            className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                {t('vehicles.movements.photos.sectionTitle')}
+              </h3>
+              <Badge tone="neutral" className="font-mono text-[0.68rem] tabular-nums">
+                {formatCount(persistedPhotos.length)}
+              </Badge>
+            </div>
+            <DamagePhotoUploader
+              vehicleId={vehicleIdForPhotos}
+              persistedPhotos={persistedPhotos}
+              queuedPhotos={queuedPhotos}
+              onAddFiles={handleAddFiles}
+              onRemoveQueued={handleRemoveQueued}
+              onRetryFailed={handleRetryFailed}
+              uploading={uploadingPhotos}
+              showControls={!savedMovement.vehicle_archived}
+              hint={t('vehicles.movements.photos.hint')}
+              emptyPersistedText={
+                queuedPhotos.length === 0 ? t('vehicles.movements.photos.noneYet') : undefined
+              }
+            />
+          </section>
+
+          {!savedMovement.vehicle_archived &&
+            savedMovement.accident_id == null &&
+            onStartAccidentReport && (
+              <section
+                aria-label={t('vehicles.movements.accidentSuggestionTitle')}
+                className="flex flex-col gap-2.5 rounded-xl border border-primary/30 bg-primary-soft/60 p-3.5"
+              >
+                <div className="flex items-start gap-2.5">
+                  <FileWarning className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {t('vehicles.movements.accidentSuggestionTitle')}
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {t('vehicles.movements.accidentSuggestionDesc')}
+                    </p>
+                    {failedPhotoCount > 0 && (
+                      <p className="mt-1 text-xs text-destructive-text">
+                        {t('vehicles.movements.photos.onlySavedAttachedHint')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    disabled={uploadingPhotos}
+                    onClick={() => {
+                      notifyReturnOnce(savedMovement)
+                      onOpenChange(false)
+                      onStartAccidentReport(savedMovement)
+                    }}
+                  >
+                    {t('vehicles.movements.startAccidentReport')}
+                  </Button>
+                </div>
+              </section>
+            )}
+        </DialogBody>
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={uploadingPhotos}
+            onClick={() => handleCloseDialog(false)}
+          >
+            {t('common.done')}
+          </Button>
+        </DialogFooter>
+      </DialogShell>
+    )
+  }
+
   return (
     <DialogShell
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleCloseDialog}
       title={t('vehicles.movements.returnTitle')}
       description={t('vehicles.movements.returnDesc')}
       size="xl"
@@ -632,12 +913,34 @@ export function ReturnVehicleDialog({
                 </div>
 
                 {conditionStatus === 'damaged' && (
-                  <VehicleInspectionDiagram
-                    selectedZones={damageZones}
-                    onToggleZone={handleToggleZone}
-                    interactive={!formDisabled}
-                    showTextualSelector
-                  />
+                  <>
+                    <VehicleInspectionDiagram
+                      selectedZones={damageZones}
+                      onToggleZone={handleToggleZone}
+                      interactive={!formDisabled}
+                      showTextualSelector
+                    />
+                    <div className="mt-2 flex flex-col gap-2 rounded-xl border border-border bg-surface-raised p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground">
+                          {t('vehicles.movements.photos.optionalTitle')}
+                        </span>
+                        {queuedPhotos.length > 0 && (
+                          <Badge tone="neutral" className="font-mono text-[0.68rem] tabular-nums">
+                            {formatCount(queuedPhotos.length)}
+                          </Badge>
+                        )}
+                      </div>
+                      <DamagePhotoUploader
+                        vehicleId={vehicleIdForPhotos}
+                        queuedPhotos={queuedPhotos}
+                        onAddFiles={handleAddFiles}
+                        onRemoveQueued={handleRemoveQueued}
+                        disabled={formDisabled}
+                        hint={t('vehicles.movements.photos.hint')}
+                      />
+                    </div>
+                  </>
                 )}
               </fieldset>
 

@@ -15,8 +15,10 @@ Kept strictly independent from the monthly odometer register
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Literal, cast
 
 from sqlalchemy import case, func, select, update
@@ -25,9 +27,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
+from app.config import get_settings
 from app.core.clock import utcnow
 from app.core.extraction.vehicle_licence import normalize_arabic_digits
-from app.db.models import Employee, Vehicle, VehicleMovement
+from app.core.vehicle_photos import validate_image_upload
+from app.db.models import (
+    Employee,
+    Vehicle,
+    VehicleFile,
+    VehicleMovement,
+    VehicleMovementPhoto,
+)
 from app.db.repos.audit_repo import append_audit
 from app.schemas.vehicle import (
     VEHICLE_DAMAGE_ZONES,
@@ -41,6 +51,7 @@ from app.services.workforce_schedule_service import acquire_schedule_write_lock
 FUTURE_SKEW_TOLERANCE = timedelta(minutes=5)
 MIN_MOVEMENT_YEAR = 2000
 MAX_MOVEMENT_YEAR = 2100
+MAX_MOVEMENT_DAMAGE_PHOTOS = 24
 
 MovementStatusFilter = Literal["all", "out", "returned"]
 
@@ -185,6 +196,10 @@ def get_movement(db: Session, movement_id: int) -> VehicleMovement:
             .options(
                 selectinload(VehicleMovement.employee),
                 selectinload(VehicleMovement.vehicle).selectinload(Vehicle.site),
+                selectinload(VehicleMovement.damage_photo_links).selectinload(
+                    VehicleMovementPhoto.file
+                ),
+                selectinload(VehicleMovement.accident),
             )
             .execution_options(populate_existing=True)
             .where(VehicleMovement.id == movement_id)
@@ -224,6 +239,10 @@ def list_movements(
         .options(
             selectinload(VehicleMovement.employee),
             selectinload(VehicleMovement.vehicle).selectinload(Vehicle.site),
+            selectinload(VehicleMovement.damage_photo_links).selectinload(
+                VehicleMovementPhoto.file
+            ),
+            selectinload(VehicleMovement.accident),
         )
         .execution_options(populate_existing=True)
     )
@@ -503,3 +522,153 @@ def return_vehicle(
     )
     db.commit()
     return get_movement(db, movement.id)
+
+
+def _existing_movement_photo(
+    db: Session,
+    movement_id: int,
+    content_hash: str,
+) -> VehicleFile | None:
+    link = (
+        db.execute(
+            select(VehicleMovementPhoto)
+            .options(selectinload(VehicleMovementPhoto.file))
+            .where(
+                VehicleMovementPhoto.movement_id == movement_id,
+                VehicleMovementPhoto.content_hash == content_hash,
+            )
+            .limit(1)
+        )
+        .scalars()
+        .one_or_none()
+    )
+    return link.file if link is not None else None
+
+
+def _require_damaged_returned_movement(db: Session, movement_id: int) -> VehicleMovement:
+    movement = get_movement(db, movement_id)
+    vehicle_service.require_active_vehicle(db, movement.vehicle_id)
+    if movement.status != "returned":
+        raise ConflictError(
+            "VEHICLE_MOVEMENT_NOT_RETURNED",
+            "Damage photos can only be attached to a returned movement.",
+            movement_id=movement.id,
+        )
+    if movement.condition_status != "damaged":
+        raise ValidationFailedError(
+            "VEHICLE_MOVEMENT_NOT_DAMAGED",
+            "Damage photos can only be attached when damage is recorded on the return.",
+            movement_id=movement.id,
+        )
+    return movement
+
+
+def attach_damage_photo(
+    db: Session,
+    movement_id: int,
+    *,
+    filename: str,
+    data: bytes,
+    media_type: str = "",
+    label_ar: str | None = None,
+    label_en: str | None = None,
+    actor: str | None = None,
+) -> VehicleFile:
+    """Validate and attach one damage photograph to a returned damaged movement.
+
+    Decodes the image bytes with Pillow before touching disk or taking the DB
+    write lock. Concurrent independent uploads insert separate join rows so
+    evidence is never overwritten, and identical retries deduplicate by
+    normalized pixel hash per movement.
+    """
+    validated = validate_image_upload(
+        data,
+        filename=filename,
+        media_type=media_type,
+        fallback_name="damage-photo",
+    )
+
+    acquire_schedule_write_lock(db)
+    movement = _require_damaged_returned_movement(db, movement_id)
+
+    existing = _existing_movement_photo(db, movement.id, validated.content_hash)
+    if existing is not None:
+        return existing
+
+    current_count = int(
+        db.scalar(
+            select(func.count(VehicleMovementPhoto.id)).where(
+                VehicleMovementPhoto.movement_id == movement.id
+            )
+        )
+        or 0
+    )
+    if current_count >= MAX_MOVEMENT_DAMAGE_PHOTOS:
+        raise ValidationFailedError(
+            "VEHICLE_MOVEMENT_PHOTO_LIMIT",
+            f"At most {MAX_MOVEMENT_DAMAGE_PHOTOS} damage photos can be attached to one movement.",
+            movement_id=movement.id,
+            max_photos=MAX_MOVEMENT_DAMAGE_PHOTOS,
+        )
+
+    data_dir = get_settings().data_dir.resolve()
+    destination_dir = data_dir / "vehicle_files" / str(movement.vehicle_id) / "damage"
+    destination: Path | None = None
+    try:
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = destination_dir / f"{uuid.uuid4().hex}-{validated.safe_name}"
+        destination.write_bytes(data)
+
+        file_row = VehicleFile(
+            vehicle_id=movement.vehicle_id,
+            kind="damage",
+            label_ar=(label_ar or "").strip() or None,
+            label_en=(label_en or "").strip() or None,
+            path=destination.relative_to(data_dir).as_posix(),
+            original_name=validated.safe_name,
+            media_type=validated.media_type,
+            size=len(data),
+        )
+        db.add(file_row)
+        db.flush()
+
+        link_row = VehicleMovementPhoto(
+            movement_id=movement.id,
+            file_id=file_row.id,
+            content_hash=validated.content_hash,
+            created_at=utcnow(),
+        )
+        db.add(link_row)
+        append_audit(
+            db,
+            action="vehicle.movement_photo_added",
+            entity_type="vehicle",
+            entity_id=movement.vehicle_id,
+            actor=actor,
+            payload={
+                "movement_id": movement.id,
+                "file_id": file_row.id,
+                "original_name": validated.safe_name,
+            },
+            ensure_ascii=True,
+        )
+        db.commit()
+        db.refresh(file_row)
+        return file_row
+    except IntegrityError as exc:
+        db.rollback()
+        if destination is not None:
+            destination.unlink(missing_ok=True)
+        existing = _existing_movement_photo(db, movement_id, validated.content_hash)
+        if existing is not None:
+            return existing
+        raise ConflictError(
+            "VEHICLE_MOVEMENT_CONFLICT",
+            "Damage photo upload conflicted with a concurrent update.",
+            movement_id=movement_id,
+        ) from exc
+    except Exception:
+        db.rollback()
+        if destination is not None:
+            destination.unlink(missing_ok=True)
+        raise

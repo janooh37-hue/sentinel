@@ -1712,7 +1712,68 @@
         "invalidTimestamp": "يرجى إدخال تاريخ ووقت صالحين للحركة.",
         "conflict": "تعارضت هذه العملية مع تحديث متزامن. حدّث الصفحة وحاول مرة أخرى.",
         "concurrentUnavailable": "لم تعد هذه المركبة متاحة للتسليم. حدّث الحالة وتحقّق من وضعها الحالي.",
-        "employeeNotFound": "تعذر العثور على الموظف المحدد."
+        "employeeNotFound": "تعذر العثور على الموظف المحدد.",
+        "notReturned": "هذا الإجراء متاح فقط بعد تسجيل إعادة المركبة.",
+        "notDamaged": "صور الأضرار وتقارير الحوادث المرتبطة متاحة فقط عند تسجيل ضرر عند الإعادة.",
+        "vehicleMismatch": "هذه الحركة تابعة لمركبة أخرى.",
+        "accidentExists": "يوجد بالفعل تقرير حادث مرتبط بهذه الحركة.",
+        "photoLimit": "وصلت هذه الحركة إلى الحد الأقصى لعدد صور الأضرار.",
+        "photoInvalid": "يرجى رفع صورة صالحة بصيغة PNG أو JPG أو WebP."
+      },
+      "returnSavedTitle": "تم تسجيل إعادة المركبة",
+      "returnSavedDesc": "راجع صور الأضرار المرفقة أو ابدأ تقرير حادث.",
+      "startAccidentReport": "بدء تقرير حادث",
+      "accidentSuggestionTitle": "هل ترغب في فتح تقرير حادث؟",
+      "accidentSuggestionDesc": "سيتم تعبئة المركبة واللوحة والموظف المستلم والمناطق المتضررة وملاحظة الإعادة والصور المحفوظة للمراجعة، مع تأكيد تاريخ الحادث ووقته وموقعه قبل الحفظ.",
+      "linkedAccidentSection": "تقرير الحادث المرتبط",
+      "linkedAccident": "تم ربط تقرير الحادث رقم {{id}}",
+      "linkedAccidentShort": "تقرير #{{id}}",
+      "linkedAccidentDesc": "تم تسجيل تقرير حادث لهذه الإعادة المتضررة مسبقاً.",
+      "viewAccidentReport": "عرض تقرير الحادث",
+      "linkedMovementRef": "من الحركة رقم {{id}}",
+      "accidentPrefillTitle": "مرجع فحص الإعادة",
+      "accidentPrefillNotice": "تم رصد الضرر عند إعادة المركبة وليس بالضرورة وقت وقوع الحادث. يرجى تأكيد تاريخ الحادث ووقته وموقعه والشخص المعني قبل الحفظ.",
+      "observedAtReturn": "وقت المعاينة عند الإعادة",
+      "custodianOnTrip": "الموظف المستلم خلال الحركة",
+      "tripOdometerSummary": "عداد الرحلة",
+      "accidentCustodianHint": "مُعبّأ بالموظف الذي كانت المركبة بعهدته خلال هذه الحركة. يرجى التحقق قبل الحفظ.",
+      "reusedPhotosHint": "صور الأضرار من فحص الإعادة مرفقة كمرجع. إزالتها من هنا لا تحذفها من سجل الحركة.",
+      "reusedFromReturn": "مرفقة من فحص الإعادة",
+      "accidentDraft": {
+        "observedLine": "تم رصد أضرار عند إعادة المركبة (وقت المعاينة عند الإعادة: {{time}}).",
+        "zonesLine": "المناطق المحددة: {{zones}}.",
+        "returnNoteLine": "ملاحظة الإعادة: {{note}}",
+        "tripLineWithDistance": "بيانات الحركة: وقت التسليم {{checkoutAt}} · العداد {{startKm}} ← {{endKm}} كم (+{{distanceKm}} كم).",
+        "tripLine": "بيانات الحركة: وقت التسليم {{checkoutAt}} · العداد {{startKm}} ← {{endKm}} كم."
+      },
+      "photos": {
+        "sectionTitle": "صور الأضرار",
+        "optionalTitle": "صور الأضرار (اختياري)",
+        "takePhoto": "التقاط صورة",
+        "chooseFromLibrary": "اختيار صور",
+        "hint": "اختياري. صور PNG أو JPG أو WebP حتى 20 ميجابايت لكل صورة. يمكنك أيضاً إضافة الصور لاحقاً من سجل الحركة المحفوظ.",
+        "noneYet": "لا توجد صور أضرار مرفقة حتى الآن.",
+        "savedListLabel": "صور الأضرار المحفوظة",
+        "queuedListLabel": "صور الأضرار قيد الرفع",
+        "uploading": "جارٍ الرفع…",
+        "readyToUpload": "جاهزة للرفع",
+        "removeQueued": "إزالة {{name}}",
+        "partialFailureTitle": "تم حفظ الإعادة، لكن تعذّر رفع بعض الصور",
+        "partialFailureDesc": "تم تسجيل إعادة المركبة بالفعل. أعد محاولة رفع الصور الفاشلة أدناه، أو أغلق النافذة وأضفها لاحقاً من سجل الحركة.",
+        "appendFailureHint": "تعذّر رفع بعض الصور. راجع الخطأ أدناه وأعد المحاولة أو أزل الملف.",
+        "onlySavedAttachedHint": "سيتم إرفاق الصور المرفوعة بنجاح فقط بتقرير الحادث.",
+        "retryFailed_zero": "إعادة رفع الصور الفاشلة ({{formattedCount}})",
+        "retryFailed_one": "إعادة رفع الصورة الفاشلة ({{formattedCount}})",
+        "retryFailed_two": "إعادة رفع الصورتين الفاشلتين ({{formattedCount}})",
+        "retryFailed_few": "إعادة رفع الصور الفاشلة ({{formattedCount}})",
+        "retryFailed_many": "إعادة رفع الصور الفاشلة ({{formattedCount}})",
+        "retryFailed_other": "إعادة رفع الصور الفاشلة ({{formattedCount}})",
+        "countBadge_zero": "لا توجد صور",
+        "countBadge_one": "صورة واحدة",
+        "countBadge_two": "صورتان",
+        "countBadge_few": "{{formattedCount}} صور",
+        "countBadge_many": "{{formattedCount}} صورة",
+        "countBadge_other": "{{formattedCount}} صورة"
       }
     },
     "siteAdded": "تمت إضافة الموقع.",
@@ -2624,13 +2685,25 @@
         "title": "الوارد والصادر",
         "description": "كل ما دخل إلى المخزن وكل ما خرج منه. اختر أي سطر لعرض تفاصيله.",
         "handOut": "صرف أصناف",
-        "filter": { "all": "الكل", "in": "وارد", "out": "مصروف", "disposed": "متلف" },
-        "kind": { "in": "استلام شهري", "out": "صرف", "disposed": "إتلاف" },
+        "filter": {
+          "all": "الكل",
+          "in": "وارد",
+          "out": "مصروف",
+          "disposed": "متلف"
+        },
+        "kind": {
+          "in": "استلام شهري",
+          "out": "صرف",
+          "disposed": "إتلاف"
+        },
         "search": "ابحث بالاسم أو الصنف",
         "toWho": "إلى {{name}}",
         "byWho": "سجّله {{name}}",
         "fromHQ": "من القيادة",
-        "reason": { "expired": "منتهي الصلاحية", "damaged": "تالف" },
+        "reason": {
+          "expired": "منتهي الصلاحية",
+          "damaged": "تالف"
+        },
         "empty": "لا توجد سجلات مطابقة.",
         "trueEmpty": "لا توجد سجلات للمخزن بعد.",
         "trueEmptyDescription": "ستظهر هنا سجلات الاستلام والصرف والإتلاف بعد تسجيلها.",
@@ -4870,8 +4943,16 @@
         "self": "{{ref}}: تم تخطي الإرسال إلى نفسك"
       },
       "relations": {
-        "outgoing": { "reply": "رد على", "based_on": "أُنشئ من", "reference": "يشير إلى" },
-        "incoming": { "reply": "الردود عليه", "based_on": "استُخدم لإنشاء", "reference": "أُشير إليه في" }
+        "outgoing": {
+          "reply": "رد على",
+          "based_on": "أُنشئ من",
+          "reference": "يشير إلى"
+        },
+        "incoming": {
+          "reply": "الردود عليه",
+          "based_on": "استُخدم لإنشاء",
+          "reference": "أُشير إليه في"
+        }
       },
       "errors": {
         "levelFloor": "لا يمكن أن يقل المستوى عن الحد الأدنى المطلوب للأصل.",
@@ -7492,7 +7573,13 @@
       "saved": "تم حفظ تخطيط لوحة التحكم",
       "controls": "تخصيص {{name}}",
       "size": "حجم {{name}}",
-      "sizes": { "S": "صغير · {{dims}}", "M": "ملخّص · {{dims}}", "L": "كبير · {{dims}}", "W": "بعرض اللوحة", "XL": "كبير جدًا · بعرض اللوحة" },
+      "sizes": {
+        "S": "صغير · {{dims}}",
+        "M": "ملخّص · {{dims}}",
+        "L": "كبير · {{dims}}",
+        "W": "بعرض اللوحة",
+        "XL": "كبير جدًا · بعرض اللوحة"
+      },
       "drag": "اسحب {{name}} لنقلها",
       "earlier": "نقل {{name}} للأمام",
       "later": "نقل {{name}} للخلف",
@@ -7903,7 +7990,7 @@
         "title": "البريد غير المقروء",
         "unread": "غير مقروءة",
         "receivedToday": "الوارد اليوم: {{count}}",
-        "empty": "لا بريد غير مقروء.",
+        "empty": "لا يوجد بريد غير مقروء. افتح الوارد لعرض البريد السابق.",
         "emptyAction": "فتح الوارد",
         "noSubject": "بلا موضوع",
         "more": "+{{count}} أخرى",
@@ -7932,21 +8019,7 @@
         "metaRecent_two": "اثنان خلال آخر 24 ساعة",
         "metaRecent_few": "{{count}} خلال آخر 24 ساعة",
         "metaRecent_many": "{{count}} خلال آخر 24 ساعة",
-        "metaRecent_other": "{{count}} خلال آخر 24 ساعة",
-        "title": "البريد غير المقروء",
-        "unread": "غير مقروءة",
-        "receivedToday": "الوارد اليوم: {{count}}",
-        "empty": "لا يوجد بريد غير مقروء. افتح الوارد لعرض البريد السابق.",
-        "noSubject": "بلا موضوع",
-        "more": "+{{count}} أخرى",
-        "syncOff": "مزامنة البريد متوقفة",
-        "synced": "آخر مزامنة {{age}}",
-        "neverSynced": "لم تتم المزامنة بعد",
-        "syncNow": "مزامنة الآن",
-        "syncing": "جارٍ المزامنة…",
-        "configure": "إعداد",
-        "syncSuccess": "تم الاستيراد: {{imported}}. تم تجاوز المكرر: {{skipped}}.",
-        "syncError": "تعذّرت مزامنة البريد."
+        "metaRecent_other": "{{count}} خلال آخر 24 ساعة"
       },
       "onLeaveToday": {
         "header": "في إجازة اليوم",
@@ -8874,7 +8947,7 @@
   },
   "sendToGroup": {
     "title": "الإرسال إلى مجموعة",
-    "sending": "جارٍ إرسال الإعلان…",
+    "sending": "جارٍ الإرسال…",
     "sendComplete": "اكتمل إرسال الإعلان",
     "subtitle": "بث رسالة أو مرفق إلى مجموعة واتساب أو أكثر",
     "message": "الرسالة",
@@ -8886,7 +8959,6 @@
     "confirm": "إرسال إلى {{count}} من المجموعات",
     "groupSendFailed": "تعذّر الإرسال",
     "send": "إرسال",
-    "sending": "جارٍ الإرسال…",
     "resultSent": "تم الإرسال: {{count}}",
     "resultFailed": "فشل: {{count}}",
     "sendError": "تعذّر إرسال الإعلان. حاول مرة أخرى.",
@@ -9611,8 +9683,8 @@
     "comparison": {
       "title": "المقارنة التفصيلية",
       "relative": "المقارنة بمعدل الفرد في جميع السرايا",
-      "leavesGroup": "الإجازات والغياب المبرر\u00a0· بدون تقييم",
-      "disciplineGroup": "الانضباط\u00a0· حسب المعدل",
+      "leavesGroup": "الإجازات والغياب المبرر · بدون تقييم",
+      "disciplineGroup": "الانضباط · حسب المعدل",
       "less": "أقل بنسبة <amount>{{amount}}</amount>",
       "more": "أعلى بنسبة <amount>{{amount}}</amount>",
       "atAverage": "عند المعدل",
@@ -9637,12 +9709,12 @@
       "leaves": "الإجازات",
       "allLeaveKinds": "تشمل كل الأنواع",
       "episodes": "بالحالات",
-      "summary_zero": "المعروض: لا يوجد موظفون\u00a0· متوسط المؤشر: <number>{{average}}</number>",
-      "summary_one": "المعروض: <number>{{shown}}</number> من موظف واحد\u00a0· متوسط المؤشر: <number>{{average}}</number>",
-      "summary_two": "المعروض: <number>{{shown}}</number> من موظفَين\u00a0· متوسط المؤشر: <number>{{average}}</number>",
-      "summary_few": "المعروض: <number>{{shown}}</number> من <number>{{total}}</number> موظفين\u00a0· متوسط المؤشر: <number>{{average}}</number>",
-      "summary_many": "المعروض: <number>{{shown}}</number> من <number>{{total}}</number> موظفًا\u00a0· متوسط المؤشر: <number>{{average}}</number>",
-      "summary_other": "المعروض: <number>{{shown}}</number> من <number>{{total}}</number> موظف\u00a0· متوسط المؤشر: <number>{{average}}</number>",
+      "summary_zero": "المعروض: لا يوجد موظفون · متوسط المؤشر: <number>{{average}}</number>",
+      "summary_one": "المعروض: <number>{{shown}}</number> من موظف واحد · متوسط المؤشر: <number>{{average}}</number>",
+      "summary_two": "المعروض: <number>{{shown}}</number> من موظفَين · متوسط المؤشر: <number>{{average}}</number>",
+      "summary_few": "المعروض: <number>{{shown}}</number> من <number>{{total}}</number> موظفين · متوسط المؤشر: <number>{{average}}</number>",
+      "summary_many": "المعروض: <number>{{shown}}</number> من <number>{{total}}</number> موظفًا · متوسط المؤشر: <number>{{average}}</number>",
+      "summary_other": "المعروض: <number>{{shown}}</number> من <number>{{total}}</number> موظف · متوسط المؤشر: <number>{{average}}</number>",
       "empty": "لا يوجد موظفون لديهم تكليفات مجدولة خلال هذه الفترة.",
       "transferFrom": "منقول من <company/> في <date/>",
       "transferTo": "منقول إلى <company/> في <date/>",
@@ -10463,10 +10535,22 @@
     },
     "workflow": {
       "title": "اعتماد التقرير الشهري",
-      "states": { "draft": "بانتظار الإعداد", "awaiting_review": "بانتظار المراجعة", "awaiting_manager": "بانتظار اعتماد المدير", "closed": "معتمد ومغلق" },
-      "stages": { "prepared": "الإعداد", "reviewed": "المراجعة", "approved": "اعتماد المدير" },
+      "states": {
+        "draft": "بانتظار الإعداد",
+        "awaiting_review": "بانتظار المراجعة",
+        "awaiting_manager": "بانتظار اعتماد المدير",
+        "closed": "معتمد ومغلق"
+      },
+      "stages": {
+        "prepared": "الإعداد",
+        "reviewed": "المراجعة",
+        "approved": "اعتماد المدير"
+      },
       "notPerformed": "لم يُنفّذ بعد",
-      "selected": { "reviewer": "المراجع المحدد", "manager": "المدير المحدد" },
+      "selected": {
+        "reviewer": "المراجع المحدد",
+        "manager": "المدير المحدد"
+      },
       "unavailablePerson": "الحساب غير متاح",
       "events": {
         "returned": "أُعيد للتصحيح",
@@ -10474,7 +10558,10 @@
       },
       "assigneeUnavailable": "لم يعد الشخص المحدد مؤهلاً لهذه المهمة. أعد إعداد التقرير.",
       "candidatesError": "تعذّر تحميل الأشخاص المؤهلين. أعد المحاولة لتحديد الشخص التالي.",
-      "select": { "reviewer": "تحديد المراجع", "manager": "تحديد المدير المعتمد" },
+      "select": {
+        "reviewer": "تحديد المراجع",
+        "manager": "تحديد المدير المعتمد"
+      },
       "choosePerson": "اختر شخصاً",
       "noCandidates": "لا يوجد شخص مؤهل لهذه المرحلة. يُرجى مراجعة المسؤول للتحقق من الصلاحيات وربط حسابات الموظفين.",
       "reason": "السبب",
@@ -10656,8 +10743,15 @@
           "badge": "لا تُرسل"
         }
       },
-      "languages": { "ar": "الرسالة العربية", "en": "الرسالة الإنجليزية" },
-      "fields": { "subject": "الموضوع", "intro": "المقدمة", "closing": "الخاتمة" },
+      "languages": {
+        "ar": "الرسالة العربية",
+        "en": "الرسالة الإنجليزية"
+      },
+      "fields": {
+        "subject": "الموضوع",
+        "intro": "المقدمة",
+        "closing": "الخاتمة"
+      },
       "timing": {
         "on_approval": "تُرسل بعد موافقة المدير",
         "on_save": "تُرسل عند الحفظ",

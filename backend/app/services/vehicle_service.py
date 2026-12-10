@@ -40,6 +40,7 @@ from app.db.models import (
     VehicleMaintenance,
     VehicleMaintenanceRequest,
     VehicleMovement,
+    VehicleMovementPhoto,
     VehicleOdometerReading,
     VehiclePhotoAsset,
     VehicleSite,
@@ -85,9 +86,14 @@ log = logging.getLogger(__name__)
 MAX_FILE_BYTES = 25 * 1024 * 1024
 _ALLOWED_EXTENSIONS = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp"})
 _IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
-_IMAGE_KINDS = frozenset({"photo", "gallery", "accident"})
+_IMAGE_KINDS = frozenset({"photo", "gallery", "accident", "damage"})
 _PHOTO_KINDS = frozenset({"photo", "gallery"})
-_FILE_KINDS = frozenset({"photo", "license", "gallery", "accident", "receipt", "certificate"})
+_FILE_KINDS = frozenset(
+    {"photo", "license", "gallery", "accident", "damage", "receipt", "certificate"}
+)
+_DIRECT_UPLOAD_FILE_KINDS = frozenset(
+    {"photo", "license", "gallery", "accident", "receipt", "certificate"}
+)
 _CERTIFICATE_LABEL_MAX_LENGTH = 128
 _CERTIFICATE_PROCESSING_TIMEOUT = 120
 
@@ -135,10 +141,13 @@ def _notify_window(row: Vehicle, notify_days: int | None) -> int:
     return settings_service.get_vehicle_notify_days(db)
 
 
-def _file_read(row: VehicleFile) -> VehicleFileRead:
+def file_read(row: VehicleFile) -> VehicleFileRead:
     return VehicleFileRead.model_validate(row).model_copy(
         update={"url": _file_url(row.vehicle_id, row.id)}
     )
+
+
+_file_read = file_read
 
 
 def _vehicle_file(row: Vehicle, file_id: int | None) -> VehicleFile | None:
@@ -239,11 +248,17 @@ def movement_read(row: VehicleMovement, *, vehicle: Vehicle | None = None) -> Ve
     employee = row.employee
     raw_zones = set(row.damage_zones or ())
     zones = [zone for zone in VEHICLE_DAMAGE_ZONES if zone in raw_zones]
+    damage_photos = [
+        file_read(link.file) for link in row.damage_photo_links if link.file is not None
+    ]
+    accident_id = row.accident.id if row.accident is not None else None
     return VehicleMovementRead.model_validate(row).model_copy(
         update={
             "employee_name_ar": employee.name_ar if employee is not None else None,
             "employee_name_en": employee.name_en if employee is not None else None,
             "damage_zones": zones,
+            "damage_photos": damage_photos,
+            "accident_id": accident_id,
             "vehicle_plate_label": plate_label(owner) if owner is not None else "",
             "vehicle_type_ar": owner.type_ar if owner is not None else "",
             "vehicle_type_en": owner.type_en if owner is not None else "",
@@ -464,6 +479,10 @@ def _detail_options() -> tuple[Any, ...]:
         selectinload(Vehicle.accidents).selectinload(VehicleAccident.employee),
         selectinload(Vehicle.maintenance),
         selectinload(Vehicle.movements).selectinload(VehicleMovement.employee),
+        selectinload(Vehicle.movements)
+        .selectinload(VehicleMovement.damage_photo_links)
+        .selectinload(VehicleMovementPhoto.file),
+        selectinload(Vehicle.movements).selectinload(VehicleMovement.accident),
     )
 
 
@@ -1434,10 +1453,77 @@ def create_accident(
     *,
     actor: str | None = None,
 ) -> VehicleAccident:
+    if payload.movement_id is not None or payload.photo_file_ids:
+        acquire_schedule_write_lock(db)
     vehicle = require_active_vehicle(db, payload.vehicle_id)
     _validate_employee(db, payload.employee_id)
-    for file_id in payload.photo_file_ids:
-        _owned_file(db, vehicle.id, file_id, kind="accident")
+
+    photo_file_ids = list(dict.fromkeys(payload.photo_file_ids))
+    linked_movement_id: int | None = None
+
+    if payload.movement_id is not None:
+        movement = db.get(VehicleMovement, payload.movement_id)
+        if movement is None:
+            raise NotFoundError(
+                "VEHICLE_MOVEMENT_NOT_FOUND",
+                f"Vehicle movement {payload.movement_id} does not exist.",
+                movement_id=payload.movement_id,
+            )
+        if movement.vehicle_id != vehicle.id:
+            raise ValidationFailedError(
+                "VEHICLE_MOVEMENT_VEHICLE_MISMATCH",
+                "The movement does not belong to the selected vehicle.",
+                movement_id=movement.id,
+                vehicle_id=vehicle.id,
+                movement_vehicle_id=movement.vehicle_id,
+            )
+        if movement.status != "returned":
+            raise ConflictError(
+                "VEHICLE_MOVEMENT_NOT_RETURNED",
+                "An accident report can only be linked to a returned movement.",
+                movement_id=movement.id,
+            )
+        if movement.condition_status != "damaged":
+            raise ValidationFailedError(
+                "VEHICLE_MOVEMENT_NOT_DAMAGED",
+                "An accident report can only be linked to a movement with recorded damage.",
+                movement_id=movement.id,
+            )
+        existing_accident_id = db.scalar(
+            select(VehicleAccident.id).where(VehicleAccident.movement_id == movement.id).limit(1)
+        )
+        if existing_accident_id is not None:
+            raise ConflictError(
+                "VEHICLE_MOVEMENT_ACCIDENT_EXISTS",
+                "An accident report is already linked to this movement.",
+                movement_id=movement.id,
+                accident_id=existing_accident_id,
+            )
+        movement_photo_ids = set(
+            db.scalars(
+                select(VehicleMovementPhoto.file_id).where(
+                    VehicleMovementPhoto.movement_id == movement.id
+                )
+            ).all()
+        )
+        for file_id in photo_file_ids:
+            file_row = _owned_file(db, vehicle.id, file_id)
+            if file_row.kind == "accident":
+                continue
+            if file_row.kind == "damage" and file_id in movement_photo_ids:
+                continue
+            raise ValidationFailedError(
+                "VEHICLE_FILE_KIND_MISMATCH",
+                f"File {file_id} cannot be attached to this accident report.",
+                file_id=file_id,
+                expected_kind="accident",
+                actual_kind=file_row.kind,
+            )
+        linked_movement_id = movement.id
+    else:
+        for file_id in photo_file_ids:
+            _owned_file(db, vehicle.id, file_id, kind="accident")
+
     row = VehicleAccident(
         vehicle_id=vehicle.id,
         employee_id=payload.employee_id,
@@ -1454,12 +1540,33 @@ def create_accident(
         repair_garage=payload.repair_garage,
         cost_payer=payload.cost_payer,
         status="open",
-        photo_file_ids=list(payload.photo_file_ids),
+        photo_file_ids=photo_file_ids,
+        movement_id=linked_movement_id,
     )
     db.add(row)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if linked_movement_id is not None:
+            existing_id = db.scalar(
+                select(VehicleAccident.id)
+                .where(VehicleAccident.movement_id == linked_movement_id)
+                .limit(1)
+            )
+            if existing_id is not None:
+                raise ConflictError(
+                    "VEHICLE_MOVEMENT_ACCIDENT_EXISTS",
+                    "An accident report is already linked to this movement.",
+                    movement_id=linked_movement_id,
+                    accident_id=existing_id,
+                ) from exc
+        raise
     db.refresh(row)
-    _audit(db, "accident.filed", vehicle.id, actor, {"accident_id": row.id})
+    audit_payload: dict[str, Any] = {"accident_id": row.id}
+    if linked_movement_id is not None:
+        audit_payload["movement_id"] = linked_movement_id
+    _audit(db, "accident.filed", vehicle.id, actor, audit_payload)
     return _get_accident(db, vehicle.id, row.id)
 
 
@@ -2012,12 +2119,12 @@ def _validate_upload(
     Runs before any decoding — including certificate compression — so a
     malformed upload never reaches the optimizer.
     """
-    if kind not in _FILE_KINDS:
+    if kind not in _DIRECT_UPLOAD_FILE_KINDS:
         raise ValidationFailedError(
             "VEHICLE_FILE_BAD_KIND",
             f"Unknown vehicle file kind: {kind}",
             kind=kind,
-            allowed=sorted(_FILE_KINDS),
+            allowed=sorted(_DIRECT_UPLOAD_FILE_KINDS),
         )
     if not data:
         raise ValidationFailedError("VEHICLE_FILE_EMPTY", "Uploaded file is empty.")
@@ -2474,6 +2581,7 @@ def delete_file(
     *,
     actor: str | None = None,
 ) -> None:
+    acquire_schedule_write_lock(db)
     vehicle = require_active_vehicle(db, vehicle_id)
     row = _owned_file(db, vehicle_id, file_id)
     if row.kind not in _PHOTO_KINDS and row.kind != "certificate":
@@ -2520,6 +2628,19 @@ def delete_file(
             "The file is referenced by a vehicle accident.",
             file_id=file_id,
             accident_id=blocking_accident_id,
+        )
+    blocking_movement_id = db.scalar(
+        select(VehicleMovementPhoto.movement_id)
+        .where(VehicleMovementPhoto.file_id == file_id)
+        .order_by(VehicleMovementPhoto.movement_id)
+        .limit(1)
+    )
+    if blocking_movement_id is not None:
+        raise ConflictError(
+            "VEHICLE_FILE_IN_USE",
+            "The file is referenced by a vehicle movement.",
+            file_id=file_id,
+            movement_id=blocking_movement_id,
         )
     if row.kind == "certificate":
         db.execute(

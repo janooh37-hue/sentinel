@@ -25,9 +25,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
   ArrowLeftRight,
+  Camera,
   Car,
   CheckCircle2,
   Eye,
+  FileCheck2,
   FileText,
   History,
   Image as ImageIcon,
@@ -177,8 +179,41 @@ export function VehicleDetailPage(): React.JSX.Element {
   const [fineArchiveTarget, setFineArchiveTarget] = useState<VehicleFineRead | null>(null)
   const [showArchivedFines, setShowArchivedFines] = useState(false)
   const [detailMovement, setDetailMovement] = useState<VehicleMovementRead | null>(null)
+  const [accidentDraftMovement, setAccidentDraftMovement] =
+    useState<VehicleMovementRead | null>(null)
   const [lockedCheckout, setLockedCheckout] = useState(false)
   const [lockedReturnId, setLockedReturnId] = useState<number | null>(null)
+  const rawAccidentParam = searchParams.get('accident')
+  const highlightedAccidentId =
+    rawAccidentParam && /^\d+$/.test(rawAccidentParam) ? Number(rawAccidentParam) : null
+
+  const handleViewAccident = useCallback(
+    (accidentId: number) => {
+      setDetailMovement(null)
+      setAccidentDraftMovement(null)
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous)
+          next.set('tab', 'accidents')
+          next.set('accident', String(accidentId))
+          next.delete('action')
+          return next
+        },
+        { replace: false },
+      )
+    },
+    [setSearchParams],
+  )
+
+  const handleStartAccidentFromMovement = useCallback(
+    (movement: VehicleMovementRead) => {
+      setLockedReturnId(null)
+      setDetailMovement(null)
+      actionOverlay.close()
+      setAccidentDraftMovement(movement)
+    },
+    [actionOverlay],
+  )
 
   const vehicleQuery = useQuery({
     queryKey: VEHICLE_QUERY_KEYS.detail(vehicleId ?? 0),
@@ -614,6 +649,7 @@ export function VehicleDetailPage(): React.JSX.Element {
                 <AccidentsPanel
                   accidents={accidents}
                   readOnly={archived}
+                  highlightedAccidentId={highlightedAccidentId}
                 />
               )}
               {tab === 'maintenance' && (
@@ -695,6 +731,7 @@ export function VehicleDetailPage(): React.JSX.Element {
               movementId={effectiveReturnId}
               movement={activeMovement?.id === effectiveReturnId ? activeMovement : null}
               vehicle={vehicle}
+              onStartAccidentReport={handleStartAccidentFromMovement}
               onOpenChange={(open) => {
                 if (!open) {
                   setLockedReturnId(null)
@@ -729,6 +766,18 @@ export function VehicleDetailPage(): React.JSX.Element {
               vehicle={vehicle}
               onOpenChange={(open) => {
                 if (!open) actionOverlay.close()
+              }}
+            />
+          )}
+          {accidentDraftMovement && (
+            <AccidentDialog
+              open
+              key={`accident-from-movement-${accidentDraftMovement.id}`}
+              vehicle={vehicle}
+              sourceMovement={accidentDraftMovement}
+              onViewExistingAccident={(accidentId) => handleViewAccident(accidentId)}
+              onOpenChange={(open) => {
+                if (!open) setAccidentDraftMovement(null)
               }}
             />
           )}
@@ -872,6 +921,8 @@ export function VehicleDetailPage(): React.JSX.Element {
             setLockedReturnId(target.id)
             actionOverlay.open('return')
           }}
+          onStartAccidentReport={canMutate ? handleStartAccidentFromMovement : undefined}
+          onViewAccident={handleViewAccident}
           onOpenChange={(open) => {
             if (!open) setDetailMovement(null)
           }}
@@ -1569,9 +1620,11 @@ function RenewalsPanel({
 function AccidentsPanel({
   accidents,
   readOnly = false,
+  highlightedAccidentId = null,
 }: {
   accidents: NonNullable<VehicleRead['accidents']>
   readOnly?: boolean
+  highlightedAccidentId?: number | null
 }): React.JSX.Element {
   const { t } = useTranslation()
   return (
@@ -1585,7 +1638,11 @@ function AccidentsPanel({
       {accidents.length === 0 ? (
         <EmptyState icon={FileText} message={t('vehicles.noAccidents')} />
       ) : (
-        <AccidentLedger accidents={accidents} readOnly={readOnly} />
+        <AccidentLedger
+          accidents={accidents}
+          readOnly={readOnly}
+          highlightedAccidentId={highlightedAccidentId}
+        />
       )}
     </Panel>
   )
@@ -2689,6 +2746,23 @@ function MovementsPanel({
                           : t('vehicles.movements.condition.no_damage')}
                       </Badge>
                     )}
+                    {(movement.damage_photos?.length ?? 0) > 0 && (
+                      <Badge tone="neutral" className="gap-1 text-[0.66rem]">
+                        <Camera className="h-3 w-3 shrink-0" aria-hidden />
+                        {t('vehicles.movements.photos.countBadge', {
+                          count: movement.damage_photos?.length ?? 0,
+                          formattedCount: formatCount(movement.damage_photos?.length ?? 0),
+                        })}
+                      </Badge>
+                    )}
+                    {movement.accident_id != null && (
+                      <Badge tone="info" className="gap-1 text-[0.66rem]">
+                        <FileCheck2 className="h-3 w-3 shrink-0" aria-hidden />
+                        {t('vehicles.movements.linkedAccidentShort', {
+                          id: formatCount(movement.accident_id),
+                        })}
+                      </Badge>
+                    )}
                   </div>
                 )}
                 <div className="flex justify-end">
@@ -2822,6 +2896,23 @@ function MovementsPanel({
                                       count: movement.damage_zones?.length ?? 0,
                                     })
                                   : t('vehicles.movements.condition.no_damage')}
+                              </Badge>
+                            )}
+                            {(movement.damage_photos?.length ?? 0) > 0 && (
+                              <Badge tone="neutral" className="gap-1 text-[0.66rem]">
+                                <Camera className="h-3 w-3 shrink-0" aria-hidden />
+                                {t('vehicles.movements.photos.countBadge', {
+                                  count: movement.damage_photos?.length ?? 0,
+                                  formattedCount: formatCount(movement.damage_photos?.length ?? 0),
+                                })}
+                              </Badge>
+                            )}
+                            {movement.accident_id != null && (
+                              <Badge tone="info" className="gap-1 text-[0.66rem]">
+                                <FileCheck2 className="h-3 w-3 shrink-0" aria-hidden />
+                                {t('vehicles.movements.linkedAccidentShort', {
+                                  id: formatCount(movement.accident_id),
+                                })}
                               </Badge>
                             )}
                           </div>

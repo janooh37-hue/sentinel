@@ -2117,6 +2117,17 @@ export const api = {
     request<VehicleMovementRead>('POST', '/vehicles/movements/checkout', body),
   returnVehicleMovement: (movementId: number, body: VehicleMovementReturnCreate) =>
     request<VehicleMovementRead>('POST', `/vehicles/movements/${movementId}/return`, body),
+  uploadVehicleMovementPhoto: (
+    movementId: number,
+    file: File,
+    options: { label_ar?: string; label_en?: string } = {},
+  ) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (options.label_ar !== undefined) form.append('label_ar', options.label_ar)
+    if (options.label_en !== undefined) form.append('label_en', options.label_en)
+    return multipart<VehicleFileRead>(`/vehicles/movements/${movementId}/photos`, form)
+  },
   // --- assets: store ---
   listStoreCategories: () => request<StoreCategoryRead[]>('GET', '/store/categories'),
   createStoreCategory: (body: StoreCategoryCreate) =>

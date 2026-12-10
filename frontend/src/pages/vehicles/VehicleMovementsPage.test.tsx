@@ -561,6 +561,13 @@ describe('VehicleMovementsPage', () => {
       )
     })
     expect(toastSpy.success).toHaveBeenCalled()
+    // Damaged return now stays open on the post-return step suggesting an accident report;
+    // clicking Done dismisses it, clears the plate search, and restores focus.
+    const postReturnDialog = await screen.findByRole('dialog')
+    expect(
+      within(postReturnDialog).getByRole('button', { name: /Start accident report/i }),
+    ).toBeInTheDocument()
+    await user.click(within(postReturnDialog).getByRole('button', { name: /^Done$/i }))
     await waitFor(() => {
       expect(plateInput).toHaveValue('')
       expect(plateInput).toHaveFocus()

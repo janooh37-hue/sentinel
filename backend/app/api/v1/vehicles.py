@@ -403,6 +403,41 @@ def return_vehicle_movement(
     return vehicle_service.movement_read(row)
 
 
+@router.post(
+    "/movements/{movement_id}/photos",
+    response_model=VehicleFileRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_vehicle_movement_photo(
+    movement_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("vehicles.edit"))],
+    file: Annotated[UploadFile, File()],
+    label_ar: Annotated[str | None, Form()] = None,
+    label_en: Annotated[str | None, Form()] = None,
+) -> VehicleFileRead:
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValidationFailedError(
+            "VEHICLE_PHOTO_TOO_LARGE",
+            f"Photo exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB upload limit.",
+            size=len(data),
+            max_bytes=MAX_UPLOAD_BYTES,
+        )
+    row = await run_in_threadpool(
+        vehicle_movement_service.attach_damage_photo,
+        db,
+        movement_id,
+        filename=file.filename or "damage-photo",
+        data=data,
+        media_type=file.content_type or "",
+        label_ar=label_ar,
+        label_en=label_en,
+        actor=user.email,
+    )
+    return vehicle_service.file_read(row)
+
+
 @router.get("/odometer", response_model=OdometerMonthRead)
 def get_vehicle_odometer_month(
     db: Annotated[Session, Depends(get_db)],

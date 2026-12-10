@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas._base import ORMBase
 
-VehicleFileKind = Literal["photo", "license", "gallery", "accident", "receipt", "certificate"]
+VehicleFileKind = Literal[
+    "photo", "license", "gallery", "accident", "damage", "receipt", "certificate"
+]
 VehicleExpiryStatus = Literal["valid", "due", "expired"]
 MaintenanceDueState = Literal["overdue", "due", "scheduled"]
 MaintenanceType = Literal["service", "repair", "tires", "other"]
@@ -468,6 +470,7 @@ class VehicleAccidentCreate(VehicleAccidentInsurance):
     description_en: str | None = None
     police_ref: str | None = None
     photo_file_ids: list[int] = Field(default_factory=list)
+    movement_id: int | None = Field(default=None, ge=1)
 
     @field_validator("location_ar", "location_en", "description_ar", "description_en", "police_ref")
     @classmethod
@@ -522,6 +525,7 @@ class VehicleAccidentRead(ORMBase):
     photo_file_ids: list[int]
     photos: list[VehicleFileRead] = Field(default_factory=list)
     letter_book_id: int | None
+    movement_id: int | None = None
     created_at: datetime
     updated_at: datetime | None
     vehicle_plate_label: str = ""
@@ -666,6 +670,8 @@ class VehicleMovementRead(ORMBase):
     cleanliness: VehicleCleanliness | None = None
     condition_status: VehicleConditionStatus | None = None
     damage_zones: list[VehicleDamageZone] = Field(default_factory=list)
+    damage_photos: list[VehicleFileRead] = Field(default_factory=list)
+    accident_id: int | None = None
     return_notes: str | None = None
     returned_by_actor: str | None = None
     created_at: datetime

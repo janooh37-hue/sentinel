@@ -26811,6 +26811,74 @@
         }
       }
     },
+    "/api/v1/vehicles/movements/{movement_id}/photos": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Upload Vehicle Movement Photo",
+        "operationId": "upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movement Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleFileRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/odometer": {
       "get": {
         "tags": [
@@ -50453,6 +50521,42 @@
           "file"
         ],
         "title": "Body_upload_vehicle_file_api_v1_vehicles__vehicle_id__files_post"
+      },
+      "Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          },
+          "label_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Ar"
+          },
+          "label_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"
       },
       "Body_upload_vehicle_photo_library_item_api_v1_vehicles_photo_library_post": {
         "properties": {
@@ -78576,6 +78680,18 @@
             },
             "type": "array",
             "title": "Photo File Ids"
+          },
+          "movement_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movement Id"
           }
         },
         "type": "object",
@@ -78875,6 +78991,17 @@
               }
             ],
             "title": "Letter Book Id"
+          },
+          "movement_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movement Id"
           },
           "created_at": {
             "type": "string",
@@ -79343,6 +79470,7 @@
               "license",
               "gallery",
               "accident",
+              "damage",
               "receipt",
               "certificate"
             ],
@@ -81731,6 +81859,24 @@
             },
             "type": "array",
             "title": "Damage Zones"
+          },
+          "damage_photos": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleFileRead"
+            },
+            "type": "array",
+            "title": "Damage Photos"
+          },
+          "accident_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accident Id"
           },
           "return_notes": {
             "anyOf": [

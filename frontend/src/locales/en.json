@@ -1589,7 +1589,60 @@
         "invalidTimestamp": "Enter a valid movement date and time.",
         "conflict": "This movement conflicted with a concurrent update. Refresh and try again.",
         "concurrentUnavailable": "This vehicle is no longer available for check-out. Refresh and check its current status.",
-        "employeeNotFound": "Selected employee could not be found."
+        "employeeNotFound": "Selected employee could not be found.",
+        "notReturned": "This action is only available after the vehicle has been returned.",
+        "notDamaged": "Damage photographs and linked accident reports are only available when damage was recorded on return.",
+        "vehicleMismatch": "This movement belongs to a different vehicle.",
+        "accidentExists": "An accident report is already linked to this movement.",
+        "photoLimit": "This movement has reached the maximum number of damage photographs.",
+        "photoInvalid": "Upload a valid PNG, JPG, or WebP photograph."
+      },
+      "returnSavedTitle": "Vehicle return recorded",
+      "returnSavedDesc": "Review attached damage photographs or start an accident report.",
+      "startAccidentReport": "Start accident report",
+      "accidentSuggestionTitle": "Start an accident report?",
+      "accidentSuggestionDesc": "Vehicle, plate, trip custodian, marked damage areas, return note, and saved photos will be prefilled for review. Confirm the incident date, time, and location before filing.",
+      "linkedAccidentSection": "Linked accident report",
+      "linkedAccident": "Accident report #{{id}} linked",
+      "linkedAccidentShort": "Report #{{id}}",
+      "linkedAccidentDesc": "An accident report has already been filed for this damaged return.",
+      "viewAccidentReport": "View accident report",
+      "linkedMovementRef": "From movement #{{id}}",
+      "accidentPrefillTitle": "Return inspection reference",
+      "accidentPrefillNotice": "Damage was observed when the vehicle was returned. Confirm the actual incident date, time, location, and responsible person before filing.",
+      "observedAtReturn": "Observed at return",
+      "custodianOnTrip": "Custodian during trip",
+      "tripOdometerSummary": "Trip odometer",
+      "accidentCustodianHint": "Prefilled with the employee who had custody during this trip. Verify before filing.",
+      "reusedPhotosHint": "Damage photographs from this return are attached by reference. Removing one here keeps it on the movement record.",
+      "reusedFromReturn": "Attached from return inspection",
+      "accidentDraft": {
+        "observedLine": "Damage noted on vehicle return (observed {{time}}).",
+        "zonesLine": "Marked areas: {{zones}}.",
+        "returnNoteLine": "Return note: {{note}}",
+        "tripLineWithDistance": "Trip details: Checked out {{checkoutAt}} · Odometer {{startKm}} → {{endKm}} km (+{{distanceKm}} km).",
+        "tripLine": "Trip details: Checked out {{checkoutAt}} · Odometer {{startKm}} → {{endKm}} km."
+      },
+      "photos": {
+        "sectionTitle": "Damage photographs",
+        "optionalTitle": "Damage photographs (optional)",
+        "takePhoto": "Take photo",
+        "chooseFromLibrary": "Choose photos",
+        "hint": "Optional. PNG, JPG, or WebP up to 20 MB each. You can also add photos later from the saved movement.",
+        "noneYet": "No damage photographs attached yet.",
+        "savedListLabel": "Saved damage photographs",
+        "queuedListLabel": "Pending damage photographs",
+        "uploading": "Uploading…",
+        "readyToUpload": "Ready to upload",
+        "removeQueued": "Remove {{name}}",
+        "partialFailureTitle": "Return saved, but some photographs failed to upload",
+        "partialFailureDesc": "The vehicle return is already recorded. Retry the failed photographs below, or close and add them later from the movement record.",
+        "appendFailureHint": "Some photographs could not be uploaded. Review the error below and retry or remove the file.",
+        "onlySavedAttachedHint": "Only uploaded photographs will be pre-attached to the accident report.",
+        "retryFailed_one": "Retry failed upload ({{formattedCount}})",
+        "retryFailed_other": "Retry failed uploads ({{formattedCount}})",
+        "countBadge_one": "{{formattedCount}} photo",
+        "countBadge_other": "{{formattedCount}} photos"
       }
     },
     "siteAdded": "Site added.",
@@ -2473,13 +2526,25 @@
         "title": "In & out",
         "description": "Everything received into the store and everything that left it. Select a row for its details.",
         "handOut": "Hand out items",
-        "filter": { "all": "All", "in": "Received", "out": "Handed out", "disposed": "Disposed" },
-        "kind": { "in": "Monthly delivery", "out": "Handover", "disposed": "Disposal" },
+        "filter": {
+          "all": "All",
+          "in": "Received",
+          "out": "Handed out",
+          "disposed": "Disposed"
+        },
+        "kind": {
+          "in": "Monthly delivery",
+          "out": "Handover",
+          "disposed": "Disposal"
+        },
         "search": "Search by name or item",
         "toWho": "To {{name}}",
         "byWho": "recorded by {{name}}",
         "fromHQ": "From HQ",
-        "reason": { "expired": "Expired", "damaged": "Damaged" },
+        "reason": {
+          "expired": "Expired",
+          "damaged": "Damaged"
+        },
         "empty": "No records match this filter.",
         "trueEmpty": "No store records yet.",
         "trueEmptyDescription": "Deliveries, handovers and disposals will appear here once recorded.",
@@ -4484,8 +4549,16 @@
         "self": "{{ref}}: sending to yourself was skipped"
       },
       "relations": {
-        "outgoing": { "reply": "Reply to", "based_on": "Created from", "reference": "References" },
-        "incoming": { "reply": "Replied by", "based_on": "Used to create", "reference": "Referenced by" }
+        "outgoing": {
+          "reply": "Reply to",
+          "based_on": "Created from",
+          "reference": "References"
+        },
+        "incoming": {
+          "reply": "Replied by",
+          "based_on": "Used to create",
+          "reference": "Referenced by"
+        }
       },
       "errors": {
         "levelFloor": "The level cannot be below the original's minimum level.",
@@ -6911,7 +6984,13 @@
       "saved": "Dashboard layout saved",
       "controls": "Customize {{name}}",
       "size": "Size of {{name}}",
-      "sizes": { "S": "Small · {{dims}}", "M": "Summary · {{dims}}", "L": "Large · {{dims}}", "W": "Full width", "XL": "Extra large · full width" },
+      "sizes": {
+        "S": "Small · {{dims}}",
+        "M": "Summary · {{dims}}",
+        "L": "Large · {{dims}}",
+        "W": "Full width",
+        "XL": "Extra large · full width"
+      },
       "drag": "Drag {{name}} to move it",
       "earlier": "Move {{name}} earlier",
       "later": "Move {{name}} later",
@@ -8144,7 +8223,7 @@
   },
   "sendToGroup": {
     "title": "Send to Group",
-    "sending": "Sending announcement…",
+    "sending": "Sending…",
     "sendComplete": "Announcement sending complete",
     "subtitle": "Broadcast a message or attachment to one or more WhatsApp groups",
     "message": "Message",
@@ -8156,7 +8235,6 @@
     "confirm": "Send to {{count}} group(s)",
     "groupSendFailed": "failed to send",
     "send": "Send",
-    "sending": "Sending…",
     "resultSent": "Sent: {{count}}",
     "resultFailed": "Failed: {{count}}",
     "sendError": "Could not send the announcement. Please try again.",
@@ -8814,8 +8892,8 @@
     "comparison": {
       "title": "Detailed comparison",
       "relative": "Compared with the average per person across companies",
-      "leavesGroup": "Leave and excused absences\u00a0· not rated",
-      "disciplineGroup": "Discipline\u00a0· relative to average",
+      "leavesGroup": "Leave and excused absences · not rated",
+      "disciplineGroup": "Discipline · relative to average",
       "less": "<amount>{{amount}}</amount> below",
       "more": "<amount>{{amount}}</amount> above",
       "atAverage": "At the average",
@@ -8836,8 +8914,8 @@
       "leaves": "Leave",
       "allLeaveKinds": "All leave kinds",
       "episodes": "Episodes",
-      "summary_one": "Showing <number>{{shown}}</number> of <number>{{total}}</number> employee\u00a0· Average score: <number>{{average}}</number>",
-      "summary_other": "Showing <number>{{shown}}</number> of <number>{{total}}</number> employees\u00a0· Average score: <number>{{average}}</number>",
+      "summary_one": "Showing <number>{{shown}}</number> of <number>{{total}}</number> employee · Average score: <number>{{average}}</number>",
+      "summary_other": "Showing <number>{{shown}}</number> of <number>{{total}}</number> employees · Average score: <number>{{average}}</number>",
       "empty": "No employees had scheduled duties in this period.",
       "transferFrom": "Transferred from <company/> on <date/>",
       "transferTo": "Transferred to <company/> on <date/>",
@@ -9635,10 +9713,22 @@
     },
     "workflow": {
       "title": "Monthly report approval",
-      "states": { "draft": "Preparation required", "awaiting_review": "Awaiting review", "awaiting_manager": "Awaiting manager approval", "closed": "Approved and closed" },
-      "stages": { "prepared": "Preparation", "reviewed": "Review", "approved": "Manager approval" },
+      "states": {
+        "draft": "Preparation required",
+        "awaiting_review": "Awaiting review",
+        "awaiting_manager": "Awaiting manager approval",
+        "closed": "Approved and closed"
+      },
+      "stages": {
+        "prepared": "Preparation",
+        "reviewed": "Review",
+        "approved": "Manager approval"
+      },
       "notPerformed": "Not performed",
-      "selected": { "reviewer": "Selected reviewer", "manager": "Selected manager" },
+      "selected": {
+        "reviewer": "Selected reviewer",
+        "manager": "Selected manager"
+      },
       "unavailablePerson": "Account unavailable",
       "events": {
         "returned": "Returned for correction",
@@ -9646,7 +9736,10 @@
       },
       "assigneeUnavailable": "This assignment is no longer eligible. Prepare the report again.",
       "candidatesError": "The eligible people could not be loaded. Retry to select the next person.",
-      "select": { "reviewer": "Select reviewer", "manager": "Select approving manager" },
+      "select": {
+        "reviewer": "Select reviewer",
+        "manager": "Select approving manager"
+      },
       "choosePerson": "Choose a person",
       "noCandidates": "No eligible person is available for this stage. Ask an administrator to check account access and employee links.",
       "reason": "Reason",
@@ -9824,8 +9917,15 @@
           "badge": "Not sent"
         }
       },
-      "languages": { "ar": "Arabic message", "en": "English message" },
-      "fields": { "subject": "Subject", "intro": "Introduction", "closing": "Closing" },
+      "languages": {
+        "ar": "Arabic message",
+        "en": "English message"
+      },
+      "fields": {
+        "subject": "Subject",
+        "intro": "Introduction",
+        "closing": "Closing"
+      },
       "timing": {
         "on_approval": "Sent after manager approval",
         "on_save": "Sent when saved",

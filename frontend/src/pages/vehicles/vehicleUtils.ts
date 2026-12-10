@@ -706,6 +706,7 @@ export const MAINTENANCE_TYPES: readonly MaintenanceType[] = [
  *  `vehicle_service._ALLOWED_EXTENSIONS`, so the picker cannot offer a file the
  *  API will reject. */
 export const IMAGE_ACCEPT = '.png,.jpg,.jpeg,.webp'
+export const MAX_DAMAGE_PHOTO_BYTES = 20 * 1024 * 1024
 export const DOCUMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp'
 
 /** A fine receipt — PDF/PNG/JPEG only, no WebP. Narrower than
@@ -821,9 +822,132 @@ const ERROR_MESSAGE_KEYS: Record<string, string> = {
   VEHICLE_MOVEMENT_FUTURE_TIMESTAMP: 'vehicles.movements.errors.futureTimestamp',
   VEHICLE_MOVEMENT_INVALID_TIMESTAMP: 'vehicles.movements.errors.invalidTimestamp',
   VEHICLE_MOVEMENT_CONFLICT: 'vehicles.movements.errors.conflict',
+  VEHICLE_MOVEMENT_NOT_RETURNED: 'vehicles.movements.errors.notReturned',
+  VEHICLE_MOVEMENT_NOT_DAMAGED: 'vehicles.movements.errors.notDamaged',
+  VEHICLE_MOVEMENT_VEHICLE_MISMATCH: 'vehicles.movements.errors.vehicleMismatch',
+  VEHICLE_MOVEMENT_ACCIDENT_EXISTS: 'vehicles.movements.errors.accidentExists',
+  VEHICLE_MOVEMENT_PHOTO_LIMIT: 'vehicles.movements.errors.photoLimit',
+  VEHICLE_FILE_BAD_EXTENSION: 'vehicles.movements.errors.photoInvalid',
+  VEHICLE_FILE_MEDIA_MISMATCH: 'vehicles.movements.errors.photoInvalid',
+  VEHICLE_FILE_EMPTY: 'vehicles.photoLibrary.errors.invalid',
+  VEHICLE_FILE_TOO_LARGE: 'vehicles.photoLibrary.errors.tooLarge',
   EMPLOYEE_NOT_FOUND: 'vehicles.movements.errors.employeeNotFound',
+}
+
+/**
+ * Build an editable, factual description for an accident report started from a
+ * damaged vehicle return. Explicitly frames the return timestamp as when damage
+ * was observed — never asserting driver fault, incident location, or true
+ * incident time.
+ */
+export function buildMovementAccidentDescription(
+  movement: Pick<
+    import('@/lib/api').VehicleMovementRead,
+    | 'checked_out_at'
+    | 'returned_at'
+    | 'checkout_odometer_km'
+    | 'return_odometer_km'
+    | 'distance_km'
+    | 'damage_zones'
+    | 'return_notes'
+  >,
+  t: (key: string, options?: Record<string, unknown>) => string,
+  language: string,
+): string {
+  const lines: string[] = []
+  const observedAt = movement.returned_at
+    ? formatMovementDateTime(movement.returned_at, language)
+    : EMPTY_VALUE
+  lines.push(t('vehicles.movements.accidentDraft.observedLine', { time: observedAt }))
+
+  const zones = (movement.damage_zones ?? []).map((zone) =>
+    t(`vehicles.movements.zones.${zone}`),
+  )
+  if (zones.length > 0) {
+    const separator = isArabic(language) ? '، ' : ', '
+    lines.push(
+      t('vehicles.movements.accidentDraft.zonesLine', {
+        zones: zones.join(separator),
+      }),
+    )
+  }
+
+  const note = movement.return_notes?.trim()
+  if (note) {
+    lines.push(t('vehicles.movements.accidentDraft.returnNoteLine', { note }))
+  }
+
+  const checkoutAt = formatMovementDateTime(movement.checked_out_at, language)
+  const startKm = formatCount(movement.checkout_odometer_km)
+  const endKm =
+    movement.return_odometer_km != null ? formatCount(movement.return_odometer_km) : EMPTY_VALUE
+  const distanceKm =
+    movement.distance_km != null ? formatCount(movement.distance_km) : null
+  lines.push(
+    distanceKm != null
+      ? t('vehicles.movements.accidentDraft.tripLineWithDistance', {
+          checkoutAt,
+          startKm,
+          endKm,
+          distanceKm,
+        })
+      : t('vehicles.movements.accidentDraft.tripLine', {
+          checkoutAt,
+          startKm,
+          endKm,
+        }),
+  )
+
+  return lines.join('\n')
 }
 
 export function vehicleErrorMessage(err: unknown): string {
   return apiErrorMessage(err, (code) => Object.hasOwn(ERROR_MESSAGE_KEYS, code) ? ERROR_MESSAGE_KEYS[code] : null)
+}
+
+
+export interface QueuedDamagePhoto {
+  localId: string
+  file: File
+  previewUrl: string | null
+  status: 'queued' | 'uploading' | 'failed'
+  error: string | null
+}
+
+let nextLocalDamagePhotoId = 1
+
+export function createQueuedDamagePhoto(file: File): QueuedDamagePhoto {
+  let previewUrl: string | null = null
+  if (
+    typeof URL !== 'undefined' &&
+    typeof URL.createObjectURL === 'function' &&
+    file.type.startsWith('image/')
+  ) {
+    try {
+      previewUrl = URL.createObjectURL(file)
+    } catch {
+      previewUrl = null
+    }
+  }
+  return {
+    localId: `damage-photo-${nextLocalDamagePhotoId++}`,
+    file,
+    previewUrl,
+    status: 'queued',
+    error: null,
+  }
+}
+
+export function revokeQueuedPhotoUrl(item: Pick<QueuedDamagePhoto, 'previewUrl'>): void {
+  if (
+    item.previewUrl &&
+    typeof URL !== 'undefined' &&
+    typeof URL.revokeObjectURL === 'function'
+  ) {
+    try {
+      URL.revokeObjectURL(item.previewUrl)
+    } catch {
+      // ignore cleanup failures
+    }
+  }
 }

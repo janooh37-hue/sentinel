@@ -6177,6 +6177,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/movements/{movement_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Vehicle Movement Photo */
+        post: operations["upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/odometer": {
         parameters: {
             query?: never;
@@ -11800,6 +11817,18 @@ export interface components {
             no_expiry: boolean;
             /** Replaces File Id */
             replaces_file_id?: number | null;
+        };
+        /** Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post */
+        Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /** Label Ar */
+            label_ar?: string | null;
+            /** Label En */
+            label_en?: string | null;
         };
         /** Body_upload_vehicle_photo_library_item_api_v1_vehicles_photo_library_post */
         Body_upload_vehicle_photo_library_item_api_v1_vehicles_photo_library_post: {
@@ -20616,6 +20645,8 @@ export interface components {
             police_ref?: string | null;
             /** Photo File Ids */
             photo_file_ids?: number[];
+            /** Movement Id */
+            movement_id?: number | null;
         };
         /**
          * VehicleAccidentInsurance
@@ -20684,6 +20715,8 @@ export interface components {
             photos?: components["schemas"]["VehicleFileRead"][];
             /** Letter Book Id */
             letter_book_id: number | null;
+            /** Movement Id */
+            movement_id?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -20837,7 +20870,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "photo" | "license" | "gallery" | "accident" | "receipt" | "certificate";
+            kind: "photo" | "license" | "gallery" | "accident" | "damage" | "receipt" | "certificate";
             /** Label Ar */
             label_ar: string | null;
             /** Label En */
@@ -21584,6 +21617,10 @@ export interface components {
             condition_status?: ("no_damage" | "damaged") | null;
             /** Damage Zones */
             damage_zones?: ("front_bumper" | "hood" | "windshield" | "roof" | "rear_window" | "trunk" | "rear_bumper" | "left_front_fender" | "left_front_door" | "left_rear_door" | "left_rear_quarter" | "right_front_fender" | "right_front_door" | "right_rear_door" | "right_rear_quarter")[];
+            /** Damage Photos */
+            damage_photos?: components["schemas"]["VehicleFileRead"][];
+            /** Accident Id */
+            accident_id?: number | null;
             /** Return Notes */
             return_notes?: string | null;
             /** Returned By Actor */
@@ -36582,6 +36619,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VehicleMovementRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                movement_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleFileRead"];
                 };
             };
             /** @description Validation Error */

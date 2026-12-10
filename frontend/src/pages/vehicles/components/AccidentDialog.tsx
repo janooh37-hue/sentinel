@@ -27,11 +27,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { Plus, X } from 'lucide-react'
+import { ExternalLink, Info, Plus, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { z } from 'zod'
 
 import { Field, FieldGrid, FormAlert } from '@/components/forms/DialogShell'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { FileUploadZone } from '@/components/ui/file-upload-zone'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -44,8 +47,13 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { api } from '@/lib/api'
-import type { VehicleAccidentRead, VehicleListItem } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
+import type {
+  VehicleAccidentRead,
+  VehicleFileRead,
+  VehicleListItem,
+  VehicleMovementRead,
+} from '@/lib/api'
 import { isArabic, localized } from '@/lib/language'
 import { toast } from '@/lib/toast'
 
@@ -53,7 +61,10 @@ import {
   EMPTY_INSURANCE,
   IMAGE_ACCEPT,
   VEHICLE_QUERY_KEYS,
+  buildMovementAccidentDescription,
+  employeeLabel,
   formatCount,
+  formatMovementDateTime,
   insurancePayload,
   invalidateVehicleQueries,
   nowTime,
@@ -73,6 +84,7 @@ import {
   RequestShell,
 } from './RequestShell'
 import { VehicleEmployeeField } from './VehicleEmployeeField'
+import { VehicleFileThumb } from './VehicleFileViewer'
 
 const schema = z.object({
   vehicle_id: z.string().min(1),
@@ -97,6 +109,11 @@ export interface AccidentDialogVehicle {
   id: number
   plate_code?: string | null
   plate_number: string
+  plate_label?: string | null
+}
+
+function lockedPlateLabel(vehicle: AccidentDialogVehicle): string {
+  return vehicle.plate_label?.trim() || plateLabel(vehicle)
 }
 
 interface Props {
@@ -106,6 +123,10 @@ interface Props {
   vehicle?: AccidentDialogVehicle | null
   /** The vehicle chosen at a counter: where the picker starts. */
   initialVehicleId?: number | null
+  /** Optional returned damaged movement starting this report draft. */
+  sourceMovement?: VehicleMovementRead | null
+  /** Optional handler to open an existing linked accident report on 409 conflict. */
+  onViewExistingAccident?: (accidentId: number, vehicleId: number) => void
   onSaved?: (accident: VehicleAccidentRead) => void
 }
 
@@ -114,6 +135,8 @@ export function AccidentDialog({
   onOpenChange,
   vehicle = null,
   initialVehicleId = null,
+  sourceMovement = null,
+  onViewExistingAccident,
   onSaved,
 }: Props): React.JSX.Element {
   const { t } = useTranslation()
@@ -135,6 +158,15 @@ export function AccidentDialog({
     staleTime: 60_000,
   })
   const options = vehiclesQuery.data
+  const lockedVehicle: AccidentDialogVehicle | null =
+    vehicle ??
+    (sourceMovement
+      ? {
+          id: sourceMovement.vehicle_id,
+          plate_number: sourceMovement.vehicle_plate_label,
+          plate_label: sourceMovement.vehicle_plate_label,
+        }
+      : null)
 
   return (
     <RequestShell
@@ -148,12 +180,14 @@ export function AccidentDialog({
           extra facts, so its form opens at once; the picker waits for the
           list, and a failed list says so with a retry instead of loading
           forever. */}
-      {options || vehicle ? (
+      {options || lockedVehicle ? (
         <AccidentForm
-          locked={vehicle}
+          locked={lockedVehicle}
           initialVehicleId={initialVehicleId}
+          sourceMovement={sourceMovement}
           options={options ?? NO_VEHICLES}
           sites={sitesQuery.data ?? []}
+          onViewExistingAccident={onViewExistingAccident}
           onSaved={onSaved}
           onOpenChange={onOpenChange}
           onBusyChange={setBusy}
@@ -177,19 +211,28 @@ export function AccidentDialog({
   )
 }
 
+interface PendingAccidentPhoto {
+  file: File
+  uploadedId?: number
+}
+
 function AccidentForm({
   locked,
   initialVehicleId,
+  sourceMovement,
   options,
   sites,
+  onViewExistingAccident,
   onSaved,
   onOpenChange,
   onBusyChange,
 }: {
   locked: AccidentDialogVehicle | null
   initialVehicleId: number | null
+  sourceMovement: VehicleMovementRead | null
   options: readonly VehicleListItem[]
   sites: readonly { id: number; name_ar: string; name_en: string }[]
+  onViewExistingAccident?: (accidentId: number, vehicleId: number) => void
   onSaved?: (accident: VehicleAccidentRead) => void
   onOpenChange: (open: boolean) => void
   onBusyChange: (busy: boolean) => void
@@ -200,10 +243,16 @@ function AccidentForm({
   const fieldId = useId()
   const alertId = `${fieldId}-alert`
 
-  const [photos, setPhotos] = useState<File[]>([])
+  const [linkedPhotos, setLinkedPhotos] = useState<VehicleFileRead[]>(
+    () => sourceMovement?.damage_photos ?? [],
+  )
+  const [photos, setPhotos] = useState<PendingAccidentPhoto[]>([])
   const [insurance, setInsurance] = useState<InsuranceDraft>(EMPTY_INSURANCE)
   const [insuranceOpen, setInsuranceOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
+  const [existingAccidentId, setExistingAccidentId] = useState<number | null>(
+    () => sourceMovement?.accident_id ?? null,
+  )
 
   const startId =
     locked?.id ??
@@ -218,15 +267,28 @@ function AccidentForm({
     formState: { errors },
   } = useForm<z.input<typeof schema>, unknown, Values>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      vehicle_id: String(startId ?? ''),
-      employee_id: '',
-      date: todayIso(),
-      time: nowTime(),
-      location: '',
-      description: '',
-      police_ref: '',
-    },
+    defaultValues: sourceMovement
+      ? {
+          vehicle_id: String(sourceMovement.vehicle_id),
+          employee_id: sourceMovement.employee_id,
+          // Keep incident date, time, and location blank so the operator
+          // explicitly confirms actual incident facts rather than copying
+          // the observed return timestamp as the accident time.
+          date: '',
+          time: '',
+          location: '',
+          description: buildMovementAccidentDescription(sourceMovement, t, i18n.language),
+          police_ref: '',
+        }
+      : {
+          vehicle_id: String(startId ?? ''),
+          employee_id: '',
+          date: todayIso(),
+          time: nowTime(),
+          location: '',
+          description: '',
+          police_ref: '',
+        },
   })
 
   const mutation = useMutation({
@@ -234,10 +296,20 @@ function AccidentForm({
     onSettled: () => onBusyChange(false),
     mutationFn: async (values: Values): Promise<VehicleAccidentRead> => {
       const vehicleId = Number(values.vehicle_id)
-      // Evidence first: the report is created with ids that already exist.
-      const photoIds: number[] = []
-      for (const photo of photos) {
-        photoIds.push((await api.uploadVehicleFile(vehicleId, 'accident', photo)).id)
+      // Reused movement damage photos keep their existing VehicleFile ids by
+      // reference; newly picked files are uploaded once and cached by entry so
+      // a retry after a validation/conflict error never creates duplicates.
+      const photoIds: number[] = linkedPhotos.map((photo) => photo.id)
+      const nextPending = [...photos]
+      for (let i = 0; i < nextPending.length; i++) {
+        const entry = nextPending[i]
+        let fileId = entry.uploadedId
+        if (fileId == null) {
+          fileId = (await api.uploadVehicleFile(vehicleId, 'accident', entry.file)).id
+          nextPending[i] = { ...entry, uploadedId: fileId }
+          setPhotos([...nextPending])
+        }
+        photoIds.push(fileId)
       }
       // One language: the session's.
       return api.createVehicleAccident({
@@ -250,14 +322,15 @@ function AccidentForm({
         description_ar: arabicSession ? values.description : null,
         description_en: arabicSession ? null : values.description,
         police_ref: values.police_ref || null,
-        photo_file_ids: photoIds,
+        photo_file_ids: Array.from(new Set(photoIds)),
+        ...(sourceMovement ? { movement_id: sourceMovement.id } : {}),
         ...insurancePayload(insurance),
       })
     },
     onSuccess: (accident) => {
       invalidateVehicleQueries(queryClient, {
         vehicleId: accident.vehicle_id,
-        registers: ['accidents'],
+        registers: sourceMovement ? ['accidents', 'movements'] : ['accidents'],
       })
       toast.success(t('vehicles.accidentFiled'))
       onSaved?.(accident)
@@ -266,6 +339,20 @@ function AccidentForm({
     onError: (err) => {
       const message = vehicleErrorMessage(err)
       setServerError(message)
+      if (
+        err instanceof ApiError &&
+        err.code === 'VEHICLE_MOVEMENT_ACCIDENT_EXISTS' &&
+        sourceMovement
+      ) {
+        const rawAccidentId = (err.details as Record<string, unknown> | undefined)?.accident_id
+        if (typeof rawAccidentId === 'number') {
+          setExistingAccidentId(rawAccidentId)
+        }
+        invalidateVehicleQueries(queryClient, {
+          vehicleId: sourceMovement.vehicle_id,
+          registers: ['accidents', 'movements'],
+        })
+      }
       toast.error(message)
     },
   })
@@ -283,14 +370,21 @@ function AccidentForm({
   const site = sites.find((entry) => entry.id === current?.site_id)
   const employeeId = watch('employee_id')
   const employeeQuery = useQuery({
-    queryKey: ['employee', employeeId],
-    queryFn: () => api.getEmployee(employeeId),
+    queryKey: ['vehicle-employee', employeeId],
+    queryFn: () => api.getVehicleEmployee(employeeId),
     enabled: Boolean(employeeId),
     retry: false,
     staleTime: 60_000,
   })
+  const movementEmployeeFallback =
+    sourceMovement && employeeId === sourceMovement.employee_id
+      ? sourceMovement.employee_name_ar || sourceMovement.employee_name_en
+      : null
   const driver = employeeId
-    ? employeeQuery.data?.name_ar || employeeQuery.data?.name_en || employeeId
+    ? employeeQuery.data?.name_ar ||
+      employeeQuery.data?.name_en ||
+      movementEmployeeFallback ||
+      employeeId
     : null
   const dir = arabicSession ? 'rtl' : 'ltr'
 
@@ -301,8 +395,12 @@ function AccidentForm({
         <AccidentPaper
           reference={REF_PLACEHOLDER}
           facts={{
-            plateLabel: current ? plateLabel(current) : locked ? plateLabel(locked) : '',
-            vehicleTypeAr: current ? current.type_ar || current.type_en : '',
+            plateLabel: current ? plateLabel(current) : locked ? lockedPlateLabel(locked) : '',
+            vehicleTypeAr: current
+              ? current.type_ar || current.type_en
+              : sourceMovement
+                ? sourceMovement.vehicle_type_ar || sourceMovement.vehicle_type_en
+                : '',
             vin: current?.vin,
             siteAr: site ? site.name_ar || site.name_en : '',
             date: watch('date'),
@@ -331,13 +429,143 @@ function AccidentForm({
       <RequestBody aside={paper} asideLabel={t('vehicles.liveLetter')}>
         <FormAlert id={alertId} message={alert} />
 
+        {existingAccidentId != null && sourceMovement && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-xs"
+          >
+            <span className="font-medium text-foreground">
+              {t('vehicles.movements.linkedAccident', {
+                id: formatCount(existingAccidentId),
+              })}
+            </span>
+            {onViewExistingAccident ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  onOpenChange(false)
+                  onViewExistingAccident(existingAccidentId, sourceMovement.vehicle_id)
+                }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                {t('vehicles.movements.viewAccidentReport')}
+              </Button>
+            ) : (
+              <Link
+                to={`/vehicles/${sourceMovement.vehicle_id}?tab=accidents&accident=${existingAccidentId}`}
+                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                onClick={() => onOpenChange(false)}
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                {t('vehicles.movements.viewAccidentReport')}
+              </Link>
+            )}
+          </div>
+        )}
+
+        {sourceMovement && (
+          <section
+            aria-label={t('vehicles.movements.accidentPrefillTitle')}
+            className="flex flex-col gap-2.5 rounded-xl border border-primary/25 bg-primary-soft/50 p-3.5 text-xs"
+          >
+            <div className="flex items-start gap-2">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <div className="min-w-0">
+                <h3 className="font-semibold text-foreground">
+                  {t('vehicles.movements.accidentPrefillTitle')}
+                </h3>
+                <p className="mt-0.5 leading-relaxed text-muted-foreground">
+                  {t('vehicles.movements.accidentPrefillNotice')}
+                </p>
+              </div>
+            </div>
+            <dl className="grid grid-cols-1 gap-2 border-t border-hairline pt-2 sm:grid-cols-2">
+              <div>
+                <dt className="text-[0.68rem] text-muted-foreground">
+                  {t('vehicles.movements.observedAtReturn')}
+                </dt>
+                <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
+                  <bdi dir="ltr">
+                    {formatMovementDateTime(sourceMovement.returned_at, i18n.language)}
+                  </bdi>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[0.68rem] text-muted-foreground">
+                  {t('vehicles.movements.custodianOnTrip')}
+                </dt>
+                <dd className="mt-0.5 font-medium text-foreground">
+                  <span dir="auto">
+                    {employeeLabel(sourceMovement, i18n.language, sourceMovement.employee_id)}
+                  </span>{' '}
+                  <bdi dir="ltr" className="font-mono text-muted-foreground">
+                    ({sourceMovement.employee_id})
+                  </bdi>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[0.68rem] text-muted-foreground">
+                  {t('vehicles.movements.checkedOutAt')}
+                </dt>
+                <dd className="mt-0.5 font-mono tabular-nums text-foreground">
+                  <bdi dir="ltr">
+                    {formatMovementDateTime(sourceMovement.checked_out_at, i18n.language)}
+                  </bdi>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[0.68rem] text-muted-foreground">
+                  {t('vehicles.movements.tripOdometerSummary')}
+                </dt>
+                <dd className="mt-0.5 font-mono tabular-nums text-foreground">
+                  <bdi dir="ltr">{formatCount(sourceMovement.checkout_odometer_km)}</bdi>
+                  {' → '}
+                  <bdi dir="ltr">
+                    {sourceMovement.return_odometer_km != null
+                      ? formatCount(sourceMovement.return_odometer_km)
+                      : '—'}
+                  </bdi>{' '}
+                  {t('vehicles.km')}
+                  {sourceMovement.distance_km != null && (
+                    <>
+                      {' (+'}
+                      <bdi dir="ltr">{formatCount(sourceMovement.distance_km)}</bdi>{' '}
+                      {t('vehicles.km')}
+                      {')'}
+                    </>
+                  )}
+                </dd>
+              </div>
+            </dl>
+            {(sourceMovement.damage_zones?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {(sourceMovement.damage_zones ?? []).map((zone) => (
+                  <Badge key={zone} tone="danger" className="text-[0.66rem]">
+                    {t(`vehicles.movements.zones.${zone}`)}
+                  </Badge>
+                ))}
+              </div>
+            )}
+            {sourceMovement.return_notes && (
+              <p className="rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-foreground" dir="auto">
+                <span className="font-medium text-muted-foreground">
+                  {t('vehicles.movements.returnNotes')}:{' '}
+                </span>
+                {sourceMovement.return_notes}
+              </p>
+            )}
+          </section>
+        )}
+
         <RequestSection index={1} title={t('vehicles.request.incident')}>
           <FieldGrid>
             {locked ? (
               <div className="flex flex-col gap-1.5 sm:col-span-2">
                 <Label id={`${fieldId}-vehicle-label`}>{t('vehicles.selectedVehicle')}</Label>
                 <div role="group" aria-labelledby={`${fieldId}-vehicle-label`}>
-                  <PlateChip plate={plateLabel(locked)} />
+                  <PlateChip plate={lockedPlateLabel(locked)} />
                 </div>
               </div>
             ) : (
@@ -401,7 +629,11 @@ function AccidentForm({
                 <VehicleEmployeeField
                   employeeId={field.value || null}
                   onChange={(next) => field.onChange(next ?? '')}
-                  hint={t('vehicles.unassigned')}
+                  hint={
+                    sourceMovement
+                      ? t('vehicles.movements.accidentCustodianHint')
+                      : t('vehicles.unassigned')
+                  }
                 />
               )}
             />
@@ -434,21 +666,62 @@ function AccidentForm({
         </RequestSection>
 
         <RequestSection index={2} title={t('vehicles.request.photos')}>
+          {linkedPhotos.length > 0 && sourceMovement && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs text-muted-foreground">
+                {t('vehicles.movements.reusedPhotosHint')}
+              </p>
+              <ul className="flex flex-col gap-1.5">
+                {linkedPhotos.map((photo) => (
+                  <li
+                    key={`linked-${photo.id}`}
+                    className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-raised px-2.5 py-2"
+                  >
+                    <VehicleFileThumb
+                      vehicleId={sourceMovement.vehicle_id}
+                      file={photo}
+                      siblings={linkedPhotos}
+                      className="h-10 w-12 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-foreground" dir="auto">
+                        {photo.original_name}
+                      </span>
+                      <span className="text-[0.68rem] text-muted-foreground">
+                        {t('vehicles.movements.reusedFromReturn')}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLinkedPhotos((list) => list.filter((item) => item.id !== photo.id))
+                      }
+                      disabled={mutation.isPending}
+                      aria-label={`${t('common.remove')} — ${photo.original_name}`}
+                      className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    >
+                      <X className="h-4 w-4" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {photos.length > 0 && (
             <ul className="flex flex-col gap-1.5">
-              {photos.map((photo, index) => (
+              {photos.map((entry, index) => (
                 <li
-                  key={`${photo.name}-${index}`}
+                  key={`${entry.file.name}-${index}`}
                   className="flex items-center gap-2 rounded-lg border border-border bg-surface-raised px-3 py-2"
                 >
                   <span className="min-w-0 flex-1 truncate text-sm text-foreground" dir="auto">
-                    {photo.name}
+                    {entry.file.name}
                   </span>
                   <button
                     type="button"
                     onClick={() => setPhotos((list) => list.filter((_, i) => i !== index))}
                     disabled={mutation.isPending}
-                    aria-label={`${t('common.remove')} — ${photo.name}`}
+                    aria-label={`${t('common.remove')} — ${entry.file.name}`}
                     className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                   >
                     <X className="h-4 w-4" aria-hidden />
@@ -460,9 +733,9 @@ function AccidentForm({
           <FileUploadZone
             accept={IMAGE_ACCEPT}
             label={t('vehicles.uploadPhotos')}
-            hint={`${t('vehicles.photosHint')} ${t('vehicles.photosLabel')}: ${formatCount(photos.length)}`}
+            hint={`${t('vehicles.photosHint')} ${t('vehicles.photosLabel')}: ${formatCount(linkedPhotos.length + photos.length)}`}
             disabled={mutation.isPending}
-            onFile={(file) => setPhotos((list) => [...list, file])}
+            onFile={(file) => setPhotos((list) => [...list, { file }])}
           />
         </RequestSection>
 
@@ -498,7 +771,7 @@ function AccidentForm({
           type="submit"
           size="lg"
           className="sm:min-w-[11rem]"
-          disabled={mutation.isPending || !selectedId}
+          disabled={mutation.isPending || !selectedId || existingAccidentId != null}
         >
           {mutation.isPending ? t('common.saving') : t('vehicles.save')}
         </Button>

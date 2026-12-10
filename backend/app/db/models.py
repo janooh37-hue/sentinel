@@ -1033,6 +1033,9 @@ class VehicleAccident(Base):
         JSON, nullable=False, default=list, server_default="[]"
     )
     letter_book_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Optional 1:1 link back to a returned damaged VehicleMovement; service-owned
+    # (no SQL FK in SQLite batch ALTER), enforced unique when non-null.
+    movement_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -1041,6 +1044,12 @@ class VehicleAccident(Base):
 
     __table_args__ = (
         Index("ix_vehicle_accidents_vehicle", "vehicle_id"),
+        Index(
+            "uq_vehicle_accidents_movement",
+            "movement_id",
+            unique=True,
+            sqlite_where=text("movement_id IS NOT NULL"),
+        ),
         CheckConstraint(
             "claim_status IS NULL OR claim_status IN "
             "('not_submitted', 'submitted', 'under_repair', 'settled')",
@@ -1184,6 +1193,16 @@ class VehicleMovement(Base):
 
     vehicle: Mapped[Vehicle] = relationship(back_populates="movements")
     employee: Mapped[Employee] = relationship()
+    damage_photo_links: Mapped[list[VehicleMovementPhoto]] = relationship(
+        back_populates="movement",
+        cascade="all, delete-orphan",
+        order_by="VehicleMovementPhoto.id",
+    )
+    accident: Mapped[VehicleAccident | None] = relationship(
+        primaryjoin=lambda: foreign(VehicleAccident.movement_id) == VehicleMovement.id,
+        uselist=False,
+        viewonly=True,
+    )
 
     __table_args__ = (
         CheckConstraint(
@@ -1250,6 +1269,40 @@ class VehicleMovement(Base):
             "checked_out_at",
         ),
         Index("ix_vehicle_movements_employee", "employee_id"),
+    )
+
+
+class VehicleMovementPhoto(Base):
+    """Damage photograph attached to a specific returned damaged vehicle movement."""
+
+    __tablename__ = "vehicle_movement_photos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    movement_id: Mapped[int] = mapped_column(
+        ForeignKey("vehicle_movements.id", ondelete="CASCADE"), nullable=False
+    )
+    file_id: Mapped[int] = mapped_column(
+        ForeignKey("vehicle_files.id", ondelete="CASCADE"), nullable=False
+    )
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    movement: Mapped[VehicleMovement] = relationship(back_populates="damage_photo_links")
+    file: Mapped[VehicleFile] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint(
+            "movement_id",
+            "file_id",
+            name="uq_vehicle_movement_photos_movement_file",
+        ),
+        UniqueConstraint(
+            "movement_id",
+            "content_hash",
+            name="uq_vehicle_movement_photos_movement_hash",
+        ),
+        Index("ix_vehicle_movement_photos_movement", "movement_id", "id"),
+        Index("ix_vehicle_movement_photos_file", "file_id"),
     )
 
 
