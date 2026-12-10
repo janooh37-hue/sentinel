@@ -217,7 +217,7 @@ it('copies a brief template with no Submitter words or name', async () => {
   ]) {
     expect(template).toContain(part)
   }
-  for (const secret of [SUMMARY, BODY, SUBMITTER_MESSAGE, REPLY, NOTE, 'Rami', 'رامي']) {
+  for (const secret of [SUMMARY, BODY, SUBMITTER_MESSAGE, REPLY, NOTE, 'Rami', 'رامي', 'G1001']) {
     expect(template).not.toContain(secret)
   }
 })
