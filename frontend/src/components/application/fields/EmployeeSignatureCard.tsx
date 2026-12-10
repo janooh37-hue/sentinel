@@ -101,11 +101,12 @@ export function EmployeeSignatureCard({
   })
   const submitterSig = submitterSigQuery.data?.dataUrl ?? null
 
-  // Bumped on every employee switch; an upload that finishes after a switch
-  // must not write the previous employee's signature into the new selection.
-  const selectionRef = useRef(0)
+  // Bumped on every employee switch and every save. A profile upload binds the
+  // form only after it resolves; if anything newer happened meanwhile (another
+  // save, or a different employee), its late result must not overwrite it.
+  const bindingRef = useRef(0)
   useEffect(() => {
-    selectionRef.current += 1
+    bindingRef.current += 1
   }, [employeeId])
 
   // Embed default — re-evaluated when the employee or the existence answer
@@ -125,13 +126,13 @@ export function EmployeeSignatureCard({
     dataUrl: string,
     saveToProfile: boolean,
   ): void | Promise<void> => {
+    const binding = ++bindingRef.current
     if (!saveToProfile) {
       setValue(name, dataUrl, { shouldDirty: true })
       setValue(embedName, true, { shouldDirty: true })
       setReplaceMode(false)
       return
     }
-    const selection = selectionRef.current
     const toastId = toast.loading(t('application.attachments.uploading'))
     return (async () => {
       try {
@@ -143,7 +144,7 @@ export function EmployeeSignatureCard({
         toast.error(apiErrorMessage(err), { id: toastId })
         throw err
       }
-      if (selection !== selectionRef.current) return
+      if (binding !== bindingRef.current) return
       setValue(name, dataUrl, { shouldDirty: true })
       setValue(embedName, true, { shouldDirty: true })
       setReplaceMode(false)

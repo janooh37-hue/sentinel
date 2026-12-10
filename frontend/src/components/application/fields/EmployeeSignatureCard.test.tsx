@@ -139,4 +139,34 @@ describe('EmployeeSignatureCard saving to the profile', () => {
       embed: true,
     })
   })
+
+  it('keeps a newer form-only signature when an earlier profile upload finishes late', async () => {
+    let finishUpload: () => void = () => {}
+    vi.mocked(api.uploadSignature).mockReturnValue(
+      new Promise<never>((resolve) => {
+        finishUpload = () => resolve(undefined as never)
+      }),
+    )
+    render(<Host employeeId="G1" />)
+    await screen.findByTestId('draw-panel')
+    const onUse = panel.props?.onUse
+
+    let saving: void | Promise<void> = undefined
+    act(() => {
+      saving = onUse?.('data:image/png;base64,AAAA', true)
+    })
+    await waitFor(() => expect(api.uploadSignature).toHaveBeenCalledWith('G1', expect.any(Blob)))
+    act(() => {
+      void onUse?.('data:image/png;base64,BBBB', false)
+    })
+    await act(async () => {
+      finishUpload()
+      await saving
+    })
+
+    expect(JSON.parse(screen.getByTestId('form-values').textContent ?? '{}')).toEqual({
+      sig: 'data:image/png;base64,BBBB',
+      embed: true,
+    })
+  })
 })
