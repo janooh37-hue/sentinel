@@ -4,11 +4,23 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ErrorBoundary } from './error-boundary'
 import { api } from '../../lib/api'
+import type { ComponentProps } from 'react'
+import type * as FeedbackDialogModule from '@/components/feedback/FeedbackDialog'
 import { ERROR_MESSAGE_MAX, feedbackApi, type FeedbackMineDetail } from '@/lib/feedback'
 
 vi.mock('@/lib/i18n', () => ({
   default: { t: (k: string) => k },
 }))
+const reportForm = vi.hoisted(() => ({ broken: false }))
+vi.mock('@/components/feedback/FeedbackDialog', async (importOriginal) => {
+  const actual = await importOriginal<typeof FeedbackDialogModule>()
+  return {
+    FeedbackDialog: (props: ComponentProps<typeof actual.FeedbackDialog>) => {
+      if (reportForm.broken) throw new Error('report form broke')
+      return <actual.FeedbackDialog {...props} />
+    },
+  }
+})
 
 function Bomb(): never {
   throw new Error('kaboom from test')
@@ -17,6 +29,7 @@ function Bomb(): never {
 describe('ErrorBoundary', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    reportForm.broken = false
     vi.spyOn(api, 'postCrashReport').mockResolvedValue(undefined as never)
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
@@ -28,6 +41,20 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>,
     )
     expect(screen.getByText('all good')).toBeInTheDocument()
+  })
+
+  it('keeps the crash screen and Reload when the Report form itself throws', async () => {
+    reportForm.broken = true
+    render(
+      <ErrorBoundary>
+        <Bomb />
+      </ErrorBoundary>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'feedback.entry.reportCrash' }))
+
+    expect(screen.getByText('errors.generic')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'errors.boundary.reload' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'feedback.entry.reportCrash' })).not.toBeInTheDocument()
   })
 
   it('shows the localized fallback while retaining diagnostics in the crash report', () => {

@@ -34,6 +34,26 @@ interface State {
   /** Bumped on every open so the form starts empty each time. */
   reportSeq: number
   sent: FeedbackMineDetail | null
+  /** The Report form itself threw: drop it and its button, keep the crash screen. */
+  reportFailed: boolean
+}
+
+/** Contains a failure of the Report form, so the crash screen above it always renders. */
+class ReportGuard extends Component<{ children: ReactNode; onFail: () => void }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true }
+  }
+
+  componentDidCatch(error: Error): void {
+    console.error('[ErrorBoundary] report form failed', error)
+    this.props.onFail()
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? null : this.props.children
+  }
 }
 
 /* ── Illustration ─────────────────────────────────────────────────────────
@@ -175,7 +195,7 @@ const SCENE_CSS = `
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props)
-    this.state = { error: null, crashReportId: null, reportOpen: false, reportSeq: 0, sent: null }
+    this.state = { error: null, crashReportId: null, reportOpen: false, reportSeq: 0, sent: null, reportFailed: false }
   }
 
   static getDerivedStateFromError(error: Error): Partial<State> {
@@ -255,7 +275,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <Button variant="secondary" size="sm" onClick={this.copyDiagnostic}>
               {t('errors.boundary.copyDiagnostic')}
             </Button>
-            {!this.state.sent && (
+            {!this.state.sent && !this.state.reportFailed && (
               <Button variant="secondary" size="sm" onClick={this.openReport}>
                 {t('feedback.entry.reportCrash')}
               </Button>
@@ -276,16 +296,21 @@ export class ErrorBoundary extends Component<Props, State> {
             </p>
           )}
 
-          <FeedbackDialog
-            key={this.state.reportSeq}
-            open={this.state.reportOpen}
-            onOpenChange={(open) => this.setState({ reportOpen: open })}
-            initialKind="problem"
-            pathname={window.location.pathname}
-            crashReportId={this.state.crashReportId}
-            errorMessage={this.state.error.message.trim().slice(0, ERROR_MESSAGE_MAX).trim() || null}
-            onSent={(sent) => this.setState({ sent, reportOpen: false })}
-          />
+          {/* Mounted only once asked for, and fenced off: the crash screen must render even if the form cannot. */}
+          {this.state.reportSeq > 0 && !this.state.reportFailed && (
+            <ReportGuard onFail={() => this.setState({ reportFailed: true, reportOpen: false })}>
+              <FeedbackDialog
+                key={this.state.reportSeq}
+                open={this.state.reportOpen}
+                onOpenChange={(open) => this.setState({ reportOpen: open })}
+                initialKind="problem"
+                pathname={window.location.pathname}
+                crashReportId={this.state.crashReportId}
+                errorMessage={this.state.error.message.trim().slice(0, ERROR_MESSAGE_MAX).trim() || null}
+                onSent={(sent) => this.setState({ sent, reportOpen: false })}
+              />
+            </ReportGuard>
+          )}
 
           <p className="mt-6 font-mono text-[11.5px] tracking-wide text-faint">
             {t('app.title')} {APP_VERSION}
