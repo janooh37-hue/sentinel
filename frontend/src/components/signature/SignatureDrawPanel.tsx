@@ -15,7 +15,7 @@ import { SIGNATURE_PEN } from '@/components/signature/penConfig'
 import { ScanSignatureDialog } from '@/components/signature/ScanSignatureDialog'
 
 export interface SignatureDrawPanelProps {
-  onUse: (dataUrl: string, saveToProfile: boolean) => void
+  onUse: (dataUrl: string, saveToProfile: boolean) => void | Promise<void>
   /** Show the "Save to profile" toggle (default true, starts ticked). */
   showSaveToProfile?: boolean
   onCancel?: () => void
@@ -58,10 +58,16 @@ export function SignatureDrawPanel({
   const save = (): void => {
     const pad = padRef.current
     if (!pad || pad.isEmpty()) return
-    onUse(
-      pad.getCanvas().toDataURL('image/png'),
-      showSaveToProfile ? saveToProfile : false,
-    )
+    void Promise.resolve()
+      .then(() =>
+        onUse(
+          pad.getCanvas().toDataURL('image/png'),
+          showSaveToProfile ? saveToProfile : false,
+        ),
+      )
+      .catch(() => {
+        // Callers surface upload errors themselves; swallow here to avoid unhandled rejections.
+      })
   }
 
   const clear = (): void => {

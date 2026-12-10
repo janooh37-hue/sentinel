@@ -1,4 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const mockPdfGetDocument = vi.fn()
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: { workerSrc: '' },
+  getDocument: (...args: unknown[]) => mockPdfGetDocument(...args),
+}))
+vi.mock('@/lib/pdf', () => ({ pdfWorkerUrl: '/mock-pdf-worker.mjs' }))
 
 import {
   clampCrop,
@@ -265,6 +272,11 @@ describe('rotate90', () => {
 })
 
 describe('loadScanSource', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    mockPdfGetDocument.mockReset()
+  })
+
   it('rejects unsupported file types with ScanSourceError(UNSUPPORTED_TYPE)', async () => {
     const heic = new File([new Uint8Array([1, 2, 3])], 'photo.heic', { type: 'image/heic' })
     await expect(loadScanSource(heic)).rejects.toMatchObject({
@@ -274,5 +286,59 @@ describe('loadScanSource', () => {
 
     const txt = new File(['hello'], 'notes.txt', { type: 'text/plain' })
     await expect(loadScanSource(txt)).rejects.toBeInstanceOf(ScanSourceError)
+  })
+
+  it('bounds PDF raster cache to a single page (re-renders page 1 after visiting page 2)', async () => {
+    const renderCalls: number[] = []
+    const destroyMock = vi.fn(async () => undefined)
+    const getPageMock = vi.fn(async (pageNum: number) => ({
+      getViewport: ({ scale }: { scale: number }) => ({ width: 100 * scale, height: 140 * scale }),
+      render: () => {
+        renderCalls.push(pageNum)
+        return { promise: Promise.resolve(), cancel: vi.fn() }
+      },
+      cleanup: vi.fn(),
+    }))
+
+    mockPdfGetDocument.mockReturnValue({
+      promise: Promise.resolve({ numPages: 3, getPage: getPageMock }),
+      destroy: destroyMock,
+    })
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillStyle: '',
+      fillRect: vi.fn(),
+      getImageData: (_x: number, _y: number, w: number, h: number) => createImageData(w, h),
+    } as unknown as CanvasRenderingContext2D)
+
+    const pdfBytes = new Uint8Array([37, 80, 68, 70])
+    const pdfFile = new File([pdfBytes], 'scan.pdf', { type: 'application/pdf' })
+    // jsdom File may lack arrayBuffer in some setups; ensure it resolves cleanly.
+    if (typeof pdfFile.arrayBuffer !== 'function') {
+      Object.defineProperty(pdfFile, 'arrayBuffer', {
+        value: async () => pdfBytes.buffer,
+      })
+    }
+
+    const source = await loadScanSource(pdfFile)
+    expect(source.kind).toBe('pdf')
+    expect(source.pageCount).toBe(3)
+
+    // Page 1 renders once and caches.
+    const p1a = await source.renderPage(1)
+    const p1b = await source.renderPage(1)
+    expect(p1b).toBe(p1a)
+    expect(renderCalls).toEqual([1])
+
+    // Rendering page 2 evicts page 1 from the single-entry cache.
+    await source.renderPage(2)
+    expect(renderCalls).toEqual([1, 2])
+
+    // Returning to page 1 must re-render page 1 (not retained alongside page 2).
+    await source.renderPage(1)
+    expect(renderCalls).toEqual([1, 2, 1])
+
+    source.dispose()
+    expect(destroyMock).toHaveBeenCalledTimes(1)
   })
 })

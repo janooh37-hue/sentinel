@@ -244,7 +244,9 @@ async function loadPdfSource(file: File): Promise<ScanSource> {
   let doc: PDFDocumentProxy | undefined
   const activeRenderTasks = new Set<RenderTask>()
   const activePages = new Set<PDFPageProxy>()
-  const pageCache = new Map<number, ImageData>()
+  // Keep only the most recently rendered page (~22 MB RGBA at 240 dpi A4)
+  // so browsing a multi-page scan never accumulates unbounded memory.
+  let cachedPage: { pageNumber: number; image: ImageData } | null = null
 
   try {
     const buffer = await file.arrayBuffer()
@@ -272,8 +274,11 @@ async function loadPdfSource(file: File): Promise<ScanSource> {
       if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > loadedDoc.numPages) {
         throw new ScanSourceError('PDF_RENDER_FAILED', `Invalid PDF page ${pageNumber}`)
       }
-      const cached = pageCache.get(pageNumber)
-      if (cached) return cached
+      if (cachedPage && cachedPage.pageNumber === pageNumber) {
+        return cachedPage.image
+      }
+      // Drop the previous raster before decoding a different page to cap peak RAM.
+      cachedPage = null
 
       let pdfPage: PDFPageProxy | undefined
       const canvas = document.createElement('canvas')
@@ -307,7 +312,7 @@ async function loadPdfSource(file: File): Promise<ScanSource> {
         }
         if (disposed) throw new DOMException('Aborted', 'AbortError')
         const rendered = ctx.getImageData(0, 0, canvas.width, canvas.height)
-        pageCache.set(pageNumber, rendered)
+        cachedPage = { pageNumber, image: rendered }
         return rendered
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err
@@ -331,7 +336,7 @@ async function loadPdfSource(file: File): Promise<ScanSource> {
       for (const p of activePages) p.cleanup()
       activeRenderTasks.clear()
       activePages.clear()
-      pageCache.clear()
+      cachedPage = null
       if (loadingTask) void loadingTask.destroy().catch(() => undefined)
     },
   }

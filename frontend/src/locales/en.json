@@ -6059,6 +6059,8 @@
       "noInkWarning": "No ink was detected in the selected area. Go back to adjust the crop or raise ink strength.",
       "backToCrop": "Back to crop",
       "useSignature": "Use signature",
+      "saving": "Saving signature…",
+      "saveFailed": "Could not save signature. Please try again.",
       "previewAlt": "Cleaned signature preview",
       "pageAlt": "Scanned signature page",
       "handleNw": "Resize top-left corner",

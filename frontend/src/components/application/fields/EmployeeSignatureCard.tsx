@@ -114,24 +114,31 @@ export function EmployeeSignatureCard({
     setReplaceMode(false)
   }, [employeeId, hasSaved]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onUse = async (
+  const onUse = (
     dataUrl: string,
     saveToProfile: boolean,
-  ): Promise<void> => {
-    setValue(name, dataUrl, { shouldDirty: true })
-    setValue(embedName, true, { shouldDirty: true })
-    setReplaceMode(false)
-    if (saveToProfile) {
-      const toastId = toast.loading(t('application.attachments.uploading'))
+  ): void | Promise<void> => {
+    if (!saveToProfile) {
+      setValue(name, dataUrl, { shouldDirty: true })
+      setValue(embedName, true, { shouldDirty: true })
+      setReplaceMode(false)
+      return
+    }
+    const toastId = toast.loading(t('application.attachments.uploading'))
+    return (async () => {
       try {
         const blob = await (await fetch(dataUrl)).blob()
         await api.uploadSignature(employeeId, blob)
         toast.success(t('empSig.saved'), { id: toastId })
         invalidateSignatures(qc)
+        setValue(name, dataUrl, { shouldDirty: true })
+        setValue(embedName, true, { shouldDirty: true })
+        setReplaceMode(false)
       } catch (err) {
         toast.error(apiErrorMessage(err), { id: toastId })
+        throw err
       }
-    }
+    })()
   }
 
   const shownSig = drawn ?? query.data?.dataUrl ?? null
@@ -308,19 +315,13 @@ export function EmployeeSignatureCard({
 
             {replaceMode && (
               <SignatureDrawPanel
-                onUse={(dataUrl, saveToProfile) =>
-                  void onUse(dataUrl, saveToProfile)
-                }
+                onUse={onUse}
                 onCancel={() => setReplaceMode(false)}
               />
             )}
           </div>
         ) : (
-          <SignatureDrawPanel
-            onUse={(dataUrl, saveToProfile) =>
-              void onUse(dataUrl, saveToProfile)
-            }
-          />
+          <SignatureDrawPanel onUse={onUse} />
           ))}
       </CardContent>
     </Card>

@@ -88,7 +88,8 @@ import {
 export interface ScanSignatureDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onUse: (pngDataUrl: string) => void
+  /** May return a promise; dialog stays open on Preview with an error if it rejects. */
+  onUse: (pngDataUrl: string) => void | Promise<void>
   returnFocusRef?: React.RefObject<HTMLElement | null>
 }
 
@@ -243,12 +244,28 @@ export function ScanSignatureDialog({
   returnFocusRef,
 }: ScanSignatureDialogProps): React.JSX.Element {
   const isMobile = useIsMobile()
+  const [saving, setSaving] = useState(false)
+
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (saving && !next) return
+      onOpenChange(next)
+    },
+    [onOpenChange, saving],
+  )
 
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
+    <DialogRoot open={open} onOpenChange={handleOpenChange}>
       <DialogContent
+        hideClose={saving}
         returnFocusRef={returnFocusRef}
         keyboardPosition="none"
+        onEscapeKeyDown={(e) => {
+          if (saving) e.preventDefault()
+        }}
+        onPointerDownOutside={(e) => {
+          if (saving) e.preventDefault()
+        }}
         className={cn(
           isMobile
             ? 'inset-0 left-0 top-0 h-[100dvh] max-h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-none border-0 pt-[var(--safe-top)] pb-[var(--safe-bottom)]'
@@ -258,11 +275,10 @@ export function ScanSignatureDialog({
         {open && (
           <ScanDialogBody
             isMobile={isMobile}
+            saving={saving}
+            onSavingChange={setSaving}
             onClose={() => onOpenChange(false)}
-            onUse={(pngDataUrl) => {
-              onUse(pngDataUrl)
-              onOpenChange(false)
-            }}
+            onUse={onUse}
           />
         )}
       </DialogContent>
@@ -272,12 +288,16 @@ export function ScanSignatureDialog({
 
 function ScanDialogBody({
   isMobile,
+  saving,
+  onSavingChange,
   onClose,
   onUse,
 }: {
   isMobile: boolean
+  saving: boolean
+  onSavingChange: (saving: boolean) => void
   onClose: () => void
-  onUse: (pngDataUrl: string) => void
+  onUse: (pngDataUrl: string) => void | Promise<void>
 }): React.JSX.Element {
   const { t } = useTranslation()
   const hintId = useId()
@@ -285,6 +305,7 @@ function ScanDialogBody({
   const [step, setStep] = useState<Step>('choose')
   const [busyLabel, setBusyLabel] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [page, setPage] = useState<LoadedPageState | null>(null)
   const [crop, setCrop] = useState<CropRect | null>(null)
   const [viewport, setViewport] = useState<ViewportState>(FIT_VIEWPORT)
@@ -292,8 +313,11 @@ function ScanDialogBody({
   const [stageNode, setStageNode] = useState<HTMLDivElement | null>(null)
   const [strengthPct, setStrengthPct] = useState<number>(Math.round(DEFAULT_INK_STRENGTH * 100))
   const [preview, setPreview] = useState<PreviewResult | null>(null)
+  const [previewStale, setPreviewStale] = useState(false)
   const [draggingFile, setDraggingFile] = useState(false)
 
+  const mountedRef = useRef(true)
+  const stepRef = useRef<Step>('choose')
   const sourceRef = useRef<ScanSource | null>(null)
   const reqIdRef = useRef(0)
   const previewTimerRef = useRef<number | null>(null)
@@ -323,19 +347,27 @@ function ScanDialogBody({
     stageSizeRef.current = stageSize
   }, [stageSize])
 
+  useEffect(() => {
+    stepRef.current = step
+  }, [step])
+
   // Clean up any loaded ScanSource, ResizeObserver, and debounce timer when closing/unmounting.
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       reqIdRef.current += 1
       if (previewTimerRef.current !== null) {
         window.clearTimeout(previewTimerRef.current)
+        previewTimerRef.current = null
       }
       stageObserverRef.current?.disconnect()
       stageObserverRef.current = null
       sourceRef.current?.dispose()
       sourceRef.current = null
+      onSavingChange(false)
     }
-  }, [])
+  }, [onSavingChange])
 
   // Paint the working image onto the crop canvas whenever the crop step or working image changes.
   useEffect(() => {
@@ -486,6 +518,9 @@ function ScanDialogBody({
       })
       setCrop(initialCrop)
       setPreview(null)
+      setPreviewStale(false)
+      setSaveError(null)
+      stepRef.current = 'crop'
       setStep('crop')
       setBusyLabel(null)
     },
@@ -623,11 +658,18 @@ function ScanDialogBody({
   }, [])
 
   const computePreview = useCallback(
-    async (targetPage: LoadedPageState, targetCrop: CropRect, pct: number): Promise<void> => {
+    async (
+      targetPage: LoadedPageState,
+      targetCrop: CropRect,
+      pct: number,
+      mode: 'enter' | 'refresh',
+    ): Promise<void> => {
+      if (mode === 'refresh' && stepRef.current !== 'preview') return
       const reqId = (reqIdRef.current += 1)
       setBusyLabel(t('empSig.scan.processing'))
       await nextTick()
       if (reqId !== reqIdRef.current) return
+      if (mode === 'refresh' && stepRef.current !== 'preview') return
 
       try {
         const fullCrop = mapCropToFull(targetCrop, targetPage.workingImage, targetPage.fullImage)
@@ -636,9 +678,15 @@ function ScanDialogBody({
         })
         const dataUrl = toPngDataUrl(extracted)
         if (reqId !== reqIdRef.current) return
+        if (mode === 'refresh' && stepRef.current !== 'preview') return
 
         setPreview({ dataUrl, hasInk: hasInk(extracted) })
-        setStep('preview')
+        setPreviewStale(false)
+        setSaveError(null)
+        if (mode === 'enter') {
+          stepRef.current = 'preview'
+          setStep('preview')
+        }
         setBusyLabel(null)
       } catch {
         if (reqId !== reqIdRef.current) return
@@ -653,25 +701,69 @@ function ScanDialogBody({
 
   const handleGoToPreview = useCallback(() => {
     if (!page || !crop) return
-    void computePreview(page, crop, strengthPct)
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current)
+      previewTimerRef.current = null
+    }
+    setPreviewStale(false)
+    setSaveError(null)
+    void computePreview(page, crop, strengthPct, 'enter')
   }, [computePreview, crop, page, strengthPct])
 
   const handleStrengthChange = useCallback(
     (nextPct: number) => {
+      if (saving) return
       setStrengthPct(nextPct)
+      setSaveError(null)
       if (!page || !crop) return
+      // Mark preview stale immediately so Use signature cannot confirm the
+      // previous image before the debounced recompute completes.
+      setPreviewStale(true)
+      const scheduledReqId = (reqIdRef.current += 1)
       if (previewTimerRef.current !== null) {
         window.clearTimeout(previewTimerRef.current)
       }
       previewTimerRef.current = window.setTimeout(() => {
         previewTimerRef.current = null
-        void computePreview(page, crop, nextPct)
+        if (scheduledReqId !== reqIdRef.current || stepRef.current !== 'preview') return
+        void computePreview(page, crop, nextPct, 'refresh')
       }, 80)
     },
-    [computePreview, crop, page],
+    [computePreview, crop, page, saving],
   )
 
+  const handleBackToCrop = useCallback(() => {
+    if (saving) return
+    reqIdRef.current += 1
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current)
+      previewTimerRef.current = null
+    }
+    setBusyLabel(null)
+    setPreviewStale(false)
+    setSaveError(null)
+    stepRef.current = 'crop'
+    setStep('crop')
+  }, [saving])
+
+  const handleUseSignature = useCallback(async () => {
+    if (saving || busyLabel !== null || previewStale || !preview || !preview.hasInk) return
+    setSaveError(null)
+    onSavingChange(true)
+    try {
+      await onUse(preview.dataUrl)
+      if (!mountedRef.current) return
+      onSavingChange(false)
+      onClose()
+    } catch {
+      if (!mountedRef.current) return
+      onSavingChange(false)
+      setSaveError(t('empSig.scan.saveFailed'))
+    }
+  }, [busyLabel, onClose, onSavingChange, onUse, preview, previewStale, saving, t])
+
   const handleChooseAnother = useCallback(() => {
+    if (saving) return
     reqIdRef.current += 1
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current)
@@ -687,10 +779,13 @@ function ScanDialogBody({
     setPage(null)
     setCrop(null)
     setPreview(null)
+    setPreviewStale(false)
     setErrorMsg(null)
+    setSaveError(null)
     setBusyLabel(null)
+    stepRef.current = 'choose'
     setStep('choose')
-  }, [])
+  }, [saving])
 
   // Convert a pointer's client coordinates into stage-local CSS pixels.
   const toStagePoint = (clientX: number, clientY: number): Point2D => {
@@ -1263,8 +1358,23 @@ function ScanDialogBody({
               </div>
             )}
 
+            {saveError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-accent/30 bg-accent-soft px-3.5 py-2.5 text-start text-xs text-destructive-text"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <span>{saveError}</span>
+              </div>
+            )}
+
             {/* Ink strength slider */}
-            <div className="rounded-lg border border-hairline bg-surface-raised p-3.5">
+            <div
+              className={cn(
+                'rounded-lg border border-hairline bg-surface-raised p-3.5',
+                saving && 'pointer-events-none opacity-60',
+              )}
+            >
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="font-medium text-foreground">{t('empSig.scan.strength')}</span>
                 <span className="tabular-nums text-muted-foreground">
@@ -1342,8 +1452,8 @@ function ScanDialogBody({
             <Button
               type="button"
               variant="secondary"
-              disabled={isBusy}
-              onClick={() => setStep('crop')}
+              disabled={isBusy || saving}
+              onClick={handleBackToCrop}
               className="min-h-11 sm:min-h-0"
             >
               <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />
@@ -1352,14 +1462,16 @@ function ScanDialogBody({
             <Button
               type="button"
               variant="default"
-              disabled={isBusy || !preview || !preview.hasInk}
-              onClick={() => {
-                if (preview && preview.hasInk) onUse(preview.dataUrl)
-              }}
+              disabled={isBusy || saving || previewStale || !preview || !preview.hasInk}
+              onClick={() => void handleUseSignature()}
               className="min-h-11 sm:min-h-0"
             >
-              <Check className="h-4 w-4" aria-hidden />
-              {t('empSig.scan.useSignature')}
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <Check className="h-4 w-4" aria-hidden />
+              )}
+              {saving ? t('empSig.scan.saving') : t('empSig.scan.useSignature')}
             </Button>
           </>
         )}

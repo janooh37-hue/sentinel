@@ -291,6 +291,7 @@ export function SigningSignatureSection({
         setEditing(false)
       } catch (err) {
         toast.error(apiErrorMessage(err))
+        throw err
       } finally {
         setBusy(false)
       }
@@ -301,7 +302,11 @@ export function SigningSignatureSection({
   const save = useCallback(async () => {
     const pad = padRef.current
     if (!pad || pad.isEmpty()) return
-    await uploadDataUrl(pad.getCanvas().toDataURL('image/png'))
+    try {
+      await uploadDataUrl(pad.getCanvas().toDataURL('image/png'))
+    } catch {
+      // uploadDataUrl already displayed the error toast.
+    }
   }, [uploadDataUrl])
 
   const remove = useCallback(async () => {
@@ -427,7 +432,7 @@ export function SigningSignatureSection({
         open={scanOpen}
         onOpenChange={setScanOpen}
         returnFocusRef={scanTriggerRef}
-        onUse={(dataUrl) => void uploadDataUrl(dataUrl)}
+        onUse={uploadDataUrl}
       />
 
       {/* Appearance block — only rendered when settings are available */}

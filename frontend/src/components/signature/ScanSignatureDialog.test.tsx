@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -114,9 +114,188 @@ describe('ScanSignatureDialog', () => {
 
     // Confirm -> onUse receives PNG data URL and dialog closes
     await user.click(useBtn)
+    await waitFor(() => {
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+    })
     expect(onUse).toHaveBeenCalledTimes(1)
     expect(onUse.mock.calls[0]?.[0]).toMatch(/^data:image\/png;base64,/)
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('keeps the dialog open on Preview with an inline error when onUse rejects, then closes on retry', async () => {
+    const user = userEvent.setup()
+    let rejectFirst!: (err: Error) => void
+    let resolveSecond!: () => void
+    const onUse = vi
+      .fn<(url: string) => Promise<void>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_res, rej) => {
+            rejectFirst = rej
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((res) => {
+            resolveSecond = res
+          }),
+      )
+    const onOpenChange = vi.fn()
+
+    vi.spyOn(signatureScan, 'loadScanSource').mockResolvedValue({
+      kind: 'image',
+      pageCount: 1,
+      renderPage: async () => makeSyntheticSignaturePage(),
+      dispose: vi.fn(),
+    })
+
+    render(<ScanSignatureDialog open onOpenChange={onOpenChange} onUse={onUse} />)
+
+    const fileInput = screen.getByTestId('scan-file-input') as HTMLInputElement
+    fireEvent.change(fileInput, {
+      target: {
+        files: [new File([new Uint8Array([137, 80, 78, 71])], 'scan.png', { type: 'image/png' })],
+      },
+    })
+    await screen.findByTestId('scan-crop-box')
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    const useBtn = await screen.findByRole('button', { name: 'Use signature' })
+
+    // First click: enters saving state (buttons disabled)
+    await user.click(useBtn)
+    expect(screen.getByRole('button', { name: 'Saving signature…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Back to crop' })).toBeDisabled()
+
+    // Reject upload -> stays on Preview with error alert and Use re-enabled
+    await act(async () => {
+      rejectFirst(new Error('Network error'))
+    })
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/could not save signature/i)
+    expect(onOpenChange).not.toHaveBeenCalledWith(false)
+    const retryBtn = screen.getByRole('button', { name: 'Use signature' })
+    expect(retryBtn).toBeEnabled()
+    expect(screen.getAllByAltText('Cleaned signature preview')).toHaveLength(2)
+
+    // Second click resolves -> closes dialog
+    await user.click(retryBtn)
+    await act(async () => {
+      resolveSecond()
+    })
+    await waitFor(() => {
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+    })
+    expect(onUse).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancels pending strength debounce on Back to crop so Preview does not reopen', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(signatureScan, 'loadScanSource').mockResolvedValue({
+        kind: 'image',
+        pageCount: 1,
+        renderPage: async () => makeSyntheticSignaturePage(),
+        dispose: vi.fn(),
+      })
+
+      render(<ScanSignatureDialog open onOpenChange={vi.fn()} onUse={vi.fn()} />)
+
+      const fileInput = screen.getByTestId('scan-file-input') as HTMLInputElement
+      fireEvent.change(fileInput, {
+        target: {
+          files: [new File([new Uint8Array([137, 80, 78, 71])], 'scan.png', { type: 'image/png' })],
+        },
+      })
+      await act(async () => {
+        await vi.runAllTimersAsync()
+      })
+      expect(screen.getByTestId('scan-crop-box')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+      await act(async () => {
+        await vi.runAllTimersAsync()
+      })
+      expect(screen.getByRole('button', { name: 'Use signature' })).toBeEnabled()
+
+      // Change strength, then click Back to crop before the 80ms debounce fires
+      const slider = screen.getByRole('slider', { name: 'Ink strength' })
+      fireEvent.change(slider, { target: { value: '80' } })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Back to crop' }))
+      expect(screen.getByTestId('scan-crop-box')).toBeInTheDocument()
+
+      // Advance well past debounce + nextTick: must stay on Crop, not reopen Preview
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      expect(screen.getByTestId('scan-crop-box')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Use signature' })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('disables Use signature while strength recompute is stale and confirms the new image after recompute', async () => {
+    vi.useFakeTimers()
+    try {
+      const OLD_URL = 'data:image/png;base64,OLDIMAGE=='
+      const NEW_URL = 'data:image/png;base64,NEWIMAGE=='
+      const toDataUrlSpy = vi
+        .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+        .mockReturnValue(OLD_URL)
+      const onUse = vi.fn()
+
+      vi.spyOn(signatureScan, 'loadScanSource').mockResolvedValue({
+        kind: 'image',
+        pageCount: 1,
+        renderPage: async () => makeSyntheticSignaturePage(),
+        dispose: vi.fn(),
+      })
+
+      render(<ScanSignatureDialog open onOpenChange={vi.fn()} onUse={onUse} />)
+
+      const fileInput = screen.getByTestId('scan-file-input') as HTMLInputElement
+      fireEvent.change(fileInput, {
+        target: {
+          files: [new File([new Uint8Array([137, 80, 78, 71])], 'scan.png', { type: 'image/png' })],
+        },
+      })
+      await act(async () => {
+        await vi.runAllTimersAsync()
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+      await act(async () => {
+        await vi.runAllTimersAsync()
+      })
+
+      const useBtn = screen.getByRole('button', { name: 'Use signature' })
+      expect(useBtn).toBeEnabled()
+
+      // Change strength: preview becomes stale immediately and Use is disabled
+      toDataUrlSpy.mockReturnValue(NEW_URL)
+      const slider = screen.getByRole('slider', { name: 'Ink strength' })
+      fireEvent.change(slider, { target: { value: '75' } })
+      expect(screen.getByRole('button', { name: 'Use signature' })).toBeDisabled()
+
+      // After debounce + recompute complete, Use re-enables and emits NEW_URL
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120)
+      })
+      const refreshedUseBtn = screen.getByRole('button', { name: 'Use signature' })
+      expect(refreshedUseBtn).toBeEnabled()
+
+      fireEvent.click(refreshedUseBtn)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(onUse).toHaveBeenCalledTimes(1)
+      expect(onUse).toHaveBeenCalledWith(NEW_URL)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('auto-zooms onto a small signature, updates zoom via toolbar buttons, and Fit resets to 100%', async () => {
