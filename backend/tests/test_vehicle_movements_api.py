@@ -166,6 +166,10 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
     assert len(per_vehicle) == 1
     assert per_vehicle[0]["id"] == checked_out["id"]
 
+    for query in ("٥٨٢١٦", "G۱۰۰۱"):  # noqa: RUF001 - operator-entered digits
+        response = client.get("/api/v1/vehicles/movements", params={"q": query})
+        assert [row["id"] for row in response.json()] == [checked_out["id"]]
+
     # 6. Audit logs record both events with the exact actor.
     audits = list(
         api_db.scalars(
@@ -470,7 +474,7 @@ def test_concurrent_checkout_and_atomic_return_once(tmp_path: Path) -> None:
                 seed_db,
                 role="operator",
                 email="concurrent-editor@test.ae",
-                capabilities=("vehicles.view", "vehicles.edit"),
+                capabilities=("vehicles.view", "vehicles.edit", "vehicles.delete"),
             )
             vehicle_id = vehicle.id
             employee_id = employee.id
@@ -557,5 +561,54 @@ def test_concurrent_checkout_and_atomic_return_once(tmp_path: Path) -> None:
         assert return_statuses == [200, 409]
         return_loser = next(body for code, body in return_results if code == 409)
         assert return_loser["error"]["code"] == "VEHICLE_MOVEMENT_ALREADY_RETURNED"
+
+        # At minute precision, two successive trips can share a timestamp.
+        client = make_client()
+        for km in (9120, 9121):
+            trip = client.post(
+                "/api/v1/vehicles/movements/checkout",
+                json={
+                    "vehicle_id": vehicle_id,
+                    "employee_id": employee_id,
+                    "checked_out_at": return_time,
+                    "checkout_odometer_km": km,
+                },
+            )
+            assert trip.status_code == 201, trip.text
+            returned = client.post(
+                f"/api/v1/vehicles/movements/{trip.json()['id']}/return",
+                json={
+                    "returned_at": return_time,
+                    "return_odometer_km": km + 1,
+                    "fuel_level": "half",
+                    "cleanliness": "clean",
+                    "condition_status": "no_damage",
+                },
+            )
+            assert returned.status_code == 200, returned.text
+
+        # A car may be checked out or archived; concurrent requests cannot do both.
+        race = Barrier(2)
+
+        def race_request(archive: bool) -> int:
+            racer = make_client()
+            race.wait()
+            if archive:
+                return racer.post(f"/api/v1/vehicles/{vehicle_id}/archive").status_code
+            return racer.post(
+                "/api/v1/vehicles/movements/checkout",
+                json={
+                    "vehicle_id": vehicle_id,
+                    "employee_id": employee_id,
+                    "checked_out_at": return_time,
+                    "checkout_odometer_km": 9122,
+                },
+            ).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            checkout = pool.submit(race_request, False)
+            archive = pool.submit(race_request, True)
+            assert (checkout.result(), archive.result()) in {(201, 409), (409, 200)}
+
     finally:
         engine.dispose()

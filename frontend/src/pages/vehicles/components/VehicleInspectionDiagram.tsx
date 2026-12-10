@@ -285,17 +285,6 @@ export function VehicleInspectionDiagram({
   const [hoveredZone, setHoveredZone] = useState<VehicleDamageZone | null>(null)
   const selectedSet = new Set(selectedZones)
 
-  const handleZoneKeyDown = (
-    event: React.KeyboardEvent<SVGGElement>,
-    zone: VehicleDamageZone,
-  ): void => {
-    if (!interactive || !onToggleZone) return
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      onToggleZone(zone)
-    }
-  }
-
   return (
     <div
       className={cn(
@@ -328,7 +317,8 @@ export function VehicleInspectionDiagram({
 
           <svg
             viewBox="0 0 420 560"
-            role="img"
+            aria-hidden={interactive || undefined}
+            role={interactive ? undefined : 'img'}
             aria-label={t('vehicles.movements.diagram.ariaLabel')}
             className={cn(
               'h-auto w-full select-none',
@@ -378,12 +368,7 @@ export function VehicleInspectionDiagram({
                   key={item.zone}
                   data-zone={item.zone}
                   data-selected={selected ? 'true' : 'false'}
-                  role={interactive ? 'button' : undefined}
-                  tabIndex={interactive ? 0 : undefined}
-                  aria-pressed={interactive ? selected : undefined}
-                  aria-label={interactive ? label : undefined}
                   onClick={interactive && onToggleZone ? () => onToggleZone(item.zone) : undefined}
-                  onKeyDown={(event) => handleZoneKeyDown(event, item.zone)}
                   onMouseEnter={interactive ? () => setHoveredZone(item.zone) : undefined}
                   onMouseLeave={interactive ? () => setHoveredZone(null) : undefined}
                   className={cn(

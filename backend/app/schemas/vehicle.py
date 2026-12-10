@@ -639,7 +639,9 @@ class VehicleMovementReturnCreate(BaseModel):
         if self.condition_status == "no_damage" and self.damage_zones:
             raise ValueError("damage_zones must be empty when condition_status is 'no_damage'.")
         if self.condition_status == "damaged" and not self.damage_zones:
-            raise ValueError("At least one damage zone is required when condition_status is 'damaged'.")
+            raise ValueError(
+                "At least one damage zone is required when condition_status is 'damaged'."
+            )
         return self
 
 

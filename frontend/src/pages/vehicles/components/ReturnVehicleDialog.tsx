@@ -83,9 +83,7 @@ export function ReturnVehicleDialog({
   const conditionLegendId = useId()
 
   const [returnedAt, setReturnedAt] = useState<string>(() => toLocalDateTimeInput())
-  const [returnOdometerText, setReturnOdometerText] = useState<string>(
-    String(movement.checkout_odometer_km),
-  )
+  const [returnOdometerText, setReturnOdometerText] = useState('')
   const [fuelLevel, setFuelLevel] = useState<VehicleFuelLevel | null>(null)
   const [cleanliness, setCleanliness] = useState<VehicleCleanliness | null>(null)
   const [conditionStatus, setConditionStatus] = useState<VehicleConditionStatus | null>(null)
@@ -332,23 +330,26 @@ export function ReturnVehicleDialog({
                 const active = fuelLevel === level
                 const filledSegments = FUEL_BAR_FRACTION[level]
                 return (
-                  <button
+                  <label
                     key={level}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => {
-                      setFuelLevel(level)
-                      setError(null)
-                    }}
                     className={cn(
                       'flex flex-col items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors pointer-coarse:min-h-[48px]',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none',
+                      'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
                       active
                         ? 'border-primary bg-primary-soft text-primary-text'
                         : 'border-border bg-surface text-foreground hover:bg-surface-tinted',
                     )}
                   >
+                    <input
+                      type="radio"
+                      className="sr-only"
+                      name={fuelLegendId}
+                      checked={active}
+                      onChange={() => {
+                        setFuelLevel(level)
+                        setError(null)
+                      }}
+                    />
                     <span
                       aria-hidden
                       dir="ltr"
@@ -369,7 +370,7 @@ export function ReturnVehicleDialog({
                       ))}
                     </span>
                     <span>{t(`vehicles.movements.fuel.${level}`)}</span>
-                  </button>
+                  </label>
                 )
               })}
             </div>
@@ -395,25 +396,28 @@ export function ReturnVehicleDialog({
               {CLEANLINESS_LEVELS.map((level) => {
                 const active = cleanliness === level
                 return (
-                  <button
+                  <label
                     key={level}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => {
-                      setCleanliness(level)
-                      setError(null)
-                    }}
                     className={cn(
                       'rounded-lg border px-3 py-2 text-xs font-medium transition-colors pointer-coarse:min-h-[44px]',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none',
+                      'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
                       active
                         ? 'border-primary bg-primary-soft text-primary-text'
                         : 'border-border bg-surface text-foreground hover:bg-surface-tinted',
                     )}
                   >
+                    <input
+                      type="radio"
+                      className="sr-only"
+                      name={cleanlinessLegendId}
+                      checked={active}
+                      onChange={() => {
+                        setCleanliness(level)
+                        setError(null)
+                      }}
+                    />
                     {t(`vehicles.movements.cleanliness.${level}`)}
-                  </button>
+                  </label>
                 )
               })}
             </div>
@@ -436,35 +440,41 @@ export function ReturnVehicleDialog({
               aria-labelledby={conditionLegendId}
               className="grid grid-cols-1 gap-2 sm:grid-cols-2"
             >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={conditionStatus === 'no_damage'}
-                onClick={() => handleConditionChoice('no_damage')}
+              <label
                 className={cn(
                   'inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors pointer-coarse:min-h-[44px]',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none',
+                  'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
                   conditionStatus === 'no_damage'
                     ? 'border-success bg-success-soft text-foreground'
                     : 'border-border bg-surface-raised text-foreground hover:bg-surface-tinted',
                 )}
               >
+                <input
+                  type="radio"
+                  className="sr-only"
+                  name={conditionLegendId}
+                  checked={conditionStatus === 'no_damage'}
+                  onChange={() => handleConditionChoice('no_damage')}
+                />
                 <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
                 {t('vehicles.movements.condition.no_damage')}
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={conditionStatus === 'damaged'}
-                onClick={() => handleConditionChoice('damaged')}
+              </label>
+              <label
                 className={cn(
                   'inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors pointer-coarse:min-h-[44px]',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none',
+                  'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
                   conditionStatus === 'damaged'
                     ? 'border-destructive bg-accent-soft text-destructive-text'
                     : 'border-border bg-surface-raised text-foreground hover:bg-surface-tinted',
                 )}
               >
+                <input
+                  type="radio"
+                  className="sr-only"
+                  name={conditionLegendId}
+                  checked={conditionStatus === 'damaged'}
+                  onChange={() => handleConditionChoice('damaged')}
+                />
                 <AlertCircle className="h-4 w-4 text-destructive" aria-hidden />
                 {t('vehicles.movements.condition.damaged')}
                 {damageZones.length > 0 && (
@@ -472,7 +482,7 @@ export function ReturnVehicleDialog({
                     {formatCount(damageZones.length)}
                   </bdi>
                 )}
-              </button>
+              </label>
             </div>
 
             <VehicleInspectionDiagram

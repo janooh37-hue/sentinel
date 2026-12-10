@@ -1560,7 +1560,7 @@
         "damageZoneRequired": "Select at least one affected body zone."
       },
       "errors": {
-        "vehicleArchived": "This vehicle is archived and cannot be checked out or returned.",
+        "vehicleArchived": "This vehicle is archived. Restore it before making changes.",
         "cannotArchiveOut": "Return this vehicle before archiving it.",
         "alreadyOut": "This vehicle is already checked out.",
         "alreadyReturned": "This movement has already been returned.",

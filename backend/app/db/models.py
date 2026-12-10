@@ -1157,9 +1157,7 @@ class VehicleMovement(Base):
     vehicle_id: Mapped[int] = mapped_column(
         ForeignKey("vehicles.id", ondelete="CASCADE"), nullable=False
     )
-    employee_id: Mapped[str] = mapped_column(
-        String(16), ForeignKey("employees.id"), nullable=False
-    )
+    employee_id: Mapped[str] = mapped_column(String(16), ForeignKey("employees.id"), nullable=False)
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="out", server_default="out"
     )

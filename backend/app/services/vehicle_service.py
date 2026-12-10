@@ -234,9 +234,7 @@ def _renewal_read(row: VehicleLicenseRenewal, *, vehicle: Vehicle) -> LicenseRen
     )
 
 
-def movement_read(
-    row: VehicleMovement, *, vehicle: Vehicle | None = None
-) -> VehicleMovementRead:
+def movement_read(row: VehicleMovement, *, vehicle: Vehicle | None = None) -> VehicleMovementRead:
     owner = vehicle or row.vehicle
     employee = row.employee
     raw_zones = set(row.damage_zones or ())
@@ -598,6 +596,7 @@ def require_active_vehicle(db: Session, vehicle_id: int) -> Vehicle:
 
 
 def archive_vehicle(db: Session, vehicle_id: int, *, actor: str | None = None) -> Vehicle:
+    acquire_schedule_write_lock(db)
     row = get_vehicle(db, vehicle_id)
     if row.archived_at is not None:
         return row

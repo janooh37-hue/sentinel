@@ -260,9 +260,7 @@ describe('VehicleInspectionDiagram', () => {
     fireEvent.click(leftDoorSvg)
     expect(toggled).toContain('left_front_door')
 
-    // Toggle via keyboard Enter on SVG zone
-    fireEvent.keyDown(leftDoorSvg, { key: 'Enter' })
-    expect(toggled.filter((z) => z === 'left_front_door')).toHaveLength(2)
+    expect(leftDoorSvg).not.toHaveAttribute('tabindex')
 
     // Toggle via accessible textual button inside the center group fieldset
     const centerGroup = screen.getByRole('group', { name: 'الأمام والسقف والخلف' })
@@ -312,7 +310,7 @@ describe('VehicleMovementsPage', () => {
     // Enter return odometer and verify live distance driven (125 km).
     const returnOdometer = within(dialog).getByLabelText(/Return odometer/i)
     await user.clear(returnOdometer)
-    await user.type(returnOdometer, '15325')
+    await user.type(returnOdometer, '۱۵٬۳۲۵')
     expect(within(dialog).getByText('125')).toBeInTheDocument()
 
     // Submit before selecting required fuel/cleanliness/condition -> client validation alert.
@@ -320,7 +318,9 @@ describe('VehicleMovementsPage', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent(/fuel tank level/i)
 
     // Choose fuel, cleanliness, and mark a damage zone via accessible textual selector.
-    await user.click(within(dialog).getByRole('radio', { name: /Half/i }))
+    await user.click(within(dialog).getByRole('radio', { name: /^Quarter/i }))
+    await user.keyboard('{ArrowRight}')
+    expect(within(dialog).getByRole('radio', { name: /Half/i })).toBeChecked()
     await user.click(within(dialog).getByRole('radio', { name: /Acceptable/i }))
     const rightGroup = within(dialog).getByRole('group', { name: 'Right side' })
     await user.click(within(rightGroup).getByRole('button', { name: 'Right rear door' }))
@@ -383,6 +383,7 @@ describe('VehicleMovementsPage', () => {
 
     await user.click(screen.getByRole('button', { name: /Record return · 14 \\ 58216/i }))
     const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/Return odometer/i), '15200')
     await user.click(within(dialog).getByRole('radio', { name: /Full/i }))
     await user.click(within(dialog).getByRole('radio', { name: /Clean/i }))
     await user.click(within(dialog).getByRole('radio', { name: /No damage/i }))

@@ -355,7 +355,7 @@ def list_vehicle_movements(
         vehicle_id=vehicle_id,
         q=q,
     )
-    return [vehicle_movement_service.movement_read(row) for row in rows]
+    return [vehicle_service.movement_read(row) for row in rows]
 
 
 @router.post(
@@ -374,7 +374,7 @@ def checkout_vehicle(
         actor=user.email,
         user_id=user.id,
     )
-    return vehicle_movement_service.movement_read(row)
+    return vehicle_service.movement_read(row)
 
 
 @router.get("/movements/{movement_id}", response_model=VehicleMovementRead)
@@ -383,9 +383,7 @@ def get_vehicle_movement(
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("vehicles.view"))],
 ) -> VehicleMovementRead:
-    return vehicle_movement_service.movement_read(
-        vehicle_movement_service.get_movement(db, movement_id)
-    )
+    return vehicle_service.movement_read(vehicle_movement_service.get_movement(db, movement_id))
 
 
 @router.post("/movements/{movement_id}/return", response_model=VehicleMovementRead)
@@ -402,7 +400,7 @@ def return_vehicle_movement(
         actor=user.email,
         user_id=user.id,
     )
-    return vehicle_movement_service.movement_read(row)
+    return vehicle_service.movement_read(row)
 
 
 @router.get("/odometer", response_model=OdometerMonthRead)
@@ -995,7 +993,7 @@ def list_single_vehicle_movements(
     _user: Annotated[User, Depends(require_capability("vehicles.view"))],
 ) -> list[VehicleMovementRead]:
     rows = vehicle_movement_service.list_movements(db, vehicle_id=vehicle_id)
-    return [vehicle_movement_service.movement_read(row) for row in rows]
+    return [vehicle_service.movement_read(row) for row in rows]
 
 
 @router.get(

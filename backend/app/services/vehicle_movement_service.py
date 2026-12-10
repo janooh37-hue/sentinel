@@ -25,16 +25,17 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.clock import utcnow
+from app.core.extraction.vehicle_licence import normalize_arabic_digits
 from app.db.models import Employee, Vehicle, VehicleMovement
 from app.db.repos.audit_repo import append_audit
 from app.schemas.vehicle import (
     VEHICLE_DAMAGE_ZONES,
     VehicleDamageZone,
     VehicleMovementCheckOutCreate,
-    VehicleMovementRead,
     VehicleMovementReturnCreate,
 )
 from app.services import vehicle_service
+from app.services.workforce_schedule_service import acquire_schedule_write_lock
 
 FUTURE_SKEW_TOLERANCE = timedelta(minutes=5)
 MIN_MOVEMENT_YEAR = 2000
@@ -77,23 +78,6 @@ def _canonical_damage_zones(raw: Sequence[str] | None) -> list[VehicleDamageZone
         return []
     seen = set(raw)
     return [zone for zone in VEHICLE_DAMAGE_ZONES if zone in seen]
-
-
-def movement_read(row: VehicleMovement, *, vehicle: Vehicle | None = None) -> VehicleMovementRead:
-    owner = vehicle or row.vehicle
-    employee = row.employee
-    return VehicleMovementRead.model_validate(row).model_copy(
-        update={
-            "employee_name_ar": employee.name_ar if employee is not None else None,
-            "employee_name_en": employee.name_en if employee is not None else None,
-            "damage_zones": _canonical_damage_zones(row.damage_zones),
-            "vehicle_plate_label": vehicle_service.plate_label(owner) if owner is not None else "",
-            "vehicle_type_ar": owner.type_ar if owner is not None else "",
-            "vehicle_type_en": owner.type_en if owner is not None else "",
-            "vehicle_site_id": owner.site_id if owner is not None else 0,
-            "vehicle_archived": owner.archived_at is not None if owner is not None else False,
-        }
-    )
 
 
 def get_open_movements_by_vehicle(
@@ -210,26 +194,28 @@ def list_movements(
         .all()
     )
 
-    if q and (needle := q.strip().casefold()):
+    if q and (needle := normalize_arabic_digits(q.strip()).casefold()):
         rows = [
             row
             for row in rows
             if needle
-            in " ".join(
-                value
-                for value in (
-                    vehicle_service.plate_label(row.vehicle),
-                    row.vehicle.plate_code,
-                    row.vehicle.plate_number,
-                    row.vehicle.type_ar,
-                    row.vehicle.type_en,
-                    row.employee_id,
-                    row.employee.name_ar if row.employee is not None else None,
-                    row.employee.name_en if row.employee is not None else None,
-                    row.checkout_notes,
-                    row.return_notes,
+            in normalize_arabic_digits(
+                " ".join(
+                    value
+                    for value in (
+                        vehicle_service.plate_label(row.vehicle),
+                        row.vehicle.plate_code,
+                        row.vehicle.plate_number,
+                        row.vehicle.type_ar,
+                        row.vehicle.type_en,
+                        row.employee_id,
+                        row.employee.name_ar if row.employee is not None else None,
+                        row.employee.name_en if row.employee is not None else None,
+                        row.checkout_notes,
+                        row.return_notes,
+                    )
+                    if value
                 )
-                if value
             ).casefold()
         ]
     return rows
@@ -243,6 +229,7 @@ def checkout_vehicle(
     user_id: int | None = None,
     now: datetime | None = None,
 ) -> VehicleMovement:
+    acquire_schedule_write_lock(db)
     vehicle = vehicle_service.require_active_vehicle(db, payload.vehicle_id)
 
     employee = db.get(Employee, payload.employee_id)
@@ -424,21 +411,6 @@ def return_vehicle(
             "Return odometer cannot be lower than the starting check-out reading.",
             movement_id=movement.id,
             min_odometer_km=movement.checkout_odometer_km,
-        )
-
-    next_min_km = db.scalar(
-        select(func.min(VehicleMovement.checkout_odometer_km)).where(
-            VehicleMovement.vehicle_id == movement.vehicle_id,
-            VehicleMovement.id != movement.id,
-            VehicleMovement.checked_out_at >= returned_at,
-        )
-    )
-    if next_min_km is not None and payload.return_odometer_km > int(next_min_km):
-        raise ValidationFailedError(
-            "VEHICLE_MOVEMENT_ODOMETER_REGRESSION",
-            "Return odometer cannot exceed a subsequent movement reading.",
-            movement_id=movement.id,
-            max_odometer_km=int(next_min_km),
         )
 
     distance_km = payload.return_odometer_km - movement.checkout_odometer_km

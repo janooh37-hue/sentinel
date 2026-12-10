@@ -441,7 +441,7 @@ export function formatMovementDateTime(iso: string | null | undefined, language:
 
 /** Parse an integer odometer reading, normalizing Arabic-Indic digits. */
 export function parseOdometerKm(raw: string): number | null {
-  const sanitized = normalizeDigits(raw).replace(/[\s,]/g, '').trim()
+  const sanitized = normalizeDigits(raw).replace(/[\s,\u066c]/g, '').trim()
   if (!/^\d{1,7}$/.test(sanitized)) return null
   const parsed = Number(sanitized)
   if (!Number.isInteger(parsed) || parsed < 0 || parsed > 9_999_999) return null
