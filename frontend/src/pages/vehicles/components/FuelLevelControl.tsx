@@ -30,6 +30,8 @@ export interface FuelLevelControlProps {
   label: string
   required?: boolean
   disabled?: boolean
+  inputRef?: React.RefObject<HTMLInputElement | null>
+  error?: string
   describedBy?: string
 }
 
@@ -39,6 +41,8 @@ export function FuelLevelControl({
   label,
   required = true,
   disabled = false,
+  inputRef,
+  error,
   describedBy,
 }: FuelLevelControlProps): React.JSX.Element {
   const { t } = useTranslation()
@@ -62,9 +66,10 @@ export function FuelLevelControl({
       <div
         role="radiogroup"
         aria-labelledby={legendId}
-        aria-describedby={describedBy}
+        aria-invalid={Boolean(error) || undefined}
+        aria-describedby={error ? groupName + '-error' : describedBy}
         aria-required={required || undefined}
-        className="grid grid-cols-2 gap-2 sm:grid-cols-5"
+        className="grid grid-cols-5 gap-1 sm:gap-2"
       >
         {FUEL_LEVELS.map((level) => {
           const active = value === level
@@ -73,7 +78,7 @@ export function FuelLevelControl({
             <label
               key={level}
               className={cn(
-                'flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition-colors pointer-coarse:min-h-[48px]',
+                'flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border px-1 py-2 sm:px-2.5 text-center text-xs font-medium transition-colors pointer-coarse:min-h-[48px]',
                 'has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none',
                 disabled && 'cursor-not-allowed opacity-60',
                 active
@@ -85,6 +90,8 @@ export function FuelLevelControl({
                 type="radio"
                 className="sr-only"
                 name={groupName}
+                ref={level === FUEL_LEVELS[0] ? inputRef : undefined}
+                aria-label={t(`vehicles.movements.fuel.${level}`)}
                 value={level}
                 checked={active}
                 disabled={disabled}
@@ -109,11 +116,13 @@ export function FuelLevelControl({
                   />
                 ))}
               </span>
-              <span>{t(`vehicles.movements.fuel.${level}`)}</span>
+              <span aria-hidden className="sm:hidden"><bdi dir="ltr">{filledSegments * 25}%</bdi></span>
+              <span aria-hidden className="hidden sm:inline">{t(`vehicles.movements.fuel.${level}`)}</span>
             </label>
           )
         })}
       </div>
+      {error && <p id={groupName + '-error'} className="text-sm text-destructive-text">{error}</p>}
     </fieldset>
   )
 }

@@ -16,7 +16,7 @@
  *   buttons) and touch (`pointer-coarse:min-h-[44px]`).
  */
 
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, RotateCcw, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -68,10 +68,7 @@ export function QuickHandoverCounter({
   const inputId = useId()
   const statusId = useId()
 
-  const [highlightState, setHighlightState] = useState<{ query: string; index: number }>({
-    query: '',
-    index: -1,
-  })
+  const resultsRef = useRef<HTMLUListElement>(null)
   const [ambiguousEnterQuery, setAmbiguousEnterQuery] = useState<string | null>(null)
 
   const trimmedQuery = query.trim()
@@ -79,15 +76,6 @@ export function QuickHandoverCounter({
     () => (vehicles ? matchFleetVehiclesByPlate(vehicles, trimmedQuery, sitesById) : []),
     [vehicles, trimmedQuery, sitesById],
   )
-
-  // Highlight resets automatically whenever the query changes so ambiguous
-  // searches never preselect an arbitrary vehicle.
-  const highlightedIndex =
-    highlightState.query === trimmedQuery &&
-    highlightState.index >= 0 &&
-    highlightState.index < matches.length
-      ? highlightState.index
-      : -1
 
   const showAmbiguousPrompt = ambiguousEnterQuery === trimmedQuery && matches.length > 1
 
@@ -100,12 +88,12 @@ export function QuickHandoverCounter({
     }
   }
 
-  const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
     if (event.key === 'Escape') {
       if (query) {
         event.preventDefault()
         onQueryChange('')
-        setHighlightState({ query: '', index: -1 })
+        inputRef.current?.focus()
         setAmbiguousEnterQuery(null)
       }
       return
@@ -113,32 +101,20 @@ export function QuickHandoverCounter({
 
     if (matches.length === 0) return
 
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const buttons = Array.from(resultsRef.current?.querySelectorAll('button') ?? [])
+      if (!buttons.length) return
       event.preventDefault()
-      setAmbiguousEnterQuery(null)
-      setHighlightState({
-        query: trimmedQuery,
-        index: highlightedIndex < 0 ? 0 : (highlightedIndex + 1) % matches.length,
-      })
+      const index = buttons.findIndex((button) => button === event.target)
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      const next = index < 0 ? (step === 1 ? 0 : buttons.length - 1) : (index + step + buttons.length) % buttons.length
+      buttons[next]?.focus()
       return
     }
 
-    if (event.key === 'ArrowUp') {
+    if (event.key === 'Enter' && event.target === inputRef.current) {
       event.preventDefault()
-      setAmbiguousEnterQuery(null)
-      setHighlightState({
-        query: trimmedQuery,
-        index:
-          highlightedIndex <= 0 ? matches.length - 1 : highlightedIndex - 1,
-      })
-      return
-    }
-
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      if (highlightedIndex >= 0 && highlightedIndex < matches.length) {
-        triggerVehicleAction(matches[highlightedIndex])
-      } else if (matches.length === 1) {
+      if (matches.length === 1) {
         triggerVehicleAction(matches[0])
       } else {
         // Ambiguous match: never auto-pick the first vehicle.
@@ -208,7 +184,7 @@ export function QuickHandoverCounter({
                   onQueryChange(event.target.value)
                   setAmbiguousEnterQuery(null)
                 }}
-                onKeyDown={handleInputKeyDown}
+                onKeyDown={handleSearchKeyDown}
               />
               {query && (
                 <button
@@ -216,7 +192,6 @@ export function QuickHandoverCounter({
                   aria-label={t('vehicles.movements.clearPlateSearch')}
                   onClick={() => {
                     onQueryChange('')
-                    setHighlightState({ query: '', index: -1 })
                     setAmbiguousEnterQuery(null)
                     inputRef.current?.focus()
                   }}
@@ -267,10 +242,12 @@ export function QuickHandoverCounter({
               </div>
 
               <ul
+                ref={resultsRef}
+                onKeyDown={handleSearchKeyDown}
                 aria-label={t('vehicles.movements.matchingVehicles')}
                 className="flex max-h-72 flex-col gap-1.5 overflow-y-auto"
               >
-                {matches.map((vehicle, index) => {
+                {matches.map((vehicle) => {
                   const isOut = (vehicle.availability_status ?? 'available') === 'out'
                   const fullPlate = vehicle.plate_label || plateLabel(vehicle)
                   const site = sitesById.get(vehicle.site_id)
@@ -288,7 +265,6 @@ export function QuickHandoverCounter({
                           vehicle.active_movement_employee_id,
                         )
                       : null
-                  const highlighted = index === highlightedIndex
                   const actionLabel = isOut
                     ? t('vehicles.movements.recordReturn')
                     : t('vehicles.movements.checkOut')
@@ -296,13 +272,7 @@ export function QuickHandoverCounter({
                   return (
                     <li
                       key={vehicle.id}
-                      data-highlighted={highlighted ? 'true' : 'false'}
-                      className={cn(
-                        'flex flex-col gap-2 rounded-lg border px-3 py-2.5 transition-colors sm:flex-row sm:items-center sm:justify-between motion-reduce:transition-none',
-                        highlighted
-                          ? 'border-primary bg-primary-soft/60 ring-1 ring-primary'
-                          : 'border-border bg-surface-raised hover:border-border-strong',
-                      )}
+                      className="flex flex-col gap-2 rounded-lg border border-border bg-surface-raised px-3 py-2.5 transition-colors hover:border-border-strong focus-within:border-primary focus-within:bg-primary-soft/60 sm:flex-row sm:items-center sm:justify-between motion-reduce:transition-none"
                     >
                       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                         <PlateChip plate={fullPlate} size="sm" />

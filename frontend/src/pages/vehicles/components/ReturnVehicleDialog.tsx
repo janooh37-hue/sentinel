@@ -84,6 +84,7 @@ export function ReturnVehicleDialog({
   const lang = i18n.language
   const queryClient = useQueryClient()
 
+  const fuelInputRef = useRef<HTMLInputElement>(null)
   const alertId = useId()
   const returnedAtId = useId()
   const returnKmId = useId()
@@ -262,6 +263,7 @@ export function ReturnVehicleDialog({
       return
     }
     if (!fuelLevel) {
+      fuelInputRef.current?.focus()
       setError(t('vehicles.movements.validation.fuelRequired'))
       return
     }
@@ -499,6 +501,8 @@ export function ReturnVehicleDialog({
 
               {/* Required return tank level */}
               <FuelLevelControl
+                inputRef={fuelInputRef}
+                error={error === t('vehicles.movements.validation.fuelRequired') ? error : undefined}
                 value={fuelLevel}
                 onChange={(level) => {
                   setFuelLevel(level)

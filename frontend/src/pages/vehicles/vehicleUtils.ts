@@ -538,7 +538,7 @@ export function matchFleetVehiclesByPlate(
   rawQuery: string,
   sitesById?: ReadonlyMap<number, VehicleSiteRead>,
 ): VehicleListItem[] {
-  const normalized = normalizeDigits(rawQuery).trim()
+  const normalized = normalizeDigits(rawQuery).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[–—−|／＼⁄]/g, '/').trim()
   if (!normalized) return []
 
   const lower = normalized.toLowerCase()

@@ -306,6 +306,10 @@ describe('vehicleUtils movement & plate lookup helpers', () => {
       101,
     ])
 
+    for (const pasted of ['١٤\u200f/٥٨٢١٦', '14–58216']) {
+      expect(matchFleetVehiclesByPlate(VEHICLES, pasted, sitesById).map((v) => v.id)).toEqual([101])
+    }
+
     // Full code + number without separators
     expect(matchFleetVehiclesByPlate(VEHICLES, '1458216', sitesById).map((v) => v.id)).toEqual([
       101,
@@ -395,9 +399,7 @@ describe('VehicleMovementsPage', () => {
     ).toBeInTheDocument()
 
     // No preselection on ambiguous match: neither item is highlighted, and Enter opens nothing.
-    for (const item of items) {
-      expect(item).toHaveAttribute('data-highlighted', 'false')
-    }
+    expect(plateInput).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(api.checkoutVehicle).not.toHaveBeenCalled()
@@ -405,7 +407,7 @@ describe('VehicleMovementsPage', () => {
 
     // Explicit keyboard selection via ArrowDown + Enter opens Check-out for `7 \ 58216` (first sorted match).
     await user.keyboard('{ArrowDown}')
-    expect(items[0]).toHaveAttribute('data-highlighted', 'true')
+    expect(within(items[0]).getByRole('button')).toHaveFocus()
     await user.keyboard('{Enter}')
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('7 \\ 58216')).toBeInTheDocument()

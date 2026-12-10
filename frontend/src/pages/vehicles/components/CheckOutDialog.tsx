@@ -10,7 +10,7 @@
  * conflict instead of swapping to another vehicle.
  */
 
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -89,6 +89,7 @@ export function CheckOutDialog({
   const lang = i18n.language
   const queryClient = useQueryClient()
 
+  const fuelInputRef = useRef<HTMLInputElement>(null)
   const alertId = useId()
   const vehicleFieldId = useId()
   const checkedOutAtId = useId()
@@ -231,6 +232,7 @@ export function CheckOutDialog({
       return
     }
     if (!checkoutFuelLevel) {
+      fuelInputRef.current?.focus()
       setError(t('vehicles.movements.validation.fuelRequired'))
       return
     }
@@ -401,6 +403,8 @@ export function CheckOutDialog({
           </FieldGrid>
 
           <FuelLevelControl
+            inputRef={fuelInputRef}
+            error={error === t('vehicles.movements.validation.fuelRequired') ? error : undefined}
             value={checkoutFuelLevel}
             onChange={(level) => {
               setCheckoutFuelLevel(level)
