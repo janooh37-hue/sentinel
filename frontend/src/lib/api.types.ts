@@ -7931,6 +7931,244 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Feedback */
+        post: operations["create_feedback_api_v1_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List My Feedback */
+        get: operations["list_my_feedback_api_v1_feedback_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{submission_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get My Feedback */
+        get: operations["get_my_feedback_api_v1_feedback_mine__submission_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{submission_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reply To My Feedback */
+        post: operations["reply_to_my_feedback_api_v1_feedback_mine__submission_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{submission_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw My Feedback */
+        post: operations["withdraw_my_feedback_api_v1_feedback_mine__submission_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{submission_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen My Feedback */
+        post: operations["reopen_my_feedback_api_v1_feedback_mine__submission_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Feedback Inbox */
+        get: operations["list_feedback_inbox_api_v1_feedback_inbox_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Feedback Inbox Item */
+        get: operations["get_feedback_inbox_item_api_v1_feedback_inbox__submission_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Feedback Owner Message */
+        post: operations["post_feedback_owner_message_api_v1_feedback_inbox__submission_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Feedback Status */
+        post: operations["set_feedback_status_api_v1_feedback_inbox__submission_id__status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/related": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link Related Feedback */
+        post: operations["link_related_feedback_api_v1_feedback_inbox__submission_id__related_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/related/{other_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unlink Related Feedback */
+        delete: operations["unlink_related_feedback_api_v1_feedback_inbox__submission_id__related__other_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/briefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Feedback Brief */
+        post: operations["add_feedback_brief_api_v1_feedback_inbox__submission_id__briefs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/briefs/{brief_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Feedback Brief */
+        delete: operations["remove_feedback_brief_api_v1_feedback_inbox__submission_id__briefs__brief_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/debug/logs": {
         parameters: {
             query?: never;
@@ -15009,6 +15247,385 @@ export interface components {
             /** Matched Employee Name Ar */
             matched_employee_name_ar?: string | null;
         };
+        /**
+         * FeedbackBriefCreate
+         * @description An Engineering brief: a GitHub issue link on this repository's host.
+         */
+        FeedbackBriefCreate: {
+            /** Issue Number */
+            issue_number: number;
+            /** Url */
+            url: string;
+        };
+        /** FeedbackBriefRead */
+        FeedbackBriefRead: {
+            /** Id */
+            id: number;
+            /** Issue Number */
+            issue_number: number;
+            /** Url */
+            url: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** FeedbackContextRead */
+        FeedbackContextRead: {
+            /** Route Pattern */
+            route_pattern: string;
+            /**
+             * Ui Language
+             * @enum {string}
+             */
+            ui_language: "en" | "ar";
+            /** Viewport */
+            viewport: string | null;
+            /** Crash Report Id */
+            crash_report_id: string | null;
+            /** Error Message */
+            error_message: string | null;
+            /** App Commit */
+            app_commit: string | null;
+            /** User Agent */
+            user_agent: string | null;
+        };
+        /**
+         * FeedbackCreate
+         * @description A new Feedback submission plus the context the client shows as "Technical details".
+         *
+         *     Nothing else is accepted: ``app_commit`` and the User-Agent are server-side.
+         */
+        FeedbackCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "problem" | "improvement" | "help_question";
+            /** Summary */
+            summary: string;
+            /** Body */
+            body: string;
+            /**
+             * Stops Work
+             * @default false
+             */
+            stops_work: boolean;
+            /** Route Pattern */
+            route_pattern: string;
+            /**
+             * Ui Language
+             * @enum {string}
+             */
+            ui_language: "en" | "ar";
+            /** Viewport */
+            viewport?: string | null;
+            /** Crash Report Id */
+            crash_report_id?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+        };
+        /** FeedbackInboxDetail */
+        FeedbackInboxDetail: {
+            /** Id */
+            id: number;
+            /** Ref */
+            ref: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "problem" | "improvement" | "help_question";
+            /** Summary */
+            summary: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed";
+            /** Closure Reason */
+            closure_reason: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+            /** Stops Work */
+            stops_work: boolean;
+            /** Route Pattern */
+            route_pattern: string;
+            /** Submitter User Id */
+            submitter_user_id: number;
+            /** Submitter Name */
+            submitter_name: string | null;
+            /** Submitter Name Ar */
+            submitter_name_ar: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Activity At
+             * Format: date-time
+             */
+            activity_at: string;
+            /** Unread */
+            unread: boolean;
+            /** Body */
+            body: string;
+            context: components["schemas"]["FeedbackContextRead"];
+            /** Events */
+            events: components["schemas"]["FeedbackInboxEvent"][];
+            /** Related */
+            related: components["schemas"]["FeedbackRelatedRead"][];
+            /** Briefs */
+            briefs: components["schemas"]["FeedbackBriefRead"][];
+        };
+        /** FeedbackInboxEvent */
+        FeedbackInboxEvent: {
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "submitter" | "reply" | "owner_note" | "status_change";
+            /** Body */
+            body: string | null;
+            /** Link Path */
+            link_path: string | null;
+            /** From Status */
+            from_status: ("received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed") | null;
+            /** To Status */
+            to_status: ("received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed") | null;
+            /** Closure Reason */
+            closure_reason: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+            /** Actor User Id */
+            actor_user_id: number | null;
+            /** Actor Name */
+            actor_name: string | null;
+            /** Actor Name Ar */
+            actor_name_ar: string | null;
+            /** By Submitter */
+            by_submitter: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** FeedbackInboxItem */
+        FeedbackInboxItem: {
+            /** Id */
+            id: number;
+            /** Ref */
+            ref: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "problem" | "improvement" | "help_question";
+            /** Summary */
+            summary: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed";
+            /** Closure Reason */
+            closure_reason: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+            /** Stops Work */
+            stops_work: boolean;
+            /** Route Pattern */
+            route_pattern: string;
+            /** Submitter User Id */
+            submitter_user_id: number;
+            /** Submitter Name */
+            submitter_name: string | null;
+            /** Submitter Name Ar */
+            submitter_name_ar: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Activity At
+             * Format: date-time
+             */
+            activity_at: string;
+            /** Unread */
+            unread: boolean;
+        };
+        /** FeedbackInboxPage */
+        FeedbackInboxPage: {
+            /** Items */
+            items: components["schemas"]["FeedbackInboxItem"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * FeedbackMessageCreate
+         * @description A Submitter message, or the message that must accompany a reopen.
+         */
+        FeedbackMessageCreate: {
+            /** Body */
+            body: string;
+        };
+        /** FeedbackMineDetail */
+        FeedbackMineDetail: {
+            /** Id */
+            id: number;
+            /** Ref */
+            ref: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "problem" | "improvement" | "help_question";
+            /** Summary */
+            summary: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed";
+            /** Closure Reason */
+            closure_reason: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+            /** Stops Work */
+            stops_work: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Activity At
+             * Format: date-time
+             */
+            activity_at: string;
+            /** Unread */
+            unread: boolean;
+            /** Tracked With Related */
+            tracked_with_related: boolean;
+            /** Body */
+            body: string;
+            /** Events */
+            events: components["schemas"]["FeedbackMineEvent"][];
+            /** Can Reply */
+            can_reply: boolean;
+            /** Can Withdraw */
+            can_withdraw: boolean;
+            /** Can Reopen */
+            can_reopen: boolean;
+        };
+        /** FeedbackMineEvent */
+        FeedbackMineEvent: {
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "submitter" | "reply" | "status_change";
+            /** Body */
+            body: string | null;
+            /** Link Path */
+            link_path: string | null;
+            /** From Status */
+            from_status: ("received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed") | null;
+            /** To Status */
+            to_status: ("received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed") | null;
+            /** Closure Reason */
+            closure_reason: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+            /** By Submitter */
+            by_submitter: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** FeedbackMineItem */
+        FeedbackMineItem: {
+            /** Id */
+            id: number;
+            /** Ref */
+            ref: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "problem" | "improvement" | "help_question";
+            /** Summary */
+            summary: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed";
+            /** Closure Reason */
+            closure_reason: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+            /** Stops Work */
+            stops_work: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Activity At
+             * Format: date-time
+             */
+            activity_at: string;
+            /** Unread */
+            unread: boolean;
+            /** Tracked With Related */
+            tracked_with_related: boolean;
+        };
+        /**
+         * FeedbackOwnerMessageCreate
+         * @description A Reply (optionally with an in-app link) or an Owner note.
+         */
+        FeedbackOwnerMessageCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "reply" | "owner_note";
+            /** Body */
+            body: string;
+            /** Link Path */
+            link_path?: string | null;
+        };
+        /** FeedbackRelatedCreate */
+        FeedbackRelatedCreate: {
+            /** Other Id */
+            other_id: number;
+        };
+        /** FeedbackRelatedRead */
+        FeedbackRelatedRead: {
+            /** Id */
+            id: number;
+            /** Ref */
+            ref: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed";
+            /** Closure Reason */
+            closure_reason: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+        };
+        /** FeedbackStatusChange */
+        FeedbackStatusChange: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed";
+            /** Closure Reason */
+            closure_reason?: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+        };
         /** FinesLetterRequest */
         FinesLetterRequest: {
             /** Fine Ids */
@@ -16504,6 +17121,10 @@ export interface components {
             inbox: number;
             /** Decisions */
             decisions: number;
+            /** Feedback Mine */
+            feedback_mine: number;
+            /** Feedback Inbox */
+            feedback_inbox: number;
         };
         /** NotifyDaysUpdate */
         NotifyDaysUpdate: {
@@ -40881,6 +41502,500 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArmoryClearanceRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_feedback_api_v1_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackMineDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_my_feedback_api_v1_feedback_mine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackMineItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_my_feedback_api_v1_feedback_mine__submission_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackMineDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reply_to_my_feedback_api_v1_feedback_mine__submission_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackMineDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_my_feedback_api_v1_feedback_mine__submission_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackMineDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_my_feedback_api_v1_feedback_mine__submission_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackMineDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_feedback_inbox_api_v1_feedback_inbox_get: {
+        parameters: {
+            query?: {
+                status?: ("received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed") | null;
+                kind?: ("problem" | "improvement" | "help_question") | null;
+                unread?: boolean | null;
+                q?: string | null;
+                route_pattern?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_feedback_inbox_item_api_v1_feedback_inbox__submission_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_feedback_owner_message_api_v1_feedback_inbox__submission_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackOwnerMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_feedback_status_api_v1_feedback_inbox__submission_id__status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_related_feedback_api_v1_feedback_inbox__submission_id__related_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackRelatedCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlink_related_feedback_api_v1_feedback_inbox__submission_id__related__other_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+                other_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_feedback_brief_api_v1_feedback_inbox__submission_id__briefs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackBriefCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_feedback_brief_api_v1_feedback_inbox__submission_id__briefs__brief_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+                brief_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
                 };
             };
             /** @description Validation Error */

@@ -35700,6 +35700,1001 @@
         }
       }
     },
+    "/api/v1/feedback": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Create Feedback",
+        "operationId": "create_feedback_api_v1_feedback_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackMineDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/mine": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "List My Feedback",
+        "operationId": "list_my_feedback_api_v1_feedback_mine_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedbackMineItem"
+                  },
+                  "title": "Response List My Feedback Api V1 Feedback Mine Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/mine/{submission_id}": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Get My Feedback",
+        "operationId": "get_my_feedback_api_v1_feedback_mine__submission_id__get",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackMineDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/mine/{submission_id}/messages": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Reply To My Feedback",
+        "operationId": "reply_to_my_feedback_api_v1_feedback_mine__submission_id__messages_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackMessageCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackMineDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/mine/{submission_id}/withdraw": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Withdraw My Feedback",
+        "operationId": "withdraw_my_feedback_api_v1_feedback_mine__submission_id__withdraw_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackMineDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/mine/{submission_id}/reopen": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Reopen My Feedback",
+        "operationId": "reopen_my_feedback_api_v1_feedback_mine__submission_id__reopen_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackMessageCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackMineDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "List Feedback Inbox",
+        "operationId": "list_feedback_inbox_api_v1_feedback_inbox_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "received",
+                    "waiting_for_reply",
+                    "planned",
+                    "awaiting_rollout",
+                    "resolved",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "problem",
+                    "improvement",
+                    "help_question"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unread"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "route_pattern",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Route Pattern"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Get Feedback Inbox Item",
+        "operationId": "get_feedback_inbox_item_api_v1_feedback_inbox__submission_id__get",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}/messages": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Post Feedback Owner Message",
+        "operationId": "post_feedback_owner_message_api_v1_feedback_inbox__submission_id__messages_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackOwnerMessageCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}/status": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Set Feedback Status",
+        "operationId": "set_feedback_status_api_v1_feedback_inbox__submission_id__status_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackStatusChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}/related": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Link Related Feedback",
+        "operationId": "link_related_feedback_api_v1_feedback_inbox__submission_id__related_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRelatedCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}/related/{other_id}": {
+      "delete": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Unlink Related Feedback",
+        "operationId": "unlink_related_feedback_api_v1_feedback_inbox__submission_id__related__other_id__delete",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "other_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Other Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}/briefs": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Add Feedback Brief",
+        "operationId": "add_feedback_brief_api_v1_feedback_inbox__submission_id__briefs_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackBriefCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}/briefs/{brief_id}": {
+      "delete": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Remove Feedback Brief",
+        "operationId": "remove_feedback_brief_api_v1_feedback_inbox__submission_id__briefs__brief_id__delete",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "brief_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Brief Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/debug/logs": {
       "get": {
         "tags": [
@@ -60521,6 +61516,1166 @@
         ],
         "title": "ExtractionResponse"
       },
+      "FeedbackBriefCreate": {
+        "properties": {
+          "issue_number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Issue Number"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "issue_number",
+          "url"
+        ],
+        "title": "FeedbackBriefCreate",
+        "description": "An Engineering brief: a GitHub issue link on this repository's host."
+      },
+      "FeedbackBriefRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "issue_number": {
+            "type": "integer",
+            "title": "Issue Number"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "issue_number",
+          "url",
+          "created_at"
+        ],
+        "title": "FeedbackBriefRead"
+      },
+      "FeedbackContextRead": {
+        "properties": {
+          "route_pattern": {
+            "type": "string",
+            "title": "Route Pattern"
+          },
+          "ui_language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "ar"
+            ],
+            "title": "Ui Language"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewport"
+          },
+          "crash_report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crash Report Id"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "app_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Commit"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "route_pattern",
+          "ui_language",
+          "viewport",
+          "crash_report_id",
+          "error_message",
+          "app_commit",
+          "user_agent"
+        ],
+        "title": "FeedbackContextRead"
+      },
+      "FeedbackCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "improvement",
+              "help_question"
+            ],
+            "title": "Kind"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Summary"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body"
+          },
+          "stops_work": {
+            "type": "boolean",
+            "title": "Stops Work",
+            "default": false
+          },
+          "route_pattern": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "^/",
+            "title": "Route Pattern"
+          },
+          "ui_language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "ar"
+            ],
+            "title": "Ui Language"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,5}x\\d{1,5}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewport"
+          },
+          "crash_report_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{8}T\\d{6}Z$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crash Report Id"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "summary",
+          "body",
+          "route_pattern",
+          "ui_language"
+        ],
+        "title": "FeedbackCreate",
+        "description": "A new Feedback submission plus the context the client shows as \"Technical details\".\n\nNothing else is accepted: ``app_commit`` and the User-Agent are server-side."
+      },
+      "FeedbackInboxDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "improvement",
+              "help_question"
+            ],
+            "title": "Kind"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "received",
+              "waiting_for_reply",
+              "planned",
+              "awaiting_rollout",
+              "resolved",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "already_available",
+                  "not_planned",
+                  "not_about_the_app",
+                  "withdrawn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          },
+          "stops_work": {
+            "type": "boolean",
+            "title": "Stops Work"
+          },
+          "route_pattern": {
+            "type": "string",
+            "title": "Route Pattern"
+          },
+          "submitter_user_id": {
+            "type": "integer",
+            "title": "Submitter User Id"
+          },
+          "submitter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter Name"
+          },
+          "submitter_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter Name Ar"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Activity At"
+          },
+          "unread": {
+            "type": "boolean",
+            "title": "Unread"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "context": {
+            "$ref": "#/components/schemas/FeedbackContextRead"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackInboxEvent"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackRelatedRead"
+            },
+            "type": "array",
+            "title": "Related"
+          },
+          "briefs": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackBriefRead"
+            },
+            "type": "array",
+            "title": "Briefs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ref",
+          "kind",
+          "summary",
+          "status",
+          "closure_reason",
+          "stops_work",
+          "route_pattern",
+          "submitter_user_id",
+          "submitter_name",
+          "submitter_name_ar",
+          "created_at",
+          "activity_at",
+          "unread",
+          "body",
+          "context",
+          "events",
+          "related",
+          "briefs"
+        ],
+        "title": "FeedbackInboxDetail"
+      },
+      "FeedbackInboxEvent": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "submitter",
+              "reply",
+              "owner_note",
+              "status_change"
+            ],
+            "title": "Kind"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "link_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Path"
+          },
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "received",
+                  "waiting_for_reply",
+                  "planned",
+                  "awaiting_rollout",
+                  "resolved",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "to_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "received",
+                  "waiting_for_reply",
+                  "planned",
+                  "awaiting_rollout",
+                  "resolved",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Status"
+          },
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "already_available",
+                  "not_planned",
+                  "not_about_the_app",
+                  "withdrawn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          },
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "actor_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name Ar"
+          },
+          "by_submitter": {
+            "type": "boolean",
+            "title": "By Submitter"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "body",
+          "link_path",
+          "from_status",
+          "to_status",
+          "closure_reason",
+          "actor_user_id",
+          "actor_name",
+          "actor_name_ar",
+          "by_submitter",
+          "created_at"
+        ],
+        "title": "FeedbackInboxEvent"
+      },
+      "FeedbackInboxItem": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "improvement",
+              "help_question"
+            ],
+            "title": "Kind"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "received",
+              "waiting_for_reply",
+              "planned",
+              "awaiting_rollout",
+              "resolved",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "already_available",
+                  "not_planned",
+                  "not_about_the_app",
+                  "withdrawn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          },
+          "stops_work": {
+            "type": "boolean",
+            "title": "Stops Work"
+          },
+          "route_pattern": {
+            "type": "string",
+            "title": "Route Pattern"
+          },
+          "submitter_user_id": {
+            "type": "integer",
+            "title": "Submitter User Id"
+          },
+          "submitter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter Name"
+          },
+          "submitter_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter Name Ar"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Activity At"
+          },
+          "unread": {
+            "type": "boolean",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ref",
+          "kind",
+          "summary",
+          "status",
+          "closure_reason",
+          "stops_work",
+          "route_pattern",
+          "submitter_user_id",
+          "submitter_name",
+          "submitter_name_ar",
+          "created_at",
+          "activity_at",
+          "unread"
+        ],
+        "title": "FeedbackInboxItem"
+      },
+      "FeedbackInboxPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackInboxItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "FeedbackInboxPage"
+      },
+      "FeedbackMessageCreate": {
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "title": "FeedbackMessageCreate",
+        "description": "A Submitter message, or the message that must accompany a reopen."
+      },
+      "FeedbackMineDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "improvement",
+              "help_question"
+            ],
+            "title": "Kind"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "received",
+              "waiting_for_reply",
+              "planned",
+              "awaiting_rollout",
+              "resolved",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "already_available",
+                  "not_planned",
+                  "not_about_the_app",
+                  "withdrawn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          },
+          "stops_work": {
+            "type": "boolean",
+            "title": "Stops Work"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Activity At"
+          },
+          "unread": {
+            "type": "boolean",
+            "title": "Unread"
+          },
+          "tracked_with_related": {
+            "type": "boolean",
+            "title": "Tracked With Related"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackMineEvent"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "can_reply": {
+            "type": "boolean",
+            "title": "Can Reply"
+          },
+          "can_withdraw": {
+            "type": "boolean",
+            "title": "Can Withdraw"
+          },
+          "can_reopen": {
+            "type": "boolean",
+            "title": "Can Reopen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ref",
+          "kind",
+          "summary",
+          "status",
+          "closure_reason",
+          "stops_work",
+          "created_at",
+          "activity_at",
+          "unread",
+          "tracked_with_related",
+          "body",
+          "events",
+          "can_reply",
+          "can_withdraw",
+          "can_reopen"
+        ],
+        "title": "FeedbackMineDetail"
+      },
+      "FeedbackMineEvent": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "submitter",
+              "reply",
+              "status_change"
+            ],
+            "title": "Kind"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "link_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Path"
+          },
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "received",
+                  "waiting_for_reply",
+                  "planned",
+                  "awaiting_rollout",
+                  "resolved",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "to_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "received",
+                  "waiting_for_reply",
+                  "planned",
+                  "awaiting_rollout",
+                  "resolved",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Status"
+          },
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "already_available",
+                  "not_planned",
+                  "not_about_the_app",
+                  "withdrawn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          },
+          "by_submitter": {
+            "type": "boolean",
+            "title": "By Submitter"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "body",
+          "link_path",
+          "from_status",
+          "to_status",
+          "closure_reason",
+          "by_submitter",
+          "created_at"
+        ],
+        "title": "FeedbackMineEvent"
+      },
+      "FeedbackMineItem": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "improvement",
+              "help_question"
+            ],
+            "title": "Kind"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "received",
+              "waiting_for_reply",
+              "planned",
+              "awaiting_rollout",
+              "resolved",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "already_available",
+                  "not_planned",
+                  "not_about_the_app",
+                  "withdrawn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          },
+          "stops_work": {
+            "type": "boolean",
+            "title": "Stops Work"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Activity At"
+          },
+          "unread": {
+            "type": "boolean",
+            "title": "Unread"
+          },
+          "tracked_with_related": {
+            "type": "boolean",
+            "title": "Tracked With Related"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ref",
+          "kind",
+          "summary",
+          "status",
+          "closure_reason",
+          "stops_work",
+          "created_at",
+          "activity_at",
+          "unread",
+          "tracked_with_related"
+        ],
+        "title": "FeedbackMineItem"
+      },
+      "FeedbackOwnerMessageCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "reply",
+              "owner_note"
+            ],
+            "title": "Kind"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body"
+          },
+          "link_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Path"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "body"
+        ],
+        "title": "FeedbackOwnerMessageCreate",
+        "description": "A Reply (optionally with an in-app link) or an Owner note."
+      },
+      "FeedbackRelatedCreate": {
+        "properties": {
+          "other_id": {
+            "type": "integer",
+            "title": "Other Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "other_id"
+        ],
+        "title": "FeedbackRelatedCreate"
+      },
+      "FeedbackRelatedRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "received",
+              "waiting_for_reply",
+              "planned",
+              "awaiting_rollout",
+              "resolved",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "already_available",
+                  "not_planned",
+                  "not_about_the_app",
+                  "withdrawn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ref",
+          "summary",
+          "status",
+          "closure_reason"
+        ],
+        "title": "FeedbackRelatedRead"
+      },
+      "FeedbackStatusChange": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "received",
+              "waiting_for_reply",
+              "planned",
+              "awaiting_rollout",
+              "resolved",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "already_available",
+                  "not_planned",
+                  "not_about_the_app",
+                  "withdrawn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "FeedbackStatusChange"
+      },
       "FinesLetterRequest": {
         "properties": {
           "fine_ids": {
@@ -64839,6 +66994,14 @@
           "decisions": {
             "type": "integer",
             "title": "Decisions"
+          },
+          "feedback_mine": {
+            "type": "integer",
+            "title": "Feedback Mine"
+          },
+          "feedback_inbox": {
+            "type": "integer",
+            "title": "Feedback Inbox"
           }
         },
         "type": "object",
@@ -64850,7 +67013,9 @@
           "monthly_reviews",
           "monthly_approvals",
           "inbox",
-          "decisions"
+          "decisions",
+          "feedback_mine",
+          "feedback_inbox"
         ],
         "title": "NotificationCounts"
       },
