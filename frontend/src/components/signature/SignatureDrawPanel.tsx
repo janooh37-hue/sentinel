@@ -8,10 +8,11 @@
 import { useCallback, useRef, useState } from 'react'
 import SignatureCanvas from 'react-signature-canvas'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/lib/toast'
+import { ScanLine } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { SIGNATURE_PEN } from '@/components/signature/penConfig'
+import { ScanSignatureDialog } from '@/components/signature/ScanSignatureDialog'
 
 export interface SignatureDrawPanelProps {
   onUse: (dataUrl: string, saveToProfile: boolean) => void
@@ -29,9 +30,10 @@ export function SignatureDrawPanel({
 }: SignatureDrawPanelProps): React.JSX.Element {
   const { t } = useTranslation()
   const padRef = useRef<SignatureCanvas | null>(null)
-  const fileRef = useRef<HTMLInputElement | null>(null)
+  const scanTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [width, setWidth] = useState(0)
   const [saveToProfile, setSaveToProfile] = useState(true)
+  const [scanOpen, setScanOpen] = useState(false)
 
   // Callback-ref ResizeObserver — same proven pattern as SignatureField.
   // Rewires the instant the wrapper DOM node changes, which a one-shot
@@ -66,23 +68,6 @@ export function SignatureDrawPanel({
     padRef.current?.clear()
   }
 
-  const onFile = (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    if (!/^image\/(png|jpeg)$/.test(file.type)) {
-      toast.error(t('empSig.uploadBadType'))
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUse(reader.result, showSaveToProfile ? saveToProfile : false)
-      }
-    }
-    reader.readAsDataURL(file)
-  }
-
   return (
     <div className="space-y-2.5">
       <div
@@ -115,22 +100,16 @@ export function SignatureDrawPanel({
           {t('empSig.clear')}
         </Button>
         <Button
+          ref={scanTriggerRef}
           type="button"
           variant="secondary"
           size="sm"
-          onClick={() => fileRef.current?.click()}
+          onClick={() => setScanOpen(true)}
           disabled={busy}
         >
+          <ScanLine className="h-3.5 w-3.5" aria-hidden />
           {t('empSig.upload')}
         </Button>
-        <input
-          ref={fileRef}
-          data-testid="sig-upload-input"
-          type="file"
-          accept="image/png,image/jpeg"
-          className="hidden"
-          onChange={onFile}
-        />
         {showSaveToProfile && (
           <label className="ms-auto flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
             <input
@@ -156,6 +135,12 @@ export function SignatureDrawPanel({
           </Button>
         )}
       </div>
+      <ScanSignatureDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        returnFocusRef={scanTriggerRef}
+        onUse={(dataUrl) => onUse(dataUrl, showSaveToProfile ? saveToProfile : false)}
+      />
     </div>
   )
 }
