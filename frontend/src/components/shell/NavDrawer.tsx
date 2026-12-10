@@ -5,6 +5,7 @@
  *   - Brand block
  *   - 5 primary nav links (same routes as TopNav's NAV_ITEMS)
  *   - Secondary links: Settings, and admin-only Access requests
+ *   - Help & feedback (every user, scoped shells too)
  *   - Chrome controls: AaSlider, LanguageToggle, ThemeToggle
  */
 
@@ -13,6 +14,7 @@ import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router-dom'
 
+import { FeedbackEntry } from '@/components/feedback/FeedbackEntry'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { AuthContext } from '@/lib/authContext'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -181,6 +183,11 @@ export function NavDrawer({ open, onOpenChange, returnFocusRef }: NavDrawerProps
             )}
           </div>
         ) : null}
+
+        {/* Help & feedback: every signed-in user, both scoped shells included. */}
+        <div className="flex flex-col gap-0.5 border-t border-border px-3 py-3 @max-[200px]:px-1.5">
+          <FeedbackEntry variant="drawer" onDone={close} />
+        </div>
 
         {/* Chrome controls at the bottom */}
         <div className="mt-auto flex flex-col gap-4 border-t border-border px-4 py-4 @max-[200px]:px-2">

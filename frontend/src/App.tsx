@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigate } from 'react-router-dom'
 
+import { FeedbackFormHost } from '@/components/feedback/FeedbackFormHost'
 import { AppToaster } from '@/components/shell/AppToaster'
 import { BottomTabBar } from '@/components/shell/BottomTabBar'
 import { HomeScreenIconNotice } from '@/components/shell/HomeScreenIconNotice'
@@ -776,6 +777,7 @@ function Shell(): React.JSX.Element {
         </>
       ) : null}
       <AppToaster />
+      <FeedbackFormHost />
       <ShortcutsHelpDialog />
       {locked && (
         <LockOverlay

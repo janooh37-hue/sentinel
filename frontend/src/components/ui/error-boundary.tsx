@@ -5,14 +5,21 @@
  * The fallback is deliberately dependency-light: the illustration is fully
  * static inline SVG (no runtime generation, no effects) so the crash screen
  * can never itself throw. Motion is pure CSS, guarded for reduced-motion.
+ *
+ * "Report this problem" opens the Feedback form as a Problem, prefilled with
+ * the crash report id and the error message. The fallback renders outside the
+ * router, query client and session, so the form needs none of them; once sent,
+ * the screen shows the ref and a full-page link to it under My feedback.
  */
 
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 
+import { FeedbackDialog } from '@/components/feedback/FeedbackDialog'
 import { Button } from '@/components/ui/button'
 import { APP_VERSION } from '@/lib/appVersion'
 import { api, apiErrorMessage } from '@/lib/api'
 import { copyToClipboard } from '@/lib/clipboard'
+import { ERROR_MESSAGE_MAX, type FeedbackMineDetail } from '@/lib/feedback'
 import i18n from '@/lib/i18n'
 
 interface Props {
@@ -21,6 +28,12 @@ interface Props {
 
 interface State {
   error: Error | null
+  /** From the crash report this boundary filed; null until (or unless) it lands. */
+  crashReportId: string | null
+  reportOpen: boolean
+  /** Bumped on every open so the form starts empty each time. */
+  reportSeq: number
+  sent: FeedbackMineDetail | null
 }
 
 /* ── Illustration ─────────────────────────────────────────────────────────
@@ -162,10 +175,10 @@ const SCENE_CSS = `
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props)
-    this.state = { error: null }
+    this.state = { error: null, crashReportId: null, reportOpen: false, reportSeq: 0, sent: null }
   }
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
     return { error }
   }
 
@@ -177,6 +190,8 @@ export class ErrorBoundary extends Component<Props, State> {
       browser: navigator.userAgent,
       timestamp: new Date().toISOString(),
       severity: 'error',
+    }).then((report) => {
+      this.setState({ crashReportId: report.report_id })
     }).catch(() => {
       // Fire-and-forget — don't let a crash-report failure cascade.
     })
@@ -196,6 +211,10 @@ export class ErrorBoundary extends Component<Props, State> {
   private reload = (): void => {
     this.setState({ error: null })
     window.location.reload()
+  }
+
+  private openReport = (): void => {
+    this.setState((state) => ({ reportOpen: true, reportSeq: state.reportSeq + 1 }))
   }
 
   render(): ReactNode {
@@ -236,10 +255,37 @@ export class ErrorBoundary extends Component<Props, State> {
             <Button variant="secondary" size="sm" onClick={this.copyDiagnostic}>
               {t('errors.boundary.copyDiagnostic')}
             </Button>
+            {!this.state.sent && (
+              <Button variant="secondary" size="sm" onClick={this.openReport}>
+                {t('feedback.entry.reportCrash')}
+              </Button>
+            )}
             <Button size="sm" onClick={this.reload}>
               {t('errors.boundary.reload')}
             </Button>
           </div>
+
+          {this.state.sent && (
+            <p role="status" className="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-foreground">
+              <span>{t('feedback.form.sent')}</span>
+              <bdi dir="ltr" className="font-mono">{this.state.sent.ref}</bdi>
+              {/* A full page load: the crashed tree is gone, so the app starts fresh on My feedback. */}
+              <a href={`/feedback/${this.state.sent.id}`} className="font-medium text-primary-text underline-offset-4 hover:underline">
+                {t('feedback.form.open')}
+              </a>
+            </p>
+          )}
+
+          <FeedbackDialog
+            key={this.state.reportSeq}
+            open={this.state.reportOpen}
+            onOpenChange={(open) => this.setState({ reportOpen: open })}
+            initialKind="problem"
+            pathname={window.location.pathname}
+            crashReportId={this.state.crashReportId}
+            errorMessage={this.state.error.message.trim().slice(0, ERROR_MESSAGE_MAX).trim() || null}
+            onSent={(sent) => this.setState({ sent, reportOpen: false })}
+          />
 
           <p className="mt-6 font-mono text-[11.5px] tracking-wide text-faint">
             {t('app.title')} {APP_VERSION}
