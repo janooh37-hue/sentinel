@@ -434,6 +434,7 @@ may call, each self-service or gated inside its handler:
 | `GET /books/by-ref/{ref}`, `GET /books/{book_id}`, `GET .../versions/{version_id}/fields`, `.../annotations`, `.../signed-document`, `GET /books/{book_id}/imported-document` | Record reads; `resolve_book_read_access` and the role's visibility matrix decide in the handler. A scoped role is never a send recipient, so without `books.view` it reads no record. |
 | `GET /notifications/decisions`, `POST /notifications/decisions/seen`, `GET /push/vapid-public-key`, `POST /push/subscribe`, `DELETE /push/subscribe` | The author is told when a paper is returned, rejected or finished. |
 | `POST /books/{book_id}/seen` | Opening one decision marks it seen; writes only the caller's own markers, after `resolve_book_read_access`. |
+| `POST /feedback`, `GET /feedback/mine`, `GET /feedback/mine/{submission_id}`, `POST .../messages`, `.../withdraw`, `.../reopen` | App feedback: every signed-in user sends and follows their own Feedback submissions (`scoped_roles.FEEDBACK_SUBMITTER_ROUTES`, also in the `inmate_reporter` allowlist). `feedback_service` loads only the caller's rows and answers 404 for any other id; the Feedback inbox routes require `feedback.manage`. |
 
 **Shared restrictions** (`scoped_roles.is_scoped_role`): no Direct send or forward via
 `/send`; never a send recipient, in the user directory or in folder sharing; no folders at

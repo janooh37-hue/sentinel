@@ -22,6 +22,7 @@ def test_static_catalog_has_complete_bilingual_request_policy_metadata():
         "system.admin",
         "inmate_statistics.approve",
         "books.delete_voided",
+        "feedback.manage",
     } == permissions.SENSITIVE_CAPABILITY_IDS
     assert {cap.id for cap in CAPABILITIES if cap.sensitive} == set(
         permissions.SENSITIVE_CAPABILITY_IDS
