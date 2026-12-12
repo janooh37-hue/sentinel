@@ -28,20 +28,27 @@ export function StoreShelves({ items, categories, batches, dashboard, filter, pi
     const list = matching.filter(item => item.category_id === category.id)
     if (!list.length) return null
     const attention = list.filter(item => itemFlags(item.id, dashboard).length > 0).length
-    return <section key={category.id} aria-label={categoryName(category, i18n.language)} className="rounded-2xl border border-border bg-surface p-3 md:p-4">
+    return <section key={category.id} aria-label={categoryName(category, i18n.language)} className="rounded-lg border border-border bg-surface p-3 md:p-4">
       <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-semibold">{categoryName(category, i18n.language)}</h2><span className="text-xs text-muted-foreground">{t('assets.store.dashboard.shelfItems', { count: list.length })}{attention > 0 && ` · ${t('assets.store.dashboard.attention', { count: attention })}`}</span></header>
       <div className="grid grid-cols-2 gap-x-2 gap-y-5 md:grid-cols-[repeat(auto-fill,minmax(148px,1fr))]">{list.map(item => {
-        const available = availableStock(item.id, batches)
+        const available = picking ? availableStock(item.id, batches) : item.on_hand
         const disabled = picking && (busy || available === 0)
         // Named by its own visible content (name, quantity, then the status
         // badge, which CSS order draws above the picture but is read last), so
         // the accessible name always contains the visible label (WCAG 2.5.3).
-        return <button key={item.id} type="button" disabled={disabled} onClick={event => picking ? onAdd(item) : onSelect(item, event.currentTarget)} className={`flex min-w-0 flex-col items-center justify-end gap-1 border-b-[6px] border-[var(--shelf)] px-1 pb-2 pt-2 text-center hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${disabled ? 'opacity-35' : ''}`}>
+        return <button key={item.id} type="button" disabled={disabled} onClick={event => picking ? onAdd(item) : onSelect(item, event.currentTarget)}
+          className={`flex min-w-0 flex-col items-center justify-end gap-1 rounded-md px-1 py-2 text-center hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-ring ${picking && picked[item.id] ? 'bg-primary-soft' : ''}`}>
           <StoreItemArt kind={item.art_kind} color={item.art_color} categoryId={item.category_id} brandLabel={item.brand_label} labelEn={item.generic_label_en} labelAr={item.generic_label_ar} size={104} className="max-w-full" />
           <span dir="auto" className="text-sm leading-snug [overflow-wrap:anywhere]">{storeDisplayName(item, i18n.language)}</span>{' '}
           <StorePackDescription item={item} />{' '}
-          <span className="text-balance text-sm font-semibold [&_bdi]:whitespace-normal"><StoreQuantity value={item.on_hand} item={item} /></span>{' '}
-          <span className="order-first flex justify-center text-balance empty:hidden">{picking ? available > 0 && <span aria-hidden className="flex h-7 min-w-7 items-center justify-center rounded-full bg-primary px-1 text-sm font-semibold text-primary-foreground">{picked[item.id] || '+'}</span> : <ItemStatus itemId={item.id} dashboard={dashboard} />}</span>
+          <span className="text-balance text-sm font-semibold [&_bdi]:whitespace-normal"><StoreQuantity value={available} item={item} /></span>{' '}
+          <span className="order-first flex justify-center text-balance empty:hidden">
+            {!picking ? <ItemStatus itemId={item.id} dashboard={dashboard} /> : available === 0
+              ? <span className="text-xs text-muted-foreground">{t('assets.store.handovers.noStock')}</span>
+              : <span className="flex min-h-7 min-w-7 items-center justify-center rounded-md bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground">
+                  {picked[item.id] ? t('assets.store.handovers.picked', { quantity: formatQuantity(picked[item.id], item, i18n.language) }) : <span aria-hidden>+</span>}
+                </span>}
+          </span>
         </button>
       })}</div>
     </section>

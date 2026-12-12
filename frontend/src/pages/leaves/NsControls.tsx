@@ -39,6 +39,7 @@ function spanDays(start: string, end: string): number {
 export interface NsControlsProps {
   row: NsLeaveRow
   hasCertificate: boolean
+  canEdit: boolean
   awaitingCert: boolean
   onMutated: () => void
 }
@@ -46,6 +47,7 @@ export interface NsControlsProps {
 export function NsControls({
   row,
   hasCertificate,
+  canEdit,
   awaitingCert,
   onMutated,
 }: NsControlsProps): React.JSX.Element {
@@ -111,6 +113,12 @@ export function NsControls({
 
   const extendEndIsValid = extendEnd > row.end_date
   const anyPending = datesMutation.isPending || certUploadMutation.isPending
+  const viewCertificate = hasCertificate ? (
+    <Button size="sm" variant="secondary" onClick={handleViewCert}>
+      {t('leaves.report.viewCertificate')}
+    </Button>
+  ) : null
+  if (!canEdit) return <>{viewCertificate}</>
 
   return (
     <div className="flex flex-col gap-3">
@@ -191,16 +199,7 @@ export function NsControls({
           </p>
         )}
         <div className="flex items-center gap-2">
-          {hasCertificate ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={handleViewCert}
-              className="rounded-full"
-            >
-              {t('leaves.report.viewCertificate')}
-            </Button>
-          ) : null}
+          {viewCertificate}
           <Button
             size="sm"
             variant={hasCertificate ? 'ghost' : 'secondary'}

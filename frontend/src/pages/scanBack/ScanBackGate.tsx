@@ -20,6 +20,7 @@ import { Printer, X } from 'lucide-react'
 
 import type { BookRead } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { ScanBackThumb } from './ScanBackThumb'
 import { ageDays, ageGroup, dismissKeyFor, today, useFileSignedCopy, useScanBack } from './useScanBack'
@@ -43,13 +44,10 @@ function GateRow({
   const ref = book.ref_number ?? `#${book.id}`
   const days = ageDays(book.created_at)
   return (
-    <div className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-raised">
-      {/* w-32 is a measured floor, not a taste call: at 80px this page renders
-          as a grey smudge, at ~128px the doc title, date, G-number and name are
-          all readable — which is the whole point of showing the paper. */}
-      <ScanBackThumb book={book} className="w-32" />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-raised sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <ScanBackThumb book={book} className="w-24 sm:w-32" />
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="shrink-0 rounded bg-surface-tinted px-1.5 py-1 font-mono text-[0.7em] font-semibold">
             {ref}
           </span>
@@ -66,7 +64,7 @@ function GateRow({
         type="button"
         disabled={busy}
         onClick={() => inputRef.current?.click()}
-        className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-[0.72em] font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+        className="col-span-2 min-h-11 rounded-lg bg-primary px-3 py-1.5 text-[0.78em] font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-40 sm:col-span-1 sm:min-h-9"
       >
         {t('scanBack.gate.upload')}
       </button>
@@ -90,7 +88,7 @@ export function ScanBackGate(): React.JSX.Element | null {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { user } = useAuth()
-  const { books, count } = useScanBack()
+  const { books, count } = useScanBack('mine', pathname === '/')
   const { file, busy } = useFileSignedCopy()
   const key = dismissKeyFor(user?.id ?? 'anon')
   const [shownBefore] = useState(() => localStorage.getItem(key) === today())
@@ -105,10 +103,9 @@ export function ScanBackGate(): React.JSX.Element | null {
   // didn't also convert that show->hide into a permanent close.
   const wasShown = useRef(false)
 
-  // Nothing to nag about, already shown today (this mount or a previous
-  // one, however it stopped showing), or the user is already on the page
-  // that IS the fix — same suppression ScanBackDock.tsx applies.
-  const show = !shownBefore && !closed && count > 0 && pathname !== '/scan-back'
+  // Never interrupt a deep-linked review or offer an unrelated upload over
+  // an open draft. Elsewhere the queue remains available through the bell.
+  const show = !shownBefore && !closed && count > 0 && pathname === '/'
 
   // Stamp "shown today" the instant it's actually shown — not on close — so
   // a remount later today (route change, tab reload) reads the key and
@@ -129,59 +126,47 @@ export function ScanBackGate(): React.JSX.Element | null {
   const dismiss = (): void => setClosed(true)
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="scanback-gate-title"
-      data-print-hide
-      className="fixed inset-0 z-50 grid place-items-center bg-primary/40 p-6 backdrop-blur-sm"
-    >
-      {/* max-w-lg, not -md: the rows carry a page-1 thumbnail now — the paper
-          is what the operator recognises, so it needs room to be legible. */}
-      <div className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-surface shadow-2xl">
-        <div className="relative shrink-0 border-b border-hairline px-5 py-5">
+    <DialogRoot open onOpenChange={(next) => { if (!next) dismiss() }}>
+      <DialogContent hideClose data-print-hide className="overflow-y-auto">
+        <div className="relative shrink-0 border-b border-hairline px-5 py-4">
           <button
             type="button"
             onClick={dismiss}
             aria-label={t('scanBack.gate.close')}
-            className="absolute top-3 end-3 rounded-lg bg-surface-tinted p-1.5 text-muted-foreground hover:bg-accent-soft hover:text-accent"
+            className="absolute top-2 end-2 grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-surface-tinted"
           >
             <X className="h-4 w-4" strokeWidth={2} aria-hidden />
           </button>
           <div className="mb-3 grid h-9 w-9 place-items-center rounded-xl bg-accent-soft text-accent">
             <Printer className="h-4 w-4" strokeWidth={1.9} aria-hidden />
           </div>
-          <h2 id="scanback-gate-title" className="text-[1em] font-bold tracking-tight">
-            {t('scanBack.gate.title', { count })}
-          </h2>
-          <p className="mt-1 text-[0.79em] text-muted-foreground">{t('scanBack.gate.blurb')}</p>
+          <DialogTitle className="text-[1em]">{t('scanBack.gate.title', { count })}</DialogTitle>
+          <DialogDescription className="mt-1 text-[0.85em]">{t('scanBack.gate.blurb')}</DialogDescription>
         </div>
 
-        {/* Scrolls rather than growing past the viewport on a short screen —
-            three thumbnailed rows are ~3x taller than the old text rows. */}
-        <div className="min-h-0 overflow-auto px-3 py-2">
+        <div className="shrink-0 px-3 py-2">
           {books.slice(0, SHOWN).map((b) => (
             <GateRow key={b.id} book={b} onFile={file} busy={busy} />
           ))}
         </div>
 
-        <div className="flex shrink-0 items-center gap-3 border-t border-hairline bg-surface-raised px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-hairline bg-surface-raised px-4 py-3">
           <button
             type="button"
             onClick={() => { navigate('/scan-back'); setClosed(true) }}
-            className="rounded-lg bg-accent px-4 py-2 text-[0.78em] font-semibold text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-11 rounded-lg bg-primary-soft px-4 py-2 text-[0.82em] font-semibold text-primary-on-soft hover:underline"
           >
             {t('scanBack.viewAll', { count })}
           </button>
           <button
             type="button"
             onClick={dismiss}
-            className="rounded-lg px-3 py-2 text-[0.78em] text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-11 rounded-lg px-3 py-2 text-[0.82em] text-muted-foreground hover:bg-surface-tinted hover:text-foreground"
           >
             {t('scanBack.gate.later')}
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </DialogRoot>
   )
 }

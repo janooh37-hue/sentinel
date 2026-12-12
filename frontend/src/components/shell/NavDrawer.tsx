@@ -1,195 +1,181 @@
-/**
- * NavDrawer — mobile slide-in navigation panel.
- *
- * Slides in from the inline-start edge (respects RTL). Contains:
- *   - Brand block
- *   - 5 primary nav links (same routes as TopNav's NAV_ITEMS)
- *   - Secondary links: Settings, and admin-only Access requests
- *   - Chrome controls: AaSlider, LanguageToggle, ThemeToggle
- */
-
-import { Bug, Settings, ShieldCheck, X } from 'lucide-react'
-import { useContext } from 'react'
+import { AlarmClock, Bug, CalendarClock, CalendarRange, ChartColumn, Clock, Inbox, MapPin, Network, Search, Settings, ShieldCheck, X } from 'lucide-react'
+import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router-dom'
 
+import { Input } from '@/components/ui/input'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { AuthContext } from '@/lib/authContext'
-import { useCapabilities } from '@/lib/useCapabilities'
+import { searchKey } from '@/lib/searchKey'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { scopedDestinations, scopedRoleOf } from '@/lib/scopedRole'
+import { useApprovalSummary } from '@/lib/useApprovalSummary'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { ATTENDANCE_ROSTER_CAPS } from '@/lib/workforceAttendance'
 
-import { BrandWordmark } from './BrandWordmark'
 import { AaSlider } from './AaSlider'
+import { BrandWordmark } from './BrandWordmark'
 import { LanguageToggle } from './LanguageToggle'
-import { NAV_ITEMS } from './navItems'
-import { isNavEntryAllowed } from './navCustomization'
+import { isApprovalsSignalAvailable, isNavEntryAllowed, SIGNAL_ENTRIES } from './navCustomization'
+import { NAV_ITEMS, type NavItem } from './navItems'
 import { ThemeToggle } from './ThemeToggle'
 import { useChromePrefs } from './useChromePrefs'
 
 interface NavDrawerProps {
   open: boolean
-  onOpenChange: (open: boolean) => void
-  /**
-   * The control that opens the drawer (the phone bar's menu button). The drawer has no Radix trigger, so
-   * on close it focuses this element by reference. Reading `document.activeElement` at open time instead
-   * would depend on the tap having focused the button, and Safari does not focus a button on touch.
-   */
-  returnFocusRef?: React.RefObject<HTMLElement | null>
+  onOpenChange: (next: boolean) => void
+  returnFocusRef?: React.RefObject<HTMLButtonElement | null>
+  desktop?: boolean
 }
 
-export function NavDrawer({ open, onOpenChange, returnFocusRef }: NavDrawerProps): React.JSX.Element {
-  const { t } = useTranslation()
-  const user = useContext(AuthContext)?.user ?? null
-  const { has } = useCapabilities()
-  const role = scopedRoleOf(user)
-  const scoped = role !== null
-  const isInmateReporter = role === 'inmate_reporter'
+type Destination = Omit<NavItem, 'group'>
+
+const workforce: Destination[] = [
+  { to: '/employees/attendance', key: 'employees.sectionTabs.attendance', Icon: Clock, caps: ATTENDANCE_ROSTER_CAPS },
+  { to: '/employees/timesheet', key: 'employees.sectionTabs.timesheet', Icon: CalendarRange, cap: 'timesheet.view' },
+  { to: '/absences', key: 'absences.title', Icon: CalendarClock, cap: 'leaves.view' },
+  { to: '/employees/org-tree', key: 'employees.sectionTabs.orgTree', Icon: Network, cap: 'employees.view' },
+  { to: '/duty-locations', key: 'employees.sectionTabs.dutyLocations', Icon: MapPin, caps: ['documents.generate', 'documents.duty_transfer'] },
+  { to: '/employees/company-stats', key: 'employees.sectionTabs.companyStats', Icon: ChartColumn, caps: ATTENDANCE_ROSTER_CAPS },
+]
+const admin: Destination[] = [
+  { to: '/settings', key: 'nav.settings', Icon: Settings, cap: 'settings.view' },
+  { to: '/access-requests', key: 'access.title', Icon: ShieldCheck, cap: 'users.manage' },
+  { to: '/debug', key: 'debug.title', Icon: Bug, cap: 'system.admin' },
+]
+const paperwork: Destination[] = [
+  { to: '/scan-inbox', key: 'scanInbox.pageTitle', Icon: Inbox, cap: 'documents.scan' },
+  { to: '/expiry', key: 'expiry.title', Icon: AlarmClock, cap: 'expiry.view' },
+]
+
+function Preferences({ scoped }: { scoped: boolean }) {
   const { fontScale, theme, setFontScale, setTheme } = useChromePrefs(scoped)
-  const navItems = role
-    ? NAV_ITEMS.filter(({ to }) => scopedDestinations(role, has).includes(to))
-    : NAV_ITEMS
+  return (
+    <div className="mt-auto flex flex-col gap-4 border-t border-border px-4 py-4 @max-[200px]:px-2">
+      <AaSlider value={fontScale} onChange={setFontScale} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <LanguageToggle />
+        <ThemeToggle value={theme} onChange={setTheme} />
+      </div>
+    </div>
+  )
+}
 
-  const close = (): void => onOpenChange(false)
+function Sections({ approvals = false, close, desktop }: { approvals?: boolean; close: () => void; desktop: boolean }) {
+  const { t } = useTranslation()
+  const { has } = useCapabilities()
+  const role = scopedRoleOf(useContext(AuthContext)?.user)
+  const [search, setSearch] = useState('')
+  const term = searchKey(search)
+  const nav = useRef<HTMLElement>(null)
+  const groups: [string, readonly Destination[]][] = role ? [
+    ['', NAV_ITEMS.filter(item => scopedDestinations(role, has).includes(item.to))],
+  ] : [
+    ['', NAV_ITEMS.filter(item => item.group === 'desk')],
+    ['nav.documentWork', [
+      ...SIGNAL_ENTRIES.filter(entry => (approvals && entry.signal === 'approvals') || entry.signal === 'scanback')
+        .map(entry => ({ ...entry, key: entry.labelKey })),
+      ...paperwork,
+    ]],
+    ['nav.operations', NAV_ITEMS.filter(item => item.group === 'operations')],
+    ['nav.staffWork', workforce],
+    ['nav.administration', admin],
+  ]
+  const visible = groups.map(([heading, entries]) => ({
+    heading,
+    entries: entries.filter(item => isNavEntryAllowed(item, has) && (!term || searchKey(t(item.key)).includes(term))),
+  })).filter(group => group.entries.length)
 
+  return (
+    <>
+      {!role && (
+        <div className="relative mx-4 mt-3 @max-[200px]:mx-2">
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            type="search"
+            className="ps-9"
+            aria-label={t('nav.searchSections')}
+            placeholder={t('nav.searchSections')}
+            value={search}
+            onChange={event => setSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                nav.current?.querySelector('a')?.focus()
+              } else if (event.key === 'Enter' && term) {
+                nav.current?.querySelector('a')?.click()
+              }
+            }}
+          />
+        </div>
+      )}
+      <nav ref={nav} aria-label={t('nav.menu')} className="flex flex-col gap-3 px-3 py-3 @max-[200px]:px-1.5">
+        {!visible.length && <p role="status" className="px-3 py-5 text-sm text-muted-foreground">{t('common.noResults')}</p>}
+        {visible.map(({ heading, entries }) => (
+          <div key={heading} className="flex flex-col gap-0.5">
+            {heading && <h3 className="border-t px-3 pb-1 pt-3 text-sm font-semibold text-muted-foreground">{t(heading)}</h3>}
+            {entries.map(({ to, key, Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/' || to === '/employees' || to === '/books'}
+                onClick={close}
+                onPointerEnter={() => prefetchRouteForPath(to)}
+                onFocus={() => prefetchRouteForPath(to)}
+                className={({ isActive }) => `flex min-h-[44px] items-center gap-3 rounded-md px-3 py-2 text-[0.95em] font-medium transition-colors @max-[200px]:gap-2 @max-[200px]:px-2 ${isActive ? 'bg-primary-soft text-primary-on-soft' : 'text-foreground hover:bg-surface-tinted'}`}
+              >
+                <Icon className="size-4.5 shrink-0" strokeWidth={1.8} aria-hidden />
+                <span className="min-w-0 [overflow-wrap:anywhere]">{t(role === 'inmate_reporter' && to === '/services' ? 'nav.inmateReport' : key)}</span>
+              </NavLink>
+            ))}
+          </div>
+        ))}
+      </nav>
+      {!desktop && <Preferences scoped={!!role} />}
+    </>
+  )
+}
+
+// The bell and dock share this query. Never request it for a scoped reporter.
+function StaffSections(props: { close: () => void; desktop: boolean }) {
+  const { data } = useApprovalSummary()
+  return <Sections {...props} approvals={isApprovalsSignalAvailable(data)} />
+}
+
+export function NavDrawer({ open, onOpenChange, returnFocusRef, desktop = false }: NavDrawerProps): React.JSX.Element {
+  const { t } = useTranslation()
+  const user = useContext(AuthContext)?.user
+  const Content = user && !scopedRoleOf(user) ? StaffSections : Sections
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         aria-label={t('nav.menu')}
         aria-describedby={undefined}
-        // Scrolls inside itself (landscape phones are shorter than the drawer), never wider than the screen
-        // minus a 48px strip to tap to dismiss (w-72 is 288px at 16px text but 432px at the largest size; the
-        // strip is px, not rem, so large text does not eat the screen), and clears the notch on its
-        // inline-start side (the env() insets are physical, so the larger is used). scroll-pt/pb keep a control
-        // that is scrolled to (focus, scrollIntoView) clear of the status bar and the home indicator, which sit
-        // over the drawer's own padding.
-        className="@container max-w-[calc(100%-48px)] scroll-pb-[var(--safe-bottom)] scroll-pt-[var(--safe-top)] overflow-y-auto overscroll-contain pt-[var(--safe-top)] pb-[var(--safe-bottom)] ps-[max(var(--safe-left),var(--safe-right))]"
-        // Radix's focus trap wraps Tab with focus({ preventScroll: true }), so tabbing from the last control back to
-        // Close left Close scrolled out of sight in a drawer that scrolls (landscape phone, large text). Reveal
-        // whatever takes focus; the scroll-pt/pb above keep it clear of the status bar and the home indicator.
-        // A visually hidden input (the theme switch's 0x0 checkbox) paints nothing: reveal the label that wraps it.
-        onFocusCapture={(event) => {
-          const target = event.target as HTMLElement
-          const box = target.getBoundingClientRect()
-          const painted = box.width === 0 || box.height === 0 ? (target.closest('label') ?? target) : target
-          painted.scrollIntoView({ block: 'nearest' })
+        returnFocusRef={returnFocusRef}
+        className="@container w-80 max-w-[calc(100%-48px)] scroll-pb-[var(--safe-bottom)] scroll-pt-[var(--safe-top)] overflow-y-auto overscroll-contain pt-[var(--safe-top)] pb-[var(--safe-bottom)] ps-[max(var(--safe-left),var(--safe-right))]"
+        onOpenAutoFocus={event => {
+          if (!desktop) return
+          const input = (event.target as HTMLElement).querySelector('input[type=search]')
+          if (input instanceof HTMLInputElement) {
+            event.preventDefault()
+            input.focus()
+          }
         }}
-        onCloseAutoFocus={(event) => {
-          const target = returnFocusRef?.current
-          if (!target) return
-          event.preventDefault()
-          target.focus()
+        onFocusCapture={event => {
+          // Radix wraps focus with preventScroll. Reveal the painted switch, not its hidden input.
+          const target = event.target.closest('label') ?? event.target
+          target.scrollIntoView({ block: 'nearest' })
         }}
       >
         <SheetTitle className="sr-only">{t('nav.menu')}</SheetTitle>
-        {/* Header: brand + close */}
-        {/* ps-6 puts the mark on the nav icons' column (nav px-3 + link px-3). */}
         <div className="flex items-center justify-between border-b border-border py-3 pe-4 ps-6 @max-[200px]:px-2">
-          {/* 22px tall at full size; a drawer narrowed by large text scales the whole mark down instead of cropping it. */}
           <BrandWordmark className="w-[138px] min-w-0 max-w-full" />
-          <SheetClose
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={t('common.close', { defaultValue: 'Close' })}
-          >
-            <X className="h-5 w-5" strokeWidth={1.8} aria-hidden />
+          <SheetClose className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-tinted hover:text-foreground" aria-label={t('common.close')}>
+            <X className="size-5" aria-hidden />
           </SheetClose>
         </div>
-
-        {/* Primary nav */}
-        <nav className="flex flex-col gap-0.5 px-3 py-3 @max-[200px]:px-1.5">
-          {navItems.filter((item) => isNavEntryAllowed(item, has)).map(({ to, key, Icon }) => {
-            const labelKey = isInmateReporter && to === '/services' ? 'nav.inmateReport' : key
-            return (
-              <NavLink
-                key={to}
-                to={to}
-                end={to === '/'}
-                onClick={close}
-                onPointerEnter={() => prefetchRouteForPath(to)}
-                onFocus={() => prefetchRouteForPath(to)}
-                className={({ isActive }) =>
-                  `flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 @max-[200px]:gap-2 @max-[200px]:px-2 text-[0.95em] font-medium transition-colors ${
-                    isActive
-                      ? 'bg-primary/10 text-primary'
-                      : 'text-foreground hover:bg-surface-tinted hover:text-primary'
-                  }`
-                }
-              >
-                <Icon className="h-4.5 w-4.5 shrink-0" strokeWidth={1.8} aria-hidden />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{t(labelKey)}</span>
-              </NavLink>
-            )
-          })}
-        </nav>
-
-        {/* Secondary links */}
-        {!scoped ? (
-          <div className="flex flex-col gap-0.5 border-t border-border px-3 py-3 @max-[200px]:px-1.5">
-            {has('settings.view') && (
-              <NavLink
-                to="/settings"
-                onClick={close}
-                onPointerEnter={() => prefetchRouteForPath('/settings')}
-                onFocus={() => prefetchRouteForPath('/settings')}
-                className={({ isActive }) =>
-                  `flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 @max-[200px]:gap-2 @max-[200px]:px-2 text-[0.95em] font-medium transition-colors ${
-                    isActive
-                      ? 'bg-primary/10 text-primary'
-                      : 'text-foreground hover:bg-surface-tinted hover:text-primary'
-                  }`
-                }
-              >
-                <Settings className="h-4.5 w-4.5 shrink-0" strokeWidth={1.8} aria-hidden />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{t('nav.settings')}</span>
-              </NavLink>
-            )}
-            {has('users.manage') && (
-              <NavLink
-                to="/access-requests"
-                onClick={close}
-                onPointerEnter={() => prefetchRouteForPath('/access-requests')}
-                onFocus={() => prefetchRouteForPath('/access-requests')}
-                className={({ isActive }) =>
-                  `flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 @max-[200px]:gap-2 @max-[200px]:px-2 text-[0.95em] font-medium transition-colors ${
-                    isActive
-                      ? 'bg-primary/10 text-primary'
-                      : 'text-foreground hover:bg-surface-tinted hover:text-primary'
-                  }`
-                }
-              >
-                <ShieldCheck className="h-4.5 w-4.5 shrink-0" strokeWidth={1.8} aria-hidden />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{t('access.title')}</span>
-              </NavLink>
-            )}
-            {has('system.admin') && (
-              <NavLink
-                to="/debug"
-                onClick={close}
-                onPointerEnter={() => prefetchRouteForPath('/debug')}
-                onFocus={() => prefetchRouteForPath('/debug')}
-                className={({ isActive }) =>
-                  `flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 @max-[200px]:gap-2 @max-[200px]:px-2 text-[0.95em] font-medium transition-colors ${
-                    isActive
-                      ? 'bg-primary/10 text-primary'
-                      : 'text-foreground hover:bg-surface-tinted hover:text-primary'
-                  }`
-                }
-              >
-                <Bug className="h-4.5 w-4.5 shrink-0" strokeWidth={1.8} aria-hidden />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{t('debug.title')}</span>
-              </NavLink>
-            )}
-          </div>
-        ) : null}
-
-        {/* Chrome controls at the bottom */}
-        <div className="mt-auto flex flex-col gap-4 border-t border-border px-4 py-4 @max-[200px]:px-2">
-          <AaSlider value={fontScale} onChange={setFontScale} />
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <LanguageToggle />
-            <ThemeToggle value={theme} onChange={setTheme} />
-          </div>
-        </div>
+        <Content close={() => onOpenChange(false)} desktop={desktop} />
       </SheetContent>
     </Sheet>
   )

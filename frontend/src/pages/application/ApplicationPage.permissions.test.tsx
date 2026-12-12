@@ -52,7 +52,7 @@ vi.mock('./JobStatus', async () => {
   const { useEffect } = await import('react')
   return {
     JobStatus: ({ jobId, onDone }: { jobId: string; onDone: (job: unknown) => void }) => {
-      useEffect(() => onDone({ job_id: jobId, status: 'done', book_id: null, documents: [] }), [jobId, onDone])
+      useEffect(() => onDone({ job_id: jobId, status: 'done', book_id: null, documents: [{ role: 'primary', document_id: 7 }] }), [jobId, onDone])
       return null
     },
   }
@@ -164,10 +164,9 @@ describe('ApplicationPage service permissions', () => {
     ])
     renderPage()
 
-    fireEvent.click(await screen.findByText('Administration'))
+    expect(await screen.findByText('Administration')).toBeVisible()
     expect(screen.getByText('General Book')).toBeVisible()
-    fireEvent.click(screen.getByText('All services'))
-    fireEvent.click(screen.getByText('Other'))
+    expect(screen.getByText('Other')).toBeVisible()
     expect(screen.getByText('Demo companion')).toBeVisible()
   })
 
@@ -181,13 +180,17 @@ describe('ApplicationPage service permissions', () => {
 
     expect(await screen.findByText('Administration')).toBeVisible()
     expect(screen.queryByText('Other')).not.toBeInTheDocument()
+    expect(screen.queryByText('Demo companion')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Demo companion' } })
+    expect(await screen.findByText('No services match your search.')).toBeVisible()
+    expect(screen.queryByText('Demo companion')).not.toBeInTheDocument()
   })
 
   it('hides synthetic tiles whose destination capability is missing', async () => {
     capabilityState.allowed = new Set(['documents.generate', 'books.view'])
     renderPage()
 
-    expect(await screen.findByText('No forms match your search.')).toBeVisible()
+    expect(await screen.findByText('No services are available for this account.')).toBeVisible()
     for (const label of ['National Service', 'Duty Locations & Transfers', 'Employee Absence']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
@@ -241,6 +244,10 @@ describe('ApplicationPage service permissions', () => {
     expect(await screen.findByText('Leave & Attendance')).toBeVisible()
     expect(screen.queryByText('Administration')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Services/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('General Book')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'word letter' } })
+    expect(await screen.findByText('No services match your search.')).toBeVisible()
+    expect(screen.queryByText('General Book')).not.toBeInTheDocument()
   })
 
   it.each([false, true])('shows the fleet reporter only the Report tile (mobile=%s)', (mobile) => {

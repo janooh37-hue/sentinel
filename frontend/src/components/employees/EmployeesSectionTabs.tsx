@@ -2,8 +2,10 @@
  * EmployeesSectionTabs — the Employees section switcher.
  *
  * Rendered at the foot of the navy band by every page in the section —
- * Directory, Attendance, Organization, Time Sheet, and Company statistics —
- * which is where Sentinel already puts section switching. Deliberately not a top-nav
+ * Directory, Attendance, Organization, Duty Locations, Time Sheet, and Company
+ * statistics — which is where Sentinel already puts section switching. Duty
+ * Locations keeps its historical `/duty-locations` route so existing links and
+ * the Services tile still land there. Deliberately not a top-nav
  * destination: the top nav is a single row at every width and its budget is
  * spent (see the tiers in index.css), and the mobile dock builds its catalogue
  * from NAV_ITEMS.
@@ -63,6 +65,11 @@ export function EmployeesSectionTabs({ attentionCount = null }: Props): React.JS
   return (
     <nav
       ref={navRef}
+      onFocus={({ currentTarget, target }) => {
+        if (currentTarget.scrollWidth > currentTarget.clientWidth) {
+          target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+        }
+      }}
       aria-label={t('employees.sectionTabs.aria')}
       className="relative z-[3] mx-auto flex min-w-0 max-w-[1400px] items-end gap-1 overflow-x-auto px-4 [scrollbar-width:none] md:px-8"
     >

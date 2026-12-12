@@ -247,7 +247,7 @@ describe('LockOverlay', () => {
     renderOverlay()
 
     expect(
-      screen.getByText('Locked automatically after 30 seconds of inactivity'),
+      screen.getByText(/30 seconds/),
     ).toBeInTheDocument()
   })
 

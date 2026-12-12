@@ -40,6 +40,11 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 vi.mock('./UnitRail', () => ({ UnitRail: () => <div data-testid="unit-rail" /> }))
+// The section tabs read the session's capabilities; they have their own suite.
+vi.mock('@/components/employees/EmployeesSectionTabs', () => ({ EmployeesSectionTabs: () => null }))
+vi.mock('@/components/employees/useAttendanceAttention', () => ({
+  useAttendanceAttention: () => ({ attention: null }),
+}))
 vi.mock('./AssignPopover', () => ({ AssignPopover: () => null }))
 vi.mock('./SupervisorDesignations', () => ({ SupervisorDesignations: () => null }))
 vi.mock('./LeaveDigestPanel', () => ({ LeaveDigestPanel: () => null }))

@@ -34,10 +34,10 @@ import { toast } from '@/lib/toast'
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
 import { useAttendanceAttention } from '@/components/employees/useAttendanceAttention'
 import { EmptyState } from '@/components/ui/empty-state'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   apiErrorMessage,
   type TimesheetDesignationRead,
-  type TimesheetGridResponse,
   type TimesheetRow,
   type TimesheetSheet,
   type TimesheetVariant,
@@ -59,6 +59,7 @@ import { buildTimesheetCodeIndex } from './timesheetCodeIndex'
 import { applyRosterDraft, type RosterDraft } from './rosterDraft'
 import {
   type TimesheetDownloadHandler,
+  type TimesheetParams,
   currentMonth,
   isStaleRosterError,
   timesheetRosterErrorKey,
@@ -97,27 +98,6 @@ interface Correction {
 const SKELETON_ROWS = Array.from({ length: 14 }, (_, i) => i)
 
 /**
- * The dock takes the whole payload, and it is fixed furniture: it renders in
- * every state, including the one before the month has landed. So a pending
- * month reads as an empty one — zero rows, zero checks, no seal — rather than
- * the dock appearing under the grid as the response arrives, which is the
- * locked-rule-6 jump the skeleton exists to prevent, one band lower.
- */
-const PENDING_MONTH: TimesheetGridResponse = {
-  year: 0,
-  month: 1,
-  days_in_month: 31,
-  sheet: 'main',
-  post_count: 0,
-  rows: [],
-  blocking: [],
-  warnings: [],
-  removed: [],
-  closed_at: null,
-  closed_by: null,
-}
-
-/**
  * Stable empties, so "no draft", "no catalog" and "no sibling workbook" keep
  * one identity each: they all feed `useMemo` dependency lists that the grid's
  * row memo hangs off, and a fresh `new Map()` per render would rebuild the
@@ -154,9 +134,8 @@ export function TimesheetPage(): React.JSX.Element {
   const { has } = useCapabilities()
   const canEdit = has('timesheet.edit')
 
-  const [params, setParams] = useState<{ year: number; month: number; sheet: TimesheetSheet }>(
-    () => ({ ...currentMonth(), sheet: 'main' }),
-  )
+  const [params, setParams] = useState<TimesheetParams>(() => ({ ...currentMonth(), sheet: 'main' }))
+  const [destination, setDestination] = useState<TimesheetParams | null>(null)
   const [ui, setUi] = useState<TimesheetUiState>({
     variant: 'attendance',
     brush: null,
@@ -206,6 +185,8 @@ export function TimesheetPage(): React.JSX.Element {
   } | null>(null)
 
   const grid = useTimesheetGrid(params)
+  // Only a successful read for this query key can supply release and check controls.
+  const workbook = grid.isError ? undefined : grid.grid
   /**
    * The OTHER workbook, read only while a move is being staged.
    *
@@ -240,7 +221,7 @@ export function TimesheetPage(): React.JSX.Element {
   // and the contracted post count. Roster mode suspends cell editing: the
   // ribbon becomes the legend again and the corrections chip goes with it,
   // because neither applies to a staged move.
-  const editable = canEdit && !grid.closed && ui.variant === 'attendance' && !roster.editing
+  const editable = !!workbook && canEdit && !grid.closed && ui.variant === 'attendance' && !roster.editing
 
   const rows = grid.rows
   const [filter, setFilter] = useState<{ code: CodeSlug; index: number } | null>(null)
@@ -426,30 +407,25 @@ export function TimesheetPage(): React.JSX.Element {
     [catalog.data, crossRows, params.sheet, roster.draft, rows, ui.variant],
   )
 
-  /**
-   * Leaving the month drops the staged draft with the corrections log: a draft
-   * names employees for ONE month, and carrying it across would let Save write
-   * assignments the operator staged while looking at a different sheet.
-   */
-  const leaveMonth = useCallback(() => {
+  function switchWorkbook(next: TimesheetParams): void {
+    setParams(next)
     setCorrections([])
     setRoster({ editing: false, draft: NO_DRAFT })
     setFilter(null)
     setRosterError(null)
-  }, [])
+    setUi((prev) => ({ ...prev, panel: null, selected: null, brush: null, query: '' }))
+  }
 
-  const stepMonth = useCallback(
-    (delta: -1 | 1) => {
-      setParams((prev) => {
-        const raw = prev.month + delta
-        if (raw < 1) return { ...prev, year: prev.year - 1, month: 12 }
-        if (raw > 12) return { ...prev, year: prev.year + 1, month: 1 }
-        return { ...prev, month: raw }
-      })
-      leaveMonth()
-    },
-    [leaveMonth],
-  )
+  function requestWorkbook(next: TimesheetParams): void {
+    if (rosterWrite.isPending) return
+    if (roster.draft.size > 0) setDestination(next)
+    else switchWorkbook(next)
+  }
+
+  function stepMonth(delta: -1 | 1): void {
+    const next = new Date(params.year, params.month - 1 + delta, 1)
+    requestWorkbook({ ...params, year: next.getFullYear(), month: next.getMonth() + 1 })
+  }
 
   const undo = useCallback(() => {
     const last = corrections[corrections.length - 1]
@@ -971,8 +947,8 @@ export function TimesheetPage(): React.JSX.Element {
    * (design §"Side glance"). The three tracks are written out rather than
    * interpolated because Tailwind reads them out of this source.
    */
-  const dockOpen = ui.panel !== null
-  const sideTrack = dockOpen
+  const dockOpen = ui.panel !== null && !(roster.draft.size > 0 && ui.panel === 'release')
+  const sideTrack = dockOpen || !workbook
     ? 'grid-cols-[minmax(0,1fr)_0px]'
     : glance.collapsed
       ? 'grid-cols-[minmax(0,1fr)_36px]'
@@ -1025,6 +1001,7 @@ export function TimesheetPage(): React.JSX.Element {
               <input
                 id="timesheet-search"
                 type="search"
+                disabled={!workbook}
                 value={ui.query}
                 placeholder={t('timesheet.searchPlaceholder')}
                 onChange={(e) =>
@@ -1045,9 +1022,10 @@ export function TimesheetPage(): React.JSX.Element {
               </div>
               <div className="text-[0.7em] text-muted-foreground">{arabicMonth}</div>
             </div>
-            <span
+            {workbook && roster.draft.size === 0 && <span
+              role="status"
               className={cn(
-                'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.72em] font-semibold',
+                'inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold',
                 grid.closed
                   ? 'bg-primary-soft text-primary'
                   : grid.blocking.length > 0
@@ -1060,7 +1038,7 @@ export function TimesheetPage(): React.JSX.Element {
                 : grid.blocking.length > 0
                   ? t('timesheet.toFix', { count: grid.blocking.length })
                   : t('timesheet.ready')}
-            </span>
+            </span>}
           </div>
         </header>
 
@@ -1070,14 +1048,11 @@ export function TimesheetPage(): React.JSX.Element {
           sheet={params.sheet}
           variant={ui.variant}
           density={ui.density}
-          rowCount={grid.rows.length}
+          rowCount={workbook?.rows.length}
           daysInMonth={grid.daysInMonth}
           onStepMonth={stepMonth}
           onSheetChange={(sheet) => {
-            setParams((prev) => ({ ...prev, sheet }))
-            // The other workbook has other designations, so a draft staged
-            // against this one cannot follow the operator across.
-            leaveMonth()
+            if (sheet !== params.sheet) requestWorkbook({ ...params, sheet })
           }}
           onVariantChange={(variant) => {
             setFilter(null)
@@ -1086,7 +1061,7 @@ export function TimesheetPage(): React.JSX.Element {
           onDensityChange={(density) => setUi((prev) => ({ ...prev, density }))}
         />
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {workbook && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <CodeRibbon
             brush={ui.brush}
             onArm={(brush) => setUi((prev) => ({ ...prev, brush }))}
@@ -1129,16 +1104,16 @@ export function TimesheetPage(): React.JSX.Element {
               </>
             )}
           </span>
-        </div>
+        </div>}
 
-        <TimesheetNotice
+        {workbook && <TimesheetNotice
           blocking={grid.blocking.length}
           warnings={grid.warnings.length}
           joined={grid.joined.length}
           leaving={grid.leaving.length}
           removed={grid.removed.length}
           onOpenChecks={onOpenChecks}
-        />
+        />}
       </div>
 
       {/* The sheet body: the workbook card, and the margin column beside it.
@@ -1166,7 +1141,7 @@ export function TimesheetPage(): React.JSX.Element {
               `shrink-0` — fixed furniture like the masthead, so entering the
               mode costs no scroll geometry and `timesheet-scroll` stays the one
               scroller on the page. */}
-          {roster.editing && (
+          {workbook && roster.editing && (
             <TimesheetRosterEditor
               sheet={params.sheet}
               staged={roster.draft.size}
@@ -1249,8 +1224,8 @@ export function TimesheetPage(): React.JSX.Element {
                 </div>
               </>
             ) : grid.isError ? (
-              <div className="flex flex-col items-center gap-3 py-16">
-                <p className="text-[0.82em] text-muted-foreground">{t('common.loadError')}</p>
+              <div role="alert" className="flex flex-col items-center gap-3 py-16">
+                <p className="text-sm text-foreground">{t('common.loadError')}</p>
                 <button
                   type="button"
                   onClick={() => void grid.refetch()}
@@ -1307,7 +1282,7 @@ export function TimesheetPage(): React.JSX.Element {
             card on purpose: it annotates the workbook rather than belonging to
             it, and it owns its own overflow so the sheet keeps the one
             scroller. */}
-        <TimesheetGlance
+        {workbook && <TimesheetGlance
           index={codeIndex}
           activeCode={filterCode}
           blocking={grid.blocking}
@@ -1333,16 +1308,17 @@ export function TimesheetPage(): React.JSX.Element {
           onFilterCode={onFilterCode}
           onShowRow={onShowRow}
           onAcknowledge={onAcknowledge}
-        />
+        />}
       </div>
 
       {/* The dock: fixed furniture below the scroll region, so opening a panel
           costs no layout shift and reaching a download costs no scrolling. Its
           four groups — contracted posts, codes, employee sheet, files and
           downloads — and its five panels are Task 9's `TimesheetDock`. */}
-      <TimesheetDock
+      {workbook ? <TimesheetDock
         ref={dockRef}
-        grid={grid.grid ?? PENDING_MONTH}
+        grid={workbook}
+        rosterStaged={roster.draft.size > 0}
         canEdit={canEdit}
         index={codeIndex}
         filterDisabled={roster.editing}
@@ -1357,6 +1333,17 @@ export function TimesheetPage(): React.JSX.Element {
         onFillRedBlock={onFillRedBlock}
         onClose={onCloseMonth}
         onReopen={onReopenMonth}
+      /> : (
+        <div aria-hidden className="h-[54px] shrink-0 border-t border-border bg-surface" />
+      )}
+      <ConfirmDialog
+        open={destination !== null}
+        onOpenChange={(open) => { if (!open) setDestination(null) }}
+        title={t('timesheet.rosterEdit.discardTitle')}
+        description={t('timesheet.rosterEdit.discardDescription')}
+        destructive
+        confirmLabel={t('timesheet.rosterEdit.discard')}
+        onConfirm={() => { if (destination) switchWorkbook(destination) }}
       />
     </div>
   )

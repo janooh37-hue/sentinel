@@ -44,6 +44,7 @@ import { LedgerAttachments } from '@/components/ledger/LedgerAttachments'
 import { EmailBody } from '@/components/ledger/EmailBody'
 import { LedgerThread } from '@/components/ledger/LedgerThread'
 import { StarButton } from '@/components/ledger/StarButton'
+import { Button } from '@/components/ui/button'
 import { OUTLOOK_PENDING_TAG } from './mailboxTypes'
 
 /** Coarse page targets the shell's `onNavigate` seam understands. */
@@ -134,17 +135,16 @@ export function ReadingPane({
   const isStarred = entry.tags.includes('starred')
   const formattedDate = new Date(entry.entry_date).toLocaleDateString(
     isAr ? 'ar-AE' : undefined,
-    { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' },
+    { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', numberingSystem: 'latn' },
   )
 
   return (
     <PaneShell ariaLabel={entry.subject || t('ledger.title')}>
       <div className="flex flex-1 flex-col overflow-y-auto">
-        {/* ── rp-top: subject + actions column (buttons, date beneath) ── */}
-        <div className="flex items-start justify-between gap-4 border-b border-hairline px-6 py-4">
+        <div className="space-y-3 border-b border-hairline px-4 py-4 sm:px-6">
           <div className="min-w-0">
             <h1
-              className="text-xl font-bold leading-snug tracking-tight text-foreground"
+              className="text-xl font-semibold leading-snug text-foreground [overflow-wrap:anywhere]"
               dir="auto"
             >
               {entry.subject}
@@ -157,46 +157,42 @@ export function ReadingPane({
               </span>
             )}
           </div>
-          <div className="flex flex-none flex-col items-end gap-2">
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="primary"
-                onClick={() => onReply?.(entry)}
-                icon={<ReplyIcon className="h-[15px] w-[15px] rtl:-scale-x-100" strokeWidth={2} />}
-              >
-                {t('ledger.outlook.reply')}
-              </Button>
-              <Button
-                onClick={() => onReplyAll?.(entry)}
-                icon={<ReplyAllIcon className="h-[15px] w-[15px] rtl:-scale-x-100" strokeWidth={2} />}
-              >
-                {t('ledger.outlook.replyAll')}
-              </Button>
-              <Button
-                onClick={() => onForward?.(entry)}
-                icon={<ForwardIcon className="h-[15px] w-[15px] rtl:-scale-x-100" strokeWidth={2} />}
-              >
-                {t('ledger.outlook.forward')}
-              </Button>
-              <StarButton entryId={entry.id} starred={isStarred} className="h-8 w-8" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onReply && (
+                <Button size="sm" onClick={() => onReply(entry)}>
+                  <ReplyIcon className="h-4 w-4 rtl:-scale-x-100" aria-hidden />{t('ledger.outlook.reply')}
+                </Button>
+              )}
+              {onReplyAll && (
+                <Button variant="outline" size="sm" onClick={() => onReplyAll(entry)}>
+                  <ReplyAllIcon className="h-4 w-4 rtl:-scale-x-100" aria-hidden />{t('ledger.outlook.replyAll')}
+                </Button>
+              )}
+              {onForward && (
+                <Button variant="outline" size="sm" onClick={() => onForward(entry)}>
+                  <ForwardIcon className="h-4 w-4 rtl:-scale-x-100" aria-hidden />{t('ledger.outlook.forward')}
+                </Button>
+              )}
+              <StarButton entryId={entry.id} starred={isStarred} className="h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11" />
               {onDelete && (
                 <button
                   type="button"
                   aria-label={t('ledger.outlook.delete', { defaultValue: 'Delete' })}
                   onClick={() => onDelete(entry)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-[--radius-sm] border border-border-strong bg-surface-raised text-muted-foreground transition-colors hover:border-faint hover:bg-surface-tinted hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-destructive pointer-coarse:h-11 pointer-coarse:w-11"
                 >
                   <TrashIcon className="h-[15px] w-[15px]" strokeWidth={2} />
                 </button>
               )}
             </div>
-            <div className="text-xs text-faint">{formattedDate}</div>
+            <bdi className="text-xs tabular-nums text-muted-foreground">{formattedDate}</bdi>
           </div>
         </div>
 
         {/* ── rp-from: avatar + sender + recipient chips ── */}
         <div className="flex items-start gap-3 px-6 py-4">
-          <div className="grid h-[42px] w-[42px] flex-none place-items-center rounded-full bg-gradient-to-br from-green-grad-a to-green-grad-b text-[15px] font-bold text-white">
+          <div className="grid h-9 w-9 flex-none place-items-center rounded-full bg-surface-tinted text-sm font-semibold text-foreground">
             {senderInitial(sender.name)}
           </div>
           <div className="min-w-0 flex-1">
@@ -261,28 +257,3 @@ function PaneShell({
   )
 }
 
-/** The prototype's `.abtn` action button (primary = filled `--info`). */
-function Button({
-  children,
-  icon,
-  onClick,
-  variant,
-}: {
-  children: React.ReactNode
-  icon: React.ReactNode
-  onClick?: () => void
-  variant?: 'primary'
-}): React.JSX.Element {
-  const base =
-    'inline-flex items-center gap-1.5 rounded-[--radius-sm] px-3 py-1.5 text-[12.5px] font-semibold transition-colors active:translate-y-px'
-  const tone =
-    variant === 'primary'
-      ? 'border border-info bg-info text-white hover:bg-info/90'
-      : 'border border-border-strong bg-surface-raised text-foreground hover:border-faint hover:bg-surface-tinted'
-  return (
-    <button type="button" onClick={onClick} className={`${base} ${tone}`}>
-      {icon}
-      {children}
-    </button>
-  )
-}

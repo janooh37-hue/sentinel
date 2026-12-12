@@ -16,6 +16,9 @@ import { toast } from '@/lib/toast'
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { LeaveAmend, LeaveRead, LeaveStatus, LeaveUpdate } from '@/lib/api'
 
+export const LEAVE_EDIT_CAP = 'leaves.edit'
+export const LEAVE_DELETE_CAP = 'leaves.delete'
+
 type AmendChanges = Required<LeaveAmend>
 
 /** A sign-gated leave keeps its deciding record in the toast's reference chip. */

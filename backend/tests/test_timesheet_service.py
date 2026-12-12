@@ -12,10 +12,11 @@ rulings.
 import json
 import random
 from collections import Counter
+from contextlib import nullcontext
 from datetime import date, datetime
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -1455,6 +1456,43 @@ def test_both_sheets_come_from_one_snapshot_while_another_session_commits(
     assert svc.build_sheets(closer, 2026, 7) != before  # the commit itself landed
 
 
+def test_one_sheet_is_read_from_one_snapshot_while_a_reopen_commits(editor_and_closer, monkeypatch):
+    editor, closer = editor_and_closer
+    svc.close_month(closer, 2026, 7)
+    sealed = svc.build_month(closer, 2026, 7)
+    read_sealed_rows = svc._sealed_rows
+    reopened: list[bool] = []
+
+    def reopen_then_read(*args, **kwargs):
+        if not reopened:
+            svc.reopen_month(editor, 2026, 7)
+            reopened.append(True)
+        return read_sealed_rows(*args, **kwargs)
+
+    monkeypatch.setattr(svc, "_sealed_rows", reopen_then_read)
+
+    assert svc.build_month(closer, 2026, 7) == sealed
+    assert reopened
+    assert svc.build_month(closer, 2026, 7).closed_at is None  # the reopen landed
+
+
+@pytest.mark.parametrize("in_savepoint", [False, True])
+def test_a_read_inside_a_callers_transaction_leaves_it_to_the_caller(
+    editor_and_closer, in_savepoint
+):
+    editor, closer = editor_and_closer
+    with closer.begin() as caller:
+        with closer.begin_nested() if in_savepoint else nullcontext():
+            grid = svc.build_month(closer, 2026, 7)
+        assert [row.employee_id for row in grid.rows] == ["G1001", "G1002"]
+        assert closer.execute(text("SELECT 42")).scalar_one() == 42
+        closer.add(TimesheetStartAck(year=2026, month=7, employee_id="G1001"))
+        closer.flush()
+        assert caller.is_active and closer.get_transaction() is caller
+        assert editor.query(TimesheetStartAck).count() == 0  # not committed under the caller
+    assert editor.query(TimesheetStartAck).count() == 1  # the caller's own commit
+
+
 def _supervise_g1001(db):
     supervisor = db.query(TimesheetDesignation).filter_by(name_en="Security Supervisor").one()
     svc.set_roster_assignments(
@@ -1558,7 +1596,9 @@ def test_build_month_does_not_query_once_per_row(db_session, guards, count_queri
     assert len(grid.rows) == 33
     assert grid.rows[-1].stat_block == 2  # the whole-sheet statistics really ran
     assert large.count == small.count
-    assert large.count <= 14  # one batched query for the latest departures from Loaned
+    # 14 batched reads (one for the latest departures from Loaned) and the BEGIN
+    # that keeps them on one snapshot.
+    assert large.count <= 15
 
 
 # --- fix round 1: the three writers agree, and the seal's two halves ---------
