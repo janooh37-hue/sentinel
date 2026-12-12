@@ -3148,3 +3148,171 @@ def test_sync_saves_the_file_from_another_copy_of_the_same_mail(
     assert queued == [row_id]
     # A later copy's headers still fill the row's empty fields.
     assert cc == [{"name": "", "address": "copy@example.com"}]
+
+
+def _reporting_uid_validity(
+    monkeypatch: pytest.MonkeyPatch, server: FakeImapServer, reported: list[bytes | None]
+) -> Callable[[EmailAccount], FakeImapConnection]:
+    """A connector whose INBOX SELECT reports *reported* as UIDVALIDITY data."""
+
+    def connector(fake_account: EmailAccount) -> FakeImapConnection:
+        connection = server.connector(fake_account)
+        real_response = connection.response
+
+        def response(code: str) -> ImapResponse:
+            real = real_response(code)
+            return (code, [*reported]) if connection.selected_folder == "INBOX" else real
+
+        monkeypatch.setattr(connection, "response", response)
+        return connection
+
+    return connector
+
+
+@pytest.mark.parametrize(
+    ("recreate", "reported"),
+    [
+        # The same folder generation: UID 1 is still the over-cap copy.
+        (False, None),
+        # The folder is recreated or restored, and UID 1 is now a saveable copy.
+        (True, None),
+        # A missing, zero, malformed or ambiguous UIDVALIDITY trusts no rejection,
+        # even one that reads as the old generation.
+        (True, [None]),
+        (True, [b"0"]),
+        (True, [b"01"]),
+        (True, [b"4294967296"]),
+        (True, [b"1", b"1"]),
+    ],
+)
+def test_sync_trusts_a_rejected_file_only_within_its_folder_generation(
+    recreate: bool,
+    reported: list[bytes | None] | None,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", 32)
+    user = _user(db_session, email="generations@test.ae")
+    account = _account(db_session, user)
+    account.last_synced_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    row = _known_with_file(
+        db_session,
+        server,
+        owner_user_id=user.id,
+        uid=1,
+        data=b"x" * 33,
+        filename="oversize.pdf",
+    )
+    # Another folder's rejection stands whatever happens to the Inbox.
+    _known_with_file(
+        db_session,
+        server,
+        owner_user_id=user.id,
+        uid=5,
+        data=b"x" * 33,
+        filename="oversize.pdf",
+        folder="INBOX/Archive",
+    )
+    db_session.commit()
+
+    first = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert first.errors == []
+    assert _downloaded_uids(server.connections[0]) == [1, 5]
+
+    if recreate:
+        server.add_folder("INBOX")
+        restored = EmailMessage()
+        restored["From"] = "vendor@example.com"
+        restored["To"] = "sender@gssg.ae"
+        restored["Subject"] = row.subject
+        restored["Message-ID"] = row.message_id
+        restored.set_content("File attached")
+        restored.add_attachment(
+            b"%PDF-1.4 restored", maintype="application", subtype="pdf", filename="restored.pdf"
+        )
+        server.add_message("INBOX", restored.as_bytes(), internal_date=datetime.now(UTC), uid=1)
+    connector = (
+        server.connector
+        if reported is None
+        else _reporting_uid_validity(monkeypatch, server, reported)
+    )
+    second = email_service.sync_now(db_session, user.id, connector=connector)
+    repeat = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (second.imported, second.errors) == (0, [])
+    assert _downloaded_uids(server.connections[1]) == ([1] if recreate else [])
+    assert (repeat.imported, repeat.errors) == (0, [])
+    assert _body_fetches(server.connections[2]) == []
+    db_session.refresh(row)
+    expected = [b"%PDF-1.4 restored"] if recreate else []
+    folder = tmp_path / "ledger_attachments" / str(row.id)
+    assert [(tmp_path / path).read_bytes() for path in row.attachment_paths] == expected
+    assert ([path.read_bytes() for path in folder.iterdir()] if folder.exists() else []) == expected
+    assert db_session.scalars(select(ScanInbox.ledger_entry_id)).all() == (
+        [row.id] if recreate else []
+    )
+    assert len(db_session.scalars(select(LedgerEntry.id)).all()) == 2
+
+
+def test_sync_without_a_folder_generation_tries_every_copy_and_remembers_nothing(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", 32)
+    monkeypatch.setattr(email_service, "HEADER_FETCH_CHUNK", 1)
+    user = _user(db_session, email="no-generation@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject="Known copies",
+        tags=["email", "msgid:copies@example.com"],
+        message_id="<copies@example.com>",
+    )
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    _copy(server, 1, file=b"x" * 33, cc=None)
+    _copy(server, 2, file=b"%PDF-1.4 later", cc=None)
+    oversize = _known_with_file(
+        db_session,
+        server,
+        owner_user_id=user.id,
+        uid=3,
+        data=b"x" * 33,
+        filename="oversize.pdf",
+    )
+    db_session.commit()
+    connector = _reporting_uid_validity(monkeypatch, server, [None])
+
+    first = email_service.sync_now(db_session, user.id, connector=connector)
+
+    # The over-cap copy does not hold back the later copy with a saveable file.
+    assert (first.imported, first.errors) == (0, [])
+    assert _downloaded_uids(server.connections[0]) == [1, 2, 3]
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+
+    repeat = email_service.sync_now(db_session, user.id, connector=connector)
+
+    # Nothing was remembered, so only the still-missing over-cap file is checked again.
+    assert (repeat.imported, repeat.errors) == (0, [])
+    assert _downloaded_uids(server.connections[1]) == [3]
+    row = db_session.execute(
+        select(LedgerEntry).where(LedgerEntry.message_id == "<copies@example.com>")
+    ).scalar_one()
+    folder = tmp_path / "ledger_attachments" / str(row.id)
+    assert [(tmp_path / path).read_bytes() for path in row.attachment_paths] == [b"%PDF-1.4 later"]
+    assert [path.read_bytes() for path in folder.iterdir()] == [b"%PDF-1.4 later"]
+    assert db_session.scalars(select(ScanInbox.ledger_entry_id)).all() == [row.id]
+    db_session.refresh(oversize)
+    assert oversize.attachment_paths == []
+    assert len(db_session.scalars(select(LedgerEntry.id)).all()) == 2

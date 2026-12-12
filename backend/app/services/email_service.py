@@ -76,6 +76,8 @@ class ImapConnection(Protocol):
 
     def select(self, mailbox: str, readonly: bool = False) -> ImapResponse: ...
 
+    def response(self, code: str) -> ImapResponse: ...
+
     def uid(self, command: str, *args: str) -> ImapFetchResponse: ...
 
     def append(
@@ -1802,6 +1804,24 @@ def _search_uids(conn: ImapConnection, since: date) -> list[int]:
     return sorted({int(token) for token in tokens})
 
 
+_UID_VALIDITY_RE: Final[re.Pattern[bytes]] = re.compile(rb"[1-9][0-9]{0,9}")
+
+
+def _uid_validity(conn: ImapConnection) -> int | None:
+    """The UIDVALIDITY reported by the SELECT just made, or None.
+
+    imaplib hands out an untagged response code once, so read it right after
+    SELECT. Only a single positive 32-bit number names a folder generation
+    (RFC 3501 2.3.1.1); a missing, zero or malformed value names none.
+    """
+    _code, data = conn.response("UIDVALIDITY")
+    if len(data) != 1 or not isinstance(value := data[0], bytes):
+        return None
+    if _UID_VALIDITY_RE.fullmatch(value) is None or int(value) > 0xFFFFFFFF:
+        return None
+    return int(value)
+
+
 def _uid_fetch(conn: ImapConnection, uids: Sequence[int], items: str) -> dict[int, _FetchRecord]:
     """UID FETCH *items*; map each returned UID to its data items.
 
@@ -1918,7 +1938,8 @@ def _choose_downloads(unseen: list[int], repairs: list[int]) -> list[int]:
     return sorted(unseen + repairs[: PER_SYNC_FETCH_LIMIT - len(unseen)])
 
 
-type _RepairKey = tuple[int, str, int]  # entry ID, full identity tag and the copy's UID
+# Entry ID, full identity tag, the folder's UIDVALIDITY and the copy's UID.
+type _RepairKey = tuple[int, str, int, int]
 
 
 @dataclass
@@ -1929,7 +1950,9 @@ class _SyncMemory:
     folder_roots: tuple[str, str]
     # By folder and copy: distinct copies of the same mail may have different
     # attachments. Only retain repairs whose bytes were rejected (over cap or
-    # empty) and that are still in an active search window.
+    # empty) and that are still in an active search window. A UID names the
+    # same copy only within one UIDVALIDITY: a recreated or restored folder
+    # may reuse it for another copy.
     unsaveable: dict[str, set[_RepairKey]] = field(default_factory=dict)
 
 
@@ -2013,25 +2036,28 @@ class _MailboxSync:
         # over the wire; imaplib doesn't auto-quote.
         selectable = f'"{folder}"' if " " in folder else folder
         _imap_ok(self.conn.select(selectable, readonly=True), "SELECT")
+        # Without a folder generation no rejection is remembered or trusted, so
+        # every copy with files of a row is tried in this pass instead.
+        generation = _uid_validity(self.conn)
         tags: dict[int, str] = {}
         # Headers of later copies of mail first seen unknown in this pass; the
         # first copy is imported, and these fill its empty recipient fields.
         later_copies: dict[str, list[Message]] = {}
         # One copy per row downloads its files; other copies with files wait.
-        repairing: dict[str, int] = {}
+        repairing: set[str] = set()
         waiting: dict[str, int] = {}
         unseen: list[int] = []
         repairs: list[int] = []
 
         def plan_repair(uid: int, tag: str) -> None:
-            if tag in repairing:
+            if tag in repairing and generation is not None:
                 waiting[tag] = waiting.get(tag, 0) + 1
             else:
-                repairing[tag] = uid
+                repairing.add(tag)
                 tags[uid] = tag
                 repairs.append(uid)
 
-        remembered = self.unsaveable.get(folder)
+        remembered = {key for key in self.unsaveable.get(folder, ()) if key[2] == generation}
         still_unsaveable: set[_RepairKey] = set()
         before_headers = len(self.errors)
         header_items = f"BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS ({_SYNC_HEADER_FIELDS})]"
@@ -2060,9 +2086,8 @@ class _MailboxSync:
                         self.db.commit()
                     if row.attachment_paths:
                         continue
-                    repair_key = (row.id, tag, uid)
-                    if remembered is not None and repair_key in remembered:
-                        still_unsaveable.add(repair_key)
+                    if generation is not None and (row.id, tag, generation, uid) in remembered:
+                        still_unsaveable.add((row.id, tag, generation, uid))
                     elif _structure_has_attachment(record[b"BODYSTRUCTURE"]):
                         plan_repair(uid, tag)
                 except Exception as e:
@@ -2071,9 +2096,10 @@ class _MailboxSync:
 
         # A complete header scan can forget entries that left this folder's
         # window, even if a different folder failed or bodies remain to fetch.
-        if remembered is not None and len(self.errors) != before_headers:
+        if len(self.errors) != before_headers:
             still_unsaveable = remembered
         downloads = _choose_downloads(unseen, repairs)
+        planned_repairs = set(repairs)
         pending = len(unseen) + len(repairs) - len(downloads)
         if pending:
             # Surface the backlog so a busy mailbox is discoverable; the next
@@ -2092,9 +2118,10 @@ class _MailboxSync:
                         msg_id=msg_id,
                         tag=tag,
                         uid=uid,
-                        repair=repairing.get(tag) == uid,
+                        repair=uid in planned_repairs,
                         later_copies=later_copies.get(tag, []),
                         direction=direction,
+                        generation=generation,
                         unsaveable=still_unsaveable,
                     )
             # A copy whose files were rejected leaves the next copy to a later pass.
@@ -2176,6 +2203,7 @@ class _MailboxSync:
         repair: bool,
         later_copies: Sequence[Message],
         direction: str,
+        generation: int | None,
         unsaveable: set[_RepairKey],
     ) -> None:
         owner_user_id = self.account.owner_user_id
@@ -2198,8 +2226,8 @@ class _MailboxSync:
                         if cid_map:
                             row.inline_images = {**(row.inline_images or {}), **cid_map}
                         self.db.commit()
-                    else:
-                        unsaveable.add((row.id, tag, uid))
+                    elif generation is not None:
+                        unsaveable.add((row.id, tag, generation, uid))
                 return
             entry = _build_entry(
                 msg,

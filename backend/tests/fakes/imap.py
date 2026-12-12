@@ -59,6 +59,7 @@ class FakeImapFolder:
     flags: tuple[str, ...] = ()
     messages: list[FakeImapMessage] = field(default_factory=list)
     uid_next: int = 1
+    uid_validity: int = 1
 
     @property
     def selectable(self) -> bool:
@@ -79,6 +80,7 @@ class FakeImapServer:
             deque
         )
         self.fetch_responses: deque[ImapFetchResponse | Exception] = deque()
+        self.uid_validity_next = 1
 
     def add_folder(
         self,
@@ -87,7 +89,14 @@ class FakeImapServer:
         delimiter: str = "/",
         flags: Iterable[str] = (),
     ) -> FakeImapFolder:
-        folder = FakeImapFolder(name=name, delimiter=delimiter, flags=tuple(flags))
+        """Create *name*, or recreate it empty under a new UIDVALIDITY."""
+        folder = FakeImapFolder(
+            name=name,
+            delimiter=delimiter,
+            flags=tuple(flags),
+            uid_validity=self.uid_validity_next,
+        )
+        self.uid_validity_next += 1
         self.folders[name] = folder
         return folder
 
@@ -187,6 +196,8 @@ class FakeImapConnection:
         self.capabilities: tuple[str, ...] = tuple(server.capabilities)
         self.selected_folder: str | None = None
         self.selected_readonly = False
+        # Untagged response codes, cleared by SELECT and read once like imaplib.
+        self.untagged: dict[str, list[bytes]] = {}
         self.logged_out = False
         self.operations: list[ImapOperation] = []
 
@@ -222,6 +233,7 @@ class FakeImapConnection:
 
     def select(self, mailbox: str, readonly: bool = False) -> ImapResponse:
         self._record("select", mailbox, readonly)
+        self.untagged = {}
         override = self.server._simple_override("select")
         if override is not None:
             return override
@@ -231,7 +243,12 @@ class FakeImapConnection:
             return "NO", [b"mailbox unavailable"]
         self.selected_folder = name
         self.selected_readonly = readonly
+        self.untagged["UIDVALIDITY"] = [str(folder.uid_validity).encode()]
         return "OK", [str(len(folder.messages)).encode()]
+
+    def response(self, code: str) -> ImapResponse:
+        """imaplib's ``IMAP4.response``: pop an untagged code's data, or ``[None]``."""
+        return code, [*self.untagged.pop(code.upper(), [None])]
 
     def uid(self, command: str, *args: str) -> ImapFetchResponse:
         self._record("uid", command, *args)
