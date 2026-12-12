@@ -12,7 +12,7 @@
  * doesn't re-appear this session.
  */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -20,6 +20,8 @@ import { toast } from '@/lib/toast'
 import { api, apiErrorMessage, type MigrationResult, type MigrationStatus } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { scopedRoleOf } from '@/lib/scopedRole'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { DialogRoot, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
@@ -108,56 +110,9 @@ export function MigrationWizard({
   const [busy, setBusy] = useState(false)
   const [skipConfirmOpen, setSkipConfirmOpen] = useState(false)
 
-  const panelRef = useRef<HTMLDivElement>(null)
-  const titleId = useId()
-
-  // -----------------------------------------------------------------------
-  // Handlers
-  // -----------------------------------------------------------------------
-
   function handleSkip(): void {
     setSkipConfirmOpen(true)
   }
-
-  // Dialog hardening: initial focus, focus trap, and Escape-to-dismiss (routes
-  // through the skip-confirm flow). Mirrors the AccessRequests Modal. Suspended
-  // while the nested skip-confirm dialog is open so it owns focus/Escape.
-  useEffect(() => {
-    if (skipConfirmOpen) return
-    const panel = panelRef.current
-    const first = panel?.querySelector<HTMLElement>(
-      'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
-    )
-    ;(first ?? panel)?.focus()
-
-    function onKeyDown(e: KeyboardEvent): void {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        handleSkip()
-        return
-      }
-      if (e.key !== 'Tab' || !panel) return
-      const focusable = Array.from(
-        panel.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((el) => el.offsetParent !== null)
-      if (focusable.length === 0) return
-      const firstEl = focusable[0]!
-      const lastEl = focusable[focusable.length - 1]!
-      if (e.shiftKey && document.activeElement === firstEl) {
-        e.preventDefault()
-        lastEl.focus()
-      } else if (!e.shiftKey && document.activeElement === lastEl) {
-        e.preventDefault()
-        firstEl.focus()
-      }
-    }
-
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-    // step is a dep so focus re-lands on the first control of each new step.
-  }, [step, skipConfirmOpen])
 
   function handleSkipConfirmed(): void {
     try {
@@ -239,6 +194,7 @@ export function MigrationWizard({
           <input
             id="v3-path-input"
             type="text"
+            disabled={busy}
             value={v3Path}
             onChange={(e) => setV3Path(e.target.value)}
             placeholder={t('migration.pickPath.placeholder')}
@@ -250,11 +206,11 @@ export function MigrationWizard({
           <p className="text-xs text-destructive">{errorMsg}</p>
         )}
         <div className="flex justify-between pt-2">
-          <Button variant="secondary" size="sm" onClick={() => setStep('welcome')}>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => setStep('welcome')}>
             {t('migration.buttons.back')}
           </Button>
           <Button size="sm" disabled={!v3Path.trim() || busy} onClick={() => void handleDryRun()}>
-            {busy ? t('common.loading') : t('migration.buttons.next')}
+            {busy ? t('migration.pickPath.scanning') : t('migration.pickPath.scan')}
           </Button>
         </div>
       </div>
@@ -268,13 +224,15 @@ export function MigrationWizard({
         <h2 className="text-base font-semibold text-foreground">
           {t('migration.preview.heading')}
         </h2>
-        <div className="rounded-md border border-border bg-muted/20 px-4 py-2">
+        <p dir="ltr" className="break-all font-mono text-xs">{v3Path.trim()}</p>
+        <div>
           <CountRow label={t('migration.counts.employees')} value={r.employees} />
           <CountRow label={t('migration.counts.leaves')} value={r.leaves} />
           <CountRow label={t('migration.counts.books')} value={r.books} />
           <CountRow label={t('migration.counts.vaultFiles')} value={r.vault_files} />
           <CountRow label={t('migration.counts.violations')} value={r.violations} />
         </div>
+        <p className="text-sm leading-relaxed text-muted-foreground">{t('migration.preview.confirm')}</p>
         {errorMsg && (
           <p className="text-xs text-destructive">{errorMsg}</p>
         )}
@@ -292,7 +250,7 @@ export function MigrationWizard({
 
   function renderImporting(): React.JSX.Element {
     return (
-      <div className="flex flex-col items-center justify-center gap-4 py-6">
+      <div role="status" className="flex flex-col items-center justify-center gap-4 py-6">
         <div className="h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
         <p className="text-sm text-muted-foreground">{t('migration.importing.status')}</p>
       </div>
@@ -305,7 +263,6 @@ export function MigrationWizard({
       employees: r.employees,
       leaves: r.leaves,
       books: r.books,
-      backup: r.backup_path ?? '—',
     })
     return (
       <div className="space-y-4">
@@ -313,6 +270,12 @@ export function MigrationWizard({
           {t('migration.summary.heading')}
         </h2>
         <p className="text-sm text-muted-foreground leading-relaxed">{detail}</p>
+        {r.backup_path && (
+          <p className="text-sm">
+            {t('migration.summary.sourceBackup')}
+            <bdi dir="ltr" className="mt-1 block break-all font-mono text-xs">{r.backup_path}</bdi>
+          </p>
+        )}
         <div className="flex justify-end pt-2">
           <Button size="sm" onClick={onClose}>
             {t('migration.buttons.done')}
@@ -328,25 +291,22 @@ export function MigrationWizard({
 
   return (
     <>
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center"
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        {/* Backdrop */}
-        <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-
-        {/* Dialog */}
-        <div
-          ref={panelRef}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          tabIndex={-1}
-          className="relative z-10 w-full max-w-md rounded-xl border border-border bg-background shadow-2xl p-6 space-y-5 mx-4 focus:outline-none"
+      <DialogRoot open>
+        <DialogContent
+          key={step}
+          hideClose
+          dir={isAr ? 'rtl' : 'ltr'}
+          aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            event.preventDefault()
+            if (busy || skipConfirmOpen) return
+            if (step === 'summary') onClose()
+            else handleSkip()
+          }}
+          onInteractOutside={(event) => event.preventDefault()}
+          className="max-w-md space-y-4 overflow-y-auto p-5"
         >
-          <h2 id={titleId} className="sr-only">
-            {t('migration.welcome.title')}
-          </h2>
+          <DialogTitle className="sr-only">{t('migration.welcome.title')}</DialogTitle>
           <StepDots current={step} />
 
           {step === 'welcome' && renderWelcome()}
@@ -354,8 +314,8 @@ export function MigrationWizard({
           {step === 'preview' && renderPreview()}
           {step === 'importing' && renderImporting()}
           {step === 'summary' && renderSummary()}
-        </div>
-      </div>
+        </DialogContent>
+      </DialogRoot>
 
       <ConfirmDialog
         open={skipConfirmOpen}
@@ -380,15 +340,17 @@ interface MigrationGateProps {
 export function MigrationGate({ children }: MigrationGateProps): React.JSX.Element {
   const [dismissed, setDismissed] = useState(false)
   const { user, status: authStatus } = useAuth()
+  const { has } = useCapabilities()
+  const canMigrate = authStatus === 'authed' && user != null && scopedRoleOf(user) === null && has('system.admin')
 
   const statusQuery = useQuery<MigrationStatus>({
     queryKey: ['migration-status'],
     queryFn: () => api.getMigrationStatus(),
     // Don't retry on error — a missing/slow server shouldn't block the UI.
     retry: false,
-    // Scoped roles cannot use migration endpoints. Wait for the session before
-    // fetching so an unresolved identity cannot race ahead of this gate.
-    enabled: authStatus === 'authed' && scopedRoleOf(user) === null,
+    enabled: canMigrate,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 
   const skipped = (() => {
@@ -396,9 +358,9 @@ export function MigrationGate({ children }: MigrationGateProps): React.JSX.Eleme
   })()
 
   const status = statusQuery.data
-  const loaded = !statusQuery.isPending
   const showWizard =
-    loaded &&
+    canMigrate &&
+    statusQuery.isSuccess &&
     !dismissed &&
     !skipped &&
     status !== undefined &&
@@ -409,7 +371,7 @@ export function MigrationGate({ children }: MigrationGateProps): React.JSX.Eleme
       {children}
       {showWizard && (
         <MigrationWizard
-          detectedDir={status!.v3_data_dir_detected}
+          detectedDir={status.v3_data_dir_detected}
           onClose={() => setDismissed(true)}
         />
       )}

@@ -1,6 +1,6 @@
 /**
  * SecretClearancePage — admins and managers grant or remove the per-user
- * "Secret clearance" (`books.secret`). Toggles apply immediately (no confirm)
+ * "Secret clearance" (`books.secret`). Changes apply after confirmation
  * and roll back if the server refuses. Admins are always cleared (locked) and
  * nobody edits their own clearance; the backend enforces both.
  */
@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { NotifyEmployeeToggle } from '@/components/notify/NotifyEmployeeToggle'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { api, apiErrorMessage, type SecretClearanceRead } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
@@ -22,6 +23,7 @@ export function SecretClearancePage(): React.JSX.Element {
   const { user } = useAuth()
   const qc = useQueryClient()
   const [query, setQuery] = useState('')
+  const [change, setChange] = useState<{ row: SecretClearanceRead; enabled: boolean } | null>(null)
   const isAr = i18n.language.startsWith('ar')
 
   const listQuery = useQuery({ queryKey: KEY, queryFn: () => api.listSecretClearance() })
@@ -60,10 +62,7 @@ export function SecretClearancePage(): React.JSX.Element {
     <div className="flex flex-1 flex-col overflow-auto bg-background">
       <div className="mx-auto w-full max-w-[860px] flex-1 px-4 pb-10 pt-4 md:px-8 md:pt-6">
         <header className="mb-5">
-          <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-            {t('access.eyebrow')}
-          </div>
-          <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold text-foreground">
             {t('access.secretClearance.title')}
           </h1>
           <p className="mt-1 text-[0.86em] text-muted-foreground">
@@ -89,30 +88,49 @@ export function SecretClearancePage(): React.JSX.Element {
         ) : rows.length === 0 ? (
           <p className="text-[0.86em] text-muted-foreground">{t('access.secretClearance.empty')}</p>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="divide-y divide-hairline rounded-xl border border-hairline bg-surface">
             {rows.map((row) => {
               const self = row.user_id === user?.id
               const hint = row.locked
                 ? t('access.secretClearance.lockedAdmin')
                 : self
                   ? t('access.secretClearance.self')
-                  : [row.g_number, t(`access.roleName.${row.role}`, { defaultValue: row.role })]
+                  : [row.g_number || `#${row.user_id}`, t(`access.roleName.${row.role}`, { defaultValue: row.role })]
                       .filter(Boolean)
                       .join(' · ')
               return (
                 <li key={row.user_id}>
                   <NotifyEmployeeToggle
                     checked={row.cleared}
-                    disabled={row.locked || self}
-                    onChange={(enabled) => toggle.mutate({ userId: row.user_id, enabled })}
+                    disabled={row.locked || self || toggle.isPending}
+                    onChange={(enabled) => setChange({ row, enabled })}
                     label={nameOf(row)}
                     hint={hint}
-                    className="bg-surface"
+                    className="rounded-none border-0 bg-transparent px-4 [overflow-wrap:anywhere]"
                   />
                 </li>
               )
             })}
           </ul>
+        )}
+        {change && (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => { if (!open) setChange(null) }}
+            title={t(change.enabled ? 'access.secretClearance.grantTitle' : 'access.secretClearance.removeTitle')}
+            description={
+              <>
+                <p className="font-semibold text-foreground [overflow-wrap:anywhere]">
+                  <bdi>{nameOf(change.row)}</bdi>{' · '}
+                  <bdi dir="ltr">{change.row.g_number ? `${change.row.g_number} · ` : ''}#{change.row.user_id}</bdi>
+                </p>
+                <p>{t(change.enabled ? 'access.secretClearance.grantHint' : 'access.secretClearance.removeHint')}</p>
+              </>
+            }
+            confirmLabel={t(change.enabled ? 'access.secretClearance.grant' : 'access.secretClearance.remove')}
+            destructive={!change.enabled}
+            onConfirm={() => toggle.mutate({ userId: change.row.user_id, enabled: change.enabled })}
+          />
         )}
       </div>
     </div>

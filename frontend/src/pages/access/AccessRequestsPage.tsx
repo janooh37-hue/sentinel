@@ -314,7 +314,7 @@ function Modal({
         aria-label={title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="flex w-full max-w-[460px] flex-col gap-3 rounded-2xl bg-surface p-6 shadow-2xl focus:outline-none"
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[460px] flex-col gap-3 overflow-y-auto rounded-xl bg-surface p-5 shadow-xl focus:outline-none"
       >
         <h2 className="text-[1.05em] font-semibold text-foreground">{title}</h2>
         {children}
@@ -1035,15 +1035,17 @@ function CreateAccountPanel({
           {result.user.email} · {t(`access.roleName.${result.user.role}`)} ·{' '}
           {result.user.employee_id ?? t('access.create.noEmployee')}
         </p>
-        <label className="mt-3 block text-[0.72em] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+        <label htmlFor="account-temporary-password" className="mt-3 block text-sm font-medium">
           {t('access.create.temporaryPassword')}
         </label>
-        <div className="flex gap-2">
+        <div className="mt-1 flex flex-wrap gap-2">
           <input
+            id="account-temporary-password"
+            dir="ltr"
             readOnly
             value={result.temporary_password}
             onFocus={(e) => e.currentTarget.select()}
-            className="flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 font-mono text-[0.9em] text-foreground"
+            className="min-w-0 flex-[1_1_14rem] rounded-lg border border-border bg-surface px-3 py-2.5 font-mono text-[0.9em] text-foreground"
           />
           <GhostBtn onClick={copyPassword}>
             <span className="inline-flex items-center gap-1.5">
@@ -1145,7 +1147,8 @@ function CreateAccountPanel({
 // ---------------------------------------------------------------------------
 
 export function AccessRequestsPage(): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const tabsRef = useRef<HTMLDivElement>(null)
   const qc = useQueryClient()
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -1293,6 +1296,14 @@ export function AccessRequestsPage(): React.JSX.Element {
     onSettled: () => setBusyUserId(undefined),
   })
 
+  // Counts arrive after deep links render and can push the selected tab offscreen.
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+    })
+  }, [tab, i18n.language, pending.length, active.length, suspended.length])
+
   // Defensive: route already admin-gates, but if a non-admin reaches here the
   // /auth/users call 403s — show a clean notice instead of an error toast loop.
   if (usersQuery.isError && usersQuery.error instanceof ApiError && usersQuery.error.status === 403) {
@@ -1308,10 +1319,7 @@ export function AccessRequestsPage(): React.JSX.Element {
       <div className="mx-auto w-full max-w-[1180px] flex-1 px-4 pb-10 pt-4 md:px-8 md:pt-6">
         <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              {t('access.eyebrow')}
-            </div>
-            <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
+            <h1 className="text-2xl font-semibold text-foreground">
               {t('access.title')}
             </h1>
             <p className="mt-1 text-[0.86em] text-muted-foreground">
@@ -1344,7 +1352,7 @@ export function AccessRequestsPage(): React.JSX.Element {
           />
         )}
 
-        <div role="tablist" className="mb-5 flex gap-1 overflow-x-auto border-b border-hairline [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div ref={tabsRef} role="tablist" aria-label={t('access.title')} className="mb-4 flex gap-1 overflow-x-auto border-b border-hairline [scrollbar-width:thin]">
           <TabButton active={tab === 'pending'} count={pending.length} label={t('access.tabs.pending')} onClick={() => setTab('pending')} />
           <TabButton active={tab === 'active'} count={active.length} label={t('access.tabs.active')} onClick={() => setTab('active')} />
           <TabButton active={tab === 'suspended'} count={suspended.length} label={t('access.tabs.suspended')} onClick={() => setTab('suspended')} />
@@ -1352,14 +1360,15 @@ export function AccessRequestsPage(): React.JSX.Element {
           <TabButton active={tab === 'permission-requests'} count={null} label={t('access.permReq.tab')} onClick={() => setTab('permission-requests')} />
         </div>
 
-        {usersQuery.isPending && tab !== 'history' ? (
+        {usersQuery.isPending && tab !== 'history' && tab !== 'permission-requests' ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-20 w-full rounded-2xl" />
             ))}
           </div>
-        ) : usersQuery.isError ? (
-          <EmptyState icon={Inbox} message={t('access.loadError')} className="py-12" />
+        ) : usersQuery.isError && tab !== 'history' && tab !== 'permission-requests' ? (
+          <EmptyState icon={Inbox} message={t('access.loadError')} className="py-12"
+            actionLabel={t('common.retry')} onAction={() => void usersQuery.refetch()} />
         ) : (
           <>
             {tab === 'pending' &&
@@ -1425,8 +1434,16 @@ export function AccessRequestsPage(): React.JSX.Element {
                     <Skeleton key={i} className="h-12 w-full rounded-xl" />
                   ))}
                 </div>
+              ) : auditQuery.isError ? (
+                <EmptyState
+                  icon={AlertTriangle}
+                  message={t('access.history.loadError')}
+                  actionLabel={t('common.retry')}
+                  onAction={() => void auditQuery.refetch()}
+                  className="py-12"
+                />
               ) : (
-                <HistoryList items={auditQuery.data ?? []} />
+                <HistoryList items={auditQuery.data} />
               ))}
 
             {tab === 'permission-requests' && <PermissionRequestsTab />}
@@ -1555,21 +1572,29 @@ function ResetModalView({
   }
   return (
     <Modal title={t('access.resetModal.title')} onClose={onCancel}>
-      <p className="text-[0.9em] leading-relaxed text-muted-foreground">
-        {target.password_change_required
-          ? t('access.resetModal.bodySetupPending', { name: displayName(target) })
-          : t('access.resetModal.body', { name: displayName(target) })}
+      <div className="border-b border-hairline pb-3 text-sm [overflow-wrap:anywhere]">
+        <bdi className="block font-medium">{displayName(target)}</bdi>
+        <bdi dir="ltr" className="text-muted-foreground">{target.email}</bdi>
+      </div>
+      <p className="text-sm leading-relaxed">
+        {t('access.resetModal.body')}
+        {target.status === 'locked' && <strong> {t('access.resetModal.unlock')}</strong>}
+        {target.status === 'disabled' && <strong> {t('access.resetModal.disabled')}</strong>}
       </p>
-      <label className="mt-1 text-[0.72em] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+      <label htmlFor="account-reset-password" className="text-sm font-medium">
         {t('access.resetModal.label')}
       </label>
       <div className="flex gap-2">
         <input
+          id="account-reset-password"
+          dir="ltr"
           autoFocus
+          autoComplete="off"
+          spellCheck={false}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder={t('access.resetModal.placeholder')}
-          className="flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 font-mono text-[0.9em] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/15"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 font-mono text-[0.9em] text-foreground"
         />
         <GhostBtn onClick={generate}>{t('access.resetModal.generate')}</GhostBtn>
       </div>

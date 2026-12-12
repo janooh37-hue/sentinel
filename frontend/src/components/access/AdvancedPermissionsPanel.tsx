@@ -4,7 +4,7 @@ import { ChevronDown, Search, ShieldCheck, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import {
   api,
@@ -40,7 +40,7 @@ function EffectToggle({
   compact = false,
   groupLabel,
 }: {
-  value: Effect
+  value: Effect | null
   disabled: boolean
   onChange: (next: Effect) => void
   compact?: boolean
@@ -99,6 +99,15 @@ function EffectToggle({
   )
 }
 
+function AccountIdentity({ user }: { user: AdminUserRead }): React.JSX.Element {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2 text-sm [overflow-wrap:anywhere]">
+      <bdi className="font-semibold text-foreground">{user.display_name || user.name_en || `#${user.id}`}</bdi>
+      <bdi dir="ltr" className="text-xs text-muted-foreground">{user.email}</bdi>
+    </div>
+  )
+}
+
 function DomainGroup({
   domain,
   caps,
@@ -113,7 +122,7 @@ function DomainGroup({
   caps: CapabilityRead[]
   perms: UserPermissionRead
   onSet: (capability: string, effect: Effect) => void
-  onBulk: (caps: CapabilityRead[], effect: Effect) => void
+  onBulk: (caps: CapabilityRead[], effect: Effect, label: string, hidden: number) => void
   saving: string | null
   writePending: boolean
   query: string
@@ -133,24 +142,24 @@ function DomainGroup({
   if (query.trim() && visible.length === 0) return <></>
 
   const effects = caps.map((cap) => (perms.overrides[cap.id] ?? 'default') as Effect)
-  const uniform = effects.every((effect) => effect === effects[0]) ? effects[0] : null
+  const uniform = effects.every((effect) => effect === effects[0]) ? effects[0] ?? null : null
 
   return (
-    <Card>
-      <CardHeader className="py-3">
-        <div className="flex flex-col gap-3">
+    <section>
+      <div className="border-b border-hairline bg-surface-tinted px-4 pb-3">
+        <div className="flex flex-col gap-1">
           <button
             type="button"
             onClick={() => setOpen((value) => !value)}
             className="flex min-h-11 flex-1 items-center justify-between gap-2 text-start focus-visible:rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-expanded={open}
           >
-            <CardTitle className="text-base">
+            <span className="text-sm font-semibold">
               {domainLabel}
-              <span className="ms-2 rounded border border-border px-1.5 font-mono text-[0.7em] text-muted-foreground">
-                {visible.length}
-              </span>
-            </CardTitle>
+              <bdi dir="ltr" className="ms-2 text-xs font-normal tabular-nums text-muted-foreground">
+                {visible.length === caps.length ? caps.length : `${visible.length} / ${caps.length}`}
+              </bdi>
+            </span>
             <ChevronDown
               className={cn(
                 'h-4 w-4 text-muted-foreground transition-transform motion-reduce:transition-none',
@@ -160,17 +169,20 @@ function DomainGroup({
               aria-hidden
             />
           </button>
-          <EffectToggle
-            compact
-            value={uniform ?? 'default'}
-            disabled={writePending || saving === `domain:${domain}`}
-            groupLabel={`${t('access.permissions.bulkApply')} ${domainLabel}`}
-            onChange={(next) => onBulk(caps, next)}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium">{t('access.permissions.bulkApply')} ({caps.length})</span>
+            <EffectToggle
+              compact
+              value={uniform}
+              disabled={writePending || saving === `domain:${domain}`}
+              groupLabel={`${t('access.permissions.bulkApply')} ${domainLabel}`}
+              onChange={(next) => onBulk(caps, next, domainLabel, open ? caps.length - visible.length : caps.length)}
+            />
+          </div>
         </div>
-      </CardHeader>
+      </div>
       {open && (
-        <CardContent className="divide-y divide-border/60 p-0">
+        <div className="divide-y divide-hairline">
           {visible.map((cap) => {
             const roleDefault = roleDefaults.has(cap.id)
             const override = perms.overrides[cap.id]
@@ -179,7 +191,7 @@ function DomainGroup({
             return (
               <div
                 key={cap.id}
-                className="flex flex-col gap-3 px-5 py-4"
+                className="flex flex-col gap-2 px-4 py-3 [overflow-wrap:anywhere]"
               >
                 <div className="flex min-w-0 flex-col gap-1">
                   <bdi className="text-sm font-medium text-foreground" dir="auto">
@@ -191,12 +203,12 @@ function DomainGroup({
                     </bdi>
                   ) : null}
                   <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <bdi className="font-mono text-[0.8em] text-muted-foreground/60" dir="ltr">
+                    <bdi className="font-mono text-[0.92em]" dir="ltr">
                       {cap.id}
                     </bdi>
                     <span
                       className={cn(
-                        'inline-flex items-center rounded px-1.5 py-px text-[0.65em] font-semibold uppercase tracking-[0.06em]',
+                        'inline-flex items-center rounded px-1.5 py-px font-medium',
                         roleDefault
                           ? 'bg-success-soft text-success'
                           : 'bg-surface-tinted text-muted-foreground',
@@ -209,7 +221,7 @@ function DomainGroup({
                       })}
                     </span>
                     {override ? (
-                      <span className="inline-flex items-center rounded bg-warning-soft px-1.5 py-px text-[0.65em] font-semibold uppercase tracking-[0.06em] text-warning">
+                      <span className="inline-flex items-center rounded bg-warning-soft px-1.5 py-px font-medium text-warning">
                         {t('access.permissions.overridden')}
                       </span>
                     ) : null}
@@ -226,9 +238,9 @@ function DomainGroup({
               </div>
             )
           })}
-        </CardContent>
+        </div>
       )}
-    </Card>
+    </section>
   )
 }
 
@@ -248,6 +260,12 @@ export function AdvancedPermissionsPanel({
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
   const [saving, setSaving] = useState<string | null>(null)
+  const [bulk, setBulk] = useState<{
+    caps: CapabilityRead[]
+    effect: Effect
+    label: string
+    hidden: number
+  } | null>(null)
   const permissionWritesPending =
     useIsMutating({ mutationKey: ['user-permission-write', user.id] }) > 0
 
@@ -317,8 +335,8 @@ export function AdvancedPermissionsPanel({
   }
 
   return (
-    <section className="max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl border border-hairline bg-surface">
-      <header className="flex min-h-14 items-center gap-3 px-5 py-3">
+    <section className="max-h-[calc(100dvh-2rem)] scroll-pt-36 overflow-y-auto rounded-xl border border-hairline bg-surface">
+      <header className="flex min-h-14 items-center gap-3 px-4 py-3">
         <ShieldCheck className="h-5 w-5 shrink-0 text-primary" strokeWidth={1.7} aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block font-semibold text-foreground">
@@ -334,7 +352,8 @@ export function AdvancedPermissionsPanel({
       </header>
 
       <div className="border-t border-hairline">
-        <div className="sticky top-0 z-10 border-b border-border bg-background px-5 py-3">
+        <div className="sticky top-0 z-10 space-y-2 border-b border-border bg-surface px-4 py-3">
+          <AccountIdentity user={user} />
           <div className="flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-surface px-3 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10">
             <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
             <input
@@ -363,7 +382,7 @@ export function AdvancedPermissionsPanel({
           ) : null}
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="divide-y divide-border">
           {query.trim() && visibleCount === 0 ? (
             <EmptyState
               message={t('access.permissions.noResults')}
@@ -379,7 +398,7 @@ export function AdvancedPermissionsPanel({
                 caps={caps}
                 perms={perms}
                 onSet={handleSet}
-                onBulk={handleBulk}
+                onBulk={(caps, effect, label, hidden) => setBulk({ caps, effect, label, hidden })}
                 saving={saving}
                 writePending={permissionWritesPending}
                 query={query}
@@ -388,6 +407,25 @@ export function AdvancedPermissionsPanel({
           )}
         </div>
       </div>
+      {bulk && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => { if (!open) setBulk(null) }}
+          title={t('access.permissions.bulkTitle', { domain: bulk.label, total: bulk.caps.length })}
+          description={
+            <>
+              <AccountIdentity user={user} />
+              <p>{t(`access.permissions.bulkEffect.${bulk.effect}`)}</p>
+              {bulk.hidden > 0 && (
+                <p className="font-medium text-foreground">{t('access.permissions.bulkHidden', { hidden: bulk.hidden })}</p>
+              )}
+            </>
+          }
+          confirmLabel={t('access.permissions.bulkApply')}
+          onConfirm={() => handleBulk(bulk.caps, bulk.effect)}
+          destructive={bulk.effect === 'deny'}
+        />
+      )}
     </section>
   )
 }
