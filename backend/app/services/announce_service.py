@@ -1,7 +1,7 @@
 """Announcement-service helpers — Phase 2c OpenWA broadcast.
 
 Provides:
-- :func:`resolve_book_pdf` — resolves a book's served PDF bytes (mirrors the
+- :func:`resolve_version_pdf` — resolves an authorized revision's PDF bytes (mirrors the
   ``/documents/{id}/download`` endpoint logic) so a group announcement can
   attach it without going through the HTTP layer.
 - :class:`Attachment`, :class:`GroupSendResult`, :class:`AnnouncementResult` —
@@ -21,7 +21,7 @@ from app.config import get_settings
 from app.core.pdf_merge import merge_pdfs_to_bytes
 from app.core.phone import normalize_phone
 from app.db.models import Book, BookVersion, Employee, GroupAnnouncement, GroupAnnouncementSend
-from app.services import book_service, document_service, notify_dispatch, openwa_client
+from app.services import document_service, notify_dispatch, openwa_client
 
 
 class BookPdfError(RuntimeError):
@@ -30,35 +30,6 @@ class BookPdfError(RuntimeError):
     Covers: book not found, no generated document, no PDF rendition, file
     missing on disk, or a path-containment security violation.
     """
-
-
-def resolve_book_pdf(db: Session, book_id: int) -> tuple[str, bytes]:
-    """Return ``(filename, pdf_bytes)`` for the book's currently-served PDF.
-
-    Authorization is enforced at the route boundary (``/announcements`` routes
-    are ``messages.broadcast``-gated and the send route requires the sender to
-    open the book via ``book_service.resolve_book_read_access``); this resolver
-    performs no per-book permission check itself.
-
-    Delegates the artifact selection itself to
-    ``document_service.resolve_document_artifact`` — the same
-    current-publication interpretation ``documents.download_document`` uses
-    (approval-signature-placement plan §8.3), so a placement correction's
-    republished package is announced identically to what a browser download
-    would now serve, with zero duplicated resolution logic to drift out of
-    sync.
-
-    Raises :class:`BookPdfError` with a descriptive message when anything in
-    the chain is absent or fails the security check.
-    """
-    try:
-        book = book_service.get_book(db, book_id)
-    except Exception as exc:
-        raise BookPdfError(f"Book {book_id} not found") from exc
-
-    if not book.versions:
-        raise BookPdfError(f"Book {book_id} has no versions")
-    return resolve_version_pdf(db, book, book.versions[-1])
 
 
 def resolve_version_pdf(db: Session, book: Book, version: BookVersion) -> tuple[str, bytes]:

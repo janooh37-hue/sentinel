@@ -11,6 +11,7 @@ from app.api.deps import get_current_user
 from app.db.models import (
     Book,
     BookCategory,
+    BookRevisionAccess,
     BookVersion,
     Document,
     Employee,
@@ -194,6 +195,53 @@ def test_scan_reference_only_matches_visible_records(records, viewer):
         assert system.match.book.book_id == book.id
 
 
+def test_announcement_only_sends_the_reviewed_accessible_document(records, monkeypatch):
+    db, book, user = records.db, records.personal, records.other
+    first = book.versions[0]
+    db.add_all(
+        [
+            UserPermission(user_id=user.id, capability="messages.broadcast", effect="grant"),
+            BookRevisionAccess(
+                version_id=first.id,
+                user_id=user.id,
+                kind="reviewer",
+                state="reviewed",
+                decided_at=datetime(2026, 8, 12),
+            ),
+            BookVersion(
+                book=book, version_no=2, document_id=records.documents[1].id, status="approved"
+            ),
+        ]
+    )
+    db.commit()
+    pdf = Mock(return_value=("reviewed.pdf", b"reviewed"))
+    send = Mock(
+        return_value=announce_service.AnnouncementResult(
+            announcement_id=1, sent=1, failed=0, results=[]
+        )
+    )
+    monkeypatch.setattr(
+        announce_service,
+        "groups_available",
+        lambda _: [SimpleNamespace(id="test@g.us", name="Test")],
+    )
+    monkeypatch.setattr(announce_service, "resolve_version_pdf", pdf)
+    monkeypatch.setattr(announce_service, "send_announcement", send)
+    payload = {
+        "group_ids": ["test@g.us"],
+        "book_id": book.id,
+        "expected_document_id": first.document_id,
+    }
+    url = "/api/v1/announcements/send"
+    assert records.client.post(url, data=payload).status_code == 200
+    pdf.assert_called_once_with(db, book, first)
+    # Even a full reader must reselect when a newer document replaces the preview.
+    records.actor["user"] = records.admin
+    assert records.client.post(url, data=payload).status_code == 409
+    assert records.client.post(url, data={**payload, "book_id": 999999}).status_code == 404
+    send.assert_called_once()
+
+
 def test_announcement_cannot_send_hidden_record(records, viewer, monkeypatch):
     user, can_open_personal = viewer
     records.db.add(UserPermission(user_id=user.id, capability="messages.broadcast", effect="grant"))
@@ -206,7 +254,7 @@ def test_announcement_cannot_send_hidden_record(records, viewer, monkeypatch):
         )
     )
     monkeypatch.setattr(announce_service, "groups_available", groups)
-    monkeypatch.setattr(announce_service, "resolve_book_pdf", pdf)
+    monkeypatch.setattr(announce_service, "resolve_version_pdf", pdf)
     monkeypatch.setattr(announce_service, "send_announcement", send)
     for book, visible in ((records.personal, can_open_personal), (records.general, True)):
         groups.reset_mock()
@@ -218,7 +266,7 @@ def test_announcement_cannot_send_hidden_record(records, viewer, monkeypatch):
         assert response.status_code == (200 if visible else 404), response.text
         if visible:
             assert response.json()["sent"] == 1
-            pdf.assert_called_once_with(records.db, book.id)
+            pdf.assert_called_once_with(records.db, book, book.versions[-1])
             assert send.call_args.kwargs["book_id"] == book.id
         else:
             assert response.json()["error"]["code"] == "BOOK_NOT_FOUND"
