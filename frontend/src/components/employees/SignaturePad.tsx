@@ -54,6 +54,7 @@ export function SignaturePad({
       onSaved?.()
     } catch (err) {
       toast.error(apiErrorMessage(err), { id: toastId })
+      throw err
     } finally {
       setBusy(false)
     }
@@ -139,7 +140,7 @@ export function SignaturePad({
             // None OR replacing → draw panel
             <SignatureDrawPanel
               showSaveToProfile={false}
-              onUse={(d) => void save(d)}
+              onUse={(d) => save(d)}
               onCancel={replacing ? () => setReplacing(false) : undefined}
               busy={busy}
             />
