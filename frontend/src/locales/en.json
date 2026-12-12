@@ -8500,7 +8500,8 @@
       "blocked": "Fix the blocking checks before either workbook can be produced.",
       "close": "Close the month",
       "closeNote": "Sealing does the same as the first download, without producing a file.",
-      "reopenConfirm": "Reopen"
+      "reopenConfirm": "Reopen",
+      "changed": "The month kept changing while the workbook was being prepared. Download it again."
     },
     "record": {
       "action": "Time sheet · {{month}}",
