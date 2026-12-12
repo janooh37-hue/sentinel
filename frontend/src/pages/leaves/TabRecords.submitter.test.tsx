@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,8 +10,9 @@ import i18n from '@/lib/i18n'
 import { TabRecords } from './TabRecords'
 
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => true }))
+const granted = vi.hoisted(() => new Set(['leaves.view']))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ has: () => true, isLoading: false }),
+  useCapabilities: () => ({ has: (cap: string) => granted.has(cap), isLoading: false }),
 }))
 vi.mock('@/components/notify/SendButton', () => ({ SendButton: () => null }))
 vi.mock('@/lib/api', async (original) => {
@@ -55,9 +56,35 @@ function renderDrawer(submittedBy: string | null) {
   )
 }
 
-afterEach(async () => { await i18n.changeLanguage('en') })
+afterEach(async () => {
+  granted.delete('leaves.delete')
+  await i18n.changeLanguage('en')
+})
 
 describe('mobile leave submission details', () => {
+  it('retries a failed deep link and keeps decision and delete controls out of a viewer’s drawer', async () => {
+    vi.mocked(api.getLeave).mockRejectedValueOnce(new Error('offline'))
+    renderDrawer('G200')
+    const drawer = within(await screen.findByRole('dialog'))
+    fireEvent.click(await drawer.findByRole('button', { name: 'Retry' }))
+    expect(await drawer.findByText('G200')).toBeVisible()
+    expect(drawer.queryByRole('textbox')).toBeNull()
+    expect(drawer.queryByRole('button', { name: i18n.t('leaves.amend.action') })).toBeNull()
+    expect(drawer.queryByRole('button', { name: 'Delete' })).toBeNull()
+  })
+
+  it('allows separate delete permission but Escape only backs out of confirmation', async () => {
+    granted.add('leaves.delete')
+    renderDrawer('G200')
+    const drawer = within(await screen.findByRole('dialog'))
+    fireEvent.click(await drawer.findByRole('button', { name: 'Delete' }))
+    expect(drawer.getByRole('button', { name: 'Confirm delete' })).toBeVisible()
+    expect(drawer.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(drawer.getByRole('button', { name: 'Delete' })).toBeVisible()
+    expect(drawer.queryByRole('textbox')).toBeNull()
+  })
+
   it.each(['en', 'ar'])('shows the original filer beside the date in %s', async (language) => {
     await i18n.changeLanguage(language)
     renderDrawer('G200')

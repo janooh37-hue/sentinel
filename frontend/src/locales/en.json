@@ -3985,6 +3985,7 @@
       "daysRemaining": "days remaining",
       "daysLabel": "days",
       "takenLabel": "{{taken}} taken",
+      "loadError": "Could not load the leave balance.",
       "progressLabel": "{{taken}} of {{total}} days taken"
     },
     "eyebrow": "Operations",
@@ -3993,7 +3994,7 @@
       "reject": "Reject",
       "markPending": "Mark Pending",
       "softDelete": "Confirm delete",
-      "confirmDelete": "Permanently remove this record?"
+      "confirmDelete": "Remove this leave from the register?"
     },
     "notify": {
       "label": "Notify employee on approval"
@@ -5887,10 +5888,11 @@
       "typeUaeId": "Emirates ID",
       "typePassport": "Passport",
       "window": "Window",
-      "window30": "Expiring in ≤30 days",
-      "window90": "Expiring in ≤90 days",
+      "window30": "Expired or due within 30 days",
+      "window90": "Expired or due within 90 days",
       "windowExpired": "Expired only",
-      "windowAll": "All (no limit)",
+      "windowAll": "Expired or due within 3,650 days",
+      "results": "Documents: {{total}}",
       "searchPlaceholder": "Search by name or ID…"
     },
     "docType": {
@@ -7454,7 +7456,8 @@
     },
     "roster": {
       "summary": "{{employees}} employees · {{posts}} posts",
-      "searchPlaceholder": "Search by name or number…",
+      "searchPlaceholder": "Name or number in this group",
+      "searchScope": "Search {{unit}} by name or number",
       "noPost": "No post set",
       "empty": "No employees in this unit.",
       "selectRow": "Select {{name}}",
@@ -8430,6 +8433,10 @@
       "employees_other": "{{count}} employees"
     },
     "rosterEdit": {
+      "discardTitle": "Discard staged roster moves?",
+      "discardDescription": "Switching months or workbooks will remove these moves. Cancel to return and save them first.",
+      "discard": "Discard moves",
+      "beforeRelease": "Save or cancel the roster changes before downloading the workbooks.",
       "enter": "Edit roster",
       "banner": "Moves change the Time Sheet only — not the employee record or the organization tree.",
       "save": "Save roster",
@@ -8670,6 +8677,7 @@
     },
     "states": {
       "loading": "Loading company statistics…",
+      "updating": "Updating statistics. The figures still reflect the previous filters.",
       "error": "Could not load company statistics.",
       "retry": "Retry",
       "empty": "No attendance or leave records in this period."

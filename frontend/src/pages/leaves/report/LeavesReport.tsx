@@ -80,7 +80,7 @@ export function LeavesReport({
   // Deep-link: expand + center the row once the data is in, then hand the
   // token back so refresh/back-nav don't re-trigger it.
   useEffect(() => {
-    if (openId === null || report.isPending) return
+    if (openId === null || report.isPending || report.isError) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- URL-param hydration (the TabRecords pattern)
     setExpandedId(openId)
     const raf = requestAnimationFrame(() => {
@@ -93,7 +93,7 @@ export function LeavesReport({
       onOpenConsumed?.()
     })
     return () => cancelAnimationFrame(raf)
-  }, [openId, report.isPending, onOpenConsumed])
+  }, [openId, report.isPending, report.isError, onOpenConsumed])
 
   // The sheet mounts on `beforeprint`, not in the button handler, so Ctrl+P and
   // the browser menu print it too, and a non-blocking `print()` can't unmount
@@ -203,7 +203,7 @@ export function LeavesReport({
   if (report.isError) {
     return (
       <div className="mx-auto flex w-full max-w-[1180px] flex-col items-center gap-3 py-16">
-        <p className="text-sm text-muted-foreground">{t('common.loadError')}</p>
+        <p role="alert" className="text-sm text-foreground">{t('common.loadError')}</p>
         <Button
           variant="secondary"
           size="sm"
