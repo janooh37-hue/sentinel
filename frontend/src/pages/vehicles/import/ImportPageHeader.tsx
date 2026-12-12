@@ -1,8 +1,10 @@
-import { ArrowLeft, FileSpreadsheet } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
 export type ImportStep = 'upload' | 'review' | 'done'
 
@@ -14,15 +16,18 @@ const STEPS: ReadonlyArray<{ id: ImportStep; labelKey: string }> = [
 
 export function ImportPageHeader({
   step,
-  showReset,
+  busy,
   onReset,
 }: {
   step: ImportStep
-  showReset: boolean
+  busy: boolean
   onReset: () => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const currentIndex = STEPS.findIndex((item) => item.id === step)
+  const navigate = useNavigate()
+  const [discard, setDiscard] = useState<'reset' | 'leave' | null>(null)
+  const opener = useRef<HTMLElement>(null)
 
   return (
     <header className="shrink-0 border-b border-hairline bg-surface px-3 py-2.5 sm:px-6 md:py-4">
@@ -30,21 +35,40 @@ export function ImportPageHeader({
         <div className="min-w-0">
           <Link
             to="/vehicles"
-            className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-disabled={step === 'review' && busy || undefined}
+            onClick={(event) => {
+              if (step !== 'review' || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+              event.preventDefault()
+              if (busy) return
+              opener.current = event.currentTarget
+              setDiscard('leave')
+            }}
+            className="mb-1 inline-flex min-h-8 items-center gap-1 text-sm font-medium text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-50"
           >
             <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden />
             {t('vehicles.import.backToVehicles')}
           </Link>
-          <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight text-foreground sm:text-xl md:text-[1.55em]">
-            <FileSpreadsheet className="h-5 w-5 shrink-0 text-primary sm:h-6 sm:w-6" strokeWidth={1.7} aria-hidden />
+          <h1 className="text-lg font-bold tracking-tight text-foreground sm:text-xl md:text-[1.55em] rtl:tracking-normal">
             {t('vehicles.import.title')}
           </h1>
-          <p className="mt-1 hidden text-[0.82em] text-muted-foreground sm:block">
-            {t('vehicles.import.description')}
-          </p>
+          {step === 'upload' && (
+            <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
+              {t('vehicles.import.description')}
+            </p>
+          )}
         </div>
-        {showReset ? (
-          <Button type="button" variant="ghost" size="sm" onClick={onReset}>
+        {step === 'review' ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="self-end"
+            disabled={busy}
+            onClick={(event) => {
+              opener.current = event.currentTarget
+              setDiscard('reset')
+            }}
+          >
             {t('vehicles.import.chooseAnotherFile')}
           </Button>
         ) : null}
@@ -99,6 +123,19 @@ export function ImportPageHeader({
           )
         })}
       </ol>
+      <ConfirmDialog
+        open={discard !== null}
+        onOpenChange={(open) => { if (!open) setDiscard(null) }}
+        title={t('vehicles.import.discardTitle')}
+        description={t('vehicles.import.discardDescription')}
+        confirmLabel={t('vehicles.discard')}
+        destructive
+        returnFocusRef={opener}
+        onConfirm={() => {
+          if (discard === 'leave') navigate('/vehicles')
+          else onReset()
+        }}
+      />
     </header>
   )
 }

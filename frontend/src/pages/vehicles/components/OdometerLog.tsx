@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Gauge, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
+import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -30,7 +31,7 @@ export function OdometerLog({ data, canEdit, isMobile }: {
   return (
     <>
       {data.rows.length > 0 && (
-        <div className="relative mb-4 max-w-md">
+        <div className="relative mx-3 my-3 max-w-md">
           <Search className="pointer-events-none absolute inset-y-0 start-2.5 my-auto h-3.5 w-3.5 text-muted-foreground" aria-hidden />
           <label className="sr-only" htmlFor={searchId}>{t('vehicles.odometerSearch')}</label>
           <Input
@@ -48,11 +49,11 @@ export function OdometerLog({ data, canEdit, isMobile }: {
       ) : rows.length === 0 ? (
         <EmptyState icon={Search} message={t('vehicles.noVehicles')} />
       ) : isMobile ? (
-        <div className="flex flex-col gap-3">
+        <div className="divide-y divide-hairline border-t border-hairline">
           {rows.map((row) => <OdometerRow key={rowKey(row)} row={row} canEdit={canEdit} mobile />)}
         </div>
       ) : (
-        <section className="overflow-x-auto rounded-xl border border-border bg-surface">
+        <section className="overflow-x-auto border-t border-hairline">
           <table className="w-full min-w-[800px] text-sm">
             <caption className="sr-only">{t('vehicles.monthlyLog')}</caption>
             <TableHeader><TableRow>{headings.map((key) => <TableHead key={key}>{t(`vehicles.${key}`)}</TableHead>)}</TableRow></TableHeader>
@@ -79,22 +80,25 @@ function OdometerRow({ row, canEdit, mobile }: { row: OdometerRowRead; canEdit: 
   const queryClient = useQueryClient()
   const [opening, setOpening] = useState(row.opening_km == null ? '' : String(row.opening_km))
   const [closing, setClosing] = useState(row.closing_km == null ? '' : String(row.closing_km))
-  /** Saves run in order: tabbing from opening to closing must not let the older save land last. */
-  const queue = useRef<Promise<unknown>>(Promise.resolve())
   const save = useMutation({
+    // Serialize writes per vehicle/month, even if the row remounts. Responses
+    // refresh computed totals, never the editable values the operator now owns.
+    scope: { id: `odometer:${rowKey(row)}` },
     mutationFn: (body: OdometerUpsert) => api.saveVehicleOdometer(row.vehicle_id, row.month, body),
-    onSuccess: (saved) => {
-      setOpening(saved.opening_km == null ? '' : String(saved.opening_km))
+    onSuccess: () => {
       invalidateVehicleQueries(queryClient, { vehicleId: row.vehicle_id, registers: ['odometer'] })
     },
-    onError: (err) => toast.error(vehicleErrorMessage(err)),
   })
   const submit = () => {
     if (opening === '' && closing === '') return
-    const openingKm = opening === '' ? null : Number(opening)
+    const openingKm = row.opening_from_previous ? row.opening_km : opening === '' ? null : Number(opening)
     const closingKm = closing === '' ? null : Number(closing)
-    if (closingKm === row.closing_km && openingKm === row.opening_km) return
-    if ((closing !== '' && !/^\d{1,7}$/.test(closing)) || (opening !== '' && !/^\d{1,7}$/.test(opening))) {
+    // Compare with the last queued pair, not stale query data: reverting a
+    // value while its first save is in flight is itself a new edit.
+    const previous = save.variables ?? row
+    if (!save.isError && closingKm === previous.closing_km &&
+      (row.opening_from_previous || openingKm === previous.opening_km)) return
+    if ((closing !== '' && !/^\d{1,7}$/.test(closing)) || (!row.opening_from_previous && opening !== '' && !/^\d{1,7}$/.test(opening))) {
       toast.error(t('vehicles.odometerInvalidReading'))
       return
     }
@@ -104,7 +108,7 @@ function OdometerRow({ row, canEdit, mobile }: { row: OdometerRowRead; canEdit: 
     }
     if (row.opening_from_previous && closingKm == null) return
     const body = { closing_km: closingKm, ...(!row.opening_from_previous ? { opening_km: openingKm } : {}) }
-    queue.current = queue.current.then(() => save.mutateAsync(body)).catch(() => undefined)
+    save.mutate(body)
   }
   const reading = (kind: 'opening' | 'closing') => {
     const editable = canEdit && (kind === 'closing' || !row.opening_from_previous)
@@ -129,7 +133,7 @@ function OdometerRow({ row, canEdit, mobile }: { row: OdometerRowRead; canEdit: 
           event.currentTarget.blur()
         }
       }}
-      className="h-9 w-full min-w-24 max-w-36 text-start font-mono tabular-nums"
+      className="h-11 w-full min-w-0 max-w-36 text-start tabular-nums md:h-9"
     />
   }
   const vehicle = (
@@ -143,6 +147,16 @@ function OdometerRow({ row, canEdit, mobile }: { row: OdometerRowRead; canEdit: 
           {t('vehicles.odometerSaving')}
         </span>
       )}
+      {canEdit && save.isError && (
+        <div className="flex max-w-64 flex-wrap items-center gap-x-2 whitespace-normal">
+          <span role="alert" className="text-xs text-destructive">{t('vehicles.odometerUnsaved')}</span>
+          <Button type="button" variant="link" size="sm" className="px-0" onClick={submit}
+            aria-label={`${t('vehicles.retry')} · ${row.plate_label}`}>
+            {t('vehicles.retry')}
+          </Button>
+          <span className="basis-full text-xs text-muted-foreground" dir="auto">{vehicleErrorMessage(save.error)}</span>
+        </div>
+      )}
     </div>
   )
   const values = [
@@ -155,7 +169,7 @@ function OdometerRow({ row, canEdit, mobile }: { row: OdometerRowRead; canEdit: 
     <AedAmount key="cost" value={row.maintenance_cost} size="sm" />,
   ]
   if (mobile) return (
-    <article className="rounded-xl border border-border bg-surface p-3">
+    <article className="p-3">
       {vehicle}
       <dl className="mt-3 grid grid-cols-2 gap-3">
         {values.map((value, index) => (
