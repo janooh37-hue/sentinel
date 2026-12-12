@@ -8,7 +8,7 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import i18n from 'i18next'
@@ -430,11 +430,17 @@ describe('BookRecordPage — a Return/Reject reason stays bound to its revision'
     approval_steps: [{ id: 2, step_order: 1, stage_label: 'Manager', assignee_user_id: 7, state: 'pending', note: null, decided_at: null, kind: 'approver' }],
   }
 
-  function renderAt(qc: QueryClient, entry: string): void {
+  function renderAt(qc: QueryClient, entry: string, decisionLink?: string): void {
     render(
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={[entry]}>
           <LocationProbe />
+          {decisionLink && (
+            <>
+              <Link to="/books/49">Next book</Link>
+              <Link to={decisionLink}>Open shared Reject link</Link>
+            </>
+          )}
           <RecordDeleteProvider>
             <Routes>
               <Route path="/books/:id" element={<BookRecordPage />} />
@@ -445,8 +451,8 @@ describe('BookRecordPage — a Return/Reject reason stays bound to its revision'
     )
   }
 
-  async function typeReturnReason(qc: QueryClient): Promise<void> {
-    renderAt(qc, '/books/48')
+  async function typeReturnReason(qc: QueryClient, decisionLink?: string): Promise<void> {
+    renderAt(qc, '/books/48', decisionLink)
     await userEvent.click(await screen.findByRole('button', { name: 'Return for changes' }))
     await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), 'Missing dates')
   }
@@ -481,6 +487,34 @@ describe('BookRecordPage — a Return/Reject reason stays bound to its revision'
     const confirm = screen.getAllByRole('button', { name: 'Return for changes' })
     await userEvent.click(confirm[confirm.length - 1]!)
     await waitFor(() => expect(api.decideBook).toHaveBeenCalledExactlyOnceWith(48, 5, 'return', 'Missing dates'))
+  })
+
+  it.each([
+    { scenario: 'Back and navigation to a different book', bookId: 49, versionId: 6 },
+    { scenario: 'switching the action on the same revision', bookId: 48, versionId: 5 },
+  ])('does not carry a Return reason into Reject after $scenario', async ({ bookId, versionId }) => {
+    const secondBook = pendingFixture({ id: 49, ref_number: 'GS-0049', subject: 'Second synthetic book', versions: [v2], selected_version_id: 6 })
+    vi.mocked(api.getBook).mockImplementation(async (id) => (id === 49 ? secondBook : pendingFixture()) as never)
+    vi.mocked(api.decideBook).mockResolvedValue(pendingFixture({ id: bookId, approval_state: 'rejected' }) as never)
+    await typeReturnReason(makeQc(), `/books/${bookId}?action=decision&decision=reject`)
+
+    if (bookId === 49) {
+      await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument())
+      await userEvent.click(screen.getByRole('link', { name: 'Next book' }))
+      await screen.findByText('Second synthetic book')
+    }
+    await userEvent.click(screen.getByRole('link', { name: 'Open shared Reject link' }))
+
+    const reason = await screen.findByRole('textbox', { name: /Reject.*Reason/ })
+    const confirm = screen.getAllByRole('button', { name: 'Reject', exact: true }).at(-1)!
+    expect(reason).toHaveValue('')
+    expect(confirm).toBeDisabled()
+    expect(api.decideBook).not.toHaveBeenCalled()
+
+    await userEvent.type(reason, 'Fresh Reject reason')
+    await userEvent.click(confirm)
+    await waitFor(() => expect(api.decideBook).toHaveBeenCalledExactlyOnceWith(bookId, versionId, 'reject', 'Fresh Reject reason'))
   })
 
   it('opens a Reject form from a shared URL and rejects the revision on screen', async () => {

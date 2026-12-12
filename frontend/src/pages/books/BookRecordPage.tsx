@@ -516,20 +516,24 @@ function BookRecordPageBody(): React.JSX.Element {
       })
   const canForwardToBranch = action === 'decide' && book?.can_forward_to_branch === true
 
-  // The Book/Revision a Return/Reject form was opened for, by a button or a
-  // shared URL. A refetch that lands another Revision, another Book, or a lost
-  // decision makes it stale: the form and its reason go and the overlay closes,
-  // so a typed reason never submits against a target it was not written for.
+  // Keep the draft bound to the Book, Revision and decision it was written for.
+  // On the same Revision a different decision opens an empty form; a different
+  // target invalidates the overlay instead of rebinding it.
   const decisionTarget = action === 'decide' && book && current ? `${book.id}:${current.id}` : null
-  const [decisionFor, setDecisionFor] = useState<string | null>(null)
-  if (overlayValue !== 'decision') {
+  const requestedDecision = overlayValue === 'decision'
+    ? (searchParams.get('decision') === 'reject' ? 'reject' : 'return')
+    : null
+  const [decisionFor, setDecisionFor] = useState<{ target: string; act: 'return' | 'reject' } | null>(null)
+  if (requestedDecision === null) {
     if (decisionFor !== null) setDecisionFor(null)
-  } else if (decisionFor === null && decisionTarget !== null) {
-    setDecisionFor(decisionTarget)
+  } else if (decisionTarget !== null &&
+    (decisionFor === null || (decisionFor.target === decisionTarget && decisionFor.act !== requestedDecision))) {
+    setDecisionFor({ target: decisionTarget, act: requestedDecision })
   }
-  const decisionLive = decisionFor !== null && decisionFor === decisionTarget
-  if (decisionFor !== null && !decisionLive && reason !== '') setReason('')
-  const decision = decisionLive ? (searchParams.get('decision') === 'reject' ? 'reject' : 'return') : null
+  const decision = decisionFor?.target === decisionTarget && decisionFor.act === requestedDecision
+    ? requestedDecision
+    : null
+  if (decision === null && reason !== '') setReason('')
 
   useEffect(() => {
     const value = overlayValue
@@ -542,7 +546,7 @@ function BookRecordPageBody(): React.JSX.Element {
         !isScopedRole &&
         canOverrideState &&
         canMutateCurrent) ||
-      (value === 'decision' && decisionLive) ||
+      (value === 'decision' && decision !== null) ||
       (value === 'forward-to-branch' && canForwardToBranch) ||
       (value === 'send' && book.can_send) ||
       (value === 'level' && book.can_change_confidentiality) ||
@@ -553,7 +557,6 @@ function BookRecordPageBody(): React.JSX.Element {
       (value === 'thread' && !isScopedRole && book.access_scope === 'full')
     if (!allowed) closeOverlay()
   }, [
-    action,
     book,
     canDerive,
     canForwardToBranch,
@@ -563,7 +566,7 @@ function BookRecordPageBody(): React.JSX.Element {
     canMutateCurrent,
     canOverrideState,
     capabilitiesLoading,
-    decisionLive,
+    decision,
     has,
     isScopedRole,
     isPending,
@@ -796,7 +799,7 @@ function BookRecordPageBody(): React.JSX.Element {
       }
     },
     onConfirm: (act: 'return' | 'reject') => {
-      if (decisionLive) decideMutation.mutate({ act, note: reason.trim() })
+      if (decision === act) decideMutation.mutate({ act, note: reason.trim() })
     },
   }
 
