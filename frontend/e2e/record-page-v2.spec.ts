@@ -376,6 +376,7 @@ class RecordBackend {
       submitted_by_name: submitted ? creator.en : null,
       submitted_by_g: null,
       created_by_user_id: creator.id,
+      original_creator_user_id: creator.id,
       created_by_name: creator.en,
       created_by_g: 'G1000',
       submitted_at: submitted ? daysAgoIso(spec.daysAgo - 0.04) : null,
@@ -924,6 +925,46 @@ async function expectStatusLine(page: Page, lang: Lang, key: string, vars: Recor
   const line = page.getByTestId('record-status-line').first()
   await expect(line).toBeVisible()
   await expect(line).toContainText(rx(lang, key, vars))
+}
+
+for (const [cell, lang] of [[DESKTOP, 'en'], [PHONE, 'ar']] as const) {
+  test(`paper actions without Tools: ${cell.w} ${lang}`, async ({ page, backend }, testInfo) => {
+    await boot(page, backend, { lang, cell, path: '/books/48' })
+    await waitForRecord(page, lang, 48)
+    // Desktop: with the paper controls in the desk toolbar. Phone: the paper row above the page.
+    const controls = isPhone(cell) ? page.locator('[data-record-desk]') : page.locator('[data-desk-toolbar]')
+    const add = controls.getByRole('button', { name: rx(lang, 'books.includedPapers.addToPdf') })
+    await expect(add).toBeVisible()
+    await expect(page.getByRole('button', { name: rx(lang, 'books.pane.upload') })).toHaveCount(0)
+    await shot(page, testInfo, 'record-draft', cell, lang)
+    await add.click()
+    await expect(page.getByRole('dialog', { name: rx(lang, 'books.includedPapers.title') })).toBeVisible()
+    await openRecord(page, lang, 42)
+    await expect(add).toHaveCount(0)
+    const word = controls.getByRole('button', { name: tr(lang, 'books.word.edit'), exact: true })
+    await expect(word).toBeVisible()
+    await expect(word).toBeEnabled({ enabled: !isPhone(cell) })
+    await expect(word).toHaveAccessibleDescription(rx(lang, isPhone(cell) ? 'books.word.needsPc' : 'books.word.newVersionHint'))
+    await shot(page, testInfo, 'record-review', cell, lang)
+  })
+}
+
+for (const lang of LANGS) {
+  test(`Records preview adds pages to the PDF beside the paper: 1440 ${lang}`, async ({ page, backend }, testInfo) => {
+    await boot(page, backend, { lang, cell: DESKTOP, path: '/books' })
+    await waitForList(page, 48)
+    await rowOf(page, 48).locator('button').first().click()
+    const pane = page.locator('[data-records-pane]:visible').first()
+    await expect(pane).toContainText(specOf(48).ref)
+    const add = pane.getByRole('button', { name: rx(lang, 'books.includedPapers.addToPdf', {}, true) })
+    await expect(add).toBeVisible()
+    await expect(add).toHaveAccessibleDescription(rx(lang, 'books.record.hint.pdf'))
+    // Word revisions belong to the full record; scan filing is a different door.
+    await expect(pane.getByRole('button', { name: tr(lang, 'books.word.edit'), exact: true })).toHaveCount(0)
+    await shot(page, testInfo, 'pane-draft', DESKTOP, lang)
+    await add.click()
+    await expect(page.getByRole('dialog', { name: rx(lang, 'books.includedPapers.title') })).toBeVisible()
+  })
 }
 
 // ─────────────────────── 3 + screenshots: every cell ──────────────────────

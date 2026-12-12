@@ -389,7 +389,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           {(nextStep.primary === 'rebuildVehicleLetter' || nextStep.secondary.includes('rebuildVehicleLetter')) && (
             <p className="mb-2 text-[0.76em] leading-snug text-muted-foreground">{t('books.fleetReporter.rebuildHint')}</p>
           )}
-          <div data-record-dock className="flex items-stretch gap-1.5">
+          <div data-record-dock className={cn('flex items-stretch gap-1.5', wordSession && 'flex-wrap')}>
             <button
               type="button"
               data-dock-more
@@ -408,10 +408,12 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
             {wordSession ? (
               // Finish editing (solid) is the primary: first in DOM inside
               // WordSessionActions, ordered last visually so it sits under the thumb.
-              <div className="contents [&>button]:min-h-[46px] [&>button:first-of-type]:order-2 [&>button:first-of-type]:flex-1 [&>button:nth-of-type(2)]:order-1">
+              <div className="contents [&>span]:-order-1 [&>span]:basis-full [&>button]:min-h-[46px] [&>button:first-of-type]:order-2 [&>button:first-of-type]:flex-1 [&>button:nth-of-type(2)]:order-1">
                 {book && (
                   <WordSessionActions
                     book={book}
+                    isMobile
+                    scopedWord={caps.canEditScopedWord}
                     onFinished={caps.canEditScopedWord ? () => actions.submitReport(book.id) : undefined}
                   />
                 )}

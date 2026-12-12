@@ -91,6 +91,7 @@ import { currentBookDocId } from '@/lib/bookDocument'
 
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useAddScan } from './useAddScan'
+import { RecordScanInput } from './RecordScanInput'
 import { useManagePaper } from './useManagePaper'
 import { paperUrl, type Paper } from './recordPapers'
 import { useRecordPrintMode, useRecordPrintShortcut } from './useRecordPrintMode'
@@ -439,6 +440,7 @@ function BookRecordPageBody(): React.JSX.Element {
     book !== undefined &&
     canMutateCurrent &&
     current?.document_id != null &&
+    !book.voided_at &&
     isIncludedPapersOwner(book, user?.id)
 
   const submitter = pickEmployeeName({ name_en: book?.submitted_by_name ?? '', name_ar: book?.submitted_by_name_ar }, i18n.language) || '—'
@@ -456,6 +458,7 @@ function BookRecordPageBody(): React.JSX.Element {
   const showFileSigned =
     !isScopedRole &&
     canMutateCurrent &&
+    !book?.voided_at &&
     canFileSignedCopy(state, { canEdit, canScan })
   // Approved + signed paper on file + edit rights: gates Replace / Unfile and
   // the Tools-menu sections that hold them.
@@ -1057,7 +1060,6 @@ function BookRecordPageBody(): React.JSX.Element {
   }
 
   // Built once per dependency change and handed to every record piece.
-  const fileSignedCopy = addScan.fileSignedCopy
   const replacePaper = manage.replacePaper
   const reporterSubmit = reporterSubmitMutation.mutate
   const createMarkMutate = createMark.mutate
@@ -1083,7 +1085,6 @@ function BookRecordPageBody(): React.JSX.Element {
       rebuildVehicleLetter,
       emailViaOutlook: handleEmailViaOutlook,
       setUnfileOpen,
-      fileSignedCopy: (file, ref) => fileSignedCopy(file, ref).then(() => void refetch()),
       replaceSignedPaper: (file) => replacePaper(SIGNED_PAPER, file),
       setWordReopenTrigger,
       setAdjustSigTrigger,
@@ -1122,8 +1123,6 @@ function BookRecordPageBody(): React.JSX.Element {
       reporterSubmit,
       rebuildVehicleLetter,
       handleEmailViaOutlook,
-      fileSignedCopy,
-      refetch,
       replacePaper,
       createMarkMutate,
       deleteMarkAsync,
@@ -1196,6 +1195,14 @@ function BookRecordPageBody(): React.JSX.Element {
       `}</style>
 
       <RecordHeader book={book} caps={caps} view={view} actions={actions} />
+      {book && showFileSigned && (
+        <RecordScanInput
+          key={`${book.id}:${current?.id}:${state}`}
+          inputRef={fileSignedRef}
+          book={book}
+          scan={addScan}
+        />
+      )}
 
       {book && pdfUrl && canManageIncludedPapers && (
         <IncludedPapersDialog

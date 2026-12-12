@@ -95,7 +95,7 @@ function ApprovalThumb({
   const pdfUrl =
     item.document_id != null ? api.documentDownloadUrl(item.document_id, 'pdf') : null
   const tileClass =
-    'col-start-1 row-span-4 row-start-1 aspect-[16/11] min-h-11 w-14 shrink-0 overflow-hidden rounded-md border border-hairline bg-white md:col-start-1 md:row-span-1 md:row-start-1'
+    'ms-3 aspect-[16/11] min-h-11 w-14 shrink-0 overflow-hidden rounded-md border border-hairline bg-surface'
   const tileContent =
     pdfUrl !== null && visible && !failed ? (
       <Suspense
@@ -117,10 +117,7 @@ function ApprovalThumb({
         }}
         type="button"
         aria-label={t('books.approvals.previewThumb', { ref: item.ref_number })}
-        onClick={(e) => {
-          e.stopPropagation()
-          onPreview(e.currentTarget)
-        }}
+        onClick={(e) => onPreview(e.currentTarget)}
         className={cn(
           tileClass,
           'cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -167,30 +164,17 @@ function ApprovalRow({ item, tab, dfLocale, onOpen, onPreview }: RowProps): Reac
     : pickEmployeeName({ name_en: item.submitted_by_name ?? '', name_ar: item.submitted_by_name_ar }, i18n.language)
 
   return (
-    <article
-      role="button"
-      tabIndex={0}
-      data-testid="approval-row"
-      data-book-id={item.book_id}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onOpen()
-        }
-      }}
-      aria-label={t('books.approval.open')}
-      className={cn(
-        'grid cursor-pointer grid-cols-[3.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 p-3 transition-colors',
-        'hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        'md:grid-cols-[3.5rem_8rem_minmax(0,2.2fr)_minmax(0,1.6fr)_max-content_max-content] md:items-center md:gap-x-4',
-      )}
-    >
+    <article data-testid="approval-row" className="flex items-center gap-1 hover:bg-surface-tinted">
       <ApprovalThumb item={item} onPreview={onPreview} />
-
-      <div className="col-start-2 row-start-1 flex min-w-0 items-center gap-2 pe-24 md:col-start-2 md:flex-col md:items-start md:gap-1 md:pe-0">
-        <span className="shrink-0 rounded-md bg-surface-tinted px-1.5 py-0.5 font-mono text-[0.72em] font-semibold text-foreground">
+      <button
+        type="button"
+        data-book-id={item.book_id}
+        onClick={onOpen}
+        className="grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1 px-3 py-2.5 text-start focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)_minmax(0,1.35fr)_minmax(10rem,1.25fr)_minmax(7rem,1fr)] lg:items-center"
+      >
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:col-start-1 lg:row-start-1 lg:flex-col lg:items-start">
+        <span className="break-all font-mono text-xs font-semibold tabular-nums text-primary">
+          <span className="sr-only">{t('books.approval.open')} </span>
           <bdi dir="ltr">{item.ref_number}</bdi>
         </span>
         {item.priority === 'High' && (
@@ -203,8 +187,8 @@ function ApprovalRow({ item, tab, dfLocale, onOpen, onPreview }: RowProps): Reac
             {t('books.approvals.assignedRevision')}
           </span>
         )}
-      </div>
-      <span className="col-start-2 row-start-1 flex items-center gap-1.5 justify-self-end md:col-start-6 md:row-start-1">
+      </span>
+      <span className="row-start-4 flex flex-wrap items-center gap-1.5 lg:col-start-5 lg:row-start-1 lg:justify-end">
         {tab === 'sent' && item.outcome_unseen && (
           <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[0.65em] font-semibold text-primary">
             <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
@@ -220,22 +204,19 @@ function ApprovalRow({ item, tab, dfLocale, onOpen, onPreview }: RowProps): Reac
       </span>
 
       {item.subject && (
-        <p
-          className="col-start-2 row-start-2 line-clamp-2 text-[0.82em] leading-snug text-foreground md:col-start-3 md:row-start-1"
-          dir="auto"
-        >
-          {item.subject}
-        </p>
+        <span className="row-start-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-foreground lg:col-start-2 lg:row-start-1">
+          <bdi>{item.subject}</bdi>
+        </span>
       )}
 
-      <p className="col-start-2 row-start-3 truncate text-[0.72em] text-muted-foreground md:col-start-4 md:row-start-1">
+      <span className="row-start-3 truncate text-xs text-muted-foreground lg:col-start-3 lg:row-start-1">
         {counterpartyLabel}:{' '}
-        <span className="text-foreground">{counterpartyName || '—'}</span>
-      </p>
+        <bdi className="text-foreground">{counterpartyName || '—'}</bdi>
+      </span>
 
-      <div className="col-start-2 row-start-4 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[0.7em] text-muted-foreground md:col-start-5 md:row-start-1 md:flex-col md:items-start md:gap-0.5">
+      <span className="row-start-5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums text-muted-foreground lg:col-start-4 lg:row-start-1 lg:flex-col lg:items-start">
         <span>
-          {t('books.approval.submittedAt')}: {formatDate(item.submitted_at, dfLocale)}
+          {t('books.approval.submittedAt')}: <bdi>{formatDate(item.submitted_at, dfLocale)}</bdi>
           {item.submitted_at &&
             ` (${t('books.approvals.daysAgo', {
               count: Math.max(0, differenceInCalendarDays(new Date(), parseISO(item.submitted_at))),
@@ -243,7 +224,7 @@ function ApprovalRow({ item, tab, dfLocale, onOpen, onPreview }: RowProps): Reac
         </span>
         {item.decided_at && (
           <span>
-            {t('books.approvals.decidedAt')}: {formatDate(item.decided_at, dfLocale)}
+            {t('books.approvals.decidedAt')}: <bdi>{formatDate(item.decided_at, dfLocale)}</bdi>
           </span>
         )}
         {item.assignment_version_no != null && item.assignment_version_no !== item.version_no && (
@@ -251,7 +232,8 @@ function ApprovalRow({ item, tab, dfLocale, onOpen, onPreview }: RowProps): Reac
             {t('books.approvals.assignmentRevision', { n: item.assignment_version_no })}
           </span>
         )}
-      </div>
+      </span>
+      </button>
     </article>
   )
 }
@@ -370,7 +352,7 @@ export function ApprovalsPage(): React.JSX.Element {
         <div className="rounded-2xl border border-hairline bg-surface py-12">
           <EmptyState
             icon={Inbox}
-            message={t('common.loadError')}
+            message={t('books.approvals.loadError')}
             actionLabel={t('common.retry')}
             onAction={() => void summaryQuery.refetch()}
           />
@@ -425,7 +407,7 @@ export function ApprovalsPage(): React.JSX.Element {
         <div
           role="tablist"
           aria-label={t('books.approvals.title')}
-          className="inline-flex rounded-full border border-hairline bg-surface p-0.5"
+          className="inline-flex rounded-md border border-hairline bg-surface p-0.5"
         >
           {(
             [
@@ -457,7 +439,7 @@ export function ApprovalsPage(): React.JSX.Element {
                   )
                 }
                 className={cn(
-                  'rounded-full px-3.5 py-1.5 text-[0.8em] font-semibold transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'min-h-8 rounded px-3 py-1.5 text-sm font-semibold transition-colors pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-ring',
                   context.tab === entry.id
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:text-foreground',
@@ -472,7 +454,7 @@ export function ApprovalsPage(): React.JSX.Element {
           <div
             role="tablist"
             aria-label={t('books.approvals.tabReceived')}
-            className="inline-flex rounded-full border border-hairline bg-surface p-0.5"
+            className="inline-flex rounded-md border border-hairline bg-surface p-0.5"
           >
             {(['sign', 'review'] as const).map((k) => (
               <button
@@ -493,9 +475,9 @@ export function ApprovalsPage(): React.JSX.Element {
                   )
                 }
                 className={cn(
-                  'rounded-full px-3 py-1 text-[0.75em] font-semibold transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'min-h-8 rounded px-3 py-1.5 text-sm font-medium transition-colors pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-ring',
                   context.kind === k
-                    ? 'bg-primary/10 text-primary'
+                    ? 'bg-primary-soft text-primary'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -505,7 +487,7 @@ export function ApprovalsPage(): React.JSX.Element {
           </div>
         )}
 
-        <div className="ms-auto flex flex-wrap items-center gap-1.5">
+        <div className="flex max-w-full items-center gap-1 overflow-x-auto py-1 sm:ms-auto">
           {statusOptions.map((filter) => {
             const labelKey =
               filter === 'all'
@@ -519,10 +501,10 @@ export function ApprovalsPage(): React.JSX.Element {
                 data-testid={`approvals-filter-${filter}`}
                 onClick={() => updateContext(resetPage({ ...context, status: filter }))}
                 className={cn(
-                  'rounded-full border px-2.5 py-1 text-[0.75em] font-semibold transition-colors pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'min-h-8 shrink-0 rounded-md px-2.5 py-1 text-[0.8em] font-medium transition-colors pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                   context.status === filter
-                    ? 'border-primary/40 bg-primary/10 text-primary'
-                    : 'border-hairline bg-surface-tinted text-muted-foreground hover:bg-border hover:text-foreground',
+                    ? 'bg-primary-soft font-semibold text-primary'
+                    : 'text-muted-foreground hover:bg-surface hover:text-foreground',
                 )}
               >
                 {t(labelKey)}
@@ -537,7 +519,7 @@ export function ApprovalsPage(): React.JSX.Element {
                 resetPage({ ...context, sort: (context.sort === 'oldest' ? 'newest' : 'oldest') as ApprovalSort }),
               )
             }
-            className="rounded-full border border-hairline bg-surface-tinted px-2.5 py-1 text-[0.75em] font-semibold text-muted-foreground transition-colors hover:bg-border hover:text-foreground pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="ms-1 min-h-8 shrink-0 rounded-md border border-border bg-surface px-2.5 py-1 text-[0.8em] font-medium text-foreground hover:bg-surface-tinted pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {context.sort === 'oldest' ? t('books.approvals.sortOldest') : t('books.approvals.sortNewest')}
           </button>
@@ -545,7 +527,7 @@ export function ApprovalsPage(): React.JSX.Element {
       </div>
 
       {/* List */}
-      <div ref={listRef} className="flex-1 overflow-y-auto">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto">
         {logQuery.isPending ? (
           <div className="flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -556,7 +538,7 @@ export function ApprovalsPage(): React.JSX.Element {
           <div className="rounded-2xl border border-hairline bg-surface py-12">
             <EmptyState
               icon={Inbox}
-              message={t('common.loadError')}
+              message={t('books.approvals.loadError')}
               actionLabel={t('common.retry')}
               onAction={() => void logQuery.refetch()}
             />
@@ -566,16 +548,16 @@ export function ApprovalsPage(): React.JSX.Element {
             <EmptyState
               icon={Inbox}
               message={
-                context.tab === 'sent'
+                context.tab === 'sent' && context.status === 'all'
                   ? t('books.approvals.emptySent')
-                  : context.kind === 'sign'
-                    ? t('books.approvals.emptyReceivedSign')
-                    : t('books.approvals.emptyReceivedReview')
+                  : context.tab === 'received' && context.status === 'pending'
+                    ? t(context.kind === 'sign' ? 'books.approvals.emptyReceivedSign' : 'books.approvals.emptyReceivedReview')
+                    : t('books.approvals.emptyFilter')
               }
             />
           </div>
         ) : (
-          <div className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface">
+          <div className="divide-y divide-hairline overflow-hidden rounded-lg border border-hairline bg-surface">
             {rows.map((item) => (
               <ApprovalRow
                 key={item.book_id}

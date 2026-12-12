@@ -197,11 +197,9 @@ function RecordHeaderHosts({ book, caps, view, actions }: RecordPieceProps): Rea
   const { isMobile, current } = view
   const {
     submitReport,
-    fileSignedCopy,
     replaceSignedPaper,
     setWordReopenTrigger,
     setAdjustSigTrigger,
-    fileSignedRef,
     replaceSignedRef,
   } = actions
   return (
@@ -210,6 +208,7 @@ function RecordHeaderHosts({ book, caps, view, actions }: RecordPieceProps): Rea
         <WordReopenButton
           book={book}
           isMobile={isMobile}
+          scopedWord={canEditScopedWord}
           hideTrigger
           onTriggerChange={setWordReopenTrigger}
           onFinished={canEditScopedWord ? () => submitReport(book.id) : undefined}
@@ -222,19 +221,6 @@ function RecordHeaderHosts({ book, caps, view, actions }: RecordPieceProps): Rea
           onTriggerChange={setAdjustSigTrigger}
         />
       )}
-      <input
-        ref={fileSignedRef}
-        type="file"
-        accept="application/pdf,image/*"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0]
-          if (f && book) {
-            void fileSignedCopy(f, book.ref_number)
-          }
-          e.target.value = ''
-        }}
-      />
       <input
         ref={replaceSignedRef}
         type="file"
@@ -494,7 +480,7 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
             label={t('books.pane.scanSignedCopy')}
             tone={primary ? 'navy-solid' : 'plain'}
             pending={scanBusy}
-            pendingLabel={t('books.pane.scanReading')}
+            pendingLabel={t('scanBack.filing')}
             onClick={() => fileSignedRef.current?.click()}
           />
         )
@@ -527,6 +513,7 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
             key={id}
             book={book}
             isMobile={isMobile}
+            scopedWord={canEditScopedWord}
             onFinished={canEditScopedWord ? () => submitReport(book.id) : undefined}
           />
         ) : null
@@ -652,7 +639,7 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
     <header
       data-record-header="desktop"
       data-print-hide
-      className="shrink-0 border-b border-hairline bg-gradient-to-b from-surface to-surface-tinted/40"
+      className="shrink-0 border-b border-hairline bg-surface"
     >
       <div
         data-header-row="a"

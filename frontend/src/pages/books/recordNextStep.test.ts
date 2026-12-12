@@ -211,6 +211,13 @@ describe('recordNextStep rows', () => {
     expect(r.overflow).toEqual(['deleteDraft', 'changeState'])
   })
 
+  it('does not grant Word session controls to an assigned approver without edit rights', () => {
+    const book = bookOf('pending', { steps: [stepOf({})], edit_session: { state: 'active' } })
+    const next = recordNextStep(book, ctxOf({ isAssignee: true }, ['books.approve']))
+    expect(next.primary).not.toBe('finishEditing')
+    expect(next.secondary).not.toContain('discardDraft')
+  })
+
   it('draft + Word session: finish editing, discard, print; names the editor', () => {
     const book = bookOf('none', { edit_session: { state: 'active', user_id: 3, user_name: 'Mariam' } })
     const r = recordNextStep(book, ctxOf())

@@ -906,7 +906,7 @@ function BooksRegister(): React.JSX.Element {
                                 {draft.subject ?? '—'}
                               </span>
                               <BookStatusChips book={draft} noClassification />
-                              {!isScopedRole && <WordSessionActions book={draft} />}
+                              {!isScopedRole && <WordSessionActions book={draft} isMobile={isMobile} />}
                             </div>
                           ))}
                           {draftBooks.length > 3 && (

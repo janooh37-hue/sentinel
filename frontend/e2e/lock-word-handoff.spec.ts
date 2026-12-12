@@ -17,7 +17,7 @@ const NARROW = { width: 390, height: 844 }
 const COPY = {
   en: {
     classification: 'Classification*',
-    create: 'Create & open in Word',
+    create: 'Reserve reference and continue',
     discard: 'Discard draft…',
     discardConfirm: 'Discard draft',
     finish: 'Finish editing',
@@ -32,7 +32,7 @@ const COPY = {
   },
   ar: {
     classification: 'التبويب*',
-    create: 'إنشاء وفتح في Word',
+    create: 'حجز رقم مرجعي والمتابعة',
     discard: 'إلغاء المسودة…',
     finish: 'حفظ الكتاب',
     finishedPrefix: 'تم حفظ الكتاب',
@@ -81,6 +81,8 @@ interface SyntheticBook {
   deleted_at: null
   priority: 'Normal'
   approval_state: 'none'
+  access_scope: 'full'
+  can_write: true
   classification_code: string
   voided_at: string | null
   is_draft: boolean
@@ -127,7 +129,7 @@ interface SyntheticBook {
   sms: []
   search_snippet: null
   current_template_id: 'General Book'
-  service_id: 'General Book'
+  service_id: 'General Book' | 'Report'
 }
 
 interface SyntheticSession {
@@ -158,6 +160,7 @@ class SyntheticApi {
     department: 'Records',
     photo_url: null,
     role: 'operator' as const,
+    scoped_role: null as 'fleet_reporter' | null,
     status: 'active' as const,
     is_admin: false,
     is_manager: false,
@@ -277,6 +280,8 @@ class SyntheticApi {
       deleted_at: null,
       priority: 'Normal',
       approval_state: 'none',
+      access_scope: 'full',
+      can_write: true,
       classification_code: CLASSIFICATION_CODE,
       voided_at: null,
       is_draft: true,
@@ -488,6 +493,10 @@ class SyntheticApi {
     }
     if (method === 'GET' && path === '/email/account') {
       await this.fulfillJson(route, null)
+      return
+    }
+    if (method === 'GET' && path === '/notifications/decisions') {
+      await this.fulfillJson(route, { items: [], total: 0 })
       return
     }
     if (method === 'GET' && path === '/notifications/counts') {
@@ -706,6 +715,10 @@ class SyntheticApi {
       return
     }
 
+    if (method === 'GET' && path === `/books/${this.existingFinishedBookId}/recipients`) {
+      await this.fulfillJson(route, [])
+      return
+    }
     const bookMatch = path.match(/^\/books\/(\d+)$/)
     if (method === 'GET' && bookMatch) {
       this.getBookRequests += 1
@@ -1182,7 +1195,12 @@ test('late Records reopen response stays behind the lock and presents once after
   page,
   backend,
 }) => {
+  // Only a scoped reporter's own Report keeps the dialog in Records.
+  // Regular editors navigate to the dedicated Word session page instead.
+  backend.user.scoped_role = 'fleet_reporter'
   const existing = backend.existingFinishedBook()
+  existing.service_id = 'Report'
+  existing.ref_number = 'REPORT-0901'
   const locale = await prepareApp(page, backend, {
     path: `/books?open=${existing.id}`,
     viewport: DESKTOP,
@@ -1190,7 +1208,8 @@ test('late Records reopen response stays behind the lock and presents once after
   await expect(page.getByText(existing.ref_number, { exact: true }).first()).toBeVisible()
 
   const releaseReopen = backend.deferNextReopen()
-  // "Edit in Word" lives in the record pane's More menu (not a footer button).
+  // The existing More path must retain its handoff through a lock.
+  await page.getByRole('button', { name: 'Normal width' }).click()
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page
     .getByRole('menuitem', { name: 'Edit in Word (creates a new version)', exact: true })
