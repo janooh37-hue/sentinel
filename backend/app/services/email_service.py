@@ -1918,7 +1918,7 @@ def _choose_downloads(unseen: list[int], repairs: list[int]) -> list[int]:
     return sorted(unseen + repairs[: PER_SYNC_FETCH_LIMIT - len(unseen)])
 
 
-type _RepairKey = tuple[int, str]  # entry ID and full identity tag
+type _RepairKey = tuple[int, str, int]  # entry ID, full identity tag and the copy's UID
 
 
 @dataclass
@@ -1927,9 +1927,9 @@ class _SyncMemory:
 
     mailbox_identity: tuple[object, ...]
     folder_roots: tuple[str, str]
-    # By folder: distinct copies of the same mail may have different attachments.
-    # Only retain repairs whose bytes were rejected (over cap or empty) and
-    # that are still in an active search window.
+    # By folder and copy: distinct copies of the same mail may have different
+    # attachments. Only retain repairs whose bytes were rejected (over cap or
+    # empty) and that are still in an active search window.
     unsaveable: dict[str, set[_RepairKey]] = field(default_factory=dict)
 
 
@@ -2014,9 +2014,23 @@ class _MailboxSync:
         selectable = f'"{folder}"' if " " in folder else folder
         _imap_ok(self.conn.select(selectable, readonly=True), "SELECT")
         tags: dict[int, str] = {}
-        planned: set[str] = set()
+        # Headers of later copies of mail first seen unknown in this pass; the
+        # first copy is imported, and these fill its empty recipient fields.
+        later_copies: dict[str, list[Message]] = {}
+        # One copy per row downloads its files; other copies with files wait.
+        repairing: dict[str, int] = {}
+        waiting: dict[str, int] = {}
         unseen: list[int] = []
         repairs: list[int] = []
+
+        def plan_repair(uid: int, tag: str) -> None:
+            if tag in repairing:
+                waiting[tag] = waiting.get(tag, 0) + 1
+            else:
+                repairing[tag] = uid
+                tags[uid] = tag
+                repairs.append(uid)
+
         remembered = self.unsaveable.get(folder)
         still_unsaveable: set[_RepairKey] = set()
         before_headers = len(self.errors)
@@ -2028,13 +2042,17 @@ class _MailboxSync:
                 try:
                     headers = stdlib_email.message_from_bytes(header)
                     _msg_id, tag = _message_identity(headers)
-                    if tag in planned:
-                        self.skipped += 1  # another copy in this folder
+                    copies = later_copies.get(tag)
+                    if copies is not None:
+                        self.skipped += 1  # another copy of mail imported this pass
+                        copies.append(headers)
+                        if _structure_has_attachment(record[b"BODYSTRUCTURE"]):
+                            plan_repair(uid, tag)
                         continue
-                    planned.add(tag)
-                    tags[uid] = tag
                     row = self._owned_row(tag)
                     if row is None:
+                        later_copies[tag] = []
+                        tags[uid] = tag
                         unseen.append(uid)
                         continue
                     self.skipped += 1
@@ -2042,11 +2060,11 @@ class _MailboxSync:
                         self.db.commit()
                     if row.attachment_paths:
                         continue
-                    repair_key = (row.id, tag)
+                    repair_key = (row.id, tag, uid)
                     if remembered is not None and repair_key in remembered:
                         still_unsaveable.add(repair_key)
                     elif _structure_has_attachment(record[b"BODYSTRUCTURE"]):
-                        repairs.append(uid)
+                        plan_repair(uid, tag)
                 except Exception as e:
                     self.errors.append(f"{folder}: UID {uid}: {e!s}")
                     self.db.rollback()
@@ -2073,9 +2091,20 @@ class _MailboxSync:
                         msg,
                         msg_id=msg_id,
                         tag=tag,
+                        uid=uid,
+                        repair=repairing.get(tag) == uid,
+                        later_copies=later_copies.get(tag, []),
                         direction=direction,
                         unsaveable=still_unsaveable,
                     )
+            # A copy whose files were rejected leaves the next copy to a later pass.
+            held = sum(
+                count
+                for tag, count in waiting.items()
+                if not ((row := self._owned_row(tag)) and row.attachment_paths)
+            )
+            if held:
+                self.errors.append(f"{folder}: {held} more copies may carry missing files")
         finally:
             if still_unsaveable:
                 self.unsaveable[folder] = still_unsaveable
@@ -2143,12 +2172,17 @@ class _MailboxSync:
         *,
         msg_id: str,
         tag: str,
+        uid: int,
+        repair: bool,
+        later_copies: Sequence[Message],
         direction: str,
         unsaveable: set[_RepairKey],
     ) -> None:
         owner_user_id = self.account.owner_user_id
         try:
             row = self._owned_row(tag)
+            if row is None and repair:
+                return  # a repair never imports; the first copy is the row
             if row is not None:
                 # Attachment repair of a known row (``_structure_has_attachment``).
                 if not row.attachment_paths:
@@ -2165,7 +2199,7 @@ class _MailboxSync:
                             row.inline_images = {**(row.inline_images or {}), **cid_map}
                         self.db.commit()
                     else:
-                        unsaveable.add((row.id, tag))
+                        unsaveable.add((row.id, tag, uid))
                 return
             entry = _build_entry(
                 msg,
@@ -2174,6 +2208,8 @@ class _MailboxSync:
                 account_domain=self.account_domain,
                 owner_user_id=owner_user_id,
             )
+            for headers in later_copies:
+                _apply_recipient_backfill(entry, headers)
             self.db.add(entry)
             # Flush so entry.id is assigned — we need it to name the
             # attachment folder.

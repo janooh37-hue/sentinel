@@ -3043,3 +3043,108 @@ def test_sync_known_row_with_truncated_structure_holds_watermark_until_repaired(
     assert [(tmp_path / path).read_bytes() for path in row.attachment_paths] == [b"%PDF-1.4 known"]
     assert account.last_synced_at is not None
     assert account.last_synced_at > prior
+
+
+def _copy(server: FakeImapServer, uid: int, *, file: bytes | None, cc: str | None) -> None:
+    """One mailbox copy of the same mail, optionally carrying a PDF."""
+    message = EmailMessage()
+    message["From"] = "vendor@example.com"
+    message["To"] = "sender@gssg.ae"
+    if cc:
+        message["Cc"] = cc
+    message["Subject"] = f"Copy {uid}"
+    message["Message-ID"] = "<copies@example.com>"
+    message.set_content("Same mail, another copy")
+    if file is not None:
+        message.add_attachment(file, maintype="application", subtype="pdf", filename="file.pdf")
+    server.add_message("INBOX", message.as_bytes(), internal_date=datetime.now(UTC), uid=uid)
+
+
+@pytest.mark.parametrize(
+    ("known", "files", "backlog", "passes"),
+    [
+        # A plain first copy, then a later copy with the file.
+        (False, [None, b"%PDF-1.4 later"], 0, 1),
+        (True, [None, b"%PDF-1.4 later"], 0, 1),
+        # The download budget is spent on unseen mail, so the file waits a pass.
+        (False, [None, b"%PDF-1.4 later"], 49, 2),
+        # Both copies carry a file: the first copy stays authoritative.
+        (False, [b"%PDF-1.4 first", b"%PDF-1.4 later"], 0, 1),
+        # An over-cap copy does not hide a saveable later copy.
+        (False, [b"x" * 33, b"%PDF-1.4 later"], 0, 1),
+        (True, [b"x" * 33, b"%PDF-1.4 later"], 0, 2),
+    ],
+)
+def test_sync_saves_the_file_from_another_copy_of_the_same_mail(
+    known: bool,
+    files: list[bytes | None],
+    backlog: int,
+    passes: int,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", 32)
+    # Each copy arrives on its own header page.
+    monkeypatch.setattr(email_service, "HEADER_FETCH_CHUNK", 1)
+    user = _user(db_session, email="copies@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    if known:
+        _email_entry(
+            db_session,
+            owner_user_id=user.id,
+            subject="Known copies",
+            tags=["email", "msgid:copies@example.com"],
+            message_id="<copies@example.com>",
+        )
+    db_session.commit()
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    _plain_backlog(server, "INBOX", range(1, backlog + 1), sender="vendor@example.com")
+    last = backlog + len(files)
+    for uid, file in enumerate(files, start=backlog + 1):
+        # Only the last copy names the Cc recipient.
+        _copy(server, uid, file=file, cc="copy@example.com" if uid == last else None)
+
+    for sync_pass in range(1, passes + 1):
+        result = email_service.sync_now(db_session, user.id, connector=server.connector)
+        assert len(_downloaded_uids(server.connections[-1])) <= email_service.PER_SYNC_FETCH_LIMIT
+        if sync_pass < passes:
+            assert result.errors
+            assert account.last_synced_at == prior
+    assert result.errors == []
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+
+    def state() -> tuple[object, ...]:
+        row = db_session.execute(
+            select(LedgerEntry).where(LedgerEntry.message_id == "<copies@example.com>")
+        ).scalar_one()
+        folder = tmp_path / "ledger_attachments" / str(row.id)
+        return (
+            db_session.execute(select(LedgerEntry.id)).scalars().all(),
+            row.subject,
+            row.cc_recipients,
+            [(tmp_path / path).read_bytes() for path in row.attachment_paths],
+            [path.read_bytes() for path in folder.iterdir()] if folder.exists() else [],
+            db_session.execute(select(ScanInbox.ledger_entry_id)).scalars().all(),
+            row.id,
+        )
+
+    settled = state()
+    repeat = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (repeat.imported, repeat.errors) == (0, [])
+    assert _body_fetches(server.connections[-1]) == []
+    assert state() == settled
+    entry_ids, subject, cc, saved, on_disk, queued, row_id = settled
+    assert len(entry_ids) == backlog + 1
+    assert subject == ("Known copies" if known else f"Copy {backlog + 1}")
+    expected = next(file for file in files if file is not None and len(file) <= 32)
+    assert saved == on_disk == [expected]
+    assert queued == [row_id]
+    # A later copy's headers still fill the row's empty fields.
+    assert cc == [{"name": "", "address": "copy@example.com"}]
