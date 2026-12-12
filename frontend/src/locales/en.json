@@ -2623,7 +2623,8 @@
         "disposal": "Record disposal",
         "count": "Record count",
         "empty": "Nothing added yet. Tap an item on a shelf.",
-        "pickingHint": "Tap each item the person is taking. Tap again to add one more.",
+        "pickingHint": "Quantities exclude expired stock. Select an item again to add one more.",
+        "picked": "Picked: {{quantity}}",
         "recordAll_one": "Record handover · {{count}} item",
         "recordAll_other": "Record handover · {{count}} items"
       },
