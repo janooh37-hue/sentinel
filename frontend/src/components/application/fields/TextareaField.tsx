@@ -35,12 +35,13 @@ export function TextareaField({
       </Label>
       <Textarea
         id={name}
+        aria-required={required} aria-invalid={!!error} aria-describedby={error ? `${name}-error` : undefined}
         {...register(name)}
         rows={rows}
         dir={isAr ? 'rtl' : undefined}
       />
       {error && (
-        <span role="alert" className="text-xs text-destructive">
+        <span id={`${name}-error`} role="alert" className="text-xs text-destructive-text">
           {error}
         </span>
       )}

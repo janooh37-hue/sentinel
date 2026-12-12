@@ -28,6 +28,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from itertools import batched
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -896,9 +897,22 @@ def require_document_record_access(
     documents retain the interactive generation and record-type read gates.
     A stale expected revision must never silently resolve to different bytes.
     """
+    return _require_owned_document_access(
+        db, user, row, document_owning_version(db, row), expected_version_id=expected_version_id
+    )
+
+
+def _require_owned_document_access(
+    db: Session,
+    user: User,
+    row: Document,
+    owning_version: BookVersion | None,
+    *,
+    expected_version_id: int | None = None,
+) -> BookVersion | None:
+    """``require_document_record_access`` with ownership already resolved."""
     from app.services import book_service, perm_service
 
-    owning_version = document_owning_version(db, row)
     if owning_version is not None:
         if expected_version_id is not None and expected_version_id != owning_version.id:
             raise NotFoundError("DOCUMENT_NOT_FOUND", f"Document {row.id} not found", id=row.id)
@@ -918,15 +932,42 @@ def require_document_record_access(
 
 def document_owning_version(db: Session, row: Document) -> BookVersion | None:
     """Resolve actual ownership, including deleted records and companions."""
-    owning = db.scalar(select(BookVersion).where(BookVersion.document_id == row.id))
-    if owning is None and row.role == "companion":
-        primary_document_ids = select(Document.id).where(
-            Document.submission_id == row.submission_id, Document.role == "primary"
-        )
-        owning = db.scalar(
-            select(BookVersion).where(BookVersion.document_id.in_(primary_document_ids))
-        )
-    return owning
+    return _document_owning_versions(db, [row]).get(row.id)
+
+
+def _document_owning_versions(db: Session, rows: Sequence[Document]) -> dict[int, BookVersion]:
+    """Batch ``document_owning_version``: each owned Document's exact revision.
+
+    A direct revision wins; a companion without one inherits its submission's
+    primary owner. Nothing makes ``book_versions.document_id`` unique, so the
+    lowest revision id breaks ties. Unowned Documents are absent.
+    """
+    direct: dict[int | None, BookVersion] = {}
+    for ids in batched({row.id for row in rows}, 900):
+        for version in db.scalars(
+            select(BookVersion).where(BookVersion.document_id.in_(ids)).order_by(BookVersion.id)
+        ):
+            direct.setdefault(version.document_id, version)
+    orphan_submissions = {
+        row.submission_id for row in rows if row.role == "companion" and row.id not in direct
+    }
+    inherited: dict[str, BookVersion] = {}
+    for submission_ids in batched(orphan_submissions, 900):
+        for submission_id, version in db.execute(
+            select(Document.submission_id, BookVersion)
+            .join(Document, Document.id == BookVersion.document_id)
+            .where(Document.role == "primary", Document.submission_id.in_(submission_ids))
+            .order_by(BookVersion.id)
+        ).tuples():
+            inherited.setdefault(submission_id, version)
+    owners: dict[int, BookVersion] = {}
+    for row in rows:
+        owner = direct.get(row.id)
+        if owner is None and row.role == "companion":
+            owner = inherited.get(row.submission_id)
+        if owner is not None:
+            owners[row.id] = owner
+    return owners
 
 
 def readable_documents(
@@ -937,18 +978,18 @@ def readable_documents(
     ``None`` is reserved for internal callers that deliberately bypass policy.
     Unexpected failures propagate rather than being mistaken for a denial.
     """
+    candidates = list(rows)
+    owners = _document_owning_versions(db, candidates)
     readable: list[tuple[Document, BookVersion | None]] = []
-    for row in rows:
-        try:
-            version = (
-                require_document_record_access(db, user, row)
-                if user is not None
-                else document_owning_version(db, row)
-            )
-        except AppError as exc:
-            if exc.http_status not in (403, 404):
-                raise
-            continue
+    for row in candidates:
+        version = owners.get(row.id)
+        if user is not None:
+            try:
+                _require_owned_document_access(db, user, row, version)
+            except AppError as exc:
+                if exc.http_status not in (403, 404):
+                    raise
+                continue
         readable.append((row, version))
     return readable
 
@@ -2860,7 +2901,7 @@ def generate_document(
         # Return-form filing: attach to the existing leave; no new register row.
         doc_row.leave_id = return_for_leave_id
         leave_id = return_for_leave_id
-    elif template_id in _LEAVE_FORM_IDS and employee_id is not None:
+    elif commit and template_id in _LEAVE_FORM_IDS and employee_id is not None:
         leave_row = _make_leave_row(employee_id, template_id, fields, docx_path, ts)
         # Idempotency guard (WF-03): a client retry / double-submit / runaway
         # loop must not spam exact-duplicate Leave rows (the documented
@@ -2884,7 +2925,7 @@ def generate_document(
                 existing_leave.end_date = leave_row.end_date
                 existing_leave.days = leave_row.days
                 existing_leave.doc_path = leave_row.doc_path
-            if commit and existing_leave is not None and gated_leave.take_over:
+            if existing_leave is not None and gated_leave.take_over:
                 gated_leave_changed = book_service.set_leave_status(
                     db, existing_leave, "Pending", user_id=actor_id
                 )
@@ -2929,7 +2970,7 @@ def generate_document(
     # 13. Violation form — insert Violation row
     # ------------------------------------------------------------------
     violation_id: int | None = None
-    if template_id in _VIOLATION_FORM_IDS and employee_id is not None:
+    if commit and template_id in _VIOLATION_FORM_IDS and employee_id is not None:
         vio_row = _make_violation_row(employee_id, fields, docx_path, ts)
         db.add(vio_row)
         db.flush()

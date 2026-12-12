@@ -100,6 +100,14 @@ describe('EmployeesSectionTabs', () => {
     expect(linkTo('/duty-locations')).toBeDefined()
   })
 
+  it('marks Duty Locations active on its own route', () => {
+    renderTabs({}, '/duty-locations')
+
+    expect(linkTo('/duty-locations')).toHaveAttribute('aria-current', 'page')
+    expect(linkTo('/employees')).not.toHaveAttribute('aria-current')
+    expect(linkTo('/employees/org-tree')).toBeDefined()
+  })
+
   it.each(['documents.generate', 'documents.duty_transfer'])(
     'hides Duty Locations without %s',
     (denied) => {
@@ -157,6 +165,18 @@ describe('EmployeesSectionTabs (Arabic)', () => {
   })
   afterAll(async () => {
     await i18n.changeLanguage('en')
+  })
+
+  it('reveals a focused offscreen link without switching sections in RTL', () => {
+    const { container } = renderTabs()
+    container.dir = 'rtl'
+    const bar = screen.getByRole('navigation')
+    Object.defineProperties(bar, { clientWidth: { value: 320 }, scrollWidth: { value: 680 } })
+    const link = screen.getByRole('link', { name: 'كشف الحضور الشهري' })
+    link.scrollIntoView = vi.fn()
+    link.focus()
+    expect(link.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+    expect(link).not.toHaveAttribute('aria-current')
   })
 
   it('labels the tabs in Arabic with no English companion', () => {

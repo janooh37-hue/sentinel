@@ -51,7 +51,7 @@ interface Props {
   onCompanyChange: (company: string | null) => void
   onViewChange: (view: AttendanceView) => void
   onSearchChange: (value: string) => void
-  onPrint: (layout: PrintLayout) => void
+  onPrint?: (layout: PrintLayout) => void
 }
 
 const SHIFT_ORDER: readonly string[] = ['morning', 'noon', 'night', 'office_day']
@@ -95,6 +95,21 @@ export function AttendanceToolbar({
   const counts = useMemo(() => shiftCounts(shiftCountRows, { now }), [shiftCountRows, now])
   const shifts = useMemo(() => orderedShifts(dayRows), [dayRows])
   const activeFilterCount = (shiftCode ? 1 : 0) + (company ? 1 : 0)
+  const printOptions = (
+    <div role="group" aria-label={t('attendance.toolbar.print')} className="flex flex-col gap-2 md:flex-row md:gap-0 md:rounded-md md:border md:border-border">
+      {PRINT_LAYOUTS.map(([layout, label]) => (
+        <button
+          key={layout}
+          type="button"
+          disabled={!onPrint}
+          onClick={() => onPrint?.(layout)}
+          className="min-h-11 rounded-md border border-border px-3 py-2 text-start text-sm font-semibold text-primary-text enabled:hover:bg-primary-soft disabled:cursor-not-allowed disabled:text-muted-foreground disabled:opacity-60 md:min-h-0 md:rounded-none md:border-0 md:border-e md:py-1.5 md:text-[0.78em] md:last:border-e-0"
+        >
+          {t(label)}
+        </button>
+      ))}
+    </div>
+  )
 
   const dateStepper = (
     <div className="flex items-stretch overflow-hidden rounded-xl border border-border">
@@ -257,18 +272,7 @@ export function AttendanceToolbar({
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:normal-case rtl:tracking-normal">
                       {t('attendance.toolbar.print')}
                     </div>
-                    <div role="group" aria-label={t('attendance.toolbar.print')} className="flex flex-col gap-2">
-                      {PRINT_LAYOUTS.map(([layout, label]) => (
-                        <button
-                          key={layout}
-                          type="button"
-                          onClick={() => onPrint(layout)}
-                          className="min-h-[44px] w-full rounded-xl border border-border px-3.5 py-2 text-start text-sm font-semibold text-primary hover:bg-primary-soft"
-                        >
-                          {t(label)}
-                        </button>
-                      ))}
-                    </div>
+                    {printOptions}
                   </div>
                 </div>
               </FilterSheet>
@@ -357,18 +361,7 @@ export function AttendanceToolbar({
             {/* Three sheets, three buttons. The choice belongs to the print run, not
                 to a mode the toolbar has to hold and the operator has to remember,
                 so each button prints its own layout in one click. */}
-            <div role="group" aria-label={t('attendance.toolbar.print')} className="flex overflow-hidden rounded-xl border border-border">
-              {PRINT_LAYOUTS.map(([layout, label]) => (
-                <button
-                  key={layout}
-                  type="button"
-                  onClick={() => onPrint(layout)}
-                  className="border-e border-border px-3 py-1.5 text-[0.78em] font-semibold text-primary last:border-e-0 hover:bg-primary-soft"
-                >
-                  {t(label)}
-                </button>
-              ))}
-            </div>
+            {printOptions}
           </>
         )}
       </div>
