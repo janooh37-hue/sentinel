@@ -5003,7 +5003,6 @@
       "editNewVersion": "Edit in Word (creates a new version)",
       "edit": "Edit in Word",
       "newVersionHint": "Finishing the edit creates a new version.",
-      "retrySaveStatus": "Couldn’t check for a Word save. Check again",
       "writeHere": "Type here",
       "writeInWord": "Write in Word",
       "writingMode": "Writing mode",
