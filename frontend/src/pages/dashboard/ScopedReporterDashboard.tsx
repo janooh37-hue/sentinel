@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, FilePlus2, FolderOpen } from 'lucide-react'
+import { FilePlus2, FolderOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
-import { EmptyState } from '@/components/ui/empty-state'
+import { Button } from '@/components/ui/button'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { api, type BookRead, type ScopedRoleName } from '@/lib/api'
 import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
 import { StateSeal } from '@/pages/books/StateSeal'
@@ -17,7 +19,9 @@ type ReportState = 'pending' | 'approved'
 function ReportSection({ state, role }: { state: ReportState; role: ScopedRoleName }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const copy = `dashboard.${role === 'fleet_reporter' ? 'fleetReporter' : 'inmateReporter'}`
-  const [offset, setOffset] = useState(0)
+  // Once used, the pager stays mounted across query keys and error states.
+  const [pageOffset, setPageOffset] = useState<number | null>(null)
+  const offset = pageOffset ?? 0
   const { pendingIds } = useRecordDelete()
   const query = useQuery({
     queryKey: ['books', `${role.replace('_', '-')}-dashboard`, state, offset],
@@ -27,23 +31,18 @@ function ReportSection({ state, role }: { state: ReportState; role: ScopedRoleNa
     }),
   })
   const items = (query.data?.items ?? []).filter((book) => !pendingIds.has(book.id))
-  const total = query.data?.total ?? 0
-  const titleKey = state === 'pending' ? 'pending' : 'approved'
+  const total = query.isSuccess ? query.data.total : null
+  const canGoBack = offset > 0 && !query.isPending
+  const canAdvance = total != null && offset + PAGE_SIZE < total
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 sm:gap-3 sm:px-5 sm:py-4">
+    <section className="min-w-0 rounded-lg border bg-surface">
+      <header className="flex items-baseline justify-between gap-3 border-b px-4 py-3">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-foreground">
-            {t(`${copy}.${titleKey}`)}
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {t(`${copy}.${titleKey}Hint`)}
-          </p>
+          <h2 className="text-base font-semibold text-foreground">{t(`${copy}.${state}`)}</h2>
+          <p className="mt-0.5 text-[0.8125em] text-muted-foreground">{t(`${copy}.${state}Hint`)}</p>
         </div>
-        <span className="shrink-0 rounded-full bg-primary-soft px-3 py-1 font-mono text-sm font-bold text-primary tabular-nums">
-          {query.data ? total : '–'}
-        </span>
+        <bdi dir="ltr" className="font-semibold tabular-nums">{total ?? '–'}</bdi>
       </header>
 
       {query.isPending ? (
@@ -53,38 +52,26 @@ function ReportSection({ state, role }: { state: ReportState; role: ScopedRoleNa
           ))}
         </div>
       ) : query.isError ? (
-        <EmptyState
-          icon={BookOpen}
-          message={t(`${copy}.loadError`)}
-          actionLabel={t('common.retry')}
-          onAction={() => void query.refetch()}
-          className="py-10"
-        />
+        <DashboardAlert className="m-3 sm:m-4" message={t(`${copy}.loadError`)} onRetry={query.refetch} />
       ) : items.length === 0 ? (
-        <EmptyState
-          icon={BookOpen}
-          message={t(`${copy}.${titleKey}Empty`)}
-          className="py-10"
-        />
+        <p className="px-4 py-3 text-sm text-muted-foreground">{t(total ? 'dashboard.inmateReporter.pageEmpty' : `${copy}.${state}Empty`)}</p>
       ) : (
         <ul className="divide-y divide-hairline">
           {items.map((book: BookRead) => (
             <li key={book.id}>
               <Link
                 to={`/books/${book.id}`}
-                className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="flex items-center gap-3 px-4 py-3 hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block font-mono text-xs font-bold text-primary" dir="ltr">
-                    {book.ref_number}
-                  </span>
-                  <span className="mt-0.5 block truncate text-sm font-medium text-foreground" dir="auto">
+                  <bdi className="block text-sm font-medium text-foreground [overflow-wrap:anywhere]">
                     {book.subject || t(`${copy}.untitled`)}
-                  </span>
-                  <span className="mt-1 block text-xs text-muted-foreground">
-                    {new Date(book.created_at).toLocaleDateString(
+                  </bdi>
+                  <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                    <bdi className="font-mono text-primary-text [overflow-wrap:anywhere]" dir="ltr">{book.ref_number}</bdi>
+                    <bdi dir="ltr">{new Date(book.created_at).toLocaleDateString(
                       i18n.language.startsWith('ar') ? 'ar-AE-u-nu-latn' : 'en-GB',
-                    )}
+                    )}</bdi>
                   </span>
                 </span>
                 <StateSeal state={book.approval_state} signingPath={book.signing_path} />
@@ -94,33 +81,35 @@ function ReportSection({ state, role }: { state: ReportState; role: ScopedRoleNa
         </ul>
       )}
 
-      {total > PAGE_SIZE ? (
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-3 text-xs sm:gap-3 sm:px-5">
-          <button
+      {(pageOffset !== null || canAdvance) && (
+        <footer className="flex flex-wrap items-center justify-between gap-1 border-t px-2 py-1 text-[0.8125em]">
+          <Button
             type="button"
-            disabled={offset === 0}
-            onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
-            className="rounded-lg px-3 py-2 font-medium text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+            variant="ghost"
+            aria-disabled={!canGoBack}
+            onClick={() => { if (canGoBack) setPageOffset(offset - PAGE_SIZE) }}
+            className="min-h-11 px-2 aria-disabled:opacity-50"
           >
             {t('dashboard.inmateReporter.previous')}
-          </button>
-          <span className="text-muted-foreground">
-            {t('dashboard.inmateReporter.pageRange', {
+          </Button>
+          <span role="status" className="text-muted-foreground tabular-nums">
+            {query.isPending ? t('common.loading') : total != null && total > offset && t('dashboard.inmateReporter.pageRange', {
               from: offset + 1,
               to: Math.min(offset + PAGE_SIZE, total),
               total,
             })}
           </span>
-          <button
+          <Button
             type="button"
-            disabled={offset + PAGE_SIZE >= total}
-            onClick={() => setOffset((current) => current + PAGE_SIZE)}
-            className="rounded-lg px-3 py-2 font-medium text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+            variant="ghost"
+            aria-disabled={!canAdvance}
+            onClick={() => { if (canAdvance) setPageOffset(offset + PAGE_SIZE) }}
+            className="min-h-11 px-2 aria-disabled:opacity-50"
           >
             {t('dashboard.inmateReporter.next')}
-          </button>
+          </Button>
         </footer>
-      ) : null}
+      )}
     </section>
   )
 }
@@ -148,28 +137,27 @@ export function ScopedReporterDashboard({ role }: { role: ScopedRoleName }): Rea
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-background">
-      <div className="mx-auto w-full max-w-6xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
-        <header className="rounded-2xl bg-primary px-4 py-5 text-primary-foreground shadow-sm sm:px-6 sm:py-7">
-          <p className="text-sm font-medium text-primary-foreground/75">
-            {t(`${copy}.eyebrow`)}
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-            {t(`${copy}.title`)}
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-primary-foreground/80">
-            {t(`${copy}.subtitle`)}
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mx-auto w-full max-w-6xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-[1_1_24rem]">
+            <h1 className="text-xl font-semibold text-foreground sm:text-2xl">
+              {t(`${copy}.title`)}
+            </h1>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+              <span className="font-medium">{t(`${copy}.eyebrow`)}</span> · {t(`${copy}.subtitle`)}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
             {canCreatePapers ? <Link
               to="/services"
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-surface px-4 py-2.5 text-sm font-semibold text-primary shadow-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white motion-reduce:transform-none"
+              className={buttonVariants({ className: 'min-h-11' })}
             >
               <FilePlus2 className="h-4 w-4" aria-hidden />
               {t(`${copy}.newReport`)}
             </Link> : null}
             {canViewBooks ? <Link
               to={recordsHref}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/30 px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className={buttonVariants({ variant: 'secondary', className: 'min-h-11' })}
             >
               <FolderOpen className="h-4 w-4" aria-hidden />
               {t('dashboard.inmateReporter.records')}
@@ -178,7 +166,7 @@ export function ScopedReporterDashboard({ role }: { role: ScopedRoleName }): Rea
         </header>
 
         {canViewBooks ? <section aria-labelledby={ownStatusesId}>
-          <div className="mb-3 flex items-end justify-between gap-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3">
             <div>
               <h2 id={ownStatusesId} className="text-base font-semibold text-foreground">
                 {t(`${copy}.yourReports`)}
@@ -187,29 +175,32 @@ export function ScopedReporterDashboard({ role }: { role: ScopedRoleName }): Rea
                 {t(`${copy}.yourReportsHint`)}
               </p>
             </div>
-            <Link to={recordsHref} className="text-sm font-semibold text-primary hover:underline">
+            <Link to={recordsHref} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-text hover:underline">
               {t('dashboard.inmateReporter.viewAll')}
             </Link>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
+          {facetsQuery.isError && (
+            <DashboardAlert className="mb-2" message={t(`${copy}.loadError`)} onRetry={facetsQuery.refetch} />
+          )}
+          <div className="grid divide-y rounded-lg border bg-surface sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             {recordLinks.map(({ state, count }) => (
               <Link
                 key={state}
                 to={`/books?status=${state}${fleet ? '&mine=1' : ''}`}
-                className="flex min-h-14 min-w-0 items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3.5 shadow-sm transition-colors hover:border-primary/35 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-5 sm:py-4"
+                className="flex min-h-11 min-w-0 items-center justify-between gap-3 px-4 py-2 hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-ring sm:py-3"
               >
                 <span className="min-w-0 text-sm font-semibold text-foreground">
                   {t(`dashboard.inmateReporter.${state}`)}
                 </span>
-                <span className="shrink-0 font-mono text-xl font-bold text-primary tabular-nums">
+                <bdi dir="ltr" className="shrink-0 text-lg font-semibold text-primary-text tabular-nums">
                   {facetsQuery.isSuccess ? count : '–'}
-                </span>
+                </bdi>
               </Link>
             ))}
           </div>
         </section> : null}
 
-        {canViewBooks ? <div className="grid gap-5 lg:grid-cols-2">
+        {canViewBooks ? <div className="grid items-start gap-4 lg:grid-cols-2">
           <ReportSection state="pending" role={role} />
           <ReportSection state="approved" role={role} />
         </div> : null}

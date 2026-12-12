@@ -17,8 +17,8 @@ export function MyDraftsWidget({ tier }: WidgetProps): React.JSX.Element {
   return (
     <WidgetFrame title={t('dashboard.widgets.drafts.title')} viewAllTo={DRAFTS_URL} compact={tier === 'glance'}>
       {query.isPending || query.isError || !records ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
-        <Link to={DRAFTS_URL} className={`${INLINE_LINK} ${BIG_NUMBER} w-fit shrink-0`}><bdi dir="ltr">{records.drafts}</bdi></Link>
         {records.drafts === 0 ? <WidgetEmpty message={t('dashboard.widgets.drafts.empty')} to={has('documents.generate') ? '/services' : DRAFTS_URL} action={t(has('documents.generate') ? 'dashboard.widgets.drafts.emptyAction' : 'dashboard.widgets.recordsAction')} /> : <>
+          <Link to={DRAFTS_URL} className={`${INLINE_LINK} ${BIG_NUMBER} w-fit shrink-0`}><bdi dir="ltr">{records.drafts}</bdi></Link>
           <p className="shrink-0 truncate pt-2 text-[0.75em] text-muted-foreground" title={t('dashboard.widgets.drafts.continue')}>{t('dashboard.widgets.drafts.continue')}</p>
           {tier !== 'glance' && <Link to={DRAFTS_URL} className={`${INLINE_LINK} shrink-0 truncate pt-2 text-[0.75em] text-primary`} title={t('dashboard.widgets.drafts.action')}>{t('dashboard.widgets.drafts.action')}</Link>}
         </>}
