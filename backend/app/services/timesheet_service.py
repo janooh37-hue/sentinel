@@ -68,6 +68,7 @@ from app.db.models import (
     TimesheetStartAck,
     User,
 )
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import EMPLOYEE_STATUS_LOANED, WORKING_STATUSES
 from app.schemas.timesheet import TimesheetRosterAssignmentWrite
 from app.services.employee_status_history import KIND_APPLIED, KIND_CHANGED, KIND_IMPORTED
@@ -1218,6 +1219,35 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
     )
 
 
+def build_sheets(db: Session, year: int, month: int) -> dict[str, MonthGrid]:
+    """Both workbooks of one month, keyed by sheet."""
+
+    return {sheet: build_month(db, year, month, sheet=sheet) for sheet in SHEETS}
+
+
+def require_unblocked(grids: Mapping[str, MonthGrid]) -> None:
+    """Refuse a month whose workbooks still carry blocking issues, naming each one."""
+
+    blocked_sheets = ", ".join(sorted(sheet for sheet, grid in grids.items() if grid.blocking))
+    if not blocked_sheets:
+        return
+    raise ValidationFailedError(
+        "TIMESHEET_BLOCKED",
+        f"Fix the blocking issues on the following sheet(s) before downloading: {blocked_sheets}.",
+        blocking=[
+            {
+                "sheet": sheet,
+                "employee_id": issue.employee_id,
+                "kind": issue.kind,
+                "detail": issue.detail,
+                "count": issue.count,
+            }
+            for sheet, grid in grids.items()
+            for issue in grid.blocking
+        ],
+    )
+
+
 # --------------------------------------------------------------------------- #
 # the catalog
 # --------------------------------------------------------------------------- #
@@ -1355,9 +1385,38 @@ def reorder_designations(db: Session, ids: list[int]) -> None:
 # --------------------------------------------------------------------------- #
 
 
+def _hold_write_lock(db: Session) -> bool:
+    """Take SQLite's write lock before the reads it protects, and read fresh under it.
+
+    pysqlite defers ``BEGIN`` to the first write, so a check made before then
+    reads a month that another connection may seal, or edit, before this one
+    writes. ``BEGIN IMMEDIATE`` makes the check and the write one serial step;
+    expiring the session drops rows it cached before the lock, which
+    ``expire_on_commit=False`` would otherwise serve as current. Pending changes
+    are flushed first so the expiry cannot discard them.
+
+    Returns whether this call opened the transaction, which is exactly when the
+    caller may roll it back.
+    """
+
+    db.flush()
+    owned = begin_immediate_if_idle(db)
+    db.expire_all()
+    return owned
+
+
 def _require_open(db: Session, year: int, month: int) -> None:
+    """Refuse an edit to a sealed month, holding the write lock through the edit.
+
+    The lock is what stops a seal from landing between this check and the
+    caller's write; it is released by the caller's commit.
+    """
+
+    owned = _hold_write_lock(db)
     period = _period(db, year, month)
     if period is not None and period.closed_at is not None:
+        if owned:
+            db.rollback()
         raise ConflictError(
             "TIMESHEET_CLOSED",
             "Month is closed. Reopen it before editing.",
@@ -1688,55 +1747,86 @@ def _clear_snapshot(db: Session, period: TimesheetPeriod) -> None:
     db.flush()
 
 
-def close_month(db: Session, year: int, month: int, *, user_id: int | None = None) -> None:
-    """Freeze both workbooks for the month.
+def close_month(
+    db: Session,
+    year: int,
+    month: int,
+    *,
+    user_id: int | None = None,
+    expected: Mapping[str, MonthGrid] | None = None,
+) -> dict[str, MonthGrid]:
+    """Check and freeze both workbooks for the month as one serial step.
 
     Both sheets, not just the requested one: the drivers workbook is downloaded
     separately and would render empty after a close that only snapshotted the
-    main roster. Already closed is a no-op — the first download owns the seal and
-    every later one has to reproduce it.
+    main roster. Both are read under the write lock, so the rows sealed are the
+    rows checked, and an edit that passed :func:`_require_open` has committed
+    before they are read.
+
+    A blocked month raises ``TIMESHEET_BLOCKED`` and seals nothing. Already
+    closed is a no-op: the first seal owns both snapshots and every later
+    download has to reproduce it. ``expected`` is what a caller already rendered;
+    when the fresh read differs from it, nothing is sealed, so a workbook is never
+    handed out under a seal holding other rows.
+
+    Returns the grids read under the lock. They are the winning seal's when
+    ``closed_at`` is set, and were sealed by this call only when the month was
+    open and they equal ``expected`` (or ``expected`` was not given).
     """
 
-    period = _period(db, year, month)
-    if period is not None and period.closed_at is not None:
-        return
+    owned = _hold_write_lock(db)
+    try:
+        grids = build_sheets(db, year, month)
+        require_unblocked(grids)
+        already_closed = grids[SHEETS[0]].closed_at is not None
+        if already_closed or (expected is not None and grids != expected):
+            if owned:
+                db.rollback()
+            return grids
 
-    grids = {sheet: build_month(db, year, month, sheet=sheet) for sheet in SHEETS}
+        period = _period(db, year, month)
+        if period is None:
+            period = TimesheetPeriod(year=year, month=month, post_count=DEFAULT_POST_COUNT)
+            db.add(period)
+            db.flush()
+        _clear_snapshot(db, period)
 
-    if period is None:
-        period = TimesheetPeriod(year=year, month=month, post_count=DEFAULT_POST_COUNT)
-        db.add(period)
-        db.flush()
-    _clear_snapshot(db, period)
-
-    for sheet, grid in grids.items():
-        for row in grid.rows:
-            db.add(
-                TimesheetSnapshotRow(
-                    period_id=period.id,
-                    employee_id=row.employee_id,
-                    row_no=row.row_no,
-                    name_en=row.name_en,
-                    nationality_en=row.nationality_en,
-                    designation_en=row.designation_en,
-                    designation_ar=row.designation_ar,
-                    rank_order=row.rank_order,
-                    sheet=sheet,
-                    codes=list(row.codes),
-                    stat_codes=list(row.stat_codes),
-                    stat_block=row.stat_block,
+        for sheet, grid in grids.items():
+            for row in grid.rows:
+                db.add(
+                    TimesheetSnapshotRow(
+                        period_id=period.id,
+                        employee_id=row.employee_id,
+                        row_no=row.row_no,
+                        name_en=row.name_en,
+                        nationality_en=row.nationality_en,
+                        designation_en=row.designation_en,
+                        designation_ar=row.designation_ar,
+                        rank_order=row.rank_order,
+                        sheet=sheet,
+                        codes=list(row.codes),
+                        stat_codes=list(row.stat_codes),
+                        stat_block=row.stat_block,
+                    )
                 )
-            )
-    period.closed_at = _utcnow()
-    period.closed_by = user_id
-    db.commit()
+        period.closed_at = _utcnow()
+        period.closed_by = user_id
+        db.commit()
+    except BaseException:
+        if owned:
+            db.rollback()
+        raise
+    return grids
 
 
 def reopen_month(db: Session, year: int, month: int, *, user_id: int | None = None) -> None:
     """Break the seal and go back to live recomputation."""
 
+    owned = _hold_write_lock(db)
     period = _period(db, year, month)
     if period is None or period.closed_at is None:
+        if owned:
+            db.rollback()
         return
     _clear_snapshot(db, period)
     period.closed_at = None
