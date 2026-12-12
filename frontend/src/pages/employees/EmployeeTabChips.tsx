@@ -1,10 +1,9 @@
 /**
- * Pill-chip tab bar for the Employee Detail page.
- *
- * Replaces the old underline EmployeeDetailTabs; chips are rounded-full pills.
- * The profile chip shows a warning-tinted badge when missing fields > 0.
+ * Manual activation keeps arrow navigation from loading unrelated panels
+ * or closing an editor. Enter and Space activate the focused button.
  */
 
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type Tab =
@@ -63,14 +62,44 @@ export function EmployeeTabChips({
   showUniform = false,
   showArmory = false,
 }: Props): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const list = useRef<HTMLDivElement>(null)
+  const [focused, setFocused] = useState<Tab | null>(null)
+  const tabs = ORDER.filter((tab) => (tab !== 'uniform' || showUniform) && (tab !== 'armory' || showArmory))
+  const tabStop = focused && tabs.includes(focused) ? focused : active
+
+  useLayoutEffect(() => {
+    const bar = list.current
+    if (bar && bar.scrollWidth > bar.clientWidth) {
+      bar.querySelector('[tabindex="0"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [tabStop, i18n.language])
+
+  function moveFocus(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const rtl = (document.documentElement.dir || i18n.dir()) === 'rtl'
+    let next: number
+    switch (event.key) {
+      case 'Home': next = 0; break
+      case 'End': next = tabs.length - 1; break
+      case 'ArrowLeft': next = index + (rtl ? 1 : -1); break
+      case 'ArrowRight': next = index + (rtl ? -1 : 1); break
+      default: return
+    }
+    event.preventDefault()
+    list.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[(next + tabs.length) % tabs.length]?.focus()
+  }
 
   return (
     <div
-      className="mb-4 flex flex-nowrap gap-2 overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible md:pb-0"
+      ref={list}
+      className="mb-4 flex flex-nowrap gap-1 overflow-x-auto border-b border-hairline pb-2 [scrollbar-width:none] md:flex-wrap md:overflow-visible"
       role="tablist"
+      aria-label={t('employees.lookup.fileTitle')}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null)
+      }}
     >
-      {ORDER.filter((tab) => (tab !== 'uniform' || showUniform) && (tab !== 'armory' || showArmory)).map((tab) => {
+      {tabs.map((tab, index) => {
         const isActive = active === tab
 
         let badge: string | number | null = null
@@ -87,13 +116,18 @@ export function EmployeeTabChips({
           <button
             key={tab}
             role="tab"
+            id={`employee-tab-${tab}`}
+            aria-controls="employee-tab-panel"
             aria-selected={isActive}
+            tabIndex={tabStop === tab ? 0 : -1}
             type="button"
+            onFocus={() => setFocused(tab)}
+            onKeyDown={(event) => moveFocus(event, index)}
             onClick={() => onChange(tab)}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-[0.82em] font-semibold transition-colors pointer-coarse:min-h-[44px] ${
+            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-[0.84em] font-semibold transition-colors focus-visible:outline-none! focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-9 pointer-coarse:min-h-11 ${
               isActive
-                ? 'bg-primary text-primary-foreground'
-                : 'border border-border bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                ? 'bg-primary-soft text-primary-text underline decoration-2 underline-offset-4'
+                : 'text-muted-foreground hover:bg-surface hover:text-foreground'
             }`}
           >
             {t(
@@ -103,13 +137,10 @@ export function EmployeeTabChips({
             )}
             {badge !== null && (
               <span
-                className={
-                  tab === 'profile' && !isActive
-                    ? 'rounded-full bg-warning/15 px-1 text-[0.85em] font-medium text-warning'
-                    : isActive
-                      ? 'text-[0.85em] font-medium opacity-75'
-                      : 'text-[0.85em] font-medium text-muted-foreground'
-                }
+                dir="ltr"
+                className={tab === 'profile'
+                  ? 'rounded-md bg-warning-soft px-1.5 text-xs font-semibold tabular-nums text-warning'
+                  : 'text-xs font-medium tabular-nums'}
               >
                 {badge}
               </span>

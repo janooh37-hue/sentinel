@@ -10,6 +10,7 @@ import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type EmployeeListItem, type OrgNodeRead } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -267,14 +268,18 @@ export function MobileOrgList({
             className="min-h-[44px] w-full rounded-xl border border-border bg-surface ps-9 pe-3 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
-        <div className="px-1 text-xs text-muted-foreground">
-          {t('dutyLocations.rail.totalAssigned', {
-            assigned: totalAssigned,
-            total: totalEmployees,
-          })}
+        <div className="flex flex-wrap gap-x-4 px-1 text-sm tabular-nums text-muted-foreground">
+          <span>{t('dutyLocations.rail.totalAssigned', { assigned: totalAssigned, total: totalEmployees })}</span>
+          <span>{t('dutyLocations.rail.unassignedCount', { count: totalEmployees - totalAssigned })}</span>
         </div>
       </div>
 
+      {treeQuery.isError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 py-4 text-sm text-destructive-text">
+          {t('employees.orgTree.loadError')}
+          <Button variant="secondary" onClick={() => void treeQuery.refetch()}>{t('common.retry')}</Button>
+        </div>
+      ) : (
       <div className="space-y-2.5">
         {units.map((unit) => {
           const unitOrgNodes = nodesByUnit.get(unit.key) ?? []
@@ -369,6 +374,7 @@ export function MobileOrgList({
           )
         })}
       </div>
+      )}
     </div>
   )
 }
