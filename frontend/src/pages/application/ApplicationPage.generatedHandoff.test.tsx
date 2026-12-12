@@ -1,3 +1,4 @@
+import { createContext } from 'react'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -16,7 +17,7 @@ import { api, ApiError } from '@/lib/api'
 import { ApplicationPage } from './ApplicationPage'
 import { messageTemplatesApi } from '@/lib/messageTemplates'
 import type * as MessageTemplatesModule from '@/lib/messageTemplates'
-import { clearDraft } from '@/lib/formDrafts'
+import { clearDraft, loadDraft } from '@/lib/formDrafts'
 
 const jobStatusState = vi.hoisted(() => ({
   handlers: new Map<string, (job: JobStatusResponse) => void>(),
@@ -62,6 +63,9 @@ vi.mock('@/lib/messageTemplates', async (importOriginal) => {
     },
   }
 })
+vi.mock('@/lib/authContext', () => ({
+  AuthContext: createContext({ user: { id: 8, role: 'operator' } }),
+}))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ capabilities: new Set(), isLoading: false, has: () => true }),
 }))
@@ -69,11 +73,19 @@ vi.mock('@/lib/applicationFormSchema', () => ({
   buildZodSchema: () => z.object({}).passthrough(),
 }))
 vi.mock('./JobStatus', () => ({
-  JobStatus: ({ jobId, onDone, onFailed, onPollingStopped }: { jobId: string; onDone: (job: JobStatusResponse) => void; onFailed: (job: JobStatusResponse) => void; onPollingStopped: () => void }) => {
+  JobStatus: ({ jobId, onDone, onFailed, onPollingStopped, onExitPreview }: {
+    jobId: string
+    onDone: (job: JobStatusResponse) => void
+    onFailed: (job: JobStatusResponse) => void
+    onPollingStopped: () => void
+    onExitPreview?: () => void
+  }) => {
     jobStatusState.handlers.set(jobId, onDone)
     jobStatusState.failures.set(jobId, onFailed)
     jobStatusState.stopped.set(jobId, onPollingStopped)
-    return <div data-testid={`job-status-${jobId}`} />
+    return <div data-testid={`job-status-${jobId}`}>
+      {onExitPreview && <button onClick={onExitPreview}>Stop waiting for preview</button>}
+    </div>
   },
 }))
 vi.mock('@/components/application/TemplateForm', () => ({
@@ -81,6 +93,7 @@ vi.mock('@/components/application/TemplateForm', () => ({
     return (
       <div data-testid="template-form">
         {['General Book', 'Report'].includes(templateId) && <input aria-label="Subject" {...form.register('subject')} />}
+        {templateId === 'Demo' && <input aria-label="Notes" {...form.register('notes')} />}
         <button type="button" onClick={() => onClassificationChange('5/1')}>Set classification</button>
       </div>
     )
@@ -100,7 +113,9 @@ vi.mock('@/components/application/AttachmentsBlock', () => ({
   ),
 }))
 vi.mock('./EmployeeHeader', () => ({
-  EmployeeHeader: () => <div data-testid="employee-header" />,
+  EmployeeHeader: ({ onSelect }: { onSelect: (id: string) => void }) => (
+    <button type="button" onClick={() => onSelect('G2')}>Switch employee</button>
+  ),
 }))
 vi.mock('@/lib/formDrafts', () => ({
   clearAllDrafts: vi.fn(),
@@ -215,6 +230,65 @@ afterEach(() => {
 })
 
 describe('ApplicationPage generated handoff reset', () => {
+  it('returns from an unreachable preview without losing fields or submitting again', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Keep this')
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((b) => b.getAttribute('type') === 'submit')!)
+    await user.click(await screen.findByRole('button', { name: 'Stop waiting for preview' }))
+    expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Keep this')
+    expect(mockedApi.generateDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['/services/demo', 8, true],
+    ['/services/demo', 11, false],
+    ['/services/demo?employee_id=G1', 8, false],
+  ] as const)('resumes the picker selection only for its operator and employee (%s, %s)', async (route, owner, resume) => {
+    vi.mocked(loadDraft).mockReturnValueOnce({
+      __ownerId: owner, __employeeId: 'G2', notes: 'In progress',
+      __attachments: { slots: {}, extras: [{ kind: 'staged', token: 'upload-token', filename: 'work.pdf', size: 42 }] },
+    })
+    renderPage(route)
+    expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue(resume ? 'In progress' : '')
+    expect(screen.getByRole('button', { name: `Add test attachment (${resume ? 1 : 0})` })).toBeVisible()
+    if (resume) {
+      await userEvent.click(screen.getAllByRole('button', { name: 'Preview' }).find((b) => b.getAttribute('type') === 'submit')!)
+      await waitFor(() => expect(mockedApi.generateDocument).toHaveBeenCalledWith(expect.objectContaining({ employee_id: 'G2' })))
+      expect(mockedApi.generateDocument.mock.calls[0][0].fields).not.toHaveProperty('__ownerId')
+    }
+  })
+
+  it.each(['fields', 'attachment', 'employee', 'new form'])('does not save the old preview after changing %s', async (change) => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Private details')
+    await user.click(screen.getByRole('button', { name: 'Add test attachment (0)' }))
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!)
+    await waitFor(() => expect(jobStatusState.handlers.has('job-1')).toBe(true))
+    await act(async () => jobStatusState.handlers.get('job-1')?.(completedPreviewJob('job-1')))
+    expect(await screen.findByText('evidence.pdf')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: change === 'new form' ? 'New form' : 'Edit fields' }))
+    if (change === 'fields') await user.type(screen.getByRole('textbox', { name: 'Notes' }), ' updated')
+    if (change === 'attachment') await user.click(screen.getByRole('button', { name: 'Add test attachment (1)' }))
+    if (change === 'employee') await user.click(screen.getByRole('button', { name: 'Switch employee' }))
+    if (change === 'new form' || change === 'employee') {
+      expect(await screen.findByRole('button', { name: 'Add test attachment (0)' })).toBeVisible()
+      expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('')
+    }
+    expect(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'button')).toBeDisabled()
+    expect(mockedApi.generateDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries a failed form schema in place', async () => {
+    mockedApi.getTemplateFields.mockRejectedValueOnce(new Error('Offline'))
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: i18n.t('common.retry') }))
+    expect(await screen.findByTestId('template-form')).toBeVisible()
+    expect(mockedApi.getTemplateFields).toHaveBeenCalledTimes(2)
+  })
+
   it('includes staged attachments in Preview and reuses the same specs on Save', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -252,7 +326,7 @@ describe('ApplicationPage generated handoff reset', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Subject' }), 'Package subject')
     await user.click(screen.getByRole('button', { name: 'Set classification' }))
     await user.click(screen.getByRole('button', { name: 'Add test attachment (0)' }))
-    await user.click(screen.getByRole('button', { name: en.books.word.createAndOpen }))
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
 
     await waitFor(() => expect(mockedApi.createWordBook).toHaveBeenCalledWith(expect.objectContaining({
       subject: 'Package subject',
@@ -280,7 +354,7 @@ describe('ApplicationPage generated handoff reset', () => {
     renderPage(`/services/${templateId === 'Report' ? 'report' : 'general_book'}`)
     await user.type(await screen.findByRole('textbox', { name: 'Subject' }), 'Package subject')
     await user.click(screen.getByRole('button', { name: 'Set classification' }))
-    await user.click(screen.getByRole('button', { name: en.books.word.createAndOpen }))
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
 
     expect(mockedApi.createWordBook).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith(i18n.t('application.attachments.requiredHint', { slot: 'Proof' }))
@@ -469,26 +543,30 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(screen.queryByTestId('saved-actions')).not.toBeInTheDocument()
   })
 
-  it('settles the same save toast with a network warning when polling gives up', async () => {
+  it('retains the pending save through an interruption and settles without regenerating', async () => {
     const user = userEvent.setup()
     renderPage()
     await startPendingSave(user)
 
     await act(async () => jobStatusState.stopped.get('job-2')?.())
+    expect(screen.queryByRole('button', { name: 'Stop waiting for preview' })).toBeNull()
 
-    expect(toast.warning).toHaveBeenCalledWith(en.errors.network, { id: 'loading-toast' })
-    expect(toast.error).not.toHaveBeenCalled()
-    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith(en.application.jobStatus.unknown, { id: 'loading-toast' })
     expect(clearDraft).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Fields' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'New form' })).toBeNull()
+    await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
+    expect(await screen.findByTestId('saved-actions')).toHaveTextContent('saved:42')
+    expect(mockedApi.generateDocument).toHaveBeenCalledTimes(2)
+    expect(clearDraft).toHaveBeenCalledWith('Demo')
   })
 
-  it.each(['edit fields', 'new form', 'unmount'])('dismisses the pending save toast on %s', async (action) => {
+  it('dismisses the pending save toast on unmount', async () => {
     const user = userEvent.setup()
     const view = renderPage()
     await startPendingSave(user)
 
-    if (action === 'unmount') view.unmount()
-    else await user.click(screen.getByRole('button', { name: action === 'edit fields' ? /^Edit fields$/ : /^New form$/ }))
+    view.unmount()
 
     expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith('loading-toast')
     expect(toast.error).not.toHaveBeenCalled()

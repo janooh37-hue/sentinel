@@ -21,7 +21,7 @@
  * ViolationCheckboxesField.
  */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { usePickerList } from './usePickerList'
 import { Controller, useFormContext } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
@@ -44,18 +44,7 @@ export function ViolationComboField({
   const isAr = i18n.language.startsWith('ar')
   const label = isAr ? label_ar : label_en
 
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const listboxId = useId()
-  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Clear any pending blur-close timeout on unmount (avoid setState-after-unmount).
-  useEffect(
-    () => () => {
-      if (blurTimer.current) clearTimeout(blurTimer.current)
-    },
-    [],
-  )
+  const { query, open, setQuery, listboxId, option, input } = usePickerList()
 
   const {
     control,
@@ -143,24 +132,8 @@ export function ViolationComboField({
                   className="flex h-9 w-full rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
                   placeholder={t('application.violationCombo.placeholder')}
                   value={query}
-                  onFocus={() => setOpen(true)}
-                  onBlur={() => {
-                    // Delay so an onMouseDown selection registers before the
-                    // dropdown unmounts.
-                    blurTimer.current = setTimeout(() => setOpen(false), 200)
-                  }}
-                  onChange={(e) => {
-                    setQuery(e.target.value)
-                    if (!open) setOpen(true)
-                  }}
-                  onKeyDown={(e) => {
-                    // Enter adds the typed custom entry when one is offered.
-                    if (e.key === 'Enter' && showAddCustom) {
-                      e.preventDefault()
-                      add(query.trim())
-                      setQuery('')
-                    }
-                  }}
+                  ref={field.ref}
+                  {...input}
                 />
                 {open && (
                   <div
@@ -186,9 +159,9 @@ export function ViolationComboField({
                                 role="option"
                                 aria-selected={false}
                                 dir="auto"
-                                className="flex w-full px-3 py-1.5 text-start text-sm hover:bg-muted focus-visible:bg-muted"
-                                onMouseDown={(e) => {
-                                  e.preventDefault()
+                                {...option(it.en)}
+                                className="flex min-h-11 w-full items-center px-3 py-1.5 text-start text-sm hover:bg-surface-tinted data-[active=true]:bg-primary-soft"
+                                onClick={() => {
                                   add(it.display)
                                   setQuery('')
                                 }}
@@ -203,9 +176,10 @@ export function ViolationComboField({
                             type="button"
                             role="option"
                             aria-selected={false}
-                            className="mt-1 flex w-full items-center gap-1.5 border-t border-hairline px-3 py-1.5 text-start text-sm text-primary hover:bg-muted focus-visible:bg-muted"
-                            onMouseDown={(e) => {
-                              e.preventDefault()
+                            {...option('add')}
+                            data-custom
+                            className="mt-1 flex min-h-11 w-full items-center gap-1.5 border-t px-3 py-1.5 text-start text-sm text-primary-text hover:bg-surface-tinted data-[active=true]:bg-primary-soft"
+                            onClick={() => {
                               add(query.trim())
                               setQuery('')
                             }}
