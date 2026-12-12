@@ -26,7 +26,8 @@ from __future__ import annotations
 import calendar
 import json
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from itertools import chain, repeat
@@ -68,6 +69,7 @@ from app.db.models import (
     TimesheetStartAck,
     User,
 )
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import EMPLOYEE_STATUS_LOANED, WORKING_STATUSES
 from app.schemas.timesheet import TimesheetRosterAssignmentWrite
 from app.services.employee_status_history import KIND_APPLIED, KIND_CHANGED, KIND_IMPORTED
@@ -1218,24 +1220,44 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
     )
 
 
-def build_sheets(db: Session, year: int, month: int) -> dict[str, MonthGrid]:
-    """Both workbooks of one month, keyed by sheet, read from one database snapshot.
+@contextmanager
+def _read_snapshot(db: Session) -> Iterator[None]:
+    """Keep every read inside the block on one database snapshot.
 
-    pysqlite runs a SELECT outside a transaction on its own, so a reopen or an
-    edit committed between two of the reads would pair a seal with an emptied
-    snapshot, or one sheet's rows with the other's state. A deferred ``BEGIN``
-    keeps every read on the snapshot the first one saw (under WAL, without
-    blocking writers) and is ended before returning, so nothing is held while
-    a workbook renders. Inside a caller's transaction the reads already share
-    it, and that transaction is left alone.
+    pysqlite runs a SELECT outside a transaction on its own, so each read would
+    otherwise see whatever was committed just before it. On an idle connection a
+    deferred ``BEGIN`` pins the snapshot the first read sees (under WAL, without
+    blocking writers), and is ended on leaving so nothing is held while a
+    workbook renders. Rows the session cached earlier are expired so they are
+    read from that snapshot too; pending changes are flushed first so the expiry
+    cannot discard them. Inside a caller's transaction, including the seal's
+    write lock, the reads already share it and it is left alone.
     """
 
-    owned = _begin_if_idle(db, "BEGIN")
+    db.flush()
+    driver_connection = db.connection().connection.driver_connection
+    owned = getattr(driver_connection, "in_transaction", None) is False
+    if owned:
+        db.execute(text("BEGIN"))
+        db.expire_all()
     try:
-        return {sheet: build_month(db, year, month, sheet=sheet) for sheet in SHEETS}
+        yield
     finally:
         if owned:
             db.commit()  # read-only: this only releases the snapshot
+
+
+def build_sheets(db: Session, year: int, month: int) -> dict[str, MonthGrid]:
+    """Both workbooks of one month, keyed by sheet, read from one database snapshot.
+
+    One snapshot for every read of both, so a reopen committed between reading
+    ``closed_at`` and the frozen rows cannot hand back a seal with no rows, and
+    an edit committed between the two builds cannot pair one sheet's rows with
+    the other's state.
+    """
+
+    with _read_snapshot(db):
+        return {sheet: build_month(db, year, month, sheet=sheet) for sheet in SHEETS}
 
 
 def require_unblocked(grids: Mapping[str, MonthGrid]) -> None:
@@ -1398,36 +1420,24 @@ def reorder_designations(db: Session, ids: list[int]) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _begin_if_idle(db: Session, statement: str) -> bool:
-    """Open a transaction with ``statement`` unless one is open, then read fresh.
-
-    Expiring the session drops rows it cached before the transaction, which
-    ``expire_on_commit=False`` would otherwise serve as current. Pending changes
-    are flushed first so the expiry cannot discard them; a flush that wrote has
-    opened the transaction itself, which then stays the caller's.
-
-    Returns whether this call opened the transaction, which is exactly when the
-    caller may end it.
-    """
-
-    db.flush()
-    driver_connection = db.connection().connection.driver_connection
-    owned = getattr(driver_connection, "in_transaction", True) is False
-    if owned:
-        db.execute(text(statement))
-    db.expire_all()
-    return owned
-
-
 def _hold_write_lock(db: Session) -> bool:
-    """Take SQLite's write lock before the reads it protects.
+    """Take SQLite's write lock before the reads it protects, and read fresh under it.
 
     pysqlite defers ``BEGIN`` to the first write, so a check made before then
     reads a month that another connection may seal, or edit, before this one
-    writes. ``BEGIN IMMEDIATE`` makes the check and the write one serial step.
+    writes. ``BEGIN IMMEDIATE`` makes the check and the write one serial step;
+    expiring the session drops rows it cached before the lock, which
+    ``expire_on_commit=False`` would otherwise serve as current. Pending changes
+    are flushed first so the expiry cannot discard them.
+
+    Returns whether this call opened the transaction, which is exactly when the
+    caller may roll it back.
     """
 
-    return _begin_if_idle(db, "BEGIN IMMEDIATE")
+    db.flush()
+    owned = begin_immediate_if_idle(db)
+    db.expire_all()
+    return owned
 
 
 def _require_open(db: Session, year: int, month: int) -> None:
