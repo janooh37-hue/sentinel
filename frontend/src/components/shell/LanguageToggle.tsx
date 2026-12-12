@@ -5,10 +5,11 @@
  * action is unambiguous (`English` when currently AR, `العربية` when EN).
  */
 
+import { Languages } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export function LanguageToggle(): React.JSX.Element {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const toggle = (): void => {
     void i18n.changeLanguage(isAr ? 'en' : 'ar')
@@ -19,10 +20,11 @@ export function LanguageToggle(): React.JSX.Element {
       type="button"
       onClick={toggle}
       className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[0.9em] transition-colors hover:bg-surface-tinted pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:justify-center"
-      aria-label={isAr ? 'Switch to English' : 'Switch to Arabic'}
+      aria-label={t('nav.switchLanguage')}
+      title={t('nav.switchLanguage')}
     >
-      <span aria-hidden>🌐</span>
-      <span data-topnav-language-label>{isAr ? 'العربية' : 'English'}</span>
+      <Languages aria-hidden className="size-[1.2em] shrink-0" />
+      <span data-topnav-language-label lang={isAr ? 'en' : 'ar'}>{t('auth.langToggle')}</span>
     </button>
   )
 }

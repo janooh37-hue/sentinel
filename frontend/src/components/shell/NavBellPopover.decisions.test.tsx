@@ -31,11 +31,11 @@ vi.mock('@/lib/useCapabilities', () => ({
 }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ isAdmin: false }) }))
 vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: () => ({ data: undefined }) }))
-vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({ useAwaitingReturnCount: () => 0 }))
-vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({ useFlagCount: () => 0 }))
+vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({ useAwaitingReturnCount: () => ({ data: { count: 0 } }) }))
+vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({ useFlagCount: () => ({ data: { count: 0 } }) }))
 vi.mock('@/pages/scanBack/useScanBack', () => ({ useScanBack: () => ({ count: 0 }) }))
-vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({ useScanInboxCount: () => 0 }))
-vi.mock('@/pages/books/useInboxCount', () => ({ useInboxCount: () => 0 }))
+vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({ useScanInboxCount: () => ({ data: { total: 0 } }) }))
+vi.mock('@/pages/books/useInboxCount', () => ({ useInboxSummary: () => ({ data: { unread: 0 } }) }))
 vi.mock('@/pages/application/statistics/useInmateRegister', () => ({ useInmateAwaitingClose: () => ({ data: { count: 0, months: [] } }) }))
 
 function notice(overrides: Partial<DecisionNotice> = {}): DecisionNotice {
@@ -76,6 +76,17 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [], total_unread: 0 })
   vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [notice()], total: 1 })
+})
+
+it('distinguishes an unavailable decision feed from a successful empty inbox and retries only that feed', async () => {
+  vi.mocked(api.getDecisionNotices).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [], total: 0 })
+  renderBell()
+  await userEvent.click(screen.getByRole('button', { name: /Notifications/ }))
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.queryByText('No unread notifications')).not.toBeInTheDocument()
+  await userEvent.click(retry)
+  expect(await screen.findByText('No unread notifications')).toBeVisible()
+  expect(api.getLedgerUnreadRecent).toHaveBeenCalledOnce()
 })
 
 it.each([false, true])('shows verdict and reference, counts the decision and marks its pinned record seen on click (phone=%s)', async (phone) => {
