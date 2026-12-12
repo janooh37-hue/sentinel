@@ -1420,6 +1420,41 @@ def test_the_seal_rereads_rows_the_closing_session_already_holds(editor_and_clos
     assert closer.query(TimesheetSnapshotRow).count() == 0
 
 
+_COMMITS_MID_READ = {
+    # A reopen between reading ``closed_at`` and the frozen rows empties the seal.
+    "reopen": (True, "_sealed_rows", lambda db: svc.reopen_month(db, 2026, 7)),
+    # A post count moved after the main sheet is read reaches only the drivers sheet.
+    "post_count": (False, "_live_rows", lambda db: svc.set_post_count(db, 2026, 7, 1)),
+}
+
+
+@pytest.mark.parametrize("commit", list(_COMMITS_MID_READ))
+def test_both_sheets_come_from_one_snapshot_while_another_session_commits(
+    editor_and_closer, monkeypatch, commit
+):
+    editor, closer = editor_and_closer
+    sealed, read_step, apply = _COMMITS_MID_READ[commit]
+    if sealed:
+        svc.close_month(closer, 2026, 7)
+    before = svc.build_sheets(closer, 2026, 7)
+    step = getattr(svc, read_step)
+    committed: list[bool] = []
+
+    def commit_once_then_read(*args, **kwargs):
+        if not committed:
+            apply(editor)
+            committed.append(True)
+        return step(*args, **kwargs)
+
+    monkeypatch.setattr(svc, read_step, commit_once_then_read)
+    during = svc.build_sheets(closer, 2026, 7)
+    monkeypatch.undo()
+
+    assert committed
+    assert during == before
+    assert svc.build_sheets(closer, 2026, 7) != before  # the commit itself landed
+
+
 def _supervise_g1001(db):
     supervisor = db.query(TimesheetDesignation).filter_by(name_en="Security Supervisor").one()
     svc.set_roster_assignments(
