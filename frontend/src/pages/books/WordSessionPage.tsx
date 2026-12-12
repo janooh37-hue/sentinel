@@ -1,16 +1,18 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
+import { AuthContext } from '@/lib/authContext'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { SavedRecordActions } from '@/components/books/SavedRecordActions'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { booksLedgerHref, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
 import { WordSteps } from './WordSteps'
 
 const DocPdfCanvas = lazy(() => import('@/pages/application/DocPdfCanvas'))
@@ -23,6 +25,8 @@ export function WordSessionPage(): React.JSX.Element {
   const locale = i18n.language.startsWith('ar') ? 'ar-AE' : 'en-GB'
   const { has } = useCapabilities()
   const qc = useQueryClient()
+  // Set only when this session was started by New book on the Ledger Books desk.
+  const ledgerReturn = readLedgerReturn(useLocation().state, has, useContext(AuthContext)?.user)
   const [discardOpen, setDiscardOpen] = useState(false)
   const [opened, setOpened] = useState(false)
   const [templateAction, setTemplateAction] = useState<'save' | 'new' | null>(null)
@@ -42,6 +46,8 @@ export function WordSessionPage(): React.JSX.Element {
       void qc.invalidateQueries({ queryKey: ['books'] })
       void qc.invalidateQueries({ queryKey: ['word-session', bookId] })
       toast.success(t('books.word.finished'), { id: toastId, reference: book.ref_number })
+      // Back on the desk the finished book is open, ready to forward or file.
+      if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn, book.id), { replace: true })
     },
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId, reference: bookQuery.data?.ref_number }),
   })
@@ -84,7 +90,12 @@ export function WordSessionPage(): React.JSX.Element {
   })
   const preparer = preparerQuery.data
   const preparerPosition = preparer && (isAr ? preparer.position_ar || preparer.position : preparer.position)
-  const goBack = () => { if (window.history.state?.idx > 0) navigate(-1); else navigate('/books') }
+  // From the desk the Word page replaced the form, so the entry under it is the desk place itself.
+  const goBack = () => {
+    if (window.history.state?.idx > 0) navigate(-1)
+    else if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
+    else navigate('/books')
+  }
   const discardMutation = useMutation({
     mutationFn: () => api.discardWordSession(bookId),
     onSuccess: (book) => {

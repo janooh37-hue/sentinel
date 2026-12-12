@@ -9,8 +9,9 @@ import type { BookFolderRead, BookRead } from '@/lib/api'
 import type * as ApiModule from '@/lib/api'
 import { useIsMobile } from '@/lib/useIsMobile'
 
-vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 1, role: 'employee' } }) }))
-vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => false }) }))
+const session = vi.hoisted(() => ({ caps: [] as string[], scopedRole: null as string | null }))
+vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 1, role: 'employee', scoped_role: session.scopedRole } }) }))
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (capability: string) => session.caps.includes(capability) }) }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: vi.fn(() => false) }))
 vi.mock('@/pages/books/RecordPaperViewer', () => ({
   default: ({ papers }: { papers: { url: string }[] }) => <div role="document" data-url={papers[0]?.url} />,
@@ -45,7 +46,12 @@ const FOLDER: BookFolderRead = {
 function RouterControls(): React.JSX.Element {
   const location = useLocation()
   const navigate = useNavigate()
-  return <><output aria-label="URL">{location.search}</output><button onClick={() => navigate(-1)}>Browser Back</button></>
+  return <>
+    <output aria-label="URL">{location.search}</output>
+    <output aria-label="Path">{location.pathname}</output>
+    <output aria-label="Router state">{JSON.stringify(location.state)}</output>
+    <button onClick={() => navigate(-1)}>Browser Back</button>
+  </>
 }
 
 function mount(url = '/ledger?tab=books'): QueryClient {
@@ -54,6 +60,8 @@ function mount(url = '/ledger?tab=books'): QueryClient {
   return qc
 }
 beforeEach(() => {
+  session.caps = []
+  session.scopedRole = null
   vi.mocked(useIsMobile).mockReturnValue(false)
   vi.spyOn(api, 'listBooks').mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 })
   vi.spyOn(api, 'listBookFolders').mockResolvedValue([])
@@ -419,6 +427,37 @@ describe('Books routing desk', () => {
     expect(row).toHaveTextContent('Urgent')
     expect(within(row).getByText('Opened by 2 of 3')).toBeInTheDocument()
     expect(within(row).getByText('Done by 1 of 3')).toBeInTheDocument()
+  })
+})
+
+describe('New book from the Books desk', () => {
+  const NEW_BOOK_CAPS = ['books.view', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
+
+  it.each(NEW_BOOK_CAPS)('is not offered without %s', async (missing) => {
+    session.caps = NEW_BOOK_CAPS.filter((capability) => capability !== missing)
+    mount()
+    await screen.findByRole('searchbox', { name: 'Search books' })
+    expect(screen.queryByRole('link', { name: 'New book' })).not.toBeInTheDocument()
+  })
+
+  it('is not offered to a scoped role', async () => {
+    session.caps = NEW_BOOK_CAPS
+    session.scopedRole = 'fleet_reporter'
+    mount()
+    await screen.findByRole('searchbox', { name: 'Search books' })
+    expect(screen.queryByRole('link', { name: 'New book' })).not.toBeInTheDocument()
+  })
+
+  it.each([['desktop', false], ['phone', true]] as const)('opens the General Book service on %s, keeping the folder and sort out of the URL', async (_surface, mobile) => {
+    session.caps = NEW_BOOK_CAPS
+    vi.mocked(useIsMobile).mockReturnValue(mobile)
+    mount('/ledger?tab=books&folder=3&sort=ref')
+    await userEvent.click(await screen.findByRole('link', { name: 'New book' }))
+    expect(screen.getByLabelText('Path')).toHaveTextContent('/services/general_book')
+    expect(screen.getByLabelText('URL')).toBeEmptyDOMElement()
+    expect(JSON.parse(screen.getByLabelText('Router state').textContent ?? '')).toEqual({
+      booksLedgerReturn: { scope: 'incoming', folder: 3, sort: 'ref' },
+    })
   })
 })
 
