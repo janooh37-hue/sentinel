@@ -18,8 +18,8 @@ import { cn } from '@/lib/utils'
 import { ATTENDANCE_CORRECT_CAP } from '@/lib/workforceAttendance'
 
 import type { CorrectionDismissalGuard, CorrectionTarget } from './attendanceCorrectionContext'
-import { invalidateAttendanceQueries, toLocalInput, utcDate } from './attendanceCorrectionForm'
-import { shiftIsoDate } from './attendanceModel'
+import { evidenceTime, invalidateAttendanceQueries, toLocalInput, utcDate } from './attendanceCorrectionForm'
+import { durationText, shiftIsoDate } from './attendanceModel'
 import {
   QUICK_CORRECTION_LEAVE_KINDS,
   QUICK_CORRECTION_REASONS,
@@ -98,6 +98,7 @@ function QuickCorrectionPanel({ target, anchor, onClose, onViewEvidence, onDismi
     refetchOnWindowFocus: false,
   })
   const attendanceCase = caseQuery.data?.data
+  const total = evidenceTime(attendanceCase, caseQuery.dataUpdatedAt)
   const etag = caseQuery.data?.etag ?? ''
   const initial = attendanceCase ? quickCorrectionDraftFromCase(attendanceCase) : null
   const draftState = draftOverride ?? (initial === null ? null : { draft: initial, initial, etag })
@@ -329,6 +330,10 @@ function QuickCorrectionPanel({ target, anchor, onClose, onViewEvidence, onDismi
                           <dd className="mt-0.5 tabular-nums"><bdi dir="ltr">{typeof value === 'string' ? toLocalInput(value).replace('T', ' ') : '—'}</bdi></dd>
                         </div>
                       })}
+                      <div className="col-span-2">
+                        <dt className="text-xs text-muted-foreground">{t('attendance.hours.total')}</dt>
+                        <dd className="font-semibold tabular-nums"><bdi dir="ltr">{durationText(total.minutes)}</bdi>{total.live && ` · ${t('attendance.hours.live')}`}</dd>
+                      </div>
                     </dl>
                   </section>
                   <p className="mt-2 text-xs text-muted-foreground">{t('attendance.quickCorrection.schedule')}{': '}

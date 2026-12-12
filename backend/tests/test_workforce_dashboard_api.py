@@ -891,7 +891,9 @@ def test_snapshot_reports_bilingual_crews_for_current_and_next_shift(
     workforce_api_db.add(bravo_schedule)
     workforce_api_db.flush()
 
-    bravo_employee = _add_employee(workforce_api_db, "G-COVERAGE-C", name="Coverage C")
+    bravo_employee = _add_employee(
+        workforce_api_db, "G-COVERAGE-C", name="Coverage C", duty_unit="السرية الثانية"
+    )
     workforce_api_db.add(
         WorkCrewMembership(
             crew_id=bravo.id,
@@ -1223,6 +1225,9 @@ def test_snapshot_self_exposes_punch_bounds_and_effective_final_out(
         first_at + timedelta(minutes=2) if corrected else NOW - timedelta(hours=2)
     )
     assert block["corrected"] is corrected
+    assert block["grace_minutes"] == 15
+    expected_early = int((case.scheduled_end_at - final_out).total_seconds() // 60) - 15
+    assert block["early_exit_minutes"] == (0 if corrected else expected_early)
     assert block["leave_kind"] is None
 
 
@@ -1467,7 +1472,7 @@ def test_snapshot_on_site_counts_distinct_scoped_people_with_effective_presence(
         ("G-FUTURE", "on_duty", timedelta(hours=10)),
     ]:
         if workforce_api_db.get(Employee, employee_id) is None:
-            _add_employee(workforce_api_db, employee_id, name=employee_id)
+            _add_employee(workforce_api_db, employee_id, name=employee_id, duty_unit="North Gate")
         extra_case = AttendanceCase(
             employee_id=employee_id,
             shift_occurrence_id=case.shift_occurrence_id,
@@ -1475,6 +1480,7 @@ def test_snapshot_on_site_counts_distinct_scoped_people_with_effective_presence(
             shift_code_snapshot=case.shift_code_snapshot,
             organization_snapshot_state="captured",
             department_snapshot="Operations",
+            duty_unit_snapshot="North Gate",
             scheduled_start_at=case.scheduled_start_at + offset,
             scheduled_end_at=case.scheduled_end_at + offset,
             operational_date=TODAY,
@@ -1987,8 +1993,12 @@ def test_snapshot_completeness_counts_scoped_mappings_and_active_schedules_only(
             created_by_user_id=admin.id,
         )
     )
-    active = _add_employee(workforce_api_db, "G-ACTIVE", name="Active insider")
-    _add_employee(workforce_api_db, "G-UNSCHEDULED", name="Unscheduled insider")
+    active = _add_employee(
+        workforce_api_db, "G-ACTIVE", name="Active insider", duty_unit="North Gate"
+    )
+    _add_employee(
+        workforce_api_db, "G-UNSCHEDULED", name="Unscheduled insider", duty_unit="North Gate"
+    )
     _add_employee(workforce_api_db, "G-LEFT", name="Unscheduled leaver", status="Resigned")
     inactive = _add_employee(
         workforce_api_db, "G-RESIGNED", name="Resigned insider", status="Resigned"

@@ -30,11 +30,8 @@ import { AttendanceHeroCard } from './AttendanceHeroCard'
 
 const START = '2026-08-19T01:00:00'
 const END = '2026-08-19T09:00:00'
-// Judged by the policy the server publishes on every row: thirty minutes of
-// grace, an absence boundary at twice that, and a pairing verdict due when the
-// case's match window closes.
+// Absence is due at shift end; pairing waits for the checkout window.
 const DUE = '2026-08-19T11:00:00'
-const ABSENCE_DUE = '2026-08-19T02:00:00'
 
 function row(overrides: Record<string, unknown> = {}) {
   return {
@@ -55,7 +52,8 @@ function row(overrides: Record<string, unknown> = {}) {
     punch_count: 2,
     late_minutes: 0,
     grace_minutes: 30,
-    absence_due_at: ABSENCE_DUE,
+    absence_due_at: END,
+    absence_verifiable: true,
     judgment_due_at: DUE,
     on_leave: false,
     ...overrides,

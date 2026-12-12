@@ -11,12 +11,12 @@
  *
  * Three layouts, all A4 landscape (`.print-attendance` → `@page attendance`):
  *
- *   `sheet`  one masthead, then every shift as a band over four name columns.
+ *   `sheet`  one masthead, then every shift as a band over three name columns.
  *            The whole day on as little paper as possible.
- *   `roster` one assignment per table row, including actual In and Out.
+ *   `roster` one assignment per table row, with In, Out and Total columns.
  *   `shift`  one sheet per shift: a large band naming the time of day, the
- *            window and the unit on duty, then posts as blocks carrying in and
- *            out, then a sign-off strip. The sheet a supervisor signs.
+ *            window and the unit on duty, then posts with the same time fields
+ *            and a sign-off strip. The sheet a supervisor signs.
  *
  * Every verdict comes from `attendanceModel`, so the paper can never disagree
  * with the screen about one person. Nothing here paints a background: the
@@ -34,6 +34,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 
 import type { AttendanceFilter, AttendanceRow, RowState, StateInput } from './attendanceModel'
 import {
+  durationText,
   groupByUnitAndPost,
   inAt,
   isExcused,
@@ -42,11 +43,11 @@ import {
   needsDecision,
   orderByAttention,
   outAt,
-  parseInstant,
   postSummary,
   rowState,
   siteTime,
   splitByShift,
+  workedTime,
   writeAttendanceFilter,
 } from './attendanceModel'
 import { attendancePrintFilename } from './printFilename'
@@ -82,14 +83,13 @@ interface Section {
  * A post whose roster is longer than this spans the full width and sub-columns
  * its own names. Balanced multi-column layout takes its column height from the
  * tallest unbreakable block, so one 24-name post (Liwan carries the whole
- * platoon) would otherwise leave two of the four columns blank.
+ * platoon) would otherwise leave the other columns blank.
  */
 const WIDE_POST_ROWS = 12
 
 /** Ink per state. Text colour only — see the file header on backgrounds. */
 const TONE: Record<RowState, string> = {
   verified: 'text-success',
-  grace: 'text-caution',
   late: 'text-warning',
   unpaired: 'text-destructive',
   absent: 'text-accent',
@@ -100,7 +100,6 @@ const TONE: Record<RowState, string> = {
 
 const LEGEND_ORDER: readonly RowState[] = [
   'verified',
-  'grace',
   'late',
   'unpaired',
   'absent',
@@ -121,7 +120,6 @@ function sections(rows: readonly AttendanceRow[]): Section[] {
 interface SectionStats {
   due: number
   seen: number
-  grace: number
   late: number
   absent: number
   unpaired: number
@@ -135,20 +133,17 @@ interface SectionStats {
  */
 function sectionStats(rows: readonly AttendanceRow[], input: StateInput): SectionStats {
   const summary = postSummary(rows, input)
-  let grace = 0
   let late = 0
   let absent = 0
   for (const row of rows) {
     const state = rowState(row, input)
-    if (state === 'grace') grace += 1
-    else if (state === 'late') late += 1
+    if (state === 'late') late += 1
     else if (state === 'absent') absent += 1
   }
   return {
     due: summary.due,
     seen: summary.seen,
     leave: summary.leave,
-    grace,
     late,
     absent,
     unpaired: rows.filter((row) => isUnpaired(row, input)).length,
@@ -344,7 +339,7 @@ export function AttendancePrintSheet({
       {list.map((section) => (
         <section key={`${section.shiftCode}-${section.unit}`}>
           <ShiftBand section={section} input={input} />
-          <PostColumns section={section} input={input} columns={4} />
+          <PostColumns section={section} input={input} columns={3} />
         </section>
       ))}
       {foot(t('attendance.print.sheetOf', { index: 1, total: 1 }))}
@@ -486,7 +481,6 @@ function Stats({ stats }: { stats: SectionStats }): React.JSX.Element {
   const cells: ReadonlyArray<readonly [string, number, string]> = [
     [t('attendance.print.due'), stats.due, ''],
     [t('attendance.print.seen'), stats.seen, ''],
-    [t('attendance.print.grace'), stats.grace, TONE.grace],
     [t('attendance.print.late'), stats.late, TONE.late],
     [t('attendance.print.absent'), stats.absent, TONE.absent],
     [t('attendance.print.unpaired'), stats.unpaired, TONE.unpaired],
@@ -514,7 +508,7 @@ function ShiftBand({ section, input }: { section: Section; input: StateInput }):
   return (
     // break-after-avoid: a band must never be the last thing on a sheet with
     // its names orphaned onto the next one.
-    <div className="mt-1 flex items-baseline gap-2 break-after-avoid border-b border-primary py-0.5">
+    <div className="mt-1 flex items-baseline gap-2 break-after-avoid border-b border-primary [&_dl>div]:flex [&_dl>div]:items-baseline [&_dl>div]:gap-1">
       <ShiftChip code={section.shiftCode} className="text-[10.5pt]" />
       <Window from={first?.scheduled_start_at} to={first?.scheduled_end_at} className="text-[9.5pt] font-bold" />
       <Unit name={section.unit} className="text-[10pt]" />
@@ -530,11 +524,8 @@ function ShiftBand({ section, input }: { section: Section; input: StateInput }):
  * Column counts, spelled out because Tailwind reads class names statically and
  * a computed `columns-${n}` would never be generated.
  *
- * Four across for the day sheet, whose rows are name / G-number / verdict.
- * Three for the per-shift sheet, which adds in and out: at four, a full Emirati
- * name lost its family name to the ellipsis, and the family name is exactly
- * what distinguishes two brothers on the same post. That sheet has the vertical
- * room to spend.
+ * Three wide columns give the compact day sheet room for one line per person.
+ * The signable shift page uses four columns with the times on a second line.
  */
 const COLUMNS: Record<number, string> = { 3: 'columns-3', 4: 'columns-4' }
 
@@ -548,7 +539,7 @@ function PostColumns({
   columns: number
 }): React.JSX.Element {
   return (
-    <div className={`mt-1 gap-0 ${COLUMNS[columns]}`}>
+    <div className={`gap-0 ${COLUMNS[columns]}`}>
       {orderedPosts(section.posts, input).map(([post, postRows]) => (
         <PostBlock
           key={post}
@@ -578,12 +569,12 @@ function PostBlock({
   return (
     <div
       data-testid="attendance-print-post"
-      className={`break-inside-avoid px-1.5 pb-1 pt-0.5 ${
+      className={`break-inside-avoid px-1.5 ${columns === 3 ? 'pb-0.5 leading-tight' : 'pb-1 pt-0.5'} ${
         wide ? '[column-span:all]' : 'border-e border-hairline'
       }`}
     >
       <div
-        className={`mb-0.5 flex items-baseline gap-1.5 border-b pb-px ${
+        className={`flex items-baseline gap-1.5 border-b ${
           stats.exceptions > 0 ? 'border-accent' : 'border-border-strong'
         }`}
       >
@@ -601,9 +592,10 @@ function PostBlock({
           {stats.leave > 0 ? ` +${stats.leave}` : ''}
         </span>
       </div>
-      <div className={wide ? `gap-4 ${COLUMNS[columns]}` : ''}>
+      <div className={wide ? `gap-3 ${COLUMNS[columns]}` : ''}>
         {orderByAttention(rows, input).map((row) => (
           <PersonRow
+            compact={columns === 3}
             key={`${row.employee_id}-${row.shift_code}`}
             row={row}
             input={input}
@@ -612,17 +604,6 @@ function PostBlock({
       </div>
     </div>
   )
-}
-
-/**
- * Total time on site, from first In to the effective Out. A corrected Out
- * takes precedence over raw punches; a missing Out gives no duration.
- */
-function totalMinutes(row: AttendanceRow): number | null {
-  const from = parseInstant(inAt(row))
-  const to = parseInstant(outAt(row))
-  if (from === null || to === null || to <= from) return null
-  return Math.round((to - from) / 60_000)
 }
 
 /**
@@ -683,8 +664,8 @@ function Roster({
   //
   // The post is the widest thing on the line, not the name: production posts
   // read «فرع الأمن والحراسة - مسؤول وحدة الأمن الداخلي» where a name is three
-  // or four words. 62mm of post against 64mm of name (the remainder) is what
-  // stops both from being cut. The shift carries «الدوام الرسمي» behind a
+  // or four words. Keep the post at 62mm and leave the remainder for the name.
+  // The shift carries «الدوام الرسمي» behind a
   // glyph, which is why it is wider than a word like «الظهيرة» needs.
   const columns: ReadonlyArray<readonly [string, string, string]> = [
     ['w-[7mm]', 'colLine', 'text-center font-mono text-[7.4pt] text-muted-foreground'],
@@ -694,8 +675,8 @@ function Roster({
     ['w-[62mm]', 'colPost', ''],
     ['w-[24mm]', 'colShift', ''],
     ['w-[14mm]', 'colIn', 'text-center font-mono tabular-nums'],
-    ['w-[14mm]', 'colOut', 'text-center font-mono tabular-nums'],
-    ['w-[16mm]', 'colTotal', 'text-center font-mono font-semibold tabular-nums'],
+    ['w-[14mm]', 'colOut', 'text-center'],
+    ['w-[21mm]', 'colTotal', 'text-center'],
     ['w-[12mm]', 'colLate', 'text-center font-mono tabular-nums'],
     ['w-[24mm]', 'colState', ''],
   ]
@@ -725,6 +706,7 @@ function Roster({
           {columns.map(([, key]) => (
             <th
               key={key}
+              scope="col"
               className="border-y border-black px-1 py-0.5 text-start text-[6.8pt] font-bold tracking-[.07em] ltr:uppercase"
             >
               {t(`attendance.print.${key}`)}
@@ -802,10 +784,9 @@ function RosterRow({
   const { t, i18n } = useTranslation()
   const state = rowState(row, input)
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
-  const total = totalMinutes(row)
   const past = minutesPastGrace(row, input)
   const cell = (index: number): string =>
-    `${index === 10 ? 'break-words' : 'truncate'} border-b border-hairline px-1 py-px text-[8pt] ${columns[index]?.[2] ?? ''}`
+    `${index === 7 || index === 10 ? 'break-words' : 'truncate'} border-b border-hairline px-1 py-px text-[8pt] ${columns[index]?.[2] ?? ''}`
   return (
     // break-inside-avoid: a printed line split across two sheets is a line that
     // belongs to neither.
@@ -824,15 +805,8 @@ function RosterRow({
         <ShiftChip code={row.shift_code ?? '—'} className="text-[7.8pt]" />
       </td>
       <td className={cell(6)}><bdi dir="ltr">{siteTime(inAt(row))}</bdi></td>
-      <td className={cell(7)}><bdi dir="ltr">{siteTime(outAt(row))}</bdi></td>
-      <td className={cell(8)}>
-        {total === null
-          ? '—'
-          : t('attendance.print.duration', {
-              hours: Math.floor(total / 60),
-              minutes: String(total % 60).padStart(2, '0'),
-            })}
-      </td>
+      <td className={cell(7)}><PrintedOut row={row} /></td>
+      <td className={cell(8)}><PrintedTotal row={row} now={input.now} /></td>
       {/* Minutes PAST THE GRACE, which is what "late" means here: the raw offset
           from the start would bill someone 44 minutes the policy counts as 14. */}
       <td className={`${cell(9)} ${past > 0 ? `font-bold ${TONE.late}` : ''}`}>
@@ -848,7 +822,9 @@ function RosterRow({
 function PersonRow({
   row,
   input,
+  compact,
 }: {
+  compact: boolean
   row: AttendanceRow
   input: StateInput
 }): React.JSX.Element {
@@ -860,24 +836,67 @@ function PersonRow({
     ? attendanceStatusLabel(t, state, { leaveLabel: row.leave_label, corrected: row.corrected })
     : `${t(`attendance.print.verdict.${state}`)}${state === 'late' && past > 0 ? ` +${past}` : ''}${row.corrected ? ` · ${t('attendance.state.corrected')}` : ''}`
   return (
-    <div data-testid="attendance-print-person" className="grid grid-cols-[minmax(0,1fr)_10mm_10mm] items-center gap-1 break-inside-avoid py-0.5 text-[8pt]">
-      <span className="min-w-0">
-        <span dir="auto" className="block truncate">{name}</span>
-        <span className="block text-[7.6pt]">
-          <bdi dir="ltr" className="font-mono tabular-nums text-muted-foreground">{row.employee_id}</bdi>
-          {' · '}
-          <span className={`${TONE[state]} ${needsDecision(state) ? 'font-bold' : ''}`}>{verdict}</span>
-        </span>
-      </span>
-      <span className="text-center">
-        <span className="block text-[6.4pt] text-muted-foreground">{t('attendance.print.colIn')}</span>
-        <bdi dir="ltr" className="font-mono text-[7.8pt] tabular-nums">{siteTime(inAt(row))}</bdi>
-      </span>
-      <span className="text-center">
-        <span className="block text-[6.4pt] text-muted-foreground">{t('attendance.print.colOut')}</span>
-        <bdi dir="ltr" className="font-mono text-[7.8pt] tabular-nums">{siteTime(outAt(row))}</bdi>
-      </span>
+    <div
+      data-testid="attendance-print-person"
+      className={`break-inside-avoid ${compact
+        ? 'flex items-baseline gap-1 text-[7.2pt] leading-[1.2]'
+        : 'text-[8pt] leading-[1.25]'}`}
+    >
+      <div className="flex min-w-0 flex-1 items-baseline justify-between gap-1">
+        <span dir="auto" className="min-w-0 truncate font-semibold">{name}</span>
+        <bdi dir="ltr" className="shrink-0 font-mono text-[7.6pt] tabular-nums text-muted-foreground">{row.employee_id}</bdi>
+      </div>
+      <div className={`flex flex-wrap items-baseline justify-between gap-x-1 text-[7pt] ${compact ? 'max-w-[74%]' : ''}`}>
+        <span className={`${TONE[state]} ${needsDecision(state) ? 'font-bold' : ''}`}>{verdict}</span>
+        <dl className="flex flex-wrap gap-x-1">
+          <PrintTimeField label={t('attendance.print.colIn')}>
+            <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(inAt(row))}</bdi>
+          </PrintTimeField>
+          <PrintTimeField label={t('attendance.print.colOut')}>
+            <PrintedOut row={row} inline />
+          </PrintTimeField>
+          <PrintTimeField label={t('attendance.print.colTotal')}>
+            <PrintedTotal row={row} now={input.now} />
+          </PrintTimeField>
+        </dl>
+      </div>
     </div>
+  )
+}
+
+function PrintTimeField({ label, children }: { label: string; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <div className="flex items-baseline gap-0.5 whitespace-nowrap">
+      <dt className="text-[6.4pt] text-muted-foreground">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  )
+}
+
+function PrintedOut({ row, inline = false }: { row: AttendanceRow; inline?: boolean }): React.JSX.Element {
+  const { t } = useTranslation()
+  const departure = outAt(row)
+  const early = row.early_exit_minutes ?? 0
+  return (
+    <>
+      <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(departure)}</bdi>
+      {departure && early > 0 && (
+        <span className={`text-[6.4pt] text-warning ${inline ? 'ms-0.5' : 'block leading-tight'}`}>
+          {t('attendance.hours.early', { minutes: early })}
+        </span>
+      )}
+    </>
+  )
+}
+
+function PrintedTotal({ row, now }: { row: AttendanceRow; now: Date }): React.JSX.Element {
+  const { t } = useTranslation()
+  const { minutes, live } = workedTime(row, now)
+  return (
+    <span className="whitespace-nowrap">
+      <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{durationText(minutes)}</bdi>
+      {live && <span className="text-[6.4pt] text-muted-foreground">{' '}{t('attendance.hours.live')}</span>}
+    </span>
   )
 }
 
@@ -939,12 +958,11 @@ function ShiftSheet({
             <Unit name={section.unit} className="text-[11.5pt]" />
           </dd>
         </dl>
-        <div className="grid flex-1 grid-cols-6">
+        <dl className="grid flex-1 grid-cols-5">
           {(
             [
               [t('attendance.print.due'), stats.due, ''],
               [t('attendance.print.seen'), stats.seen, ''],
-              [t('attendance.print.grace'), stats.grace, TONE.grace],
               [t('attendance.print.late'), stats.late, TONE.late],
               [t('attendance.print.absent'), stats.absent, TONE.absent],
               [t('attendance.print.unpaired'), stats.unpaired, TONE.unpaired],
@@ -959,14 +977,14 @@ function ShiftSheet({
               </dd>
             </div>
           ))}
-        </div>
+        </dl>
       </div>
 
       {/* A plain block between the flex column and the multicol: as a direct
           flex item, a list too long for one sheet continues on the next with
-          an extra column past the paper edge instead of the three it has. */}
+          an extra column past the paper edge. */}
       <div>
-        <PostColumns section={section} input={input} columns={3} />
+        <PostColumns section={section} input={input} columns={4} />
       </div>
 
       {/* This is the sheet a supervisor signs and hands over, which is the whole

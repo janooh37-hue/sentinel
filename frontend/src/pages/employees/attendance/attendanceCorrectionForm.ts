@@ -1,6 +1,18 @@
 import type { QueryClient } from '@tanstack/react-query'
 
-import type { AttendanceAdjustmentWrite } from '@/lib/api'
+import type { AttendanceAdjustmentWrite, AttendanceCase } from '@/lib/api'
+import { workedTime } from './attendanceModel'
+
+/** Evidence drawers display the revision as of fetch, not a guessed departure. */
+export function evidenceTime(record: AttendanceCase | undefined, asOf: number) {
+  const facts = record?.effective
+  return workedTime({
+    first_in_at: typeof facts?.first_in_at === 'string' ? facts.first_in_at : null,
+    final_out_at: typeof facts?.final_out_at === 'string' ? facts.final_out_at : null,
+    presence_state: typeof facts?.presence_state === 'string' ? facts.presence_state : null,
+    scheduled_end_at: record?.scheduled_end_at,
+  }, new Date(asOf))
+}
 
 export type AttendancePresenceState = NonNullable<AttendanceAdjustmentWrite['replacement_presence_state']>
 

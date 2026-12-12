@@ -18,7 +18,7 @@ import { api } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { siteTime } from '@/pages/employees/attendance/attendanceModel'
+import { isAttendanceShift, siteTime } from '@/pages/employees/attendance/attendanceModel'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 
 import { formatStatementMonth, formatStatementRange, monthChunks, monthPeriod, quarterPeriod } from '../statementModel'
@@ -79,7 +79,7 @@ export function AttendancePrintPage(): React.JSX.Element {
   const failed = chunks.filter((_, i) => months[i]?.isError)
   const loaded = months.length > 0 && months.every((m) => m.isSuccess)
   const judgedAt = Math.max(0, ...months.map((m) => m.dataUpdatedAt))
-  const raw = useMemo(() => (loaded ? months.flatMap((m) => m.data?.days ?? []) : []), [loaded, months])
+  const raw = useMemo(() => (loaded ? months.flatMap((m) => m.data?.days ?? []).filter((day) => isAttendanceShift(day.shift_code)) : []), [loaded, months])
   const days = useMemo(
     // `judgedAt` is 0 only before every month loads, when there are no days to judge.
     () => paperDays(raw, settings.from, settings.to, new Date(judgedAt), canViewLeaveFacts),

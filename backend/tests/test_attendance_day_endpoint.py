@@ -59,12 +59,24 @@ def test_day_rows_carry_punch_bounds(db_session) -> None:
     assert row["late_minutes"] == 0
 
 
-def test_late_arrival_reports_raw_minutes_past_the_scheduled_start(db_session) -> None:
+@pytest.mark.parametrize(
+    ("arrival", "offset"),
+    [
+        (time(5, 30), 30),
+        (time(5, 30, 59), 30),
+        (time(5, 31), 31),
+        (time(5, 31, 20), 31),
+        (time(5, 47), 47),
+    ],
+)
+def test_late_arrival_reports_raw_minutes_past_the_scheduled_start(
+    db_session, arrival: time, offset: int
+) -> None:
     fixture = build_attendance_day(
         db_session,
         operational_date=DAY,
         posts=[("التفتيش", 1)],
-        punches={None: [time(5, 47)]},
+        punches={None: [arrival]},
     )
     scope = resolve_workforce_scope(db_session, fixture.admin)
 
@@ -73,9 +85,18 @@ def test_late_arrival_reports_raw_minutes_past_the_scheduled_start(db_session) -
     )
 
     assert len(rows) == 1
-    # Raw lateness, grace NOT subtracted: the client owns that presentation.
-    assert rows[0]["late_minutes"] == 47
+    # Sending the rounded-up raw offset reproduces the evaluator's post-grace minutes.
+    assert rows[0]["late_minutes"] == offset
     assert rows[0]["punch_count"] == 1
+    exceptions = workforce_read_service.list_exceptions(
+        db_session, scope=scope, operational_date=DAY
+    )
+    morning = next(row for row in exceptions if row["case_id"] == rows[0]["case_id"])
+    assert morning["late_minutes"] == max(0, offset - 30)
+    case = workforce_read_service.get_attendance_case(
+        db_session, scope=scope, case_id=rows[0]["case_id"]
+    )
+    assert case["effective"]["late_minutes"] == offset
 
 
 def test_a_person_with_no_punch_reports_no_bounds(db_session) -> None:
@@ -247,6 +268,34 @@ def test_day_rows_expose_correction_aware_first_in(api_db, correction) -> None:
     row = next(row for row in response.json()["items"] if row["case_id"] == case.id)
     assert row["first_in_at"] == expected
     assert row["corrected"] is (correction != "none")
+
+
+@pytest.mark.parametrize(("offset", "expected"), [(15, []), (30, []), (31, [1])])
+def test_corrected_arrivals_in_exceptions_use_the_register_allowance(api_db, offset, expected):
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
+    case = next(c for c in fixture.cases if c.shift_code_snapshot == "morning")
+    scope = resolve_workforce_scope(api_db, fixture.admin)
+    arrival = datetime(2026, 8, 19, 1, offset)
+    attendance_correction_service.correct(
+        api_db,
+        scope=scope,
+        case_id=case.id,
+        snapshot={
+            "replacement_presence_state": "completed",
+            "replacement_first_in_at": arrival,
+            "replacement_latest_in_at": arrival,
+            "replacement_final_out_at": case.scheduled_end_at,
+            "replacement_late_minutes": offset,
+            "replacement_early_exit_minutes": 0,
+            "replacement_missing_checkout": False,
+            "reason": "Checked against the signed register",
+        },
+        if_match=attendance_correction_service.case_etag(api_db, case.id),
+        actor=fixture.admin,
+    )
+    api_db.commit()
+    exceptions = workforce_read_service.list_exceptions(api_db, scope=scope, operational_date=DAY)
+    assert [e["late_minutes"] for e in exceptions if e["case_id"] == case.id] == expected
 
 
 def test_day_rows_expose_primary_duty_and_other_leave_labels(api_db) -> None:

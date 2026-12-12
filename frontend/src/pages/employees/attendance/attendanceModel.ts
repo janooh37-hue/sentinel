@@ -6,10 +6,8 @@
  * *means* lives here once, with no React and no i18n.
  *
  * Three rules are load-bearing and easy to get wrong:
- *   • the arrival ladder is the site's own: inside the grace is noted, past the
- *     grace is late, and a start that reaches twice the grace with no punch at
- *     all is an absence. Both boundaries arrive from the server per row, so the
- *     register can never judge by a different clock than the evaluator;
+ *   • arrival through the allowance is present. A no-show requires evidence
+ *     through that duty's end, not the end of the arrival allowance;
  *   • pairing a lone punch waits for `judgment_due_at`, so the guard who has
  *     arrived and not yet left is never an exception mid-duty;
  *   • approved leave leaves the denominator, so a post of 4 with one person on
@@ -17,20 +15,13 @@
  */
 
 import type { AttendanceDayRow } from '@/lib/api'
-import { UNASSIGNED } from '@/lib/dutyUnits'
+import { ENDED_SERVICE, UNASSIGNED } from '@/lib/dutyUnits'
 
 export type AttendanceRow = AttendanceDayRow
 
-/**
- * What a row means once policy and clock are applied.
- *
- * `grace`, `late` and `absent` are the site's arrival ladder in order of
- * escalation. `unpaired` is not on that ladder: it is a punch that never got
- * its pair, which is a gap in the record rather than a lateness.
- */
+/** A missing punch is a gap in the record, not an arrival verdict. */
 export type RowState =
   | 'verified'
-  | 'grace'
   | 'late'
   | 'unpaired'
   | 'absent'
@@ -42,7 +33,6 @@ export const ROW_STATE_ORDER: readonly RowState[] = [
   'absent',
   'unpaired',
   'late',
-  'grace',
   'verified',
   'leave',
   'national_service',
@@ -75,6 +65,8 @@ export interface JudgedDay {
   late_minutes?: number | null
   grace_minutes?: number | null
   absence_due_at?: string | null
+  absence_verifiable?: boolean
+  corrected?: boolean
   judgment_due_at?: string | null
   on_leave?: boolean
   /** Which excusing record covers the day; only National Service changes the state. */
@@ -115,7 +107,7 @@ export function minutesPastGrace(row: JudgedDay, input?: { graceMinutes?: number
 /** One punch and a duty that is over: the pair never arrived. */
 export function isUnpaired(row: JudgedDay, { now }: StateInput): boolean {
   const due = parseInstant(row.judgment_due_at)
-  return row.punch_count === 1 && due !== null && due <= now.getTime()
+  return !row.corrected && row.punch_count === 1 && due !== null && due <= now.getTime()
 }
 
 export function rowState(row: JudgedDay, input: StateInput): RowState {
@@ -124,24 +116,14 @@ export function rowState(row: JudgedDay, input: StateInput): RowState {
     // is one blue `leave` whose subtype travels as text, never as a colour.
     return row.leave_kind === 'national_service' ? 'national_service' : 'leave'
   }
-  // A human correction outranks the punches. The evaluator only ever rules
-  // `absent` with zero punches, so `absent` beside punches is a correction;
-  // and `completed`/`on_duty` without punches can only be one, because every
-  // automatic completion derives from at least one punch. Without this, a
-  // corrected present row keeps rendering — and counting — as absent.
-  if (row.presence_state === 'absent') return 'absent'
-  if (row.punch_count === 0) {
+  if (row.corrected && row.presence_state === 'absent') return 'absent'
+  const correctedPresent = row.corrected && (row.presence_state === 'completed' || row.presence_state === 'on_duty')
+  if (row.punch_count === 0 && !correctedPresent) {
     if (row.presence_state === 'completed' || row.presence_state === 'on_duty') {
       return 'verified'
     }
-    // The one verdict that lands mid-duty. `absence_due_at` is the server's own
-    // boundary — twice the grace past the start — so the register calls an
-    // absence at the same instant the evaluator does, without waiting for the
-    // next evaluation to be written. An evaluator that has already ruled
-    // `absent` outranks the boundary: a row with no policy has no boundary at
-    // all, and softening a recorded absence into "not here yet" would hide it.
-    // The verdict is provisional on both sides: a punch arriving later
-    // re-evaluates the case into a late arrival.
+    // A clock alone cannot prove absence if the device feed is behind.
+    if (row.corrected || !row.absence_verifiable) return 'pending'
     const absenceDue = parseInstant(row.absence_due_at)
     const reached = absenceDue !== null && absenceDue <= input.now.getTime()
     return reached ? 'absent' : 'pending'
@@ -151,7 +133,7 @@ export function rowState(row: JudgedDay, input: StateInput): RowState {
   // hours behind a missing-punch note.
   if (minutesPastGrace(row, input) > 0) return 'late'
   if (isUnpaired(row, input)) return 'unpaired'
-  return (row.late_minutes ?? 0) > 0 ? 'grace' : 'verified'
+  return 'verified'
 }
 
 /** True when a row needs a human decision. Arriving inside the grace is not one. */
@@ -166,7 +148,10 @@ export function isExcused(state: RowState): boolean {
 
 /** The day's punch bounds and departure, as far as a row publishes them. */
 export interface PunchedDay {
-  punch_count: number
+  punch_count?: number
+  presence_state?: string | null
+  reason_code?: string | null
+  on_leave?: boolean
   first_punch_at?: string | null
   last_punch_at?: string | null
   /** Effective arrival: the evaluated first in, or an active correction's. */
@@ -186,7 +171,9 @@ export interface PunchedDay {
  * Without one, the evaluated first in, else the first punch.
  */
 export function inAt(row: PunchedDay): string | null {
-  if (row.corrected) return row.first_in_at ?? null
+  if (row.corrected || row.reason_code === 'PUNCH_OUT_ONLY_INFERRED' || row.reason_code === 'PUNCH_SEQUENCE_INVALID') {
+    return row.first_in_at ?? null
+  }
   return row.first_in_at ?? row.first_punch_at ?? null
 }
 
@@ -201,6 +188,62 @@ export function outAt(row: PunchedDay): string | null {
   return row.final_out_at ?? null
 }
 
+function startOfWork(row: PunchedDay): number | null {
+  if (row.on_leave || row.presence_state === 'excused_leave' || row.presence_state === 'absent' || row.presence_state === 'off') return null
+  return parseInstant(inAt(row))
+}
+
+function stillWorking(row: PunchedDay, started: number, now: number): boolean {
+  const until = Math.min(
+    parseInstant(row.scheduled_end_at) ?? Infinity,
+    parseInstant(row.judgment_due_at) ?? Infinity,
+  )
+  return started <= now && Number.isFinite(until) && now < until
+}
+
+/** Do not infer an exit from an intermediate scan, or let an old open shift accrue hours. */
+export function workedTime(row: PunchedDay, now: Date): { minutes: number | null; live: boolean } {
+  const start = startOfWork(row)
+  const end = parseInstant(outAt(row))
+  if (start !== null) {
+    if (end !== null && end > start) {
+      return { minutes: Math.round((end - start) / 60_000), live: false }
+    }
+    if (outAt(row) === null && stillWorking(row, start, now.getTime())) {
+      return { minutes: Math.floor((now.getTime() - start) / 60_000), live: true }
+    }
+  }
+  return { minutes: null, live: false }
+}
+
+/** Completed time for one employee. Overlapping assignments share the same minutes. */
+export function workedTotal(rows: readonly PunchedDay[]): number | null {
+  const intervals: [number, number][] = []
+  for (const row of rows) {
+    const start = startOfWork(row)
+    const end = parseInstant(outAt(row))
+    if (start !== null && end !== null && end > start) intervals.push([start, end])
+  }
+  if (!intervals.length) return null
+  intervals.sort(([a], [b]) => a - b)
+  let [start, end] = intervals[0]
+  let minutes = 0
+  for (let i = 1; i < intervals.length; i++) {
+    const [nextStart, nextEnd] = intervals[i]
+    if (nextStart > end) {
+      minutes += Math.round((end - start) / 60_000)
+      start = nextStart
+    }
+    end = Math.max(end, nextEnd)
+  }
+  return minutes + Math.round((end - start) / 60_000)
+}
+
+export function durationText(minutes: number | null): string {
+  if (minutes === null) return '—'
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+}
+
 /**
  * On site right now: the effective arrival has occurred, no Out is known, and
  * neither the scheduled end nor judgment boundary has passed. Past dates never
@@ -208,15 +251,9 @@ export function outAt(row: PunchedDay): string | null {
  */
 export function isOnSiteNow(row: JudgedDay & PunchedDay, input: StateInput): boolean {
   const state = rowState(row, input)
-  if (state !== 'verified' && state !== 'grace' && state !== 'late') return false
-  const now = input.now.getTime()
+  if (state !== 'verified' && state !== 'late') return false
   const arrivedAt = parseInstant(inAt(row))
-  if (arrivedAt === null || arrivedAt > now || outAt(row) !== null) return false
-  const until = Math.min(
-    parseInstant(row.scheduled_end_at) ?? Infinity,
-    parseInstant(row.judgment_due_at) ?? Infinity,
-  )
-  return Number.isFinite(until) && now < until
+  return arrivedAt !== null && outAt(row) === null && stillWorking(row, arrivedAt, input.now.getTime())
 }
 
 export type OnSiteBucket = 'onSite' | 'left' | 'notArrived' | 'leave' | 'nationalService'
@@ -298,7 +335,7 @@ export interface AttendanceFilter {
 /** Display order of the people buckets and the row-state chips. */
 export const ON_SITE_BUCKETS: readonly OnSiteBucket[] = ['onSite', 'left', 'notArrived', 'leave', 'nationalService']
 export const STATE_CHIP_ORDER: readonly RowState[] = [
-  'verified', 'grace', 'late', 'unpaired', 'absent', 'pending', 'leave', 'national_service',
+  'verified', 'late', 'unpaired', 'absent', 'pending', 'leave', 'national_service',
 ]
 
 export const EMPTY_FILTER: AttendanceFilter = { who: null, states: [], corrected: false }
@@ -330,7 +367,7 @@ export function stateCounts(
   input: StateInput,
 ): StateCounts {
   const counts: StateCounts = {
-    verified: 0, grace: 0, late: 0, unpaired: 0, absent: 0, pending: 0,
+    verified: 0, late: 0, unpaired: 0, absent: 0, pending: 0,
     leave: 0, national_service: 0, corrected: 0,
   }
   const best = filter.who === null ? null : personBuckets(rows, input)
@@ -345,10 +382,20 @@ export function stateCounts(
   return counts
 }
 
+const NON_DUTY_CATEGORIES = new Set([UNASSIGNED, ENDED_SERVICE, 'غير محدد', 'منتهي الخدمة'])
+
+export function isAttendanceShift(code: string | null | undefined): boolean {
+  return !NON_DUTY_CATEGORIES.has(code?.trim() ?? '')
+}
+
+export function isAttendanceAssignment(row: Pick<AttendanceRow, 'duty_unit' | 'shift_code'>): boolean {
+  return !!row.duty_unit?.trim() && isAttendanceShift(row.duty_unit) && isAttendanceShift(row.shift_code)
+}
+
 /** Company is a scope filter, applied before people totals and attendance filters. */
 export function matchesCompany(row: AttendanceRow, company: string | null): boolean {
   if (company === null) return true
-  return company === UNASSIGNED ? !row.duty_unit?.trim() : row.duty_unit?.trim() === company
+  return row.duty_unit?.trim() === company
 }
 
 /** Restore only supported filters, keeping chip order stable and states unique. */
@@ -363,7 +410,8 @@ export function parseAttendanceFilter(params: URLSearchParams, opts: { isToday: 
 }
 
 export function parseCompany(params: URLSearchParams): string | null {
-  return params.get('company')?.trim() || null
+  const company = params.get('company')?.trim()
+  return company && isAttendanceShift(company) ? company : null
 }
 
 /** Preserve scope and view parameters; default attendance filters have no URL keys. */

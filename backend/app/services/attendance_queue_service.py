@@ -11,12 +11,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import NotFoundError, ValidationFailedError
+from app.core.attendance_verdict import NON_ATTENDANCE_SHIFT_CODES
 from app.db.models import AuditLog
 from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluationQueue,
 )
-from app.services.attendance_policy import max_approved_policy_offsets, policy_for_case
+from app.services.attendance_policy import max_approved_match_after_minutes, policy_for_case
 
 MAX_QUEUE_WINDOW = timedelta(days=31)
 MAX_QUEUE_REASONS = 32
@@ -148,22 +149,19 @@ def _enqueue_crossed_cases(
     if previous is not None and current <= previous:
         return
 
-    # Every boundary and the policy-missing activity test need the case to have
-    # started by `current`.  After a first sync, a boundary must also fall after
-    # `previous`: the latest one is at most start + the largest absence offset or
-    # end + the largest checkout offset of any approved policy, so cases outside
-    # both bounds cannot cross and are never loaded.  Survivors are still decided
-    # below with their own policy.
-    candidates = select(AttendanceCase).where(AttendanceCase.scheduled_start_at <= current)
+    # The latest boundary is at most end + the largest approved checkout offset.
+    # Cases outside the open lower bound cannot cross; survivors still use their
+    # own policy. Absence and activity without a policy both stop at scheduled end.
+    candidates = select(AttendanceCase).where(
+        AttendanceCase.scheduled_start_at <= current,
+        AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
+    )
     if employee_id is not None:
         candidates = candidates.where(AttendanceCase.employee_id == employee_id)
     if previous is not None:
-        max_absence_after, max_match_after = max_approved_policy_offsets(db)
+        max_match_after = max_approved_match_after_minutes(db)
         candidates = candidates.where(
-            or_(
-                AttendanceCase.scheduled_start_at > previous - timedelta(minutes=max_absence_after),
-                AttendanceCase.scheduled_end_at > previous - timedelta(minutes=max_match_after),
-            )
+            AttendanceCase.scheduled_end_at > previous - timedelta(minutes=max_match_after)
         )
     cases = db.scalars(
         candidates.order_by(
@@ -172,22 +170,17 @@ def _enqueue_crossed_cases(
     )
     for attendance_case in cases:
         policy = policy_for_case(db, attendance_case)
-        absence_after = policy.absence_after_minutes if policy is not None else 0
         match_after = policy.match_after_minutes if policy is not None else 0
         starts_at = _as_db_utc(attendance_case.scheduled_start_at)
         ends_at = _as_db_utc(attendance_case.scheduled_end_at)
-        boundaries = (
-            starts_at,
-            starts_at + timedelta(minutes=absence_after),
-            ends_at,
-            ends_at + timedelta(minutes=match_after),
-        )
+        checkout_at = ends_at + timedelta(minutes=match_after)
+        boundaries = (starts_at, ends_at, checkout_at) if match_after else (starts_at, ends_at)
         crossed_boundary = any(
             (previous is None or previous < boundary) and boundary <= current
             for boundary in boundaries
         )
-        # Without an approved policy we cannot derive the absence/checkout
-        # boundaries.  Keep an occurrence that is active across the freshness
+        # Without an approved policy the evaluator cannot judge attendance.
+        # Keep an occurrence that is active across the freshness
         # interval visible to the evaluator as an explicit POLICY_MISSING
         # result rather than silently skipping it.
         active_without_policy = (
@@ -201,7 +194,7 @@ def _enqueue_crossed_cases(
             db,
             employee_id=attendance_case.employee_id,
             window_start_at=_as_utc(starts_at),
-            window_end_at=_as_utc(ends_at) + timedelta(minutes=match_after),
+            window_end_at=_as_utc(checkout_at),
             reason_code="PUNCH_FRESHNESS_ADVANCED",
             now=now,
         )

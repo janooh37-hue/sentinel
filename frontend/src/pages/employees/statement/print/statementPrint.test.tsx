@@ -453,7 +453,7 @@ describe('fix round', () => {
         to_date: params.to_date,
         days: [
           { operational_date: '2026-09-02', shift_code: 'noon', presence_state: 'excused_leave', punch_count: 0, punches: [] },
-          { operational_date: '2026-09-03', shift_code: 'noon', presence_state: 'absent', punch_count: 0, punches: [] },
+          { operational_date: '2026-09-03', shift_code: 'noon', presence_state: 'absent', corrected: true, punch_count: 0, punches: [] },
           { operational_date: '2026-09-04', shift_code: 'noon', presence_state: 'excused_leave', leave_kind: 'national_service', punch_count: 0, punches: [] },
         ],
       }),

@@ -11,7 +11,7 @@ import { attendanceStatusLabel } from './attendanceStatusLabel'
 const initialDirection = document.documentElement.getAttribute('dir')
 
 const COUNTS: StateCounts = {
-  verified: 8, grace: 2, late: 4, unpaired: 1, absent: 3, pending: 0,
+  verified: 10, late: 4, unpaired: 1, absent: 3, pending: 0,
   leave: 2, national_service: 1, corrected: 3,
 }
 
@@ -111,7 +111,7 @@ describe('AttendanceStateFilter', () => {
     const onKeyDown = vi.fn()
     const onStatesChange = vi.fn()
     render(<div onKeyDown={onKeyDown}>
-      <AttendanceStateFilter counts={{ ...COUNTS, grace: 0 }} resultCount={19} states={[]} corrected={false}
+      <AttendanceStateFilter counts={COUNTS} resultCount={21} states={[]} corrected={false}
         onStatesChange={onStatesChange} onCorrectedChange={vi.fn()} onClear={vi.fn()} />
     </div>)
     const group = screen.getByRole('group', { name: i18n.t('attendance.filter.rowStatus') })

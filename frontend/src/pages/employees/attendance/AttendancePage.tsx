@@ -18,7 +18,7 @@ import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTab
 import { Button } from '@/components/ui/button'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { api } from '@/lib/api'
-import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
+import { unitOptions } from '@/lib/dutyUnits'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
@@ -40,6 +40,8 @@ import type { AttendanceFilter, AttendanceRow } from './attendanceModel'
 import {
   applyAttendanceFilter,
   EMPTY_FILTER,
+  isAttendanceAssignment,
+  isAttendanceShift,
   isFilterActive,
   isWindowOpen,
   matchesCompany,
@@ -75,7 +77,8 @@ function AttendancePageBody(): React.JSX.Element | null {
 
   const today = siteToday()
   const operationalDate = params.get('date') ?? today
-  const shiftCode = params.get('shift')
+  const shift = params.get('shift')
+  const shiftCode = isAttendanceShift(shift) ? shift : null
   const view: AttendanceView = isView(params.get('view')) ? (params.get('view') as AttendanceView) : 'register'
   const filter = useMemo(() => parseAttendanceFilter(params, { isToday: operationalDate === today }), [params, operationalDate, today])
   const company = parseCompany(params)
@@ -137,8 +140,10 @@ function AttendancePageBody(): React.JSX.Element | null {
   // Drop unsupported URL values, including today's on-site bucket on a past day.
   useEffect(() => {
     const canonical = writeAttendanceFilter(params, filter)
+    if (!shiftCode) canonical.delete('shift')
+    if (!company) canonical.delete('company')
     if (canonical.toString() !== params.toString()) setParams(canonical, { replace: true })
-  }, [filter, params, setParams])
+  }, [company, filter, params, setParams, shiftCode])
 
   // Provenance for the register's source line: how far the mirror is trusted.
   // Gated by its own capability, and a failure here must never hide the register.
@@ -150,20 +155,26 @@ function AttendancePageBody(): React.JSX.Element | null {
     retry: false,
   })
 
+  // Yesterday may still be on duty after midnight. Refresh the evidence and
+  // the shared elapsed-time clock together, only while the page is visible.
+  const refresh = operationalDate >= shiftIsoDate(today, -1) ? 60_000 : false
   const dayQuery = useQuery({
     queryKey: ['attendance-day', operationalDate] as const,
     queryFn: () => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }),
     enabled: canReview,
     staleTime: 30_000,
+    refetchInterval: refresh,
   })
 
   const exceptionsQuery = useQuery({
     queryKey: ['attendance-exceptions', operationalDate, shiftCode] as const,
     queryFn: () => api.listAttendanceExceptions({ operational_date: operationalDate, limit: 500 }),
+    refetchInterval: refresh,
     enabled: canReview,
   })
 
-  const allRows = useMemo<AttendanceRow[]>(() => dayQuery.data?.items ?? [], [dayQuery.data])
+  const allRows = useMemo<AttendanceRow[]>(() => dayQuery.data?.items.filter(isAttendanceAssignment) ?? [], [dayQuery.data])
+  const exceptions = useMemo(() => exceptionsQuery.data?.items.filter(isAttendanceAssignment), [exceptionsQuery.data])
   // Judge against the instant the payload was produced: counts and rows must
   // never disagree about whether a window had opened.
   // `dataUpdatedAt` is 0 until the first payload arrives, and the page renders
@@ -173,7 +184,7 @@ function AttendancePageBody(): React.JSX.Element | null {
 
   const companies = useMemo(() => {
     const options = unitOptions(allRows)
-    if (company && company !== UNASSIGNED && !options.includes(company)) options.push(company)
+    if (company && !options.includes(company)) options.push(company)
     return options
   }, [allRows, company])
 
@@ -209,9 +220,7 @@ function AttendancePageBody(): React.JSX.Element | null {
   const searchEmptiedScope = scopedRows.length === 0 && needle.length > 0 &&
     (shiftCode ? companyRows.some(matchesShift) : companyRows.length > 0)
 
-  const attention = exceptionsQuery.isSuccess
-    ? exceptionsQuery.data.items.length
-    : allRows.filter((row) => needsDecision(rowState(row, { now }))).length
+  const attention = exceptions?.length ?? allRows.filter((row) => needsDecision(rowState(row, { now }))).length
 
   const dayStrip = useMemo<DayStripEntry[]>(() => {
     const entries: DayStripEntry[] = []
@@ -469,7 +478,7 @@ function AttendancePageBody(): React.JSX.Element | null {
               id={attentionTargetId}
               labelledBy={dayQuery.isSuccess ? attentionAnchorId : undefined}
               rows={allRows}
-              exceptionRows={exceptionsQuery.isSuccess ? exceptionsQuery.data.items : undefined}
+              exceptionRows={exceptions}
               now={now}
               operationalDate={operationalDate}
               onOpenEmployee={openEmployee}

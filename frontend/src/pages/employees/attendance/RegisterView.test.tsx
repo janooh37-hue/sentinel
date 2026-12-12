@@ -23,10 +23,11 @@ const now = new Date('2026-11-18T07:40:00Z')
 function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
   return {
     corrected: false,
+    absence_verifiable: false,
     case_id: 42, employee_id: 'G-1042', name_en: 'Ahmed Ali', name_ar: 'أحمد علي',
     duty_unit: 'First Company', duty_post: 'Main Gate', shift_code: 'morning',
     scheduled_start_at: '2026-11-18T03:00:00Z', scheduled_end_at: '2026-11-18T11:00:00Z',
-    judgment_due_at: '2026-11-18T13:00:00Z', absence_due_at: '2026-11-18T04:00:00Z',
+    judgment_due_at: '2026-11-18T13:00:00Z', absence_due_at: '2026-11-18T11:00:00Z',
     first_punch_at: '2026-11-18T02:58:00Z', last_punch_at: '2026-11-18T02:58:00Z',
     final_out_at: null, punch_count: 1, late_minutes: 0, grace_minutes: 30,
     presence_state: 'on_duty', on_leave: false, ...overrides,
@@ -68,23 +69,28 @@ describe('RegisterView', () => {
     const post = screen.getByTestId('attendance-register-post')
     expect(within(post).getByText('In').parentElement).toHaveTextContent('06:58')
     expect(within(post).getByText('Out').parentElement).toHaveTextContent('—')
+    expect(within(post).getByText('Total').parentElement).toHaveTextContent('04:42 Live')
+    expect(within(post).getByText('04:42')).toHaveAttribute('dir', 'ltr')
     expect(screen.getByText('Scheduled shift').parentElement).toHaveTextContent('07:00 – 15:00')
     expect(container.querySelector('[data-on-site="true"]')).toBeInTheDocument()
-    expect(screen.getByText('On site')).toBeInTheDocument()
+    expect(screen.getByText('Present · On site')).toBeInTheDocument()
     expect(container.querySelector('footer [data-on-site]')).not.toBeInTheDocument()
   })
 
-  it('uses final Out over the latest punch and removes the halo for departure', () => {
-    const { container } = renderRegister([row({ punch_count: 3, last_punch_at: '2026-11-18T07:20:00Z', final_out_at: '2026-11-18T07:30:00Z' })])
+  it('uses final Out over the latest punch and shows the early departure beside it', () => {
+    const { container } = renderRegister([row({ punch_count: 3, last_punch_at: '2026-11-18T07:20:00Z', final_out_at: '2026-11-18T07:30:00Z', early_exit_minutes: 210 })])
     expect(screen.getByText('Out').parentElement).toHaveTextContent('11:30')
-    expect(screen.getByText('Left')).toBeInTheDocument()
+    expect(screen.getByText('Out').parentElement).toHaveTextContent('Early by 210 min')
+    expect(screen.getByText('Total').parentElement).toHaveTextContent('04:32')
+    expect(screen.queryByText('Live')).not.toBeInTheDocument()
+    expect(screen.getByText('Present · Left')).toBeInTheDocument()
     expect(container.querySelector('[data-on-site]')).not.toBeInTheDocument()
   })
 
   it('shows minutes past grace next to In', () => {
     renderRegister([row({ late_minutes: 44, first_punch_at: '2026-11-18T03:44:00Z' })])
     expect(screen.getByText('In').parentElement).toHaveTextContent(/07:44\s*\+14 min/)
-    expect(screen.getByText('Late past grace')).toBeInTheDocument()
+    expect(screen.getByText('Late')).toBeInTheDocument()
   })
 
   it('opens correction with the row target separately from the employee file', async () => {

@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { workforceAccessOptions, workforceSnapshotOptions } from '@/lib/workforceGlance'
+import { durationText } from '@/pages/employees/attendance/attendanceModel'
 import { AttendanceStatusDot } from '@/pages/employees/attendance/AttendanceStatusDot'
 import { attendanceStatusLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import { useDashboardRuntime } from './dashboardWidgetContext'
@@ -41,6 +42,7 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
   const snapshotQuery = useQuery({
     ...workforceSnapshotOptions(),
     enabled: canRequestSnapshot,
+    refetchInterval: (query) => query.state.data?.snapshot.self?.presence_state === 'on_duty' ? 60_000 : false,
     select: ({ snapshot }) => snapshot,
   })
   const state: PulseState | null = !capabilitiesLoading && (!canView || accessQuery.data?.workforce_access_tier === 'none')
@@ -121,10 +123,20 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
             `attendance.review.reasons.${state.snapshot.self?.reason_code?.toLowerCase()}`,
             'dashboard.widgets.workforce_pulse.reasonUnknown',
           ])}</p>
-          <dl className="grid grid-cols-2 gap-2 sm:gap-3">
+          <dl className="grid grid-cols-3 gap-2 sm:gap-3">
             <div className="min-w-0"><dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('dashboard.workforcePulse.self.punchIn')}</dt><dd className="font-mono text-[1.1em] font-semibold tabular-nums"><bdi dir="ltr">{formatShiftTime(self?.in, i18n.language, state.snapshot.timezone)}</bdi></dd></div>
             <div className="min-w-0"><dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('dashboard.workforcePulse.self.punchOut')}</dt><dd className="font-mono text-[1.1em] font-semibold tabular-nums"><bdi dir="ltr">{formatShiftTime(self?.out, i18n.language, state.snapshot.timezone)}</bdi></dd></div>
+            <div className="min-w-0">
+              <dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('attendance.hours.total')}</dt>
+              <dd className="font-mono text-[1.1em] font-semibold tabular-nums">
+                <bdi dir="ltr">{durationText(self?.total.minutes ?? null)}</bdi>
+                {self?.total.live && <span className={`${WIDGET_SUPPORT} block font-sans`}>{t('attendance.hours.live')}</span>}
+              </dd>
+            </div>
           </dl>
+          {self?.out && (state.snapshot.self?.early_exit_minutes ?? 0) > 0 && (
+            <p className={`${WIDGET_SUPPORT} text-warning`}>{t('attendance.hours.early', { minutes: state.snapshot.self?.early_exit_minutes })}</p>
+          )}
           {tier !== 'glance' && (
             <p className={`${WIDGET_SUPPORT} mt-1 text-muted-foreground`}>
               {t('dashboard.workforcePulse.self.schedule')}{' '}

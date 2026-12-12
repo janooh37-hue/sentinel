@@ -12,6 +12,7 @@ const now = new Date('2026-11-18T07:40:00Z')
 function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
   return {
     corrected: false,
+    absence_verifiable: false,
     employee_id: 'G-1', name_en: 'Ahmed', name_ar: null,
     department: 'Security', duty_unit: 'A', duty_post: 'Gate', crew_code: 'A',
     shift_code: 'morning', presence_state: 'on_duty', reason_code: null,
@@ -25,7 +26,7 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
 }
 
 const missingPunches = { punch_count: 0, first_punch_at: null, last_punch_at: null, presence_state: 'scheduled' } satisfies Partial<AttendanceRow>
-const absentRow = row({ employee_id: 'G-3', ...missingPunches, presence_state: 'absent' })
+const absentRow = row({ employee_id: 'G-3', ...missingPunches, absence_verifiable: true, scheduled_end_at: '2026-11-18T04:00:00Z', presence_state: 'absent' })
 const awaitedRow = row({ employee_id: 'G-4', ...missingPunches, absence_due_at: '2026-11-18T10:00:00Z' })
 const allBuckets = [
   row(),

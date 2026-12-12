@@ -18,6 +18,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
 import type { AttendanceRow } from './attendanceModel'
 import {
+  durationText,
   groupByUnitAndPost,
   inAt,
   isExcused,
@@ -31,6 +32,7 @@ import {
   rowState,
   siteTime,
   splitByShift,
+  workedTime,
 } from './attendanceModel'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
 import { attendanceStatusLabel } from './attendanceStatusLabel'
@@ -129,9 +131,9 @@ export function RegisterView({
               </dl>
             </header>
 
-            {/* Let the available width choose the column count so full names,
-                verdict text and explicit In/Out keep their space. */}
-            <div className="columns-[29rem] gap-0">
+            {/* Let the available width choose the column count so names,
+                verdicts and all three time fields keep their space. */}
+            <div className="columns-[32rem] gap-0">
               {ordered.map(([post, postRows]) => {
                 const postStats = postSummary(postRows, input)
                 return (
@@ -167,6 +169,8 @@ export function RegisterView({
                       )
                       const onSite = isOnSiteNow(row, input)
                       const departure = outAt(row)
+                      const early = row.early_exit_minutes ?? 0
+                      const total = workedTime(row, now)
                       const label = attendanceStatusLabel(t, state, {
                         onSite,
                         hasOut: departure !== null,
@@ -195,13 +199,13 @@ export function RegisterView({
                               </button>
                               <span className="block text-[0.9em] text-foreground">{label}</span>
                             </div>
-                            <dl className="mt-1 flex shrink-0 gap-4 text-[0.92em] min-[641px]:mt-0">
+                            <dl className="mt-1 grid grid-cols-3 gap-x-2 text-xs min-[641px]:mt-0 min-[641px]:w-[17rem] min-[641px]:shrink-0">
                               <div>
                                 <dt className="text-muted-foreground">{t('attendance.register.in')}</dt>
-                                <dd className="font-mono text-foreground">
-                                  <bdi dir="ltr">{siteTime(inAt(row))}</bdi>
+                                <dd className="text-foreground">
+                                  <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(inAt(row))}</bdi>
                                   {state === 'late' && (
-                                    <span className="ms-1 text-warning">
+                                    <span className="block text-warning">
                                       {t('attendance.register.pastGrace', { minutes: minutesPastGrace(row, input) })}
                                     </span>
                                   )}
@@ -209,7 +213,19 @@ export function RegisterView({
                               </div>
                               <div>
                                 <dt className="text-muted-foreground">{t('attendance.register.out')}</dt>
-                                <dd className="font-mono text-foreground"><bdi dir="ltr">{siteTime(departure)}</bdi></dd>
+                                <dd className="text-foreground">
+                                  <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(departure)}</bdi>
+                                  {departure && early > 0 && (
+                                    <span className="block text-warning">{t('attendance.hours.early', { minutes: early })}</span>
+                                  )}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-muted-foreground">{t('attendance.hours.total')}</dt>
+                                <dd className="text-foreground">
+                                  <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{durationText(total.minutes)}</bdi>
+                                  {total.live && <span className="text-muted-foreground">{' '}{t('attendance.hours.live')}</span>}
+                                </dd>
                               </div>
                             </dl>
                           </div>

@@ -7,7 +7,6 @@ automatic revision from those facts and never mutates an earlier decision.
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -19,6 +18,13 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import NotFoundError
 from app.core import leave_lifecycle
+from app.core.attendance_verdict import (
+    AWAITING_SHIFT_END,
+    NON_ATTENDANCE_SHIFT_CODES,
+    arrival_minutes,
+    early_checkout_minutes,
+    freshness_covers_end,
+)
 from app.db.models import Employee, Leave
 from app.db.workforce_models import (
     AttendanceCase,
@@ -41,13 +47,8 @@ from app.schemas.employee import WORKING_STATUSES
 from app.services import attendance_policy, attendance_profile_service
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
 
-# v4 asserts absence at the absence boundary - twice the grace - rather than
-# holding every no-show open until the shift's match window closes, and leans on
-# re-evaluation to replace that verdict with a late arrival when a punch lands
-# afterwards. v3 widened the evidence window by each person's learned punch
-# habit, and reads a lone punch in a closed window as an arrival or a departure
-# from that habit rather than assuming an arrival and timing lateness against it.
-ALGORITHM_VERSION = "workforce-attendance-v4"
+# v6 also scores a confirmed early departure before the checkout window closes.
+ALGORITHM_VERSION = "workforce-attendance-v6"
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.lower() for s in WORKING_STATUSES)
 
 
@@ -65,10 +66,6 @@ def _as_db_utc(value: datetime) -> datetime:
 
 def _datetime_token(value: datetime | None) -> str | None:
     return _as_utc(value).isoformat().replace("+00:00", "Z") if value is not None else None
-
-
-def _ceil_positive_minutes(delta: timedelta) -> int:
-    return max(0, math.ceil(max(0.0, delta.total_seconds()) / 60.0))
 
 
 def _mapping_state(
@@ -173,7 +170,6 @@ def _decision_fingerprint(
             else {
                 "id": policy.id,
                 "grace_minutes": policy.grace_minutes,
-                "absence_after_minutes": policy.absence_after_minutes,
                 "early_exit_grace_minutes": policy.early_exit_grace_minutes,
                 "match_before_minutes": policy.match_before_minutes,
                 "match_after_minutes": policy.match_after_minutes,
@@ -216,25 +212,22 @@ def _derive_result(
     fresh = _as_utc(fresh_through) if fresh_through is not None else None
     sync_value = _as_db_utc(fresh) if fresh is not None else None
 
-    directional = [punch for punch in punches if punch.direction in {"in", "out"}]
-    in_punches = [punch for punch in directional if punch.direction == "in"]
-    first_in = in_punches[0] if in_punches else None
-    latest_in = in_punches[-1] if in_punches else None
+    first_in = latest_in = last_out = last_directional = None
+    for punch in punches:
+        if punch.direction == "in":
+            if first_in is None:
+                first_in = punch
+            latest_in = last_directional = punch
+        elif punch.direction == "out":
+            last_out = last_directional = punch
+    # An earlier Out before a later In does not close the duty. An Out without
+    # any In is still a real departure, but cannot establish an arrival or span.
     final_out = (
-        next(
-            (
-                punch
-                for punch in reversed(directional)
-                if punch.direction == "out"
-                and latest_in is not None
-                and _as_utc(punch.occurred_at) >= _as_utc(latest_in.occurred_at)
-            ),
-            None,
-        )
-        if latest_in is not None
+        last_out
+        if last_out is not None
+        and (latest_in is None or _as_utc(last_out.occurred_at) >= _as_utc(latest_in.occurred_at))
         else None
     )
-    last_directional = directional[-1] if directional else None
 
     result: dict[str, Any] = {
         "provider_person_id": mapping.id if mapping is not None else None,
@@ -266,40 +259,29 @@ def _derive_result(
     if mapping is None:
         result.update(presence_state="unknown", reason_code=mapping_reason)
         return result
-    if latest_in is None and any(punch.direction == "out" for punch in directional):
-        result.update(presence_state="unknown", reason_code="PUNCH_SEQUENCE_INVALID")
-        return result
+    if final_out is not None:
+        result["early_exit_minutes"] = early_checkout_minutes(
+            scheduled_end, final_out.occurred_at, policy.early_exit_grace_minutes
+        )
+        if latest_in is None:
+            result.update(presence_state="unknown", reason_code="PUNCH_SEQUENCE_INVALID")
+            return result
 
-    absence_boundary = scheduled_start + timedelta(minutes=policy.absence_after_minutes)
     checkout_boundary = scheduled_end + timedelta(minutes=policy.match_after_minutes)
-    fresh_for_absence = fresh is not None and fresh >= absence_boundary
     fresh_for_checkout = fresh is not None and fresh >= checkout_boundary
-    # Pairing waits for the case's own match window to close: an arrival with no
-    # departure yet is not a missing checkout. Arrival does not wait, because the
-    # absence boundary is the site's own rule for when a no-show is a no-show.
+    # Missing checkout waits for the entire match window. A no-show does not.
     settled = evaluated_at >= checkout_boundary
 
     if not punches:
-        # Absence is asserted at the absence boundary - twice the grace - and it
-        # is provisional by construction: the queue re-evaluates this case every
-        # time the mirror advances, so a punch landing afterwards replaces this
-        # revision with a late arrival. Freshness is measured to the same
-        # boundary, so a stalled mirror reads unknown instead of manufacturing an
-        # absence out of missing data.
-        if evaluated_at < absence_boundary:
-            result.update(
-                presence_state="scheduled", reason_code="SCHEDULED_BEFORE_ABSENCE_BOUNDARY"
-            )
-        elif not fresh_for_absence:
+        if evaluated_at < scheduled_end:
+            result.update(presence_state="scheduled", reason_code=AWAITING_SHIFT_END)
+        elif not freshness_covers_end(scheduled_end, fresh):
             result.update(presence_state="unknown", reason_code="SYNC_STALE")
         else:
             result.update(presence_state="absent", reason_code="NO_IN_AFTER_THRESHOLD")
         return result
 
-    grace_boundary = scheduled_start + timedelta(minutes=policy.grace_minutes)
-    early_boundary = scheduled_end - timedelta(minutes=policy.early_exit_grace_minutes)
-
-    if not directional:
+    if last_directional is None:
         # This site's terminals report punch_state 255 for every event, so order
         # is the only evidence of direction: inside a closed window the earliest
         # punch is the arrival and the latest is the departure. The inference is
@@ -326,16 +308,18 @@ def _derive_result(
             result["first_in_at"] = None
             result["latest_in_at"] = None
             result["final_out_at"] = _as_db_utc(first.occurred_at)
-            result["early_exit_minutes"] = _ceil_positive_minutes(
-                early_boundary - _as_utc(first.occurred_at)
+            result["early_exit_minutes"] = early_checkout_minutes(
+                scheduled_end, first.occurred_at, policy.early_exit_grace_minutes
             )
             result.update(presence_state="completed", reason_code="PUNCH_OUT_ONLY_INFERRED")
             return result
-        result["late_minutes"] = _ceil_positive_minutes(_as_utc(first.occurred_at) - grace_boundary)
+        result["late_minutes"] = max(
+            0, arrival_minutes(scheduled_start, first.occurred_at) - policy.grace_minutes
+        )
         if last is not first:
             result["final_out_at"] = _as_db_utc(last.occurred_at)
-            result["early_exit_minutes"] = _ceil_positive_minutes(
-                early_boundary - _as_utc(last.occurred_at)
+            result["early_exit_minutes"] = early_checkout_minutes(
+                scheduled_end, last.occurred_at, policy.early_exit_grace_minutes
             )
         elif policy.require_checkout:
             result["missing_checkout"] = True
@@ -343,16 +327,14 @@ def _derive_result(
         return result
 
     assert first_in is not None
-    result["late_minutes"] = _ceil_positive_minutes(_as_utc(first_in.occurred_at) - grace_boundary)
+    result["late_minutes"] = max(
+        0, arrival_minutes(scheduled_start, first_in.occurred_at) - policy.grace_minutes
+    )
 
     if final_out is not None:
         if settled and not fresh_for_checkout:
             result.update(presence_state="unknown", reason_code="SYNC_STALE")
             return result
-        if settled:
-            result["early_exit_minutes"] = _ceil_positive_minutes(
-                early_boundary - _as_utc(final_out.occurred_at)
-            )
         result.update(presence_state="completed", reason_code="PUNCH_OUT_RECORDED")
         return result
 
@@ -529,8 +511,8 @@ def materialize_scheduled_cases(
     The horizon reaches past ``now`` on purpose: a register that only holds
     started shifts cannot show the rest of the day, so a site running three
     rotations would see one of them at a time. A case created before its shift
-    begins carries no verdict - the evaluator answers ``scheduled`` until the
-    window closes - so materializing early informs the roster without judging it.
+    begins carries no absence verdict until its scheduled end, so materializing
+    early informs the roster without judging it.
     """
     employee = db.get(Employee, employee_id)
     if employee is None or employee.status.lower() not in _WORKING_EMPLOYEE_STATUSES:
@@ -609,33 +591,48 @@ def materialize_scheduled_cases(
             continue
         crew = crews.get(occurrence.crew_id)
         shift = shifts.get(occurrence.shift_definition_id)
+        if shift is not None and shift.code in NON_ATTENDANCE_SHIFT_CODES:
+            continue
         while (
             duty_event_index < len(duty_events)
             and duty_events[duty_event_index].effective_at <= occurrence.starts_at
         ):
             duty_event = duty_events[duty_event_index]
             duty_event_index += 1
+        # A legacy direct edit may not have a journal entry. At creation only, the
+        # last directory save proves its placement was already in effect by this
+        # shift. Never date the move itself or re-evaluate a captured assignment
+        # from a later employee edit.
+        assignment = duty_event
+        if (
+            assignment is not None
+            and assignment.effective_at < employee.updated_at <= occurrence.starts_at
+            and assignment.created_at < employee.updated_at
+            and (assignment.to_department, assignment.to_unit, assignment.to_post)
+            != (employee.department, employee.duty_unit, employee.duty_post)
+        ):
+            assignment = None
         case = AttendanceCase(
             employee_id=employee_id,
             shift_occurrence_id=occurrence.id,
-            duty_assignment_event_id=duty_event.id if duty_event is not None else None,
+            duty_assignment_event_id=assignment.id if assignment is not None else None,
             employee_status_snapshot=employee.status,
             crew_code_snapshot=crew.code if crew is not None else None,
             crew_name_snapshot=(crew.name_en or crew.name_ar) if crew is not None else None,
             shift_code_snapshot=shift.code if shift is not None else "unknown",
             department_snapshot=(
-                duty_event.to_department if duty_event is not None else employee.department
+                assignment.to_department if assignment is not None else employee.department
             ),
             duty_unit_snapshot=(
-                duty_event.to_unit if duty_event is not None else employee.duty_unit
+                assignment.to_unit if assignment is not None else employee.duty_unit
             ),
             duty_post_snapshot=(
-                duty_event.to_post if duty_event is not None else employee.duty_post
+                assignment.to_post if assignment is not None else employee.duty_post
             ),
             scheduled_start_at=occurrence.starts_at,
             scheduled_end_at=occurrence.ends_at,
             operational_date=occurrence.operational_date,
-            organization_snapshot_state="reconstructed" if duty_event is not None else "captured",
+            organization_snapshot_state="reconstructed" if assignment is not None else "captured",
         )
         db.add(case)
         existing_keys.add(case_key)

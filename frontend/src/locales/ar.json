@@ -9671,9 +9671,8 @@
       "office_day": "الدوام الرسمي"
     },
     "state": {
-      "verified": "في الوقت",
-      "grace": "داخل مدة السماح",
-      "late": "تأخر بعد السماح",
+      "verified": "حاضر",
+      "late": "متأخر",
       "unpaired": "بصمة واحدة",
       "absent": "غائب",
       "leave": "في إجازة",
@@ -9689,7 +9688,7 @@
     "legend": {
       "title": "دليل الحالات",
       "hint": "الهالة = في الموقع الآن · العلامة = مُصحَّح",
-      "details": "كل إجازة معتمدة تعفي من الدوام تظهر بالأزرق مع اسم نوعها. الخدمة الوطنية بالبنفسجي. الحضور داخل مدة السماح ليس مخالفة."
+      "details": "يُحسب الموظف حاضرًا إذا سجّل دخوله خلال مدة السماح. يُثبت الغياب عند نهاية الوردية بعد مزامنة البصمات. تظهر الإجازات المعتمدة بالأزرق والخدمة الوطنية بالبنفسجي."
     },
     "results": {
       "label": "نتائج المرشحات",
@@ -9841,7 +9840,7 @@
     "register": {
       "masthead": "سجل حضور {{shift}} · {{unit}}",
       "assigned": "مكلف",
-      "seen": "حاضر",
+      "seen": "مرصود",
       "late": "متأخر",
       "unpaired": "غير مكتمل",
       "leave": "إجازة",
@@ -9888,8 +9887,7 @@
       "window": "وقت العمل",
       "unitOnDuty": "السرية المكلَّفة",
       "due": "مطلوب",
-      "seen": "حاضر",
-      "grace": "سماح",
+      "seen": "مرصود",
       "late": "متأخر",
       "absent": "غائب",
       "unpaired": "بدون خروج",
@@ -9917,14 +9915,13 @@
       "colIn": "دخول",
       "colOut": "خروج",
       "colTotal": "المجموع",
+      "duration": "{{hours}}س {{minutes}}د",
       "colLate": "تأخير",
       "colState": "الحالة",
       "subtitleRoster": "{{date}} · كل تكليف في سطر",
       "lineCount": "{{count}} سطرًا في هذه المطبوعة",
-      "duration": "{{hours}}س {{minutes}}د",
       "verdict": {
-        "verified": "في الوقت",
-        "grace": "سماح",
+        "verified": "حاضر",
         "late": "متأخر",
         "unpaired": "بدون خروج",
         "absent": "غائب",
@@ -9934,7 +9931,7 @@
     },
     "board": {
       "seenOf": "{{seen}}/{{due}}",
-      "personDetails": "{{name}} · {{employeeId}} · {{date}} · {{shift}} · {{state}} · دخول {{in}} · خروج {{out}}",
+      "personDetails": "{{name}} · {{employeeId}} · {{date}} · {{shift}} · {{state}} · دخول {{in}} · خروج {{out}} · المجموع {{total}}",
       "openEmployee": "فتح ملف الموظف · {{details}}",
       "leaveCount_zero": "في إجازة: {{count}}",
       "leaveCount_one": "في إجازة: {{count}}",
@@ -9957,7 +9954,7 @@
       "employee": "الموظف",
       "in": "دخول",
       "out": "خروج",
-      "rowLabel": "{{name}} · {{employeeId}} · {{date}} · {{shift}} · {{state}} · دخول {{in}} · خروج {{out}}"
+      "rowLabel": "{{name}} · {{employeeId}} · {{date}} · {{shift}} · {{state}} · دخول {{in}} · خروج {{out}} · المجموع {{total}}"
     },
     "attention": {
       "title": "يحتاج قراراً",
@@ -9986,7 +9983,7 @@
       "firstIn": "أول دخول",
       "latestIn": "آخر دخول",
       "finalOut": "الخروج النهائي",
-      "lateMinutes": "دقائق التأخير",
+      "lateMinutes": "الدقائق بعد بدء الوردية",
       "earlyExitMinutes": "دقائق الخروج المبكر",
       "missingCheckout": "خروج مفقود",
       "reason": "السبب",
@@ -10004,8 +10001,8 @@
       },
       "reasons": {
         "punch_out_recorded": "تم تسجيل الخروج",
-        "no_in_after_threshold": "لا دخول بعد الحد الزمني",
-        "scheduled_before_absence_boundary": "بانتظار حد الغياب",
+        "no_in_after_threshold": "لم يُسجّل دخول حتى نهاية الوردية",
+        "scheduled_before_absence_boundary": "بانتظار نهاية الوردية",
         "punch_recorded_directionless": "تم تسجيل بصمة",
         "punch_in_active": "بصمة أثناء الدوام",
         "shift_ended": "انتهت الوردية",
@@ -10050,7 +10047,7 @@
     },
     "hero": {
       "title": "حضور اليوم",
-      "seen": "حاضر",
+      "seen": "مرصود",
       "late": "متأخر",
       "absent": "غائب",
       "unpaired": "غير مكتمل",
@@ -10099,7 +10096,15 @@
     },
     "empty": "لا سجلات حضور لهذا اليوم بعد.",
     "notStartedHint": "لم تبدأ هذه الوردية، فلا شيء ناقص.",
-    "loadFailed": "تعذر تحميل الحضور."
+    "loadFailed": "تعذر تحميل الحضور.",
+    "hours": {
+      "total": "المجموع",
+      "live": "جارٍ",
+      "day": "مجموع اليوم",
+      "month": "مجموع الشهر",
+      "early": "خروج مبكر بـ {{minutes}} د",
+      "worked": "ساعات العمل المكتملة"
+    }
   },
   "statementPrint": {
     "print": "طباعة",
@@ -10143,10 +10148,10 @@
     "content": "المحتوى",
     "summaryTableShort": "جدول الملخص",
     "calendar": "تقويم الشهر",
-    "exceptionsList": "قائمة الاستثناءات (تأخر، غياب، بصمة واحدة)",
+    "exceptionsList": "قائمة الاستثناءات (تأخر، خروج مبكر، غياب، بصمة واحدة)",
     "dailyTable": "الجدول اليومي",
     "dailyExceptionsOnly": "أيام الاستثناء فقط",
-    "punchTimes": "أوقات البصمات (الأولى والأخيرة)",
+    "punchTimes": "الدخول والخروج ومجموع الساعات",
     "contentHint": "تذكر الصفحة ما يستثنيه الجدول اليومي المصفّى.",
     "signatures": "التوقيعات",
     "signBoth": "أعدّه، وإقرار الموظف",
@@ -10223,8 +10228,8 @@
         "detail": "التفاصيل",
         "shift": "الوردية",
         "exception": "الاستثناء",
-        "firstPunch": "أول بصمة",
-        "lastPunch": "آخر بصمة",
+        "firstPunch": "دخول",
+        "lastPunch": "خروج",
         "punches": "البصمات",
         "pastGrace": "بعد السماح (دقيقة)",
         "day": "اليوم",
@@ -10233,24 +10238,22 @@
       "summary": "الملخص",
       "sum": {
         "scheduled": "الورديات المجدولة",
-        "onTime": "في الوقت",
-        "grace": "داخل مدة السماح",
+        "onTime": "حاضر",
         "late": "تأخر بعد السماح (أيام)",
         "lateMinutes": "مجموع الدقائق: {{minutes}}",
         "absent": "غياب",
         "single": "بصمة واحدة",
         "rest": "أيام الراحة",
         "punctuality": "الالتزام بالوقت",
-        "punctualityHint": "في الوقت وداخل السماح، من الورديات المقيّمة",
+        "punctualityHint": "نسبة الحضور خلال مدة السماح من الورديات المقيّمة",
         "leave": "في إجازة (أيام)",
         "pending": "لم تُقيَّم بعد",
         "withheld": "أيام إجازة أو غياب (محجوبة)"
       },
       "legend": "دليل الرموز",
       "state": {
-        "verified": "في الوقت",
-        "grace": "داخل مدة السماح",
-        "late": "تأخر بعد السماح",
+        "verified": "حاضر",
+        "late": "متأخر",
         "absent": "غياب",
         "unpaired": "بصمة واحدة",
         "leave": "في إجازة",
@@ -10265,9 +10268,9 @@
         "night": "ل",
         "office_day": "د"
       },
-      "noDirection": "تسجل الأجهزة البصمات دون تحديد الاتجاه، لذا تظهر أول بصمة وآخر بصمة في اليوم. وتعني العلامة +1 أن آخر بصمة كانت بعد منتصف الليل.",
+      "noDirection": "تُحسب الساعات من أول دخول إلى آخر خروج مؤكد. تشير ‎+1 إلى خروج في اليوم التالي. لا تشمل ساعات العمل المكتملة الورديات الجارية.",
       "exceptions": "الاستثناءات",
-      "exceptionsCount": "أيام التأخر والغياب والبصمة الواحدة: {{count}}",
+      "exceptionsCount": "ورديات التأخر أو الخروج المبكر أو الغياب أو البصمة الواحدة: {{count}}",
       "noExceptions": "لا توجد استثناءات في هذه الفترة",
       "daily": "السجل اليومي",
       "daysWithoutExceptions": "{{count}} من الأيام بلا استثناءات",

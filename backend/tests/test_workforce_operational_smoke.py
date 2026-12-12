@@ -274,14 +274,8 @@ def test_late_arrival_records_minutes_without_changing_presence(seeded, db_sessi
     assert evaluation.late_minutes == late_by - GRACE_MINUTES
 
 
-def test_absence_lands_at_the_boundary_and_a_later_punch_replaces_it(seeded, db_session):
-    """The site's rule: past the grace is late, twice the grace with no punch is absent.
-
-    The absence is asserted the moment the boundary passes rather than held until
-    the duty is over, so a supervisor sees the gap while the shift can still be
-    covered. It is provisional on purpose: the person who walks in afterwards is a
-    late arrival, and the newest revision says so.
-    """
+def test_absence_lands_at_shift_end_and_delayed_punch_evidence_replaces_it(seeded, db_session):
+    """A delayed import can correct absence without overwriting its revision."""
     employee = seeded["employee"]
     _import(db_session, people=[person("bio-smoke-1", employee_code=employee.id)], now=SHIFT_START)
     _map_identity(db_session, employee.id, actor=seeded["actor"])
@@ -298,20 +292,19 @@ def test_absence_lands_at_the_boundary_and_a_later_punch_replaces_it(seeded, db_
             .order_by(AttendanceEvaluation.revision.desc())
         )
 
-    early = evaluate(SHIFT_START + timedelta(minutes=ABSENCE_AFTER_MINUTES - 5))
+    early = evaluate(SHIFT_END - timedelta(seconds=1))
     assert (early.presence_state, early.reason_code) == (
         "scheduled",
         "SCHEDULED_BEFORE_ABSENCE_BOUNDARY",
     )
 
-    absent = evaluate(SHIFT_START + timedelta(minutes=ABSENCE_AFTER_MINUTES + 5))
+    absent = evaluate(SHIFT_END)
     assert (absent.presence_state, absent.reason_code) == ("absent", "NO_IN_AFTER_THRESHOLD")
 
-    # The same person walks in an hour after being called absent. The absence
-    # revision stays on the record; the effective verdict is a late arrival.
-    arrived_at = SHIFT_START + timedelta(minutes=ABSENCE_AFTER_MINUTES + 60)
+    # A punch from the duty arrives later on the mirror.
+    arrived_at = SHIFT_END - timedelta(hours=1)
     late = evaluate(
-        arrived_at + timedelta(minutes=5),
+        SHIFT_END + timedelta(minutes=5),
         punches=[
             punch(
                 "evt-very-late-1",
@@ -322,7 +315,7 @@ def test_absence_lands_at_the_boundary_and_a_later_punch_replaces_it(seeded, db_
         ],
     )
     assert late.presence_state == "on_duty"
-    assert late.late_minutes == ABSENCE_AFTER_MINUTES + 60 - GRACE_MINUTES
+    assert late.late_minutes == 7 * 60 - GRACE_MINUTES
     assert late.revision > absent.revision
 
 
@@ -355,9 +348,7 @@ def test_stale_punch_freshness_suppresses_the_dashboard_judgment(seeded, db_sess
     assert snapshot["current_shift"]["working"] is None
 
 
-def test_later_sick_approval_appends_an_excused_revision_preserving_raw_punches(
-    seeded, db_session
-):
+def test_later_sick_approval_appends_an_excused_revision_preserving_raw_punches(seeded, db_session):
     """A retroactive Sick approval supersedes the judgment without deleting evidence."""
     employee = seeded["employee"]
     now = SHIFT_START + timedelta(hours=2)
@@ -526,9 +517,7 @@ def test_a_rostered_employee_who_never_punched_gets_a_case_and_an_absence(seeded
     assert (
         len(
             db_session.scalars(
-                select(AttendanceCase).where(
-                    AttendanceCase.employee_id == seeded["employee"].id
-                )
+                select(AttendanceCase).where(AttendanceCase.employee_id == seeded["employee"].id)
             ).all()
         )
         == 1
@@ -537,14 +526,15 @@ def test_a_rostered_employee_who_never_punched_gets_a_case_and_an_absence(seeded
 
 def test_materialization_is_dormant_until_a_configuration_exists(seeded, db_session):
     """No configuration means no evaluation boundary, so nothing may be judged."""
-    assert scheduler_service._materialize_scheduled_cases(
-        db_session, now=SHIFT_START + timedelta(hours=2)
-    ) == 0
+    assert (
+        scheduler_service._materialize_scheduled_cases(
+            db_session, now=SHIFT_START + timedelta(hours=2)
+        )
+        == 0
+    )
 
 
-def test_directionless_punches_read_as_arrival_and_departure_once_the_duty_ends(
-    seeded, db_session
-):
+def test_directionless_punches_read_as_arrival_and_departure_once_the_duty_ends(seeded, db_session):
     """This site's terminals report no in/out, so punch order carries the day.
 
     Mid-duty a single punch means the person is here and nothing more. When the
@@ -657,9 +647,7 @@ def test_a_shift_that_has_not_started_is_on_the_register_without_a_verdict(seede
     )
     assert upcoming is not None
     evaluation = db_session.scalar(
-        select(AttendanceEvaluation).where(
-            AttendanceEvaluation.attendance_case_id == upcoming.id
-        )
+        select(AttendanceEvaluation).where(AttendanceEvaluation.attendance_case_id == upcoming.id)
     )
     assert evaluation is not None
     assert evaluation.presence_state == "scheduled"

@@ -236,6 +236,10 @@ class SelfShiftRead(ORMBase):
     first_punch_at: datetime | None = None
     last_punch_at: datetime | None = None
     final_out_at: datetime | None = None
+    #: The same arrival offset, allowance and early departure as the register.
+    late_minutes: int | None = Field(default=None, ge=0)
+    grace_minutes: int | None = Field(default=None, ge=0)
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     #: Effective arrival, including a correction that deliberately clears it.
     #: The raw punch bounds above remain untouched evidence.
     first_in_at: datetime | None = None
@@ -389,10 +393,11 @@ class AttendanceDayRowRead(RosterRowRead):
 
     ``judgment_due_at`` is when the duty stops running and a lone punch may be
     called unpaired: before that instant one punch is an arrival still waiting for
-    its departure, not an exception. ``absence_due_at`` is the earlier boundary,
-    twice the grace past the start, after which a case with no punch at all is an
-    absence. ``grace_minutes`` is the policy's own grace, published so a client
-    names the same arrival late as the evaluator does instead of guessing.
+    its departure, not an exception. ``absence_due_at`` is the scheduled end
+    when a policy applies or a historical evaluation verified the absence.
+    Automatic absence also requires ``absence_verifiable`` and no punch.
+    ``grace_minutes`` is the policy's own grace, published so the client names
+    the same arrival late as the evaluator does instead of guessing.
     """
 
     first_punch_at: datetime | None = None
@@ -402,9 +407,12 @@ class AttendanceDayRowRead(RosterRowRead):
     on_leave: bool = False
     judgment_due_at: datetime | None = None
     absence_due_at: datetime | None = None
+    #: The punch stream covers the eligible duty, now or in its recorded evaluation.
+    absence_verifiable: bool = False
     grace_minutes: int | None = Field(default=None, ge=0)
     #: The evaluated (or corrected) departure; None while undetermined.
     final_out_at: datetime | None = None
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     #: The excusing leave behind ``LEAVE_*`` reason codes: its class and the
     #: English half of its stored type (for example "Duty Leave").
     leave_kind: LeaveKind | None = None
@@ -647,13 +655,16 @@ class EmployeeAttendanceDayRead(ORMBase):
     #: the policy grace, so one employee's month is classified by exactly the
     #: rules the register applies to the day.
     absence_due_at: datetime | None = None
+    absence_verifiable: bool = False
     judgment_due_at: datetime | None = None
     grace_minutes: int | None = Field(default=None, ge=0)
     punches: list[EmployeeAttendancePunchRead] = Field(default_factory=list)
     leave_kind: LeaveKind | None = None
     leave_label: str | None = None
-    #: Same meaning as on ``AttendanceDayRowRead``.
+    #: Same effective arrival and departure as on ``AttendanceDayRowRead``.
     first_in_at: datetime | None = None
+    final_out_at: datetime | None = None
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     corrected: bool = False
 
 
@@ -794,6 +805,7 @@ class AttendanceCaseRead(ORMBase):
     operational_date: date
     scheduled_start_at: datetime
     scheduled_end_at: datetime
+    early_exit_grace_minutes: int | None = Field(default=None, ge=0)
     department_snapshot: str | None = None
     duty_unit_snapshot: str | None = None
     duty_post_snapshot: str | None = None

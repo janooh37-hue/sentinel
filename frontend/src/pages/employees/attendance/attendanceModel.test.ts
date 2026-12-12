@@ -3,7 +3,7 @@
  *
  * Each test pins a rule that is wrong by default if nobody writes it down: an
  * arrival inside the grace is not late, a start with no punch is an absence only
- * once twice the grace has passed, a punch after that boundary is a late arrival
+ * at the end of the shift, a punch after the allowance is a late arrival
  * rather than an absence, one punch mid-duty is not a missing pair, approved
  * leave leaves the denominator, and the attention order is
  * absent → unpaired → late-descending.
@@ -18,6 +18,9 @@ import {
   applyAttendanceFilter,
   arrivalOffsetMinutes,
   daySummary,
+  durationText,
+  workedTime,
+  workedTotal,
   groupByUnitAndPost,
   inAt,
   isFilterActive,
@@ -41,10 +44,7 @@ import {
   writeAttendanceFilter,
 } from './attendanceModel'
 
-// The morning duty runs 01:00Z-09:00Z with thirty minutes of grace, so the
-// absence boundary - twice the grace - falls at 02:00Z and the verdict on its
-// pairing falls due at 11:00Z. Every one of those numbers arrives from the
-// server on the row itself.
+// Shift ends at 09:00Z; pairing waits until 11:00Z.
 const SETTLED = { now: new Date('2026-08-19T12:00:00Z') }
 const RUNNING = { now: new Date('2026-08-19T06:00:00Z') }
 const INSIDE_GRACE_WINDOW = { now: new Date('2026-08-19T01:20:00Z') }
@@ -70,7 +70,8 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
     punch_count: 2,
     late_minutes: 0,
     grace_minutes: 30,
-    absence_due_at: '2026-08-19T02:00:00',
+    absence_due_at: '2026-08-19T09:00:00',
+    absence_verifiable: true,
     judgment_due_at: '2026-08-19T11:00:00',
     on_leave: false,
     ...overrides,
@@ -82,11 +83,9 @@ describe('rowState', () => {
     expect(rowState(row(), SETTLED)).toBe('verified')
   })
 
-  it('marks an arrival inside the grace without calling it late', () => {
-    // The whole point of a grace: 01:20 against an 01:00 start is noted in
-    // yellow and costs the person nothing.
-    const inGrace = row({ late_minutes: 20 })
-    expect(rowState(inGrace, SETTLED)).toBe('grace')
+  it.each([15, 20, 30])('counts arrival %i minutes after start as Present through the allowance', (minutes) => {
+    const inGrace = row({ late_minutes: minutes })
+    expect(rowState(inGrace, SETTLED)).toBe('verified')
     expect(needsDecision(rowState(inGrace, SETTLED))).toBe(false)
     expect(minutesPastGrace(inGrace)).toBe(0)
   })
@@ -97,16 +96,19 @@ describe('rowState', () => {
     expect(minutesPastGrace(late)).toBe(14)
   })
 
-  it('calls a start with no punch absent once twice the grace has passed', () => {
+  it('waits for shift end and a complete punch feed before calling absence', () => {
     const noPunch = row({ punch_count: 0, first_punch_at: null, last_punch_at: null, presence_state: 'scheduled' })
     expect(rowState(noPunch, BEFORE_START)).toBe('pending')
     expect(rowState(noPunch, INSIDE_GRACE_WINDOW)).toBe('pending')
     expect(rowState(noPunch, BEFORE_ABSENCE)).toBe('pending')
-    expect(rowState(noPunch, RUNNING)).toBe('absent')
+    expect(rowState(noPunch, RUNNING)).toBe('pending')
+    expect(rowState(noPunch, { now: new Date('2026-08-19T08:59:59Z') })).toBe('pending')
+    expect(rowState(noPunch, { now: new Date('2026-08-19T09:00:00Z') })).toBe('absent')
+    expect(rowState({ ...noPunch, absence_verifiable: false }, SETTLED)).toBe('pending')
     expect(rowState(noPunch, SETTLED)).toBe('absent')
   })
 
-  it('reads a punch after the absence boundary as late, never as absent', () => {
+  it('reads a punch after the allowance as late, never as absent', () => {
     // Absence is provisional: the person who walks in three hours into the duty
     // is a very late arrival, and calling that "unpaired" or "absent" would hide
     // the hours behind the wrong word.
@@ -207,6 +209,7 @@ describe('rowState', () => {
       first_punch_at: '2026-08-19T00:52:00',
       last_punch_at: null,
       presence_state: 'absent',
+      corrected: true,
       late_minutes: 0,
     })
     expect(rowState(correctedAbsent, SETTLED)).toBe('absent')
@@ -232,7 +235,7 @@ describe('needsDecision', () => {
       true,
     ])
     // Inside the grace is information, not work: it must never enter the queue.
-    expect(['verified', 'grace', 'leave', 'pending'].map((s) => needsDecision(s as never))).toEqual([
+    expect(['verified', 'national_service', 'leave', 'pending'].map((s) => needsDecision(s as never))).toEqual([
       false,
       false,
       false,
@@ -270,6 +273,29 @@ describe('postSummary', () => {
       row({ employee_id: 'B', on_leave: true, punch_count: 0, leave_kind: 'national_service' }),
     ]
     expect(postSummary(rows, SETTLED)).toEqual({ due: 1, seen: 1, leave: 1, exceptions: 0 })
+  })
+})
+
+describe('worked hours', () => {
+  const night = {
+    first_in_at: '2026-08-19T21:15:00+04:00',
+    scheduled_end_at: '2026-08-20T05:15:00+04:00',
+    last_punch_at: '2026-08-19T22:00:00+04:00',
+  }
+  it('counts live time from In across midnight without treating a break as Out', () => {
+    const now = new Date('2026-08-20T00:30:00+04:00')
+    expect(workedTime(night, now)).toEqual({ minutes: 195, live: true })
+    expect(workedTime(night, new Date(night.scheduled_end_at))).toEqual({ minutes: null, live: false })
+    expect(workedTotal([night])).toBeNull()
+    expect(workedTime({ ...night, final_out_at: '2026-08-20T00:15:00+04:00' }, now)).toEqual({ minutes: 180, live: false })
+  })
+  it('combines completed intervals once, excluding cleared, leave, and out-only punches', () => {
+    const first = row({ final_out_at: '2026-08-19T05:00:00Z' })
+    const second = row({ first_in_at: '2026-08-19T04:00:00Z', final_out_at: '2026-08-19T09:00:00Z' })
+    expect(durationText(workedTotal([second, first, first]))).toBe('08:08')
+    expect(workedTotal([{ ...first, corrected: true, first_in_at: null }, { ...second, on_leave: true },
+      { ...first, reason_code: 'PUNCH_OUT_ONLY_INFERRED' }])).toBeNull()
+    expect(durationText(7500)).toBe('125:00')
   })
 })
 
@@ -406,7 +432,7 @@ describe('onSiteSummary', () => {
 describe('personBuckets', () => {
   it('keeps one best bucket per person regardless of double-shift row order', () => {
     const rows = [
-      row({ employee_id: 'A', shift_code: 'night', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
+      row({ employee_id: 'A', shift_code: 'night', scheduled_end_at: '2026-08-19T01:00:00Z', absence_due_at: '2026-08-19T01:00:00Z', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
       row({ employee_id: 'A', final_out_at: null }),
       row({ employee_id: 'B', final_out_at: '2026-08-19T05:00:00Z' }),
       row({ employee_id: 'B', on_leave: true, leave_kind: 'national_service' }),
@@ -453,7 +479,7 @@ describe('applyAttendanceFilter', () => {
   it('keeps every row of selected people, ORs row states, and ANDs corrected', () => {
     const rows = [
       row({ employee_id: 'A', first_in_at: '2026-08-19T01:40:00Z', final_out_at: null, late_minutes: 40, corrected: true }),
-      row({ employee_id: 'A', shift_code: 'night', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
+      row({ employee_id: 'A', shift_code: 'night', scheduled_end_at: '2026-08-19T01:00:00Z', absence_due_at: '2026-08-19T01:00:00Z', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
       row({ employee_id: 'B', first_in_at: '2026-08-19T01:00:00Z', final_out_at: null, corrected: true }),
       row({ employee_id: 'C', first_in_at: '2026-08-19T01:40:00Z', final_out_at: '2026-08-19T05:00:00Z', late_minutes: 40, corrected: true }),
       row({ employee_id: 'D', final_out_at: null, late_minutes: 40, corrected: false }),
@@ -490,7 +516,7 @@ describe('applyAttendanceFilter', () => {
     expect(isFilterActive({ who: null, states: [], corrected: true })).toBe(true)
     expect(ON_SITE_BUCKETS).toEqual(['onSite', 'left', 'notArrived', 'leave', 'nationalService'])
     expect(STATE_CHIP_ORDER).toEqual([
-      'verified', 'grace', 'late', 'unpaired', 'absent', 'pending', 'leave', 'national_service',
+      'verified', 'late', 'unpaired', 'absent', 'pending', 'leave', 'national_service',
     ])
   })
 })
@@ -499,27 +525,27 @@ describe('stateCounts', () => {
   it('counts rows in the people scope without narrowing chips by states or corrected', () => {
     const rows = [
       row({ employee_id: 'A', corrected: true, first_in_at: '2026-08-19T01:40:00Z', late_minutes: 40 }),
-      row({ employee_id: 'A', shift_code: 'night', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
+      row({ employee_id: 'A', shift_code: 'night', scheduled_end_at: '2026-08-19T01:00:00Z', absence_due_at: '2026-08-19T01:00:00Z', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
       row({ employee_id: 'B', late_minutes: 10 }),
       row({ employee_id: 'C', corrected: true, first_in_at: '2026-08-19T01:40:00Z', final_out_at: '2026-08-19T05:00:00Z', late_minutes: 40 }),
       row({ employee_id: 'D', punch_count: 0, first_punch_at: null, presence_state: 'scheduled', scheduled_start_at: '2026-08-19T18:00:00Z', absence_due_at: '2026-08-19T19:00:00Z' }),
       row({ employee_id: 'E', corrected: true, first_in_at: '2026-08-19T01:00:00Z' }),
     ]
     expect(stateCounts(rows, EMPTY_FILTER, RUNNING)).toEqual({
-      verified: 1, grace: 1, late: 2, unpaired: 0, absent: 1, pending: 1,
+      verified: 2, late: 2, unpaired: 0, absent: 1, pending: 1,
       leave: 0, national_service: 0, corrected: 3,
     })
     expect(stateCounts(rows, { who: 'onSite', states: [], corrected: false }, RUNNING)).toEqual({
-      verified: 1, grace: 1, late: 1, unpaired: 0, absent: 1, pending: 0,
+      verified: 2, late: 1, unpaired: 0, absent: 1, pending: 0,
       leave: 0, national_service: 0, corrected: 2,
     })
     expect(stateCounts(rows, { who: 'onSite', states: ['late', 'absent'], corrected: true }, RUNNING)).toEqual({
-      verified: 1, grace: 1, late: 1, unpaired: 0, absent: 1, pending: 0,
+      verified: 2, late: 1, unpaired: 0, absent: 1, pending: 0,
       leave: 0, national_service: 0, corrected: 1,
     })
     expect(stateCounts(rows, { who: 'onSite', states: ['absent'], corrected: false }, RUNNING).corrected).toBe(0)
     expect(stateCounts([], EMPTY_FILTER, RUNNING)).toEqual({
-      verified: 0, grace: 0, late: 0, unpaired: 0, absent: 0, pending: 0,
+      verified: 0, late: 0, unpaired: 0, absent: 0, pending: 0,
       leave: 0, national_service: 0, corrected: 0,
     })
   })
@@ -529,7 +555,7 @@ describe('company scope', () => {
   it('recounts the day for company scope while attendance filters only change results and chip scope', () => {
     const rows = [
       row({ employee_id: 'A', duty_unit: 'First', final_out_at: null, late_minutes: 40 }),
-      row({ employee_id: 'A', duty_unit: 'First', shift_code: 'night', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
+      row({ employee_id: 'A', duty_unit: 'First', shift_code: 'night', scheduled_end_at: '2026-08-19T01:00:00Z', absence_due_at: '2026-08-19T01:00:00Z', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
       row({ employee_id: 'B', duty_unit: 'First', final_out_at: '2026-08-19T05:00:00Z' }),
       row({ employee_id: 'C', duty_unit: 'Second', on_leave: true, leave_kind: 'annual' }),
       row({ employee_id: 'D', duty_unit: null, punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
@@ -538,7 +564,7 @@ describe('company scope', () => {
     expect(scoped.map((r) => r.employee_id)).toEqual(['A', 'A', 'B'])
     expect(daySummary(rows, RUNNING)).toEqual({
       onSite: 1, left: 1, notArrived: 1, leave: 1, nationalService: 0, people: 4,
-      absent: 1, awaited: 0, residual: 0,
+      absent: 0, awaited: 1, residual: 0,
     })
     for (const filter of [
       EMPTY_FILTER,
@@ -555,20 +581,17 @@ describe('company scope', () => {
     expect(applyAttendanceFilter(scoped, { who: 'onSite', states: ['late'], corrected: false }, RUNNING)
       .map((r) => [r.employee_id, r.shift_code])).toEqual([['A', 'morning']])
     expect(stateCounts(scoped, EMPTY_FILTER, RUNNING)).toEqual({
-      verified: 1, grace: 0, late: 1, unpaired: 0, absent: 1, pending: 0,
+      verified: 1, late: 1, unpaired: 0, absent: 1, pending: 0,
       leave: 0, national_service: 0, corrected: 0,
     })
     for (const states of [[], ['late'], ['absent']] satisfies AttendanceFilter['states'][]) {
       expect(stateCounts(scoped, { who: 'onSite', states, corrected: false }, RUNNING)).toEqual({
-        verified: 0, grace: 0, late: 1, unpaired: 0, absent: 1, pending: 0,
+        verified: 0, late: 1, unpaired: 0, absent: 1, pending: 0,
         leave: 0, national_service: 0, corrected: 0,
       })
     }
     expect(rows.filter((r) => matchesCompany(r, null)).map((r) => r.employee_id)).toEqual(['A', 'A', 'B', 'C', 'D'])
-    expect(rows.filter((r) => matchesCompany(r, '__unassigned__')).map((r) => r.employee_id)).toEqual(['D'])
-    expect(matchesCompany(row({ duty_unit: '' }), '__unassigned__')).toBe(true)
-    expect(matchesCompany(row({ duty_unit: '   ' }), '__unassigned__')).toBe(true)
-    expect(matchesCompany(row({ duty_unit: 'First' }), '__unassigned__')).toBe(false)
+    expect(parseCompany(new URLSearchParams('company=__unassigned__'))).toBeNull()
   })
 
   it('matches a company when the row has surrounding whitespace', () => {
@@ -595,7 +618,6 @@ describe('attendance filter URL', () => {
     expect(parseAttendanceFilter(new URLSearchParams(), { isToday: true })).toEqual({
       who: null, states: [], corrected: false,
     })
-    expect(parseCompany(new URLSearchParams('company=__unassigned__'))).toBe('__unassigned__')
     expect(parseCompany(new URLSearchParams('company=%20%20'))).toBeNull()
     expect(parseCompany(new URLSearchParams())).toBeNull()
   })
@@ -673,7 +695,7 @@ describe('shiftCounts', () => {
     const rows = [
       row({ employee_id: 'A', shift_code: 'morning' }),
       row({ employee_id: 'B', shift_code: 'morning', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
-      row({ employee_id: 'C', shift_code: 'night', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
+      row({ employee_id: 'C', shift_code: 'night', scheduled_end_at: '2026-08-19T01:00:00Z', absence_due_at: '2026-08-19T01:00:00Z', punch_count: 0, first_punch_at: null, presence_state: 'scheduled' }),
       row({ employee_id: 'D', shift_code: 'night', on_leave: true, punch_count: 0 }),
     ]
 
