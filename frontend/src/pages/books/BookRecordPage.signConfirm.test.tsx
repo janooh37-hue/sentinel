@@ -507,7 +507,7 @@ describe('BookRecordPage — a Return/Reject reason stays bound to its revision'
     await userEvent.click(screen.getByRole('link', { name: 'Open shared Reject link' }))
 
     const reason = await screen.findByRole('textbox', { name: /Reject.*Reason/ })
-    const confirm = screen.getAllByRole('button', { name: 'Reject', exact: true }).at(-1)!
+    const confirm = screen.getAllByRole('button', { name: 'Reject' }).at(-1)!
     expect(reason).toHaveValue('')
     expect(confirm).toBeDisabled()
     expect(api.decideBook).not.toHaveBeenCalled()
