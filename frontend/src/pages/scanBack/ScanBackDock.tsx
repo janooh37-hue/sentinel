@@ -16,7 +16,6 @@ import { ChevronDown, ChevronUp, Printer, Upload, X } from 'lucide-react'
 import type { BookRead } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { cn } from '@/lib/utils'
-import { useIsMobile } from '@/lib/useIsMobile'
 import { ScanBackThumb } from './ScanBackThumb'
 import { ScanBackUploadZone } from './ScanBackRow'
 import { ageDays, dockDismissKeyFor, today, useFileSignedCopy, useScanBack, useScanBackUpload } from './useScanBack'
@@ -85,27 +84,17 @@ export function ScanBackDock(): React.JSX.Element | null {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { user } = useAuth()
-  const { books, count } = useScanBack()
+  // Drop targets belong with the queues, not over the current document,
+  // an employee's files or a service form. The bell works everywhere.
+  const inQueue = pathname === '/' || pathname === '/books'
+  const { books, count } = useScanBack('mine', inQueue)
   const { file, busy } = useFileSignedCopy()
-  const isMobile = useIsMobile()
   const { upload, busy: autoBusy } = useScanBackUpload()
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === '1')
   const dismissKey = dockDismissKeyFor(user?.id ?? 'anon')
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(dismissKey) === today())
 
-  // Nothing to nag about, the user is already on the page that IS the dock, or
-  // they put it away for today — an ambient reminder that can't be silenced is
-  // just an obstacle, and it floats over the record pane's own buttons.
-  // On a phone the record page owns the bottom edge (its action dock) — this
-  // pill would sit on top of it, so it steps aside there.
-  if (
-    count === 0 ||
-    pathname === '/scan-back' ||
-    dismissed ||
-    (isMobile && /^\/books\/\d+\/?$/.test(pathname))
-  ) {
-    return null
-  }
+  if (!inQueue || count === 0 || dismissed) return null
 
   // Compute-write-set, not a side effect inside the updater: React 19 dev
   // StrictMode double-invokes state updaters to surface impurity, and a
