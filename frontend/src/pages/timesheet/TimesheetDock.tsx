@@ -60,6 +60,7 @@ export interface TimesheetDockProps {
   index: TimesheetCodeIndex
   /** Roster edit owns the sheet; filtering is unavailable while it is active. */
   filterDisabled?: boolean
+  rosterStaged?: boolean
   ui: TimesheetUiState
   onOpenPanel: (panel: Panel) => void
   /** Activates a code filter in the page. */
@@ -90,6 +91,7 @@ export function TimesheetDock({
   canEdit,
   index,
   filterDisabled = false,
+  rosterStaged = false,
   ui,
   onOpenPanel,
   onFilterCode,
@@ -103,12 +105,12 @@ export function TimesheetDock({
   onReopen,
 }: TimesheetDockProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const open = ui.panel
+  const open = rosterStaged && ui.panel === 'release' ? null : ui.panel
   const closed = grid.closed_at !== null
   const blocked = grid.blocking.length > 0 && !closed
   const daysInMonth = grid.days_in_month
   type DraftPeriod = Pick<TimesheetGridResponse, 'year' | 'month' | 'sheet'>
-  const draftScope = canEdit && !closed ? `${grid.year}/${grid.month}/${grid.sheet}` : null
+  const draftScope = canEdit && !closed && !rosterStaged ? `${grid.year}/${grid.month}/${grid.sheet}` : null
   const [previousDraftScope, setPreviousDraftScope] = useState(draftScope)
   const [draftOffer, setDraftOffer] = useState<number | null>(null)
   if (draftScope !== previousDraftScope) {
@@ -261,14 +263,7 @@ export function TimesheetDock({
         : open === 'employee'
           ? t('timesheet.employee.hint')
           : open === 'release'
-            ? // `PENDING_MONTH` carries year 0, and `new Date(0, 0, 1)` is
-              // 1 January **1900** under the two-digit-year rule — so this read
-              // "January 0", and not only in the ~200ms before the month lands:
-              // on a load failure the placeholder persists while the dock still
-              // renders. The other subtitles degrade to a zero or an empty
-              // count, which are honest; a month that does not exist is not. No
-              // month, no month line.
-              grid.year > 0
+            ? grid.year > 0
               ? `${new Intl.DateTimeFormat(i18n.language, { month: 'long' }).format(
                   new Date(grid.year, grid.month - 1, 1),
                 )} ${grid.year}`
@@ -386,7 +381,11 @@ export function TimesheetDock({
           </span>
         </button>
 
-        <span className="ms-auto flex flex-wrap items-center gap-2">
+        {rosterStaged ? (
+          <p role="status" className="ms-auto max-w-sm text-sm text-muted-foreground">
+            {t('timesheet.rosterEdit.beforeRelease')}
+          </p>
+        ) : <span className="ms-auto flex flex-wrap items-center gap-2">
           {closed && (
             <span
               data-testid="dock-seal"
@@ -453,7 +452,7 @@ export function TimesheetDock({
               ▲
             </span>
           </button>
-        </span>
+        </span>}
       </div>
 
       {open !== null && !(filterDisabled && open === 'codes') && (

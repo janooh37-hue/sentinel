@@ -15,6 +15,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
+import { Button } from '@/components/ui/button'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { api } from '@/lib/api'
 import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
@@ -284,9 +285,12 @@ function AttendancePageBody(): React.JSX.Element | null {
     }
     if (dayQuery.isError) {
       return (
-        <p role="alert" className="mt-6 rounded-2xl border border-accent-soft bg-accent-soft p-4 text-[0.85em] text-accent">
-          {t('attendance.loadFailed')}
-        </p>
+        <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-surface p-4 text-sm">
+          <p>{t('attendance.loadFailed')}</p>
+          <Button variant="secondary" size="sm" onClick={() => void dayQuery.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </div>
       )
     }
     if (filteredRows.length === 0) {
@@ -395,7 +399,7 @@ function AttendancePageBody(): React.JSX.Element | null {
           onCompanyChange={(next) => setParam('company', next)}
           onViewChange={(next) => setParam('view', next === 'register' ? null : next)}
           onSearchChange={setSearch}
-          onPrint={requestPrint}
+          onPrint={dayQuery.isSuccess ? requestPrint : undefined}
         />
 
         {dayQuery.isSuccess && (
@@ -454,9 +458,12 @@ function AttendancePageBody(): React.JSX.Element | null {
           </div>
           <div className="mt-3 lg:mt-3">
             {exceptionsQuery.isError && (
-              <p role="alert" className="mb-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-[0.75em] text-warning">
-                {t('attendance.review.exceptionsFailed')}
-              </p>
+              <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
+                <p className="min-w-32 flex-1">{t('attendance.review.exceptionsFailed')}</p>
+                <Button variant="secondary" size="sm" onClick={() => void exceptionsQuery.refetch()}>
+                  {t('common.retry')}
+                </Button>
+              </div>
             )}
             <AttentionQueue
               id={attentionTargetId}
@@ -473,17 +480,19 @@ function AttendancePageBody(): React.JSX.Element | null {
       </div>
 
       {/* Paper uses the same rows and declares both attendance and scope filters. */}
-      <AttendancePrintSheet
-        layout={printLayout}
-        rows={filteredRows}
-        now={now}
-        operationalDate={operationalDate}
-        shiftCode={shiftCode}
-        search={search}
-        filter={filter}
-        company={company}
-        totalRows={allRows.length}
-      />
+      {dayQuery.isSuccess && (
+        <AttendancePrintSheet
+          layout={printLayout}
+          rows={filteredRows}
+          now={now}
+          operationalDate={operationalDate}
+          shiftCode={shiftCode}
+          search={search}
+          filter={filter}
+          company={company}
+          totalRows={allRows.length}
+        />
+      )}
     </div>
   )
 }

@@ -21,7 +21,7 @@ import { toast } from '@/lib/toast'
 import { Loader2, FileSignature, ScanLine } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { AppSettingsRead, AppSettingsUpdate } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { invalidateSignatures } from '@/lib/globalRefresh'
@@ -69,16 +69,25 @@ function AppearanceBlock({
     settings.signature_boldness ?? SIG_BOLDNESS_DEFAULT,
   )
 
-  // Debounce the PATCH so rapid slider drags don't flood the network (~400ms).
-  const patchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Both sliders share a debounce window. Keep every changed field in the write.
+  const patchTimer = useRef<number | undefined>(undefined)
+  const pending = useRef<AppSettingsUpdate>({})
+  const flush = useRef<(() => void) | null>(null)
+  useEffect(() => () => {
+    window.clearTimeout(patchTimer.current)
+    flush.current?.()
+  }, [])
 
   const schedulePatch = useCallback(
     (patch: AppSettingsUpdate) => {
-      if (patchTimer.current !== null) clearTimeout(patchTimer.current)
-      patchTimer.current = setTimeout(() => {
-        onUpdate(patch)
-        patchTimer.current = null
-      }, 400)
+      window.clearTimeout(patchTimer.current)
+      Object.assign(pending.current, patch)
+      flush.current = () => {
+        onUpdate(pending.current)
+        pending.current = {}
+        flush.current = null
+      }
+      patchTimer.current = window.setTimeout(flush.current, 400)
     },
     [onUpdate],
   )
@@ -99,47 +108,26 @@ function AppearanceBlock({
     [schedulePatch],
   )
 
-  // Clean up any pending timer on unmount.
-  useEffect(() => {
-    return () => {
-      if (patchTimer.current !== null) clearTimeout(patchTimer.current)
-    }
-  }, [])
-
-  // ---- Live preview via api.previewSignature (debounced ~250ms) ----
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewMissing, setPreviewMissing] = useState(false)
-  const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const schedulePreview = useCallback((size: number, bold: number) => {
-    if (previewTimer.current !== null) clearTimeout(previewTimer.current)
-    previewTimer.current = setTimeout(() => {
-      void api
-        .previewSignature({ size_mm: size, boldness: bold })
-        .then((res) => {
-          previewTimer.current = null
-          setPreviewUrl(res.data_url)
-          setPreviewMissing(false)
-        })
-        .catch((err: unknown) => {
-          previewTimer.current = null
-          const status = (err as { status?: number }).status
-          if (status === 404) {
-            setPreviewUrl(null)
-            setPreviewMissing(true)
-          }
-          // Other errors: leave the last preview intact (network blip).
-        })
-    }, 250)
-  }, [])
-
-  // Initial preview load + update whenever sliders change.
   useEffect(() => {
-    schedulePreview(sizeMm, boldness)
+    let current = true
+    const timer = setTimeout(() => {
+      void api.previewSignature({ size_mm: sizeMm, boldness }).then((res) => {
+        if (!current) return
+        setPreviewUrl(res.data_url)
+        setPreviewMissing(false)
+      }).catch((err: unknown) => {
+        if (!current || !(err instanceof ApiError) || err.status !== 404) return
+        setPreviewUrl(null)
+        setPreviewMissing(true)
+      })
+    }, 250)
     return () => {
-      if (previewTimer.current !== null) clearTimeout(previewTimer.current)
+      current = false
+      clearTimeout(timer)
     }
-  }, [sizeMm, boldness, refreshKey, schedulePreview])
+  }, [sizeMm, boldness, refreshKey])
 
   return (
     <div className="mt-6 border-t border-hairline pt-6">

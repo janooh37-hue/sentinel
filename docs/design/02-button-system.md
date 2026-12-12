@@ -13,8 +13,8 @@ The [variant definitions](../../frontend/src/components/ui/button-variants.ts) o
 
 ```
 inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md
-text-sm font-medium leading-none transition-[color,background-color,border-color,transform]
-active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100
+text-sm font-medium leading-none transition-colors
+active:brightness-95 motion-reduce:transition-none
 disabled:pointer-events-none disabled:opacity-50
 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
 focus-visible:ring-offset-1 focus-visible:ring-offset-background
@@ -30,7 +30,7 @@ focus-visible:ring-offset-1 focus-visible:ring-offset-background
 | `ghost`       | `text-muted-foreground`                                      | `bg-surface-tinted hover:text-foreground` | (no specific active) | same                  |
 | `destructive` | `bg-destructive text-destructive-foreground`                 | solid `bg-destructive`, underline | (no specific active)         | same                  |
 | `link`        | `text-primary underline-offset-4`                            | `underline`                    | (no underline change)           | same                  |
-| `commit` | Primary fill, 13px radius, inset highlight | 1px lift, primary halo | inset press | same |
+| `commit` | Primary fill, semibold, small shadow | Primary hover | Slightly darker | same |
 
 Pair `variant="commit"` and `size="commit"` for a final action that issues a reference. Neutral variants hover to `bg-surface-tinted`.
 
@@ -52,12 +52,12 @@ Pair `variant="commit"` and `size="commit"` for a final action that issues a ref
 | `icon-sm` | `h-8 w-8` | `p-0`        | inherited  | Smaller single-icon buttons      |
 | `commit` | `h-[42px]` | `px-[18px]` | inherited | Final issue or generate action |
 
-Default, small and standard icon sizes enforce 44px minimum height on coarse pointers; the standard icon also enforces that width.
+All sizes use a 44px minimum height on coarse pointers. Both icon sizes also enforce that width.
 
 #### Focus state (all variants)
 
 `ring-2` × `ring-ring` (`--primary`) × `ring-offset-1` on the background surface. Light:
-crisp navy ring on cream; Dark: light-blue ring on near-black.
+crisp navy ring on fog; Dark: light-blue ring on near-black.
 
 #### ConfirmDialog and dialog dismissal
 
@@ -213,54 +213,7 @@ disabled:cursor-not-allowed disabled:opacity-50
 
 ### 2.6 Nav-link (TopNav)
 
-The permitted destinations use React Router `NavLink` controls.
-
-**Look (inactive):**
-
-```
-relative rounded-lg px-3.5 py-2 font-medium text-foreground
-transition-all duration-200
-```
-
-**Hover (inactive):**
-
-```
-hover:-translate-y-0.5
-hover:bg-surface-tinted
-hover:text-primary-text
-motion-reduce:!transform-none
-```
-
-- 2px upward micro-lift (`-translate-y-0.5` = `-0.125rem`).
-- Background tints.
-- Text recolors to primary.
-
-**Active:**
-
-```
-font-semibold text-primary-text
-after:absolute after:-bottom-[14px] after:left-0 after:right-0
-after:h-[3px] after:rounded after:bg-primary
-```
-
-- Bold weight + primary color.
-- 3px underline pseudo-bar **14px below** the link's baseline (sits inside
-  the TopNav border-bottom gap, aligning with the chrome's bottom edge).
-- No lift, no background tint — active is its own visual story.
-
-**Focus:** Destination links keep the global `:focus-visible` outline.
-
-**Brand link:**
-
-```
-flex shrink-0 items-center gap-4 rounded-md
-transition-transform duration-200
-hover:scale-[1.02]
-focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2
-```
-
-- The link as a whole scales to 1.02× on hover; the wordmark has no
-  animation of its own.
+The wordmark returns to Dashboard. Keep the text of each permitted destination visible, even on a narrow screen. Use muted text by default and a surface tint on hover. Mark the current destination with semibold `text-primary-on-soft` on `bg-primary-soft`. Keep the global focus outline. Links stay still on hover and press.
 
 ---
 

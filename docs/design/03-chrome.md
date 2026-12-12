@@ -7,90 +7,11 @@ The signed-in shell switches navigation by viewport ([§6 Phone navigation](06-p
 
 ### 3.1 TopNav
 
-**Source:** `components/shell/TopNav.tsx`.
+The wordmark links to Dashboard. **All sections** opens the same searchable directory as the phone menu. Staff can jump straight to approvals, scan queues, attendance, timesheets and administration when they have access. Assignment determines access to approvals. Scoped reporters keep their short, fixed route list.
 
-**Anatomy:**
+Everyday destinations follow the order Dashboard, Employees, Services, Records, Ledger. Services requires both document generation and record viewing. Keep the destination labels visible. If links no longer fit, scroll only their strip, reveal the active link on navigation and keep keyboard focus in view. The section picker and utilities remain outside the strip.
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ bg-surface · flex-nowrap · border-b                                 │
-│                                                                     │
-│ [GSSG wordmark │ tagline]  [Destinations]  [Aa · Lang · Theme · …]  │
-│  dashboard link            NAV_ITEMS       utilities · ms-auto      │
-└─────────────────────────────────────────────────────────────────────┘
-   Widest tier shown; see adaptation below.
-```
-
-**Container:**
-
-```
-flex flex-nowrap items-center gap-7
-border-b border-border bg-surface
-px-8 pb-3.5 pt-[max(0.875rem, safe-top + 0.75rem)]
-```
-
-- Total height scales with `[data-font-scale]` — the 0.875rem bottom padding, the top padding and the tallest
-  control (the avatar trigger) determine it. Approximately 64px at root 16px; ~76px at root 19px.
-- The top padding is `max(0.875rem, --safe-top + 0.75rem)`: with no inset (a desktop, a landscape phone) it is
-  the unchanged 0.875rem; under a status bar / notch inset (a standalone iPad, any >= 768px touch window with a
-  top inset) the controls start >= 12px below it, like the phone bar. `[data-topnav]` side padding already
-  follows the side insets.
-- Header gap: `gap-7` (1.75rem) at 1960px and up; `0.5rem` below, with
-  side padding `max(1rem, --safe-left/--safe-right)` per physical side.
-  Content scales 20–24 also use the compact gap and padding.
-
-**Brand link:**
-
-- `BrandWordmark` (`surface`, `w-[126px] shrink-0`), linking to `/`
-  with the localized Dashboard label.
-- Tagline sits beside the mark behind a hairline divider
-  (`border-s border-border ps-4`), in `text-[0.8em]` with
-  `rtl:tracking-normal`. It is visible only from 1960px, and is also
-  hidden at content scales 20–24.
-
-**Nav:**
-
-- `NAV_ITEMS` order (`components/shell/navItems.ts`): Dashboard,
-  Employees, Vehicles, Assets, Ledger, Leaves, Services, Records,
-  Permits. Visibility follows role and capabilities.
-- `.topnav-destinations` uses `ms-5` and `gap-1` in the widest tier.
-  Below 1960px, `margin-inline-start: 0.75rem` keeps the mark from
-  reading as destination zero, and the link gap is `0.125rem`.
-  At content scales 20–24 the extra start margin is zero.
-- `text-[0.95em]`.
-- Inactive / active states: see §2.6.
-
-**Adaptation** (`index.css`, changes accumulate):
-
-| Width | Change |
-| ----- | ------ |
-| Below `1960px` | Hide the tagline; tighten the header and destination gaps. |
-| Below `1640px` | Hide the Aa range and language word; keep the Aa buttons and language icon. |
-| Below `1380px` | Set destination link inline padding to `0.5rem`. |
-| Below `1280px` | Show icon-only destinations; each link keeps its accessible name. |
-
-Content scales 20–24 use icon-only destinations and hide the tagline,
-Aa range and language word at any width; the header font is capped at
-`18px`.
-
-**Right cluster:**
-
-- `ms-auto flex shrink-0 items-center gap-3.5` — pinned to the inline-end.
-- AaSlider, LanguageToggle and ThemeToggle lead; AccountMenu is last.
-  Intake, email baskets, gateway status, notifications, debug and
-  settings appear between them as permitted.
-
-**Dark theme:** TopNav inherits `bg-surface` and `border-border` which both
-flip via the dark token set — chrome darkens to `#131826` with a `#2a3148`
-underline. The wordmark follows the app theme via `tone="surface"` (§1.8).
-
-**RTL:**
-
-- `ms-/me-` utilities flip correctly.
-- The nav itself doesn't reverse — DOM order is preserved; only the
-  cluster mirrors via `ms-auto`.
-- Active underline (`after:left-0 after:right-0`) spans both edges, so
-  it's symmetric in both directions.
+The top padding is `max(0.875rem, --safe-top + 0.75rem)`; both sides clear the device insets. Text in the destination strip scales up to an 18px base. First remove decorative icons and the Aa range, then tighten gaps. The section picker and language switch retain their accessible names when only the icons fit. Mirror the layout, not the wordmark, in Arabic.
 
 ---
 
@@ -161,57 +82,11 @@ becomes the dark-mode `--primary` (light blue) ringed by the dark
 
 [LanguageToggle](../../frontend/src/components/shell/LanguageToggle.tsx) switches the working language. The app updates the document language and reading direction; employee IDs and references keep their own direction.
 
-The visible label names the current language; the accessible button name describes the destination. The narrow desktop tier keeps the globe when it hides the text.
+The visible label names the destination in its own language. The accessible name explains the change in the current language. Narrow screens keep the language icon.
 
 ### 3.4 ThemeToggle
 
-**Source:** `components/shell/ThemeToggle.tsx`.
-
-**Anatomy:** Sliding switch with a sun on the right and a moon on the left.
-The thumb (white circle) hides the active mode and reveals the other.
-
-```
-<label class="theme-switch relative inline-block h-[30px] w-[56px] cursor-pointer">
-  <input type="checkbox" role="switch" .../>            (visually hidden)
-  <span class="theme-switch-slider absolute inset-0 rounded-[30px]"/>  (track)
-  <span class="theme-switch-sun absolute left-[32px] top-[6px] h-[18px] w-[18px]">   (sun SVG)
-  <span class="theme-switch-moon absolute left-[6px] top-[4px] h-[18px] w-[18px]">    (moon SVG)
-</label>
-```
-
-**Track:**
-
-- Light theme (checked = false): `background-color: #73C0FC` (a sky blue —
-  **hard-coded color, does not theme**).
-- Dark theme (checked = true): `background-color: #183153` (a deep navy —
-  also hard-coded).
-- Transition: `transition-colors duration-300`.
-
-**Thumb (`::before` pseudo-element):**
-
-- `26 × 26 px`, `border-radius: 16px`, `background-color: #e8e8e8` (off-
-  white, hard-coded).
-- Positioned `left: 2px; bottom: 2px` when off (sun visible on right).
-- `transform: translateX(26px)` when on (moon visible on left).
-- Transition: `transition: transform 0.4s`.
-
-**Icons:**
-
-- **Sun**: filled yellow `#ffd43b`, rotates 360° over 15s (`linear infinite`).
-- **Moon**: filled `#73C0FC`, tilts -10°→+10°→0 over 5s (`linear infinite`).
-- Both `pointer-events-none` so the click always lands on the underlying
-  checkbox.
-
-**Focus:**
-
-- Visible-focus shows `box-shadow: 0 0 0 2px #183153` around the track.
-
-**Reduced motion:**
-
-- Sun rotation and moon tilt both `animation: none`.
-- Thumb `transition: none` — the slide-over still happens, just instantly.
-
-The switch keeps its own sun and moon colors in both locales.
+The moon switches to dark mode; the sun switches to light mode. Use a static icon and a localized action name. The focus outline follows the theme and the touch target is at least 44px square.
 
 ---
 

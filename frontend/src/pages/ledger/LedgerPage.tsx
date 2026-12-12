@@ -76,7 +76,10 @@ export function LedgerPage({ onNavigate }: LedgerPageProps = {}): React.JSX.Elem
     // Each desk mounts its own switcher, so the pressed tab unmounts: hand focus to its twin.
     if (!switchedRef.current) return
     switchedRef.current = false
-    rootRef.current?.querySelector<HTMLElement>('[data-ledger-switch][data-state="active"]')?.focus()
+    // Radix unmounts the previous tab panel in a follow-up commit.
+    queueMicrotask(() => {
+      rootRef.current?.querySelector<HTMLElement>('[data-ledger-switch][data-state="active"]')?.focus()
+    })
   }, [tab])
 
   const switcher = canBooks && canEmail && !bookOpen ? (

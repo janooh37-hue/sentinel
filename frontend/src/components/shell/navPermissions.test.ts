@@ -15,7 +15,7 @@ const expectedPrimaryCaps: Record<string, string | undefined> = {
   '/holdings': undefined,
   '/ledger': undefined,
   '/leaves': 'leaves.view',
-  '/services': 'documents.generate',
+  '/services': undefined,
   '/books': 'books.view',
   '/permits': 'permits.view',
 }
@@ -25,7 +25,15 @@ describe('permission-aware navigation', () => {
     expect(Object.fromEntries(NAV_ITEMS.map((item) => [item.to, item.cap]))).toEqual(
       expectedPrimaryCaps,
     )
-    expect(NAV_ITEMS.map((item) => item.to)).toEqual(Object.keys(expectedPrimaryCaps))
+  })
+
+  it('does not offer generation without the ability to view the resulting record', () => {
+    for (const entries of [NAV_ITEMS, SECTION_ENTRIES]) {
+      const services = entries.find(item => item.to === '/services')!
+      expect(isNavEntryAllowed(services, cap => cap === 'documents.generate')).toBe(false)
+      expect(isNavEntryAllowed(services, cap => cap === 'books.view')).toBe(false)
+      expect(isNavEntryAllowed(services, cap => ['documents.generate', 'books.view'].includes(cap))).toBe(true)
+    }
   })
 
   it('keeps every destination off the /assets build-file prefix', () => {

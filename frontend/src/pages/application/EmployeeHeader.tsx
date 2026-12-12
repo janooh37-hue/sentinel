@@ -59,19 +59,18 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
   if (showPicker) {
     return (
       <div className="mb-5">
-        <label className="mb-1.5 block text-[0.75em] font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
+        <label className="mb-1.5 block text-sm font-medium text-foreground">
           {t('application.employeeHeader.title', { defaultValue: 'Employee' })}{' '}
           <span className="text-accent">*</span>
         </label>
         <EmployeePicker selectedId={selectedId} onSelect={handleSelect} />
         {selectedId && (
-          <button
-            type="button"
-            onClick={() => setEditing(false)}
-            className="mt-1 text-[0.75em] text-muted-foreground hover:text-foreground"
-          >
-            {t('common.cancel')}
-          </button>
+          <div className="mt-2 flex items-center justify-between gap-3 text-sm text-muted-foreground">
+            <span>{t('application.employeeChangeHint')}</span>
+            <button type="button" onClick={() => setEditing(false)} className="min-h-11 font-medium text-primary-text hover:underline">
+              {t('common.cancel')}
+            </button>
+          </div>
         )}
       </div>
     )
@@ -97,10 +96,10 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[0.86em] font-semibold text-foreground">
-            {name || '—'}
+            {name || t(detailQuery.isError ? 'application.employeePicker.selectedLoadError' : 'common.loading')}
           </span>
           <span className="flex items-center gap-1.5 text-[0.75em] text-muted-foreground">
-            <span className="font-mono">{selectedId}</span>
+            <bdi dir="ltr" className="font-mono">{selectedId}</bdi>
             {detail?.department && (
               <>
                 <span className="text-faint">·</span>
@@ -113,7 +112,7 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
           type="button"
           onClick={() => setEditing(true)}
           aria-label={t('application.employeeHeader.change', { defaultValue: 'Change' })}
-          className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1 text-[0.75em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground"
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-md border bg-surface px-3 text-sm font-medium text-primary-text hover:bg-surface-tinted pointer-coarse:min-h-11"
         >
           <Pencil className="h-3 w-3" />
           {t('application.employeeHeader.change', { defaultValue: 'Change' })}

@@ -81,7 +81,7 @@ export function MessageListRow({
   const selectable = onToggleSelect != null && checked != null
 
   const dateFmt = useMemo(
-    () => new Intl.DateTimeFormat(i18n.language, { day: '2-digit', month: 'short' }),
+    () => new Intl.DateTimeFormat(i18n.language, { day: '2-digit', month: 'short', numberingSystem: 'latn' }),
     [i18n.language],
   )
   const dateLabel = useMemo(() => {
@@ -103,7 +103,7 @@ export function MessageListRow({
       tabIndex={0}
       onClick={() => onSelect(entry.id)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (e.currentTarget === e.target && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
           onSelect(entry.id)
         }
@@ -111,12 +111,11 @@ export function MessageListRow({
       aria-current={selected}
       style={indent ? { paddingInlineStart: indent } : undefined}
       className={cn(
-        'group grid w-full cursor-pointer items-start gap-2.5 border-b border-hairline px-3.5 py-2.5 text-start transition-colors last:border-b-0',
+        'group grid w-full cursor-pointer items-start gap-2 border-b border-hairline px-3 py-3 text-start transition-colors last:border-b-0',
         selectable
           ? 'grid-cols-[auto_32px_minmax(0,1fr)_auto]'
           : 'grid-cols-[32px_minmax(0,1fr)_auto]',
-        // selected (read) wins the background; unread keeps the blue bar.
-        selected ? 'bg-info-soft hover:bg-info-soft' : 'hover:bg-surface-tinted',
+        selected ? 'bg-primary-soft' : 'hover:bg-surface-tinted',
         // overdue follow-up → warning-soft tint (paired with the 🚩 glyph; never colour-only).
         overdue && !selected && 'bg-warning-soft hover:bg-warning-soft',
         // unread = blue inline-start bar
@@ -137,7 +136,7 @@ export function MessageListRow({
             // visible once selecting or this row is checked.
             selecting || checked
               ? 'opacity-100'
-              : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+              : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
           )}
         />
       )}
@@ -174,7 +173,7 @@ export function MessageListRow({
         )}
         {entry.snippet && (
           <span
-            className="mt-0.5 block truncate text-[0.8em] leading-snug text-faint"
+            className="mt-0.5 block truncate text-[0.8em] leading-snug text-muted-foreground"
             dir="auto"
           >
             {renderSnippet(entry.snippet)}
