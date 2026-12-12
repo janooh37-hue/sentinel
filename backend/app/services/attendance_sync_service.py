@@ -368,10 +368,10 @@ def sync_punches(
                 _enqueue_imported_punch(db, punch=punch, now=now)
             if page.exhausted:
                 from app.services.attendance_queue_service import (
-                    enqueue_freshness_boundary_crossings,
+                    enqueue_all_freshness_boundary_crossings,
                 )
 
-                enqueue_freshness_boundary_crossings(
+                enqueue_all_freshness_boundary_crossings(
                     db,
                     previous_fresh_through=previous_fresh_through,
                     fresh_through=fresh_through,
