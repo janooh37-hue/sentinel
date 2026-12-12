@@ -9,6 +9,7 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from 'i18next'
 
@@ -52,6 +53,18 @@ function renderRow(tags: string[]): void {
 }
 
 describe('MessageListRow pending handoff (English)', () => {
+  it('selects with Space on the checkbox without opening the message', async () => {
+    const open = vi.fn()
+    const toggle = vi.fn()
+    render(<QueryClientProvider client={new QueryClient()}>
+      <MessageListRow entry={item([])} selected={false} onSelect={open} checked={false} onToggleSelect={toggle} />
+    </QueryClientProvider>)
+    screen.getByRole('checkbox').focus()
+    await userEvent.keyboard(' ')
+    expect(toggle).toHaveBeenCalledWith(12)
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('labels a row that is still waiting for Outlook to send it', () => {
     renderRow(['email', OUTLOOK_PENDING_TAG])
     expect(screen.getByText('Awaiting Outlook send')).toBeInTheDocument()
