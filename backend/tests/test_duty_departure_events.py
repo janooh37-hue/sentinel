@@ -476,7 +476,10 @@ def test_direct_mapped_unit_change_records_one_event_when_crew_moves(db_session,
     monkeypatch.setattr(employee_service, "utcnow", lambda: move_at)
     destination = "السرية الأولى"
     employee_service.update_employee(
-        db_session, employee.id, EmployeeUpdate(duty_unit=destination), actor_user_id=fixture.admin.id
+        db_session,
+        employee.id,
+        EmployeeUpdate(duty_unit=destination),
+        actor_user_id=fixture.admin.id,
     )
 
     (event,) = _events(db_session, employee.id)
@@ -488,8 +491,9 @@ def test_direct_mapped_unit_change_records_one_event_when_crew_moves(db_session,
         .limit(1)
     )
     assert next_membership is not None and next_membership.effective_from > move_at
-    assert db_session.get(WorkCrew, next_membership.crew_id).code == (
-        workforce_seed_service.DUTY_UNIT_TO_CREW[destination]
+    assert (
+        db_session.get(WorkCrew, next_membership.crew_id).code
+        == (workforce_seed_service.DUTY_UNIT_TO_CREW[destination])
     )
 
 

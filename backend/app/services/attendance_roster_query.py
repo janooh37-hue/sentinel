@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import NamedTuple
 
-from sqlalchemy import ColumnElement, and_, case, func, select
+from sqlalchemy import ColumnElement, and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql import Select
 
@@ -35,9 +35,17 @@ _latest_assignment_id = (
     .correlate(AttendanceCase)
     .scalar_subquery()
 )
-# An event can explicitly clear a unit. Only the absence of an event falls back
-# to the captured hierarchy. Employee.updated_at also changes for unrelated
-# edits, so it cannot date an unjournaled legacy move or alter historical scope.
+# A captured placement can include a legacy move missing from the journal.
+# Only use a change recorded or taking effect after capture. Reconstructed cases
+# already come from the journal. An explicit NULL destination clears the unit.
+_assignment_applies = and_(
+    _assignment.id == _latest_assignment_id,
+    or_(
+        AttendanceCase.organization_snapshot_state != "captured",
+        _assignment.created_at > AttendanceCase.created_at,
+        _assignment.effective_at > AttendanceCase.created_at,
+    ),
+)
 ATTENDANCE_DEPARTMENT: ColumnElement[str | None] = case(
     (_assignment.id.is_not(None), _assignment.to_department),
     else_=AttendanceCase.department_snapshot,
@@ -80,7 +88,7 @@ def eligible_attendance_cases[*Columns](query: Select[*Columns]) -> Select[*Colu
     )
     return (
         query.select_from(AttendanceCase)
-        .outerjoin(_assignment, _assignment.id == _latest_assignment_id)
+        .outerjoin(_assignment, _assignment_applies)
         .join(_employee, _employee.id == AttendanceCase.employee_id)
         .where(
             AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),

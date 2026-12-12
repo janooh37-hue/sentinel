@@ -1191,8 +1191,10 @@ def update_employee(
         (row.department, row.duty_unit, row.duty_post) if was_working != will_work else None
     )
     reconcile_at: datetime | None = None
-    if was_working and will_work and (
-        "department" in data or "duty_unit" in data or "duty_post" in data
+    if (
+        was_working
+        and will_work
+        and ("department" in data or "duty_unit" in data or "duty_post" in data)
     ):
         to_unit = data.get("duty_unit", row.duty_unit)
         effective_at = None

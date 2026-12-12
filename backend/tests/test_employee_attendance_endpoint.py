@@ -479,6 +479,61 @@ def test_non_shift_category_does_not_hide_valid_duty_history(db_session, non_shi
     assert [row["case_id"] for row in month["days"]] == [morning.id]
 
 
+def test_a_newer_captured_duty_outranks_a_legacy_transfer_for_scope(db_session) -> None:
+    fixture = build_attendance_day(db_session, operational_date=DAY, posts=[("Desk", 1)])
+    morning, night = fixture.cases
+    captured_at = morning.scheduled_start_at - timedelta(days=1)
+    for case in fixture.cases:
+        case.created_at = captured_at
+        case.duty_unit_snapshot = "Reception"
+    transferred_at = captured_at - timedelta(days=60)
+    db_session.add(
+        DutyAssignmentEvent(
+            employee_id=morning.employee_id,
+            event_type="transfer",
+            from_unit="Alpha",
+            to_department="Security",
+            to_unit="Beta",
+            to_post="Gate 1",
+            effective_at=transferred_at,
+            created_at=transferred_at,
+            actor_user_id=fixture.admin.id,
+        )
+    )
+    # The move to Reception has a captured duty but no historical transfer record.
+    # A subsequent explicit clear must still take the later night shift off the list.
+    db_session.add(
+        DutyAssignmentEvent(
+            employee_id=morning.employee_id,
+            event_type="manual_change",
+            from_unit="Reception",
+            to_department="Security",
+            to_unit=None,
+            effective_at=night.scheduled_start_at,
+            created_at=morning.scheduled_end_at,
+            actor_user_id=fixture.admin.id,
+        )
+    )
+    db_session.commit()
+    old = WorkforceScope(entries=(WorkforceScopeEntry(scope_kind="duty_unit", duty_unit="Beta"),))
+    current = WorkforceScope(
+        entries=(WorkforceScopeEntry(scope_kind="duty_unit", duty_unit="Reception"),)
+    )
+    assert (
+        workforce_read_service.list_attendance_day(db_session, scope=old, operational_date=DAY)
+        == []
+    )
+    with pytest.raises(AppError) as denied:
+        workforce_read_service.get_attendance_case(db_session, scope=old, case_id=morning.id)
+    assert denied.value.code == "FORBIDDEN"
+    rows = workforce_read_service.list_attendance_day(
+        db_session, scope=current, operational_date=DAY
+    )
+    assert [(row["case_id"], row["duty_unit"], row["duty_post"]) for row in rows] == [
+        (morning.id, "Reception", "Desk")
+    ]
+
+
 def test_administrative_categories_are_not_attendance_even_with_real_shifts(api_db) -> None:
     fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 5)])
     kept, *excluded = fixture.employees

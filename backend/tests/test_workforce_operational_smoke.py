@@ -348,9 +348,7 @@ def test_stale_punch_freshness_suppresses_the_dashboard_judgment(seeded, db_sess
     assert snapshot["current_shift"]["working"] is None
 
 
-def test_later_sick_approval_appends_an_excused_revision_preserving_raw_punches(
-    seeded, db_session
-):
+def test_later_sick_approval_appends_an_excused_revision_preserving_raw_punches(seeded, db_session):
     """A retroactive Sick approval supersedes the judgment without deleting evidence."""
     employee = seeded["employee"]
     now = SHIFT_START + timedelta(hours=2)
@@ -519,9 +517,7 @@ def test_a_rostered_employee_who_never_punched_gets_a_case_and_an_absence(seeded
     assert (
         len(
             db_session.scalars(
-                select(AttendanceCase).where(
-                    AttendanceCase.employee_id == seeded["employee"].id
-                )
+                select(AttendanceCase).where(AttendanceCase.employee_id == seeded["employee"].id)
             ).all()
         )
         == 1
@@ -530,14 +526,15 @@ def test_a_rostered_employee_who_never_punched_gets_a_case_and_an_absence(seeded
 
 def test_materialization_is_dormant_until_a_configuration_exists(seeded, db_session):
     """No configuration means no evaluation boundary, so nothing may be judged."""
-    assert scheduler_service._materialize_scheduled_cases(
-        db_session, now=SHIFT_START + timedelta(hours=2)
-    ) == 0
+    assert (
+        scheduler_service._materialize_scheduled_cases(
+            db_session, now=SHIFT_START + timedelta(hours=2)
+        )
+        == 0
+    )
 
 
-def test_directionless_punches_read_as_arrival_and_departure_once_the_duty_ends(
-    seeded, db_session
-):
+def test_directionless_punches_read_as_arrival_and_departure_once_the_duty_ends(seeded, db_session):
     """This site's terminals report no in/out, so punch order carries the day.
 
     Mid-duty a single punch means the person is here and nothing more. When the
@@ -650,9 +647,7 @@ def test_a_shift_that_has_not_started_is_on_the_register_without_a_verdict(seede
     )
     assert upcoming is not None
     evaluation = db_session.scalar(
-        select(AttendanceEvaluation).where(
-            AttendanceEvaluation.attendance_case_id == upcoming.id
-        )
+        select(AttendanceEvaluation).where(AttendanceEvaluation.attendance_case_id == upcoming.id)
     )
     assert evaluation is not None
     assert evaluation.presence_state == "scheduled"
