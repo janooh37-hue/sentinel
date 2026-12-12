@@ -10,7 +10,7 @@ import { ForwardToBranchDialog } from '@/components/books/ForwardToBranchDialog'
 import { useBookApprovalActions } from '@/components/books/useBookApprovalActions'
 import { approverStep } from '@/components/books/reviewers'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { api, type ApprovalLogItem } from '@/lib/api'
+import { api, ApiError, type ApprovalLogItem } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -39,7 +39,7 @@ export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { 
   // Authority is the server's flag for this exact revision, never a step that
   // still looks pending on the last revision this reader can see.
   const matches = current != null && current.id === live?.id && (item.version_id == null || current.id === item.version_id)
-  const canDecide = canApprove && !detail.isError && matches && book?.can_sign === true &&
+  const canDecide = canApprove && matches && book?.can_sign === true &&
     !book.voided_at && book.approval_state === 'pending'
   const canForward = canDecide && book?.can_forward_to_branch === true
   const isReport = book?.service_id === 'Report'
@@ -64,11 +64,15 @@ export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { 
   })
   const busy = decideMutation.isPending || signMutation.isPending
 
-  if (openFor !== null && (!canDecide || openFor !== current?.id)) {
+  // Hide actions on any refresh failure, but a transient error does not
+  // revoke the cached revision. Never restore a draft after access is lost.
+  const accessLost = detail.error instanceof ApiError && [401, 403, 404].includes(detail.error.status)
+  if (openFor !== null && (accessLost || !canDecide || openFor !== current?.id)) {
     setOpenFor(null)
     setDecision(null)
     setReason('')
     setSignOpen(false)
+    setSignNote('')
   }
   if (!canApprove && !canEdit) return null
   if (detail.isError) {

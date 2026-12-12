@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { ApprovalLogItem, BookRead } from '@/lib/api'
 import type * as ApiModule from '@/lib/api'
 import i18n from '@/lib/i18n'
@@ -113,6 +113,28 @@ describe('preview Return reason stays bound to its revision', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Return for changes' }))
     await userEvent.type(screen.getByRole('textbox'), 'Wrong vehicle')
   }
+
+  it.each([503, 401, 403, 404])('hides decisions on HTTP %i and restores only an authorized draft after retry', async (status) => {
+    vi.mocked(api.getBook).mockResolvedValue(signable)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await openReturn(client)
+
+    vi.mocked(api.getBook).mockRejectedValueOnce(new ApiError(status, `HTTP_${status}`, 'Refresh failed'))
+    await act(async () => { await client.refetchQueries({ type: 'active' }) })
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Return for changes' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    if (status === 503) {
+      expect(await screen.findByRole('textbox')).toHaveValue('Wrong vehicle')
+    } else {
+      await userEvent.click(await screen.findByRole('button', { name: 'Return for changes' }))
+      expect(screen.getByRole('textbox')).toHaveValue('')
+    }
+    expect(api.decideBook).not.toHaveBeenCalled()
+  })
 
   it('drops the open form and its reason when another signable revision lands', async () => {
     vi.mocked(api.getBook).mockResolvedValue(signable)
