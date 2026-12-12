@@ -35,8 +35,9 @@ _latest_assignment_id = (
     .correlate(AttendanceCase)
     .scalar_subquery()
 )
-# NULL in an actual assignment means it cleared the unit. Only the absence of
-# an event falls back to the captured hierarchy.
+# An event can explicitly clear a unit. Only the absence of an event falls back
+# to the captured hierarchy. Employee.updated_at also changes for unrelated
+# edits, so it cannot date an unjournaled legacy move or alter historical scope.
 ATTENDANCE_DEPARTMENT: ColumnElement[str | None] = case(
     (_assignment.id.is_not(None), _assignment.to_department),
     else_=AttendanceCase.department_snapshot,

@@ -14,10 +14,15 @@ from sqlalchemy import select
 
 from app.api.errors import ValidationFailedError
 from app.db.models import Employee, User
-from app.db.workforce_models import DutyAssignmentEvent
+from app.db.workforce_models import AttendanceCase, DutyAssignmentEvent
 from app.schemas.duty import DutyTransferMove
 from app.schemas.employee import EmployeeCreate, EmployeeUpdate
-from app.services import duty_service, employee_activity_service, employee_service
+from app.services import (
+    attendance_roster_query,
+    duty_service,
+    employee_activity_service,
+    employee_service,
+)
 from app.services.document_service import _record_pending_resignation
 
 TODAY = date.today()
@@ -95,18 +100,21 @@ def test_immediate_departure_clears_the_post_and_logs_it(db_session, status, eve
     assert event.actor_user_id == user.id
 
 
-def test_full_form_save_cannot_resend_the_old_post_onto_a_departure(db_session):
-    """EmployeeForm submits every field it renders, duty location included."""
+@pytest.mark.parametrize("duty_unit", [UNIT, "Reception"])
+def test_full_form_departure_records_the_duty_the_employee_left(db_session, duty_unit):
+    """Posting fields in a departure request cannot change where the employee left."""
     user = _user(db_session)
     _emp(db_session)
     row = employee_service.update_employee(
         db_session,
         "G8001",
-        EmployeeUpdate(status="Resigned", end_date=TODAY, duty_unit=UNIT, duty_post=POST),
+        EmployeeUpdate(status="Resigned", end_date=TODAY, duty_unit=duty_unit, duty_post=POST),
         actor_user_id=user.id,
     )
     assert (row.duty_unit, row.duty_post) == (None, None)
-    assert [e.event_type for e in _events(db_session)] == ["service_end"]
+    (event,) = _events(db_session)
+    assert event.event_type == "service_end"
+    assert _location(event) == ("Security", UNIT, POST, None, None, None)
 
 
 def test_scheduled_departure_keeps_the_post_until_the_flip(db_session):
@@ -171,7 +179,67 @@ def test_reactivation_keeps_a_post_chosen_in_the_same_edit(db_session):
         actor_user_id=user.id,
     )
     assert (row.duty_unit, row.duty_post) == ("السرية الأولى", None)
-    assert [e.event_type for e in _events(db_session)] == ["service_end"]
+    departure, return_event = _events(db_session)
+    assert departure.event_type == "service_end"
+    assert return_event.event_type == "reinstatement"
+    assert _location(return_event) == ("Security", None, None, "Security", "السرية الأولى", None)
+
+
+@pytest.mark.parametrize(
+    ("patch", "destination"),
+    [
+        (EmployeeUpdate(duty_unit="Reception"), ("الأمن", "Reception", POST)),
+        (EmployeeUpdate(duty_post="Gate 2"), ("الأمن", UNIT, "Gate 2")),
+        (EmployeeUpdate(department="Operations"), ("Operations", UNIT, POST)),
+    ],
+    ids=["unit", "post-only", "department-only"],
+)
+def test_direct_assignment_edit_changes_only_duties_that_have_not_started(
+    db_session, monkeypatch, patch, destination
+):
+    from tests.factories.attendance import build_attendance_day
+
+    day = date(2026, 8, 19)
+    fixture = build_attendance_day(db_session, operational_date=day, unit=UNIT, posts=[(POST, 1)])
+    (emp,) = fixture.employees
+    before, after = sorted(fixture.cases, key=lambda row: row.scheduled_start_at)
+    instant = before.scheduled_start_at + timedelta(minutes=1)
+    monkeypatch.setattr(employee_service, "utcnow", lambda: instant)
+    original = ("الأمن", UNIT, POST)
+
+    # Some future cases were materialized before the change. Their stored
+    # evidence still describes the old duty, but their roster placement should not.
+    employee_service.update_employee(db_session, emp.id, patch, actor_user_id=fixture.admin.id)
+    employee_service.update_employee(db_session, emp.id, patch, actor_user_id=fixture.admin.id)
+    visible = attendance_roster_query.attendance_roster_rows(
+        db_session,
+        select(AttendanceCase)
+        .where(AttendanceCase.id.in_((before.id, after.id)))
+        .order_by(AttendanceCase.scheduled_start_at),
+    )
+    assert [(case.id, tuple(duty)) for case, duty in visible] == [
+        (before.id, original),
+        (after.id, destination),
+    ]
+    captured = (after.department_snapshot, after.duty_unit_snapshot, after.duty_post_snapshot)
+    assert captured == original
+    (event,) = _events(db_session, emp.id)
+    assert event.event_type == "manual_change"
+    assert _location(event) == (*original, *destination)
+    assert (event.actor_user_id, event.effective_at) == (fixture.admin.id, instant)
+
+
+def test_department_only_assignment_has_a_department_on_both_sides(db_session):
+    user = _user(db_session)
+    _emp(db_session, duty_unit=None, duty_post=None)
+
+    for department in ("Operations", " Operations "):
+        employee_service.update_employee(
+            db_session, "G8001", EmployeeUpdate(department=department), actor_user_id=user.id
+        )
+
+    (event,) = _events(db_session)
+    assert _location(event) == ("Security", None, None, "Operations", None, None)
 
 
 def test_transfer_return_restores_the_post(db_session):
@@ -393,6 +461,36 @@ def test_restore_moves_the_crew_without_a_second_reconciliation_event(db_session
     )
     crew = db_session.get(WorkCrew, latest.crew_id)
     assert crew.code == workforce_seed_service.DUTY_UNIT_TO_CREW[other]
+
+
+def test_direct_mapped_unit_change_records_one_event_when_crew_moves(db_session, monkeypatch):
+    from app.db.workforce_models import WorkCrew, WorkCrewMembership
+    from app.services import workforce_seed_service
+    from tests.factories.attendance import build_attendance_day
+
+    fixture = build_attendance_day(
+        db_session, operational_date=date(2026, 8, 19), unit=UNIT, posts=[(POST, 1)]
+    )
+    (employee,) = fixture.employees
+    move_at = max(case.scheduled_start_at for case in fixture.cases) + timedelta(minutes=1)
+    monkeypatch.setattr(employee_service, "utcnow", lambda: move_at)
+    destination = "السرية الأولى"
+    employee_service.update_employee(
+        db_session, employee.id, EmployeeUpdate(duty_unit=destination), actor_user_id=fixture.admin.id
+    )
+
+    (event,) = _events(db_session, employee.id)
+    assert (event.from_unit, event.to_unit, event.effective_at) == (UNIT, destination, move_at)
+    next_membership = db_session.scalar(
+        select(WorkCrewMembership)
+        .where(WorkCrewMembership.employee_id == employee.id)
+        .order_by(WorkCrewMembership.effective_from.desc())
+        .limit(1)
+    )
+    assert next_membership is not None and next_membership.effective_from > move_at
+    assert db_session.get(WorkCrew, next_membership.crew_id).code == (
+        workforce_seed_service.DUTY_UNIT_TO_CREW[destination]
+    )
 
 
 def test_retention_keeps_the_departure_a_return_restores_from(db_session):
