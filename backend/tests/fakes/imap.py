@@ -4,18 +4,23 @@ The fake models the external, already-authenticated connection boundary.  A
 ``FakeImapServer`` owns folders and messages while every connector call returns
 a fresh ``FakeImapConnection`` session sharing that state.
 
-Search and fetch identifiers are IMAP message sequence numbers.  This mirrors
-the production service, which uses ordinary ``SEARCH``/``FETCH`` rather than
-UID commands.
+Messages carry stable, strictly ascending IMAP UIDs; their message sequence
+numbers are their current positions and shift when a message is expunged.  The
+service searches and fetches by UID (``UID SEARCH``/``UID FETCH``), and every
+FETCH reply has imaplib's shape: ``(line ending in {n}, literal)`` tuples
+followed by the closing ``b")"``.
 """
 
 from __future__ import annotations
 
+import email
 import re
 from collections import defaultdict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from email.message import Message
+from email.utils import encode_rfc2231
 from typing import Literal
 
 from app.db.models import EmailAccount
@@ -38,9 +43,9 @@ class ImapOperation:
 
 @dataclass(slots=True)
 class FakeImapMessage:
-    """One RFC822 message stored under its IMAP sequence number."""
+    """One RFC822 message stored under its IMAP UID."""
 
-    sequence_id: int
+    uid: int
     internal_date: datetime
     raw: bytes
     flags: str | None = None
@@ -53,6 +58,7 @@ class FakeImapFolder:
     delimiter: str = "/"
     flags: tuple[str, ...] = ()
     messages: list[FakeImapMessage] = field(default_factory=list)
+    uid_next: int = 1
 
     @property
     def selectable(self) -> bool:
@@ -91,27 +97,32 @@ class FakeImapServer:
         raw: bytes,
         *,
         internal_date: datetime | None = None,
-        sequence_id: int | None = None,
+        uid: int | None = None,
         flags: str | None = None,
         appended_internal_date: str | None = None,
     ) -> FakeImapMessage:
         mailbox = self.folders.get(folder)
         if mailbox is None:
             mailbox = self.add_folder(folder)
-        if sequence_id is None:
-            sequence_id = max((message.sequence_id for message in mailbox.messages), default=0) + 1
-        if any(message.sequence_id == sequence_id for message in mailbox.messages):
-            raise ValueError(f"sequence number {sequence_id} already exists in folder {folder!r}")
+        if uid is None:
+            uid = mailbox.uid_next
+        if uid < mailbox.uid_next:
+            raise ValueError(f"UID {uid} is not above every UID ever used in folder {folder!r}")
+        mailbox.uid_next = uid + 1
         message = FakeImapMessage(
-            sequence_id=sequence_id,
+            uid=uid,
             internal_date=internal_date or datetime.now(UTC),
             raw=bytes(raw),
             flags=flags,
             appended_internal_date=appended_internal_date,
         )
         mailbox.messages.append(message)
-        mailbox.messages.sort(key=lambda item: item.sequence_id)
         return message
+
+    def expunge(self, folder: str, uid: int) -> None:
+        """Remove one message; later messages' sequence numbers shift down."""
+        messages = self.folders[folder].messages
+        messages[:] = [message for message in messages if message.uid != uid]
 
     def queue_connect_failure(self, error: Exception) -> None:
         self.connect_outcomes.append(error)
@@ -166,6 +177,9 @@ class FakeImapConnection:
     """One already-authenticated IMAP session backed by a fake server."""
 
     _SINCE = re.compile(r"^\(SINCE (?P<date>\d{2}-[A-Za-z]{3}-\d{4})\)$")
+    _HEADER_ITEMS = re.compile(
+        r"^\(UID BODYSTRUCTURE BODY\.PEEK\[HEADER\.FIELDS \((?P<fields>[A-Z-]+(?: [A-Z-]+)*)\)\]\)$"
+    )
 
     def __init__(self, server: FakeImapServer, account: EmailAccount) -> None:
         self.server = server
@@ -219,53 +233,66 @@ class FakeImapConnection:
         self.selected_readonly = readonly
         return "OK", [str(len(folder.messages)).encode()]
 
-    def search(self, charset: None, criterion: str) -> ImapResponse:
-        self._record("search", charset, criterion)
-        override = self.server._simple_override("search")
-        if override is not None:
-            return override
+    def uid(self, command: str, *args: str) -> ImapFetchResponse:
+        self._record("uid", command, *args)
+        verb = command.upper()
+        if verb == "SEARCH":
+            override = self.server._simple_override("search") or self._search(*args)
+            data: list[ImapFetchItem] = [*override[1]]
+            return override[0], data
+        if verb == "FETCH":
+            fetch_override = self.server._fetch_override()
+            if fetch_override is not None:
+                return fetch_override
+            return self._fetch(*args)
+        return "BAD", [b"unsupported UID command"]
+
+    def _search(self, *criteria: str) -> ImapResponse:
         if self.selected_folder is None:
             return "NO", [b"no mailbox selected"]
-        match = self._SINCE.fullmatch(criterion)
+        match = self._SINCE.fullmatch(" ".join(criteria))
         if match is None:
             return "BAD", [b"unsupported search criterion"]
         since = datetime.strptime(match.group("date"), "%d-%b-%Y").date()
         folder = self.server.folders[self.selected_folder]
-        sequence_ids = [
-            str(message.sequence_id).encode()
+        uids = [
+            str(message.uid).encode()
             for message in folder.messages
             if message.internal_date.date() >= since
         ]
-        return "OK", [b" ".join(sequence_ids)]
+        return "OK", [b" ".join(uids)]
 
-    def fetch(self, message_set: str, message_parts: str) -> ImapFetchResponse:
-        self._record("fetch", message_set, message_parts)
-        override = self.server._fetch_override()
-        if override is not None:
-            return override
+    def _fetch(self, *args: str) -> ImapFetchResponse:
         if self.selected_folder is None:
             return "NO", [b"no mailbox selected"]
-        if message_parts != "(RFC822)":
+        if len(args) != 2:
+            return "BAD", [b"FETCH expects a UID set and data items"]
+        uid_set, items = args
+        header = self._HEADER_ITEMS.fullmatch(items)
+        if items != "(UID BODY.PEEK[])" and header is None:
             return "BAD", [b"unsupported message parts"]
         try:
-            requested = [int(token) for token in message_set.split(",") if token]
+            requested = _parse_uid_set(uid_set)
         except ValueError:
-            return "BAD", [b"invalid sequence set"]
-        by_sequence = {
-            message.sequence_id: message
-            for message in self.server.folders[self.selected_folder].messages
-        }
+            return "BAD", [b"invalid UID set"]
+        messages = self.server.folders[self.selected_folder].messages
         response: list[ImapFetchItem] = []
-        for sequence_id in requested:
-            message = by_sequence.get(sequence_id)
-            if message is None:
+        for sequence_number, message in enumerate(messages, start=1):
+            if message.uid not in requested:
                 continue
-            response.append(
-                (
-                    f"{sequence_id} (RFC822 {{{len(message.raw)}}})".encode(),
-                    message.raw,
+            if header is None:
+                prefix = f"{sequence_number} (UID {message.uid} BODY[] {{{len(message.raw)}}}"
+                response.append((prefix.encode(), message.raw))
+            else:
+                structure = _bodystructure(email.message_from_bytes(message.raw))
+                fields = header.group("fields")
+                selected = _header_fields(message.raw, fields.upper().split())
+                line = (
+                    f"{sequence_number} (UID {message.uid} BODYSTRUCTURE ".encode()
+                    + structure
+                    + f" BODY[HEADER.FIELDS ({fields})] {{{len(selected)}}}".encode()
                 )
-            )
+                response.append((line, selected))
             response.append(b")")
         return "OK", response
 
@@ -316,6 +343,103 @@ class FakeImapConnection:
         self.logged_out = True
         override = self.server._simple_override("logout")
         return override or ("BYE", [b"LOGOUT completed"])
+
+
+def _parse_uid_set(uid_set: str) -> set[int]:
+    uids: set[int] = set()
+    for part in uid_set.split(","):
+        first, _, last = part.partition(":")
+        start, end = int(first), int(last or first)
+        uids.update(range(min(start, end), max(start, end) + 1))
+    return uids
+
+
+def _header_fields(raw: bytes, names: list[str]) -> bytes:
+    """``BODY[HEADER.FIELDS (...)]``: the named header lines plus the blank line."""
+    head = re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0]
+    kept: list[bytes] = []
+    keep = False
+    for line in head.splitlines():
+        if line[:1] not in (b" ", b"\t"):
+            keep = line.split(b":", 1)[0].strip().decode("ascii", "replace").upper() in names
+        if keep:
+            kept.append(line + b"\r\n")
+    return b"".join(kept) + b"\r\n"
+
+
+def _imap_string(value: str | None) -> bytes:
+    if value is None:
+        return b"NIL"
+    return b'"' + value.replace("\\", "\\\\").replace('"', '\\"').encode() + b'"'
+
+
+def _imap_params(part: Message, header: str) -> bytes:
+    params = part.get_params(header=header)
+    if not params or len(params) < 2:
+        return b"NIL"
+    pairs: list[bytes] = []
+    for name, value in params[1:]:
+        if isinstance(value, tuple):  # RFC 2231: hand back the raw encoded form
+            charset, language, text = value
+            name, value = f"{name}*", encode_rfc2231(text, charset, language)
+        pairs.append(_imap_string(name.upper()) + b" " + _imap_string(str(value)))
+    return b"(" + b" ".join(pairs) + b")"
+
+
+def _imap_disposition(part: Message) -> bytes:
+    disposition = part.get_content_disposition()
+    if disposition is None:
+        return b"NIL"
+    params = _imap_params(part, "content-disposition")
+    return b"(" + _imap_string(disposition.upper()) + b" " + params + b")"
+
+
+def _bodystructure(part: Message) -> bytes:
+    """RFC 3501 BODYSTRUCTURE, including extension data, for one parsed part."""
+    if part.get_content_maintype() == "multipart":
+        children = part.get_payload()
+        assert isinstance(children, list)
+        return (
+            b"("
+            + b"".join(_bodystructure(child) for child in children if isinstance(child, Message))
+            + b" "
+            + b" ".join(
+                (
+                    _imap_string(part.get_content_subtype().upper()),
+                    _imap_params(part, "content-type"),
+                    _imap_disposition(part),
+                    b"NIL NIL",
+                )
+            )
+            + b")"
+        )
+    if part.get_content_type() == "message/rfc822":
+        inner = part.get_payload()
+        assert isinstance(inner, list) and isinstance(inner[0], Message)
+        body = inner[0].as_bytes()
+        envelope = b"(" + b" ".join([b"NIL"] * 10) + b")"
+        specific = [envelope, _bodystructure(inner[0]), str(len(body.splitlines())).encode()]
+    else:
+        payload = part.get_payload()
+        assert isinstance(payload, str)
+        body = payload.encode()
+        specific = (
+            [str(len(body.splitlines())).encode()] if part.get_content_maintype() == "text" else []
+        )
+    fields = [
+        _imap_string(part.get_content_maintype().upper()),
+        _imap_string(part.get_content_subtype().upper()),
+        _imap_params(part, "content-type"),
+        _imap_string(part.get("Content-ID")),
+        _imap_string(part.get("Content-Description")),
+        _imap_string((part.get("Content-Transfer-Encoding") or "7BIT").upper()),
+        str(len(body)).encode(),
+        *specific,
+        b"NIL",
+        _imap_disposition(part),
+        b"NIL NIL",
+    ]
+    return b"(" + b" ".join(fields) + b")"
 
 
 def _status_is_ok(status: ImapStatus) -> bool:

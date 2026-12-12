@@ -28,10 +28,12 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from email.header import decode_header, make_header
 from email.message import EmailMessage, Message
-from email.utils import formatdate, getaddresses, make_msgid, parsedate_to_datetime
+from email.utils import formatdate, getaddresses, make_msgid, parsedate_to_datetime, quote
+from itertools import batched, takewhile
 from pathlib import Path
 from typing import Final, Protocol
 
@@ -73,9 +75,7 @@ class ImapConnection(Protocol):
 
     def select(self, mailbox: str, readonly: bool = False) -> ImapResponse: ...
 
-    def search(self, charset: None, criterion: str) -> ImapResponse: ...
-
-    def fetch(self, message_set: str, message_parts: str) -> ImapFetchResponse: ...
+    def uid(self, command: str, *args: str) -> ImapFetchResponse: ...
 
     def append(
         self,
@@ -336,6 +336,21 @@ def _save_email_attachment(entry_id: int, filename: str, data: bytes) -> str | N
     return dest.resolve().relative_to(data_dir).as_posix()
 
 
+def _attachment_name(part: Message) -> str | None:
+    """Decoded filename when a leaf part counts as a saved email attachment.
+
+    That is every Content-Disposition: attachment part, and any non-text part
+    with a filename (IONOS-style inline image attachments).
+    """
+    filename = part.get_filename()
+    if not filename:
+        return None
+    disposition = (part.get_content_disposition() or "").lower()
+    if disposition == "attachment" or not part.get_content_type().startswith("text/"):
+        return _decode(filename) or None
+    return None
+
+
 def _extract_attachments(msg: Message) -> list[tuple[str, bytes, str | None]]:
     """Pull every part flagged Content-Disposition: attachment (and any
     inline non-text part with a filename — IONOS-style image attachments).
@@ -348,13 +363,8 @@ def _extract_attachments(msg: Message) -> list[tuple[str, bytes, str | None]]:
     for part in msg.walk():
         if part.is_multipart():
             continue
-        disp = (part.get_content_disposition() or "").lower()
-        filename = part.get_filename()
-        if filename:
-            filename = _decode(filename)
-        ctype = part.get_content_type()
-        is_attachment = disp == "attachment" or (filename and not ctype.startswith("text/"))
-        if not is_attachment or not filename:
+        filename = _attachment_name(part)
+        if filename is None:
             continue
         payload = part.get_payload(decode=True)
         if not payload or not isinstance(payload, bytes):
@@ -436,15 +446,21 @@ def _apply_signature(html: str, signature: str) -> str:
     )
 
 
-# Per-folder cap. IMAP latency is ~100 ms RTT; even with bulk fetch a few
-# hundred messages each carrying attachments will blow past the HTTP client
-# timeout. Keep it tight — operators can re-run "Sync now" if the mailbox is
-# busy and the next run will pick up from ``last_synced_at``.
+# Per-folder cap on full-message downloads. IMAP latency is ~100 ms RTT; even
+# with bulk fetch a few hundred messages each carrying attachments will blow
+# past the HTTP client timeout. Keep it tight — a backlog holds
+# ``last_synced_at`` and the next run continues with the messages still unseen.
 PER_SYNC_FETCH_LIMIT: Final[int] = 50
-# Number of messages to bundle into a single IMAP FETCH command. Servers
-# generally accept comma-joined UID lists; we still chunk so memory stays
-# bounded for very long lists.
+# Of those downloads, this many go to the oldest unseen messages when a folder
+# has a backlog, so the newest mail stays timely without starving older mail.
+OLDEST_UNSEEN_RESERVE: Final[int] = 10
+# Number of full messages to bundle into a single IMAP FETCH command.
 FETCH_CHUNK: Final[int] = 25
+# Number of messages per lightweight header/BODYSTRUCTURE FETCH page.
+HEADER_FETCH_CHUNK: Final[int] = 200
+# Identity, recipient and thread headers: enough to deduplicate, backfill
+# metadata, and decide whether a known message needs its body at all.
+_SYNC_HEADER_FIELDS: Final[str] = "MESSAGE-ID DATE FROM SUBJECT TO CC IN-REPLY-TO REFERENCES"
 
 
 # ─── Account CRUD ───────────────────────────────────────────────────────────
@@ -1669,60 +1685,374 @@ def _discover_folders(conn: ImapConnection, root: str) -> list[str]:
     return out or [root]
 
 
-def _fetch_folder(
-    conn: ImapConnection,
-    folder: str,
-    since: datetime,
-) -> tuple[list[tuple[bytes, Message]], int]:
-    """Return parsed messages with sequence IDs and the truncated backlog count.
+# ─── Folder sync by stable UID ──────────────────────────────────────────────
 
-    Bulk-fetches up to ``PER_SYNC_FETCH_LIMIT`` messages in ``FETCH_CHUNK``-
-    sized batches so we make ~2 round trips for 50 messages instead of 50.
-    ``pending`` is the number of matching messages left un-fetched because the
-    per-sync limit truncated this folder (0 when nothing was dropped).
+# Parsed IMAP data: atoms, strings and literals are bytes, NIL is None.
+type _ImapValue = bytes | list[_ImapValue] | None
+type _FetchRecord = dict[bytes, _ImapValue]
+
+_IMAP_QUOTED_BYTES_RE: Final[re.Pattern[bytes]] = re.compile(rb'"((?:[^"\\]|\\.)*)"')
+_IMAP_QUOTED_ESCAPE_RE: Final[re.Pattern[bytes]] = re.compile(rb"\\(.)")
+# An atom may carry a bracketed section such as ``BODY[HEADER.FIELDS (DATE)]``.
+_IMAP_ATOM_RE: Final[re.Pattern[bytes]] = re.compile(rb'(?:[^\s()"{\[]|\[[^\]]*\])+')
+_SYNC_HEADER_KEY: Final[bytes] = b"BODY[HEADER.FIELDS"
+_SYNC_BODY_KEY: Final[bytes] = b"BODY[]"
+
+
+class _ImapReplyError(RuntimeError):
+    """A refused or malformed IMAP reply on a session that is still usable."""
+
+
+def _imap_ok(result: ImapFetchResponse, command: str) -> Sequence[ImapFetchItem]:
+    status, data = result
+    if isinstance(status, bytes):
+        status = status.decode("ascii", errors="ignore")
+    status = status.strip().upper()
+    if status != "OK":
+        detail = b" ".join(item for item in data if isinstance(item, bytes))
+        raise _ImapReplyError(f"{command} {status}: {detail.decode('utf-8', errors='replace')}")
+    return data
+
+
+def _parse_imap_data(data: Sequence[ImapFetchItem]) -> list[_ImapValue]:
+    """Parse imaplib's untagged FETCH data into nested lists.
+
+    imaplib splits each literal into ``(line ending in {n}, literal bytes)``;
+    the literal becomes a single value in place of its ``{n}`` marker.
     """
-    # Folder names with spaces (e.g. "Sent Items") must be wrapped in quotes
-    # over the wire; imaplib doesn't auto-quote.
-    selectable = f'"{folder}"' if " " in folder else folder
-    typ, _ = conn.select(selectable, readonly=True)
-    if typ != "OK":
-        return [], 0
-    date_str = since.strftime("%d-%b-%Y")
-    typ, data = conn.search(None, f"(SINCE {date_str})")
-    if typ != "OK" or not data:
-        return [], 0
-    search_data = data[0]
-    if not search_data:
-        return [], 0
-    all_ids = search_data.split()
-    pending = max(0, len(all_ids) - PER_SYNC_FETCH_LIMIT)
-    ids = all_ids[-PER_SYNC_FETCH_LIMIT:]
-    if not ids:
-        return [], 0
-    out: list[tuple[bytes, Message]] = []
-    for i in range(0, len(ids), FETCH_CHUNK):
-        chunk = ids[i : i + FETCH_CHUNK]
-        # IMAP FETCH accepts comma-separated sequence IDs, one round trip per chunk.
-        id_set = b",".join(chunk).decode("ascii")
-        typ, payload = conn.fetch(id_set, "(RFC822)")
-        if typ != "OK" or not payload:
+    stack: list[list[_ImapValue]] = [[]]
+    for item in data:
+        if item is None:
             continue
-        # Walk the response. Each message is a tuple (header_line, raw_bytes);
-        # closing ')' tokens come between as plain bytes — skip them.
-        idx = 0
-        for item in payload:
-            if not isinstance(item, tuple) or not item[1]:
-                continue
-            raw = item[1]
-            try:
+        line, literal = item if isinstance(item, tuple) else (item, None)
+        pos = 0
+        while pos < len(line):
+            char = line[pos : pos + 1]
+            if char.isspace():
+                pos += 1
+            elif char == b"(":
+                stack.append([])
+                pos += 1
+            elif char == b")":
+                if len(stack) == 1:
+                    raise _ImapReplyError("FETCH reply is malformed")
+                closed = stack.pop()
+                stack[-1].append(closed)
+                pos += 1
+            elif char == b"{":
+                size = line[pos + 1 : -1]
+                if literal is None or not line.endswith(b"}") or size != str(len(literal)).encode():
+                    raise _ImapReplyError("FETCH reply is malformed")
+                stack[-1].append(literal)
+                literal = None
+                pos = len(line)
+            else:
+                pattern = _IMAP_QUOTED_BYTES_RE if char == b'"' else _IMAP_ATOM_RE
+                match = pattern.match(line, pos)
+                if match is None:
+                    raise _ImapReplyError("FETCH reply is malformed")
+                if char == b'"':
+                    stack[-1].append(_IMAP_QUOTED_ESCAPE_RE.sub(rb"\1", match.group(1)))
+                else:
+                    atom = match.group(0)
+                    stack[-1].append(None if atom.upper() == b"NIL" else atom)
+                pos = match.end()
+        if literal is not None:
+            raise _ImapReplyError("FETCH reply is malformed")
+    if len(stack) != 1:
+        raise _ImapReplyError("FETCH reply is malformed")
+    return stack[0]
+
+
+def _uid_set(uids: Sequence[int]) -> str:
+    """Compact ascending UIDs into an IMAP set such as ``1:10,12:26``."""
+    ranges: list[str] = []
+    start = previous = uids[0]
+    for uid in (*uids[1:], None):
+        if uid is not None and uid == previous + 1:
+            previous = uid
+            continue
+        ranges.append(str(start) if start == previous else f"{start}:{previous}")
+        if uid is not None:
+            start = previous = uid
+    return ",".join(ranges)
+
+
+def _search_uids(conn: ImapConnection, since: datetime) -> list[int]:
+    data = _imap_ok(conn.uid("SEARCH", f"(SINCE {since.strftime('%d-%b-%Y')})"), "SEARCH")
+    tokens = b" ".join(item for item in data if isinstance(item, bytes)).split()
+    if not all(token.isdigit() for token in tokens):
+        raise _ImapReplyError("SEARCH reply is malformed")
+    return sorted({int(token) for token in tokens})
+
+
+def _uid_fetch(conn: ImapConnection, uids: Sequence[int], items: str) -> dict[int, _FetchRecord]:
+    """UID FETCH *items*; map each returned UID to its data items.
+
+    Item names are upper-cased and cut at the first space, so an echoed
+    ``BODY[HEADER.FIELDS (...)]`` is keyed ``BODY[HEADER.FIELDS``. Replies
+    without a UID (unsolicited flag updates) are ignored.
+    """
+    data = _imap_ok(conn.uid("FETCH", _uid_set(uids), f"(UID {items})"), "FETCH")
+    records: dict[int, _FetchRecord] = {}
+    for value in _parse_imap_data(data):
+        if not isinstance(value, list):
+            continue  # the message sequence number before each item list
+        record = {
+            key.upper().split(b" ", 1)[0]: item
+            for key, item in zip(value[::2], value[1::2], strict=False)
+            if isinstance(key, bytes)
+        }
+        uid = record.get(b"UID")
+        if isinstance(uid, bytes) and uid.isdigit():
+            records[int(uid)] = record
+    return records
+
+
+def _structure_text(value: _ImapValue) -> str:
+    text = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else ""
+    return " ".join(text.splitlines())
+
+
+def _structure_header(value: str, params: _ImapValue) -> str:
+    """Rebuild a Content-Type/Disposition header from BODYSTRUCTURE parameters."""
+    if not isinstance(params, list):
+        return value
+    for key, item in zip(params[::2], params[1::2], strict=False):
+        name, text = _structure_text(key), _structure_text(item)
+        if name:
+            # RFC 2231 ``name*`` values are already encoded and stay unquoted.
+            value += f"; {name}={text}" if name.endswith("*") else f'; {name}="{quote(text)}"'
+    return value
+
+
+def _structure_has_attachment(node: _ImapValue) -> bool:
+    """Whether a BODYSTRUCTURE holds an attachment the importer would save.
+
+    Applies ``_attachment_name`` and the saved-file checks to each leaf part,
+    so a known message is downloaded again only for a real attachment repair.
+    """
+    if not isinstance(node, list) or not node:
+        return False
+    if isinstance(node[0], list):  # multipart: child parts, then subtype and extensions
+        children = takewhile(lambda child: isinstance(child, list), node)
+        return any(_structure_has_attachment(child) for child in children)
+    if len(node) < 7:
+        return False
+    maintype, subtype = _structure_text(node[0]).lower(), _structure_text(node[1]).lower()
+    if (maintype, subtype) == ("message", "rfc822"):
+        # The stdlib walks into an attached message, and so does the importer.
+        return len(node) > 8 and _structure_has_attachment(node[8])
+    part = Message()
+    part["Content-Type"] = _structure_header(f"{maintype}/{subtype}", node[2])
+    disposition_index = 9 if maintype == "text" else 8
+    disposition = node[disposition_index] if len(node) > disposition_index else None
+    if isinstance(disposition, list) and disposition:
+        params = disposition[1] if len(disposition) > 1 else None
+        part["Content-Disposition"] = _structure_header(_structure_text(disposition[0]), params)
+    filename = _attachment_name(part)
+    size = node[6]
+    if filename is None or not isinstance(size, bytes) or not size.isdigit():
+        return False
+    # BODYSTRUCTURE gives the encoded size; base64 decodes to about 3/4 of it.
+    decoded_size = int(size)
+    if _structure_text(node[5]).lower() == "base64":
+        decoded_size = decoded_size * 3 // 4
+    return (
+        0 < decoded_size <= EMAIL_ATTACHMENT_MAX_BYTES
+        and Path(_safe_email_filename(filename)).suffix.lower() in EMAIL_ATTACHMENT_ALLOWED_EXTS
+    )
+
+
+def _message_identity(msg: Message) -> tuple[str, str]:
+    """Return the Message-ID (or a deterministic no-ID fallback) and its tag."""
+    msg_id = msg.get("Message-ID", "")
+    if not msg_id:
+        # Fabricate a deterministic ID from date+subject+sender so we still
+        # dedupe across runs.
+        msg_id = f"<no-id-{msg.get('Date', '')}-{msg.get('From', '')}-{msg.get('Subject', '')}>"
+    return msg_id, _msgid_tag(msg_id)
+
+
+def _choose_downloads(unseen: list[int], repairs: list[int]) -> list[int]:
+    """Pick at most ``PER_SYNC_FETCH_LIMIT`` UIDs to download, ascending.
+
+    Unseen mail comes before attachment repairs. When unseen mail alone is over
+    the limit, the oldest few keep the backlog draining and the rest take the
+    newest, so neither end starves while mail keeps arriving.
+    """
+    if len(unseen) > PER_SYNC_FETCH_LIMIT:
+        newest = PER_SYNC_FETCH_LIMIT - OLDEST_UNSEEN_RESERVE
+        return unseen[:OLDEST_UNSEEN_RESERVE] + unseen[-newest:]
+    return sorted(unseen + repairs[: PER_SYNC_FETCH_LIMIT - len(unseen)])
+
+
+@dataclass
+class _MailboxSync:
+    """One account's sync pass over an open session: dedup map and tallies."""
+
+    db: Session
+    account: EmailAccount
+    conn: ImapConnection
+    known: dict[str, int]
+    account_domain: str
+    errors: list[str]
+    imported: int = 0
+    skipped: int = 0
+
+    def sync_folder(self, folder: str, direction: str, since: datetime) -> None:
+        """Import unseen mail and repair known rows in *folder*, by stable UID.
+
+        Each pass rediscovers the SINCE window and pages lightweight headers,
+        so known mail never spends the full-download budget. A refused or
+        partial reply, or a backlog left for the next pass, lands in
+        ``errors`` so ``last_synced_at`` holds.
+        """
+        # Folder names with spaces (e.g. "Sent Items") must be wrapped in quotes
+        # over the wire; imaplib doesn't auto-quote.
+        selectable = f'"{folder}"' if " " in folder else folder
+        _imap_ok(self.conn.select(selectable, readonly=True), "SELECT")
+        tags: dict[int, str] = {}
+        planned: set[str] = set()
+        unseen: list[int] = []
+        repairs: list[int] = []
+        header_items = f"BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS ({_SYNC_HEADER_FIELDS})]"
+        for page in batched(_search_uids(self.conn, since), HEADER_FETCH_CHUNK):
+            for uid, header, record in self._fetch(folder, page, header_items, _SYNC_HEADER_KEY):
+                try:
+                    headers = stdlib_email.message_from_bytes(header)
+                    _msg_id, tag = _message_identity(headers)
+                    if tag in planned:
+                        self.skipped += 1  # another copy in this folder
+                        continue
+                    planned.add(tag)
+                    tags[uid] = tag
+                    row = self._owned_row(tag)
+                    if row is None:
+                        unseen.append(uid)
+                        continue
+                    self.skipped += 1
+                    if _apply_recipient_backfill(row, headers):
+                        self.db.commit()
+                    if not row.attachment_paths and _structure_has_attachment(
+                        record.get(b"BODYSTRUCTURE")
+                    ):
+                        repairs.append(uid)
+                except Exception as e:
+                    self.errors.append(f"{folder}: UID {uid}: {e!s}")
+                    self.db.rollback()
+
+        downloads = _choose_downloads(unseen, repairs)
+        pending = len(unseen) + len(repairs) - len(downloads)
+        if pending:
+            # Surface the backlog so a busy mailbox is discoverable; the next
+            # pass continues with whatever is still unseen.
+            self.errors.append(f"{folder}: fetch limit hit ({pending} pending)")
+        for chunk in batched(downloads, FETCH_CHUNK):
+            for uid, raw, _record in self._fetch(folder, chunk, "BODY.PEEK[]", _SYNC_BODY_KEY):
                 msg = stdlib_email.message_from_bytes(raw)
-            except Exception:
-                idx += 1
-                continue
-            sequence_id = chunk[idx] if idx < len(chunk) else b"?"
-            out.append((sequence_id, msg))
-            idx += 1
-    return out, pending
+                msg_id, tag = _message_identity(msg)
+                if tag != tags[uid]:
+                    self.errors.append(f"{folder}: UID {uid} changed identity during sync")
+                    continue
+                self._store(msg, msg_id=msg_id, tag=tag, direction=direction)
+
+    def _fetch(
+        self, folder: str, uids: tuple[int, ...], items: str, key: bytes
+    ) -> list[tuple[int, bytes, _FetchRecord]]:
+        """``(uid, bytes of *key*, record)`` per message; report a refused or partial reply."""
+        try:
+            records = _uid_fetch(self.conn, uids, items)
+        except _ImapReplyError as e:
+            self.errors.append(f"{folder}: {e}")
+            return []
+        found: list[tuple[int, bytes, _FetchRecord]] = []
+        for uid in uids:
+            record = records.get(uid, {})
+            value = record.get(key, [])  # absent or a list: not a usable reply
+            if not isinstance(value, list):
+                found.append((uid, value or b"", record))
+        if len(found) < len(uids):
+            self.errors.append(
+                f"{folder}: FETCH reply missed {len(uids) - len(found)} of {len(uids)} messages"
+            )
+        return found
+
+    def _owned_row(self, tag: str) -> LedgerEntry | None:
+        """This mailbox's live, settled row for *tag*, re-read from the database.
+
+        The dedup map is only a candidate lookup, never authority over another
+        mailbox or a pending Outlook handoff awaiting its Sent copy.
+        """
+        entry_id = self.known.get(tag)
+        if entry_id is None:
+            return None
+        row = self.db.get(LedgerEntry, entry_id, populate_existing=True)
+        if (
+            row is None
+            or row.owner_user_id != self.account.owner_user_id
+            or row.channel != "email"
+            or row.deleted_at is not None
+            or HANDOFF_TAG in (row.tags or [])
+        ):
+            return None
+        return row
+
+    def _store(self, msg: Message, *, msg_id: str, tag: str, direction: str) -> None:
+        owner_user_id = self.account.owner_user_id
+        try:
+            row = self._owned_row(tag)
+            if row is not None:
+                # Attachment repair of a known row (``_structure_has_attachment``).
+                if not row.attachment_paths:
+                    paths, cid_map = _save_and_enqueue_attachments(
+                        self.db,
+                        entry_id=row.id,
+                        msg=msg,
+                        direction=direction,
+                        owner_user_id=owner_user_id,
+                    )
+                    if paths:
+                        row.attachment_paths = paths
+                        if cid_map:
+                            row.inline_images = {**(row.inline_images or {}), **cid_map}
+                        self.db.commit()
+                return
+            entry = _build_entry(
+                msg,
+                direction=direction,
+                msg_id_tag=tag,
+                account_domain=self.account_domain,
+                owner_user_id=owner_user_id,
+            )
+            self.db.add(entry)
+            # Flush so entry.id is assigned — we need it to name the
+            # attachment folder.
+            self.db.flush()
+            # Extract + persist attachments (and enqueue incoming ones)
+            saved_paths, cid_map = _save_and_enqueue_attachments(
+                self.db,
+                entry_id=entry.id,
+                msg=msg,
+                direction=direction,
+                owner_user_id=owner_user_id,
+            )
+            if saved_paths:
+                entry.attachment_paths = saved_paths
+            if cid_map:
+                entry.inline_images = cid_map
+            # Commit the imported row before reconciliation so a correlation
+            # failure cannot roll back or duplicate real Sent-folder mail.
+            self.db.commit()
+            self.known[tag] = entry.id
+            self.imported += 1
+            if direction != "incoming":
+                reconcile_sent_entry(self.db, entry=entry, msg=msg, account=self.account)
+            else:
+                reconcile_incoming_reply(self.db, entry=entry, msg=msg, account=self.account)
+        except Exception as e:
+            self.errors.append(f"parse {msg_id}: {e!s}")
+            self.db.rollback()
 
 
 def _build_entry(
@@ -1891,8 +2221,6 @@ def _sync_account_locked(
     now = datetime.now(UTC).replace(tzinfo=None)
     since = account.last_synced_at or (now - timedelta(days=INITIAL_LOOKBACK_DAYS))
 
-    imported = 0
-    skipped = 0
     errors: list[str] = []
     existing_msgids = _existing_msgids(db, account.owner_user_id)
 
@@ -1925,108 +2253,20 @@ def _sync_account_locked(
             *((f, "outgoing") for f in sent_folders),
         ]
 
+        sync = _MailboxSync(
+            db=db,
+            account=account,
+            conn=conn,
+            known=existing_msgids,
+            account_domain=account_domain,
+            errors=errors,
+        )
         for folder, direction in targets:
             try:
-                msgs, pending = _fetch_folder(conn, folder, since)
+                sync.sync_folder(folder, direction, since)
             except Exception as e:
                 errors.append(f"{folder}: {e!s}")
-                continue
-            if pending:
-                # Folder had more matches than the per-sync fetch limit — surface
-                # the backlog so a busy mailbox is discoverable. Re-run "Sync now".
-                errors.append(f"{folder}: fetch limit hit ({pending} pending)")
-
-            for _sequence_id, msg in msgs:
-                msg_id = msg.get("Message-ID", "")
-                if not msg_id:
-                    # Fabricate a deterministic ID from date+subject+sender so
-                    # we still dedupe across runs.
-                    msg_id = (
-                        f"<no-id-{msg.get('Date', '')}-"
-                        f"{msg.get('From', '')}-{msg.get('Subject', '')}>"
-                    )
-                tag = _msgid_tag(msg_id)
-                entry_id = existing_msgids.get(tag)
-                if entry_id is not None:
-                    # Refresh before any file or metadata write: the map is only
-                    # a candidate lookup, never authority over another mailbox.
-                    existing_row = db.get(LedgerEntry, entry_id, populate_existing=True)
-                    if (
-                        existing_row is not None
-                        and existing_row.owner_user_id == account.owner_user_id
-                        and existing_row.channel == "email"
-                        and existing_row.deleted_at is None
-                        and HANDOFF_TAG not in (existing_row.tags or [])
-                    ):
-                        if not existing_row.attachment_paths:
-                            backfill_paths, backfill_cid_map = _save_and_enqueue_attachments(
-                                db,
-                                entry_id=entry_id,
-                                msg=msg,
-                                direction=direction,
-                                owner_user_id=account.owner_user_id,
-                            )
-                            if backfill_paths:
-                                existing_row.attachment_paths = backfill_paths
-                                if backfill_cid_map:
-                                    merged_cid = dict(existing_row.inline_images or {})
-                                    merged_cid.update(backfill_cid_map)
-                                    existing_row.inline_images = merged_cid
-                                db.commit()
-                        if _apply_recipient_backfill(existing_row, msg):
-                            db.commit()
-                        skipped += 1
-                        continue
-                try:
-                    entry = _build_entry(
-                        msg,
-                        direction=direction,
-                        msg_id_tag=tag,
-                        account_domain=account_domain,
-                        owner_user_id=account.owner_user_id,
-                    )
-                    db.add(entry)
-                    # Flush so entry.id is assigned — we need it to name the
-                    # attachment folder.
-                    db.flush()
-
-                    # Extract + persist attachments (and enqueue incoming ones)
-                    saved_paths, cid_map = _save_and_enqueue_attachments(
-                        db,
-                        entry_id=entry.id,
-                        msg=msg,
-                        direction=direction,
-                        owner_user_id=account.owner_user_id,
-                    )
-                    if saved_paths:
-                        entry.attachment_paths = saved_paths
-                    if cid_map:
-                        entry.inline_images = cid_map
-
-                    # Commit the imported row before reconciliation so a
-                    # correlation failure cannot roll back or duplicate real
-                    # Sent-folder mail.
-                    db.commit()
-                    existing_msgids[tag] = entry.id
-                    imported += 1
-
-                    if direction != "incoming":
-                        reconcile_sent_entry(
-                            db,
-                            entry=entry,
-                            msg=msg,
-                            account=account,
-                        )
-                    else:
-                        reconcile_incoming_reply(
-                            db,
-                            entry=entry,
-                            msg=msg,
-                            account=account,
-                        )
-                except Exception as e:
-                    errors.append(f"parse {msg_id}: {e!s}")
-                    db.rollback()
+        imported, skipped = sync.imported, sync.skipped
     finally:
         with suppress(Exception):
             conn.logout()

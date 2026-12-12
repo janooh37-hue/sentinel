@@ -3,7 +3,7 @@ from __future__ import annotations
 import imaplib
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from email import policy
 from email.message import EmailMessage
@@ -147,6 +147,15 @@ def _required_entry(db: Session, entry_id: int) -> LedgerEntry:
     entry = db.get(LedgerEntry, entry_id)
     assert entry is not None
     return entry
+
+
+def _body_fetches(connection: FakeImapConnection) -> list[str]:
+    """UID sets of every full-message download in one session."""
+    return [
+        str(operation.args[1])
+        for operation in connection.operations
+        if operation.name == "uid" and operation.args[::2] == ("FETCH", "(UID BODY.PEEK[])")
+    ]
 
 
 def _draft(
@@ -1123,7 +1132,7 @@ def test_sync_now_imports_stateful_mailbox_reconciles_once_and_repeats_idempoten
             with_attachments=True,
         ),
         internal_date=now,
-        sequence_id=7,
+        uid=7,
     )
     server.add_message(
         "Sent",
@@ -1135,7 +1144,7 @@ def test_sync_now_imports_stateful_mailbox_reconciles_once_and_repeats_idempoten
             handoff_id=pending.id,
         ),
         internal_date=now,
-        sequence_id=31,
+        uid=31,
     )
 
     first = email_service.sync_now(
@@ -1181,11 +1190,7 @@ def test_sync_now_imports_stateful_mailbox_reconciles_once_and_repeats_idempoten
     assert (tmp_path / scan_rows[0].file_path).read_bytes() == b"%PDF-1.4 incoming"
     scan_snapshot = [(row.id, row.file_path) for row in scan_rows]
     first_file_snapshot = list(incoming.attachment_paths)
-    assert [
-        operation.args[0]
-        for operation in server.connections[-1].operations
-        if operation.name == "fetch"
-    ] == ["7", "31"]
+    assert _body_fetches(server.connections[-1]) == ["7", "31"]
     first_row_count = len(rows)
     assert (
         len(
@@ -1242,6 +1247,8 @@ def test_sync_watermark_distinguishes_raised_list_error_from_no_status(
     raised_account.last_synced_at = prior
     db_session.commit()
     raised_server = FakeImapServer()
+    raised_server.add_folder("INBOX")
+    raised_server.add_folder("Sent")
     raised_server.queue_response("list", RuntimeError("LIST transport failed"))
 
     raised = email_service.sync_now(
@@ -1261,6 +1268,8 @@ def test_sync_watermark_distinguishes_raised_list_error_from_no_status(
     no_account.last_synced_at = prior
     db_session.commit()
     no_server = FakeImapServer()
+    no_server.add_folder("INBOX")
+    no_server.add_folder("Sent")
     no_server.queue_response("list", ("NO", [b"LIST refused"]))
     no_server.queue_response("list", ("NO", [b"LIST refused"]))
 
@@ -1279,7 +1288,7 @@ def test_sync_watermark_distinguishes_raised_list_error_from_no_status(
 
 
 @pytest.mark.parametrize("operation", ["select", "search", "fetch"])
-def test_sync_status_no_is_silent_and_advances_watermark(
+def test_sync_status_no_is_reported_and_retains_watermark(
     operation: Literal["select", "search", "fetch"],
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -1304,7 +1313,7 @@ def test_sync_status_no_is_silent_and_advances_watermark(
         internal_date=datetime.now(UTC),
     )
     if operation == "fetch":
-        server.queue_fetch_response(("NO", [b"FETCH refused"]))
+        server.queue_fetch_response(("NO", [b"fetch refused"]))
     else:
         server.queue_response(operation, ("NO", [f"{operation} refused".encode()]))
 
@@ -1314,12 +1323,23 @@ def test_sync_status_no_is_silent_and_advances_watermark(
         connector=server.connector,
     )
 
+    refused = f"INBOX: {operation.upper()} NO: {operation} refused"
     assert result.imported == 0
-    assert result.errors == []
+    assert result.errors == [refused]
+    assert account.last_synced_at == prior
+    assert account.last_sync_error == refused
+    assert server.connections[0].logged_out is True
+
+    retry = email_service.sync_now(
+        db_session,
+        user.id,
+        connector=server.connector,
+    )
+
+    assert retry.imported == 1
+    assert retry.errors == []
     assert account.last_synced_at is not None
     assert account.last_synced_at > prior
-    assert account.last_sync_error is None
-    assert server.connections[0].logged_out is True
 
 
 def test_sync_fetch_exception_is_reported_and_retains_watermark(
@@ -1570,6 +1590,8 @@ def test_never_synced_partial_result_reports_run_time_without_storing_watermark(
     user = _user(db_session, email="first-partial@test.ae")
     account = _account(db_session, user)
     server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
     server.queue_response("list", RuntimeError("temporary LIST failure"))
     before = datetime.now(UTC)
 
@@ -1596,6 +1618,8 @@ def test_sync_all_accounts_continues_after_failure_under_one_global_lock(
     successful_user = _user(db_session, email="batch-success@test.ae")
     successful_account = _account(db_session, successful_user)
     server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
     server.queue_connect_failure(RuntimeError("first account rejected"))
     lock_states: list[bool] = []
 
@@ -1633,7 +1657,7 @@ def test_sync_all_accounts_continues_after_failure_under_one_global_lock(
     )
 
 
-def test_sync_discovers_space_folder_batches_sequence_ids_and_reports_backlog(
+def test_sync_discovers_space_folder_batches_uids_and_drains_backlog(
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1641,7 +1665,7 @@ def test_sync_discovers_space_folder_batches_sequence_ids_and_reports_backlog(
     user = _user(db_session, email="batching@test.ae")
     account = _account(db_session, user)
     account.sent_folder = "Sent Items"
-    prior = datetime(2026, 8, 3, 11, 0)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
     account.last_synced_at = prior
     db_session.commit()
     server = FakeImapServer()
@@ -1649,17 +1673,17 @@ def test_sync_discovers_space_folder_batches_sequence_ids_and_reports_backlog(
     server.add_folder("Sent Items")
     server.add_folder("Sent Items/Archive")
     server.add_folder("Sent Items/Groups", flags=[r"\Noselect"])
-    for sequence_id in range(1, 52):
+    for uid in range(1, 52):
         server.add_message(
             "Sent Items/Archive",
             _message(
                 sender=account.email,
                 to="recipient@example.com",
-                subject=f"Archived message {sequence_id}",
-                message_id=f"<archived-{sequence_id}@gssg.ae>",
+                subject=f"Archived message {uid}",
+                message_id=f"<archived-{uid}@gssg.ae>",
             ),
             internal_date=datetime.now(UTC),
-            sequence_id=sequence_id,
+            uid=uid,
         )
 
     result = email_service.sync_now(
@@ -1676,14 +1700,23 @@ def test_sync_discovers_space_folder_batches_sequence_ids_and_reports_backlog(
         operation.args[0] for operation in connection.operations if operation.name == "select"
     ]
     assert selected == ["INBOX", '"Sent Items"', '"Sent Items/Archive"']
-    fetched = [
-        operation.args[0] for operation in connection.operations if operation.name == "fetch"
-    ]
-    assert fetched == [
-        ",".join(str(value) for value in range(2, 27)),
-        ",".join(str(value) for value in range(27, 52)),
-    ]
+    # The oldest ten and the newest forty, two bounded downloads.
+    assert _body_fetches(connection) == ["1:10,12:26", "27:51"]
     assert connection.logged_out is True
+
+    second = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (second.imported, second.skipped_duplicate, second.errors) == (1, 50, [])
+    assert _body_fetches(server.connections[1]) == ["11"]
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+
+    third = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (third.imported, third.skipped_duplicate, third.errors) == (0, 51, [])
+    assert _body_fetches(server.connections[2]) == []
+    subjects = db_session.execute(select(LedgerEntry.subject)).scalars().all()
+    assert sorted(subjects) == sorted(f"Archived message {uid}" for uid in range(1, 52))
 
 
 def test_reconcile_direct_header_merges_links_and_logs_email_sent(
@@ -2037,7 +2070,7 @@ def test_sync_excludes_pending_message_id_from_dedup_but_skips_confirmed_mail(
             handoff_id=pending.id,
         ),
         internal_date=now,
-        sequence_id=4,
+        uid=4,
     )
     server.add_message(
         "Sent",
@@ -2048,7 +2081,7 @@ def test_sync_excludes_pending_message_id_from_dedup_but_skips_confirmed_mail(
             message_id=confirmed_message_id,
         ),
         internal_date=now,
-        sequence_id=9,
+        uid=9,
     )
 
     first = email_service.sync_now(
@@ -2085,3 +2118,482 @@ def test_sync_excludes_pending_message_id_from_dedup_but_skips_confirmed_mail(
 
     assert second.imported == 0
     assert second.skipped_duplicate == 2
+
+
+def _plain_backlog(server: FakeImapServer, folder: str, uids: range, *, sender: str) -> None:
+    for uid in uids:
+        server.add_message(
+            folder,
+            _message(
+                sender=sender,
+                to="recipient@example.com",
+                subject=f"Backlog {uid}",
+                message_id=f"<backlog-{uid}@gssg.ae>",
+            ),
+            internal_date=datetime.now(UTC),
+            uid=uid,
+        )
+
+
+def _downloaded_uids(connection: FakeImapConnection) -> list[int]:
+    uids: list[int] = []
+    for uid_set in _body_fetches(connection):
+        for part in uid_set.split(","):
+            first, _, last = part.partition(":")
+            uids.extend(range(int(first), int(last or first) + 1))
+    return uids
+
+
+def test_sync_backlog_drains_oldest_while_new_mail_keeps_arriving(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="arrivals@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    db_session.commit()
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    _plain_backlog(server, "Sent", range(1, 52), sender=account.email)
+
+    left_behind: list[int] = []
+    next_uid = 52
+    for sync_pass in range(4):
+        if sync_pass:
+            # Fifty more arrive before each later pass: newest-first alone
+            # would never return to the mail left behind.
+            _plain_backlog(server, "Sent", range(next_uid, next_uid + 50), sender=account.email)
+            next_uid += 50
+        result = email_service.sync_now(db_session, user.id, connector=server.connector)
+        downloaded = _downloaded_uids(server.connections[-1])
+        imported_uids = {
+            int(subject.removeprefix("Backlog "))
+            for subject in db_session.execute(select(LedgerEntry.subject)).scalars()
+        }
+        assert len(downloaded) <= email_service.PER_SYNC_FETCH_LIMIT
+        assert result.imported == len(downloaded)
+        # Mail left behind by the previous pass is downloaded first.
+        assert set(left_behind) <= set(downloaded)
+        # The newest mail is never held back by the backlog.
+        assert set(range(next_uid - 40, next_uid)) <= imported_uids
+        assert result.errors == ["Sent: fetch limit hit (1 pending)"]
+        assert account.last_synced_at == prior
+        left_behind = sorted(set(range(1, next_uid)) - imported_uids)
+        assert len(left_behind) == 1
+
+    final = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert final.errors == []
+    assert _downloaded_uids(server.connections[-1]) == left_behind
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+    subjects = db_session.execute(select(LedgerEntry.subject)).scalars().all()
+    assert sorted(subjects) == sorted(f"Backlog {uid}" for uid in range(1, next_uid))
+
+
+def test_sync_backlog_ignores_other_owners_and_imports_pending_handoff_copies(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="backlog-owner@test.ae")
+    other = _user(db_session, email="backlog-other@test.ae")
+    account = _account(db_session, user)
+    account.last_synced_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    for uid in range(1, 56):
+        _email_entry(
+            db_session,
+            owner_user_id=other.id,
+            subject=f"Other owner's copy {uid}",
+            tags=["email", f"msgid:backlog-{uid}@gssg.ae"],
+            message_id=f"<backlog-{uid}@gssg.ae>",
+        )
+    pending = _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject="Pending handoff in the backlog",
+        tags=["email", email_service.HANDOFF_TAG, "msgid:handoff-copy@gssg.ae"],
+        message_id="<handoff-copy@gssg.ae>",
+    )
+    db_session.commit()
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    _plain_backlog(server, "Sent", range(1, 12), sender=account.email)
+    server.add_message(
+        "Sent",
+        _message(
+            sender=account.email,
+            to="recipient@example.com",
+            subject=pending.subject,
+            message_id="<handoff-copy@gssg.ae>",
+            handoff_id=pending.id,
+        ),
+        internal_date=datetime.now(UTC),
+        uid=12,
+    )
+    _plain_backlog(server, "Sent", range(13, 56), sender=account.email)
+
+    first = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    # Rows in another mailbox are not this mailbox's mail, so nothing is skipped.
+    assert (first.imported, first.skipped_duplicate) == (50, 0)
+    assert first.errors == ["Sent: fetch limit hit (5 pending)"]
+    assert _required_entry(db_session, pending.id).deleted_at is None
+
+    second = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (second.imported, second.skipped_duplicate, second.errors) == (5, 50, [])
+    assert _downloaded_uids(server.connections[1]) == [11, 12, 13, 14, 15]
+    assert _required_entry(db_session, pending.id).deleted_at is not None
+    owned = (
+        db_session.execute(
+            select(LedgerEntry).where(
+                LedgerEntry.owner_user_id == user.id, LedgerEntry.deleted_at.is_(None)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(owned) == 55
+    foreign = (
+        db_session.execute(select(LedgerEntry).where(LedgerEntry.owner_user_id == other.id))
+        .scalars()
+        .all()
+    )
+    assert [(row.subject, row.attachment_paths) for row in foreign] == [
+        (f"Other owner's copy {uid}", []) for uid in range(1, 56)
+    ]
+
+
+def test_sync_downloads_known_mail_only_for_real_attachment_repairs(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # A small cap keeps the over-limit file small; the fake reports its real size.
+    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", 1024)
+    user = _user(db_session, email="repairs@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    plain = _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject="Plain known mail",
+        tags=["email", "msgid:plain-known@example.com"],
+        message_id="<plain-known@example.com>",
+    )
+    plain.to_recipients = []
+    repair = _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject="Known mail missing its files",
+        tags=["email", "msgid:repair-known@example.com"],
+        message_id="<repair-known@example.com>",
+    )
+    unsaved = _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject="Known mail with an unsaved file type",
+        tags=["email", "msgid:unsaved-known@example.com"],
+        message_id="<unsaved-known@example.com>",
+    )
+    oversized = _email_entry(
+        db_session,
+        owner_user_id=user.id,
+        subject="Known mail with an over-limit file",
+        tags=["email", "msgid:oversized-known@example.com"],
+        message_id="<oversized-known@example.com>",
+    )
+    db_session.commit()
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    plain_message = EmailMessage()
+    plain_message["From"] = "vendor@example.com"
+    plain_message["To"] = "Desk <desk@gssg.ae>"
+    plain_message["Cc"] = "copy@example.com"
+    plain_message["Subject"] = plain.subject
+    plain_message["Message-ID"] = "<plain-known@example.com>"
+    plain_message["In-Reply-To"] = "<thread-root@example.com>"
+    plain_message.set_content("Plain text")
+    plain_message.add_alternative("<p>Plain html</p>", subtype="html")
+    server.add_message("INBOX", plain_message.as_bytes(), internal_date=datetime.now(UTC), uid=1)
+    server.add_message(
+        "INBOX",
+        _message(
+            sender="vendor@example.com",
+            to=account.email,
+            subject=repair.subject,
+            message_id="<repair-known@example.com>",
+            with_attachments=True,
+        ),
+        internal_date=datetime.now(UTC),
+        uid=2,
+    )
+    unsaved_message = EmailMessage()
+    unsaved_message["From"] = "vendor@example.com"
+    unsaved_message["To"] = account.email
+    unsaved_message["Subject"] = unsaved.subject
+    unsaved_message["Message-ID"] = "<unsaved-known@example.com>"
+    unsaved_message.set_content("Executable attached")
+    unsaved_message.add_attachment(
+        b"MZ", maintype="application", subtype="octet-stream", filename="tool.exe"
+    )
+    server.add_message("INBOX", unsaved_message.as_bytes(), internal_date=datetime.now(UTC), uid=3)
+    _plain_backlog(server, "INBOX", range(4, 54), sender="vendor@example.com")
+    oversized_message = EmailMessage()
+    oversized_message["From"] = "vendor@example.com"
+    oversized_message["To"] = account.email
+    oversized_message["Subject"] = oversized.subject
+    oversized_message["Message-ID"] = "<oversized-known@example.com>"
+    oversized_message.set_content("Over-limit file attached")
+    oversized_message.add_attachment(
+        b"%PDF" + b"x" * 1500, maintype="application", subtype="pdf", filename="large.pdf"
+    )
+    server.add_message(
+        "INBOX", oversized_message.as_bytes(), internal_date=datetime.now(UTC), uid=54
+    )
+
+    first = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    # Fifty unseen messages take the whole download budget; the repair waits.
+    assert (first.imported, first.skipped_duplicate) == (50, 4)
+    assert first.errors == ["INBOX: fetch limit hit (1 pending)"]
+    assert _downloaded_uids(server.connections[0]) == list(range(4, 54))
+    assert account.last_synced_at == prior
+    # Recipient and thread metadata come from the header page, with no download.
+    db_session.refresh(plain)
+    assert plain.to_recipients == [{"name": "Desk", "address": "desk@gssg.ae"}]
+    assert plain.cc_recipients == [{"name": "", "address": "copy@example.com"}]
+    assert plain.in_reply_to == "<thread-root@example.com>"
+
+    second = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (second.imported, second.skipped_duplicate, second.errors) == (0, 54, [])
+    # Neither plain mail nor a file the importer would refuse is downloaded again.
+    assert _downloaded_uids(server.connections[1]) == [2]
+    db_session.refresh(repair)
+    assert [(tmp_path / path).read_bytes() for path in repair.attachment_paths] == [
+        b"inline-image",
+        b"%PDF-1.4 incoming",
+    ]
+    assert repair.inline_images == {"logo-1": repair.attachment_paths[0]}
+    assert [row.ledger_entry_id for row in db_session.execute(select(ScanInbox)).scalars()] == [
+        repair.id
+    ]
+    for row in (plain, unsaved, oversized):
+        db_session.refresh(row)
+        assert row.attachment_paths == []
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+
+    third = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (third.imported, third.skipped_duplicate, third.errors) == (0, 54, [])
+    assert _body_fetches(server.connections[2]) == []
+
+
+def _without_uid(data: list[object], uid: int) -> list[object]:
+    """A FETCH reply missing *uid*'s record (its literal tuple and closing paren)."""
+    kept: list[object] = []
+    dropping = False
+    for item in data:
+        if isinstance(item, tuple):
+            dropping = f"(UID {uid} ".encode() in item[0]
+        if not dropping:
+            kept.append(item)
+        if item == b")":
+            dropping = False
+    return kept
+
+
+def _relabel_uid(data: list[object], *, source: int, target: int) -> list[object]:
+    """A FETCH reply that returns *source*'s message under *target*'s UID."""
+    literals = {
+        item[0].split(b"(UID ", 1)[1].split(b" ", 1)[0]: item[1]
+        for item in data
+        if isinstance(item, tuple)
+    }
+    return [
+        (item[0], literals[str(source).encode()])
+        if isinstance(item, tuple) and f"(UID {target} ".encode() in item[0]
+        else item
+        for item in data
+    ]
+
+
+_BODY_ITEMS = "(UID BODY.PEEK[])"
+_HEADER_ITEMS = (
+    f"(UID BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS ({email_service._SYNC_HEADER_FIELDS})])"
+)
+_FETCH_FAULTS: dict[str, tuple[str, Callable[[str | bytes, list[object]], tuple[object, ...]]]] = {
+    "refused headers": (_HEADER_ITEMS, lambda _s, _d: ("NO", [b"headers refused"])),
+    "refused bodies": (_BODY_ITEMS, lambda _s, _d: ("NO", [b"bodies refused"])),
+    "malformed bodies": (_BODY_ITEMS, lambda _s, _d: ("OK", [b"1 (UID 1 BODY[] {5}", b")"])),
+    "empty bodies": (_BODY_ITEMS, lambda _s, _d: ("OK", [None])),
+    "partial headers": (_HEADER_ITEMS, lambda s, d: (s, _without_uid(d, 2))),
+    "partial bodies": (_BODY_ITEMS, lambda s, d: (s, _without_uid(d, 2))),
+    "mislabelled body": (_BODY_ITEMS, lambda s, d: (s, _relabel_uid(d, source=1, target=2))),
+}
+
+
+@pytest.mark.parametrize(
+    ("fault", "error"),
+    [
+        ("refused headers", "INBOX: FETCH NO: headers refused"),
+        ("refused bodies", "INBOX: FETCH NO: bodies refused"),
+        ("malformed bodies", "INBOX: FETCH reply is malformed"),
+        ("empty bodies", "INBOX: FETCH reply missed 3 of 3 messages"),
+        ("partial headers", "INBOX: FETCH reply missed 1 of 3 messages"),
+        ("partial bodies", "INBOX: FETCH reply missed 1 of 3 messages"),
+        ("mislabelled body", "INBOX: UID 2 changed identity during sync"),
+    ],
+)
+def test_sync_failed_or_partial_fetch_holds_watermark_until_a_clean_pass(
+    fault: str,
+    error: str,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="partial-fetch@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    db_session.commit()
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    _plain_backlog(server, "INBOX", range(1, 4), sender="vendor@example.com")
+    _plain_backlog(server, "Sent", range(4, 5), sender=account.email)
+    faulted_items, reply = _FETCH_FAULTS[fault]
+
+    def faulty_connector(fake_account: EmailAccount) -> FakeImapConnection:
+        connection = server.connector(fake_account)
+        real_uid = connection.uid
+        faulted = False
+
+        def uid_command(command: str, *args: str) -> object:
+            nonlocal faulted
+            status, data = real_uid(command, *args)
+            if faulted or args[1:] != (faulted_items,):
+                return status, data
+            faulted = True  # only the first (INBOX) reply of this kind
+            return reply(status, list(data))
+
+        monkeypatch.setattr(connection, "uid", uid_command)
+        return connection
+
+    first = email_service.sync_now(db_session, user.id, connector=faulty_connector)
+
+    expected_first = {"Backlog 4"}
+    if fault.startswith(("partial", "mislabelled")):
+        expected_first |= {"Backlog 1", "Backlog 3"}
+    assert first.errors == [error]
+    assert set(db_session.execute(select(LedgerEntry.subject)).scalars()) == expected_first
+    assert account.last_synced_at == prior
+    assert account.last_sync_error == error
+
+    second = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert second.errors == []
+    assert second.imported == 4 - len(expected_first)
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+    subjects = db_session.execute(select(LedgerEntry.subject)).scalars().all()
+    assert sorted(subjects) == ["Backlog 1", "Backlog 2", "Backlog 3", "Backlog 4"]
+
+
+def test_sync_downloads_by_stable_uid_when_sequence_numbers_shift(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="expunge@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    db_session.commit()
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    _plain_backlog(server, "INBOX", range(1, 5), sender="vendor@example.com")
+
+    def connector(fake_account: EmailAccount) -> FakeImapConnection:
+        connection = server.connector(fake_account)
+        real_uid = connection.uid
+
+        def uid_command(command: str, *args: str) -> object:
+            if args[1:] == ("(UID BODY.PEEK[])",):
+                # Another client deletes the oldest message between the header
+                # page and the download: every later sequence number shifts.
+                server.expunge("INBOX", 1)
+            return real_uid(command, *args)
+
+        monkeypatch.setattr(connection, "uid", uid_command)
+        return connection
+
+    first = email_service.sync_now(db_session, user.id, connector=connector)
+
+    assert first.errors == ["INBOX: FETCH reply missed 1 of 4 messages"]
+    assert account.last_synced_at == prior
+    rows = db_session.execute(select(LedgerEntry)).scalars().all()
+    assert sorted((row.subject, row.message_id) for row in rows) == [
+        (f"Backlog {uid}", f"<backlog-{uid}@gssg.ae>") for uid in (2, 3, 4)
+    ]
+
+    server.expunge("INBOX", 3)
+    _plain_backlog(server, "INBOX", range(5, 6), sender="vendor@example.com")
+    second = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (second.imported, second.skipped_duplicate, second.errors) == (1, 2, [])
+    assert _body_fetches(server.connections[1]) == ["5"]
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+
+
+def test_sync_empty_window_and_no_id_mail_need_no_repeat_download(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="no-id@test.ae")
+    account = _account(db_session, user)
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+
+    empty = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (empty.imported, empty.errors) == (0, [])
+    assert [op.args[0] for op in server.connections[0].operations if op.name == "uid"] == [
+        "SEARCH",
+        "SEARCH",
+    ]
+    assert account.last_synced_at is not None
+
+    no_id = EmailMessage()
+    no_id["From"] = "vendor@example.com"
+    no_id["To"] = account.email
+    no_id["Subject"] = "Mail without a Message-ID"
+    no_id["Date"] = "Sat, 05 Sep 2026 08:00:00 +0000"
+    no_id.set_content("No identity header")
+    server.add_message("INBOX", no_id.as_bytes(), internal_date=datetime.now(UTC))
+
+    first = email_service.sync_now(db_session, user.id, connector=server.connector)
+    repeat = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (first.imported, first.errors) == (1, [])
+    assert (repeat.imported, repeat.skipped_duplicate, repeat.errors) == (0, 1, [])
+    assert _body_fetches(server.connections[2]) == []
+    row = db_session.execute(select(LedgerEntry)).scalar_one()
+    assert row.message_id is None
+    assert (
+        "msgid:no-id-Sat, 05 Sep 2026 08:00:00 +0000-vendor@example.com-Mail without a Message-ID"
+        in row.tags
+    )
