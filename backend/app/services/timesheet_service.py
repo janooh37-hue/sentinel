@@ -34,7 +34,7 @@ from itertools import chain, repeat
 from typing import Final, cast
 
 from sqlalchemy import and_, func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransactionOrigin
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.constants import DESIGNATION_SEED, TIMESHEET_SHEETS, nationality_en
@@ -1237,12 +1237,21 @@ def read_snapshot(db: Session) -> Iterator[None]:
     read from that snapshot too; pending changes are flushed first so the expiry
     cannot discard them. Inside a caller's transaction, including the seal's
     write lock, the reads already share it and it is left alone.
+
+    A transaction the caller opened with ``Session.begin()`` is theirs even
+    before its first write, when SQLite has none open yet: the ``BEGIN`` still
+    pins the reads, but only the caller's commit or rollback ends it.
     """
 
+    transaction = db.get_transaction()
+    caller_began = transaction is not None and (
+        transaction.origin is not SessionTransactionOrigin.AUTOBEGIN
+    )
     db.flush()
     driver_connection = db.connection().connection.driver_connection
-    owned = getattr(driver_connection, "in_transaction", None) is False
-    if owned:
+    idle = getattr(driver_connection, "in_transaction", None) is False
+    owned = idle and not caller_began
+    if idle:
         db.execute(text("BEGIN"))
         db.expire_all()
     try:

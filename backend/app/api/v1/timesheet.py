@@ -162,7 +162,10 @@ def _require_on_roster(db: Session, year: int, month: int, employee_id: str) -> 
     still accept the acknowledgement.
     """
 
-    grid = svc.build_month(db, year, month, sheet=_sheet_of(db, year, month, employee_id))
+    # The sheet choice and its rows come from one snapshot, so a move between
+    # sheets committed in between cannot refuse someone who is on the roster.
+    with svc.read_snapshot(db):
+        grid = svc.build_month(db, year, month, sheet=_sheet_of(db, year, month, employee_id))
     if not any(row.employee_id == employee_id for row in grid.rows):
         raise NotFoundError(
             "EMPLOYEE_NOT_ON_SHEET",

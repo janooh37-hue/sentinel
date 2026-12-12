@@ -12,10 +12,11 @@ rulings.
 import json
 import random
 from collections import Counter
+from contextlib import nullcontext
 from datetime import date, datetime
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -1473,6 +1474,23 @@ def test_one_sheet_is_read_from_one_snapshot_while_a_reopen_commits(editor_and_c
     assert svc.build_month(closer, 2026, 7) == sealed
     assert reopened
     assert svc.build_month(closer, 2026, 7).closed_at is None  # the reopen landed
+
+
+@pytest.mark.parametrize("in_savepoint", [False, True])
+def test_a_read_inside_a_callers_transaction_leaves_it_to_the_caller(
+    editor_and_closer, in_savepoint
+):
+    editor, closer = editor_and_closer
+    with closer.begin() as caller:
+        with closer.begin_nested() if in_savepoint else nullcontext():
+            grid = svc.build_month(closer, 2026, 7)
+        assert [row.employee_id for row in grid.rows] == ["G1001", "G1002"]
+        assert closer.execute(text("SELECT 42")).scalar_one() == 42
+        closer.add(TimesheetStartAck(year=2026, month=7, employee_id="G1001"))
+        closer.flush()
+        assert caller.is_active and closer.get_transaction() is caller
+        assert editor.query(TimesheetStartAck).count() == 0  # not committed under the caller
+    assert editor.query(TimesheetStartAck).count() == 1  # the caller's own commit
 
 
 def _supervise_g1001(db):
