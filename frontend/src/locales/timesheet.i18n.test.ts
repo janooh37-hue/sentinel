@@ -330,6 +330,7 @@ const KEYS = [
   'timesheet.release.close',
   'timesheet.release.closeNote',
   'timesheet.release.reopenConfirm',
+  'timesheet.release.changed',
   // The action on the employee record. `record.action` interpolates a month
   // NAME and `record.oneMonth` a month name plus its year: neither is
   // isolated, and deliberately so. An isolate around Arabic-plus-digits would

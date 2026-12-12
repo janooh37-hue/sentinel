@@ -15,6 +15,9 @@ from collections import Counter
 from datetime import date, datetime
 
 import pytest
+from sqlalchemy import create_engine, event
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.timesheet_codes import (
@@ -29,6 +32,7 @@ from app.core.timesheet_codes import (
 from app.db.models import (
     Absence,
     AuditLog,
+    Base,
     Employee,
     Leave,
     TimesheetDesignation,
@@ -38,6 +42,7 @@ from app.db.models import (
     TimesheetSnapshotRow,
     TimesheetStartAck,
 )
+from app.db.session import attach_sqlite_pragmas
 from app.schemas.employee import EmployeeUpdate
 from app.schemas.timesheet import TimesheetRosterAssignmentWrite
 from app.services import absence_service, employee_service, leave_service
@@ -94,6 +99,7 @@ def _row(db, year, month, employee_id, *, sheet="main"):
 
 def test_grid_reports_persisted_edits_with_the_editor(db_session, guards):
     user = make_user(db_session, email="editor@x.ae")
+    svc.set_post_count(db_session, 2026, 7, 2)  # room below the line for the AB
 
     svc.set_cell(db_session, 2026, 7, "G1001", 14, "AB", user_id=user.id)
     absence = db_session.query(Absence).filter_by(employee_id="G1001").one()
@@ -1347,16 +1353,161 @@ def test_a_closed_month_survives_live_drift(db_session, guards):
 
 def test_a_gap_sealed_into_the_month_is_still_reported(db_session, guards):
     """The seal's preflight is the frozen row, not an empty list."""
-    _add_assignment(db_session, "G1001", None, date(2026, 7, 1))
-    db_session.get(Employee, "G1002").nationality = "غير معروف"
-    db_session.commit()
     svc.close_month(db_session, 2026, 7)
+    # Only a seal from before the checks could hold these gaps; the seal refuses them now.
+    sealed = {row.employee_id: row for row in db_session.query(TimesheetSnapshotRow).all()}
+    sealed["G1001"].designation_en = sealed["G1001"].designation_ar = None
+    sealed["G1002"].nationality_en = None
+    db_session.commit()
 
     grid = svc.build_month(db_session, 2026, 7)
     assert {(i.employee_id, i.kind) for i in grid.blocking} == {
         ("G1001", "no_designation"),
         ("G1002", "no_nationality"),
     }
+
+
+def test_a_blocked_month_is_never_sealed(db_session, guards):
+    db_session.get(Employee, "G2000").nationality = "غير معروف"
+    db_session.commit()
+
+    with pytest.raises(ValidationFailedError, match="drivers") as refused:
+        svc.close_month(db_session, 2026, 7)
+
+    assert refused.value.code == "TIMESHEET_BLOCKED"
+    assert svc.build_month(db_session, 2026, 7).closed_at is None
+    assert db_session.query(TimesheetSnapshotRow).count() == 0
+
+
+@pytest.fixture()
+def editor_and_closer(tmp_path):
+    """Two connections to one WAL database file; the closer never waits for a lock."""
+    url = f"sqlite:///{tmp_path / 'timesheet.db'}"
+    editor_engine = create_engine(url)
+    attach_sqlite_pragmas(editor_engine)
+    Base.metadata.create_all(editor_engine)
+    closer_engine = create_engine(url)
+    attach_sqlite_pragmas(closer_engine)
+
+    @event.listens_for(closer_engine, "connect")
+    def _fail_fast(dbapi_connection, _record):
+        dbapi_connection.execute("PRAGMA busy_timeout=0")
+
+    with (
+        Session(editor_engine, autoflush=False, expire_on_commit=False) as editor,
+        Session(closer_engine, autoflush=False, expire_on_commit=False) as closer,
+    ):
+        svc.seed_designations(editor)
+        for employee_id in ("G1001", "G1002"):
+            _guard(editor, employee_id)
+        editor.commit()
+        yield editor, closer
+    editor_engine.dispose()
+    closer_engine.dispose()
+
+
+def test_the_seal_rereads_rows_the_closing_session_already_holds(editor_and_closer):
+    editor, closer = editor_and_closer
+    held = closer.get(Employee, "G1002")  # cached by the closer before the edit
+    assert held.nationality == "الإمارات"
+    editor.get(Employee, "G1002").nationality = "غير معروف"
+    editor.commit()
+
+    with pytest.raises(ValidationFailedError) as refused:
+        svc.close_month(closer, 2026, 7)
+
+    assert refused.value.code == "TIMESHEET_BLOCKED"
+    assert closer.query(TimesheetSnapshotRow).count() == 0
+
+
+_COMMITS_MID_READ = {
+    # A reopen between reading ``closed_at`` and the frozen rows empties the seal.
+    "reopen": (True, "_sealed_rows", lambda db: svc.reopen_month(db, 2026, 7)),
+    # A post count moved after the main sheet is read reaches only the drivers sheet.
+    "post_count": (False, "_live_rows", lambda db: svc.set_post_count(db, 2026, 7, 1)),
+}
+
+
+@pytest.mark.parametrize("commit", list(_COMMITS_MID_READ))
+def test_both_sheets_come_from_one_snapshot_while_another_session_commits(
+    editor_and_closer, monkeypatch, commit
+):
+    editor, closer = editor_and_closer
+    sealed, read_step, apply = _COMMITS_MID_READ[commit]
+    if sealed:
+        svc.close_month(closer, 2026, 7)
+    before = svc.build_sheets(closer, 2026, 7)
+    step = getattr(svc, read_step)
+    committed: list[bool] = []
+
+    def commit_once_then_read(*args, **kwargs):
+        if not committed:
+            apply(editor)
+            committed.append(True)
+        return step(*args, **kwargs)
+
+    monkeypatch.setattr(svc, read_step, commit_once_then_read)
+    during = svc.build_sheets(closer, 2026, 7)
+    monkeypatch.undo()
+
+    assert committed
+    assert during == before
+    assert svc.build_sheets(closer, 2026, 7) != before  # the commit itself landed
+
+
+def _supervise_g1001(db):
+    supervisor = db.query(TimesheetDesignation).filter_by(name_en="Security Supervisor").one()
+    svc.set_roster_assignments(
+        db,
+        2026,
+        7,
+        [TimesheetRosterAssignmentWrite(employee_id="G1001", designation_id=supervisor.id)],
+        actor_id=None,
+    )
+
+
+_PROTECTED_EDITS = {
+    "cell": (
+        lambda db: svc.set_cell(db, 2026, 7, "G1001", 5, "X"),
+        lambda grid: next(r for r in grid.rows if r.employee_id == "G1001").codes[4] == "X",
+    ),
+    "post_count": (
+        lambda db: svc.set_post_count(db, 2026, 7, 1),
+        lambda grid: [r.stat_block for r in grid.rows] == [1, 2],
+    ),
+    "roster": (
+        _supervise_g1001,
+        lambda grid: (
+            next(r for r in grid.rows if r.employee_id == "G1001").designation_en
+            == "Security Supervisor"
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize("edit", list(_PROTECTED_EDITS))
+def test_a_seal_cannot_land_between_an_edits_open_check_and_its_write(
+    editor_and_closer, monkeypatch, edit
+):
+    editor, closer = editor_and_closer
+    apply, sealed_with_edit = _PROTECTED_EDITS[edit]
+    require_open = svc._require_open
+    refused: list[OperationalError] = []
+
+    def open_check_then_close(db, year, month):
+        require_open(db, year, month)
+        try:
+            svc.close_month(closer, year, month)
+        except OperationalError as exc:
+            closer.rollback()
+            refused.append(exc)
+
+    monkeypatch.setattr(svc, "_require_open", open_check_then_close)
+    apply(editor)
+
+    assert len(refused) == 1 and "locked" in str(refused[0])
+    svc.close_month(closer, 2026, 7)
+    assert sealed_with_edit(svc.build_month(closer, 2026, 7))
 
 
 def test_the_seal_carries_the_closing_user_and_reopening_clears_it(db_session, guards):
@@ -1376,6 +1527,7 @@ def test_the_seal_carries_the_closing_user_and_reopening_clears_it(db_session, g
 
 def test_a_certificate_may_still_be_filed_against_a_closed_month(db_session, guards):
     """The absence row is the employee's record; the sheet is protected by the seal."""
+    svc.set_post_count(db_session, 2026, 7, 2)  # room below the line for the AB
     svc.set_cell(db_session, 2026, 7, "G1001", 14, "AB")
     svc.close_month(db_session, 2026, 7)
 
