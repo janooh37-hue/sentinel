@@ -9,6 +9,7 @@ import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
 import type { AttendanceRow } from './attendanceModel'
 import {
+  durationText,
   inAt,
   isOnSiteNow,
   minutesPastGrace,
@@ -17,6 +18,7 @@ import {
   outAt,
   rowState,
   siteTime,
+  workedTime,
 } from './attendanceModel'
 import { attendanceStatusLabel } from './attendanceStatusLabel'
 
@@ -101,8 +103,12 @@ export function AttentionQueue({
             // supply a verdict; an unmatched exception keeps its reason text.
             const state = day ? rowState(day, input) : null
             const onSite = day ? isOnSiteNow(day, input) : false
+            const departure = day ? outAt(day) : null
+            const early = day?.early_exit_minutes ?? 0
+            const earlyLabel = departure && early > 0 ? t('attendance.hours.early', { minutes: early }) : null
+            const total = day ? workedTime(day, now) : null
             const label = state && day
-              ? attendanceStatusLabel(t, state, { onSite, hasOut: outAt(day) !== null, leaveLabel: day.leave_label, corrected: day.corrected })
+              ? attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, corrected: day.corrected })
               : null
             const detail = exception
               ? exception.missing_checkout
@@ -110,13 +116,11 @@ export function AttentionQueue({
                 : exception.late_minutes
                   ? t('attendance.pastGrace', { minutes: exception.late_minutes })
                   : exception.early_exit_minutes
-                    ? t('attendance.review.reasons.early_exit')
+                    ? !earlyLabel && t('attendance.review.reasons.early_exit')
                     : reasonLabel(exception.reason_code)
               : state === 'late' && day
                 ? t('attendance.pastGrace', { minutes: minutesPastGrace(day, input) })
-                : state === 'unpaired' && day
-                  ? siteTime(inAt(day))
-                  : null
+                : null
             return (
               <li key={item.case_id} className="border-b border-hairline px-4 py-2.5 last:border-b-0">
                 <div className="flex items-center gap-2.5">
@@ -139,6 +143,22 @@ export function AttentionQueue({
                         </span>
                       )}
                       {detail && <span className="isolate-bidi block text-[0.72em] text-muted-foreground">{detail}</span>}
+                      <span className="mt-1 flex flex-wrap gap-x-2.5 gap-y-1 text-xs">
+                        <span className="whitespace-nowrap">
+                          {t('attendance.register.in')}{' '}
+                          <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(day ? inAt(day) : null)}</bdi>
+                        </span>
+                        <span className="whitespace-nowrap">
+                          {t('attendance.register.out')}{' '}
+                          <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(departure)}</bdi>
+                          {earlyLabel && <span className="block text-warning">{earlyLabel}</span>}
+                        </span>
+                        <span className="whitespace-nowrap">
+                          {t('attendance.hours.total')}{' '}
+                          <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{durationText(total?.minutes ?? null)}</bdi>
+                          {total?.live && <span className="text-muted-foreground">{' '}{t('attendance.hours.live')}</span>}
+                        </span>
+                      </span>
                     </span>
                   </button>
                   <CorrectAttendanceButton

@@ -39,7 +39,7 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
     shift_code: 'morning',
     scheduled_start_at: '2026-11-18T03:00:00Z',
     scheduled_end_at: '2026-11-18T11:00:00Z',
-    absence_due_at: '2026-11-18T04:00:00Z',
+    absence_due_at: '2026-11-18T11:00:00Z',
     judgment_due_at: '2026-11-18T13:00:00Z',
     first_punch_at: '2026-11-18T03:10:00Z',
     last_punch_at: '2026-11-18T03:10:00Z',
@@ -82,14 +82,17 @@ describe('TimelineView', () => {
   })
 
   it('draws actual In to Out, preferring final out, using only logical inline positions', () => {
-    const { container } = timeline([row({ final_out_at: '2026-11-18T10:00:00Z' })])
+    const { container } = timeline([row({ final_out_at: '2026-11-18T10:00:00Z', early_exit_minutes: 60 })])
     const bar = screen.getByTestId('attendance-timeline-bar')
     expect(parseFloat(bar.style.insetInlineStart)).toBeCloseTo(55 / 570 * 100)
     expect(parseFloat(bar.style.width)).toBeCloseTo(410 / 570 * 100)
     for (const positioned of container.querySelectorAll<HTMLElement>('[style]')) {
       expect(positioned.style.left).toBe('')
     }
-    const person = screen.getByRole('button', { name: /Ahmed Ali.*Morning.*Left.*In 07:10.*Out 14:00/ })
+    const person = screen.getByRole('button', { name: /Ahmed Ali.*Morning.*Left.*In 07:10.*Out 14:00 · Early by 60 min.*Total .*06:50/ })
+    expect(person).toHaveTextContent('Early by 60 min')
+    expect(person).toHaveTextContent('Total 06:50')
+    expect(person).not.toHaveTextContent('Live')
     expect(person).toHaveClass('min-h-11')
     expect(person.querySelector('[data-on-site="true"]')).toBeNull()
     fireEvent.click(person)
@@ -100,7 +103,8 @@ describe('TimelineView', () => {
     timeline([row()])
     const bar = screen.getByTestId('attendance-timeline-bar')
     expect(parseFloat(bar.style.width)).toBeCloseTo(270 / 570 * 100)
-    const person = screen.getByRole('button', { name: /Ahmed Ali.*On site.*In 07:10.*Out —/ })
+    const person = screen.getByRole('button', { name: /Ahmed Ali.*On site.*In 07:10.*Out —.*Total .*04:30.*Live/ })
+    expect(person).toHaveTextContent('Total 04:30 Live')
     expect(person.querySelector('[data-on-site="true"]')).not.toBeNull()
   })
 
@@ -162,7 +166,9 @@ describe('AttentionQueue', () => {
   it('names the verdict beside its shared dot and keeps correction separate from file navigation', () => {
     queue([row({ late_minutes: 50 })])
     const item = screen.getByRole('listitem')
-    expect(item).toHaveTextContent('Late past grace')
+    expect(item).toHaveTextContent('Late')
+    const employee = within(item).getByRole('button', { name: /^Ahmed Ali/ })
+    expect(employee).toHaveAccessibleName(/In 07:10.*Out —.*Total 04:30 Live/)
     expect(item.querySelector('[data-state="late"]')).toHaveClass('bg-warning')
     fireEvent.click(within(item).getByTestId('attendance-correct-trigger'))
     expect(correctionTarget).toHaveBeenLastCalledWith(expect.objectContaining({ caseId: 42, operationalDate: DATE }))
@@ -173,11 +179,29 @@ describe('AttentionQueue', () => {
     const onReviewCase = vi.fn()
     queue([row({ late_minutes: 50 })], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali', shift_code: 'morning', late_minutes: 20 }], onReviewCase)
     const item = screen.getByRole('listitem')
-    expect(item).toHaveTextContent('Late past grace')
+    expect(item).toHaveTextContent('Late')
     expect(item.querySelector('[data-state="late"]')).not.toBeNull()
     fireEvent.click(within(item).getByRole('button', { name: 'Review Ahmed Ali' }))
     expect(onReviewCase).toHaveBeenCalledWith(42)
     expect(within(item).getByTestId('attendance-correct-trigger')).toBeInTheDocument()
+  })
+
+  it('names the confirmed early departure on the matching assignment', () => {
+    queue([
+      row({ final_out_at: '2026-11-18T07:30:00Z', early_exit_minutes: 210, presence_state: 'completed' }),
+    ], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali', early_exit_minutes: 210 }])
+    const employee = screen.getByRole('button', { name: /^Ahmed Ali/ })
+    expect(employee).toHaveAccessibleName(/Out 11:30.*Early by 210 min/)
+    expect(employee).toHaveTextContent('Early by 210 min')
+  })
+
+  it('does not substitute another assignment’s punches for an unmatched exception', () => {
+    queue([row({ final_out_at: '2026-11-18T07:30:00Z' })], [
+      { case_id: 99, employee_id: 'G1042', name_en: 'Ahmed Ali', shift_code: 'night', missing_checkout: true },
+    ])
+    const employee = screen.getByRole('button', { name: /^Ahmed Ali/ })
+    expect(employee).toHaveAccessibleName(/In —.*Out —.*Total —/)
+    expect(employee).not.toHaveTextContent('Live')
   })
 
   it('hides all correction triggers without the capability, but still permits review', () => {

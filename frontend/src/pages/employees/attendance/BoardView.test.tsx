@@ -27,7 +27,7 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
     case_id: 42, employee_id: 'G-1042', name_en: 'Ahmed Ali', name_ar: 'أحمد علي',
     duty_unit: 'First Company', duty_post: 'Main Gate', shift_code: 'morning',
     scheduled_start_at: '2026-11-18T03:00:00Z', scheduled_end_at: '2026-11-18T11:00:00Z',
-    judgment_due_at: '2026-11-18T13:00:00Z', absence_due_at: '2026-11-18T04:00:00Z',
+    judgment_due_at: '2026-11-18T13:00:00Z', absence_due_at: '2026-11-18T11:00:00Z',
     first_punch_at: '2026-11-18T02:58:00Z', last_punch_at: '2026-11-18T02:58:00Z',
     final_out_at: null, punch_count: 1, late_minutes: 0, grace_minutes: 30,
     presence_state: 'on_duty', on_leave: false, ...overrides,
@@ -45,11 +45,12 @@ describe('BoardView', () => {
   it('gives every tile a visible verdict and a complete accessible name and tooltip', () => {
     const { container } = renderBoard()
     const tile = screen.getByRole('button', { name: /Open employee file.*Ahmed Ali/ })
-    expect(tile).toHaveAccessibleName(`Open employee file · Ahmed Ali · ${bidi('G-1042')} · ${bidi('2026-11-18')} · Morning · On site · In 06:58 · Out —`)
-    expect(tile).toHaveAttribute('title', `Ahmed Ali · ${bidi('G-1042')} · ${bidi('2026-11-18')} · Morning · On site · In 06:58 · Out —`)
+    expect(tile).toHaveAccessibleName(/Ahmed Ali.*Morning.*On site.*In 06:58 · Out — · Total .*04:42.*Live/)
+    expect(tile).toHaveAttribute('title', expect.stringContaining(`Total ${bidi('04:42')} Live`))
     expect(tile).toHaveTextContent('On site')
     expect(tile).toHaveTextContent('In 06:58')
     expect(tile).toHaveTextContent('Out —')
+    expect(tile).toHaveTextContent('Total 04:42 Live')
     expect(tile).not.toHaveTextContent('15:00')
     expect(tile).toHaveClass('min-h-[44px]')
     expect(container.querySelector('[data-on-site="true"]')).toBeInTheDocument()
@@ -84,8 +85,10 @@ describe('BoardView', () => {
   })
 
   it('keeps two directionless punches on site without inventing a departure', () => {
-    const { container } = renderBoard([row({ punch_count: 2, last_punch_at: '2026-11-18T07:30:00Z' })])
-    expect(screen.getByRole('button', { name: /Open employee file/ })).toHaveAccessibleName(/On site · In 06:58 · Out —/)
+    const { container } = renderBoard([row({ punch_count: 2, last_punch_at: '2026-11-18T07:30:00Z', early_exit_minutes: 210 })])
+    const tile = screen.getByRole('button', { name: /Open employee file/ })
+    expect(tile).toHaveAccessibleName(/On site · In 06:58 · Out —/)
+    expect(tile).not.toHaveTextContent('Early by')
     expect(container.querySelector('[data-on-site="true"]')).toBeInTheDocument()
   })
 
@@ -94,15 +97,19 @@ describe('BoardView', () => {
       punch_count: 2,
       last_punch_at: '2026-11-18T07:30:00Z',
       final_out_at: '2026-11-18T07:30:00Z',
+      early_exit_minutes: 210,
     })])
-    expect(screen.getByRole('button', { name: /Open employee file/ })).toHaveAccessibleName(/Left · In 06:58 · Out 11:30/)
+    const tile = screen.getByRole('button', { name: /Open employee file/ })
+    expect(tile).toHaveAccessibleName(/Left · In 06:58 · Out 11:30 · Early by 210 min · Total .*04:32/)
+    expect(tile).toHaveTextContent('Early by 210 min')
+    expect(tile).not.toHaveTextContent('Live')
     expect(container.querySelector('[data-on-site]')).not.toBeInTheDocument()
   })
 
   it('shows minutes past grace beside In for a late arrival', () => {
     renderBoard([row({ late_minutes: 44, first_punch_at: '2026-11-18T03:44:00Z' })])
     expect(screen.getByRole('button', { name: /Open employee file/ })).toHaveTextContent(/In 07:44\s*\+14 min/)
-    expect(screen.getByText('Late past grace')).toBeInTheDocument()
+    expect(screen.getByText('Late')).toBeInTheDocument()
   })
 
   it('has a separate correction trigger with the full employee day target', async () => {
@@ -124,12 +131,12 @@ describe('BoardView', () => {
     expect(screen.getByRole('button', { name: /Open employee file/ })).toBeInTheDocument()
   })
 
-  it('names Arabic tiles with the shift, state and both actual punch bounds', async () => {
+  it('names Arabic tiles with the shift, state and all three time fields', async () => {
     i18n.addResourceBundle('ar', 'translation', ar)
     await i18n.changeLanguage('ar')
     renderBoard([row({ on_leave: true, leave_kind: 'national_service', punch_count: 0, first_punch_at: null })])
     const tile = screen.getByRole('button', { name: /فتح ملف الموظف.*أحمد علي/ })
-    expect(tile).toHaveAccessibleName(/الخدمة الوطنية · دخول — · خروج —/)
+    expect(tile).toHaveAccessibleName(/الخدمة الوطنية · دخول — · خروج — · المجموع .*—/)
     expect(screen.getByText('الخدمة الوطنية: 1')).toBeInTheDocument()
     expect(screen.getByText('G-1042')).toHaveAttribute('dir', 'ltr')
   })

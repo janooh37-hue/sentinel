@@ -75,6 +75,8 @@ interface MountOptions {
   shift?: string | null
   /** Overrides every person, post and unit name — production names run long. */
   names?: { post: string; unit: string; person: string } | null
+  /** Snapshot during a single night duty, with an arrival and no confirmed Out. */
+  live?: boolean
 }
 
 /**
@@ -95,14 +97,14 @@ async function mount(
   page: Page,
   lang: string,
   layout: string,
-  { theme = 'dark', shift = null, names = null }: MountOptions = {},
+  { theme = 'dark', shift = null, names = null, live = false }: MountOptions = {},
 ): Promise<void> {
   await page.emulateMedia({ media: 'screen' })
   await page.goto('/')
   await page.waitForFunction("!!document.getElementById('root')")
 
   await page.evaluate(
-    async ({ lang, layout, theme, shift, names }) => {
+    async ({ lang, layout, theme, shift, names, live }) => {
       // Dynamic by necessity: this body is serialised and evaluated inside the
       // browser, where the specifiers are resolved by the dev server's module
       // graph. A static import here would be resolved by Node against the test
@@ -119,6 +121,7 @@ async function mount(
         '/src/pages/employees/attendance/AttendancePrintSheet.tsx'
       )
       const { ROWS } = await import('/src/pages/employees/attendance/printProofRows.ts')
+      const { EMPTY_FILTER } = await import('/src/pages/employees/attendance/attendanceModel.ts')
 
       await i18n.changeLanguage(lang)
       document.documentElement.dataset.theme = theme
@@ -139,15 +142,28 @@ async function mount(
       const host = root.querySelector('main > div') as HTMLElement
 
       const filtered = shift === null ? ROWS : ROWS.filter((row) => row.shift_code === shift)
+      const night = live ? ROWS.find((row) => row.shift_code === 'night') : undefined
+      const snapshot = night ? [{
+        ...night,
+        presence_state: 'on_duty' as const,
+        first_punch_at: '2026-08-20T16:55:00Z',
+        first_in_at: '2026-08-20T16:55:00Z',
+        last_punch_at: '2026-08-20T17:10:00Z',
+        final_out_at: null,
+        early_exit_minutes: null,
+        punch_count: 2,
+        late_minutes: 0,
+        on_leave: false,
+      }] : filtered
       const rows = names
-        ? filtered.map((row) => ({
+        ? snapshot.map((row) => ({
             ...row,
             duty_post: names.post,
             duty_unit: names.unit,
             name_en: names.person,
             name_ar: names.person,
           }))
-        : filtered
+        : snapshot
       const user = { name_en: 'A. Alhamadi', name_ar: 'أ. الحمادي', employee_id: 'G9100' }
       ReactDOM.createRoot(host).render(
         React.createElement(
@@ -156,15 +172,18 @@ async function mount(
           React.createElement(AttendancePrintSheet, {
             layout,
             rows,
-            now: new Date('2026-08-20T18:00:00Z'),
+            now: new Date(live ? '2026-08-20T18:00:00Z' : '2026-08-21T04:00:00Z'),
             operationalDate: '2026-08-20',
             shiftCode: shift,
             search: '',
+            filter: EMPTY_FILTER,
+            company: null,
+            totalRows: live ? rows.length : ROWS.length,
           }),
         ),
       )
     },
-    { lang, layout, theme, shift, names },
+    { lang, layout, theme, shift, names, live },
   )
 
   // Hidden on screen is the contract that keeps this off the display.
@@ -223,6 +242,28 @@ test.describe('attendance printout', () => {
         expect(pages).toBe(EXPECTED_SHEETS[layout])
       })
     }
+  }
+
+  for (const layout of LAYOUTS) {
+    test(`${layout} prints a labeled live total without guessing Out`, async ({ page }) => {
+      await mount(page, 'en', layout, { live: true })
+      const paper = page.locator('.print-attendance')
+      for (const label of ['In', 'Out', 'Total']) {
+        await expect(paper.getByText(label, { exact: true })).toBeVisible()
+      }
+
+      const row = layout === 'roster'
+        ? paper.getByRole('row').filter({ hasText: '20:55' })
+        : page.getByTestId('attendance-print-person')
+      const out = layout === 'roster'
+        ? row.getByRole('cell').nth(7)
+        : row.getByRole('definition').nth(1)
+      await expect(row.getByText('20:55', { exact: true })).toBeVisible()
+      await expect(out).toHaveText('—')
+      await expect(row.getByText('01:05', { exact: true })).toBeVisible()
+      await expect(row.getByText('Live', { exact: true })).toBeVisible()
+      await expect(row.getByText('21:10', { exact: true })).toHaveCount(0)
+    })
   }
 
   test('the roster repeats its crest and stamp on every sheet', async ({ page }) => {
