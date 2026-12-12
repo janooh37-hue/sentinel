@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router-dom'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import ar from '@/locales/ar.json'
@@ -173,6 +173,32 @@ describe('WordSessionPage in Arabic', () => {
       await finish(fromFolder)
       expect(await screen.findByLabelText('destination')).toHaveTextContent('/ledger?tab=books&folder=3&sort=ref&book=42')
       expect(toast.success).toHaveBeenCalledWith(ar.books.word.finished, { id: 'loading-toast', reference: session.ref_number })
+    })
+
+    it.each(['finish', 'discard'])('does not replace a new task when a late %s completes', async (action) => {
+      let settle!: (book: BookRead) => void
+      const result = new Promise<BookRead>((resolve) => { settle = resolve })
+      vi.mocked(api.getWordSession).mockResolvedValue({ ...session, last_put_at: session.created_at })
+      const request = action === 'finish'
+        ? vi.spyOn(api, 'finishWordSession').mockReturnValue(result)
+        : vi.spyOn(api, 'discardWordSession').mockReturnValue(result)
+      const router = createMemoryRouter([
+        { path: '/books/:id/word', element: <WordSessionPage /> },
+        { path: '*', element: <Destination /> },
+      ], { initialEntries: [{ pathname: '/books/42/word', state: fromFolder }] })
+      render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
+      const label = action === 'finish' ? ar.books.word.finish : ar.books.word.discard
+      const button = await screen.findByRole('button', { name: label })
+      await waitFor(() => expect(button).toBeEnabled())
+      await userEvent.click(button)
+      if (action === 'discard') {
+        await userEvent.click(await screen.findByRole('button', { name: ar.books.word.discardConfirmLabel }))
+      }
+      await waitFor(() => expect(request).toHaveBeenCalledWith(42))
+      await act(async () => { await router.navigate('/employees') })
+      await act(async () => { settle(finished); await result })
+      await waitFor(() => expect(toast.success).toHaveBeenCalled())
+      expect(screen.getByLabelText('destination')).toHaveTextContent(/^\/employees$/)
     })
 
     it('stays on the Word page when saving fails', async () => {

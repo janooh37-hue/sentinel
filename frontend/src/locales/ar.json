@@ -5456,6 +5456,7 @@
       "opening": "جارٍ الفتح في Word…",
       "step1": "اضغط «فتح في Word»",
       "step2": "احفظ من داخل Word (Ctrl+S)",
+      "retrySaveStatus": "تعذّر التحقّق من الحفظ في Word. إعادة التحقّق",
       "step3": "اضغط «{{action}}» هنا",
       "preparedBy": "المُعِدّ",
       "draft": "مسودة — رقم محجوز",

@@ -5001,6 +5001,7 @@
       "opening": "Opening in Word…",
       "step1": "Press «Open in Word»",
       "step2": "Save from inside Word (Ctrl+S)",
+      "retrySaveStatus": "Couldn’t check for a Word save. Check again",
       "step3": "Press «{{action}}» here",
       "preparedBy": "Prepared by",
       "draft": "Draft — number reserved",

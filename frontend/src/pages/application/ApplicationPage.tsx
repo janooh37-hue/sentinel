@@ -647,7 +647,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   // Scoped authors finish inline; the full Word page requires books.edit.
   const wordSessionMutation = useMutation({
     mutationFn: (body: WordBookCreate) => api.createWordBook(body),
-    onSuccess: (res) => {
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['books'] })
       // Clear the draft now the book exists — the body lives in Word from here,
       // so a stale localStorage draft only resurrects last time's values on the
@@ -657,20 +657,20 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       if (selectedTemplate) clearDraft(selectedTemplate)
       attachmentsDirtyRef.current = false
       setAttachmentsState(emptyAttachmentsState())
-      // NO auto-launch: navigating to ms-word: outside a user gesture raises
-      // Chrome's tab-modal protocol prompt that silently swallows every click
-      // in the tab while it lingers. The Word page's «Open in Word»
-      // anchor is the launch point (2026-07-19 dead-buttons audit).
-      // From the desk the Word page replaces this form, so Back leads to the desk.
-      navigate(
-        `/books/${res.book_id}/word`,
-        ledgerReturn ? { replace: true, state: ledgerReturnState(ledgerReturn) } : undefined,
-      )
     },
     onError: (err) => {
       setSubmitError(apiErrorMessage(err))
       toast.error(apiErrorMessage(err))
     },
+  })
+
+  // Navigate only while the submitting form is mounted. Word itself opens
+  // from the user's click on the session page, not from an async callback.
+  const createWordBook = (body: WordBookCreate): void => wordSessionMutation.mutate(body, {
+    onSuccess: ({ book_id }) => navigate(
+      `/books/${book_id}/word`,
+      ledgerReturn ? { replace: true, state: ledgerReturnState(ledgerReturn) } : undefined,
+    ),
   })
 
   const busy = uploading || generateMutation.isPending || wordSessionMutation.isPending || previewJobStatus === 'queued'
@@ -813,7 +813,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         const tableRowsValue = form.getValues('table_rows') as Record<string, string>[] | undefined
         const table_rows =
           Array.isArray(tableRowsValue) && tableRowsValue.length > 0 ? tableRowsValue : undefined
-        wordSessionMutation.mutate({
+        createWordBook({
           classification_code: classificationCode,
           recipient_id: recipientField ? ((values[recipientField.id] as number | null | undefined) ?? null) : null,
           subject,
@@ -836,7 +836,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           return
         }
         const attachmentSpecs = toGenerateSpecs(filterStateToSlots(attachmentsState, visibleSlots))
-        wordSessionMutation.mutate({
+        createWordBook({
           subject: String(values.subject ?? '').trim(),
           recipient_id: scoped ? null : (values.recipient_id as number | null | undefined) ?? null,
           signer_employee_id: String(values.signer_id ?? ''),
