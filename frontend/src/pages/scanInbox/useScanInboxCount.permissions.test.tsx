@@ -24,13 +24,13 @@ beforeEach(() => {
 it('does not query the scan inbox when disabled', async () => {
   const { result } = renderHook(() => useScanInboxCount(false), { wrapper })
 
-  expect(result.current).toBe(0)
+  expect(result.current.data).toBeUndefined()
   await waitFor(() => expect(api.getScanInboxCount).not.toHaveBeenCalled())
 })
 
 it('queries and returns the scan inbox count when enabled', async () => {
   const { result } = renderHook(() => useScanInboxCount(true), { wrapper })
 
-  await waitFor(() => expect(result.current).toBe(4))
+  await waitFor(() => expect(result.current.data?.total).toBe(4))
   expect(api.getScanInboxCount).toHaveBeenCalledOnce()
 })
