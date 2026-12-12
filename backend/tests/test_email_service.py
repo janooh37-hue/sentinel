@@ -3316,3 +3316,96 @@ def test_sync_without_a_folder_generation_tries_every_copy_and_remembers_nothing
     db_session.refresh(oversize)
     assert oversize.attachment_paths == []
     assert len(db_session.scalars(select(LedgerEntry.id)).all()) == 2
+
+
+@pytest.mark.parametrize("same_mail", [False, True])
+def test_sync_without_a_folder_generation_reaches_a_file_behind_a_pass_of_rejected_ones(
+    same_mail: bool,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", 32)
+    user = _user(db_session, email="rejected-backlog@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    limit = email_service.PER_SYNC_FETCH_LIMIT
+    # A full pass of over-cap files, then one saveable file: copies of one
+    # known mail, or one file each for as many known rows.
+    if same_mail:
+        row = _email_entry(
+            db_session,
+            owner_user_id=user.id,
+            subject="Known copies",
+            tags=["email", "msgid:copies@example.com"],
+            message_id="<copies@example.com>",
+        )
+        for uid in range(1, limit + 1):
+            _copy(server, uid, file=b"x" * 33, cc=None)
+        _copy(server, limit + 1, file=b"%PDF-1.4 tail", cc=None)
+    else:
+        for uid in range(1, limit + 1):
+            _known_with_file(
+                db_session,
+                server,
+                owner_user_id=user.id,
+                uid=uid,
+                data=b"x" * 33,
+                filename="oversize.pdf",
+            )
+        row = _known_with_file(
+            db_session,
+            server,
+            owner_user_id=user.id,
+            uid=limit + 1,
+            data=b"%PDF-1.4 tail",
+            filename="tail.pdf",
+        )
+    db_session.commit()
+    entry_ids = db_session.scalars(select(LedgerEntry.id)).all()
+    connector = _reporting_uid_validity(monkeypatch, server, [None])
+
+    def state() -> tuple[object, ...]:
+        db_session.refresh(row)
+        folder = tmp_path / "ledger_attachments" / str(row.id)
+        return (
+            db_session.scalars(select(LedgerEntry.id)).all(),
+            [(tmp_path / path).read_bytes() for path in row.attachment_paths],
+            [path.read_bytes() for path in folder.iterdir()] if folder.exists() else [],
+            db_session.scalars(select(ScanInbox.ledger_entry_id)).all(),
+        )
+
+    first = email_service.sync_now(db_session, user.id, connector=connector)
+
+    assert first.errors == ["INBOX: fetch limit hit (1 pending)"]
+    assert _downloaded_uids(server.connections[0]) == list(range(1, limit + 1))
+    assert state() == (entry_ids, [], [], [])
+
+    second = email_service.sync_now(db_session, user.id, connector=connector)
+
+    # The next pass starts after the rejected files already tried.
+    tail = [b"%PDF-1.4 tail"]
+    assert state() == (entry_ids, tail, tail, [row.id])
+    assert len(_downloaded_uids(server.connections[1])) == limit
+    assert limit + 1 in _downloaded_uids(server.connections[1])
+    # One rejected file was left for a later pass, so the watermark holds.
+    assert second.errors == ["INBOX: fetch limit hit (1 pending)"]
+    assert account.last_synced_at == prior
+
+    # The server now reports a valid UIDVALIDITY.
+    third = email_service.sync_now(db_session, user.id, connector=server.connector)
+    repeat = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (third.imported, third.errors) == (0, [])
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+    assert _downloaded_uids(server.connections[2]) == (
+        [] if same_mail else list(range(1, limit + 1))
+    )
+    assert (repeat.imported, repeat.errors) == (0, [])
+    assert _body_fetches(server.connections[3]) == []
+    assert state() == (entry_ids, tail, tail, [row.id])

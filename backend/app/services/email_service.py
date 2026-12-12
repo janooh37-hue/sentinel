@@ -1954,6 +1954,9 @@ class _SyncMemory:
     # same copy only within one UIDVALIDITY: a recreated or restored folder
     # may reuse it for another copy.
     unsaveable: dict[str, set[_RepairKey]] = field(default_factory=dict)
+    # By folder without a UIDVALIDITY: the last repair UID a pass left more
+    # repairs after. Only an ordering hint for the next pass, never a decision.
+    repair_after: dict[str, int] = field(default_factory=dict)
 
 
 _SYNC_MEMORY: Final[dict[int, _SyncMemory]] = {}
@@ -2021,6 +2024,7 @@ class _MailboxSync:
     account_domain: str
     errors: list[str]
     unsaveable: dict[str, set[_RepairKey]]
+    repair_after: dict[str, int]
     imported: int = 0
     skipped: int = 0
 
@@ -2098,7 +2102,18 @@ class _MailboxSync:
         # window, even if a different folder failed or bodies remain to fetch.
         if len(self.errors) != before_headers:
             still_unsaveable = remembered
+        if generation is None:
+            # Nothing is remembered, so start after the repairs the last pass
+            # tried: rejected files ahead cannot hold a later file back forever.
+            after = self.repair_after.get(folder, 0)
+            repairs.sort(key=lambda uid: uid <= after)
         downloads = _choose_downloads(unseen, repairs)
+        chosen = set(downloads)
+        tried = [uid for uid in repairs if uid in chosen]
+        if generation is not None or len(tried) == len(repairs):
+            self.repair_after.pop(folder, None)
+        elif tried:
+            self.repair_after[folder] = tried[-1]
         planned_repairs = set(repairs)
         pending = len(unseen) + len(repairs) - len(downloads)
         if pending:
@@ -2469,9 +2484,12 @@ def _sync_account_locked(
             *((f, "incoming") for f in inbox_folders),
             *((f, "outgoing") for f in sent_folders),
         ]
-        if memory.unsaveable and not errors:
-            for folder in memory.unsaveable.keys() - {name for name, _ in targets}:
+        if not errors:
+            current = {name for name, _ in targets}
+            for folder in memory.unsaveable.keys() - current:
                 del memory.unsaveable[folder]
+            for folder in memory.repair_after.keys() - current:
+                del memory.repair_after[folder]
 
         sync = _MailboxSync(
             db=db,
@@ -2481,6 +2499,7 @@ def _sync_account_locked(
             account_domain=account_domain,
             errors=errors,
             unsaveable=memory.unsaveable,
+            repair_after=memory.repair_after,
         )
         for folder, direction in targets:
             try:
