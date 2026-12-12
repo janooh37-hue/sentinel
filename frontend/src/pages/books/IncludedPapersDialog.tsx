@@ -33,6 +33,7 @@ import {
 import { apiErrorMessage } from '@/lib/api'
 import type { IncludedPaperRead, IncludedPapersHistoryRead } from '@/lib/api'
 import { formatBytes } from '@/lib/fileTypes'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { pickEmployeeName } from '@/lib/employeeName'
 
@@ -66,11 +67,14 @@ export function IncludedPapersDialog({
   book,
   currentPdfUrl,
 }: IncludedPapersDialogProps): React.JSX.Element {
+  const { has } = useCapabilities()
+  const canStage = has('documents.generate')
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       {open && (
         <IncludedPapersWorkspace
-          key={`${book.id}-${book.included_papers_revision}`}
+          key={`${book.id}-${book.included_papers_revision}-${canStage}`}
+          canStage={canStage}
           book={book}
           currentPdfUrl={currentPdfUrl}
           onCancel={() => onOpenChange(false)}
@@ -82,11 +86,13 @@ export function IncludedPapersDialog({
 }
 
 function IncludedPapersWorkspace({
+  canStage,
   book,
   currentPdfUrl,
   onCancel,
   onSaved,
 }: {
+  canStage: boolean
   book: IncludedPapersDialogBook
   currentPdfUrl: string
   onCancel: () => void
@@ -95,7 +101,7 @@ function IncludedPapersWorkspace({
   const { t, i18n } = useTranslation()
   const editor = useIncludedPapersEditor(book)
   const listSeparator = i18n.language.startsWith('ar') ? '، ' : ', '
-  const [mobileTab, setMobileTab] = useState<'preview' | 'order'>('preview')
+  const [mobileTab, setMobileTab] = useState<'preview' | 'order'>('order')
   const [discardOpen, setDiscardOpen] = useState(false)
   const [recordPickerOpen, setRecordPickerOpen] = useState(false)
   const addInputRef = useRef<HTMLInputElement | null>(null)
@@ -335,12 +341,12 @@ function IncludedPapersWorkspace({
                   })}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2">
+              {canStage && <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="min-h-11 hover:!bg-surface-tinted sm:min-h-0"
+                  className="min-h-11 sm:min-h-0"
                   disabled={editor.busy}
                   onClick={() => addInputRef.current?.click()}
                 >
@@ -358,10 +364,10 @@ function IncludedPapersWorkspace({
                   <Archive className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
                   {t('application.attachments.fromRecords')}
                 </Button>
-              </div>
+              </div>}
             </div>
 
-            <input
+            {canStage && <input
               ref={addInputRef}
               type="file"
               accept="application/pdf,image/png,image/jpeg"
@@ -375,8 +381,8 @@ function IncludedPapersWorkspace({
                 void addFiles(event.target.files)
                 event.target.value = ''
               }}
-            />
-            <input
+            />}
+            {canStage && <input
               ref={replaceInputRef}
               type="file"
               accept="application/pdf,image/png,image/jpeg"
@@ -388,9 +394,9 @@ function IncludedPapersWorkspace({
                 void replacePaper(event.target.files?.[0])
                 event.target.value = ''
               }}
-            />
+            />}
 
-            <div className="mt-4 overflow-hidden rounded-xl border border-hairline">
+            <div className="mt-4 overflow-hidden rounded-md border border-hairline">
               <div className="flex items-center gap-3 bg-surface-tinted/65 px-3 py-3">
                 <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
                   1
@@ -439,25 +445,16 @@ function IncludedPapersWorkspace({
                     last={index === editor.state.items.length - 1}
                     busy={editor.busy}
                     onMove={(offset) => editor.movePaper(paper.id, offset)}
-                    onReplace={() => {
+                    onReplace={canStage ? () => {
                       replaceIdRef.current = paper.id
                       replaceInputRef.current?.click()
-                    }}
+                    } : undefined}
                     onRemove={() => editor.removePaper(paper.id)}
                   />
                 ))}
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => addInputRef.current?.click()}
-
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-primary/30 bg-primary-soft/40 px-3 py-3 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-              {t('books.includedPapers.addInput', { defaultValue: 'Add PDF or images' })}
-            </button>
 
             {book.approval_state === 'approved' && (
               <div className="mt-4 flex gap-2.5 rounded-xl border border-primary/15 bg-primary-soft/45 p-3 text-[0.73em] leading-relaxed text-foreground">
@@ -647,12 +644,14 @@ function IncludedPapersWorkspace({
         onConfirm={onCancel}
         destructive
       />
-      <RecordPaperPickerDialog
-        open={recordPickerOpen}
-        onOpenChange={setRecordPickerOpen}
-        onPick={(value) => void addFromRecord(value)}
-        excludeBookId={book.id}
-      />
+      {canStage && (
+        <RecordPaperPickerDialog
+          open={recordPickerOpen}
+          onOpenChange={setRecordPickerOpen}
+          onPick={(value) => void addFromRecord(value)}
+          excludeBookId={book.id}
+        />
+      )}
     </DialogContent>
   )
 }
@@ -673,7 +672,7 @@ function PaperOrderRow({
   last: boolean
   busy: boolean
   onMove: (offset: -1 | 1) => void
-  onReplace: () => void
+  onReplace?: () => void
   onRemove: () => void
 }): React.JSX.Element {
   const { t } = useTranslation()
@@ -756,7 +755,7 @@ function PaperOrderRow({
           >
             <ChevronDown className="h-3.5 w-3.5" aria-hidden />
           </button>
-          <button
+          {onReplace && <button
             type="button"
             onClick={onReplace}
             disabled={busy}
@@ -767,7 +766,7 @@ function PaperOrderRow({
             className="inline-flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-          </button>
+          </button>}
           <button
             type="button"
             onClick={onRemove}

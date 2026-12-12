@@ -147,7 +147,7 @@ describe('RecordPaperViewer', () => {
     expect(screen.queryByRole('button', { name: 'Page 1' })).not.toBeInTheDocument()
   })
 
-  it('uploaded versions get Upload file, their pages and Add page; the only page has no delete', async () => {
+  it('keeps returned-scan filing separate from adding a page to an uploaded version', async () => {
     const onUpload = vi.fn()
     const onAddPages = vi.fn()
     render(
@@ -162,12 +162,37 @@ describe('RecordPaperViewer', () => {
       />,
     )
     resize(500)
-    await userEvent.click(screen.getByRole('button', { name: 'Upload file' }))
+    await userEvent.click(screen.getByRole('button', { name: 'File a returned scan' }))
     expect(onUpload).toHaveBeenCalledTimes(1)
     expect(await screen.findByRole('button', { name: 'Page 1' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete page 1' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add page' }))
     expect(onAddPages).toHaveBeenCalledWith(scan(0))
+  })
+
+  it('adds pages to the record PDF from the pane bar, apart from scan filing', async () => {
+    const original: Paper = { ...scan(0), kind: 'generated', attachmentIndex: undefined }
+    const onAddToPdf = vi.fn()
+    const onUpload = vi.fn()
+    const props = { papers: [original], selectedKey: 'generated' as const, onSelectKey: () => undefined, onAddToPdf, onUpload }
+    const { unmount } = render(<RecordPaperViewer {...props} mode="pane" />)
+    resize(360)
+    const add = screen.getByRole('button', { name: 'Add pages to PDF' })
+    expect(add).toHaveAccessibleDescription('Supporting pages become part of this PDF.')
+    await userEvent.click(add)
+    expect(onAddToPdf).toHaveBeenCalledTimes(1)
+    expect(onUpload).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'File a returned scan' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add page' })).not.toBeInTheDocument()
+    unmount()
+
+    // The full preview and the approvals dialog only show the paper.
+    for (const mode of ['overlay', 'dialog'] as const) {
+      const view = render(<RecordPaperViewer {...props} mode={mode} />)
+      resize(360)
+      expect(screen.queryByRole('button', { name: 'Add pages to PDF' })).not.toBeInTheDocument()
+      view.unmount()
+    }
   })
 
   it('the generated original never offers Add page', () => {

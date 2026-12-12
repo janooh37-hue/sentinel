@@ -2,25 +2,33 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
+import { WordReopenButton } from '@/components/books/BookWordActions'
+import { Button } from '@/components/ui/button'
+import { useIsMobile } from '@/lib/useIsMobile'
+import { scopedRoleOf } from '@/lib/scopedRole'
 import { ForwardToBranchDialog } from '@/components/books/ForwardToBranchDialog'
 import { useBookApprovalActions } from '@/components/books/useBookApprovalActions'
 import { approverStep } from '@/components/books/reviewers'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api, type ApprovalLogItem } from '@/lib/api'
+import { useAuth } from '@/lib/authContext'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { DecisionReasonForm } from './DecisionReasonForm'
 import { RecordDecisionActions } from './RecordDecisionActions'
 
 /** The log item is not an authorization snapshot: fetch its exact revision. */
-export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogItem; onClose: () => void }): React.JSX.Element | null {
+export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { item: ApprovalLogItem; onClose: () => void; reviewOnly?: boolean }): React.JSX.Element | null {
   const { t } = useTranslation()
+  const { user } = useAuth()
   const { has } = useCapabilities()
-  const canApprove = has('books.approve')
+  const mobile = useIsMobile()
+  const canApprove = !reviewOnly && has('books.approve')
+  const canEdit = item.access_scope === 'full' && !scopedRoleOf(user) && has('books.edit')
   const detail = useQuery({
     queryKey: ['books', 'detail', item.book_id, item.version_id ?? null],
     queryFn: () => api.getBook(item.book_id, item.version_id ?? undefined),
-    enabled: canApprove,
+    enabled: canApprove || canEdit,
   })
   const book = detail.data
   const live = book?.versions?.at(-1)
@@ -30,8 +38,9 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
   const steps = current?.approval_steps ?? book?.approval_steps ?? []
   // Authority is the server's flag for this exact revision, never a step that
   // still looks pending on the last revision this reader can see.
-  const canDecide = canApprove && book?.can_sign === true && book.approval_state === 'pending' && current != null &&
-    current.version_no === live?.version_no && (item.version_id == null || current.id === item.version_id)
+  const matches = current != null && current.id === live?.id && (item.version_id == null || current.id === item.version_id)
+  const canDecide = canApprove && !detail.isError && matches && book?.can_sign === true &&
+    !book.voided_at && book.approval_state === 'pending'
   const canForward = canDecide && book?.can_forward_to_branch === true
   const isReport = book?.service_id === 'Report'
   const signingBranch = approverStep(steps)?.stage_label === 'branch_manager'
@@ -61,7 +70,20 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
     setReason('')
     setSignOpen(false)
   }
-  if (!canDecide || !book || !current) return null
+  if (!canApprove && !canEdit) return null
+  if (detail.isError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-2 text-sm">
+        {t('books.approvals.detailError')}
+        <Button type="button" size="sm" variant="outline" onClick={() => void detail.refetch()}>{t('common.retry')}</Button>
+      </div>
+    )
+  }
+  if (!book || !current || !matches || book.voided_at) return null
+  const word = canEdit && book.can_write && book.access_scope === 'full' && current.docx_url && (
+    <WordReopenButton book={book} isMobile={mobile} />
+  )
+  if (!canDecide) return word ? <div className="px-4 py-2 empty:hidden">{word}</div> : null
   const isOpenFor = openFor === current.id
 
   const openDecision = (act: 'return' | 'reject'): void => {
@@ -72,7 +94,8 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
   }
 
   return (
-    <div className="space-y-3 border-t border-hairline p-4">
+    <div className="max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3">
+      {!busy && !decision && word}
       <RecordDecisionActions
         busy={busy}
         pending={signMutation.isPending ? 'sign' : decideMutation.isPending && decideMutation.variables?.act !== 'note' ? decideMutation.variables?.act : null}

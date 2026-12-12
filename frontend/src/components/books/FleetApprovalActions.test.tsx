@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -65,6 +66,19 @@ it('forwards the chosen branch candidate and note against the current version', 
   await waitFor(() => expect(api.forwardToBranch).toHaveBeenCalledWith(42, 101, 9, 'Please review the vehicle allocation.'))
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['books'] })
+})
+
+it('offers Word on a writable review preview without exposing signer decisions', async () => {
+  vi.mocked(api.getBook).mockResolvedValue({
+    ...pendingBook, access_scope: 'full', can_write: true,
+    versions: pendingBook.versions!.map(v => ({ ...v, docx_url: '/55.docx' })),
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<MemoryRouter><QueryClientProvider client={client}>
+    <ApprovalPreviewActions item={{ ...logItem, access_scope: 'full' }} reviewOnly onClose={vi.fn()} />
+  </QueryClientProvider></MemoryRouter>)
+  expect(await screen.findByRole('button', { name: /Edit in Word.*new version/ })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Approve and finish' })).toBeNull()
 })
 
 it('preview offers no decision on a pending-looking step the server does not let this user sign', async () => {

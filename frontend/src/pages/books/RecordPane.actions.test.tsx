@@ -30,7 +30,14 @@ vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 7, role: gat
 vi.mock('./RecordDeleteProvider', () => ({
   useRecordDelete: () => ({ scheduleDelete, pendingIds: new Set<number>() }),
 }))
-vi.mock('./RecordPaperViewer', () => ({ default: () => <div data-testid="viewer" /> }))
+vi.mock('./RecordPaperViewer', () => ({
+  default: ({ onAddToPdf, onUpload }: { onAddToPdf?: () => void; onUpload?: () => void }) => (
+    <div data-testid="viewer">
+      {onAddToPdf && <button type="button" onClick={onAddToPdf}>viewer: add pages to PDF</button>}
+      {onUpload && <button type="button" onClick={onUpload}>viewer: file a returned scan</button>}
+    </div>
+  ),
+}))
 
 function makeBook(over: Record<string, unknown> = {}): BookRead {
   return {
@@ -97,6 +104,38 @@ describe('RecordPane footer', () => {
     gates.role = 'admin'
     getBook.mockReset()
     getBook.mockRejectedValue(new Error('no detail'))
+  })
+
+  it('adds supporting pages from the preview bar; Word and the separate returned scan stay in More', async () => {
+    getBook.mockResolvedValue(makeBook({
+      approval_state: 'pending', original_creator_user_id: 7,
+      versions: [{ id: 11, version_no: 1, document_id: 5, docx_url: '/5.docx', pdf_url: '/5.pdf', approval_steps: [] }],
+    }))
+    renderPane(makeBook({ approval_state: 'pending' }))
+    const viewer = await screen.findByTestId('viewer')
+    const add = await within(viewer).findByRole('button', { name: 'viewer: add pages to PDF' })
+    // One door per job: nothing outside the viewer repeats it, and scan filing is not beside it.
+    expect(screen.queryByRole('button', { name: 'Add pages to PDF' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit in Word' })).toBeNull()
+    expect(within(viewer).queryByRole('button', { name: 'viewer: file a returned scan' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /More/ }))
+    expect(await screen.findByRole('menuitem', { name: /File a returned scan/ })).toBeVisible()
+    expect(screen.getByRole('menuitem', { name: /Edit in Word/ })).toBeVisible()
+    expect(screen.queryByRole('menuitem', { name: /Add pages to PDF/ })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(add)
+    expect(await screen.findByRole('dialog', { name: /Included papers/ })).toBeVisible()
+  })
+
+  it('offers no supporting pages from the preview to a reader who does not own the record', async () => {
+    getBook.mockResolvedValue(makeBook({
+      approval_state: 'pending', original_creator_user_id: 99,
+      versions: [{ id: 11, version_no: 1, document_id: 5, docx_url: '/5.docx', pdf_url: '/5.pdf', approval_steps: [] }],
+    }))
+    renderPane(makeBook({ approval_state: 'pending' }))
+    await userEvent.click(await screen.findByRole('button', { name: /More/ }))
+    expect(await screen.findByRole('menuitem', { name: /Edit in Word/ })).toBeVisible()
+    expect(within(screen.getByTestId('viewer')).queryByRole('button', { name: 'viewer: add pages to PDF' })).toBeNull()
   })
 
   it('shows the primary and one secondary as labelled buttons, and Open record as a link — for a draft too', async () => {

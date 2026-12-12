@@ -57,11 +57,12 @@ vi.mock('react-router-dom', async () => ({
 }))
 
 // The inmate-reporter reopen path keeps its handoff and template gate.
+const rights = vi.hoisted(() => ({ edit: true }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
     capabilities: new Set(['books.templates']),
     isLoading: false,
-    has: () => true,
+    has: (cap: string) => cap !== 'books.edit' || rights.edit,
   }),
 }))
 vi.mock('@/pages/application/DocPdfCanvas', () => ({ default: () => null }))
@@ -109,7 +110,7 @@ const ACTIVE_SESSION_BOOK: BookRead = {
     user_id: 42,
     user_name: 'أحمد العلي',
     state: 'active',
-    last_put_at: null,
+    last_put_at: '2026-07-01T00:05:00Z',
     created_at: '2026-07-01T00:00:00Z',
   },
 }
@@ -175,6 +176,7 @@ describe('Word action components', () => {
     vi.restoreAllMocks()
     vi.clearAllMocks()
     navigate.mockClear()
+    rights.edit = true
   })
 
   it('(a) renders Finish and Discard buttons with visible Arabic labels', () => {
@@ -190,14 +192,48 @@ describe('Word action components', () => {
     expect(discard).not.toHaveAttribute('title')
   })
 
-  it('(b) on mobile: shows disabled "فتح في Word" with the PC hint', () => {
+  it('explains the PC requirement on phones without offering a Word launch', () => {
     render(
       createElement(WordSessionActions, { book: ACTIVE_SESSION_BOOK, isMobile: true }),
       { wrapper: wrapper(makeQc()) },
     )
-    const wordBtn = screen.getByRole('button', { name: /فتح في Word/ })
-    expect(wordBtn).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /فتح في Word/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /إنهاء التحرير/ })).toHaveAccessibleDescription(/يتطلب جهاز كمبيوتر/)
     expect(screen.getByText(/التحرير في Word يتطلب/)).toBeInTheDocument()
+  })
+
+  it('waits for the first Word save before enabling Finish', async () => {
+    const book = { ...ACTIVE_SESSION_BOOK, edit_session: { ...ACTIVE_SESSION_BOOK.edit_session!, last_put_at: null } }
+    vi.spyOn(apiMod.api, 'getWordSaveStatus').mockResolvedValue({ last_put_at: '2026-07-01T00:05:00Z' })
+    render(createElement(WordSessionActions, { book }), { wrapper: wrapper(makeQc()) })
+    const finish = screen.getByRole('button', { name: /إنهاء التحرير/ })
+    expect(finish).toBeDisabled()
+    await waitFor(() => expect(finish).toBeEnabled())
+  })
+
+  it('does not give a writable manager Word controls without books.edit', () => {
+    rights.edit = false
+    render(<>
+      <WordSessionActions book={ACTIVE_SESSION_BOOK} />
+      <WordReopenButton book={FINISHED_BOOK} />
+    </>, { wrapper: wrapper(makeQc()) })
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it.each([
+    { access_scope: 'assigned_revision' as const },
+    { selected_version_id: 9 },
+    { versions: FINISHED_BOOK.versions!.map(v => ({ ...v, docx_url: null })) },
+  ])('hides Word on a restricted, historical or PDF-only revision: %o', (over) => {
+    render(<WordReopenButton book={{ ...FINISHED_BOOK, ...over }} />, { wrapper: wrapper(makeQc()) })
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('preserves the scoped own-report handoff with a redacted DOCX URL', () => {
+    rights.edit = false
+    const versions = FINISHED_BOOK.versions!.map(v => ({ ...v, docx_url: null }))
+    render(<WordReopenButton scopedWord book={{ ...FINISHED_BOOK, ref_number: 'REPORT-1', versions }} />, { wrapper: wrapper(makeQc()) })
+    expect(screen.getByRole('button', { name: /تعديل في Word/ })).toBeEnabled()
   })
 
   it('(c) a voided book renders no action buttons', () => {
