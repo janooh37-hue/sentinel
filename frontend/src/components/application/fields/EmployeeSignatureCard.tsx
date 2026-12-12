@@ -22,7 +22,7 @@
  *    it never translates and never mirrors (dir="ltr").
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -101,6 +101,14 @@ export function EmployeeSignatureCard({
   })
   const submitterSig = submitterSigQuery.data?.dataUrl ?? null
 
+  // Bumped on every employee switch and every save. A profile upload binds the
+  // form only after it resolves; if anything newer happened meanwhile (another
+  // save, or a different employee), its late result must not overwrite it.
+  const bindingRef = useRef(0)
+  useEffect(() => {
+    bindingRef.current += 1
+  }, [employeeId])
+
   // Embed default — re-evaluated when the employee or the existence answer
   // changes (NOT on every render): saved signature on file → embed pre-ticked;
   // none → unticked. A drawn sig never survives an employee switch.
@@ -114,15 +122,19 @@ export function EmployeeSignatureCard({
     setReplaceMode(false)
   }, [employeeId, hasSaved]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onUse = async (
+  const onUse = (
     dataUrl: string,
     saveToProfile: boolean,
-  ): Promise<void> => {
-    setValue(name, dataUrl, { shouldDirty: true })
-    setValue(embedName, true, { shouldDirty: true })
-    setReplaceMode(false)
-    if (saveToProfile) {
-      const toastId = toast.loading(t('application.attachments.uploading'))
+  ): void | Promise<void> => {
+    const binding = ++bindingRef.current
+    if (!saveToProfile) {
+      setValue(name, dataUrl, { shouldDirty: true })
+      setValue(embedName, true, { shouldDirty: true })
+      setReplaceMode(false)
+      return
+    }
+    const toastId = toast.loading(t('application.attachments.uploading'))
+    return (async () => {
       try {
         const blob = await (await fetch(dataUrl)).blob()
         await api.uploadSignature(employeeId, blob)
@@ -130,8 +142,13 @@ export function EmployeeSignatureCard({
         invalidateSignatures(qc)
       } catch (err) {
         toast.error(apiErrorMessage(err), { id: toastId })
+        throw err
       }
-    }
+      if (binding !== bindingRef.current) return
+      setValue(name, dataUrl, { shouldDirty: true })
+      setValue(embedName, true, { shouldDirty: true })
+      setReplaceMode(false)
+    })()
   }
 
   const shownSig = drawn ?? query.data?.dataUrl ?? null
@@ -308,19 +325,13 @@ export function EmployeeSignatureCard({
 
             {replaceMode && (
               <SignatureDrawPanel
-                onUse={(dataUrl, saveToProfile) =>
-                  void onUse(dataUrl, saveToProfile)
-                }
+                onUse={onUse}
                 onCancel={() => setReplaceMode(false)}
               />
             )}
           </div>
         ) : (
-          <SignatureDrawPanel
-            onUse={(dataUrl, saveToProfile) =>
-              void onUse(dataUrl, saveToProfile)
-            }
-          />
+          <SignatureDrawPanel onUse={onUse} />
           ))}
       </CardContent>
     </Card>
