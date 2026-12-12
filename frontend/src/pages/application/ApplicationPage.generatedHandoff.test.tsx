@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +17,7 @@ import { api, ApiError } from '@/lib/api'
 import { ApplicationPage } from './ApplicationPage'
 import { messageTemplatesApi } from '@/lib/messageTemplates'
 import type * as MessageTemplatesModule from '@/lib/messageTemplates'
-import { clearDraft, loadDraft } from '@/lib/formDrafts'
+import { clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
 
 const jobStatusState = vi.hoisted(() => ({
   handlers: new Map<string, (job: JobStatusResponse) => void>(),
@@ -238,6 +238,25 @@ describe('ApplicationPage generated handoff reset', () => {
     await user.click(await screen.findByRole('button', { name: 'Stop waiting for preview' }))
     expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Keep this')
     expect(mockedApi.generateDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['pending', 'saved'])('resumes the first employee selected after entering notes (%s autosave)', async (state) => {
+    const page = renderPage('/services/demo')
+    const notes = await screen.findByRole('textbox', { name: 'Notes' })
+    fireEvent.change(notes, { target: { value: 'Check dates' } })
+    if (state === 'saved') {
+      await waitFor(() => expect(saveDraft).toHaveBeenCalledWith('Demo', expect.objectContaining({ notes: 'Check dates' })))
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Switch employee' }))
+    const saved = vi.mocked(saveDraft).mock.lastCall?.[1]
+    page.unmount()
+    vi.mocked(loadDraft).mockReturnValueOnce(saved ?? null)
+    renderPage('/services/demo')
+    expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Check dates')
+    const preview = screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!
+    expect(preview).toBeEnabled()
+    await userEvent.click(preview)
+    await waitFor(() => expect(mockedApi.generateDocument).toHaveBeenCalledWith(expect.objectContaining({ employee_id: 'G2' })))
   })
 
   it.each([
