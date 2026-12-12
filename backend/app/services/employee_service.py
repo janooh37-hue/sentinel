@@ -1185,35 +1185,43 @@ def update_employee(
             **event,
         )
 
-    if (
-        "duty_unit" in data
-        and actor_user_id is not None
-        and old_status in WORKING_STATUSES
-        and final_status in WORKING_STATUSES
+    was_working = old_status in WORKING_STATUSES
+    will_work = final_status in WORKING_STATUSES
+    previous_duty = (
+        (row.department, row.duty_unit, row.duty_post) if was_working != will_work else None
+    )
+    reconcile_at: datetime | None = None
+    if was_working and will_work and (
+        "department" in data or "duty_unit" in data or "duty_post" in data
     ):
-        duty_service.record_attendance_unit_change(
-            db,
-            employee=row,
-            to_department=data.get("department", row.department),
-            to_unit=data["duty_unit"],
-            to_post=data.get("duty_post", row.duty_post),
-            actor_user_id=actor_user_id,
-            effective_at=utcnow(),
-        )
+        to_unit = data.get("duty_unit", row.duty_unit)
+        effective_at = None
+        if actor_user_id is not None:
+            effective_at = utcnow()
+            duty_service.record_manual_assignment_change(
+                db,
+                employee=row,
+                to_department=data.get("department", row.department),
+                to_unit=to_unit,
+                to_post=data.get("duty_post", row.duty_post),
+                actor_user_id=actor_user_id,
+                effective_at=effective_at,
+            )
+        if (row.duty_unit or "").strip() != (to_unit or "").strip():
+            reconcile_at = effective_at or datetime.now(UTC)
     for k, v in data.items():
         setattr(row, k, v)
     # After the patch so a re-sent duty_unit cannot undo the departure's clear.
     duty_service.apply_status_change(
-        db, employee=row, from_status=old_status, actor_user_id=actor_user_id
+        db,
+        employee=row,
+        from_status=old_status,
+        actor_user_id=actor_user_id,
+        previous_duty=previous_duty,
     )
-    if "duty_unit" in data:
-        # A raw duty-unit edit changes only this row; the crew that actually
-        # generates shifts is `WorkCrewMembership`, which never moved on its
-        # own. This keeps shift generation and duty hierarchy pointed at the
-        # same place instead of drifting apart (idempotent - a no-op when the
-        # employee is unmapped, unenrolled, or already on the right crew).
+    if reconcile_at is not None:
         workforce_schedule_service.reconcile_duty_crew_membership(
-            db, employee_id=row.id, effective_at=datetime.now(UTC)
+            db, employee_id=row.id, effective_at=reconcile_at
         )
     db.commit()
     db.refresh(row)

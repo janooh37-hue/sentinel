@@ -93,19 +93,17 @@ def _record_assignment_event(
     actor_user_id: int | None,
     effective_at: datetime,
     reason: str | None = "Duty transfer",
-) -> None:
-    """Append the immutable assignment snapshot before mutating ``employee``.
-
-    ``to_unit=None`` is a departure: the employee leaves the hierarchy, so the
-    destination records no department either.
-    """
-
-    from_department, from_unit, from_post = _event_hierarchy(
-        employee.department, employee.duty_unit, employee.duty_post
+    previous_duty: tuple[str | None, str | None, str | None] | None = None,
+) -> bool:
+    """Append a dated assignment snapshot, skipping unchanged manual edits."""
+    source = _event_hierarchy(
+        *(previous_duty or (employee.department, employee.duty_unit, employee.duty_post))
     )
-    to_department, event_unit, event_post = _event_hierarchy(to_department, to_unit, to_post)
-    if event_unit is None:
-        to_department = None
+    destination = _event_hierarchy(to_department, to_unit, to_post)
+    if event_type == "manual_change" and source == destination:
+        return False
+    from_department, from_unit, from_post = source
+    to_department, event_unit, event_post = destination
     db.add(
         DutyAssignmentEvent(
             employee_id=employee.id,
@@ -121,6 +119,7 @@ def _record_assignment_event(
             reason=reason,
         )
     )
+    return True
 
 
 def _enqueue_assignment_reevaluation(
@@ -141,7 +140,7 @@ def _enqueue_assignment_reevaluation(
     )
 
 
-def record_attendance_unit_change(
+def record_manual_assignment_change(
     db: Session,
     *,
     employee: Employee,
@@ -151,10 +150,8 @@ def record_attendance_unit_change(
     actor_user_id: int,
     effective_at: datetime,
 ) -> None:
-    """Journal roster entry/exit edits even when crew reconciliation has no destination."""
-    if is_attendance_unit(employee.duty_unit) == is_attendance_unit(to_unit):
-        return
-    _record_assignment_event(
+    """Journal a direct edit before its working employee's hierarchy is mutated."""
+    recorded = _record_assignment_event(
         db,
         employee=employee,
         to_department=to_department,
@@ -165,7 +162,8 @@ def record_attendance_unit_change(
         event_type="manual_change",
         reason=None,
     )
-    _enqueue_assignment_reevaluation(db, employee_id=employee.id, effective_at=effective_at)
+    if recorded and (is_attendance_unit(employee.duty_unit) or is_attendance_unit(to_unit)):
+        _enqueue_assignment_reevaluation(db, employee_id=employee.id, effective_at=effective_at)
 
 
 def apply_status_change(
@@ -174,11 +172,13 @@ def apply_status_change(
     employee: Employee,
     from_status: str,
     actor_user_id: int | None,
+    previous_duty: tuple[str | None, str | None, str | None] | None = None,
 ) -> None:
     """Move ``employee`` out of, or back into, the unit structure for a status change.
 
     Call after ``employee.status`` holds the new status, from every writer that
-    changes it. Only a crossing of the working boundary acts:
+    changes it. If that write also edits the hierarchy, pass its pre-edit duty
+    path. Only a crossing of the working boundary acts:
 
     * Active/Loaned -> Resigned/Terminated/Transferred records a departure
       (``service_end``, or ``transfer_out`` for Transferred) from the current
@@ -217,37 +217,40 @@ def apply_status_change(
             actor_user_id=actor_user_id,
             effective_at=effective_at,
             reason=None,
+            previous_duty=previous_duty,
         )
         employee.duty_unit = None
         employee.duty_post = None
     else:
-        if (employee.duty_unit or "").strip():
-            return
-        db.flush()
-        departure = db.scalar(
-            select(DutyAssignmentEvent)
-            .where(
-                DutyAssignmentEvent.employee_id == employee.id,
-                DutyAssignmentEvent.event_type.in_(DUTY_DEPARTURE_EVENT_TYPES),
+        unit, post = employee.duty_unit, employee.duty_post
+        if not (unit or "").strip():
+            db.flush()
+            departure = db.scalar(
+                select(DutyAssignmentEvent)
+                .where(
+                    DutyAssignmentEvent.employee_id == employee.id,
+                    DutyAssignmentEvent.event_type.in_(DUTY_DEPARTURE_EVENT_TYPES),
+                )
+                .order_by(DutyAssignmentEvent.id.desc())
+                .limit(1)
             )
-            .order_by(DutyAssignmentEvent.id.desc())
-            .limit(1)
-        )
-        if departure is None or departure.from_unit is None:
-            return
+            if departure is None or departure.from_unit is None:
+                return
+            unit, post = departure.from_unit, departure.from_post
         _record_assignment_event(
             db,
             employee=employee,
             to_department=employee.department,
-            to_unit=departure.from_unit,
-            to_post=departure.from_post,
+            to_unit=unit,
+            to_post=post,
             event_type=EVENT_REINSTATEMENT,
             actor_user_id=actor_user_id,
             effective_at=effective_at,
             reason=None,
+            previous_duty=previous_duty,
         )
-        employee.duty_unit = departure.from_unit
-        employee.duty_post = departure.from_post
+        employee.duty_unit = unit
+        employee.duty_post = post
         db.flush()
         workforce_schedule_service.reconcile_duty_crew_membership(
             db, employee_id=employee.id, effective_at=effective_at
