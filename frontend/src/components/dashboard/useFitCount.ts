@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { DashboardRuntimeContext } from '@/pages/dashboard/widgets/dashboardWidgetContext'
 
 /** Reserve only complete rows, including any inter-row gap. */
 export function countFittingRows(height: number, rowHeight: number, candidates: number, gap = 0): number {
@@ -8,11 +9,15 @@ export function countFittingRows(height: number, rowHeight: number, candidates: 
 
 /** `rows` is a fetch cap; the actual viewport decides how many candidates fit. */
 export function useFitCount(candidateCount: number) {
+  // The live grid grows to fit its capped preview, including wrapped names.
+  // Only fixed-height previews in the layout editor need a measured row budget.
+  const fluid = useContext(DashboardRuntimeContext)?.editing === false
   const listRef = useRef<HTMLUListElement>(null)
   const [visibleCount, setVisibleCount] = useState(candidateCount)
   const measured = useRef({ candidates: candidateCount, rowHeight: 0 })
 
   useLayoutEffect(() => {
+    if (fluid) return
     const list = listRef.current
     if (!list) return
     if (measured.current.candidates !== candidateCount) {
@@ -53,5 +58,5 @@ export function useFitCount(candidateCount: number) {
     return () => observer.disconnect()
   })
 
-  return { listRef, visibleCount: Math.min(visibleCount, candidateCount) }
+  return { listRef, visibleCount: fluid ? candidateCount : Math.min(visibleCount, candidateCount) }
 }

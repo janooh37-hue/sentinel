@@ -25,10 +25,14 @@ export function ScanPreview({
   itemId,
   filename,
   variant,
+  onZoom,
+  disabled,
 }: {
   itemId: number
   filename: string
   variant: 'card' | 'dialog'
+  onZoom?: (item: DocViewerItem) => void
+  disabled?: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -49,7 +53,8 @@ export function ScanPreview({
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        disabled={disabled}
+        onClick={() => onZoom ? onZoom(viewerItem) : setOpen(true)}
         aria-label={t('scanInbox.openZoom')}
         className={cn(
           'group relative block w-full overflow-hidden rounded-md border border-border bg-white',

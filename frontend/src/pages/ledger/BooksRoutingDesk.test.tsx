@@ -193,7 +193,7 @@ describe('Books routing desk', () => {
     const qc = mount()
     const invalidate = vi.spyOn(qc, 'invalidateQueries')
     await userEvent.click(await screen.findByRole('button', { name: /GS-7/ }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Folder' }))
+    await userEvent.click(await screen.findByRole('button', { name: i18n.t('ledger.booksDesk.folders.file') }))
     const item = await screen.findByRole('menuitemcheckbox', { name: 'Personnel' })
     expect(item).toHaveAttribute('aria-checked', 'false')
     await userEvent.click(item)
@@ -205,6 +205,19 @@ describe('Books routing desk', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['books', 'routing'] })
     expect(api.markBookInboxDone).not.toHaveBeenCalled()
   })
+  it('directs folder users to the existing search and rejects device files without filing', async () => {
+    vi.mocked(api.listBookFolders).mockResolvedValue([FOLDER])
+    const file = vi.spyOn(api, 'addBookToFolder').mockResolvedValue(undefined)
+    mount('/ledger?tab=books&folder=3')
+    await userEvent.click(await screen.findByRole('button', { name: i18n.t('ledger.booksDesk.folders.find') }))
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+    const folder = screen.getByRole('button', { name: /^Personnel/ })
+    const dataTransfer = { types: ['Files'], files: [new File(['paper'], 'paper.pdf')] }
+    expect(fireEvent.dragOver(folder, { dataTransfer })).toBe(false)
+    expect(fireEvent.drop(folder, { dataTransfer })).toBe(false)
+    expect(file).not.toHaveBeenCalled()
+  })
+
   it('files a book dragged from the list onto a rail folder, leaving its inbox state alone', async () => {
     vi.mocked(api.listBooks).mockResolvedValue({ items: [BOOK], total: 1, limit: 50, offset: 0 })
     vi.mocked(api.listBookFolders).mockResolvedValue([{ ...FOLDER, count: 0 }])

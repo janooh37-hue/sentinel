@@ -10,6 +10,8 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string) => k, i18n: { language: 'en' } }),
 }))
 
+const denied = new Set<string>()
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !denied.has(cap) }) }))
 vi.mock('./ScanPdfCanvas', () => ({ default: () => <div data-testid="pdf-canvas" /> }))
 vi.mock('@/lib/toast', () => ({ toast: {
   loading: vi.fn(() => 'scan-job'), success: vi.fn(), error: vi.fn(), dismiss: vi.fn(),
@@ -17,11 +19,11 @@ vi.mock('@/lib/toast', () => ({ toast: {
 
 const item = { id: 7, filename: 'scan.pdf', state: 'unrouted' } as unknown as ScanInboxItem
 
-function renderDialog() {
+function renderDialog(onClose = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <ScanMatchDialog item={item} onClose={vi.fn()} />
+      <ScanMatchDialog item={item} onClose={onClose} />
     </QueryClientProvider>,
   )
 }
@@ -29,6 +31,7 @@ function renderDialog() {
 describe('ScanMatchDialog', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    denied.clear()
     vi.clearAllMocks()
     vi.spyOn(apiMod.api, 'scanDocumentUrl').mockReturnValue('/api/v1/scan-inbox/7/document')
     vi.spyOn(apiMod.api, 'listBooks').mockResolvedValue({ items: [], total: 0 } as never)
@@ -38,7 +41,19 @@ describe('ScanMatchDialog', () => {
     } as never)
   })
 
-  it('opens the zoom viewer without unmounting the match dialog', () => {
+  it('names the dialog, focuses the search and cancels without filing on Escape', () => {
+    const close = vi.fn()
+    const route = vi.spyOn(apiMod.api, 'routeScanItem')
+    renderDialog(close)
+    expect(screen.getByRole('dialog', { name: 'scanInbox.match.title' })).toHaveAccessibleDescription('scanInbox.match.description')
+    const input = screen.getByRole('textbox')
+    expect(input).toHaveFocus()
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(close).toHaveBeenCalledOnce()
+    expect(route).not.toHaveBeenCalled()
+  })
+
+  it('returns from the zoom viewer to the same search', () => {
     // Image fixture so the viewer renders <img>, not the lazy pdf.js PdfViewer.
     const imgItem = { id: 7, filename: 'scan.jpg', state: 'unrouted' } as unknown as ScanInboxItem
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -47,10 +62,22 @@ describe('ScanMatchDialog', () => {
         <ScanMatchDialog item={imgItem} onClose={vi.fn()} />
       </QueryClientProvider>,
     )
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Ahmed' } })
     fireEvent.click(screen.getByRole('button', { name: 'scanInbox.openZoom' }))
-    // Keep the underlying match open so the operator can resume filing.
-    expect(screen.getAllByRole('dialog')).toHaveLength(2)
     expect(screen.getByRole('dialog', { name: 'viewer.title' })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByRole('textbox')).toHaveValue('Ahmed')
+  })
+
+  it('does not search inaccessible destinations or file a previous query result', async () => {
+    denied.add('books.edit')
+    renderDialog()
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'ahmed' } })
+    await screen.findByText('Ahmed Ali')
+    expect(apiMod.api.listBooks).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: 'sara' } })
+    expect(screen.queryByText('Ahmed Ali')).toBeNull()
   })
 
   it('searches employees and routes the item on pick', async () => {

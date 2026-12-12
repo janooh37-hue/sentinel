@@ -34,7 +34,7 @@ from itertools import chain, repeat
 from typing import Final, cast
 
 from sqlalchemy import and_, func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransactionOrigin
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.constants import DESIGNATION_SEED, TIMESHEET_SHEETS, nationality_en
@@ -1090,6 +1090,11 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
     golden-file test.
     """
 
+    with read_snapshot(db):
+        return _build_month(db, year, month, sheet=sheet)
+
+
+def _build_month(db: Session, year: int, month: int, *, sheet: str) -> MonthGrid:
     days_in_month, month_start, month_end = _month_bounds(year, month)
     designations = _designations_by_id(db)
     assignments = _roster_assignments_on(db, month_start)
@@ -1221,7 +1226,7 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
 
 
 @contextmanager
-def _read_snapshot(db: Session) -> Iterator[None]:
+def read_snapshot(db: Session) -> Iterator[None]:
     """Keep every read inside the block on one database snapshot.
 
     pysqlite runs a SELECT outside a transaction on its own, so each read would
@@ -1232,12 +1237,21 @@ def _read_snapshot(db: Session) -> Iterator[None]:
     read from that snapshot too; pending changes are flushed first so the expiry
     cannot discard them. Inside a caller's transaction, including the seal's
     write lock, the reads already share it and it is left alone.
+
+    A transaction the caller opened with ``Session.begin()`` is theirs even
+    before its first write, when SQLite has none open yet: the ``BEGIN`` still
+    pins the reads, but only the caller's commit or rollback ends it.
     """
 
+    transaction = db.get_transaction()
+    caller_began = transaction is not None and (
+        transaction.origin is not SessionTransactionOrigin.AUTOBEGIN
+    )
     db.flush()
     driver_connection = db.connection().connection.driver_connection
-    owned = getattr(driver_connection, "in_transaction", None) is False
-    if owned:
+    idle = getattr(driver_connection, "in_transaction", None) is False
+    owned = idle and not caller_began
+    if idle:
         db.execute(text("BEGIN"))
         db.expire_all()
     try:
@@ -1256,7 +1270,7 @@ def build_sheets(db: Session, year: int, month: int) -> dict[str, MonthGrid]:
     the other's state.
     """
 
-    with _read_snapshot(db):
+    with read_snapshot(db):
         return {sheet: build_month(db, year, month, sheet=sheet) for sheet in SHEETS}
 
 

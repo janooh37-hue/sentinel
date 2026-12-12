@@ -49841,6 +49841,17 @@
             ],
             "title": "Book Id"
           },
+          "expected_document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Document Id"
+          },
           "file": {
             "anyOf": [
               {

@@ -73,6 +73,17 @@ describe('Leaves URL state', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/leaves$/))
   })
 
+  it('only shows a filtered empty result after a successful retry', async () => {
+    vi.mocked(api.listLeaves).mockRejectedValueOnce(new Error('offline'))
+    renderLeaves('/leaves?status=Approved&q=care')
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.queryByText('No leaves match these filters.')).toBeNull()
+    expect(screen.queryByText('0 / 0')).toBeNull()
+    fireEvent.click(retry)
+    expect(await screen.findByText('No leaves match these filters.')).toBeVisible()
+    expect(api.listLeaves).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'Approved', q: 'care' }))
+  })
+
   it('keeps the requested filters when loaded from a URL', async () => {
     renderLeaves('/leaves?status=Approved&q=care')
     await waitFor(() => expect(api.listLeaves).toHaveBeenCalledWith(expect.objectContaining({ status: 'Approved', q: 'care' })))

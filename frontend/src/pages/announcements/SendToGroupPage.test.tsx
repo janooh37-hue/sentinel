@@ -32,7 +32,7 @@ vi.mock('../../lib/api', () => ({
 vi.mock('./RecordAnnouncePicker', () => ({
   RecordAnnouncePicker: ({ open, onPick }: { open: boolean; onPick: (b: unknown) => void }) =>
     open ? (
-      <button type="button" onClick={() => onPick({ id: 42, ref: 'GS-0042', subject: 'Memo' })}>
+      <button type="button" onClick={() => onPick({ id: 42, documentId: 89, ref: 'GS-0042', subject: 'Memo' })}>
         stub-pick-record
       </button>
     ) : null,
@@ -171,6 +171,7 @@ describe('SendToGroupPage', () => {
     await waitFor(() => expect(api.sendAnnouncement).toHaveBeenCalled())
     const form = vi.mocked(api.sendAnnouncement).mock.calls[0][0] as FormData
     expect(form.get('book_id')).toBe('42')
+    expect(form.get('expected_document_id')).toBe('89')
   })
 
   it('inserts an employee mention into the message and sends it as text', async () => {

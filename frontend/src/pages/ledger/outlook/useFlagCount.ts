@@ -9,12 +9,11 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 
-export function useFlagCount(enabled = true): number {
-  const { data } = useQuery({
+export function useFlagCount(enabled = true) {
+  return useQuery({
     queryKey: ['ledger-flag-count'],
     queryFn: () => api.getLedgerFlagCount(),
     enabled,
     staleTime: 30_000,
   })
-  return enabled ? (data?.count ?? 0) : 0
 }

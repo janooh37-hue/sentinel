@@ -22,13 +22,13 @@ export function OpenViolationsWidget({ tier, rows }: WidgetProps): React.JSX.Ele
   const visible = data?.latest.slice(0, visibleCount) ?? []
   const more = (data?.count ?? 0) - visible.length
   return (
-    <WidgetFrame title={t('dashboard.widgets.violations.title')} count={list && data ? data.count : undefined} viewAllTo={canViewEmployees ? TO : undefined} compact={tier === 'glance'}>
+    <WidgetFrame title={t('dashboard.widgets.violations.title')} count={list && query.isSuccess ? data?.count : undefined} viewAllTo={canViewEmployees ? TO : undefined} compact={tier === 'glance'}>
       {query.isPending || query.isError || !data ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : data.count === 0 ? (
         <WidgetEmpty message={t('dashboard.widgets.violations.empty')} to={canViewEmployees ? TO : undefined} action={t('dashboard.widgets.violations.emptyAction')} />
       ) : list ? (
         <>
           <ul ref={listRef} className="min-h-0 flex-1 overflow-hidden">{visible.map((item) => {
-            const content = <><span aria-hidden className="shrink-0 text-[1em]">🚨</span><span className="min-w-0 flex-1"><bdi className={PEOPLE_NAME}>{item.title}</bdi><bdi className={`${PEOPLE_META} block truncate`}>{summaryEmployeeName(item, i18n.language)}</bdi></span><bdi dir="ltr" className={`${PEOPLE_META} shrink-0 font-mono`}>{formatDmy(item.date)}</bdi></>
+            const content = <><span className="min-w-0 flex-1"><bdi className={PEOPLE_NAME}>{item.title}</bdi><bdi className={`${PEOPLE_META} block`}>{summaryEmployeeName(item, i18n.language)}</bdi></span><bdi dir="ltr" className={`${PEOPLE_META} shrink-0 font-mono`}>{formatDmy(item.date)}</bdi></>
             return <li key={item.id}>{canViewEmployees ? <Link to={`/employees/${encodeURIComponent(item.employee_id)}?tab=violations&open=${item.id}`} className={PEOPLE_ROW}>{content}</Link> : <div className="flex min-w-0 items-center gap-2 py-2 text-start">{content}</div>}</li>
           })}</ul>
           {canViewEmployees ? <MorePeople count={more} to={TO} label={t('dashboard.widgets.violations.more', { count: more })} /> : more > 0 && <span className="shrink-0 border-t border-hairline pt-1 text-[0.75em]">{t('dashboard.widgets.violations.more', { count: more })}</span>}
