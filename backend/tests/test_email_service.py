@@ -4,7 +4,7 @@ import imaplib
 import json
 import threading
 from collections.abc import Callable, Iterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -32,7 +32,7 @@ from app.db.models import (
 )
 from app.db.session import attach_sqlite_pragmas
 from app.services import correspondence_service, email_service, ledger_service
-from tests.fakes.imap import FakeImapConnection, FakeImapServer
+from tests.fakes.imap import FakeImapConnection, FakeImapServer, ImapResponse
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +46,7 @@ def _isolate_mailbox_boundaries(
     monkeypatch.setattr(imaplib, "IMAP4", refuse)
     monkeypatch.setattr(imaplib, "IMAP4_SSL", refuse)
     monkeypatch.setenv("GSSG_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(email_service, "_UNSAVEABLE_REPAIRS", set())
+    monkeypatch.setattr(email_service, "_SYNC_MEMORY", {})
     get_settings.cache_clear()
     crypto._load_or_create_key.cache_clear()
     yield
@@ -1237,55 +1237,76 @@ def test_sync_now_imports_stateful_mailbox_reconciles_once_and_repeats_idempoten
     )
 
 
-def test_sync_watermark_distinguishes_raised_list_error_from_no_status(
+@pytest.mark.parametrize(
+    "response",
+    [
+        RuntimeError("LIST transport failed"),
+        ("NO", [b"LIST refused"]),
+        ("OK", [None]),
+        ("OK", []),
+        ("OK", [b'() "/" "INBOX"', b"malformed mailbox list item"]),
+    ],
+    ids=["transport", "refused", "missing", "empty", "partly malformed"],
+)
+def test_sync_failed_discovery_imports_root_and_recovers_its_subfolder(
+    response: ImapResponse | Exception,
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
 ) -> None:
-    raised_user = _user(db_session, email="raised-list@test.ae")
-    raised_account = _account(db_session, raised_user)
-    prior = datetime(2026, 8, 1, 9, 30)
-    raised_account.last_synced_at = prior
+    user = _user(db_session, email="list-recovery@test.ae")
+    account = _account(db_session, user)
+    now = datetime.now(UTC)
+    prior = (now - timedelta(days=3)).replace(tzinfo=None)
+    account.last_synced_at = prior
     db_session.commit()
-    raised_server = FakeImapServer()
-    raised_server.add_folder("INBOX")
-    raised_server.add_folder("Sent")
-    raised_server.queue_response("list", RuntimeError("LIST transport failed"))
+    server = FakeImapServer()
+    server.add_folder("Sent")
+    subjects = select(LedgerEntry.subject)
+    for folder in ("INBOX", "INBOX/Archive", "Sent/Archive"):
+        server.add_message(
+            folder,
+            _message(
+                sender="vendor@example.com",
+                to=account.email,
+                subject=folder,
+                message_id=f"<{folder}@example.com>",
+            ),
+            internal_date=now - timedelta(days=2),
+        )
+    server.queue_response("list", response)
 
-    raised = email_service.sync_now(
-        db_session,
-        raised_user.id,
-        connector=raised_server.connector,
-    )
+    first = email_service.sync_now(db_session, user.id, connector=server.connector)
 
-    assert raised.errors == ["list inbox tree: LIST transport failed"]
-    assert raised_account.last_synced_at == prior
-    assert raised.last_synced_at == prior.replace(tzinfo=UTC)
-    assert raised_account.last_sync_error == "list inbox tree: LIST transport failed"
-    assert raised_server.connections[0].logged_out is True
+    assert first.imported == 2
+    assert set(db_session.scalars(subjects)) == {"INBOX", "Sent/Archive"}
+    assert len(first.errors) == 1
+    assert first.errors[0].startswith("list inbox tree:")
+    assert account.last_sync_error == first.errors[0]
+    assert account.last_synced_at == prior
+    assert server.connections[0].logged_out is True
 
-    no_user = _user(db_session, email="no-status@test.ae")
-    no_account = _account(db_session, no_user)
-    no_account.last_synced_at = prior
-    db_session.commit()
-    no_server = FakeImapServer()
-    no_server.add_folder("INBOX")
-    no_server.add_folder("Sent")
-    no_server.queue_response("list", ("NO", [b"LIST refused"]))
-    no_server.queue_response("list", ("NO", [b"LIST refused"]))
+    def literal_list_connector(fake_account: EmailAccount) -> FakeImapConnection:
+        connection = server.connector(fake_account)
+        list_folders = connection.list
 
-    no_result = email_service.sync_now(
-        db_session,
-        no_user.id,
-        connector=no_server.connector,
-    )
+        def list_with_literal() -> object:
+            status, data = list_folders()
+            return status, [
+                *(item for item in data if item != b'() "/" "INBOX/Archive"'),
+                (b'() "/" {13}', b"INBOX/Archive"),
+                b"",
+            ]
 
-    assert no_result.errors == []
-    assert no_account.last_synced_at is not None
-    assert no_account.last_synced_at > prior
-    assert no_result.last_synced_at == no_account.last_synced_at.replace(tzinfo=UTC)
-    assert no_account.last_sync_error is None
-    assert no_server.connections[0].logged_out is True
+        monkeypatch.setattr(connection, "list", list_with_literal)
+        return connection
+
+    retry = email_service.sync_now(db_session, user.id, connector=literal_list_connector)
+
+    assert (retry.imported, retry.errors) == (1, [])
+    assert set(db_session.scalars(subjects)) == {"INBOX", "INBOX/Archive", "Sent/Archive"}
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+    assert account.last_sync_error is None
 
 
 @pytest.mark.parametrize("operation", ["select", "search", "fetch"])
@@ -1607,6 +1628,66 @@ def test_never_synced_partial_result_reports_run_time_without_storing_watermark(
     assert before <= result.last_synced_at <= after
     assert account.last_synced_at is None
     assert account.last_sync_error == "list inbox tree: temporary LIST failure"
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["same-process", "restarted"])
+def test_initial_sync_drains_its_oldest_day_after_midnight(
+    restart: bool,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 8, 17, 23, 55, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Clock:
+            return cls.fromtimestamp(now.timestamp(), tz)
+
+    monkeypatch.setattr(email_service, "datetime", Clock)
+    user = _user(db_session, email="first-midnight@test.ae")
+    account = _account(db_session, user)
+    account_id, owner_id = account.id, user.id
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    limit = email_service.PER_SYNC_FETCH_LIMIT
+    for uid in range(1, limit + 2):
+        server.add_message(
+            "INBOX/Archive",
+            _message(
+                sender="vendor@example.com",
+                to=account.email,
+                subject=f"Oldest day {uid}",
+                message_id=f"<oldest-{uid}@example.com>",
+            ),
+            internal_date=now - timedelta(days=14),
+        )
+
+    first = email_service.sync_now(db_session, owner_id, connector=server.connector)
+
+    assert first.imported == limit
+    assert first.errors
+    assert account.last_synced_at is None
+
+    now += timedelta(minutes=10)
+    if restart:
+        monkeypatch.setattr(email_service, "_SYNC_MEMORY", {})
+    db_session.close()
+    with Session(db_session.get_bind()) as retry_db:
+        other = _user(retry_db, email="new-at-midnight@test.ae")
+        _account(retry_db, other)
+        fresh = email_service.sync_now(retry_db, other.id, connector=server.connector)
+        assert (fresh.imported, fresh.errors) == (0, [])
+
+        retry = email_service.sync_now(retry_db, owner_id, connector=server.connector)
+
+        assert (retry.imported, retry.errors) == (1, [])
+        assert set(retry_db.scalars(select(LedgerEntry.subject))) == {
+            f"Oldest day {uid}" for uid in range(1, limit + 2)
+        }
+        stored = retry_db.get(EmailAccount, account_id)
+        assert stored is not None
+        assert stored.last_synced_at == now.replace(tzinfo=None)
 
 
 def test_sync_all_accounts_continues_after_failure_under_one_global_lock(
@@ -2538,6 +2619,37 @@ def test_sync_failed_or_partial_fetch_holds_watermark_until_a_clean_pass(
     assert sorted(subjects) == ["Backlog 1", "Backlog 2", "Backlog 3", "Backlog 4"]
 
 
+def test_sync_keeps_requested_data_with_trailing_same_uid_flags(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _user(db_session, email="trailing-flags@test.ae")
+    account = _account(db_session, user)
+    account.last_synced_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    db_session.commit()
+    server = FakeImapServer()
+    server.add_folder("Sent")
+    _plain_backlog(server, "INBOX", range(1, 2), sender="vendor@example.com")
+
+    def connector(fake_account: EmailAccount) -> FakeImapConnection:
+        connection = server.connector(fake_account)
+        real_uid = connection.uid
+
+        def uid_command(command: str, *args: str) -> object:
+            status, data = real_uid(command, *args)
+            if command == "FETCH":
+                return status, [*data, rb"1 (UID 1 FLAGS (\Seen))"]
+            return status, data
+
+        monkeypatch.setattr(connection, "uid", uid_command)
+        return connection
+
+    result = email_service.sync_now(db_session, user.id, connector=connector)
+
+    assert (result.imported, result.errors) == (1, [])
+    assert db_session.scalars(select(LedgerEntry.subject)).one() == "Backlog 1"
+
+
 def test_sync_downloads_by_stable_uid_when_sequence_numbers_shift(
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -2596,6 +2708,8 @@ def test_sync_empty_window_and_no_id_mail_need_no_repeat_download(
     server = FakeImapServer()
     server.add_folder("INBOX")
     server.add_folder("Sent")
+    # A valid LIST with no matching Inbox folders isn't a failed discovery.
+    server.queue_response("list", ("OK", [b'() "/" "Sent"']))
 
     empty = email_service.sync_now(db_session, user.id, connector=server.connector)
 
@@ -2637,6 +2751,7 @@ def _known_with_file(
     data: bytes,
     filename: str,
     cte: str | None = None,
+    folder: str = "INBOX",
 ) -> LedgerEntry:
     """A known row with no saved files whose mailbox copy carries one file."""
     message_id = f"<known-file-{uid}@example.com>"
@@ -2656,7 +2771,7 @@ def _known_with_file(
     maintype, subtype = ("application", "pdf") if filename.endswith(".pdf") else ("text", "csv")
     extra = {"cte": cte} if cte else {}
     message.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename, **extra)
-    server.add_message("INBOX", message.as_bytes(), internal_date=datetime.now(UTC), uid=uid)
+    server.add_message(folder, message.as_bytes(), internal_date=datetime.now(UTC), uid=uid)
     return row
 
 
@@ -2726,6 +2841,111 @@ def test_sync_repairs_files_at_the_cap_and_downloads_over_cap_files_once(
     # Over-cap files were judged on their decoded bytes once; they are not repairs.
     assert (third.imported, third.errors) == (0, [])
     assert _body_fetches(server.connections[2]) == []
+
+
+def test_sync_drains_repairs_after_more_than_a_pass_of_over_cap_files(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    cap = 32
+    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", cap)
+    user = _user(db_session, email="over-cap-backlog@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    server = FakeImapServer()
+    server.add_folder("Sent")
+    limit = email_service.PER_SYNC_FETCH_LIMIT
+    for uid in range(1, limit + 2):
+        _known_with_file(
+            db_session,
+            server,
+            owner_user_id=user.id,
+            uid=uid,
+            data=b"x" * (cap + 1),
+            filename="oversize.pdf",
+        )
+    repaired = _known_with_file(
+        db_session,
+        server,
+        owner_user_id=user.id,
+        uid=limit + 2,
+        data=b"save me",
+        filename="repair.pdf",
+    )
+
+    first = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert first.errors
+    assert account.last_synced_at == prior
+    assert _downloaded_uids(server.connections[0]) == list(range(1, limit + 1))
+
+    second = email_service.sync_now(db_session, user.id, connector=server.connector)
+    repeat = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert second.errors == repeat.errors == []
+    assert _downloaded_uids(server.connections[1]) == [limit + 1, limit + 2]
+    assert _body_fetches(server.connections[2]) == []
+    assert [(tmp_path / path).read_bytes() for path in repaired.attachment_paths] == [b"save me"]
+
+
+@pytest.mark.parametrize("change", ["folder", "inbox_folder", "username", "left_window"])
+def test_sync_rechecks_repair_when_its_mailbox_changes(
+    change: str,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", 32)
+    user = _user(db_session, email="changed-mailbox@test.ae")
+    account = _account(db_session, user)
+    account.last_synced_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    original = FakeImapServer()
+    original.add_folder("INBOX")
+    original.add_folder("Sent")
+    folder = "INBOX/Archive"
+    row = _known_with_file(
+        db_session,
+        original,
+        owner_user_id=user.id,
+        uid=1,
+        data=b"x" * 33,
+        filename="oversize.pdf",
+        folder=folder,
+    )
+    first = email_service.sync_now(db_session, user.id, connector=original.connector)
+    assert first.errors == []
+    assert row.attachment_paths == []
+
+    replacement = FakeImapServer()
+    replacement.add_folder("INBOX")
+    replacement.add_folder("Sent")
+    if change == "folder":
+        folder = "INBOX/New Archive"
+    elif change == "inbox_folder":
+        account.inbox_folder = folder
+    elif change == "username":
+        account.username = "new-mailbox@gssg.ae"
+    else:
+        original.expunge(folder, 1)
+        original.folders["Sent"].flags = (r"\Noselect",)
+        # The Inbox window is fully observed even when the Sent folder fails.
+        partial = email_service.sync_now(db_session, user.id, connector=original.connector)
+        assert partial.errors
+    db_session.commit()
+    message = EmailMessage()
+    message["From"] = "vendor@example.com"
+    message["To"] = account.email
+    message["Message-ID"] = row.message_id
+    message.set_content("A saveable copy of the same mail")
+    message.add_attachment(b"valid", maintype="application", subtype="pdf", filename="valid.pdf")
+    replacement.add_message(folder, message.as_bytes(), uid=1)
+
+    retry = email_service.sync_now(db_session, user.id, connector=replacement.connector)
+
+    assert (retry.imported, retry.errors) == (0, [])
+    assert [(tmp_path / path).read_bytes() for path in row.attachment_paths] == [b"valid"]
 
 
 def test_sync_imports_a_real_headerless_message_once(
