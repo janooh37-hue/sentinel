@@ -37,9 +37,9 @@
     "step2": "Admin review",
     "step3": "Access granted",
     "forgotTitle": "Forgot password",
-    "forgotSub": "Self-service reset isn't available. Contact your IT admin and they'll set a new temporary password for you.",
+    "forgotSub": "Contact IT to set a new password. A reset signs you out on all devices.",
     "lockedTitle": "Account locked",
-    "lockedText": "Too many failed attempts. Contact IT to unlock your account; sign-in resumes after an admin clears the lock.",
+    "lockedText": "After too many failed attempts, try again in 15 minutes. If you still can’t sign in, contact IT.",
     "backToSignIn": "Back to sign in",
     "itContact": "IT support",
     "itName": "Ahmed AlAli",
@@ -5880,22 +5880,25 @@
   "migration": {
     "welcome": {
       "title": "Migrate from GSSG v3.5.4",
-      "subtitle": "Import your employees, leaves, book records, and vault files from the existing v3.5.4 data directory into v4. A timestamped backup will be created before anything is changed."
+      "subtitle": "Scan the v3 source folder on the server to review the record counts. Nothing is imported until you confirm."
     },
     "pickPath": {
-      "label": "v3 data directory",
+      "label": "v3 source folder on the server",
+      "scan": "Scan source",
+      "scanning": "Scanning…",
       "placeholder": "e.g. C:\\Users\\You\\Documents\\projects\\Gssg_manger\\data"
     },
     "preview": {
-      "heading": "Ready to import",
-      "confirm": "Proceed with import"
+      "heading": "Records found in the v3 source",
+      "confirm": "The scan hasn’t checked whether the v4 database is empty. Import backs up the v3 spreadsheet and JSON files, not the vault or the v4 database."
     },
     "importing": {
       "status": "Importing… this may take a minute."
     },
     "summary": {
       "heading": "Migration complete",
-      "detail": "Imported {{employees}} employees, {{leaves}} leaves, {{books}} books. Originals backed up to {{backup}}."
+      "detail": "Imported {{employees}} employees, {{leaves}} leave records and {{books}} books.",
+      "sourceBackup": "Backup of v3 source data files"
     },
     "skip": {
       "title": "Skip migration?",
@@ -7720,7 +7723,13 @@
   "access": {
     "secretClearance": {
       "title": "Secret clearance",
-      "description": "Users with Secret clearance can open and create Secret records. Changes apply immediately and are logged.",
+      "description": "Secret clearance is required to open or create Secret records. Confirmed changes take effect immediately and are logged.",
+      "grantTitle": "Grant Secret clearance?",
+      "removeTitle": "Remove Secret clearance?",
+      "grant": "Grant clearance",
+      "remove": "Remove clearance",
+      "grantHint": "This user can open and create Secret records within their existing permissions.",
+      "removeHint": "This user will lose access to Secret records.",
       "search": "Search by name or G number",
       "empty": "No users match.",
       "lockedAdmin": "Admin — always cleared",
@@ -7749,12 +7758,14 @@
     },
     "permReq": {
       "tab": "Permission requests",
-      "grantOnce": "Grant once",
+      "grantOnce": "Grant temporarily",
+      "duration": "Temporary access duration",
+      "loadError": "Couldn’t load permission requests.",
       "grantPermanent": "Grant permanently",
       "refuse": "Refuse",
       "window2h": "2 h",
-      "windowToday": "Today",
-      "windowWeek": "This week",
+      "windowToday": "Until 03:59",
+      "windowWeek": "7 days",
       "asked": "Asked",
       "empty": "No pending permission requests.",
       "refuseNotePlaceholder": "Optional note for the requester…",
@@ -7827,6 +7838,7 @@
     },
     "history": {
       "empty": "No activity yet.",
+      "loadError": "Couldn’t load access history.",
       "by": "by",
       "as": "as",
       "reason": "Reason",
@@ -7855,8 +7867,9 @@
     },
     "resetModal": {
       "title": "Reset password",
-      "body": "Set a temporary password for {{name}}. Share it with them directly.",
-      "bodySetupPending": "{{name}}'s password is still temporary. They must replace it before they can sign in.",
+      "body": "This signs the user out on all devices. They won’t be asked to change the new password at sign-in. Share it privately.",
+      "unlock": "This also unlocks the account.",
+      "disabled": "The account will stay disabled.",
       "label": "New password",
       "placeholder": "At least 8 characters",
       "generate": "Generate",
@@ -7917,6 +7930,13 @@
       "noResultsHint": "Search checks names, descriptions and IDs.",
       "clearSearch": "Clear",
       "bulkApply": "Apply to all",
+      "bulkTitle": "{{domain}}: change all permissions ({{total}})?",
+      "bulkHidden": "Includes {{hidden}} hidden by search or collapse.",
+      "bulkEffect": {
+        "default": "Remove all overrides in this group and use the role defaults.",
+        "grant": "Grant every permission in this group, replacing existing overrides.",
+        "deny": "Deny every permission in this group, replacing existing overrides."
+      },
       "scope": {
         "title": "Attendance scope",
         "selfHint": "The user always sees their own record. With no entries, only their own record is visible.",
@@ -7993,7 +8013,6 @@
         "availableCount_other": "{{count}} available",
         "adminNote": "Always full access",
         "requestedAccess": "Requested access",
-        "approve": "Approve",
         "refuse": "Refuse",
         "advanced": "Advanced permissions",
         "advancedCaption": "Full per-action overrides",
@@ -9692,7 +9711,16 @@
   },
   "debug": {
     "title": "Debug console",
-    "subtitle": "Live server health, hidden errors and logs — with AI help to explain and fix them.",
+    "subtitle": "Live server health, errors and logs.",
+    "review": {
+      "title": "Review diagnostic data",
+      "content": "Diagnostic content",
+      "copy": "Review and copy",
+      "copyHint": "Remove personal details, credentials and confidential records before copying. Share only with authorized support.",
+      "runHint": "The server rebuilds this prompt from live data for {{engine}}, so details may change. Cancel if it could include sensitive information or if this service isn’t approved.",
+      "checked": "I’ve reviewed this data and can share it.",
+      "run": "Run {{engine}}"
+    },
     "loading": "Loading…",
     "loadFailed": "Could not load",
     "refresh": "Refresh",
@@ -9744,7 +9772,7 @@
       "none": "No warnings or errors in the recent logs.",
       "first": "First seen",
       "last": "last",
-      "copyRaw": "Copy raw"
+      "copyRaw": "Review raw data"
     },
     "logs": {
       "source": "Log source",
@@ -9753,7 +9781,7 @@
       "search": "Search logs…",
       "live": "Live",
       "paused": "Paused",
-      "copyVisible": "Copy visible",
+      "copyVisible": "Review and copy logs",
       "empty": "No matching lines."
     },
     "requests": {
@@ -9762,13 +9790,12 @@
     },
     "ai": {
       "ask": "Diagnose with AI",
-      "copy": "Copy for AI",
+      "copy": "Review and copy prompt",
       "thinking": "AI is thinking… (up to 10 min)",
-      "copied": "Prompt copied — paste it into Claude or ChatGPT",
       "failed": "AI diagnosis failed",
-      "noEngine": "No logged-in claude or codex CLI on the server. Use “Copy for AI” and paste into any AI chat.",
-      "askHint": "Runs {{engine}} on the server, read-only",
-      "engineReady": "Ready: {{engines}} (logged in as {{user}}). Read-only — it can look at the code but not change it.",
+      "noEngine": "No AI service is signed in on the server.",
+      "askHint": "Review the prompt before running {{engine}}",
+      "engineReady": "Available on the server: {{engines}} ({{user}}).",
       "wholeApp": "Ask AI about the whole app",
       "running": "Running on the server. You can switch tabs; the answer appears here when ready.",
       "engine": "AI engine",
