@@ -1965,3 +1965,91 @@ def test_snapshot_treats_missing_evaluations_as_pending_cases(
     assert value["current_shift"]["pending_or_error_excluded_count"] == excluded
     assert value["current_shift"]["working"] == 2 - excluded
     assert value["aggregate"]["on_site"] == (None if excluded else 2)
+
+
+def test_snapshot_completeness_counts_scoped_mappings_and_active_schedules_only(
+    workforce_api_db: Session,
+) -> None:
+    from app.db.workforce_models import (
+        AttendanceProviderPerson,
+        UserWorkforceScope,
+        WorkCrew,
+        WorkCrewMembership,
+    )
+
+    admin = _create_user(workforce_api_db, email="completeness-admin@test.ae", role="admin")
+    manager = _create_user(workforce_api_db, email="completeness-manager@test.ae", role="manager")
+    workforce_api_db.add(
+        UserWorkforceScope(
+            user_id=manager.id,
+            scope_kind="department",
+            department="Operations",
+            created_by_user_id=admin.id,
+        )
+    )
+    active = _add_employee(workforce_api_db, "G-ACTIVE", name="Active insider")
+    inactive = _add_employee(
+        workforce_api_db, "G-RESIGNED", name="Resigned insider", status="Resigned"
+    )
+    outsider = _add_employee(
+        workforce_api_db, "G-OUTSIDE", name="Finance outsider", department="Finance"
+    )
+    crew = WorkCrew(code="COMPLETENESS", name_en="Completeness", name_ar="الاكتمال")
+    workforce_api_db.add(crew)
+    workforce_api_db.flush()
+    for employee in (active, inactive, outsider):
+        workforce_api_db.add(
+            WorkCrewMembership(
+                crew_id=crew.id,
+                employee_id=employee.id,
+                effective_from=NOW - timedelta(days=5),
+                created_by_user_id=admin.id,
+                updated_by_user_id=admin.id,
+            )
+        )
+    for number, (employee_id, state) in enumerate(
+        [
+            (inactive.id, "verified"),
+            (active.id, "unmapped"),
+            (active.id, "conflict"),
+            (active.id, "conflict"),
+            (outsider.id, "verified"),
+            (None, "unmapped"),
+        ]
+    ):
+        workforce_api_db.add(
+            AttendanceProviderPerson(
+                provider="synthetic",
+                external_person_id=f"P-{number}",
+                employee_id=employee_id,
+                mapping_state=state,
+                verified_by_user_id=admin.id if state == "verified" else None,
+                verified_at=NOW if state == "verified" else None,
+            )
+        )
+    workforce_api_db.commit()
+    scope = resolve_workforce_scope(workforce_api_db, manager)
+
+    # The caller's own record sits outside the aggregate scope and must not widen it.
+    aggregate = workforce_dashboard_service.get_workforce_snapshot(
+        workforce_api_db,
+        scope=scope,
+        self_employee_id=outsider.id,
+        include_aggregate=True,
+        now=NOW.replace(tzinfo=UTC),
+    ).value
+    self_only = workforce_dashboard_service.get_workforce_snapshot(
+        workforce_api_db,
+        scope=scope,
+        self_employee_id=active.id,
+        include_aggregate=False,
+        now=NOW.replace(tzinfo=UTC),
+    ).value
+
+    assert aggregate["mapping_completeness"] == {"verified": 1, "unmapped": 1, "conflict": 2}
+    assert aggregate["schedule_completeness"] == {"scheduled": 1, "unscheduled": 0}
+    assert aggregate["aggregate"]["active_employees"] == 1
+    assert aggregate["self"]["employee_id"] == outsider.id
+    assert "aggregate" not in self_only
+    assert self_only["mapping_completeness"] == {"verified": 0, "unmapped": 0, "conflict": 0}
+    assert self_only["schedule_completeness"] == {"scheduled": 0, "unscheduled": 0}
