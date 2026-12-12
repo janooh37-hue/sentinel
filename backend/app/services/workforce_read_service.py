@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from math import floor
+from math import ceil, floor
 from typing import Any, NamedTuple, cast
 from zoneinfo import ZoneInfo
 
@@ -16,8 +16,13 @@ from sqlalchemy import ColumnElement, Select, and_, null, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.errors import NotFoundError, ValidationFailedError
-from app.core import leave_lifecycle
-from app.core.attendance_verdict import JudgedRow
+from app.core import clock, leave_lifecycle
+from app.core.attendance_verdict import (
+    NON_ATTENDANCE_SHIFT_CODES,
+    JudgedRow,
+    automatic_absence_override,
+    freshness_covers_end,
+)
 from app.db.models import AuditLog, Employee, Leave
 from app.db.workforce_models import (
     AttendanceAdjustment,
@@ -43,6 +48,7 @@ from app.db.workforce_models import (
     WorkShiftOverride,
     WorkStaffingRequirement,
 )
+from app.schemas.employee import WORKING_STATUSES
 from app.services import (
     attendance_correction_service,
     attendance_profile_service,
@@ -72,9 +78,11 @@ class _RegisterCase(NamedTuple):
     department_snapshot: str | None
     duty_unit_snapshot: str | None
     duty_post_snapshot: str | None
+    employee_status_snapshot: str
     evaluation_id: int | None
     presence_state: str | None
     reason_code: str | None
+    recorded_absence_verifiable: bool | None
     crew_code_snapshot: str | None = None
     first_in_at: datetime | None = None
     final_out_at: datetime | None = None
@@ -83,6 +91,9 @@ class _RegisterCase(NamedTuple):
 
 type EffectiveAttendanceRow = tuple[_RegisterCase, JudgedRow, dict[str, Any] | None]
 type _CaseWindow = AttendanceCase | _RegisterCase
+type _RegisterPunchEvidence = tuple[list[datetime], dict[int, int], dict[int, str] | None]
+
+_OUT_ONLY_REASONS = {"PUNCH_OUT_ONLY_INFERRED", "PUNCH_SEQUENCE_INVALID"}
 
 
 def _latest_evaluations(db: Session, case_ids: list[int]) -> dict[int, AttendanceEvaluation]:
@@ -103,7 +114,7 @@ def _case_leave_fields(
     db: Session,
     *,
     evaluations: dict[int, AttendanceEvaluation],
-    effective: dict[int, dict[str, Any] | None],
+    effective: dict[int, dict[str, Any]],
 ) -> dict[int, tuple[leave_lifecycle.LeaveKind | None, str | None]]:
     """Read primary leave labels in one query, classified by the effective reason.
 
@@ -181,7 +192,10 @@ def list_roster(
     cases = [
         case
         for case in db.scalars(
-            select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
+            select(AttendanceCase).where(
+                AttendanceCase.operational_date == operational_date,
+                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
+            )
         )
         if _case_allowed(case, scope)
     ]
@@ -189,8 +203,11 @@ def list_roster(
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     employees = _employees_for_cases(db, cases)
     result: list[dict[str, Any]] = []
+    now = clock.utcnow()
     for case in cases:
-        effective = _effective_evaluation_values(latest.get(case.id), adjustments.get(case.id))
+        effective = _effective_evaluation_values(
+            latest.get(case.id), adjustments.get(case.id), case=case, now=now
+        )
         result.append(
             {
                 **_person_fields(case, employees),
@@ -209,7 +226,9 @@ def list_exceptions(
     presence: str | None = None,
     exception: str | None = None,
 ) -> list[dict[str, Any]]:
-    query = select(AttendanceCase)
+    query = select(AttendanceCase).where(
+        AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES)
+    )
     if operational_date is not None:
         query = query.where(AttendanceCase.operational_date == operational_date)
     cases = [case for case in db.scalars(query) if _case_allowed(case, scope)]
@@ -217,8 +236,11 @@ def list_exceptions(
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     employees = _employees_for_cases(db, cases)
     result: list[dict[str, Any]] = []
+    now = clock.utcnow()
     for case in cases:
-        effective = _effective_evaluation_values(latest.get(case.id), adjustments.get(case.id))
+        effective = _effective_evaluation_values(
+            latest.get(case.id), adjustments.get(case.id), case=case, now=now
+        )
         if effective is None:
             continue
         if presence and effective["presence_state"] != presence:
@@ -512,22 +534,25 @@ def _punch_rows_for_cases(
     return result
 
 
-def _punch_bounds(
+def _arrival_evidence(
     case: AttendanceCase,
     rows: list[tuple[AttendancePunch, int | None]],
-) -> tuple[datetime | None, datetime | None, int]:
-    """First punch, last punch and count under the evaluator's assignment rule."""
-    first_at: datetime | None = None
-    last_at: datetime | None = None
+) -> tuple[datetime | None, int]:
+    """Earliest accepted In (or earliest undirected punch) and evidence count."""
+    first_at = first_in = None
+    directional = False
     count = 0
     for punch, assignment_case_id in rows:
         if assignment_case_id is not None and assignment_case_id != case.id:
             continue
         if first_at is None:
             first_at = punch.occurred_at
-        last_at = punch.occurred_at
+        if punch.direction != "unknown":
+            directional = True
+            if punch.direction == "in" and first_in is None:
+                first_in = punch.occurred_at
         count += 1
-    return (first_at, last_at, count)
+    return (first_in if directional else first_at), count
 
 
 def _judgment_due_at(case: _CaseWindow, policy: WorkAttendancePolicy | None) -> datetime | None:
@@ -537,22 +562,29 @@ def _judgment_due_at(case: _CaseWindow, policy: WorkAttendancePolicy | None) -> 
 
 
 def _absence_due_at(case: _CaseWindow, policy: WorkAttendancePolicy | None) -> datetime | None:
-    if policy is None:
+    return case.scheduled_end_at if policy is not None else None
+
+
+def _absence_verifiable(
+    case: _CaseWindow, due_at: datetime | None, fresh_through: datetime | None
+) -> bool:
+    return (
+        due_at is not None
+        and freshness_covers_end(due_at, fresh_through)
+        and (
+            case.employee_status_snapshot in WORKING_STATUSES
+            or case.employee_status_snapshot.title() in WORKING_STATUSES
+        )
+    )
+
+
+def _late_minutes(
+    case: _CaseWindow, arrival_at: datetime | None, reason: str | None
+) -> int | None:
+    """Raw arrival offset for the register; subtracting grace matches the evaluator."""
+    if arrival_at is None or reason in _OUT_ONLY_REASONS:
         return None
-    return case.scheduled_start_at + timedelta(minutes=policy.absence_after_minutes)
-
-
-def _late_minutes(case: _CaseWindow, first_punch_at: datetime | None) -> int | None:
-    """Whole minutes between the scheduled start and the first punch.
-
-    Grace is NOT applied here: the client needs the raw lateness so it can show
-    both "inside grace" and "+17m past grace" from one number, and the grace
-    value belongs to the policy, not to a read projection.
-    """
-    if first_punch_at is None:
-        return None
-    minutes = (first_punch_at - case.scheduled_start_at).total_seconds() // 60
-    return int(minutes) if minutes > 0 else 0
+    return max(0, ceil((arrival_at - case.scheduled_start_at).total_seconds() / 60))
 
 
 def _sqlite_register_rows(db: Session, query: Select[*tuple[Any, ...]]) -> list[tuple[Any, ...]]:
@@ -586,9 +618,11 @@ def _compact_register_cases(
         department,
         unit,
         post,
+        employee_status,
         evaluation,
         state,
         reason,
+        recorded_absence_verifiable,
     ) in _sqlite_register_rows(db, query):
         # Most people on a shift share the same exact captured times.
         key = day, begins, ends
@@ -608,9 +642,11 @@ def _compact_register_cases(
             department,
             unit,
             post,
+            employee_status,
             evaluation,
             state,
             reason,
+            recorded_absence_verifiable,
         )
         if by_slot is not None:
             by_slot[key].append(case)
@@ -666,13 +702,21 @@ def _register_cases(
             null() if omit_hierarchy else AttendanceCase.department_snapshot,
             null() if omit_hierarchy and not unassigned_only else AttendanceCase.duty_unit_snapshot,
             null() if omit_hierarchy else AttendanceCase.duty_post_snapshot,
+            AttendanceCase.employee_status_snapshot,
             AttendanceEvaluation.id,
             AttendanceEvaluation.presence_state,
             AttendanceEvaluation.reason_code,
+            and_(
+                AttendanceEvaluation.presence_state == "absent",
+                AttendanceEvaluation.sync_fresh_through >= AttendanceCase.scheduled_end_at,
+            ),
         )
         .select_from(AttendanceCase)
         .outerjoin(AttendanceEvaluation, AttendanceEvaluation.id == latest_id)
-        .where(AttendanceCase.operational_date.between(from_date, to_date))
+        .where(
+            AttendanceCase.operational_date.between(from_date, to_date),
+            AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
+        )
         .order_by(AttendanceCase.operational_date)
     )
     if not totals_only:
@@ -734,18 +778,20 @@ def _register_punch_evidence(
     person_ids: set[int],
     start: datetime,
     end: datetime,
-) -> dict[int, tuple[list[datetime], dict[int, int]]]:
-    evidence: dict[int, tuple[list[datetime], dict[int, int]]] = {}
+) -> dict[int, _RegisterPunchEvidence]:
+    evidence: dict[int, _RegisterPunchEvidence] = {}
     last_person_id = None
     times: list[datetime] = []
     assignments: dict[int, int] = {}
+    directions: dict[int, str] | None = None
     timestamps: dict[str, datetime] = {}
-    for person_id, occurred_at, assigned_case in _sqlite_register_rows(
+    for person_id, occurred_at, assigned_case, direction in _sqlite_register_rows(
         db,
         select(
             AttendancePunch.provider_person_id,
             AttendancePunch.occurred_at,
             AttendancePunchAssignment.attendance_case_id,
+            AttendancePunch.direction,
         )
         .outerjoin(
             AttendancePunchAssignment, AttendancePunchAssignment.punch_id == AttendancePunch.id
@@ -758,10 +804,15 @@ def _register_punch_evidence(
     ):
         if last_person_id != person_id:
             last_person_id = person_id
-            times, assignments = [], {}
-            evidence[person_id] = times, assignments
+            times, assignments, directions = [], {}, None
+            evidence[person_id] = times, assignments, directions
         if assigned_case is not None:
             assignments[len(times)] = assigned_case
+        if direction != "unknown":
+            if directions is None:
+                directions = {}
+                evidence[person_id] = times, assignments, directions
+            directions[len(times)] = direction
         stamp = timestamps.get(occurred_at)
         if stamp is None:
             stamp = timestamps[occurred_at] = datetime.fromisoformat(occurred_at)
@@ -771,17 +822,18 @@ def _register_punch_evidence(
 
 def _register_punch_bounds(
     case_id: int,
-    evidence: tuple[list[datetime], dict[int, int]],
+    evidence: _RegisterPunchEvidence,
     window: tuple[datetime, datetime],
-) -> tuple[datetime | None, datetime | None, int]:
-    times, assignments = evidence
+) -> tuple[datetime | None, datetime | None, datetime | None, int]:
+    times, assignments, directions = evidence
     lo = bisect_left(times, window[0])
     hi = bisect_right(times, window[1], lo)
     if lo == hi:
-        return None, None, 0
-    if not assignments:
-        return times[lo], times[hi - 1], hi - lo
-    first = last = None
+        return None, None, None, 0
+    if not assignments and not directions:
+        return times[lo], times[hi - 1], times[lo], hi - lo
+    first = last = first_in = None
+    directional = False
     count = 0
     for index in range(lo, hi):
         assigned_case = assignments.get(index)
@@ -789,8 +841,12 @@ def _register_punch_bounds(
             last = times[index]
             if count == 0:
                 first = last
+            if directions is not None and (direction := directions.get(index)) is not None:
+                directional = True
+                if direction == "in" and first_in is None:
+                    first_in = last
             count += 1
-    return first, last, count
+    return first, last, first_in if directional else first, count
 
 
 @dataclass(slots=True)
@@ -800,7 +856,7 @@ class _RegisterTiming:
     absence_due: datetime | None
     judgment_due: datetime | None
     grace: int | None
-    judgments: dict[tuple[str | None, int, int | None, str | None], JudgedRow] = field(
+    judgments: dict[tuple[str | None, int, int | None, str | None, bool, bool], JudgedRow] = field(
         default_factory=dict
     )
 
@@ -884,14 +940,22 @@ def _project_register(
         return
     adjustments = _range_corrections(db, start, end)
     people = {
-        employee_id: person_id
-        for employee_id, person_id in db.connection()
-        .execute(
-            _verified_people_query({case.employee_id for case in cases}).with_only_columns(
-                AttendanceProviderPerson.employee_id, AttendanceProviderPerson.id
+        employee_id: (person_id, fresh_through)
+        for employee_id, person_id, fresh_through in db.connection().execute(
+            _verified_people_query({case.employee_id for case in cases})
+            .with_only_columns(
+                AttendanceProviderPerson.employee_id,
+                AttendanceProviderPerson.id,
+                AttendanceSyncState.fresh_through,
+            )
+            .outerjoin(
+                AttendanceSyncState,
+                and_(
+                    AttendanceSyncState.provider == AttendanceProviderPerson.provider,
+                    AttendanceSyncState.stream == "punches",
+                ),
             )
         )
-        .all()
     }
     timings, windows = _register_timings(db, cases, start, end)
     profiles = _profiles_for_cases(db, cases) if people and windows else {}
@@ -915,30 +979,40 @@ def _project_register(
     if people and windows:
         by_provider = _register_punch_evidence(
             db,
-            set(people.values()),
+            {person_id for person_id, _ in people.values()},
             min(first for first, _ in windows),
             max(last for _, last in windows),
         )
         evidence = {
             employee_id: timeline
-            for employee_id, person_id in people.items()
+            for employee_id, (person_id, _) in people.items()
             if (timeline := by_provider.get(person_id)) is not None
         }
     else:
         evidence = {}
 
+    now = clock.utcnow() if include_day_fields else None
     for case, timing in zip(cases, timings, strict=True):
         adjustment = adjustments.get(case.id)
+        corrected = adjustment is not None and case.evaluation_id is not None
         status, first_in, final_out = case.presence_state, case.first_in_at, case.final_out_at
         reason = case.reason_code
         window = widened.get(case.id, timing.window) if widened else timing.window
-        first_at = last_at = None
+        first_at = last_at = arrival = None
         count = 0
         if window is not None and (punches := evidence.get(case.employee_id)) is not None:
-            first_at, last_at, count = _register_punch_bounds(case.id, punches, window)
+            first_at, last_at, arrival, count = _register_punch_bounds(case.id, punches, window)
+        person = people.get(case.employee_id)
+        # Preserve a proven historical absence if the current provider mapping
+        # has changed. A legacy revision whose source stopped early is not proof.
+        verifiable = (
+            bool(case.recorded_absence_verifiable)
+            or (person is not None and _absence_verifiable(case, timing.absence_due, person[1]))
+        )
+        absence_due = case.scheduled_end_at if verifiable else timing.absence_due
 
-        if adjustment is None or case.evaluation_id is None:
-            late = _late_minutes(case, first_at)
+        if not corrected:
+            late = _late_minutes(case, arrival, reason)
         else:
             effective = attendance_correction_service.overlay(
                 {
@@ -958,7 +1032,7 @@ def _project_register(
             )
 
         kind = workforce_leave.LEAVE_KIND_BY_REASON.get(reason) if reason else None
-        key = status, count, late, kind
+        key = status, count, late, kind, verifiable, corrected
         judgment = timing.judgments.get(key)
         if judgment is None:
             judgment = timing.judgments[key] = JudgedRow(
@@ -966,14 +1040,22 @@ def _project_register(
                 count,
                 late,
                 timing.grace,
-                timing.absence_due,
+                absence_due,
                 timing.judgment_due,
                 status == "excused_leave",
                 kind,
+                verifiable,
+                corrected,
             )
 
         day_fields = None
-        if include_day_fields:
+        if now is not None:
+            if not corrected and status == "absent":
+                override = automatic_absence_override(
+                    case.scheduled_end_at, now=now, absence_verifiable=verifiable
+                )
+                if override is not None:
+                    status, reason = override
             day_fields = {
                 "case_id": case.id,
                 "presence_state": status,
@@ -986,7 +1068,7 @@ def _project_register(
                     else None
                 ),
                 "first_in_at": first_in,
-                "corrected": adjustment is not None,
+                "corrected": corrected,
                 "first_punch_at": first_at,
                 "last_punch_at": last_at,
                 "punch_count": count,
@@ -994,7 +1076,8 @@ def _project_register(
                 "on_leave": judgment.on_leave,
                 "judgment_due_at": timing.judgment_due,
                 "grace_minutes": timing.grace,
-                "absence_due_at": timing.absence_due,
+                "absence_due_at": absence_due,
+                "absence_verifiable": verifiable,
             }
         yield case, judgment, day_fields
 
@@ -1236,6 +1319,7 @@ def employee_attendance_range(
                 AttendanceCase.employee_id == employee_id,
                 AttendanceCase.operational_date >= from_date,
                 AttendanceCase.operational_date <= to_date,
+                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
             )
             .order_by(AttendanceCase.operational_date, AttendanceCase.scheduled_start_at)
         )
@@ -1244,11 +1328,15 @@ def employee_attendance_range(
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     effective_by_case = {
-        case_id: _effective_evaluation_values(evaluation, adjustments.get(case_id))
+        case_id: attendance_correction_service.overlay(
+            _evaluation_read(evaluation), adjustments.get(case_id)
+        )
         for case_id, evaluation in latest.items()
     }
     leave_fields = _case_leave_fields(db, evaluations=latest, effective=effective_by_case)
     person = _verified_people(db, {employee_id}).get(employee_id)
+    sync = db.get(AttendanceSyncState, (person.provider, "punches")) if person is not None else None
+    fresh_through = sync.fresh_through if sync is not None else None
     policies = _policies_for_cases(db, cases)
     profile_rows = list(
         db.scalars(
@@ -1260,7 +1348,8 @@ def employee_attendance_range(
     profiles = {
         (profile.employee_id, profile.shift_code): profile
         for profile in profile_rows
-        if profile.shift_code and profile.sample_days >= attendance_profile_service.MIN_SAMPLE_DAYS
+        if profile.shift_code not in NON_ATTENDANCE_SHIFT_CODES
+        and profile.sample_days >= attendance_profile_service.MIN_SAMPLE_DAYS
     }
     windows = _punch_windows(
         db,
@@ -1277,13 +1366,32 @@ def employee_attendance_range(
     )
 
     days: list[dict[str, Any]] = []
+    now = clock.utcnow()
     for case in cases:
         adjustment = adjustments.get(case.id)
         effective = effective_by_case.get(case.id)
+        corrected = adjustment is not None and effective is not None
+        status = effective["presence_state"] if effective else None
+        reason = effective["reason_code"] if effective else None
         leave_kind, leave_label = leave_fields.get(case.id, (None, None))
         policy = policies.get(case.id)
+        absence_due = _absence_due_at(case, policy)
+        evaluation = latest.get(case.id)
+        verifiable = _absence_verifiable(case, absence_due, fresh_through) or (
+            evaluation is not None
+            and evaluation.presence_state == "absent"
+            and freshness_covers_end(case.scheduled_end_at, evaluation.sync_fresh_through)
+        )
+        if verifiable:
+            absence_due = case.scheduled_end_at
+        if not corrected and status == "absent":
+            override = automatic_absence_override(
+                case.scheduled_end_at, now=now, absence_verifiable=verifiable
+            )
+            if override is not None:
+                status, reason = override
         case_punch_rows = punch_rows.get(case.id, [])
-        first_at, _last_at, count = _punch_bounds(case, case_punch_rows)
+        arrival, count = _arrival_evidence(case, case_punch_rows)
         punches = [
             {"occurred_at": punch.occurred_at, "device_name": punch.device_name}
             for punch, _assignment_case_id in case_punch_rows
@@ -1295,20 +1403,22 @@ def employee_attendance_range(
                 "shift_code": case.shift_code_snapshot,
                 "scheduled_start_at": case.scheduled_start_at,
                 "scheduled_end_at": case.scheduled_end_at,
-                "presence_state": effective["presence_state"] if effective else None,
-                "reason_code": effective["reason_code"] if effective else None,
+                "presence_state": status,
+                "reason_code": reason,
                 "leave_kind": leave_kind,
                 "leave_label": leave_label,
                 "first_in_at": effective["first_in_at"] if effective else None,
-                "corrected": adjustment is not None,
+                "final_out_at": effective["final_out_at"] if effective else None,
+                "corrected": corrected,
                 "late_minutes": (
                     effective["late_minutes"]
-                    if adjustment is not None and effective
-                    else _late_minutes(case, first_at)
+                    if adjustment is not None and effective is not None
+                    else _late_minutes(case, arrival, reason)
                 ),
                 "punch_count": count,
                 "grace_minutes": policy.grace_minutes if policy is not None else None,
-                "absence_due_at": _absence_due_at(case, policy),
+                "absence_due_at": absence_due,
+                "absence_verifiable": verifiable,
                 "judgment_due_at": _judgment_due_at(case, policy),
                 "punches": punches,
             }
@@ -1322,6 +1432,7 @@ def employee_attendance_range(
             "suggested_shift_code": profile.suggested_shift_code,
         }
         for profile in profile_rows
+        if profile.shift_code not in NON_ATTENDANCE_SHIFT_CODES
     ]
     return {
         "employee_id": employee_id,
@@ -1351,10 +1462,24 @@ def _evaluation_read(row: AttendanceEvaluation) -> dict[str, Any]:
 def _effective_evaluation_values(
     evaluation: AttendanceEvaluation | None,
     adjustment: AttendanceAdjustment | None,
+    *,
+    case: AttendanceCase,
+    now: datetime,
 ) -> dict[str, Any] | None:
     if evaluation is None:
         return None
-    return attendance_correction_service.overlay(_evaluation_read(evaluation), adjustment)
+    effective = attendance_correction_service.overlay(_evaluation_read(evaluation), adjustment)
+    if adjustment is None and evaluation.presence_state == "absent":
+        override = automatic_absence_override(
+            case.scheduled_end_at,
+            now=now,
+            absence_verifiable=freshness_covers_end(
+                case.scheduled_end_at, evaluation.sync_fresh_through
+            ),
+        )
+        if override is not None:
+            effective["presence_state"], effective["reason_code"] = override
+    return effective
 
 
 def _adjustment_read(row: AttendanceAdjustment) -> dict[str, Any]:
@@ -1490,7 +1615,7 @@ def get_attendance_case_snapshot(
     )
     latest = evaluations[-1] if evaluations else None
     active = attendance_correction_service.active_correction(adjustments)
-    effective = _effective_evaluation_values(latest, active)
+    effective = _effective_evaluation_values(latest, active, case=case, now=clock.utcnow())
     employee = _employee_row(db, case.employee_id)
     body = {
         "id": case.id,

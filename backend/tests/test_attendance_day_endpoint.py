@@ -59,12 +59,18 @@ def test_day_rows_carry_punch_bounds(db_session) -> None:
     assert row["late_minutes"] == 0
 
 
-def test_late_arrival_reports_raw_minutes_past_the_scheduled_start(db_session) -> None:
+@pytest.mark.parametrize(
+    ("arrival", "offset"),
+    [(time(5, 30), 30), (time(5, 30, 1), 31), (time(5, 47), 47)],
+)
+def test_late_arrival_reports_raw_minutes_past_the_scheduled_start(
+    db_session, arrival: time, offset: int
+) -> None:
     fixture = build_attendance_day(
         db_session,
         operational_date=DAY,
         posts=[("التفتيش", 1)],
-        punches={None: [time(5, 47)]},
+        punches={None: [arrival]},
     )
     scope = resolve_workforce_scope(db_session, fixture.admin)
 
@@ -73,8 +79,8 @@ def test_late_arrival_reports_raw_minutes_past_the_scheduled_start(db_session) -
     )
 
     assert len(rows) == 1
-    # Raw lateness, grace NOT subtracted: the client owns that presentation.
-    assert rows[0]["late_minutes"] == 47
+    # Sending the rounded-up raw offset reproduces the evaluator's post-grace minutes.
+    assert rows[0]["late_minutes"] == offset
     assert rows[0]["punch_count"] == 1
 
 

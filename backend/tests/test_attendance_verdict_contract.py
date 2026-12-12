@@ -36,9 +36,9 @@ def test_naive_deadline_and_clock_are_compared_as_utc() -> None:
     naive = datetime(2026, 8, 19, 2)
     aware = naive.replace(tzinfo=UTC)
     assert parse_instant(naive) == aware
-    row = JudgedRow("scheduled", 0, None, 30, naive, None)
+    row = JudgedRow("scheduled", 0, None, 30, naive, None, absence_verifiable=True)
     assert judge_register_row(row, now=aware) == ("absent", 0)
-    row = JudgedRow("scheduled", 0, None, 30, aware, None)
+    row = JudgedRow("scheduled", 0, None, 30, aware, None, absence_verifiable=True)
     assert judge_register_row(row, now=naive) == ("absent", 0)
 
 

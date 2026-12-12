@@ -278,7 +278,7 @@ def test_freshness_crossing_resolves_each_cases_own_policy_even_after_it_expired
         pytest.param(datetime(2026, 8, 16, 22), timedelta(hours=8), 9 * 60, id="overnight"),
     ],
 )
-def test_absence_boundary_after_checkout_closes_still_queues_the_case(
+def test_shift_end_crosses_even_when_legacy_absence_offset_is_later(
     db_session, starts_at, duration, absence_after
 ):
     employee = _employee(db_session)
@@ -286,12 +286,15 @@ def test_absence_boundary_after_checkout_closes_still_queues_the_case(
     _policy(db_session, absence_after=absence_after, match_after=0)
     ends_at = starts_at + duration
     _case(db_session, occurrence, employee.id, starts_at, ends_at)
-    absence_at = starts_at + timedelta(minutes=absence_after)
-    assert ends_at <= absence_at - timedelta(minutes=30)
+    legacy_due = starts_at + timedelta(minutes=absence_after)
+    before_end = ends_at - timedelta(microseconds=1)
 
-    assert _crossed_windows(
-        db_session, employee.id, absence_at - timedelta(minutes=30), absence_at
-    ) == {(starts_at, ends_at)}
+    assert not _crossed_windows(db_session, employee.id, starts_at, before_end)
+    assert _crossed_windows(db_session, employee.id, before_end, ends_at) == {(starts_at, ends_at)}
+    for row in _pending_rows(db_session, employee.id):
+        db_session.delete(row)
+    db_session.flush()
+    assert not _crossed_windows(db_session, employee.id, ends_at, legacy_due)
 
 
 def test_case_without_an_approved_policy_is_queued_while_active_across_a_quiet_interval(
@@ -322,7 +325,7 @@ def test_each_boundary_is_queued_only_by_the_interval_that_crosses_it(db_session
     steps = [
         (starts_at, True),
         (starts_at + timedelta(minutes=29), False),
-        (starts_at + timedelta(minutes=30), True),
+        (starts_at + timedelta(minutes=30), False),
         (ends_at - timedelta(minutes=1), False),
         (ends_at, True),
         (ends_at + timedelta(minutes=29), False),

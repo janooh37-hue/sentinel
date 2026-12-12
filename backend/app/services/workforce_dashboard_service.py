@@ -19,6 +19,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core import leave_lifecycle
+from app.core.attendance_verdict import (
+    NON_ATTENDANCE_SHIFT_CODES,
+    automatic_absence_override,
+    freshness_covers_end,
+)
 from app.db.models import AppSetting, Employee, Leave
 from app.db.workforce_models import (
     AttendanceAdjustment,
@@ -293,6 +298,7 @@ def on_site_employee_ids_at_duty_path(
             select(AttendanceCase).where(
                 AttendanceCase.scheduled_start_at <= now,
                 AttendanceCase.scheduled_end_at > now,
+                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
             )
         )
         if normalize_scope_value(case.duty_unit_snapshot) == unit
@@ -368,6 +374,7 @@ def _current_cases(
             select(AttendanceCase).where(
                 AttendanceCase.operational_date >= operational_date - timedelta(days=1),
                 AttendanceCase.operational_date <= operational_date,
+                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
                 or_(
                     AttendanceCase.operational_date == operational_date,
                     (AttendanceCase.scheduled_start_at <= as_of_naive)
@@ -456,6 +463,7 @@ def _self_block(
                 AttendanceCase.employee_id == employee_id,
                 AttendanceCase.operational_date >= operational_date - timedelta(days=1),
                 AttendanceCase.operational_date <= operational_date,
+                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
                 or_(
                     AttendanceCase.operational_date == operational_date,
                     (AttendanceCase.scheduled_start_at <= as_of_naive)
@@ -498,6 +506,17 @@ def _self_block(
         if latest is not None
         else None
     )
+    if effective is not None and adjustment is None and effective["presence_state"] == "absent":
+        assert latest is not None
+        override = automatic_absence_override(
+            case.scheduled_end_at,
+            now=as_of_naive,
+            absence_verifiable=freshness_covers_end(
+                case.scheduled_end_at, latest.sync_fresh_through
+            ),
+        )
+        if override is not None:
+            effective["presence_state"], effective["reason_code"] = override
     first_at, last_at = _self_punch_bounds(db, case)
     return {
         "employee_id": employee_id,
@@ -926,7 +945,10 @@ def get_coverage_children(
     cases = [
         case
         for case in db.scalars(
-            select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
+            select(AttendanceCase).where(
+                AttendanceCase.operational_date == operational_date,
+                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
+            )
         )
         if _case_in_scope(case, scope)
     ]
@@ -1003,7 +1025,10 @@ def get_workforce_analytics(
     cases = [
         case
         for case in db.scalars(
-            select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
+            select(AttendanceCase).where(
+                AttendanceCase.operational_date == operational_date,
+                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
+            )
         )
         if _case_in_scope(case, scope)
     ]

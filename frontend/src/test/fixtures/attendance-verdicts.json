@@ -50,20 +50,20 @@
     "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
-    "name": "explicit absence outranks a late unpaired punch",
+    "name": "corrected absence outranks a late unpaired punch",
     "now": "2026-08-19T12:00:00Z",
     "row": {
-      "presence_state": "absent", "punch_count": 1, "late_minutes": 58, "grace_minutes": 30,
+      "presence_state": "absent", "corrected": true, "punch_count": 1, "late_minutes": 58, "grace_minutes": 30,
       "absence_due_at": null, "judgment_due_at": "2026-08-19T11:00:00Z",
       "on_leave": false, "leave_kind": null
     },
     "expected": { "state": "absent", "minutes_past_grace": 0 }
   },
   {
-    "name": "explicit absence needs no clock boundary",
-    "now": "2026-08-19T12:00:00Z",
+    "name": "corrected absence needs no clock boundary or source freshness",
+    "now": "2026-08-19T08:00:00Z",
     "row": {
-      "presence_state": "absent", "punch_count": 0, "late_minutes": null, "grace_minutes": null,
+      "presence_state": "absent", "corrected": true, "punch_count": 0, "late_minutes": null, "grace_minutes": null,
       "absence_due_at": null, "judgment_due_at": null,
       "on_leave": false, "leave_kind": null
     },
@@ -90,34 +90,34 @@
     "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
-    "name": "zero punches become absent exactly at the naive UTC absence boundary",
-    "now": "2026-08-19T02:00:00Z",
+    "name": "verified source with zero punches becomes absent at the naive UTC shift end",
+    "now": "2026-08-19T09:00:00Z",
     "row": {
-      "presence_state": "scheduled", "punch_count": 0, "late_minutes": null, "grace_minutes": 30,
-      "absence_due_at": "2026-08-19T02:00:00", "judgment_due_at": "2026-08-19T11:00:00Z",
+      "presence_state": "scheduled", "absence_verifiable": true, "punch_count": 0, "late_minutes": null, "grace_minutes": 30,
+      "absence_due_at": "2026-08-19T09:00:00", "judgment_due_at": "2026-08-19T11:00:00Z",
       "on_leave": false, "leave_kind": null
     },
     "expected": { "state": "absent", "minutes_past_grace": 0 }
   },
   {
-    "name": "zero punches are pending one millisecond before the naive UTC absence boundary",
-    "now": "2026-08-19T01:59:59.999Z",
+    "name": "an old automatic absence is pending just before shift end even with fresh evidence",
+    "now": "2026-08-19T08:59:59.999Z",
     "row": {
-      "presence_state": "scheduled", "punch_count": 0, "late_minutes": null, "grace_minutes": 30,
-      "absence_due_at": "2026-08-19T02:00:00", "judgment_due_at": "2026-08-19T11:00:00Z",
+      "presence_state": "absent", "absence_verifiable": true, "punch_count": 0, "late_minutes": null, "grace_minutes": 30,
+      "absence_due_at": "2026-08-19T09:00:00", "judgment_due_at": "2026-08-19T11:00:00Z",
       "on_leave": false, "leave_kind": null
     },
     "expected": { "state": "pending", "minutes_past_grace": 0 }
   },
   {
-    "name": "zero punches with unknown presence are absent after the offset absence boundary",
-    "now": "2026-08-19T02:01:00Z",
+    "name": "zero punches with a stale source stay pending after shift end",
+    "now": "2026-08-19T09:01:00Z",
     "row": {
-      "presence_state": "unknown", "punch_count": 0, "late_minutes": null, "grace_minutes": 30,
-      "absence_due_at": "2026-08-19T06:00:00+04:00", "judgment_due_at": null,
+      "presence_state": "unknown", "absence_verifiable": false, "punch_count": 0, "late_minutes": null, "grace_minutes": 30,
+      "absence_due_at": "2026-08-19T13:00:00+04:00", "judgment_due_at": null,
       "on_leave": false, "leave_kind": null
     },
-    "expected": { "state": "absent", "minutes_past_grace": 0 }
+    "expected": { "state": "pending", "minutes_past_grace": 0 }
   },
   {
     "name": "zero punches without an absence boundary remain pending even after judgment is due",
@@ -150,24 +150,24 @@
     "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
-    "name": "two punches inside the grace stay grace after judgment is due",
+    "name": "two punches inside the grace stay verified after judgment is due",
     "now": "2026-08-19T12:00:00Z",
     "row": {
       "presence_state": "completed", "punch_count": 2, "late_minutes": 12, "grace_minutes": 30,
       "absence_due_at": "2026-08-19T02:00:00Z", "judgment_due_at": "2026-08-19T11:00:00Z",
       "on_leave": false, "leave_kind": null
     },
-    "expected": { "state": "grace", "minutes_past_grace": 0 }
+    "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
-    "name": "arrival exactly at the row grace is grace, not late",
+    "name": "arrival exactly at the row grace is verified, not late",
     "now": "2026-08-19T12:00:00Z",
     "row": {
       "presence_state": "completed", "punch_count": 2, "late_minutes": 15, "grace_minutes": 15,
       "absence_due_at": null, "judgment_due_at": null,
       "on_leave": false, "leave_kind": null
     },
-    "expected": { "state": "grace", "minutes_past_grace": 0 }
+    "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
     "name": "late minutes subtract the row grace rather than the fallback",
@@ -207,7 +207,7 @@
       "absence_due_at": null, "judgment_due_at": null,
       "on_leave": false, "leave_kind": null
     },
-    "expected": { "state": "grace", "minutes_past_grace": 0 }
+    "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
     "name": "late minutes subtract 30 when policy grace is null",
@@ -260,14 +260,14 @@
     "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
-    "name": "a lone punch at the grace boundary stays grace until judgment is due",
+    "name": "a lone punch at the grace boundary stays verified until judgment is due",
     "now": "2026-08-19T06:00:00Z",
     "row": {
       "presence_state": "on_duty", "punch_count": 1, "late_minutes": 30, "grace_minutes": 30,
       "absence_due_at": "2026-08-19T02:00:00Z", "judgment_due_at": "2026-08-19T11:00:00Z",
       "on_leave": false, "leave_kind": null
     },
-    "expected": { "state": "grace", "minutes_past_grace": 0 }
+    "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
     "name": "a lone punch cannot be unpaired without a judgment boundary",
@@ -287,7 +287,7 @@
       "absence_due_at": "2026-08-19T02:00:00Z", "judgment_due_at": "not-an-instant",
       "on_leave": false, "leave_kind": null
     },
-    "expected": { "state": "grace", "minutes_past_grace": 0 }
+    "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
     "name": "a missing arrival offset is verified when paired",

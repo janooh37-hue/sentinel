@@ -5,8 +5,13 @@ from datetime import UTC, datetime
 from typing import Literal
 
 RowState = Literal[
-    "verified", "grace", "late", "unpaired", "absent", "leave", "national_service", "pending"
+    "verified", "late", "unpaired", "absent", "leave", "national_service", "pending"
 ]
+
+# These roster categories do not describe a timed duty. Match shift snapshots,
+# never an employee's current organization or duty-unit label.
+NON_ATTENDANCE_SHIFT_CODES = ("منتهي الخدمة", "غير محدد")
+AWAITING_SHIFT_END = "SCHEDULED_BEFORE_ABSENCE_BOUNDARY"
 
 
 @dataclass(frozen=True)
@@ -19,6 +24,8 @@ class JudgedRow:
     judgment_due_at: datetime | None
     on_leave: bool = False
     leave_kind: str | None = None
+    absence_verifiable: bool = False
+    corrected: bool = False
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -40,7 +47,26 @@ def parse_instant(value: str | datetime | None) -> datetime | None:
 
 
 def _boundary_reached(due_at: datetime | None, now: datetime) -> bool:
-    return due_at is not None and _as_utc(due_at) <= _as_utc(now)
+    if due_at is None:
+        return False
+    if due_at.tzinfo is None and now.tzinfo is None:
+        return due_at <= now
+    return _as_utc(due_at) <= _as_utc(now)
+
+
+def freshness_covers_end(scheduled_end_at: datetime, fresh_through: datetime | None) -> bool:
+    return fresh_through is not None and _boundary_reached(scheduled_end_at, fresh_through)
+
+
+def automatic_absence_override(
+    scheduled_end_at: datetime, *, now: datetime, absence_verifiable: bool
+) -> tuple[str, str] | None:
+    """Hide an old automatic absence outside the new rule without altering its audit record."""
+    if not _boundary_reached(scheduled_end_at, now):
+        return "scheduled", AWAITING_SHIFT_END
+    if not absence_verifiable:
+        return "unknown", "SYNC_STALE"
+    return None
 
 
 def judge_register_row(
@@ -49,12 +75,18 @@ def judge_register_row(
     """Return the register state; only late verdicts contribute minutes past grace."""
     if row.on_leave or row.presence_state == "excused_leave":
         return ("national_service" if row.leave_kind == "national_service" else "leave", 0)
-    if row.presence_state == "absent":
+    if row.corrected and row.presence_state == "absent":
         return "absent", 0
     if row.punch_count == 0:
         if row.presence_state in ("completed", "on_duty"):
             return "verified", 0
-        return ("absent" if _boundary_reached(row.absence_due_at, now) else "pending", 0)
+        if (
+            not row.corrected
+            and row.absence_verifiable
+            and _boundary_reached(row.absence_due_at, now)
+        ):
+            return "absent", 0
+        return "pending", 0
 
     late_minutes = row.late_minutes if row.late_minutes is not None else 0
     grace_minutes = row.grace_minutes if row.grace_minutes is not None else fallback_grace_minutes
@@ -63,4 +95,4 @@ def judge_register_row(
         return "late", minutes_past_grace
     if row.punch_count == 1 and _boundary_reached(row.judgment_due_at, now):
         return "unpaired", 0
-    return ("grace" if late_minutes > 0 else "verified", 0)
+    return "verified", 0

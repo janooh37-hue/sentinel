@@ -16,13 +16,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import clock
-from app.db.models import Book, BookCategory, BookVersion, Document, Employee
+from app.db.models import Book, BookCategory, BookVersion, Document, Employee, User
 from app.db.workforce_models import (
     AttendanceAdjustment,
     AttendanceCase,
     AttendanceEvaluation,
+    AttendanceProviderPerson,
     AttendancePunchAssignment,
     AttendancePunchProfile,
+    AttendanceSyncState,
     DutyAssignmentEvent,
     WorkAttendancePolicy,
     WorkShiftOccurrence,
@@ -107,6 +109,27 @@ def _case(
     db.add(case)
     db.flush()
     return case
+
+
+def _finish_punch_sync(db: Session, *newly_verified_ids: str) -> None:
+    sync = db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert sync is not None
+    now = clock.utcnow()
+    sync.fresh_through = now
+    if newly_verified_ids:
+        actor_id = db.scalar(select(User.id).limit(1))
+        assert actor_id is not None
+        db.add_all(
+            AttendanceProviderPerson(
+                provider=sync.provider,
+                external_person_id=employee_id,
+                employee_id=employee_id,
+                mapping_state="verified",
+                verified_by_user_id=actor_id,
+                verified_at=now,
+            )
+            for employee_id in newly_verified_ids
+        )
 
 
 def _leave_span(
@@ -217,6 +240,7 @@ def test_filter_uses_snapshot_and_keeps_comparison_and_transfer(
     _case(api_db, first, unassigned.id, END, "  ")
     _case(api_db, first, unassigned.id, date(2026, 8, 14), None)
     _case(api_db, first, unassigned.id, date(2026, 8, 15), "  ")
+    _finish_punch_sync(api_db, unassigned.id)
     api_db.commit()
 
     data = _stats(admin_client, duty_unit="Beta")
@@ -353,6 +377,7 @@ def test_register_evidence_latest_correction_and_ranking_top_sort_union(
         punches={"G-9001": [time(5, 47)], "G-9002": [time(5, 7)]},
     )
     late, unpaired, corrected = fixture.employees
+    _finish_punch_sync(api_db)  # The previous night's duty has ended and synced.
     case = next(
         c
         for c in fixture.cases
@@ -396,6 +421,53 @@ def test_register_evidence_latest_correction_and_ranking_top_sort_union(
         "single_punch": [unpaired.id],
     }
     assert {row["employee_id"] for row in data["ranking"]["rows"]} == {late.id, unpaired.id}
+
+
+def test_closed_operational_date_keeps_an_overnight_duty_pending_until_verified(
+    api_db: Session, admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed = _seed_case(api_db)
+    case = _case(api_db, seed, seed.employee_id, END, "Alpha")
+    case.scheduled_start_at = utc_naive(local(END, time(21)))
+    case.scheduled_end_at = utc_naive(local(TODAY, time(5)))
+    now = case.scheduled_end_at - timedelta(microseconds=1)
+    monkeypatch.setattr(clock, "utcnow", lambda: now)
+    sync = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert sync is not None
+    sync.fresh_through = case.scheduled_end_at
+    api_db.add(
+        AttendanceEvaluation(
+            attendance_case_id=case.id,
+            revision=1,
+            presence_state="absent",
+            reason_code="NO_IN_AFTER_THRESHOLD",
+            evaluated_at=case.scheduled_start_at + timedelta(hours=1),
+            algorithm_version="workforce-attendance-v4",
+            input_fingerprint="premature-absence",
+        )
+    )
+    api_db.commit()
+
+    def absence_and_pending() -> tuple[int, int]:
+        current = _stats(admin_client, END, END)["summary"]["current"]
+        return current["absence"]["days"], current["duties_pending"]
+
+    assert absence_and_pending() == (0, 1)
+    sync.fresh_through = now
+    now = case.scheduled_end_at
+    api_db.commit()
+    assert absence_and_pending() == (0, 1)
+    _finish_punch_sync(api_db)
+    api_db.commit()
+    assert absence_and_pending() == (1, 0)
+    evaluate_case(api_db, case.id, evaluated_at=now)
+    mapping = api_db.scalar(
+        select(AttendanceProviderPerson).where(AttendanceProviderPerson.employee_id == case.employee_id)
+    )
+    assert mapping is not None
+    mapping.active = False
+    api_db.commit()
+    assert absence_and_pending() == (1, 0)
 
 
 def test_range_matches_the_registers_profile_boundary_and_cross_case_assignments(
@@ -680,6 +752,7 @@ def test_series_is_weekly_for_short_periods_and_monthly_with_clipped_edges(
 ) -> None:
     first = _seed_case(api_db)
     _case(api_db, first, first.employee_id, END, None)
+    _finish_punch_sync(api_db)
     api_db.commit()
     weekly = _stats(admin_client, date(2026, 8, 12), END)
     assert weekly["granularity"] == "week"
@@ -850,8 +923,12 @@ def test_a_correction_snapshot_replaces_lateness_like_the_case_detail(api_db: Se
     api_db.add(correction)
     api_db.commit()
 
-    automatic = workforce_read_service._effective_evaluation_values(evaluation, None)
-    detail = workforce_read_service._effective_evaluation_values(evaluation, correction)
+    automatic = workforce_read_service._effective_evaluation_values(
+        evaluation, None, case=case, now=clock.utcnow()
+    )
+    detail = workforce_read_service._effective_evaluation_values(
+        evaluation, correction, case=case, now=clock.utcnow()
+    )
     assert automatic is not None and automatic["late_minutes"] == 45
     assert detail is not None and detail["late_minutes"] is None
     scope = organization_scope()
@@ -875,10 +952,13 @@ def test_company_status_starts_at_thirty_due_duties_not_thirty_scheduled(
     seed_employee = api_db.get(Employee, seed.employee_id)
     assert seed_employee is not None
     seed_employee.duty_unit = "Alpha"  # The sick leave stays in Alpha, not "Unassigned".
+    verified_ids = []
     for unit in ("Alpha", "Beta"):
         for index in range(29 if unit == "Alpha" else 30):
             person = _employee(api_db, f"G-{unit}-{index}")
             _case(api_db, seed, person.id, START, unit)
+            verified_ids.append(person.id)
+    _finish_punch_sync(api_db, *verified_ids)
     _leave_span(api_db, seed.employee_id, "Sick Leave", START, START)
     evaluate_case(api_db, seed.id, evaluated_at=local(END, time(23)))
     api_db.commit()
@@ -901,6 +981,7 @@ def test_employee_tier_starts_at_three_events(api_db: Session, admin_client: Tes
     for day in (START + timedelta(days=1), END):
         _case(api_db, seed, seed.employee_id, day, None)
     _case(api_db, seed, two.id, END, None)
+    _finish_punch_sync(api_db, two.id)
     for index in range(2):
         person = _employee(api_db, f"G-ON-TIME-{index}")
         case = _case(api_db, seed, person.id, START, None)
@@ -966,6 +1047,7 @@ def test_export_workbook_has_localized_worksheets_and_typed_cells(
     employee.name_ar = "=1+1"
     _case(api_db, case, employee.id, START, "Alpha")
     employee.duty_unit = "Alpha"
+    _finish_punch_sync(api_db, employee.id)
     _leave_span(api_db, employee.id, "National Service", END, TODAY + timedelta(days=2), "Pending")
     api_db.commit()
     response = admin_client.get(
@@ -1044,6 +1126,7 @@ def test_export_includes_all_ranked_employees_but_no_out_of_scope_data(api_db: S
     for cap in REVIEW_CAPS:
         perm_service.set_user_override(api_db, user.id, cap, "grant")
     _scope(api_db, user, kind="duty_unit", duty_unit="Alpha")
+    _finish_punch_sync(api_db, *((visible_ids - {first.employee_id}) | {outsider.id}))
     api_db.commit()
     response = _client(api_db, user).get(
         EXPORT_PATH,

@@ -19,7 +19,12 @@ from sqlalchemy.orm import Session, aliased
 
 from app.api.errors import ValidationFailedError
 from app.core import clock, leave_lifecycle
-from app.core.attendance_verdict import RowState, judge_register_row, parse_instant
+from app.core.attendance_verdict import (
+    NON_ATTENDANCE_SHIFT_CODES,
+    RowState,
+    judge_register_row,
+    parse_instant,
+)
 from app.core.company_stats_xlsx import (
     LEAVE_KINDS,
     RATIO_METRICS,
@@ -101,13 +106,17 @@ def _period(start: date, end: date, requested_end: date, days: int) -> dict[str,
 def _coverage_from(db: Session, scope: WorkforceScope) -> date | None:
     if not scope.entries:
         return None
-    query = select(
-        AttendanceCase.operational_date,
-        AttendanceCase.employee_id,
-        AttendanceCase.department_snapshot,
-        AttendanceCase.duty_unit_snapshot,
-        AttendanceCase.duty_post_snapshot,
-    ).order_by(AttendanceCase.operational_date)
+    query = (
+        select(
+            AttendanceCase.operational_date,
+            AttendanceCase.employee_id,
+            AttendanceCase.department_snapshot,
+            AttendanceCase.duty_unit_snapshot,
+            AttendanceCase.duty_post_snapshot,
+        )
+        .where(AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES))
+        .order_by(AttendanceCase.operational_date)
+    )
     # The date index supplies chronological rows. Stop at the first authorized
     # snapshot; do not load judgments or use the caller's company selection.
     with db.connection().execute(query).tuples() as rows:
@@ -194,7 +203,7 @@ class _Totals:
     def add_duty(self, employee_id: str, state: RowState, minutes: int) -> bool:
         self.people.add(employee_id)
         self.scheduled += 1
-        if state == "verified" or state == "grace":
+        if state == "verified":
             self.absent_run.discard(employee_id)
             return False
         starts_episode = False

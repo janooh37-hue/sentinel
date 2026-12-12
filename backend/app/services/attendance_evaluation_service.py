@@ -19,6 +19,11 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import NotFoundError
 from app.core import leave_lifecycle
+from app.core.attendance_verdict import (
+    AWAITING_SHIFT_END,
+    NON_ATTENDANCE_SHIFT_CODES,
+    freshness_covers_end,
+)
 from app.db.models import Employee, Leave
 from app.db.workforce_models import (
     AttendanceCase,
@@ -41,13 +46,9 @@ from app.schemas.employee import WORKING_STATUSES
 from app.services import attendance_policy, attendance_profile_service
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
 
-# v4 asserts absence at the absence boundary - twice the grace - rather than
-# holding every no-show open until the shift's match window closes, and leans on
-# re-evaluation to replace that verdict with a late arrival when a punch lands
-# afterwards. v3 widened the evidence window by each person's learned punch
-# habit, and reads a lone punch in a closed window as an arrival or a departure
-# from that habit rather than assuming an arrival and timing lateness against it.
-ALGORITHM_VERSION = "workforce-attendance-v4"
+# v5 asserts absence at shift end, independently of arrival grace and the
+# later checkout window, and preserves a known departure even when In is missing.
+ALGORITHM_VERSION = "workforce-attendance-v5"
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.lower() for s in WORKING_STATUSES)
 
 
@@ -173,7 +174,6 @@ def _decision_fingerprint(
             else {
                 "id": policy.id,
                 "grace_minutes": policy.grace_minutes,
-                "absence_after_minutes": policy.absence_after_minutes,
                 "early_exit_grace_minutes": policy.early_exit_grace_minutes,
                 "match_before_minutes": policy.match_before_minutes,
                 "match_after_minutes": policy.match_after_minutes,
@@ -216,25 +216,22 @@ def _derive_result(
     fresh = _as_utc(fresh_through) if fresh_through is not None else None
     sync_value = _as_db_utc(fresh) if fresh is not None else None
 
-    directional = [punch for punch in punches if punch.direction in {"in", "out"}]
-    in_punches = [punch for punch in directional if punch.direction == "in"]
-    first_in = in_punches[0] if in_punches else None
-    latest_in = in_punches[-1] if in_punches else None
+    first_in = latest_in = last_out = last_directional = None
+    for punch in punches:
+        if punch.direction == "in":
+            if first_in is None:
+                first_in = punch
+            latest_in = last_directional = punch
+        elif punch.direction == "out":
+            last_out = last_directional = punch
+    # An earlier Out before a later In does not close the duty. An Out without
+    # any In is still a real departure, but cannot establish an arrival or span.
     final_out = (
-        next(
-            (
-                punch
-                for punch in reversed(directional)
-                if punch.direction == "out"
-                and latest_in is not None
-                and _as_utc(punch.occurred_at) >= _as_utc(latest_in.occurred_at)
-            ),
-            None,
-        )
-        if latest_in is not None
+        last_out
+        if last_out is not None
+        and (latest_in is None or _as_utc(last_out.occurred_at) >= _as_utc(latest_in.occurred_at))
         else None
     )
-    last_directional = directional[-1] if directional else None
 
     result: dict[str, Any] = {
         "provider_person_id": mapping.id if mapping is not None else None,
@@ -266,31 +263,19 @@ def _derive_result(
     if mapping is None:
         result.update(presence_state="unknown", reason_code=mapping_reason)
         return result
-    if latest_in is None and any(punch.direction == "out" for punch in directional):
+    if latest_in is None and final_out is not None:
         result.update(presence_state="unknown", reason_code="PUNCH_SEQUENCE_INVALID")
         return result
 
-    absence_boundary = scheduled_start + timedelta(minutes=policy.absence_after_minutes)
     checkout_boundary = scheduled_end + timedelta(minutes=policy.match_after_minutes)
-    fresh_for_absence = fresh is not None and fresh >= absence_boundary
     fresh_for_checkout = fresh is not None and fresh >= checkout_boundary
-    # Pairing waits for the case's own match window to close: an arrival with no
-    # departure yet is not a missing checkout. Arrival does not wait, because the
-    # absence boundary is the site's own rule for when a no-show is a no-show.
+    # Missing checkout waits for the entire match window. A no-show does not.
     settled = evaluated_at >= checkout_boundary
 
     if not punches:
-        # Absence is asserted at the absence boundary - twice the grace - and it
-        # is provisional by construction: the queue re-evaluates this case every
-        # time the mirror advances, so a punch landing afterwards replaces this
-        # revision with a late arrival. Freshness is measured to the same
-        # boundary, so a stalled mirror reads unknown instead of manufacturing an
-        # absence out of missing data.
-        if evaluated_at < absence_boundary:
-            result.update(
-                presence_state="scheduled", reason_code="SCHEDULED_BEFORE_ABSENCE_BOUNDARY"
-            )
-        elif not fresh_for_absence:
+        if evaluated_at < scheduled_end:
+            result.update(presence_state="scheduled", reason_code=AWAITING_SHIFT_END)
+        elif not freshness_covers_end(scheduled_end, fresh):
             result.update(presence_state="unknown", reason_code="SYNC_STALE")
         else:
             result.update(presence_state="absent", reason_code="NO_IN_AFTER_THRESHOLD")
@@ -299,7 +284,7 @@ def _derive_result(
     grace_boundary = scheduled_start + timedelta(minutes=policy.grace_minutes)
     early_boundary = scheduled_end - timedelta(minutes=policy.early_exit_grace_minutes)
 
-    if not directional:
+    if last_directional is None:
         # This site's terminals report punch_state 255 for every event, so order
         # is the only evidence of direction: inside a closed window the earliest
         # punch is the arrival and the latest is the departure. The inference is
@@ -529,8 +514,8 @@ def materialize_scheduled_cases(
     The horizon reaches past ``now`` on purpose: a register that only holds
     started shifts cannot show the rest of the day, so a site running three
     rotations would see one of them at a time. A case created before its shift
-    begins carries no verdict - the evaluator answers ``scheduled`` until the
-    window closes - so materializing early informs the roster without judging it.
+    begins carries no absence verdict until its scheduled end, so materializing
+    early informs the roster without judging it.
     """
     employee = db.get(Employee, employee_id)
     if employee is None or employee.status.lower() not in _WORKING_EMPLOYEE_STATUSES:
@@ -609,6 +594,8 @@ def materialize_scheduled_cases(
             continue
         crew = crews.get(occurrence.crew_id)
         shift = shifts.get(occurrence.shift_definition_id)
+        if shift is not None and shift.code in NON_ATTENDANCE_SHIFT_CODES:
+            continue
         while (
             duty_event_index < len(duty_events)
             and duty_events[duty_event_index].effective_at <= occurrence.starts_at
