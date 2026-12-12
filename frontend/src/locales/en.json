@@ -8030,8 +8030,8 @@
     "messagePlaceholder": "Type your message here…",
     "attachment": "Attachment",
     "attachNone": "None",
-    "attachBook": "Attach a record",
-    "attachUpload": "Upload a file",
+    "attachBook": "Existing record PDF",
+    "attachUpload": "File from device",
     "confirm": "Send to {{count}} group(s)",
     "groupSendFailed": "failed to send",
     "send": "Send",
@@ -8039,6 +8039,7 @@
     "resultSent": "Sent: {{count}}",
     "resultFailed": "Failed: {{count}}",
     "sendError": "Could not send the announcement. Please try again.",
+    "recordChanged": "Nothing was sent. The record changed. Choose it again to review the new PDF.",
     "needContent": "Type a message or add an attachment",
     "pickGroup": "Select at least one group or employee.",
     "statusChecking": "Checking gateway status…",
@@ -8106,6 +8107,7 @@
       "searchPlaceholder": "Search records by ref or subject",
       "noResults": "No records found",
       "selectHint": "Select a record to preview",
+      "hint": "Attach the current PDF to this message. You’ll review the recipients before sending.",
       "noDocument": "This record has no document to attach",
       "confirm": "Attach"
     },
@@ -8127,7 +8129,6 @@
       "noResults": "No employee matches",
       "noMobile": "no mobile",
       "remove": "Remove {{name}}",
-      "reach": "direct",
       "tag": "direct",
       "hintPrivate_one": "Private message — sends directly to 1 employee, no group",
       "hintPrivate_other": "Private message — sends directly to {{count}} employees, no group",
@@ -8137,8 +8138,8 @@
     "confirmSend": {
       "title": "Ready to send?",
       "subtitle": "This is exactly what recipients will receive.",
-      "warnUpload": "You selected “Upload a file” but no file is attached.",
-      "warnBook": "You selected “Attach a record” but no record is picked.",
+      "warnUpload": "You selected “File from device” but no file is attached.",
+      "warnBook": "You selected “Existing record PDF” but no record is picked.",
       "send": "Send",
       "sendAnywayFile": "Send anyway — without the file",
       "sendAnywayBook": "Send anyway — without the record",
@@ -8146,8 +8147,8 @@
       "note": "Nothing is sent until you confirm.",
       "groupsPill_one": "{{count}} group",
       "groupsPill_other": "{{count}} groups",
-      "directPill_one": "{{count}} direct",
-      "directPill_other": "{{count}} direct"
+      "directPill_one": "{{count}} direct recipient",
+      "directPill_other": "{{count}} direct recipients"
     }
   },
   "gateway": {
