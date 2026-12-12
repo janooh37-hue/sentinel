@@ -21,6 +21,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 import { api, ApiError } from '@/lib/api'
+import i18n from 'i18next'
+
+import ar from '@/locales/ar.json'
 
 import { useEmployeeSheetDownload, useTimesheetDownload } from './useTimesheet'
 
@@ -144,6 +147,25 @@ describe('useTimesheetDownload', () => {
 
     // And the awaited form resolves rather than throwing.
     await expect(result.current.download(ARGS)).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['en', 'The month kept changing while the workbook was being prepared. Download it again.'],
+    ['ar', 'ظلّت بيانات الشهر تتغيّر أثناء تجهيز المصنف. أعد تنزيله.'],
+  ])('asks for another download when the month kept changing (%s)', async (language, message) => {
+    // The test setup loads English only.
+    i18n.addResourceBundle('ar', 'translation', ar)
+    await i18n.changeLanguage(language)
+    fetchExport.mockRejectedValue(new ApiError(409, 'TIMESHEET_CHANGED', 'The month kept changing.'))
+    const { result } = renderDownload(useTimesheetDownload)
+
+    try {
+      await act(async () => { await result.current.download(ARGS) })
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(message, { id: 'pending-download' })
   })
 
   it('resolves the loading toast when saving the workbook throws', async () => {
