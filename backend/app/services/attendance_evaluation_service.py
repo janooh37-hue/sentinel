@@ -7,7 +7,6 @@ automatic revision from those facts and never mutates an earlier decision.
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -22,6 +21,7 @@ from app.core import leave_lifecycle
 from app.core.attendance_verdict import (
     AWAITING_SHIFT_END,
     NON_ATTENDANCE_SHIFT_CODES,
+    arrival_minutes,
     early_checkout_minutes,
     freshness_covers_end,
 )
@@ -66,10 +66,6 @@ def _as_db_utc(value: datetime) -> datetime:
 
 def _datetime_token(value: datetime | None) -> str | None:
     return _as_utc(value).isoformat().replace("+00:00", "Z") if value is not None else None
-
-
-def _ceil_positive_minutes(delta: timedelta) -> int:
-    return max(0, math.ceil(max(0.0, delta.total_seconds()) / 60.0))
 
 
 def _mapping_state(
@@ -285,8 +281,6 @@ def _derive_result(
             result.update(presence_state="absent", reason_code="NO_IN_AFTER_THRESHOLD")
         return result
 
-    grace_boundary = scheduled_start + timedelta(minutes=policy.grace_minutes)
-
     if last_directional is None:
         # This site's terminals report punch_state 255 for every event, so order
         # is the only evidence of direction: inside a closed window the earliest
@@ -319,7 +313,9 @@ def _derive_result(
             )
             result.update(presence_state="completed", reason_code="PUNCH_OUT_ONLY_INFERRED")
             return result
-        result["late_minutes"] = _ceil_positive_minutes(_as_utc(first.occurred_at) - grace_boundary)
+        result["late_minutes"] = max(
+            0, arrival_minutes(scheduled_start, first.occurred_at) - policy.grace_minutes
+        )
         if last is not first:
             result["final_out_at"] = _as_db_utc(last.occurred_at)
             result["early_exit_minutes"] = early_checkout_minutes(
@@ -331,7 +327,9 @@ def _derive_result(
         return result
 
     assert first_in is not None
-    result["late_minutes"] = _ceil_positive_minutes(_as_utc(first_in.occurred_at) - grace_boundary)
+    result["late_minutes"] = max(
+        0, arrival_minutes(scheduled_start, first_in.occurred_at) - policy.grace_minutes
+    )
 
     if final_out is not None:
         if settled and not fresh_for_checkout:

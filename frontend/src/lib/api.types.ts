@@ -11131,6 +11131,8 @@ export interface components {
              * Format: date-time
              */
             scheduled_end_at: string;
+            /** Early Exit Grace Minutes */
+            early_exit_grace_minutes?: number | null;
             /** Department Snapshot */
             department_snapshot?: string | null;
             /** Duty Unit Snapshot */

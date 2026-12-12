@@ -272,7 +272,7 @@ describe('AttendanceCorrectionDrawer', () => {
     await waitFor(() => expect(getAttendanceCase).toHaveBeenCalledTimes(2))
     expect(screen.getByLabelText('Correction presence')).toHaveValue('completed')
     expect(screen.getByLabelText('Correction reason')).toHaveValue('')
-    expect(screen.getByLabelText('Late minutes')).toHaveValue(9)
+    expect(screen.getByLabelText(/minutes after shift start/i)).toHaveValue(9)
 
     const save = screen.getByRole('button', { name: 'Save correction' })
     expect(save).toBeDisabled()

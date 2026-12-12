@@ -18,8 +18,10 @@ from sqlalchemy.orm import Session, aliased
 from app.api.errors import NotFoundError, ValidationFailedError
 from app.core import clock, leave_lifecycle
 from app.core.attendance_verdict import (
+    DEFAULT_GRACE_MINUTES,
     NON_ATTENDANCE_SHIFT_CODES,
     JudgedRow,
+    arrival_minutes,
     arrival_offset_minutes,
     automatic_absence_override,
     early_checkout_minutes,
@@ -53,6 +55,7 @@ from app.db.workforce_models import (
 from app.schemas.employee import WORKING_STATUSES
 from app.services import (
     attendance_correction_service,
+    attendance_policy,
     attendance_profile_service,
     workforce_admin_service,
     workforce_leave,
@@ -214,11 +217,18 @@ def list_roster(
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     employees = _employees_for_cases(db, cases)
+    policies = _policies_for_cases(db, cases)
+    sources = _absence_sources(db, cases, latest, adjustments)
     result: list[dict[str, Any]] = []
     now = clock.utcnow()
     for case, duty in rows:
-        effective = _effective_evaluation_values(
-            latest.get(case.id), adjustments.get(case.id), case=case, now=now
+        effective = effective_evaluation_values(
+            latest.get(case.id),
+            adjustments.get(case.id),
+            case=case,
+            now=now,
+            policy=policies[case.id],
+            source=sources.get(case.employee_id),
         )
         result.append(
             {
@@ -251,12 +261,18 @@ def list_exceptions(
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     employees = _employees_for_cases(db, cases)
     policies = _policies_for_cases(db, cases)
+    sources = _absence_sources(db, cases, latest, adjustments)
     result: list[dict[str, Any]] = []
     now = clock.utcnow()
     for case, duty in rows:
         adjustment = adjustments.get(case.id)
-        effective = _effective_evaluation_values(
-            latest.get(case.id), adjustment, case=case, now=now
+        effective = effective_evaluation_values(
+            latest.get(case.id),
+            adjustment,
+            case=case,
+            now=now,
+            policy=policies[case.id],
+            source=sources.get(case.employee_id),
         )
         if effective is None:
             continue
@@ -270,8 +286,13 @@ def list_exceptions(
             corrected=adjustment is not None,
             presence_state=effective["presence_state"],
         )
+        late = effective["late_minutes"]
+        if late is not None and (adjustment is not None or effective["first_in_at"] is not None):
+            # The register and correction form use offsets; exceptions show only time past grace.
+            policy = policies[case.id]
+            late = max(0, late - (policy.grace_minutes if policy else DEFAULT_GRACE_MINUTES))
         has_exception = bool(
-            (effective["late_minutes"] or 0) > 0
+            (late or 0) > 0
             or (early or 0) > 0
             or effective["missing_checkout"]
             or effective["presence_state"] in {"absent", "unknown"}
@@ -286,7 +307,7 @@ def list_exceptions(
                 "case_id": case.id,
                 "presence_state": effective["presence_state"],
                 "reason_code": effective["reason_code"],
-                "late_minutes": effective["late_minutes"],
+                "late_minutes": late,
                 "early_exit_minutes": early,
                 "missing_checkout": effective["missing_checkout"],
             }
@@ -313,6 +334,56 @@ def _verified_people_query(employee_ids: set[str]) -> Select[AttendanceProviderP
         AttendanceProviderPerson.employee_id.in_(employee_ids),
         AttendanceProviderPerson.mapping_state == "verified",
         AttendanceProviderPerson.active.is_(True),
+    )
+
+
+class PunchSource(NamedTuple):
+    person_id: int
+    fresh_through: datetime | None
+
+
+def verified_punch_sources(db: Session, employee_ids: set[str]) -> dict[str, PunchSource]:
+    """Only an active, verified mapping can extend a recorded absence's coverage."""
+    if not employee_ids:
+        return {}
+    return {
+        employee_id: PunchSource(person_id, fresh_through)
+        for employee_id, person_id, fresh_through in db.connection().execute(
+            _verified_people_query(employee_ids)
+            .with_only_columns(
+                AttendanceProviderPerson.employee_id,
+                AttendanceProviderPerson.id,
+                AttendanceSyncState.fresh_through,
+            )
+            .outerjoin(
+                AttendanceSyncState,
+                and_(
+                    AttendanceSyncState.provider == AttendanceProviderPerson.provider,
+                    AttendanceSyncState.stream == "punches",
+                ),
+            )
+        )
+        if employee_id is not None
+    }
+
+
+def _absence_sources(
+    db: Session,
+    cases: Sequence[AttendanceCase],
+    latest: dict[int, AttendanceEvaluation],
+    adjustments: dict[int, AttendanceAdjustment],
+) -> dict[str, PunchSource]:
+    """Batch feed lookups only for automatic absences not proven by the original sync."""
+    return verified_punch_sources(
+        db,
+        {
+            case.employee_id
+            for case in cases
+            if case.id not in adjustments
+            and (evaluation := latest.get(case.id)) is not None
+            and evaluation.presence_state == "absent"
+            and not freshness_covers_end(case.scheduled_end_at, evaluation.sync_fresh_through)
+        },
     )
 
 
@@ -974,24 +1045,7 @@ def _project_register(
     if not cases:
         return
     adjustments = _range_corrections(db, start, end)
-    people = {
-        employee_id: (person_id, fresh_through)
-        for employee_id, person_id, fresh_through in db.connection().execute(
-            _verified_people_query({case.employee_id for case in cases})
-            .with_only_columns(
-                AttendanceProviderPerson.employee_id,
-                AttendanceProviderPerson.id,
-                AttendanceSyncState.fresh_through,
-            )
-            .outerjoin(
-                AttendanceSyncState,
-                and_(
-                    AttendanceSyncState.provider == AttendanceProviderPerson.provider,
-                    AttendanceSyncState.stream == "punches",
-                ),
-            )
-        )
-    }
+    people = verified_punch_sources(db, {case.employee_id for case in cases})
     timings, windows = _register_timings(db, cases, start, end)
     profiles = _profiles_for_cases(db, cases) if people and windows else {}
     widened: dict[int, tuple[datetime, datetime]] = {}
@@ -1509,22 +1563,33 @@ def _evaluation_read(row: AttendanceEvaluation) -> dict[str, Any]:
     }
 
 
-def _effective_evaluation_values(
+def effective_evaluation_values(
     evaluation: AttendanceEvaluation | None,
     adjustment: AttendanceAdjustment | None,
     *,
     case: AttendanceCase,
     now: datetime,
+    policy: WorkAttendancePolicy | None,
+    source: PunchSource | None,
 ) -> dict[str, Any] | None:
     if evaluation is None:
         return None
     effective = attendance_correction_service.overlay(_evaluation_read(evaluation), adjustment)
-    if adjustment is None and evaluation.presence_state == "absent":
+    if adjustment is not None:
+        return effective
+    if evaluation.first_in_at is not None and evaluation.late_minutes is not None:
+        # A full correction starts from these values. Like the register, it takes a raw
+        # offset, not the already-discounted minutes in the automatic audit revision.
+        effective["late_minutes"] = arrival_minutes(case.scheduled_start_at, evaluation.first_in_at)
+    if evaluation.presence_state == "absent":
         override = automatic_absence_override(
             case.scheduled_end_at,
             now=now,
             absence_verifiable=freshness_covers_end(
                 case.scheduled_end_at, evaluation.sync_fresh_through
+            )
+            or _absence_verifiable(
+                case, _absence_due_at(case, policy), source.fresh_through if source else None
             ),
         )
         if override is not None:
@@ -1665,7 +1730,15 @@ def get_attendance_case_snapshot(
     )
     latest = evaluations[-1] if evaluations else None
     active = attendance_correction_service.active_correction(adjustments)
-    effective = _effective_evaluation_values(latest, active, case=case, now=clock.utcnow())
+    policy = attendance_policy.policy_for_case(db, case)
+    source = (
+        verified_punch_sources(db, {case.employee_id}).get(case.employee_id)
+        if latest and latest.presence_state == "absent" and active is None
+        else None
+    )
+    effective = effective_evaluation_values(
+        latest, active, case=case, now=clock.utcnow(), policy=policy, source=source
+    )
     employee = _employee_row(db, case.employee_id)
     body = {
         "id": case.id,
@@ -1675,6 +1748,7 @@ def get_attendance_case_snapshot(
         "operational_date": case.operational_date,
         "scheduled_start_at": case.scheduled_start_at,
         "scheduled_end_at": case.scheduled_end_at,
+        "early_exit_grace_minutes": policy.early_exit_grace_minutes if policy else None,
         "department_snapshot": case.department_snapshot,
         "duty_unit_snapshot": case.duty_unit_snapshot,
         "duty_post_snapshot": case.duty_post_snapshot,

@@ -107,7 +107,7 @@ export function minutesPastGrace(row: JudgedDay, input?: { graceMinutes?: number
 /** One punch and a duty that is over: the pair never arrived. */
 export function isUnpaired(row: JudgedDay, { now }: StateInput): boolean {
   const due = parseInstant(row.judgment_due_at)
-  return row.punch_count === 1 && due !== null && due <= now.getTime()
+  return !row.corrected && row.punch_count === 1 && due !== null && due <= now.getTime()
 }
 
 export function rowState(row: JudgedDay, input: StateInput): RowState {
@@ -117,7 +117,8 @@ export function rowState(row: JudgedDay, input: StateInput): RowState {
     return row.leave_kind === 'national_service' ? 'national_service' : 'leave'
   }
   if (row.corrected && row.presence_state === 'absent') return 'absent'
-  if (row.punch_count === 0) {
+  const correctedPresent = row.corrected && (row.presence_state === 'completed' || row.presence_state === 'on_duty')
+  if (row.punch_count === 0 && !correctedPresent) {
     if (row.presence_state === 'completed' || row.presence_state === 'on_duty') {
       return 'verified'
     }

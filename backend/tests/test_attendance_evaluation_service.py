@@ -252,7 +252,7 @@ def test_earliest_in_stays_when_a_later_in_reopens_the_duty(db_session):
     assert active is not None and active.presence_state == "on_duty"
     assert active.first_in_at == first_in.replace(tzinfo=None)
     assert active.final_out_at is None
-    assert active.late_minutes == 1
+    assert active.late_minutes == 0
 
     _punch(db_session, case, event_id="final-out", at=SHIFT_END, direction="out")
     completed = evaluate_case(db_session, case.id, evaluated_at=SHIFT_END)

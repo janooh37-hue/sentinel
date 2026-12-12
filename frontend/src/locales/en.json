@@ -9161,7 +9161,7 @@
       "firstIn": "First in",
       "latestIn": "Latest in",
       "finalOut": "Final out",
-      "lateMinutes": "Late minutes",
+      "lateMinutes": "Minutes after shift start",
       "earlyExitMinutes": "Early exit minutes",
       "missingCheckout": "Missing checkout",
       "reason": "Reason",

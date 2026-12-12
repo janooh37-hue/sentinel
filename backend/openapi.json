@@ -48386,6 +48386,18 @@
             "format": "date-time",
             "title": "Scheduled End At"
           },
+          "early_exit_grace_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Exit Grace Minutes"
+          },
           "department_snapshot": {
             "anyOf": [
               {

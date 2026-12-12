@@ -50,6 +50,26 @@
     "expected": { "state": "verified", "minutes_past_grace": 0 }
   },
   {
+    "name": "a corrected completed pair is not unpaired because of one raw scan",
+    "now": "2026-08-19T12:00:00Z",
+    "row": {
+      "presence_state": "completed", "corrected": true, "punch_count": 1, "late_minutes": 30, "grace_minutes": 30,
+      "absence_due_at": null, "judgment_due_at": "2026-08-19T11:00:00Z",
+      "on_leave": false, "leave_kind": null
+    },
+    "expected": { "state": "verified", "minutes_past_grace": 0 }
+  },
+  {
+    "name": "a corrected late arrival counts even without device scans",
+    "now": "2026-08-19T12:00:00Z",
+    "row": {
+      "presence_state": "completed", "corrected": true, "punch_count": 0, "late_minutes": 31, "grace_minutes": 30,
+      "absence_due_at": null, "judgment_due_at": "2026-08-19T11:00:00Z",
+      "on_leave": false, "leave_kind": null
+    },
+    "expected": { "state": "late", "minutes_past_grace": 1 }
+  },
+  {
     "name": "corrected absence outranks a late unpaired punch",
     "now": "2026-08-19T12:00:00Z",
     "row": {

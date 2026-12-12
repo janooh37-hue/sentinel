@@ -435,13 +435,13 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                           </select>
                         </label>
                       </div>
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid gap-3">
                         {([
                           ['correction-first-in', 'firstInAt', 'firstIn'],
                           ['correction-latest-in', 'latestInAt', 'latestIn'],
                           ['correction-final-out', 'finalOutAt', 'finalOut'],
                         ] as const).map(([id, field, label]) => (
-                          <label key={id} className="grid gap-1 text-[0.78em] font-medium" htmlFor={id}>
+                          <label key={id} className="grid items-center gap-1 text-[0.78em] font-medium sm:grid-cols-[1fr_2fr]" htmlFor={id}>
                             {t(`attendance.review.${label}`)}
                             <input
                               id={id}
@@ -466,7 +466,7 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                               type="number"
                               value={draft[field]}
                               onChange={(event) => setDraft({ ...draft, [field]: event.target.value })}
-                              className="h-9 rounded-md border border-input bg-surface px-2 text-sm"
+                              className="h-9 min-w-0 rounded-md border border-input bg-surface px-2 text-sm"
                             />
                           </label>
                         ))}

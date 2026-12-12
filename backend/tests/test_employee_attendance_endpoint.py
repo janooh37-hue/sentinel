@@ -34,6 +34,7 @@ from app.services import (
     employee_service,
     employee_status_history,
     perm_service,
+    workforce_dashboard_service,
     workforce_read_service,
 )
 from app.services.workforce_scope_service import (
@@ -327,13 +328,18 @@ def test_employee_days_expose_correction_aware_in_and_out(api_db, correction) ->
     assert day["first_in_at"] == (
         "2026-08-19T01:10:00Z" if correction == "none" else "2026-08-19T01:02:00Z"
     )
-    assert day["final_out_at"] == {
-        "none": "2026-08-19T09:00:00Z",
-        "different_out": "2026-08-19T08:50:00Z",
-        "clear_out": None,
-    }[correction]
+    assert (
+        day["final_out_at"]
+        == {
+            "none": "2026-08-19T09:00:00Z",
+            "different_out": "2026-08-19T08:50:00Z",
+            "clear_out": None,
+        }[correction]
+    )
     assert day["corrected"] is (correction != "none")
-    assert day["early_exit_minutes"] == {"none": 0, "different_out": 4, "clear_out": None}[correction]
+    assert (
+        day["early_exit_minutes"] == {"none": 0, "different_out": 4, "clear_out": None}[correction]
+    )
 
 
 @pytest.mark.parametrize("direction", ["out", "unknown"])
@@ -420,6 +426,16 @@ def test_legacy_overnight_absence_is_hidden_in_register_and_month_until_end(
     sync.fresh_through = now
     api_db.commit()
     assert projected_states() == [("absent", True)] * 2
+    detail = client.get(f"/api/v1/workforce/attendance/cases/{case.id}").json()
+    assert detail["effective"]["presence_state"] == "absent"
+    assert detail["early_exit_grace_minutes"] == 30
+    scope = resolve_workforce_scope(api_db, fixture.admin)
+    exceptions = workforce_read_service.list_exceptions(
+        api_db, scope=scope, operational_date=DAY, presence="absent"
+    )
+    assert case.id in {item["case_id"] for item in exceptions}
+    roster = workforce_read_service.list_roster(api_db, scope=scope, operational_date=DAY)
+    assert next(row for row in roster if row["shift_code"] == "night")["presence_state"] == "absent"
 
     now = just_before_end
     sync.fresh_through = just_before_end
@@ -528,6 +544,26 @@ def test_departure_effective_date_does_not_remove_earlier_duty(
     )
 
 
+def test_self_absence_uses_the_verified_feed_after_the_original_revision(api_db) -> None:
+    day = DAY - timedelta(days=1)  # Crew 2 has one noon shift, ending at 21:00.
+    fixture = build_attendance_day(api_db, operational_date=day, posts=[("Gate 1", 1)])
+    (case,) = fixture.cases
+    evaluation = api_db.scalar(
+        select(AttendanceEvaluation).where(AttendanceEvaluation.attendance_case_id == case.id)
+    )
+    evaluation.sync_fresh_through = case.scheduled_start_at + timedelta(hours=1)
+    api_db.commit()
+    snapshot = workforce_dashboard_service.get_workforce_snapshot(
+        api_db,
+        scope=resolve_workforce_scope(api_db, fixture.admin),
+        self_employee_id=case.employee_id,
+        include_aggregate=False,
+        now=local(day, time(22)),
+    ).value
+    assert snapshot["self"]["presence_state"] == "absent"
+    assert evaluation.sync_fresh_through < case.scheduled_end_at
+
+
 def test_editing_duty_unit_keeps_started_duty_and_raw_punches(
     api_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -576,7 +612,9 @@ def test_confirmed_early_checkout_uses_policy_before_window_closes(api_db, out_l
     case = next(case for case in fixture.cases if case.shift_code_snapshot == "morning")
     provider_person = fixture.provider_people[employee.id]
     arrival = add_punch(api_db, provider_person=provider_person, occurred_at=local(DAY, time(5)))
-    departure = add_punch(api_db, provider_person=provider_person, occurred_at=local(DAY, out_local))
+    departure = add_punch(
+        api_db, provider_person=provider_person, occurred_at=local(DAY, out_local)
+    )
     arrival.direction = "in"
     departure.direction = "out"
     api_db.flush()

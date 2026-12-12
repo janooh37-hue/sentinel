@@ -21,9 +21,7 @@ from sqlalchemy.orm import Session
 from app.core import leave_lifecycle
 from app.core.attendance_verdict import (
     arrival_offset_minutes,
-    automatic_absence_override,
     early_checkout_minutes,
-    freshness_covers_end,
     is_attendance_unit,
 )
 from app.db.models import AppSetting, Employee, Leave
@@ -50,6 +48,7 @@ from app.services import (
     attendance_policy,
     attendance_profile_service,
     workforce_leave,
+    workforce_read_service,
 )
 from app.services.attendance_roster_query import (
     AttendanceDuty,
@@ -422,16 +421,12 @@ def _leave_composition(db: Session, *, scope: Any, operational_date: date) -> di
 
 
 def _self_punch_bounds(
-    db: Session, case: AttendanceCase, policy: WorkAttendancePolicy | None
+    db: Session,
+    case: AttendanceCase,
+    policy: WorkAttendancePolicy | None,
+    person: workforce_read_service.PunchSource | None,
 ) -> tuple[datetime | None, datetime | None]:
     """Use the register's policy/profile window and non-stealing assignment rule."""
-    person = db.scalar(
-        select(AttendanceProviderPerson).where(
-            AttendanceProviderPerson.employee_id == case.employee_id,
-            AttendanceProviderPerson.mapping_state == "verified",
-            AttendanceProviderPerson.active.is_(True),
-        )
-    )
     if person is None or policy is None:
         return None, None
     profile = attendance_profile_service.profile_for(
@@ -447,7 +442,7 @@ def _self_punch_bounds(
             AttendancePunchAssignment.punch_id == AttendancePunch.id,
         )
         .where(
-            AttendancePunch.provider_person_id == person.id,
+            AttendancePunch.provider_person_id == person.person_id,
             AttendancePunch.occurred_at >= start,
             AttendancePunch.occurred_at <= end,
             or_(
@@ -499,33 +494,12 @@ def _self_block(
         }
     latest = _latest_evaluations(db, [case.id]).get(case.id)
     adjustment = attendance_correction_service.active_corrections(db, [case.id]).get(case.id)
-    effective = (
-        attendance_correction_service.overlay(
-            {
-                "presence_state": latest.presence_state,
-                "reason_code": latest.reason_code,
-                "first_in_at": latest.first_in_at,
-                "final_out_at": latest.final_out_at,
-                "early_exit_minutes": latest.early_exit_minutes,
-            },
-            adjustment,
-        )
-        if latest is not None
-        else None
-    )
-    if effective is not None and adjustment is None and effective["presence_state"] == "absent":
-        assert latest is not None
-        override = automatic_absence_override(
-            case.scheduled_end_at,
-            now=as_of_naive,
-            absence_verifiable=freshness_covers_end(
-                case.scheduled_end_at, latest.sync_fresh_through
-            ),
-        )
-        if override is not None:
-            effective["presence_state"], effective["reason_code"] = override
     policy = attendance_policy.policy_for_case(db, case)
-    first_at, last_at = _self_punch_bounds(db, case, policy)
+    source = workforce_read_service.verified_punch_sources(db, {employee_id}).get(employee_id)
+    effective = workforce_read_service.effective_evaluation_values(
+        latest, adjustment, case=case, now=as_of_naive, policy=policy, source=source
+    )
+    first_at, last_at = _self_punch_bounds(db, case, policy, source)
     early = effective["early_exit_minutes"] if effective else None
     if effective and adjustment is not None:
         late = effective["late_minutes"]
