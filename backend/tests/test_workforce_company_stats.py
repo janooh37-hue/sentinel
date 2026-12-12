@@ -235,22 +235,26 @@ def test_filter_uses_snapshot_and_keeps_comparison_and_transfer(
     first.duty_unit_snapshot = "Alpha"
     _case(api_db, first, first.employee_id, date(2026, 8, 18), "Beta")
     _case(api_db, first, first.employee_id, END, "Beta")
+    third = _employee(api_db, "G-GAMMA")
+    _case(api_db, first, third.id, START, "Gamma")
+    _case(api_db, first, third.id, END, "Gamma")
+    _case(api_db, first, third.id, date(2026, 8, 14), "Gamma")
+    _case(api_db, first, third.id, date(2026, 8, 15), "Gamma")
     unassigned = _employee(api_db, "G-UNASSIGNED")
     _case(api_db, first, unassigned.id, START, None)
     _case(api_db, first, unassigned.id, END, "  ")
     _case(api_db, first, unassigned.id, date(2026, 8, 14), None)
     _case(api_db, first, unassigned.id, date(2026, 8, 15), "  ")
-    _finish_punch_sync(api_db, unassigned.id)
+    _finish_punch_sync(api_db, third.id, unassigned.id)
     api_db.commit()
 
     data = _stats(admin_client, duty_unit="Beta")
-    alpha, beta, other = data["companies"]
-    assert [(r["key"], r["totals"]["duties_scheduled"]) for r in (alpha, beta, other)] == [
+    alpha, beta, gamma = data["companies"]
+    assert [(r["key"], r["totals"]["duties_scheduled"]) for r in (alpha, beta, gamma)] == [
         ("Alpha", 1),
         ("Beta", 2),
-        ("__unassigned__", 2),
+        ("Gamma", 2),
     ]
-    assert other["duty_unit"] is None
     assert data["overall"]["strength"] == 2  # Do not double-count the transferee.
     assert data["overall"]["absence"] == {"days": 5, "episodes": 2}
     assert alpha["ratio"]["absence"] == pytest.approx(0.6)
@@ -266,11 +270,11 @@ def test_filter_uses_snapshot_and_keeps_comparison_and_transfer(
 
     unassigned_data = _stats(admin_client, duty_unit="__unassigned__")
     assert unassigned_data["companies"] == data["companies"]
-    assert unassigned_data["summary"]["current"]["duties_scheduled"] == 2
-    assert unassigned_data["summary"]["previous"]["duties_scheduled"] == 2
-    assert _stats(admin_client, duty_unit="  ")["summary"]["previous"]["duties_scheduled"] == 0
-    assert unassigned_data["ranking"]["order"]["score"] == [unassigned.id]
-    assert unassigned_data["ranking"]["rows"][0]["transfer"] is None
+    assert unassigned_data["summary"]["current"]["duties_scheduled"] == 0
+    assert unassigned_data["summary"]["previous"]["duties_scheduled"] == 0
+    assert unassigned_data["ranking"]["order"]["score"] == []
+    gamma_data = _stats(admin_client, duty_unit="Gamma")
+    assert gamma_data["summary"]["previous"]["duties_scheduled"] == 2
 
 
 def test_filtered_ranking_shows_the_transfer_touching_the_selected_company(
@@ -313,14 +317,15 @@ def test_company_selection_and_workbook_share_natural_company_order(
         "الدوام الرسمي",
         "مجموعة الدعم",
     ]
-    seed = _seed_case(api_db)  # Null duty unit sorts last, regardless of insertion order.
+    seed = _seed_case(api_db)
+    seed.duty_unit_snapshot = None  # The unassigned case is not a company in the report.
     for index, unit in enumerate(reversed(ordered)):
         employee = _employee(api_db, f"G-SORT-{index}")
         _case(api_db, seed, employee.id, START, unit)
     api_db.commit()
 
     data = _stats(admin_client, duty_unit="السرية الثانية")
-    assert [row["key"] for row in data["companies"]] == [*ordered, "__unassigned__"]
+    assert [row["key"] for row in data["companies"]] == ordered
 
     response = admin_client.get(
         EXPORT_PATH,
@@ -330,7 +335,6 @@ def test_company_selection_and_workbook_share_natural_company_order(
     workbook = load_workbook(BytesIO(response.content))
     assert [cell.value for cell in workbook["Companies"]["A"][1:]] == [
         *ordered,
-        "Unassigned",
         "Total",
     ]
 
@@ -751,7 +755,7 @@ def test_series_is_weekly_for_short_periods_and_monthly_with_clipped_edges(
     api_db: Session, admin_client: TestClient
 ) -> None:
     first = _seed_case(api_db)
-    _case(api_db, first, first.employee_id, END, None)
+    _case(api_db, first, first.employee_id, END, first.duty_unit_snapshot)
     _finish_punch_sync(api_db)
     api_db.commit()
     weekly = _stats(admin_client, date(2026, 8, 12), END)
@@ -977,14 +981,14 @@ def test_company_status_starts_at_thirty_due_duties_not_thirty_scheduled(
 def test_employee_tier_starts_at_three_events(api_db: Session, admin_client: TestClient) -> None:
     seed = _seed_case(api_db)
     two = _employee(api_db, "G-TWO")
-    _case(api_db, seed, two.id, START, None)
+    _case(api_db, seed, two.id, START, seed.duty_unit_snapshot)
     for day in (START + timedelta(days=1), END):
-        _case(api_db, seed, seed.employee_id, day, None)
-    _case(api_db, seed, two.id, END, None)
+        _case(api_db, seed, seed.employee_id, day, seed.duty_unit_snapshot)
+    _case(api_db, seed, two.id, END, seed.duty_unit_snapshot)
     _finish_punch_sync(api_db, two.id)
     for index in range(2):
         person = _employee(api_db, f"G-ON-TIME-{index}")
-        case = _case(api_db, seed, person.id, START, None)
+        case = _case(api_db, seed, person.id, START, seed.duty_unit_snapshot)
         api_db.add(
             AttendanceEvaluation(
                 attendance_case_id=case.id,

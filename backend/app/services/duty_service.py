@@ -35,6 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ValidationFailedError
+from app.core.attendance_verdict import is_attendance_unit
 from app.db.models import Employee, User
 from app.db.workforce_models import DUTY_DEPARTURE_EVENT_TYPES, DutyAssignmentEvent
 from app.schemas.duty import DutyTransferMove, DutyTransferResult
@@ -65,7 +66,7 @@ _SPACER = "<p>&nbsp;</p>"
 
 
 def _event_hierarchy(
-    employee: Employee, unit: str | None, post: str | None
+    department: str | None, unit: str | None, post: str | None
 ) -> tuple[str | None, str | None, str | None]:
     """Return a hierarchy-prefix-safe snapshot for a duty event.
 
@@ -75,7 +76,7 @@ def _event_hierarchy(
     dropped, because that is not a hierarchy path.
     """
 
-    department = (employee.department or "").strip() or None
+    department = (department or "").strip() or None
     unit = (unit or "").strip() or None
     post = (post or "").strip() or None
     return department, unit, post if unit is not None else None
@@ -85,6 +86,7 @@ def _record_assignment_event(
     db: Session,
     *,
     employee: Employee,
+    to_department: str | None,
     to_unit: str | None,
     to_post: str | None,
     event_type: str,
@@ -99,9 +101,9 @@ def _record_assignment_event(
     """
 
     from_department, from_unit, from_post = _event_hierarchy(
-        employee, employee.duty_unit, employee.duty_post
+        employee.department, employee.duty_unit, employee.duty_post
     )
-    to_department, event_unit, event_post = _event_hierarchy(employee, to_unit, to_post)
+    to_department, event_unit, event_post = _event_hierarchy(to_department, to_unit, to_post)
     if event_unit is None:
         to_department = None
     db.add(
@@ -137,6 +139,33 @@ def _enqueue_assignment_reevaluation(
         reason_code="DUTY_ASSIGNMENT_CHANGED",
         now=datetime.now(UTC),
     )
+
+
+def record_attendance_unit_change(
+    db: Session,
+    *,
+    employee: Employee,
+    to_department: str | None,
+    to_unit: str | None,
+    to_post: str | None,
+    actor_user_id: int,
+    effective_at: datetime,
+) -> None:
+    """Journal roster entry/exit edits even when crew reconciliation has no destination."""
+    if is_attendance_unit(employee.duty_unit) == is_attendance_unit(to_unit):
+        return
+    _record_assignment_event(
+        db,
+        employee=employee,
+        to_department=to_department,
+        to_unit=to_unit,
+        to_post=to_post,
+        actor_user_id=actor_user_id,
+        effective_at=effective_at,
+        event_type="manual_change",
+        reason=None,
+    )
+    _enqueue_assignment_reevaluation(db, employee_id=employee.id, effective_at=effective_at)
 
 
 def apply_status_change(
@@ -177,6 +206,7 @@ def apply_status_change(
         _record_assignment_event(
             db,
             employee=employee,
+            to_department=None,
             to_unit=None,
             to_post=None,
             event_type=(
@@ -208,6 +238,7 @@ def apply_status_change(
         _record_assignment_event(
             db,
             employee=employee,
+            to_department=employee.department,
             to_unit=departure.from_unit,
             to_post=departure.from_post,
             event_type=EVENT_REINSTATEMENT,
@@ -331,6 +362,7 @@ def transfer(
             _record_assignment_event(
                 db,
                 employee=emp,
+                to_department=emp.department,
                 to_unit=to_unit,
                 to_post=to_post,
                 event_type="initial_placement",
@@ -367,6 +399,7 @@ def transfer(
         _record_assignment_event(
             db,
             employee=emp,
+            to_department=emp.department,
             to_unit=to_unit,
             to_post=to_post,
             event_type="transfer",

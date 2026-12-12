@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.book_text import normalize_ar
-from app.core.clock import organization_today
+from app.core.clock import organization_today, utcnow
 from app.db.models import Employee, EmployeeFormerId, Leave, Violation
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import (
@@ -1185,6 +1185,21 @@ def update_employee(
             **event,
         )
 
+    if (
+        "duty_unit" in data
+        and actor_user_id is not None
+        and old_status in WORKING_STATUSES
+        and final_status in WORKING_STATUSES
+    ):
+        duty_service.record_attendance_unit_change(
+            db,
+            employee=row,
+            to_department=data.get("department", row.department),
+            to_unit=data["duty_unit"],
+            to_post=data.get("duty_post", row.duty_post),
+            actor_user_id=actor_user_id,
+            effective_at=utcnow(),
+        )
     for k, v in data.items():
         setattr(row, k, v)
     # After the patch so a re-sent duty_unit cannot undo the departure's clear.

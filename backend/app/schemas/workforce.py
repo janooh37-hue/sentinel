@@ -408,6 +408,7 @@ class AttendanceDayRowRead(RosterRowRead):
     grace_minutes: int | None = Field(default=None, ge=0)
     #: The evaluated (or corrected) departure; None while undetermined.
     final_out_at: datetime | None = None
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     #: The excusing leave behind ``LEAVE_*`` reason codes: its class and the
     #: English half of its stored type (for example "Duty Leave").
     leave_kind: LeaveKind | None = None
@@ -659,6 +660,7 @@ class EmployeeAttendanceDayRead(ORMBase):
     #: Same effective arrival and departure as on ``AttendanceDayRowRead``.
     first_in_at: datetime | None = None
     final_out_at: datetime | None = None
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     corrected: bool = False
 
 

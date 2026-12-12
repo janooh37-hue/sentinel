@@ -37,7 +37,11 @@ def _seed_case(
     db_session, *, employee_id: str = "G-ATT-1", status: str = "Active"
 ) -> AttendanceCase:
     employee = Employee(
-        id=employee_id, name_en="Attendance Tester", name_ar="مختبر الحضور", status=status
+        id=employee_id,
+        name_en="Attendance Tester",
+        name_ar="مختبر الحضور",
+        status=status,
+        duty_unit="Gate 1",
     )
     actor = User(
         email=f"{employee_id.lower()}@attendance.test",
@@ -125,6 +129,7 @@ def _seed_case(
         crew_code_snapshot=crew.code,
         crew_name_snapshot="Alpha",
         shift_code_snapshot=shift.code,
+        duty_unit_snapshot=employee.duty_unit,
         scheduled_start_at=SHIFT_START,
         scheduled_end_at=SHIFT_END,
         operational_date=date(2026, 8, 17),

@@ -22,6 +22,7 @@ from app.core import leave_lifecycle
 from app.core.attendance_verdict import (
     AWAITING_SHIFT_END,
     NON_ATTENDANCE_SHIFT_CODES,
+    early_checkout_minutes,
     freshness_covers_end,
 )
 from app.db.models import Employee, Leave
@@ -46,9 +47,8 @@ from app.schemas.employee import WORKING_STATUSES
 from app.services import attendance_policy, attendance_profile_service
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
 
-# v5 asserts absence at shift end, independently of arrival grace and the
-# later checkout window, and preserves a known departure even when In is missing.
-ALGORITHM_VERSION = "workforce-attendance-v5"
+# v6 also scores a confirmed early departure before the checkout window closes.
+ALGORITHM_VERSION = "workforce-attendance-v6"
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.lower() for s in WORKING_STATUSES)
 
 
@@ -263,9 +263,13 @@ def _derive_result(
     if mapping is None:
         result.update(presence_state="unknown", reason_code=mapping_reason)
         return result
-    if latest_in is None and final_out is not None:
-        result.update(presence_state="unknown", reason_code="PUNCH_SEQUENCE_INVALID")
-        return result
+    if final_out is not None:
+        result["early_exit_minutes"] = early_checkout_minutes(
+            scheduled_end, final_out.occurred_at, policy.early_exit_grace_minutes
+        )
+        if latest_in is None:
+            result.update(presence_state="unknown", reason_code="PUNCH_SEQUENCE_INVALID")
+            return result
 
     checkout_boundary = scheduled_end + timedelta(minutes=policy.match_after_minutes)
     fresh_for_checkout = fresh is not None and fresh >= checkout_boundary
@@ -282,7 +286,6 @@ def _derive_result(
         return result
 
     grace_boundary = scheduled_start + timedelta(minutes=policy.grace_minutes)
-    early_boundary = scheduled_end - timedelta(minutes=policy.early_exit_grace_minutes)
 
     if last_directional is None:
         # This site's terminals report punch_state 255 for every event, so order
@@ -311,16 +314,16 @@ def _derive_result(
             result["first_in_at"] = None
             result["latest_in_at"] = None
             result["final_out_at"] = _as_db_utc(first.occurred_at)
-            result["early_exit_minutes"] = _ceil_positive_minutes(
-                early_boundary - _as_utc(first.occurred_at)
+            result["early_exit_minutes"] = early_checkout_minutes(
+                scheduled_end, first.occurred_at, policy.early_exit_grace_minutes
             )
             result.update(presence_state="completed", reason_code="PUNCH_OUT_ONLY_INFERRED")
             return result
         result["late_minutes"] = _ceil_positive_minutes(_as_utc(first.occurred_at) - grace_boundary)
         if last is not first:
             result["final_out_at"] = _as_db_utc(last.occurred_at)
-            result["early_exit_minutes"] = _ceil_positive_minutes(
-                early_boundary - _as_utc(last.occurred_at)
+            result["early_exit_minutes"] = early_checkout_minutes(
+                scheduled_end, last.occurred_at, policy.early_exit_grace_minutes
             )
         elif policy.require_checkout:
             result["missing_checkout"] = True
@@ -334,10 +337,6 @@ def _derive_result(
         if settled and not fresh_for_checkout:
             result.update(presence_state="unknown", reason_code="SYNC_STALE")
             return result
-        if settled:
-            result["early_exit_minutes"] = _ceil_positive_minutes(
-                early_boundary - _as_utc(final_out.occurred_at)
-            )
         result.update(presence_state="completed", reason_code="PUNCH_OUT_RECORDED")
         return result
 
