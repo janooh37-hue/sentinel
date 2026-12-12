@@ -5653,18 +5653,13 @@
     "savedToast": "Settings saved",
     "navigation": {
       "categories": "Settings categories",
-      "controls": "Settings controls",
-      "personal": "Personal",
-      "operations": "Operations",
+      "search": "Find a setting",
+      "noMatches": "No matching settings. Try another term.",
+      "loadError": "Couldn’t load these settings.",
       "administration": "Administration",
       "profile": "My profile",
       "documents": "Documents",
-      "communications": "Communications",
-      "peopleAccess": "People & access",
-      "application": "Application",
-      "system": "System",
-      "controlsCount_one": "{{count}} control available",
-      "controlsCount_other": "{{count}} controls available"
+      "communications": "Communications"
     },
     "account": {
       "title": "Your account",
@@ -5681,8 +5676,6 @@
       "title": "Application behavior",
       "description": "Crash reporting and diagnostics.",
       "hint": "Use the Aa slider and the moon/sun toggle in the top bar to customize the display.",
-      "sentryLabel": "Share crash reports (Sentry)",
-      "sentryHint": "Helps improve stability. No personal data is sent.",
       "theme": "Theme",
       "themeLight": "Light",
       "themeDark": "Dark",
@@ -5693,16 +5686,14 @@
       "fontLg": "Large"
     },
     "smsAutosend": {
-      "label": "Auto-send SMS on form generation",
-      "hint": "When on, generating a service form texts the employee automatically."
+      "label": "Automatic employee messages",
+      "confirm": "Enable automatic employee messages?",
+      "enable": "Enable messages",
+      "hint": "Send WhatsApp or SMS notifications for service forms, approvals, leave decisions and changes, and reminders before leave ends."
     },
     "defaults": {
       "title": "Defaults",
       "description": "Defaults applied when generating documents.",
-      "stampStyle": "Default stamp style",
-      "stampHeader": "Header Text",
-      "stampBoldTopRight": "Bold Top-Right",
-      "stampWatermark": "Watermark",
       "defaultManager": "Default manager",
       "inmateReportApprovalManager": "Inmate report approval manager"
     },
@@ -5748,6 +5739,7 @@
     "system": {
       "title": "System",
       "description": "Diagnostic information and update check.",
+      "loadError": "Couldn’t load system information.",
       "version": "Version",
       "database": "Database",
       "logFile": "Log file",
@@ -5765,6 +5757,10 @@
       "title": "Advanced",
       "description": "Administrator-only options.",
       "adminGate": "Admin gate",
+      "createKey": "Enabling the admin gate creates the admin key file on the server.",
+      "removeKey": "Disabling the admin gate deletes the admin key file from the server.",
+      "enable": "Enable gate",
+      "disable": "Disable gate",
       "adminGateEnabled": "Enabled",
       "adminGateOnToast": "Admin gate enabled",
       "adminGateOffToast": "Admin gate disabled",
