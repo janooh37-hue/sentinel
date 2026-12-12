@@ -399,6 +399,45 @@ describe('AttendanceTab', () => {
     expect(screen.getByText('Daily total').nextElementSibling).toHaveTextContent('01:45')
   })
 
+  it('updates an overdue month-end duty until the delayed checkout arrives', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-08-31T11:01:00Z'))
+    const delayed = day({
+      operational_date: '2026-08-31', presence_state: 'unknown', reason_code: 'SYNC_STALE',
+      punch_count: 1, punches: [{ occurred_at: '2026-08-31T00:52:00Z', device_name: 'Gate' }],
+    })
+    getEmployeeAttendance.mockResolvedValueOnce({ days: [delayed] }).mockResolvedValue({
+      days: [day({ operational_date: '2026-08-31', final_out_at: '2026-08-31T09:06:00Z' })],
+    })
+    renderTab()
+    const cell = (await screen.findAllByTestId('attendance-month-cell'))[30]
+    expect(cell).toHaveAccessibleName(/Out —.*Total —/)
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    await waitFor(() => expect(cell).toHaveAccessibleName(/Out 13:06.*Total 08:14/))
+    expect(screen.getByText('Monthly total').nextElementSibling).toHaveTextContent('08:14')
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+    expect(getEmployeeAttendance).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits for delayed absence coverage without repeatedly fetching old unresolved duties', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-09-01T01:00:00Z'))
+    const missing = { punch_count: 0, punches: [], presence_state: 'unknown', absence_verifiable: false }
+    const old = day({ ...missing, operational_date: '2026-08-01' })
+    const recent = day({ ...missing, operational_date: '2026-08-31' })
+    getEmployeeAttendance.mockResolvedValueOnce({ days: [old, recent] }).mockResolvedValue({
+      days: [old, { ...recent, absence_verifiable: true }],
+    })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    expect(cells[30]).toHaveAttribute('data-outcome', 'pending')
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    await waitFor(() => expect(cells[30]).toHaveAttribute('data-outcome', 'absent'))
+    expect(cells[0]).toHaveAttribute('data-outcome', 'pending')
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+    expect(getEmployeeAttendance).toHaveBeenCalledTimes(2)
+  })
+
   it('ticks active elapsed separately from completed hours and judges no-shows only at shift end', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime(new Date('2026-08-19T03:01:00Z'))

@@ -145,6 +145,17 @@ export function AttendanceTab(props: Props): React.JSX.Element {
   )
 }
 
+function needsAttendanceRefresh(day: EmployeeAttendanceDay, now: number): boolean {
+  const due = parseInstant(day.judgment_due_at ?? day.scheduled_end_at)
+  if (due === null) return false
+  if (due > now) return true
+  if (day.corrected || day.presence_state === 'excused_leave') return false
+  // The matching window can close before BioTime catches up. Give unresolved
+  // shifts another day, including an overnight shift in the previous month.
+  if (now - due >= 24 * 60 * 60_000) return false
+  return day.punch_count > 0 ? outAt(day) === null : !day.absence_verifiable
+}
+
 function AttendanceTabContent({
   employeeId,
   employeeName,
@@ -164,9 +175,10 @@ function AttendanceTabContent({
   const query = useQuery({
     queryKey: ['employee-attendance', employeeId, bounds.from, bounds.to] as const,
     queryFn: () => api.getEmployeeAttendance(employeeId, { from_date: bounds.from, to_date: bounds.to }),
-    refetchInterval: (query) => query.state.data?.days.some((day) =>
-      (parseInstant(day.judgment_due_at ?? day.scheduled_end_at) ?? 0) > Date.now(),
-    ) ? 60_000 : false,
+    refetchInterval: (query) => {
+      const now = Date.now()
+      return query.state.data?.days.some((day) => needsAttendanceRefresh(day, now)) ? 60_000 : false
+    },
     enabled: allowed,
     staleTime: 60_000,
   })
