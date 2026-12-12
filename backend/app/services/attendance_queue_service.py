@@ -16,7 +16,7 @@ from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluationQueue,
 )
-from app.services.attendance_policy import policy_for_case
+from app.services.attendance_policy import max_approved_policy_offsets, policy_for_case
 
 MAX_QUEUE_WINDOW = timedelta(days=31)
 MAX_QUEUE_REASONS = 32
@@ -129,16 +129,17 @@ def enqueue_evaluation(
 def enqueue_freshness_boundary_crossings(
     db: Session,
     *,
-    employee_id: str,
     previous_fresh_through: datetime | None,
     fresh_through: datetime | None,
     now: datetime,
+    employee_id: str | None = None,
 ) -> list[AttendanceEvaluationQueue]:
     """Queue every case whose decision boundary newly became knowable.
 
     A successful empty provider page can cross the same boundaries as a page
     with events; this makes absence and checkout decisions durable rather than
-    dependent on a later event arriving.
+    dependent on a later event arriving.  ``employee_id`` limits the work to one
+    employee; ``None`` covers every employee.
     """
     if fresh_through is None:
         return []
@@ -147,11 +148,28 @@ def enqueue_freshness_boundary_crossings(
     if previous is not None and current <= previous:
         return []
 
+    # Every boundary and the policy-missing activity test need the case to have
+    # started by `current`.  After a first sync, a boundary must also fall after
+    # `previous`: the latest one is at most start + the largest absence offset or
+    # end + the largest checkout offset of any approved policy, so cases outside
+    # both bounds cannot cross and are never loaded.  Survivors are still decided
+    # below with their own policy.
+    candidates = select(AttendanceCase).where(AttendanceCase.scheduled_start_at <= current)
+    if employee_id is not None:
+        candidates = candidates.where(AttendanceCase.employee_id == employee_id)
+    if previous is not None:
+        max_absence_after, max_match_after = max_approved_policy_offsets(db)
+        candidates = candidates.where(
+            or_(
+                AttendanceCase.scheduled_start_at > previous - timedelta(minutes=max_absence_after),
+                AttendanceCase.scheduled_end_at > previous - timedelta(minutes=max_match_after),
+            )
+        )
     queued: list[AttendanceEvaluationQueue] = []
     cases = db.scalars(
-        select(AttendanceCase)
-        .where(AttendanceCase.employee_id == employee_id)
-        .order_by(AttendanceCase.scheduled_start_at, AttendanceCase.id)
+        candidates.order_by(
+            AttendanceCase.employee_id, AttendanceCase.scheduled_start_at, AttendanceCase.id
+        )
     ).all()
     for attendance_case in cases:
         policy = policy_for_case(db, attendance_case)
@@ -183,7 +201,7 @@ def enqueue_freshness_boundary_crossings(
         queued.extend(
             enqueue_evaluation(
                 db,
-                employee_id=employee_id,
+                employee_id=attendance_case.employee_id,
                 window_start_at=_as_utc(starts_at),
                 window_end_at=_as_utc(ends_at) + timedelta(minutes=match_after),
                 reason_code="PUNCH_FRESHNESS_ADVANCED",
