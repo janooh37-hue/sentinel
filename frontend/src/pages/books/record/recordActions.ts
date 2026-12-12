@@ -112,7 +112,6 @@ export interface RecordActions {
   rebuildVehicleLetter: () => void
   emailViaOutlook: () => Promise<void>
   setUnfileOpen: (open: boolean) => void
-  fileSignedCopy: (file: File, ref: string) => Promise<void>
   replaceSignedPaper: (file: File) => Promise<unknown>
   setWordReopenTrigger: (trigger: WordReopenTrigger | null) => void
   setAdjustSigTrigger: (trigger: AdjustSignatureTrigger | null) => void

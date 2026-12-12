@@ -54,7 +54,7 @@ export function RecordToolsMenu({ book, caps, view, actions }: RecordPieceProps)
 
   const overflow = nextStep?.overflow ?? []
   const canReroute = overflow.includes('reroute')
-  const canScanSigned = overflow.includes('scanSigned')
+  const canScanSigned = caps.showFileSigned && nextStep?.primary !== 'scanSigned'
   const displayedPapers = displayedPapersOf(book, {
     isScopedRole,
     current,

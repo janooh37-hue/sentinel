@@ -1026,23 +1026,21 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTemplate, schemaReady, reviseFields])
 
-  // Persist form values on every change, debounced. Skip when no template is
-  // selected (gallery view) or when the schema hasn't loaded yet (writing
-  // empty `{}` would clobber any pre-existing draft). The attachments state
-  // rides the same draft blob under `__attachments` — it is a dep, so an
-  // attach/remove re-runs the effect and persists the merged payload too
-  // (the immediate `persist` call below covers that path; the restore effect
-  // above runs first on mount, so we never save over an unread draft).
+  // Never overwrite an unread draft while loading a schema or revising a record.
+  const draftTemplate = schemaReady && reviseBookId === null && !lastSaved ? selectedTemplate : null
+  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null) => {
+    if (!draftTemplate) return
+    saveDraft(draftTemplate, {
+      ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
+    })
+  }, [draftTemplate, operator?.id, attachmentsState])
+
   useEffect(() => {
-    if (!selectedTemplate || !schemaReady || reviseBookId !== null || lastSaved) return
+    if (!draftTemplate) return
     let timer: number | undefined
     const persist = (values: Record<string, unknown>): void => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        saveDraft(selectedTemplate, {
-          ...values, __ownerId: operator?.id, __employeeId: selectedEmployee, __attachments: attachmentsState,
-        })
-      }, 400)
+      timer = window.setTimeout(() => writeDraft(values, selectedEmployee), 400)
     }
     const subscription = form.watch((values) => {
       persist(values as Record<string, unknown>)
@@ -1057,7 +1055,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       window.clearTimeout(timer)
       subscription.unsubscribe()
     }
-  }, [selectedTemplate, schemaReady, form, attachmentsState, selectedEmployee, reviseBookId, lastSaved, operator?.id])
+  }, [draftTemplate, form, selectedEmployee, writeDraft])
 
   const handleSelectEmployee = (id: string | null): void => {
     if (id === selectedEmployee) return
@@ -1070,6 +1068,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       setSearchParams(params, { replace: true })
       if (id === employeeIdFromUrl) restart()
     } else {
+      // The first pick is not a form field. Save the current values with it
+      // before changing the selection cancels any pending field autosave.
+      writeDraft(form.getValues(), id)
       setSelectedEmployee(id)
     }
   }

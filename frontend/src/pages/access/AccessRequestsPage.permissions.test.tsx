@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -67,10 +67,10 @@ function queryClient(): QueryClient {
   })
 }
 
-function renderPage() {
+function renderPage(path = '/') {
   render(
     <QueryClientProvider client={queryClient()}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <AccessRequestsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -96,6 +96,43 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+})
+
+it('retries failed history without claiming there was no activity', async () => {
+  vi.spyOn(api, 'listAuthAudit').mockRejectedValueOnce(new Error('offline')).mockResolvedValue([])
+  renderPage()
+  await userEvent.click(screen.getByRole('tab', { name: i18n.t('access.tabs.history') }))
+  const retry = await screen.findByRole('button', { name: i18n.t('common.retry') })
+  expect(screen.queryByText(i18n.t('access.history.empty'))).toBeNull()
+  await userEvent.click(retry)
+  expect(await screen.findByText(i18n.t('access.history.empty'))).toBeVisible()
+})
+
+it('reveals the last tab on an Arabic permission-request deep link', async () => {
+  await i18n.changeLanguage('ar')
+  vi.spyOn(api, 'listPermissionRequests').mockResolvedValue([])
+  const reveal = vi.spyOn(Element.prototype, 'scrollIntoView')
+  renderPage('/access-requests?tab=permission-requests')
+  const selected = screen.getByRole('tab', { selected: true })
+  expect(selected).toHaveTextContent(i18n.t('access.permReq.tab'))
+  expect(reveal.mock.contexts).toContain(selected)
+  expect(await screen.findByText(i18n.t('access.permReq.empty'))).toBeVisible()
+})
+
+it.each(['locked', 'disabled'] as const)('explains the %s account outcome before replacing a setup password', async (status) => {
+  const target = user({ status, password_change_required: true })
+  vi.mocked(api.listAuthUsers).mockResolvedValue([target])
+  vi.spyOn(api, 'resetAuthPassword').mockResolvedValue(user())
+  renderPage()
+  await userEvent.click(screen.getByRole('tab', { name: /Blocked accounts/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Row actions' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: i18n.t('access.active.reset') }))
+  const dialog = screen.getByRole('dialog')
+  expect(dialog).toHaveTextContent(target.email)
+  expect(dialog).toHaveTextContent(i18n.t(status === 'locked' ? 'access.resetModal.unlock' : 'access.resetModal.disabled'))
+  await userEvent.type(within(dialog).getByLabelText(i18n.t('access.resetModal.label')), 'example-pass')
+  await userEvent.click(within(dialog).getByRole('button', { name: i18n.t('access.resetModal.confirm') }))
+  await waitFor(() => expect(api.resetAuthPassword).toHaveBeenCalledWith(target.id, 'example-pass'))
 })
 
 describe('UsersTable permission-editor eligibility', () => {

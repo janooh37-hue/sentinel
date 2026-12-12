@@ -8,6 +8,7 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Maximize2 } from 'lucide-react'
 import { RecordDecisionActions } from '../RecordDecisionActions'
+import { RecordPaperEdits } from '../RecordPaperEdits'
 import { DecisionReasonForm } from '../DecisionReasonForm'
 import { BookAnnotationLayer, MarkTools, MarksStepper } from '@/components/books/BookAnnotationLayer'
 import type { AnnotationKind } from '@/components/books/annotation-utils'
@@ -198,6 +199,17 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
     </span>
   ) : null
 
+  // Edits to the record's own document live with the paper controls: the desk
+  // toolbar from md up, the phone's paper row below it. Never over a scan.
+  const paperEdits =
+    !isScopedRole && !chrome.focus && !liveActive && (onGenerated || selectedPaper?.kind === 'signed') ? (
+      <RecordPaperEdits
+        variant={isMobile ? 'phone' : 'toolbar'}
+        onAdd={caps.canManageIncludedPapers && caps.has('documents.generate') ? () => actions.openOverlay('papers') : undefined}
+        word={view.state === 'pending' || action === 'review' || book?.is_word_book ? view.wordReopenTrigger : null}
+      />
+    ) : null
+
   const wordBanner = sessionBook ? (
     <div data-print-hide className="mx-auto mb-3 w-full max-w-[var(--paper-w)] shrink-0">
       <WordSessionBanner
@@ -327,6 +339,7 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
         onZoomOut={() => stepZoom(-1)}
         onFit={() => setZoom('fit')}
         onActualSize={() => setZoom(1)}
+        edits={isMobile ? null : paperEdits}
         marks={marksSlot}
         tools={toolsSlot}
         focus={chrome.focus}
@@ -335,13 +348,10 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
 
       <div
         data-record-desk
-        className="flex min-h-0 flex-1 flex-col overflow-auto px-6 py-6 [--paper-w:100%] max-md:px-3 max-md:py-3 max-md:pb-[calc(4.5rem+var(--safe-bottom))] lg:[--paper-w:760px] xl:[--paper-w:880px] min-[1920px]:[--paper-w:1000px]"
-        style={{
-          background:
-            'radial-gradient(150% 100% at 40% -10%, var(--surface) 0%, var(--surface-tinted) 70%, var(--bg) 100%)',
-        }}
+        className="flex min-h-0 flex-1 flex-col overflow-auto bg-background px-5 py-4 [--paper-w:100%] max-md:px-3 max-md:py-3 max-md:pb-[calc(4.5rem+var(--safe-bottom))] lg:[--paper-w:760px] xl:[--paper-w:880px] min-[1920px]:[--paper-w:1000px]"
       >
-        {/* phone: 44px chip row (switcher · Expand), caption, marks, armed tools */}
+        {isMobile && view.nextStep?.primary === 'finishEditing' && <div data-print-hide className="order-last h-14 shrink-0" />}
+        {/* phone: 44px chip row (switcher · Expand), caption, paper edits, marks, armed tools */}
         {hasDocument && (
           <div dir={dir} data-print-hide className="mb-2.5 flex flex-col gap-2 md:hidden">
             {papers.length > 1 ? (
@@ -358,6 +368,7 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
                 {caption.text}
               </span>
             ) : null}
+            {isMobile ? paperEdits : null}
             {marksSlot || toolsSlot ? (
               <div className="flex flex-wrap items-center gap-2">
                 {marksSlot}

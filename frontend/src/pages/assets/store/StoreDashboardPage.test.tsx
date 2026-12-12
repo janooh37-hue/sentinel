@@ -179,14 +179,27 @@ describe('Store dashboard', () => {
     vi.mocked(api.getStoreDashboard).mockResolvedValue({ ...dashboard, counts_recorded: 1, usage_ready: false, suggestion_count: 0, usage: { months: [], rows: [] }, suggestions: [], last_count_on: null, last_delivery_on: null })
     renderPage()
     expect(await screen.findByText('Needs a second count')).toBeInTheDocument()
-    expect(screen.getAllByText('1 of 2 counts recorded')).toHaveLength(2)
+    expect(screen.getByText('1 of 2 counts recorded')).toBeInTheDocument()
     expect(screen.getByText(/Monthly usage will be available after two stock counts/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Create HQ request' })).not.toBeInTheDocument()
   })
-  it('directs an empty store to the Items tab', async () => {
+  it.each([true, false])('lets only editors exit empty picking and add the first item (editable=%s)', async editable => {
+    state.editable = editable
     vi.mocked(api.listStoreItems).mockResolvedValue([])
-    renderPage()
+    const user = userEvent.setup()
+    renderPage('/holdings/store?pick=1')
     expect(await screen.findByText('No store items yet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Hand out items' })).toBeNull()
+    if (!editable) {
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull()
+      return
+    }
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(await screen.findByRole('dialog', { name: i18n.t('assets.store.items.addTitle') })).toBeInTheDocument()
+    expect(api.createStoreHandover).not.toHaveBeenCalled()
   })
   it('offers retry after a dashboard error', async () => {
     vi.mocked(api.getStoreDashboard).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(dashboard)

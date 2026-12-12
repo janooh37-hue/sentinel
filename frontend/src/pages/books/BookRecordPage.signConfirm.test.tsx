@@ -8,7 +8,7 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import i18n from 'i18next'
@@ -32,6 +32,7 @@ vi.mock('@/lib/api', async (orig) => {
       getBook: vi.fn(),
       getBookThread: vi.fn().mockResolvedValue([]),
       signBook: vi.fn(),
+      decideBook: vi.fn(),
       submitBook: vi.fn(),
       listApprovers: vi.fn().mockResolvedValue([]),
       listReviewerCandidates: vi.fn().mockResolvedValue([]),
@@ -113,6 +114,9 @@ function pendingFixture(overrides: Record<string, unknown> = {}): unknown {
     created_at: '2026-08-01T09:00:00Z',
     access_scope: 'full',
     can_write: true,
+    // The server's flags: user 7 holds the active approver step while pending.
+    can_sign: (overrides.approval_state ?? 'pending') === 'pending',
+    can_review: false,
     approval_steps: [
       { id: 1, step_order: 1, stage_label: 'Manager', assignee_user_id: 7, state: 'pending', note: null, decided_at: null, kind: 'approver' },
     ],
@@ -325,6 +329,202 @@ describe('BookRecordPage — unified sign confirmation', () => {
     await userEvent.click(confirmBtns[confirmBtns.length - 1])
 
     await waitFor(() => expect(api.signBook).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('BookRecordPage — decision authority comes from the server flags', () => {
+  const branch = { id: 1, step_order: 0, stage_label: 'branch_manager', assignee_user_id: 8, assignee_name: 'Ali', state: 'approved', note: null, kind: 'approver' }
+  const project = { id: 2, step_order: 1, stage_label: 'project_manager', assignee_user_id: 7, assignee_name: 'Me', state: 'pending', note: null, kind: 'approver' }
+  const reviewer = { id: 3, step_order: 2, stage_label: null, assignee_user_id: 7, assignee_name: 'Me', state: 'pending', note: null, kind: 'reviewer' }
+  const v1 = (steps: unknown[]): unknown[] => [{ id: 5, version_no: 1, status: 'pending', template_id: 'Administrative Leave Form', document_id: 900, created_at: '2026-08-01T09:00:00Z', approval_steps: steps }]
+
+  beforeEach(() => {
+    mockHas.mockImplementation((cap) => cap === 'books.approve')
+    vi.mocked(api.getBook).mockReset()
+    vi.mocked(api.signBook).mockReset()
+  })
+
+  it('offers no decision on the last visible revision when the server grants none', async () => {
+    // A completed grant reassigned on v1, then superseded by a v2 this reader
+    // cannot see: v1 is the last visible revision and its steps still look
+    // pending, but the server answers can_sign=false and can_review=false.
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture({
+      access_scope: 'assigned_revision',
+      can_write: false,
+      can_sign: false,
+      can_review: false,
+      selected_version_id: 5,
+      versions: v1([branch, project, reviewer]),
+    }) as never)
+    renderRecord(makeQc())
+
+    const stages = await screen.findByRole('list', { name: 'Approval stages' })
+    expect(within(stages).getByText('Project Manager')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Request changes' })).not.toBeInTheDocument()
+  })
+
+  it('closes an open confirmation when the same revision loses its signing flag', async () => {
+    const qc = makeQc()
+    const assigned = { access_scope: 'assigned_revision', can_write: false, selected_version_id: 5 }
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture(assigned) as never)
+    renderRecord(qc)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+    await screen.findByText('Sign & approve this record?')
+
+    // A newer revision the reader cannot see now supersedes v1.
+    qc.setQueryData(['books', 'detail', 48, null], pendingFixture({ ...assigned, can_sign: false }))
+
+    await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(api.signBook).not.toHaveBeenCalled()
+  })
+
+  it('lets a Report manager review through the signing flag, not as an advisory reviewer', async () => {
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture({
+      service_id: 'Report',
+      ref_number: 'REPORT-0048',
+      your_step_kind: 'reviewer',
+      versions: v1([{ ...project, stage_label: null }]),
+    }) as never)
+    vi.mocked(api.signBook).mockResolvedValue(pendingFixture({ approval_state: 'approved' }) as never)
+    renderRecord(makeQc())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark as reviewed' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Mark this report as reviewed?')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as reviewed' }))
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledExactlyOnceWith(48, 5))
+  })
+
+  it.each(['returned', 'approved'])('keeps late advisory review on a %s record without edit or approval rights', async (state) => {
+    mockHas.mockImplementation((cap) => cap === 'books.view')
+    const book = (can_review: boolean): unknown => pendingFixture({
+      approval_state: state,
+      can_write: false,
+      can_review,
+      versions: [{ ...(v1([branch, { ...project, state }, reviewer])[0] as object), status: state }],
+    })
+    vi.mocked(api.getBook).mockResolvedValue(book(true) as never)
+    const first = makeQc()
+    renderRecord(first)
+    expect(await screen.findByRole('button', { name: 'Approve as reviewed' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Request changes' })).toBeVisible()
+
+    first.setQueryData(['books', 'detail', 48, null], book(false))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Request changes' })).not.toBeInTheDocument()
+  })
+})
+
+describe('BookRecordPage — a Return/Reject reason stays bound to its revision', () => {
+  const v2 = {
+    id: 6, version_no: 2, status: 'pending', document_id: 901, template_id: 'General Book', has_fields: true,
+    pdf_url: '/api/v1/documents/901/download?format=pdf', signed_pdf_url: null, signed_source: null,
+    created_at: '2026-08-02T09:00:00Z', created_by_name: 'Operator',
+    approval_steps: [{ id: 2, step_order: 1, stage_label: 'Manager', assignee_user_id: 7, state: 'pending', note: null, decided_at: null, kind: 'approver' }],
+  }
+
+  function renderAt(qc: QueryClient, entry: string, decisionLink?: string): void {
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[entry]}>
+          <LocationProbe />
+          {decisionLink && (
+            <>
+              <Link to="/books/49">Next book</Link>
+              <Link to={decisionLink}>Open shared Reject link</Link>
+            </>
+          )}
+          <RecordDeleteProvider>
+            <Routes>
+              <Route path="/books/:id" element={<BookRecordPage />} />
+            </Routes>
+          </RecordDeleteProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  async function typeReturnReason(qc: QueryClient, decisionLink?: string): Promise<void> {
+    renderAt(qc, '/books/48', decisionLink)
+    await userEvent.click(await screen.findByRole('button', { name: 'Return for changes' }))
+    await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), 'Missing dates')
+  }
+
+  beforeEach(() => {
+    mockHas.mockImplementation((cap) => cap === 'books.approve')
+    vi.mocked(api.getBook).mockReset()
+    vi.mocked(api.decideBook).mockReset()
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
+  })
+
+  it('closes the form and drops the reason when another signable revision lands', async () => {
+    const qc = makeQc()
+    await typeReturnReason(qc)
+
+    qc.setQueryData(['books', 'detail', 48, null], pendingFixture({ versions: [v2] }))
+
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/books\/48$/))
+    await userEvent.click(screen.getByRole('button', { name: 'Return for changes' }))
+    expect(await screen.findByRole('textbox', { name: /Reason/ })).toHaveValue('')
+    expect(api.decideBook).not.toHaveBeenCalled()
+  })
+
+  it('keeps the reason through a same-revision refetch and returns that revision', async () => {
+    const qc = makeQc()
+    vi.mocked(api.decideBook).mockResolvedValue(pendingFixture({ approval_state: 'returned' }) as never)
+    await typeReturnReason(qc)
+
+    qc.setQueryData(['books', 'detail', 48, null], pendingFixture())
+    expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Missing dates')
+    const confirm = screen.getAllByRole('button', { name: 'Return for changes' })
+    await userEvent.click(confirm[confirm.length - 1]!)
+    await waitFor(() => expect(api.decideBook).toHaveBeenCalledExactlyOnceWith(48, 5, 'return', 'Missing dates'))
+  })
+
+  it.each([
+    { scenario: 'Back and navigation to a different book', bookId: 49, versionId: 6 },
+    { scenario: 'switching the action on the same revision', bookId: 48, versionId: 5 },
+  ])('does not carry a Return reason into Reject after $scenario', async ({ bookId, versionId }) => {
+    const secondBook = pendingFixture({ id: 49, ref_number: 'GS-0049', subject: 'Second synthetic book', versions: [v2], selected_version_id: 6 })
+    vi.mocked(api.getBook).mockImplementation(async (id) => (id === 49 ? secondBook : pendingFixture()) as never)
+    vi.mocked(api.decideBook).mockResolvedValue(pendingFixture({ id: bookId, approval_state: 'rejected' }) as never)
+    await typeReturnReason(makeQc(), `/books/${bookId}?action=decision&decision=reject`)
+
+    if (bookId === 49) {
+      await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument())
+      await userEvent.click(screen.getByRole('link', { name: 'Next book' }))
+      await screen.findByText('Second synthetic book')
+    }
+    await userEvent.click(screen.getByRole('link', { name: 'Open shared Reject link' }))
+
+    const reason = await screen.findByRole('textbox', { name: /Reject.*Reason/ })
+    const confirm = screen.getAllByRole('button', { name: 'Reject' }).at(-1)!
+    expect(reason).toHaveValue('')
+    expect(confirm).toBeDisabled()
+    expect(api.decideBook).not.toHaveBeenCalled()
+
+    await userEvent.type(reason, 'Fresh Reject reason')
+    await userEvent.click(confirm)
+    await waitFor(() => expect(api.decideBook).toHaveBeenCalledExactlyOnceWith(bookId, versionId, 'reject', 'Fresh Reject reason'))
+  })
+
+  it('opens a Reject form from a shared URL and rejects the revision on screen', async () => {
+    vi.mocked(api.decideBook).mockResolvedValue(pendingFixture({ approval_state: 'rejected' }) as never)
+    renderAt(makeQc(), '/books/48?action=decision&decision=reject')
+
+    await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), 'Duplicate request')
+    const confirm = screen.getAllByRole('button', { name: 'Reject' })
+    await userEvent.click(confirm[confirm.length - 1]!)
+    await waitFor(() => expect(api.decideBook).toHaveBeenCalledExactlyOnceWith(48, 5, 'reject', 'Duplicate request'))
   })
 })
 

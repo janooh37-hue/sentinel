@@ -9,7 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.clock import organization_today, utcnow
-from app.db.models import AuditLog, StoreCategory, StoreItem
+from app.db.models import (
+    AuditLog,
+    StoreBatch,
+    StoreCategory,
+    StoreHandover,
+    StoreHandoverLine,
+    StoreItem,
+)
 from app.schemas.store import StoreHandoverCreate
 from tests.test_store_api import (
     TODAY,
@@ -131,6 +138,39 @@ def test_store_handover_backdated_never_drives_later_stock_negative(
     assert response.status_code == 422
     assert _error(response)["details"] == {"item_id": item, "available": 2}
     assert editor.get("/api/v1/store/handovers").json() == []
+
+
+def test_store_backdated_removal_checks_each_later_day_until_next_count(
+    editor: TestClient, category: StoreCategory, api_db: Session
+) -> None:
+    item = _item(editor, category)["id"]
+    _deliver(editor, date(2026, 11, 1), (item, None, 10))
+    assert _dispose(editor, date(2026, 11, 14), item, None, 6).status_code == 201  # dip to 4
+    _deliver(editor, date(2026, 11, 15), (item, None, 8))
+    assert _dispose(editor, date(2026, 11, 15), item, None, 8).status_code == 201  # nets to zero
+    _deliver(editor, date(2026, 11, 16), (item, None, 5))  # back up to 9
+    assert _count(editor, date(2026, 11, 20), (item, None, 1)).status_code == 201
+    assert _dispose(editor, date(2026, 11, 20), item, None, 1).status_code == 201  # after reset
+
+    short = _handover(editor, date(2026, 11, 10), (item, 5))
+    assert _error(short)["details"] == {"item_id": item, "available": 4}
+    too_many = _dispose(editor, date(2026, 11, 10), item, None, 5)
+    assert _error(too_many)["code"] == "STORE_DISPOSAL_EXCEEDS_STOCK"
+    assert _error(too_many)["details"]["on_hand"] == 4
+    assert _handover(editor, date(2026, 11, 10), (item, 4)).status_code == 201
+
+    # A later shortfall stays negative for a Disposal and reads as none for a Handover.
+    batch_id = api_db.scalars(select(StoreBatch.id).where(StoreBatch.item_id == item)).one()
+    api_db.add(
+        StoreHandover(
+            handed_on=date(2026, 11, 17),
+            taken_by="Legacy",
+            lines=[StoreHandoverLine(batch_id=batch_id, quantity=7)],
+        )
+    )
+    api_db.commit()
+    assert _error(_dispose(editor, date(2026, 11, 10), item, None, 1))["details"]["on_hand"] == -2
+    assert _error(_handover(editor, date(2026, 11, 10), (item, 1)))["details"]["available"] == 0
 
 
 def test_store_handover_multi_short_is_atomic(editor: TestClient, category: StoreCategory) -> None:

@@ -130,23 +130,23 @@ describe('PermissionRequestsTab — decide-body contract', () => {
     })
   })
 
-  it('Test B: pick "2 h" window then Grant once → called with (1, { decision: "once", window: "2h" })', async () => {
+  it.each([['2 h', '2h'], ['7 days', 'week']])('grants temporary access for %s', async (label, window) => {
     render(
       <Wrapper>
         <PermissionRequestsTab />
       </Wrapper>,
     )
 
-    // Default window is already "2h". Click its pill to make sure it is selected.
-    const window2hBtn = await screen.findByRole('button', { name: /^2 h$/i })
-    fireEvent.click(window2hBtn)
+    const duration = await screen.findByRole('button', { name: label })
+    fireEvent.click(duration)
+    expect(duration).toHaveAttribute('aria-pressed', 'true')
 
-    const grantOnceBtn = screen.getByRole('button', { name: /grant once/i })
+    const grantOnceBtn = screen.getByRole('button', { name: /grant temporarily/i })
     fireEvent.click(grantOnceBtn)
 
     await waitFor(() => {
       expect(api.decidePermissionRequest).toHaveBeenCalledOnce()
-      expect(api.decidePermissionRequest).toHaveBeenCalledWith(1, { decision: 'once', window: '2h' })
+      expect(api.decidePermissionRequest).toHaveBeenCalledWith(1, { decision: 'once', window })
     })
   })
 
