@@ -143,7 +143,7 @@ describe('BottomTabBar', () => {
     enterEditMode('Dashboard')
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).queryByRole('button', { name: 'Approvals' })).not.toBeInTheDocument()
-    expect(within(dialog).queryByRole('button', { name: 'Scan-back' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Signed copies due' })).not.toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: 'Unread' })).not.toBeInTheDocument()
   })
 
@@ -176,7 +176,7 @@ describe('BottomTabBar', () => {
     renderDock()
 
     enterEditMode('Approvals')
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Scan-back' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Signed copies due' }))
 
     const stored = JSON.parse(localStorage.getItem(NAV_SLOTS_STORAGE_KEY) ?? '')
     expect(stored.ids[1]).toBe('sec:/employees')

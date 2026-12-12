@@ -31,6 +31,7 @@ import { useAuth } from '@/lib/authContext'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
+import { hasServiceRecordsCap, isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { useDecisionNotices } from '@/lib/useDecisionNotices'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { approvalQueueUrl, approvalRecordUrl, defaultApprovalContext } from '@/lib/approvals'
@@ -40,7 +41,7 @@ import { useAwaitingReturnCount } from '@/pages/leaves/useAwaitingReturnCount'
 import { useFlagCount } from '@/pages/ledger/outlook/useFlagCount'
 import { useScanBack } from '@/pages/scanBack/useScanBack'
 import { useScanInboxCount } from '@/pages/scanInbox/useScanInboxCount'
-import { useInboxCount } from '@/pages/books/useInboxCount'
+import { useInboxSummary } from '@/pages/books/useInboxCount'
 import {
   formatRegisterMonth,
   inmateRegisterHref,
@@ -102,6 +103,7 @@ interface BellSignals {
   canViewLedger: boolean
   canScanDocuments: boolean
   recentQuery: UseQueryResult<UnreadRecentResponse>
+  feeds: { isLoading: boolean; isError: boolean; refetch: () => void }[]
   pendingRequests: number
   newestViolationMonth: InmateAwaitingMonth | null
   awaitingViolationMonths: number
@@ -150,10 +152,12 @@ function useDefaultBellSignals(): BellSignals {
     ? (pendingQuery.data ?? []).filter((u) => u.status === 'pending').length
     : 0
 
-  const violationMonthsQuery = useInmateAwaitingClose()
-  const violationMonths = violationMonthsQuery.data?.months ?? []
-  const newestViolationMonth = newestAwaitingMonth(violationMonths)
-  const awaitingViolationMonths = violationMonthsQuery.data?.count ?? 0
+  const canOpenRegister = isQuickActionAllowed('Inmate Conduct Violations', has) &&
+    hasServiceRecordsCap('Inmate Conduct Violations', has)
+  const violationMonthsQuery = useInmateAwaitingClose(canOpenRegister)
+  const register = canOpenRegister ? violationMonthsQuery.data : undefined
+  const newestViolationMonth = newestAwaitingMonth(register?.months ?? [])
+  const awaitingViolationMonths = register?.count ?? 0
 
   const expiryQuery = useQuery({
     queryKey: ['expiry', 'summary'],
@@ -164,11 +168,16 @@ function useDefaultBellSignals(): BellSignals {
   })
   const expiryUrgent = canViewExpiry ? (expiryQuery.data?.urgent ?? 0) : 0
 
-  const awaitingReturn = useAwaitingReturnCount(canViewLeaves)
-  const scanInbox = useScanInboxCount(canScanDocuments)
-  const followUps = useFlagCount(canViewLedger)
-  const { count: scanBackCount } = useScanBack('mine', canViewBooks && canEditBooks)
-  const inboxUnread = useInboxCount(canViewBooks)
+  const returns = useAwaitingReturnCount(canViewLeaves)
+  const scans = useScanInboxCount(canScanDocuments)
+  const flags = useFlagCount(canViewLedger)
+  const scanBack = useScanBack('mine', canViewBooks && canEditBooks)
+  const scanBackCount = scanBack.count
+  const inbox = useInboxSummary(canViewBooks)
+  const awaitingReturn = canViewLeaves ? returns.data?.count ?? 0 : 0
+  const scanInbox = canScanDocuments ? scans.data?.total ?? 0 : 0
+  const followUps = canViewLedger ? flags.data?.count ?? 0 : 0
+  const inboxUnread = canViewBooks ? inbox.data?.unread ?? 0 : 0
 
   // #31 — assignment-aware approvals summary. Never gated behind
   // books.approve: a review-only user's late feedback is just as actionable
@@ -179,6 +188,19 @@ function useDefaultBellSignals(): BellSignals {
   const awaitingApproval = approvalSummary?.actionable_count ?? 0
   const approvalsAvailable = isApprovalsSignalAvailable(approvalSummary)
   return {
+    // A disabled query can still have a cached error. Never retry it or
+    // disclose that feed after the user's permissions have changed.
+    feeds: [
+      approvalSummaryQuery,
+      ...(canOpenRegister ? [violationMonthsQuery] : []),
+      ...(canViewBooks ? [inbox] : []),
+      ...(scanBack.enabled ? [scanBack] : []),
+      ...(canViewLedger ? [recentQuery, flags] : []),
+      ...(isAdmin ? [pendingQuery] : []),
+      ...(canViewLeaves ? [returns] : []),
+      ...(canScanDocuments ? [scans] : []),
+      ...(canViewExpiry ? [expiryQuery] : []),
+    ],
     canViewBooks, canEditBooks, canViewLeaves, canViewLedger, canScanDocuments,
     recentQuery, pendingRequests, newestViolationMonth, awaitingViolationMonths,
     expiryUrgent, awaitingReturn, scanInbox, followUps, scanBackCount, inboxUnread,
@@ -204,6 +226,8 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     awaitingApproval = 0, approvalsAvailable = false,
   } = signals ?? {}
   const decisionsQuery = useDecisionNotices()
+  const feeds = signals ? [...signals.feeds, decisionsQuery] : [decisionsQuery]
+  const failed = feeds.filter(feed => feed.isError)
   const decisions = decisionsQuery.data?.items ?? []
   const decisionTotal = decisionsQuery.data?.total ?? 0
   const moreDecisions = Math.max(0, decisionTotal - decisions.length)
@@ -310,7 +334,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
             <h3 className="min-w-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
               {t('appBar.notifications', { defaultValue: 'Notifications' })}
             </h3>
-            {(totalUnread > 0 || decisionTotal > 0) && (
+            {!decisionsQuery.isError && !(canViewLedger && recentQuery?.isError) && (totalUnread > 0 || decisionTotal > 0) && (
               <button
                 type="button"
                 onClick={() => markAllMutation.mutate()}
@@ -321,6 +345,19 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
               </button>
             )}
           </div>
+
+          {failed.length > 0 && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 bg-warning-soft px-4 py-2 text-sm text-warning">
+              {t('nav.bell.partial')}
+              <button type="button" className="min-h-8 font-semibold underline underline-offset-2 pointer-coarse:min-h-[44px]"
+                onClick={() => {
+                  panelRef.current?.focus({ preventScroll: true })
+                  failed.forEach(feed => void feed.refetch())
+                }}>
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
 
           {/* Pending access requests (admin only) — the "missing notification" */}
           {pendingRequests > 0 && (
@@ -636,7 +673,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
           )}
 
           {/* Body */}
-          {canViewLedger && recentQuery?.isPending ? (
+          {hasNothing && feeds.some(feed => feed.isLoading) ? (
             <div className="flex flex-col gap-2 px-4 py-6">
               {Array.from({ length: 3 }).map((_, i) => (
                 <div
@@ -651,7 +688,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                 </div>
               ))}
             </div>
-          ) : hasNothing ? (
+          ) : hasNothing && failed.length ? null : hasNothing ? (
             <EmptyState
               icon={Inbox}
               animated

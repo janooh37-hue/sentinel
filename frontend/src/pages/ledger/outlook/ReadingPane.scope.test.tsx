@@ -28,6 +28,7 @@ describe('All-mail read scope', () => {
     open(owner)
     await screen.findByRole('region', { name: 'Scoped email' })
     expect(api.markLedgerEntryRead).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /ledger.outlook.(reply|forward)/ })).not.toBeInTheDocument()
   })
   it('still marks own mail read in All mail', async () => {
     open(1)

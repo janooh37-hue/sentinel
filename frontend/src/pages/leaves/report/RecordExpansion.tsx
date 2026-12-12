@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next'
 
 import { api } from '@/lib/api'
 import type { LeaveListItem, LeaveRead } from '@/lib/api'
-import { toast } from '@/lib/toast'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { Button } from '@/components/ui/button'
 
 import { SendButton } from '@/components/notify/SendButton'
@@ -23,7 +23,7 @@ import { NotifyEmployeeToggle } from '@/components/notify/NotifyEmployeeToggle'
 
 import { actionsFor, canonStatus, displayState, lifecycleGroup } from '../lifecycle'
 import { leaveApprovalEvent, useApprovalNotify } from '../approvalNotify'
-import { leaveErrorToast, useLeaveDecisionActions } from '../useLeaveDecisionActions'
+import { LEAVE_DELETE_CAP, LEAVE_EDIT_CAP, useLeaveDecisionActions } from '../useLeaveDecisionActions'
 import { NsControls } from '../NsControls'
 import { AmendLeaveDialog } from '../AmendLeaveDialog'
 import { EditLeaveDialog } from '../EditLeaveDialog'
@@ -57,6 +57,8 @@ export function RecordExpansion({
 }: RecordExpansionProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
+  const { has } = useCapabilities()
+  const canEdit = has(LEAVE_EDIT_CAP)
   const notesId = useId()
   const [notes, setNotes] = useState('')
   // Approve-only notify switch, seeded from the approval event's default.
@@ -81,7 +83,7 @@ export function RecordExpansion({
   // two-step delete confirm strip is showing, Escape backs out of the confirm
   // (the safe choice) instead of collapsing the whole expansion.
   useEffect(() => {
-    if (!onRequestClose || editOpen) return
+    if (!onRequestClose || editOpen || amendOpen || returnOpen) return
     const close = onRequestClose
     function onKey(e: KeyboardEvent): void {
       if (e.defaultPrevented) return
@@ -96,22 +98,26 @@ export function RecordExpansion({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onRequestClose, confirmDelete, editOpen])
+  }, [onRequestClose, confirmDelete, editOpen, amendOpen, returnOpen])
 
   const locale = dateLocale(i18n.language)
 
   // Lifecycle-driven actions.
   const isNs = lifecycleGroup(row.leave_type) === 'ns'
 
-  // NS needs certificate detail; editing needs notes absent from list rows.
-  const nsDetailQuery = useQuery({
+  // The register includes certificate presence; only editing needs the full notes.
+  const detail = useQuery({
     queryKey: ['leave', row.id],
     queryFn: () => api.getLeave(row.id),
-    enabled: isNs || editOpen,
+    enabled: false,
   })
+  async function openEditor(): Promise<void> {
+    const result = await detail.refetch()
+    if (result.isSuccess) setEditOpen(true)
+  }
 
-  const hasCertificate = !!nsDetailQuery.data?.certificate_path
-  const acts = actionsFor(row.leave_type, row.status, row.end_date, today, hasCertificate)
+  const hasCertificate = row.has_certificate
+  const acts = canEdit ? actionsFor(row.leave_type, row.status, row.end_date, today, hasCertificate) : []
   const hasRequestActions =
     acts.includes('approve') || acts.includes('reject') || acts.includes('cancel')
 
@@ -212,19 +218,8 @@ export function RecordExpansion({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={async () => {
-                    try {
-                      await queryClient.fetchQuery({
-                        queryKey: ['leave', row.id],
-                        queryFn: () => api.getLeave(row.id),
-                      })
-                      setEditOpen(true)
-                    } catch (err) {
-                      toast.error(...leaveErrorToast(t, err))
-                    }
-                  }}
-                  disabled={updateMutation.isPending || nsDetailQuery.isFetching}
-                  className="rounded-full"
+                  onClick={() => void openEditor()}
+                  disabled={updateMutation.isPending || detail.isFetching}
                 >
                   {t('leaves.edit.action')}
                 </Button>
@@ -263,6 +258,18 @@ export function RecordExpansion({
                   {t('leaves.report.cancel')}
                 </Button>
               )}
+            </div>
+          )}
+
+          {acts.includes('edit') && detail.isFetching && (
+            <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>
+          )}
+          {acts.includes('edit') && detail.isError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+              <p>{t('common.loadError')}</p>
+              <Button variant="secondary" size="sm" onClick={() => void openEditor()}>
+                {t('common.retry')}
+              </Button>
             </div>
           )}
 
@@ -306,6 +313,7 @@ export function RecordExpansion({
             <div className="border-t border-hairline pt-3">
               <NsControls
                 row={row}
+                canEdit={acts.includes('delay')}
                 hasCertificate={hasCertificate}
                 awaitingCert={awaitingCert}
                 onMutated={onMutated}
@@ -314,7 +322,7 @@ export function RecordExpansion({
           )}
 
           {/* delete — two-step confirm, ported from the drawer */}
-          <div className="mt-auto border-t border-hairline pt-3">
+          {has(LEAVE_DELETE_CAP) && <div className="mt-auto border-t border-hairline pt-3">
             {confirmDelete ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[0.78em] text-accent">
@@ -331,7 +339,7 @@ export function RecordExpansion({
                 </Button>
                 <Button
                   size="sm"
-                  className="rounded-full bg-accent text-white hover:bg-accent-hover"
+                  variant="destructive"
                   onClick={() => deleteMutation.mutate()}
                   disabled={deleteMutation.isPending}
                 >
@@ -348,25 +356,24 @@ export function RecordExpansion({
                 {t('common.delete')}
               </Button>
             )}
-          </div>
+          </div>}
         </div>
       </div>
     </div>
-    <ReturnFormDialog
-      open={returnOpen}
-      leave={row}
-      onOpenChange={setReturnOpen}
-      onFiled={onMutated}
-    />
-    <AmendLeaveDialog open={amendOpen} leave={row} onOpenChange={setAmendOpen} onAmended={onMutated} />
-    {nsDetailQuery.data && (
+    {acts.includes('return') && (
+      <ReturnFormDialog open={returnOpen} leave={row} onOpenChange={setReturnOpen} onFiled={onMutated} />
+    )}
+    {acts.includes('amend') && (
+      <AmendLeaveDialog open={amendOpen} leave={row} onOpenChange={setAmendOpen} onAmended={onMutated} />
+    )}
+    {acts.includes('edit') && detail.isSuccess && (
       <EditLeaveDialog
         open={editOpen}
-        leave={nsDetailQuery.data}
+        leave={detail.data}
         onOpenChange={setEditOpen}
         onEdited={() => {
           const updatedNotes = queryClient.getQueryData<LeaveRead>(['leave', row.id])?.notes ?? ''
-          if (updatedNotes !== (nsDetailQuery.data?.notes ?? '')) setNotes(updatedNotes)
+          if (updatedNotes !== (detail.data.notes ?? '')) setNotes(updatedNotes)
           onMutated()
         }}
       />

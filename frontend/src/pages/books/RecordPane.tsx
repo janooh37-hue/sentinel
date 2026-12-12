@@ -74,7 +74,7 @@ import {
   sendForApprovalLabelKey,
   shouldShowSendForApproval,
 } from '@/components/books/book-detail-drawer-utils'
-import { isApproverAssignee, myPendingReviewerStep } from '@/components/books/reviewers'
+import { myPendingReviewerStep } from '@/components/books/reviewers'
 import { BookStatusChips } from '@/components/books/BookStatusChips'
 import { RecordActionDialogs, type RecordDialogKind } from '@/components/books/RecordActionDialogs'
 import { RecordRecipientsPanel } from '@/components/books/RecordRecipientsPanel'
@@ -413,8 +413,10 @@ export function RecordPane({
     isScopedRole,
     isInmateReport,
     reporterAction: reporterAction,
-    isAssignee: isLiveCurrent && isApproverAssignee(steps, user?.id),
-    isReviewer: isLiveCurrent && myPendingReviewerStep(steps, user?.id) != null,
+    // The server's flags decide; a pending-looking step on the last visible
+    // revision is not authority (see BookRecordPage).
+    isAssignee: isLiveCurrent && actionBook.can_sign === true,
+    isReviewer: isLiveCurrent && actionBook.can_review === true && myPendingReviewerStep(steps, user?.id) != null,
     hasDocument,
     canManageIncludedPapers,
     now,

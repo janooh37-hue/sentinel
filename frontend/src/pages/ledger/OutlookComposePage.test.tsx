@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useController } from 'react-hook-form'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ApiModule from '@/lib/api'
@@ -71,17 +72,17 @@ function renderDialog(
   const onClose = vi.fn()
   const onHandedOff = vi.fn()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
-    <QueryClientProvider client={queryClient}>
-      <OutlookComposePage
-        mode={opts.mode ?? 'new'}
-        source={opts.source}
-        prefill={opts.prefill ?? {}}
-        onClose={onClose}
-        onHandedOff={onHandedOff}
-      />
-    </QueryClientProvider>,
-  )
+  const router = createMemoryRouter([{
+    path: '/',
+    element: <OutlookComposePage
+      mode={opts.mode ?? 'new'}
+      source={opts.source}
+      prefill={opts.prefill ?? {}}
+      onClose={onClose}
+      onHandedOff={onHandedOff}
+    />,
+  }])
+  render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
   return { onClose, onHandedOff }
 }
 

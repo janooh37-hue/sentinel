@@ -11596,6 +11596,8 @@ export interface components {
             text: string;
             /** Book Id */
             book_id?: number | null;
+            /** Expected Document Id */
+            expected_document_id?: number | null;
             /** File */
             file?: string | null;
             /** Mentions */

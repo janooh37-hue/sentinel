@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api, apiErrorMessage, type BookRead } from '@/lib/api'
+import { ApiError, api, apiErrorMessage, type BookRead } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 
 export type AgeGroup = 'overMonth' | 'weeks' | 'recent'
@@ -63,6 +63,9 @@ export const today = (): string => new Date().toLocaleDateString('en-CA')
 export function useScanBack(scope: 'mine' | 'all' = 'mine', visible = true): {
   books: BookRead[]
   isLoading: boolean
+  isFetching: boolean
+  isError: boolean
+  refetch: () => void
   count: number
   enabled: boolean
 } {
@@ -74,8 +77,18 @@ export function useScanBack(scope: 'mine' | 'all' = 'mine', visible = true): {
     staleTime: 30_000,
     enabled,
   })
-  const books = enabled ? (query.data ?? []) : []
-  return { books, isLoading: query.isLoading, count: books.length, enabled }
+  const denied = query.error instanceof ApiError && [401, 403].includes(query.error.status)
+  const books = enabled && !denied ? (query.data ?? []) : []
+  return {
+    books, enabled,
+    // Only the page can explain a stale list. Don't prompt anyone to file
+    // against a cached record from the dock or daily gate after a failure.
+    count: query.isError ? 0 : books.length,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    refetch: () => { if (enabled) void query.refetch() },
+  }
 }
 
 export function useFileSignedCopy(): {
@@ -129,6 +142,7 @@ export function useScanBackUpload(): {
 } {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const { has } = useCapabilities()
   const qc = useQueryClient()
   const mutation = useMutation({
     mutationFn: (file: File) => api.scanBack(file),
@@ -153,10 +167,10 @@ export function useScanBackUpload(): {
           id: toastId,
           reference: result.ref_number,
           duration: 8000,
-          action: {
+          action: has('documents.scan') ? {
             label: t('scanBack.viewInbox'),
             onClick: () => navigate('/scan-inbox'),
-          },
+          } : undefined,
         })
       }
     },
