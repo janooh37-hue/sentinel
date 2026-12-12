@@ -805,6 +805,7 @@ class AttendanceCaseRead(ORMBase):
     operational_date: date
     scheduled_start_at: datetime
     scheduled_end_at: datetime
+    early_exit_grace_minutes: int | None = Field(default=None, ge=0)
     department_snapshot: str | None = None
     duty_unit_snapshot: str | None = None
     duty_post_snapshot: str | None = None
