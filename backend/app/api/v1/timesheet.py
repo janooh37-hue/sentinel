@@ -35,7 +35,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_capability
-from app.api.errors import NotFoundError, ValidationFailedError
+from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core import timesheet_xlsx
 from app.db.models import Employee, TimesheetDesignation, TimesheetRosterAssignment, User
 from app.db.session import get_db
@@ -60,6 +60,10 @@ router = APIRouter(prefix="/timesheet", tags=["timesheet"])
 
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
+#: Workbooks rendered for one sealing download before it gives up, when the month
+#: keeps changing under the render. Each attempt renders outside the write lock.
+_SEAL_ATTEMPTS = 3
+
 #: Bounds on the path, so an impossible month answers 422 instead of a 500 out of
 #: ``calendar.monthrange``. The site's records start in the 2020s.
 _MIN_YEAR = 2000
@@ -78,29 +82,10 @@ def _preflight(
 ) -> tuple[dict[str, svc.MonthGrid], int]:
     """Build both deliverables, requiring both to pass unless exporting a draft."""
 
-    grids = {sheet: svc.build_month(db, year, month, sheet=sheet) for sheet in svc.SHEETS}
-    blocking_count = sum(len(grid.blocking) for grid in grids.values())
-    if blocking_count and not allow_blocked:
-        blocking = [
-            {
-                "sheet": sheet,
-                "employee_id": issue.employee_id,
-                "kind": issue.kind,
-                "detail": issue.detail,
-                "count": issue.count,
-            }
-            for sheet, grid in grids.items()
-            for issue in grid.blocking
-        ]
-        blocked_sheets = ", ".join(
-            sorted({sheet for sheet, grid in grids.items() if grid.blocking})
-        )
-        raise ValidationFailedError(
-            "TIMESHEET_BLOCKED",
-            f"Fix the blocking issues on the following sheet(s) before downloading: {blocked_sheets}.",
-            blocking=blocking,
-        )
-    return grids, blocking_count
+    grids = svc.build_sheets(db, year, month)
+    if not allow_blocked:
+        svc.require_unblocked(grids)
+    return grids, sum(len(grid.blocking) for grid in grids.values())
 
 
 def _attachment(payload: bytes, filename: str) -> Response:
@@ -117,6 +102,13 @@ def _attachment(payload: bytes, filename: str) -> Response:
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
             "X-Content-Type-Options": "nosniff",
         },
+    )
+
+
+def _workbook(grid: svc.MonthGrid, variant: str) -> Response:
+    return _attachment(
+        timesheet_xlsx.render(grid, variant=variant),
+        timesheet_xlsx.filename_for(grid, variant=variant),
     )
 
 
@@ -296,7 +288,6 @@ def close_month(
     user: Annotated[User, Depends(require_capability("timesheet.edit"))],
     sheet: Sheet = "main",
 ) -> TimesheetGridResponse:
-    _preflight(db, year, month)
     svc.close_month(db, year, month, user_id=user.id)
     return _grid(db, year, month, sheet)
 
@@ -359,19 +350,38 @@ def export_month(
         )
     grids, blocking_count = _preflight(db, year, month, allow_blocked=force)
     grid = grids[sheet]
-    payload = timesheet_xlsx.render(grid, variant=variant)
-    response = _attachment(payload, timesheet_xlsx.filename_for(grid, variant=variant))
-    if not blocking_count:
-        svc.close_month(db, year, month, user_id=user.id)
-    elif grid.closed_at is None:
-        response.headers["X-Timesheet-Draft"] = "true"
-        log.info(
-            "Statistics draft downloaded: user_id=%s month=%04d-%02d blocking_count=%d",
-            user.id,
-            year,
-            month,
-            blocking_count,
-        )
+    response = _workbook(grid, variant)
+    if blocking_count:
+        if grid.closed_at is None:
+            response.headers["X-Timesheet-Draft"] = "true"
+            log.info(
+                "Statistics draft downloaded: user_id=%s month=%04d-%02d blocking_count=%d",
+                user.id,
+                year,
+                month,
+                blocking_count,
+            )
+        return response
+    if grid.closed_at is not None:
+        return response
+
+    # Render outside the write lock. Only return a workbook matching the winning seal.
+    held = svc.close_month(db, year, month, user_id=user.id, expected=grids)
+    attempts = 1
+    while held != grids:
+        if held[sheet].closed_at is not None:
+            return _workbook(held[sheet], variant)  # another download sealed first
+        if attempts == _SEAL_ATTEMPTS:
+            raise ConflictError(
+                "TIMESHEET_CHANGED",
+                "The month kept changing while its workbook was prepared. Download it again.",
+                year=year,
+                month=month,
+            )
+        grids = held
+        response = _workbook(grids[sheet], variant)
+        held = svc.close_month(db, year, month, user_id=user.id, expected=grids)
+        attempts += 1
     return response
 
 

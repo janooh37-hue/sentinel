@@ -84,4 +84,19 @@ def policy_for_case(
     ).first()
 
 
-__all__ = ["policy_for", "policy_for_case"]
+def max_approved_policy_offsets(db: Session) -> tuple[int, int]:
+    """Return the largest absence and checkout offsets of any approved policy, ever.
+
+    Expired and shift-specific policies count too, so the pair bounds every offset
+    :func:`policy_for_case` can resolve for any case; ``(0, 0)`` without a policy.
+    """
+    absence_after, match_after = db.execute(
+        select(
+            func.coalesce(func.max(WorkAttendancePolicy.absence_after_minutes), 0),
+            func.coalesce(func.max(WorkAttendancePolicy.match_after_minutes), 0),
+        ).where(WorkAttendancePolicy.approved_at.is_not(None))
+    ).one()
+    return absence_after, match_after
+
+
+__all__ = ["max_approved_policy_offsets", "policy_for", "policy_for_case"]

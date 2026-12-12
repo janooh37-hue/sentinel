@@ -4,6 +4,7 @@ The importer has no network knowledge and never commits its caller's transaction
 production provider is deliberately not resolved here; callers must supply a verified
 adapter implementing :class:`AttendanceProvider`.
 """
+
 from __future__ import annotations
 
 import json
@@ -15,7 +16,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.workforce_models import (
-    AttendanceCase,
     AttendanceProviderPerson,
     AttendancePunch,
     AttendanceSyncState,
@@ -111,9 +111,7 @@ def _advance_fresh_through(
     return previous, state.fresh_through
 
 
-def _finish_success(
-    state: AttendanceSyncState, *, now: datetime, imported_count: int
-) -> None:
+def _finish_success(state: AttendanceSyncState, *, now: datetime, imported_count: int) -> None:
     state.last_success_at = _naive_utc(now)
     state.last_import_count = imported_count
     state.last_error_code = None
@@ -205,6 +203,7 @@ def _enqueue_imported_punch(db: Session, *, punch: AttendancePunch, now: datetim
     if case is None:
         return
     from app.services.attendance_queue_service import enqueue_evaluation
+
     enqueue_evaluation(
         db,
         employee_id=case.employee_id,
@@ -213,40 +212,6 @@ def _enqueue_imported_punch(db: Session, *, punch: AttendancePunch, now: datetim
         reason_code="PUNCH_IMPORTED",
         now=now,
     )
-
-
-def _enqueue_completed_freshness_crossing(
-    db: Session,
-    *,
-    previous_fresh_through: datetime | None,
-    fresh_through: datetime | None,
-    now: datetime,
-) -> None:
-    if fresh_through is None:
-        return
-    if previous_fresh_through is not None and _aware_utc(fresh_through) <= _aware_utc(
-        previous_fresh_through
-    ):
-        return
-
-    employee_ids = db.scalars(select(AttendanceCase.employee_id).distinct()).all()
-    if not employee_ids:
-        return
-
-    from app.services.attendance_queue_service import enqueue_freshness_boundary_crossings
-
-    for employee_id in employee_ids:
-        enqueue_freshness_boundary_crossings(
-            db,
-            employee_id=employee_id,
-            previous_fresh_through=(
-                _aware_utc(previous_fresh_through)
-                if previous_fresh_through is not None
-                else None
-            ),
-            fresh_through=_aware_utc(fresh_through),
-            now=now,
-        )
 
 
 def sync_people(db: Session, *, provider: AttendanceProvider, now: datetime) -> int:
@@ -402,7 +367,11 @@ def sync_punches(
             for punch in imported_punches:
                 _enqueue_imported_punch(db, punch=punch, now=now)
             if page.exhausted:
-                _enqueue_completed_freshness_crossing(
+                from app.services.attendance_queue_service import (
+                    enqueue_all_freshness_boundary_crossings,
+                )
+
+                enqueue_all_freshness_boundary_crossings(
                     db,
                     previous_fresh_through=previous_fresh_through,
                     fresh_through=fresh_through,

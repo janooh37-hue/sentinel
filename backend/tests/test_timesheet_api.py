@@ -15,6 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
+from app.core import timesheet_xlsx
 from app.core.constants import ARABIC_MONTHS
 from app.db import session as session_mod
 from app.db.models import (
@@ -612,6 +613,23 @@ def test_force_on_a_blocked_sealed_snapshot_does_not_mark_it_as_a_draft(client, 
     assert client.get(month).json()["closed_at"] == closed
 
 
+def test_closing_a_sealed_month_with_a_blocked_snapshot_is_refused_and_keeps_the_seal(
+    client, db_session
+):
+    _guard(db_session)
+    month = "/api/v1/timesheet/2026/7"
+    closed = client.post(f"{month}/close").json()["closed_at"]
+    snapshot = db_session.query(TimesheetSnapshotRow).one()
+    snapshot.designation_en = snapshot.designation_ar = None
+    db_session.commit()
+
+    response = client.post(f"{month}/close")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "TIMESHEET_BLOCKED"
+    assert client.get(month).json()["closed_at"] == closed
+
+
 @pytest.mark.parametrize(
     ("kind", "export_sheet"),
     [
@@ -729,6 +747,201 @@ def test_export_preflights_both_sheets_before_sealing(client, db_session):
     assert {issue["sheet"] for issue in close.json()["error"]["details"]["blocking"]} == {"drivers"}
     assert db_session.query(TimesheetPeriod).count() == 0
     assert db_session.query(TimesheetSnapshotRow).count() == 0
+
+
+# --- the seal against a month edited while its workbook renders --------------
+#
+# ``render`` is wrapped so a second session on the same database file commits
+# between the preflight read and the seal: the window the workbook renders in.
+
+_RENDER = timesheet_xlsx.render
+
+
+@pytest.fixture()
+def other(db_session) -> Session:
+    """A second connection to the client's database file."""
+    with Session(bind=db_session.get_bind(), autoflush=False, expire_on_commit=False) as db:
+        yield db
+
+
+def _cells(payload: bytes) -> list[tuple[object, ...]]:
+    workbook = load_workbook(io.BytesIO(payload))
+    try:
+        return list(workbook.active.iter_rows(values_only=True))
+    finally:
+        workbook.close()
+
+
+def _sealed_cells(db: Session, variant: str) -> list[tuple[object, ...]]:
+    """The main workbook the persisted snapshot renders to, read on a fresh session."""
+    with Session(bind=db.get_bind()) as fresh:
+        grid = svc.build_month(fresh, 2026, 7, sheet="main")
+        assert grid.closed_at is not None
+        return _cells(_RENDER(grid, variant=variant))
+
+
+def _unsealed(db: Session) -> bool:
+    return (
+        db.query(TimesheetSnapshotRow).count() == 0
+        and db.query(TimesheetPeriod).filter(TimesheetPeriod.closed_at.isnot(None)).count() == 0
+    )
+
+
+def _render_then(monkeypatch, after) -> list[bytes]:
+    """Call ``after(n)`` once the n-th workbook has rendered; return every render."""
+    rendered: list[bytes] = []
+
+    def render(grid, *, variant):
+        payload = _RENDER(grid, variant=variant)
+        rendered.append(payload)
+        after(len(rendered))
+        return payload
+
+    monkeypatch.setattr(timesheet_xlsx, "render", render)
+    return rendered
+
+
+def _annual_leave(employee_id: str, first: int, last: int) -> Leave:
+    return Leave(
+        employee_id=employee_id,
+        leave_type="Annual Leave",
+        start_date=date(2026, 7, first),
+        end_date=date(2026, 7, last),
+        days=last - first + 1,
+        status="Approved",
+    )
+
+
+def _statistics_month(db: Session) -> None:
+    """Three guards and a driver, one post, and leave below the line to pack."""
+    designations = {d.name_en: d.id for d in db.query(TimesheetDesignation).all()}
+    for employee_id, designation in (
+        ("G1001", "Security Guard"),
+        ("G1002", "Security Guard"),
+        ("G1003", "Security Guard"),
+        ("G2000", "Driver"),
+    ):
+        db.add(
+            Employee(
+                id=employee_id,
+                name_en=f"NAME {employee_id}",
+                nationality="الإمارات",
+                doj=date(2020, 1, 1),
+            )
+        )
+        _add_assignment(db, employee_id, designations[designation])
+    db.add(_annual_leave("G1003", 1, 3))
+    db.commit()
+    svc.set_post_count(db, 2026, 7, 1)
+
+
+def _add_driver_leave(db: Session) -> None:
+    db.add(_annual_leave("G2000", 10, 12))  # carried below Main's line
+    db.commit()
+
+
+_EDITS_WHILE_RENDERING = {
+    "cell": ("attendance", lambda db: svc.set_cell(db, 2026, 7, "G1001", 5, "X")),
+    "post_count": ("statistics", lambda db: svc.set_post_count(db, 2026, 7, 2)),
+    "carried_leave": ("statistics", _add_driver_leave),
+}
+
+
+@pytest.mark.parametrize("edit", list(_EDITS_WHILE_RENDERING))
+def test_an_edit_while_the_workbook_renders_is_in_both_the_download_and_the_seal(
+    client, db_session, other, monkeypatch, edit
+):
+    _statistics_month(db_session)
+    variant, apply = _EDITS_WHILE_RENDERING[edit]
+    rendered = _render_then(monkeypatch, lambda n: apply(other) if n == 1 else None)
+
+    response = client.get(f"/api/v1/timesheet/2026/7/export?variant={variant}")
+
+    assert response.status_code == 200
+    assert _cells(response.content) == _sealed_cells(db_session, variant)
+    assert _cells(response.content) != _cells(rendered[0])  # the edit reached the workbook
+
+
+def test_a_block_on_the_other_sheet_while_rendering_seals_nothing(
+    client, db_session, other, monkeypatch
+):
+    _guard(db_session)
+    _driver(db_session)
+
+    def block_the_driver(n: int) -> None:
+        other.get(Employee, "G2000").nationality = "غير معروف"
+        other.commit()
+
+    _render_then(monkeypatch, block_the_driver)
+
+    response = client.get("/api/v1/timesheet/2026/7/export")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "TIMESHEET_BLOCKED"
+    assert {i["sheet"] for i in response.json()["error"]["details"]["blocking"]} == {"drivers"}
+    assert _unsealed(db_session)
+
+
+def test_a_download_that_loses_the_seal_returns_the_winning_workbook(
+    client, db_session, other, monkeypatch
+):
+    _guard(db_session)
+    winner = User(email="winner@x.ae", password_hash="x", role="manager", status="active")
+    other.add(winner)
+    other.commit()
+
+    def edit_and_seal(n: int) -> None:
+        if n == 1:
+            svc.set_cell(other, 2026, 7, "G1001", 5, "X")
+            svc.close_month(other, 2026, 7, user_id=winner.id)
+
+    rendered = _render_then(monkeypatch, edit_and_seal)
+
+    response = client.get("/api/v1/timesheet/2026/7/export")
+
+    assert response.status_code == 200
+    assert "X-Timesheet-Draft" not in response.headers
+    with Session(bind=db_session.get_bind()) as fresh:
+        assert fresh.query(TimesheetPeriod).one().closed_by == winner.id  # the first seal owns it
+    assert _cells(response.content) == _sealed_cells(db_session, "attendance")
+    assert _cells(response.content) != _cells(rendered[0])
+
+
+@pytest.mark.parametrize("failing_render", [1, 2])
+def test_a_failed_render_seals_nothing(client, db_session, other, monkeypatch, failing_render):
+    _guard(db_session)
+    calls: list[int] = []
+
+    def render(grid, *, variant):
+        calls.append(1)
+        if len(calls) == failing_render:
+            raise RuntimeError("render failed")
+        payload = _RENDER(grid, variant=variant)
+        svc.set_cell(other, 2026, 7, "G1001", 5, "X")  # the seal must render again
+        return payload
+
+    monkeypatch.setattr(timesheet_xlsx, "render", render)
+
+    with pytest.raises(RuntimeError, match="render failed"):
+        client.get("/api/v1/timesheet/2026/7/export")
+
+    assert _unsealed(db_session)
+
+
+def test_a_month_that_never_settles_is_refused_rather_than_sealed(
+    client, db_session, other, monkeypatch
+):
+    _guard(db_session)
+    rendered = _render_then(
+        monkeypatch, lambda n: svc.set_cell(other, 2026, 7, "G1001", 5, "X" if n % 2 else None)
+    )
+
+    response = client.get("/api/v1/timesheet/2026/7/export")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "TIMESHEET_CHANGED"
+    assert len(rendered) == 3
+    assert _unsealed(db_session)
 
 
 def test_single_employee_export(client, db_session):
