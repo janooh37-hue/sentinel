@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -16,7 +16,7 @@ from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluationQueue,
 )
-from app.services.attendance_policy import policy_for_case
+from app.services.attendance_policy import max_approved_policy_offsets, policy_for_case
 
 MAX_QUEUE_WINDOW = timedelta(days=31)
 MAX_QUEUE_REASONS = 32
@@ -24,6 +24,9 @@ MAX_QUEUE_BATCH = 100
 MAX_ATTEMPTS = 5
 LEASE_DURATION = timedelta(minutes=5)
 _INITIAL_RETRY_DELAY = timedelta(minutes=1)
+#: Freshness candidates are read in batches of this size, so a first sync or a
+#: long catch-up never holds every employee's history in memory at once.
+FRESHNESS_BATCH_SIZE = 500
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -126,33 +129,47 @@ def enqueue_evaluation(
     return rows
 
 
-def enqueue_freshness_boundary_crossings(
+def _enqueue_crossed_cases(
     db: Session,
     *,
-    employee_id: str,
+    employee_id: str | None,
     previous_fresh_through: datetime | None,
     fresh_through: datetime | None,
     now: datetime,
-) -> list[AttendanceEvaluationQueue]:
-    """Queue every case whose decision boundary newly became knowable.
+) -> Iterator[list[AttendanceEvaluationQueue]]:
+    """Queue each case whose boundary newly became knowable, yielding its queue rows.
 
-    A successful empty provider page can cross the same boundaries as a page
-    with events; this makes absence and checkout decisions durable rather than
-    dependent on a later event arriving.
+    ``employee_id`` limits the work to one employee; ``None`` covers every employee.
     """
     if fresh_through is None:
-        return []
+        return
     current = _as_db_utc(fresh_through)
     previous = _as_db_utc(previous_fresh_through) if previous_fresh_through is not None else None
     if previous is not None and current <= previous:
-        return []
+        return
 
-    queued: list[AttendanceEvaluationQueue] = []
+    # Every boundary and the policy-missing activity test need the case to have
+    # started by `current`.  After a first sync, a boundary must also fall after
+    # `previous`: the latest one is at most start + the largest absence offset or
+    # end + the largest checkout offset of any approved policy, so cases outside
+    # both bounds cannot cross and are never loaded.  Survivors are still decided
+    # below with their own policy.
+    candidates = select(AttendanceCase).where(AttendanceCase.scheduled_start_at <= current)
+    if employee_id is not None:
+        candidates = candidates.where(AttendanceCase.employee_id == employee_id)
+    if previous is not None:
+        max_absence_after, max_match_after = max_approved_policy_offsets(db)
+        candidates = candidates.where(
+            or_(
+                AttendanceCase.scheduled_start_at > previous - timedelta(minutes=max_absence_after),
+                AttendanceCase.scheduled_end_at > previous - timedelta(minutes=max_match_after),
+            )
+        )
     cases = db.scalars(
-        select(AttendanceCase)
-        .where(AttendanceCase.employee_id == employee_id)
-        .order_by(AttendanceCase.scheduled_start_at, AttendanceCase.id)
-    ).all()
+        candidates.order_by(
+            AttendanceCase.employee_id, AttendanceCase.scheduled_start_at, AttendanceCase.id
+        ).execution_options(yield_per=FRESHNESS_BATCH_SIZE)
+    )
     for attendance_case in cases:
         policy = policy_for_case(db, attendance_case)
         absence_after = policy.absence_after_minutes if policy is not None else 0
@@ -180,17 +197,56 @@ def enqueue_freshness_boundary_crossings(
         )
         if not crossed_boundary and not active_without_policy:
             continue
-        queued.extend(
-            enqueue_evaluation(
-                db,
-                employee_id=employee_id,
-                window_start_at=_as_utc(starts_at),
-                window_end_at=_as_utc(ends_at) + timedelta(minutes=match_after),
-                reason_code="PUNCH_FRESHNESS_ADVANCED",
-                now=now,
-            )
+        yield enqueue_evaluation(
+            db,
+            employee_id=attendance_case.employee_id,
+            window_start_at=_as_utc(starts_at),
+            window_end_at=_as_utc(ends_at) + timedelta(minutes=match_after),
+            reason_code="PUNCH_FRESHNESS_ADVANCED",
+            now=now,
         )
-    return queued
+
+
+def enqueue_freshness_boundary_crossings(
+    db: Session,
+    *,
+    employee_id: str,
+    previous_fresh_through: datetime | None,
+    fresh_through: datetime | None,
+    now: datetime,
+) -> list[AttendanceEvaluationQueue]:
+    """Queue every case whose decision boundary newly became knowable.
+
+    A successful empty provider page can cross the same boundaries as a page
+    with events; this makes absence and checkout decisions durable rather than
+    dependent on a later event arriving.
+    """
+    crossed = _enqueue_crossed_cases(
+        db,
+        employee_id=employee_id,
+        previous_fresh_through=previous_fresh_through,
+        fresh_through=fresh_through,
+        now=now,
+    )
+    return [row for rows in crossed for row in rows]
+
+
+def enqueue_all_freshness_boundary_crossings(
+    db: Session,
+    *,
+    previous_fresh_through: datetime | None,
+    fresh_through: datetime | None,
+    now: datetime,
+) -> None:
+    """Queue crossed boundaries for every employee without retaining the queued rows."""
+    for _rows in _enqueue_crossed_cases(
+        db,
+        employee_id=None,
+        previous_fresh_through=previous_fresh_through,
+        fresh_through=fresh_through,
+        now=now,
+    ):
+        pass
 
 
 @dataclass(frozen=True)
@@ -376,6 +432,7 @@ __all__ = [
     "EvaluationQueueCounts",
     "EvaluationQueueDrainResult",
     "drain_evaluation_queue",
+    "enqueue_all_freshness_boundary_crossings",
     "enqueue_evaluation",
     "enqueue_freshness_boundary_crossings",
     "get_evaluation_queue_counts",
