@@ -13,7 +13,6 @@ import { useTranslation } from 'react-i18next'
 
 import { FilterSheet } from '@/components/ui/filter-sheet'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
-import { UNASSIGNED } from '@/lib/dutyUnits'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 
@@ -261,10 +260,9 @@ export function AttendanceToolbar({
                       className={cn(NATIVE_SELECT, 'min-h-[44px] w-full')}
                     >
                       <option value="">{t('leaves.report.allCompanies')}</option>
-                      {companies.filter((candidate) => candidate !== UNASSIGNED).map((candidate) => (
+                      {companies.map((candidate) => (
                         <option key={candidate} value={candidate}>{candidate}</option>
                       ))}
-                      <option value={UNASSIGNED}>{t('dutyLocations.unassigned')}</option>
                     </select>
                   </div>
 
@@ -336,10 +334,9 @@ export function AttendanceToolbar({
                 className={cn(NATIVE_SELECT, 'min-h-[44px] w-full lg:min-h-9 lg:w-auto lg:max-w-[200px]')}
               >
                 <option value="">{t('leaves.report.allCompanies')}</option>
-                {companies.filter((candidate) => candidate !== UNASSIGNED).map((candidate) => (
+                {companies.map((candidate) => (
                   <option key={candidate} value={candidate}>{candidate}</option>
                 ))}
-                <option value={UNASSIGNED}>{t('dutyLocations.unassigned')}</option>
               </select>
             </div>
 

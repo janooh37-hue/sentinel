@@ -236,6 +236,10 @@ class SelfShiftRead(ORMBase):
     first_punch_at: datetime | None = None
     last_punch_at: datetime | None = None
     final_out_at: datetime | None = None
+    #: The same arrival offset, allowance and early departure as the register.
+    late_minutes: int | None = Field(default=None, ge=0)
+    grace_minutes: int | None = Field(default=None, ge=0)
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     #: Effective arrival, including a correction that deliberately clears it.
     #: The raw punch bounds above remain untouched evidence.
     first_in_at: datetime | None = None

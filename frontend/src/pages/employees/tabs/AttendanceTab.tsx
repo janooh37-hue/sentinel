@@ -164,6 +164,9 @@ function AttendanceTabContent({
   const query = useQuery({
     queryKey: ['employee-attendance', employeeId, bounds.from, bounds.to] as const,
     queryFn: () => api.getEmployeeAttendance(employeeId, { from_date: bounds.from, to_date: bounds.to }),
+    refetchInterval: (query) => query.state.data?.days.some((day) =>
+      (parseInstant(day.judgment_due_at ?? day.scheduled_end_at) ?? 0) > Date.now(),
+    ) ? 60_000 : false,
     enabled: allowed,
     staleTime: 60_000,
   })

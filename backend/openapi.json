@@ -48710,6 +48710,11 @@
             ],
             "title": "Absence Due At"
           },
+          "absence_verifiable": {
+            "type": "boolean",
+            "title": "Absence Verifiable",
+            "default": false
+          },
           "grace_minutes": {
             "anyOf": [
               {
@@ -48733,6 +48738,18 @@
               }
             ],
             "title": "Final Out At"
+          },
+          "early_exit_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Exit Minutes"
           },
           "leave_kind": {
             "anyOf": [
@@ -57603,6 +57620,11 @@
             ],
             "title": "Absence Due At"
           },
+          "absence_verifiable": {
+            "type": "boolean",
+            "title": "Absence Verifiable",
+            "default": false
+          },
           "judgment_due_at": {
             "anyOf": [
               {
@@ -57674,6 +57696,30 @@
               }
             ],
             "title": "First In At"
+          },
+          "final_out_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Out At"
+          },
+          "early_exit_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Exit Minutes"
           },
           "corrected": {
             "type": "boolean",
@@ -69175,6 +69221,42 @@
               }
             ],
             "title": "Final Out At"
+          },
+          "late_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Minutes"
+          },
+          "grace_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grace Minutes"
+          },
+          "early_exit_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Exit Minutes"
           },
           "first_in_at": {
             "anyOf": [

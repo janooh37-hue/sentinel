@@ -30,6 +30,7 @@ const openEmployee = vi.fn()
 function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
   return {
     corrected: false,
+    absence_verifiable: false,
     case_id: 42,
     employee_id: 'G1042',
     name_en: 'Ahmed Ali',

@@ -11,7 +11,7 @@
  *
  * Three layouts, all A4 landscape (`.print-attendance` → `@page attendance`):
  *
- *   `sheet`  one masthead, then every shift as a band over four name columns.
+ *   `sheet`  one masthead, then every shift as a band over three name columns.
  *            The whole day on as little paper as possible.
  *   `roster` one assignment per table row, with In, Out and Total columns.
  *   `shift`  one sheet per shift: a large band naming the time of day, the
@@ -83,7 +83,7 @@ interface Section {
  * A post whose roster is longer than this spans the full width and sub-columns
  * its own names. Balanced multi-column layout takes its column height from the
  * tallest unbreakable block, so one 24-name post (Liwan carries the whole
- * platoon) would otherwise leave two of the four columns blank.
+ * platoon) would otherwise leave the other columns blank.
  */
 const WIDE_POST_ROWS = 12
 
@@ -339,7 +339,7 @@ export function AttendancePrintSheet({
       {list.map((section) => (
         <section key={`${section.shiftCode}-${section.unit}`}>
           <ShiftBand section={section} input={input} />
-          <PostColumns section={section} input={input} columns={4} />
+          <PostColumns section={section} input={input} columns={3} />
         </section>
       ))}
       {foot(t('attendance.print.sheetOf', { index: 1, total: 1 }))}
@@ -508,7 +508,7 @@ function ShiftBand({ section, input }: { section: Section; input: StateInput }):
   return (
     // break-after-avoid: a band must never be the last thing on a sheet with
     // its names orphaned onto the next one.
-    <div className="mt-1 flex items-baseline gap-2 break-after-avoid border-b border-primary py-0.5">
+    <div className="mt-1 flex items-baseline gap-2 break-after-avoid border-b border-primary [&_dl>div]:flex [&_dl>div]:items-baseline [&_dl>div]:gap-1">
       <ShiftChip code={section.shiftCode} className="text-[10.5pt]" />
       <Window from={first?.scheduled_start_at} to={first?.scheduled_end_at} className="text-[9.5pt] font-bold" />
       <Unit name={section.unit} className="text-[10pt]" />
@@ -524,9 +524,8 @@ function ShiftBand({ section, input }: { section: Section; input: StateInput }):
  * Column counts, spelled out because Tailwind reads class names statically and
  * a computed `columns-${n}` would never be generated.
  *
- * Four across for the day sheet and three for the per-shift sheet. Each row
- * uses the full column width for the name and G-number, then sets the verdict
- * and times together underneath.
+ * Three wide columns give the compact day sheet room for one line per person.
+ * The signable shift page uses four columns with the times on a second line.
  */
 const COLUMNS: Record<number, string> = { 3: 'columns-3', 4: 'columns-4' }
 
@@ -540,7 +539,7 @@ function PostColumns({
   columns: number
 }): React.JSX.Element {
   return (
-    <div className={`mt-1 gap-0 ${COLUMNS[columns]}`}>
+    <div className={`gap-0 ${COLUMNS[columns]}`}>
       {orderedPosts(section.posts, input).map(([post, postRows]) => (
         <PostBlock
           key={post}
@@ -570,12 +569,12 @@ function PostBlock({
   return (
     <div
       data-testid="attendance-print-post"
-      className={`break-inside-avoid px-1.5 pb-1 pt-0.5 ${
+      className={`break-inside-avoid px-1.5 ${columns === 3 ? 'pb-0.5 leading-tight' : 'pb-1 pt-0.5'} ${
         wide ? '[column-span:all]' : 'border-e border-hairline'
       }`}
     >
       <div
-        className={`mb-0.5 flex items-baseline gap-1.5 border-b pb-px ${
+        className={`flex items-baseline gap-1.5 border-b ${
           stats.exceptions > 0 ? 'border-accent' : 'border-border-strong'
         }`}
       >
@@ -593,9 +592,10 @@ function PostBlock({
           {stats.leave > 0 ? ` +${stats.leave}` : ''}
         </span>
       </div>
-      <div className={wide ? `gap-4 ${COLUMNS[columns]}` : ''}>
+      <div className={wide ? `gap-3 ${COLUMNS[columns]}` : ''}>
         {orderByAttention(rows, input).map((row) => (
           <PersonRow
+            compact={columns === 3}
             key={`${row.employee_id}-${row.shift_code}`}
             row={row}
             input={input}
@@ -822,7 +822,9 @@ function RosterRow({
 function PersonRow({
   row,
   input,
+  compact,
 }: {
+  compact: boolean
   row: AttendanceRow
   input: StateInput
 }): React.JSX.Element {
@@ -834,14 +836,19 @@ function PersonRow({
     ? attendanceStatusLabel(t, state, { leaveLabel: row.leave_label, corrected: row.corrected })
     : `${t(`attendance.print.verdict.${state}`)}${state === 'late' && past > 0 ? ` +${past}` : ''}${row.corrected ? ` · ${t('attendance.state.corrected')}` : ''}`
   return (
-    <div data-testid="attendance-print-person" className="break-inside-avoid py-0.5 text-[8pt]">
-      <div className="flex items-baseline justify-between gap-1.5">
-        <span dir="auto" className="min-w-0 truncate">{name}</span>
+    <div
+      data-testid="attendance-print-person"
+      className={`break-inside-avoid ${compact
+        ? 'flex items-baseline gap-1 text-[7.2pt] leading-[1.2]'
+        : 'text-[8pt] leading-[1.25]'}`}
+    >
+      <div className="flex min-w-0 flex-1 items-baseline justify-between gap-1">
+        <span dir="auto" className="min-w-0 truncate font-semibold">{name}</span>
         <bdi dir="ltr" className="shrink-0 font-mono text-[7.6pt] tabular-nums text-muted-foreground">{row.employee_id}</bdi>
       </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-[7.6pt]">
+      <div className={`flex flex-wrap items-baseline justify-between gap-x-1 text-[7pt] ${compact ? 'max-w-[74%]' : ''}`}>
         <span className={`${TONE[state]} ${needsDecision(state) ? 'font-bold' : ''}`}>{verdict}</span>
-        <dl className="flex flex-wrap gap-x-1.5">
+        <dl className="flex flex-wrap gap-x-1">
           <PrintTimeField label={t('attendance.print.colIn')}>
             <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(inAt(row))}</bdi>
           </PrintTimeField>
@@ -975,9 +982,9 @@ function ShiftSheet({
 
       {/* A plain block between the flex column and the multicol: as a direct
           flex item, a list too long for one sheet continues on the next with
-          an extra column past the paper edge instead of the three it has. */}
+          an extra column past the paper edge. */}
       <div>
-        <PostColumns section={section} input={input} columns={3} />
+        <PostColumns section={section} input={input} columns={4} />
       </div>
 
       {/* This is the sheet a supervisor signs and hands over, which is the whole

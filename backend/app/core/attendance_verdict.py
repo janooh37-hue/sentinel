@@ -5,9 +5,7 @@ from datetime import UTC, datetime
 from math import ceil
 from typing import Literal
 
-RowState = Literal[
-    "verified", "late", "unpaired", "absent", "leave", "national_service", "pending"
-]
+RowState = Literal["verified", "late", "unpaired", "absent", "leave", "national_service", "pending"]
 
 # These administrative categories do not describe timed attendance duties.
 NON_ATTENDANCE_SHIFT_CODES = ("منتهي الخدمة", "غير محدد")
@@ -58,9 +56,20 @@ def _boundary_reached(due_at: datetime | None, now: datetime) -> bool:
     return _as_utc(due_at) <= _as_utc(now)
 
 
-def early_checkout_minutes(
-    scheduled_end_at: datetime, out_at: datetime, grace_minutes: int
-) -> int:
+def arrival_offset_minutes(
+    scheduled_start_at: datetime, arrival_at: datetime | None, reason: str | None
+) -> int | None:
+    """Arrival offset from shift start. The displayed late minutes exclude grace."""
+    if arrival_at is None or reason in ("PUNCH_OUT_ONLY_INFERRED", "PUNCH_SEQUENCE_INVALID"):
+        return None
+    if scheduled_start_at.tzinfo is None and arrival_at.tzinfo is None:
+        offset = arrival_at - scheduled_start_at
+    else:
+        offset = _as_utc(arrival_at) - _as_utc(scheduled_start_at)
+    return max(0, ceil(offset.total_seconds() / 60))
+
+
+def early_checkout_minutes(scheduled_end_at: datetime, out_at: datetime, grace_minutes: int) -> int:
     """Count only time outside the allowed early-exit window."""
     if scheduled_end_at.tzinfo is None and out_at.tzinfo is None:
         offset = scheduled_end_at - out_at

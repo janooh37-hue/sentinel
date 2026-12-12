@@ -1225,6 +1225,9 @@ def test_snapshot_self_exposes_punch_bounds_and_effective_final_out(
         first_at + timedelta(minutes=2) if corrected else NOW - timedelta(hours=2)
     )
     assert block["corrected"] is corrected
+    assert block["grace_minutes"] == 15
+    expected_early = int((case.scheduled_end_at - final_out).total_seconds() // 60) - 15
+    assert block["early_exit_minutes"] == (0 if corrected else expected_early)
     assert block["leave_kind"] is None
 
 
@@ -1469,9 +1472,7 @@ def test_snapshot_on_site_counts_distinct_scoped_people_with_effective_presence(
         ("G-FUTURE", "on_duty", timedelta(hours=10)),
     ]:
         if workforce_api_db.get(Employee, employee_id) is None:
-            _add_employee(
-                workforce_api_db, employee_id, name=employee_id, duty_unit="North Gate"
-            )
+            _add_employee(workforce_api_db, employee_id, name=employee_id, duty_unit="North Gate")
         extra_case = AttendanceCase(
             employee_id=employee_id,
             shift_occurrence_id=case.shift_occurrence_id,

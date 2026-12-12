@@ -23,6 +23,7 @@ const now = new Date('2026-11-18T07:40:00Z')
 function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
   return {
     corrected: false,
+    absence_verifiable: false,
     case_id: 42, employee_id: 'G-1042', name_en: 'Ahmed Ali', name_ar: 'أحمد علي',
     duty_unit: 'First Company', duty_post: 'Main Gate', shift_code: 'morning',
     scheduled_start_at: '2026-11-18T03:00:00Z', scheduled_end_at: '2026-11-18T11:00:00Z',
@@ -72,7 +73,7 @@ describe('RegisterView', () => {
     expect(within(post).getByText('04:42')).toHaveAttribute('dir', 'ltr')
     expect(screen.getByText('Scheduled shift').parentElement).toHaveTextContent('07:00 – 15:00')
     expect(container.querySelector('[data-on-site="true"]')).toBeInTheDocument()
-    expect(screen.getByText('On site')).toBeInTheDocument()
+    expect(screen.getByText('Present · On site')).toBeInTheDocument()
     expect(container.querySelector('footer [data-on-site]')).not.toBeInTheDocument()
   })
 
@@ -82,7 +83,7 @@ describe('RegisterView', () => {
     expect(screen.getByText('Out').parentElement).toHaveTextContent('Early by 210 min')
     expect(screen.getByText('Total').parentElement).toHaveTextContent('04:32')
     expect(screen.queryByText('Live')).not.toBeInTheDocument()
-    expect(screen.getByText('Left')).toBeInTheDocument()
+    expect(screen.getByText('Present · Left')).toBeInTheDocument()
     expect(container.querySelector('[data-on-site]')).not.toBeInTheDocument()
   })
 

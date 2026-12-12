@@ -276,11 +276,14 @@ def test_an_unassigned_departure_is_recorded_so_an_older_post_is_never_restored(
         db_session, "G8001", EmployeeUpdate(status="Active"), actor_user_id=user.id
     )
     assert (row.duty_unit, row.duty_post) == (None, None)
-    assert [e.event_type for e in _events(db_session)] == [
+    events = _events(db_session)
+    assert [e.event_type for e in events] == [
         "service_end",
         "reinstatement",
+        "manual_change",
         "service_end",
     ]
+    assert (events[2].from_unit, events[2].to_unit, events[2].to_post) == (UNIT, None, None)
 
 
 def test_creating_an_already_departed_employee_leaves_no_post(db_session):

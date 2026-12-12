@@ -199,13 +199,13 @@ export function RegisterView({
                               </button>
                               <span className="block text-[0.9em] text-foreground">{label}</span>
                             </div>
-                            <dl className="mt-1 flex shrink-0 flex-wrap gap-x-3 gap-y-1 text-xs min-[641px]:mt-0">
+                            <dl className="mt-1 grid grid-cols-3 gap-x-2 text-xs min-[641px]:mt-0 min-[641px]:w-[17rem] min-[641px]:shrink-0">
                               <div>
                                 <dt className="text-muted-foreground">{t('attendance.register.in')}</dt>
-                                <dd className="whitespace-nowrap text-foreground">
+                                <dd className="text-foreground">
                                   <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(inAt(row))}</bdi>
                                   {state === 'late' && (
-                                    <span className="ms-1 text-warning">
+                                    <span className="block text-warning">
                                       {t('attendance.register.pastGrace', { minutes: minutesPastGrace(row, input) })}
                                     </span>
                                   )}
@@ -222,7 +222,7 @@ export function RegisterView({
                               </div>
                               <div>
                                 <dt className="text-muted-foreground">{t('attendance.hours.total')}</dt>
-                                <dd className="whitespace-nowrap text-foreground">
+                                <dd className="text-foreground">
                                   <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{durationText(total.minutes)}</bdi>
                                   {total.live && <span className="text-muted-foreground">{' '}{t('attendance.hours.live')}</span>}
                                 </dd>

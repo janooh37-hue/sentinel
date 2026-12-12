@@ -156,7 +156,7 @@ export function AttentionQueue({
                         <span className="whitespace-nowrap">
                           {t('attendance.hours.total')}{' '}
                           <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{durationText(total?.minutes ?? null)}</bdi>
-                          {total?.live && <span className="text-muted-foreground">{' '}{t('attendance.hours.live')}</span>}
+                          {total?.live && ` ${t('attendance.hours.live')}`}
                         </span>
                       </span>
                     </span>

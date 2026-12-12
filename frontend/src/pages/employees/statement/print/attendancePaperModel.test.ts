@@ -9,6 +9,7 @@ const NOW = new Date('2026-11-18T12:00:00Z')
 function day(overrides: Partial<EmployeeAttendanceDay> = {}): EmployeeAttendanceDay {
   return {
     corrected: false,
+    absence_verifiable: false,
     operational_date: '2026-11-17',
     shift_code: 'morning',
     presence_state: 'excused_leave',
@@ -38,6 +39,26 @@ describe('National Service on attendance paper', () => {
     ], '2026-11-17', '2026-11-17', NOW, true)
     expect(days[0].state).toBe('verified')
     expect(attendanceStats(days)).toMatchObject({ scheduled: 1, onTime: 1, absent: 0, punctuality: 100 })
+  })
+
+  it('lists confirmed early departures without counting them as late arrivals', () => {
+    const days = paperDays([day({
+      presence_state: 'completed', leave_kind: null, punch_count: 2,
+      first_in_at: '2026-11-17T08:15:00+04:00', final_out_at: '2026-11-17T15:30:00+04:00',
+      early_exit_minutes: 15, late_minutes: 15, grace_minutes: 15,
+    })], '2026-11-17', '2026-11-17', NOW, true)
+    expect(exceptionCases(days)).toMatchObject([{ state: 'verified', minutes: 435, earlyMinutes: 15 }])
+    expect(attendanceStats(days)).toMatchObject({ onTime: 1, late: 0 })
+  })
+
+  it('counts corrected overnight hours using effective bounds, never the raw scans', () => {
+    const days = paperDays([day({
+      presence_state: 'completed', leave_kind: null, corrected: true, punch_count: 2,
+      first_in_at: '2026-11-17T21:15:00+04:00', final_out_at: '2026-11-18T05:00:00+04:00',
+      punches: [{ occurred_at: '2026-11-17T21:12:00+04:00' }, { occurred_at: '2026-11-18T06:20:00+04:00' }],
+    })], '2026-11-17', '2026-11-17', NOW, true)
+    expect(days[0].cases[0]).toMatchObject({ minutes: 465, lastNextDay: true, live: false })
+    expect(attendanceStats(days).workedMinutes).toBe(465)
   })
 
   it('withholds National Service just like other leave without exposing it as a rest day', () => {

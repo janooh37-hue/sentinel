@@ -45,8 +45,6 @@
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-soft: var(--warning-soft);
-  /* Attendance's middle rung: arrived after the start but inside the grace.
-     Distinct from `--warning`, which is the amber of a real exception. */
   --color-caution: var(--caution);
   --color-caution-soft: var(--caution-soft);
   --color-info: var(--info);
@@ -2557,7 +2555,6 @@ input[type="password"],
   margin-inline-end: 1.2mm;
 }
 .statement-sheet .st-gl.t-verified { color: #047857; }
-.statement-sheet .st-gl.t-grace { color: #8a5d00; }
 .statement-sheet .st-gl.t-late { color: #b45309; }
 .statement-sheet .st-gl.t-absent { color: #c8102e; }
 .statement-sheet .st-gl.t-unpaired { color: #1d4ed8; }
@@ -2696,8 +2693,8 @@ input[type="password"],
   direction: ltr;
   text-align: end;
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 7.5pt;
-  line-height: 1.2;
+  font-size: 7pt;
+  line-height: 1.1;
 }
 .statement-sheet .st-leg {
   display: grid;

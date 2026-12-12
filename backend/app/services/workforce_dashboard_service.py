@@ -20,7 +20,9 @@ from sqlalchemy.orm import Session
 
 from app.core import leave_lifecycle
 from app.core.attendance_verdict import (
+    arrival_offset_minutes,
     automatic_absence_override,
+    early_checkout_minutes,
     freshness_covers_end,
     is_attendance_unit,
 )
@@ -420,7 +422,7 @@ def _leave_composition(db: Session, *, scope: Any, operational_date: date) -> di
 
 
 def _self_punch_bounds(
-    db: Session, case: AttendanceCase
+    db: Session, case: AttendanceCase, policy: WorkAttendancePolicy | None
 ) -> tuple[datetime | None, datetime | None]:
     """Use the register's policy/profile window and non-stealing assignment rule."""
     person = db.scalar(
@@ -430,7 +432,6 @@ def _self_punch_bounds(
             AttendanceProviderPerson.active.is_(True),
         )
     )
-    policy = attendance_policy.policy_for_case(db, case)
     if person is None or policy is None:
         return None, None
     profile = attendance_profile_service.profile_for(
@@ -505,6 +506,7 @@ def _self_block(
                 "reason_code": latest.reason_code,
                 "first_in_at": latest.first_in_at,
                 "final_out_at": latest.final_out_at,
+                "early_exit_minutes": latest.early_exit_minutes,
             },
             adjustment,
         )
@@ -522,7 +524,21 @@ def _self_block(
         )
         if override is not None:
             effective["presence_state"], effective["reason_code"] = override
-    first_at, last_at = _self_punch_bounds(db, case)
+    policy = attendance_policy.policy_for_case(db, case)
+    first_at, last_at = _self_punch_bounds(db, case, policy)
+    early = effective["early_exit_minutes"] if effective else None
+    if effective and adjustment is not None:
+        late = effective["late_minutes"]
+    else:
+        late = arrival_offset_minutes(
+            case.scheduled_start_at,
+            (effective["first_in_at"] if effective else None) or first_at,
+            effective["reason_code"] if effective else None,
+        )
+        if effective and effective["final_out_at"] and early is None and policy:
+            early = early_checkout_minutes(
+                case.scheduled_end_at, effective["final_out_at"], policy.early_exit_grace_minutes
+            )
     return {
         "employee_id": employee_id,
         "shift_code": case.shift_code_snapshot or None,
@@ -532,6 +548,9 @@ def _self_block(
         "scheduled_end_at": case.scheduled_end_at,
         "first_punch_at": first_at,
         "last_punch_at": last_at,
+        "late_minutes": late,
+        "grace_minutes": policy.grace_minutes if policy else None,
+        "early_exit_minutes": early,
         "final_out_at": effective["final_out_at"] if effective else None,
         "first_in_at": effective["first_in_at"] if effective else None,
         "corrected": adjustment is not None,

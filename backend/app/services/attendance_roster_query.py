@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import NamedTuple
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import ColumnElement, and_, case, func, select
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql import Select
 
@@ -37,14 +37,14 @@ _latest_assignment_id = (
 )
 # NULL in an actual assignment means it cleared the unit. Only the absence of
 # an event falls back to the captured hierarchy.
-ATTENDANCE_DEPARTMENT = case(
+ATTENDANCE_DEPARTMENT: ColumnElement[str | None] = case(
     (_assignment.id.is_not(None), _assignment.to_department),
     else_=AttendanceCase.department_snapshot,
 )
-ATTENDANCE_UNIT = case(
+ATTENDANCE_UNIT: ColumnElement[str | None] = case(
     (_assignment.id.is_not(None), _assignment.to_unit), else_=AttendanceCase.duty_unit_snapshot
 )
-ATTENDANCE_POST = case(
+ATTENDANCE_POST: ColumnElement[str | None] = case(
     (_assignment.id.is_not(None), _assignment.to_post), else_=AttendanceCase.duty_post_snapshot
 )
 
@@ -86,8 +86,9 @@ def eligible_attendance_cases[*Columns](query: Select[*Columns]) -> Select[*Colu
             func.trim(func.coalesce(ATTENDANCE_UNIT, ""), " \t\r\n\v\f\xa0").not_in(
                 ("", *NON_ATTENDANCE_SHIFT_CODES)
             ),
-            func.lower(func.coalesce(_status_at_duty, AttendanceCase.employee_status_snapshot))
-            .not_in(_ended),
+            func.lower(
+                func.coalesce(_status_at_duty, AttendanceCase.employee_status_snapshot)
+            ).not_in(_ended),
             ~has_ended,
         )
     )
@@ -95,13 +96,17 @@ def eligible_attendance_cases[*Columns](query: Select[*Columns]) -> Select[*Colu
 
 def attendance_case_duty(db: Session, attendance_case: AttendanceCase) -> AttendanceDuty:
     """Use the roster path for review, or the captured path for archived evidence."""
-    row = db.execute(
-        eligible_attendance_cases(
-            select(ATTENDANCE_DEPARTMENT, ATTENDANCE_UNIT, ATTENDANCE_POST).where(
-                AttendanceCase.id == attendance_case.id
+    row = (
+        db.execute(
+            eligible_attendance_cases(
+                select(ATTENDANCE_DEPARTMENT, ATTENDANCE_UNIT, ATTENDANCE_POST).where(
+                    AttendanceCase.id == attendance_case.id
+                )
             )
         )
-    ).one_or_none()
+        .tuples()
+        .one_or_none()
+    )
     if row is not None:
         return AttendanceDuty(*row)
     return AttendanceDuty(
@@ -117,8 +122,10 @@ def attendance_roster_rows(
     """Yield scoped-read inputs without modifying the stored hierarchy snapshots."""
     with db.execute(
         eligible_attendance_cases(
-            query.add_columns(ATTENDANCE_DEPARTMENT, ATTENDANCE_UNIT, ATTENDANCE_POST)
+            query.with_only_columns(
+                AttendanceCase, ATTENDANCE_DEPARTMENT, ATTENDANCE_UNIT, ATTENDANCE_POST
+            )
         )
-    ) as rows:
+    ).tuples() as rows:
         for attendance_case, department, unit, post in rows:
             yield attendance_case, AttendanceDuty(department, unit, post)

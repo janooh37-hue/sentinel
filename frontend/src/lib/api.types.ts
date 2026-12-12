@@ -11206,10 +11206,17 @@ export interface components {
             judgment_due_at?: string | null;
             /** Absence Due At */
             absence_due_at?: string | null;
+            /**
+             * Absence Verifiable
+             * @default false
+             */
+            absence_verifiable: boolean;
             /** Grace Minutes */
             grace_minutes?: number | null;
             /** Final Out At */
             final_out_at?: string | null;
+            /** Early Exit Minutes */
+            early_exit_minutes?: number | null;
             /** Leave Kind */
             leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
             /** Leave Label */
@@ -14137,6 +14144,11 @@ export interface components {
             punch_count: number;
             /** Absence Due At */
             absence_due_at?: string | null;
+            /**
+             * Absence Verifiable
+             * @default false
+             */
+            absence_verifiable: boolean;
             /** Judgment Due At */
             judgment_due_at?: string | null;
             /** Grace Minutes */
@@ -14149,6 +14161,10 @@ export interface components {
             leave_label?: string | null;
             /** First In At */
             first_in_at?: string | null;
+            /** Final Out At */
+            final_out_at?: string | null;
+            /** Early Exit Minutes */
+            early_exit_minutes?: number | null;
             /**
              * Corrected
              * @default false
@@ -17839,6 +17855,12 @@ export interface components {
             last_punch_at?: string | null;
             /** Final Out At */
             final_out_at?: string | null;
+            /** Late Minutes */
+            late_minutes?: number | null;
+            /** Grace Minutes */
+            grace_minutes?: number | null;
+            /** Early Exit Minutes */
+            early_exit_minutes?: number | null;
             /** First In At */
             first_in_at?: string | null;
             /**

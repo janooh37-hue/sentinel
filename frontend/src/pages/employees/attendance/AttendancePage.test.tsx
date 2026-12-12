@@ -38,14 +38,10 @@ import { AttendancePage } from './AttendancePage'
 
 const MORNING_START = '2026-08-19T01:00:00'
 const MORNING_END = '2026-08-19T09:00:00'
-// Two boundaries arrive on every row. `absence_due_at` is twice the grace past
-// the start, when a start with no punch becomes an absence; `judgment_due_at` is
-// when the match window closes and a lone punch may be called unpaired.
-const MORNING_ABSENCE_DUE = '2026-08-19T02:00:00'
+// Absence is due at shift end; pairing waits for the checkout window.
 const MORNING_DUE = '2026-08-19T11:00:00'
 const NIGHT_START = '2026-08-19T17:00:00'
 const NIGHT_END = '2026-08-20T01:00:00'
-const NIGHT_ABSENCE_DUE = '2026-08-19T18:00:00'
 const NIGHT_DUE = '2026-08-20T03:00:00'
 
 function row(overrides: Record<string, unknown> = {}) {
@@ -68,7 +64,8 @@ function row(overrides: Record<string, unknown> = {}) {
     case_id: 42,
     late_minutes: 0,
     grace_minutes: 30,
-    absence_due_at: MORNING_ABSENCE_DUE,
+    absence_due_at: MORNING_END,
+    absence_verifiable: true,
     judgment_due_at: MORNING_DUE,
     on_leave: false,
     ...overrides,
@@ -93,7 +90,7 @@ const DAY_ROWS = [
     shift_code: 'night',
     scheduled_start_at: NIGHT_START,
     scheduled_end_at: NIGHT_END,
-    absence_due_at: NIGHT_ABSENCE_DUE,
+    absence_due_at: NIGHT_END,
     judgment_due_at: NIGHT_DUE,
     punch_count: 0,
     first_punch_at: null,
@@ -106,7 +103,7 @@ const DAY_ROWS = [
 const FILTER_ROWS = [
   ...DAY_ROWS.map((entry, index) => ({
     ...entry,
-    duty_unit: index === 2 ? 'Bravo' : index === 3 ? null : 'Alpha',
+    duty_unit: index === 2 ? 'Bravo' : index === 3 ? 'Charlie' : 'Alpha',
     corrected: index === 1 || index === 2,
     first_in_at: entry.first_punch_at,
     final_out_at: index < 2 ? MORNING_END : null,
@@ -118,7 +115,7 @@ const FILTER_ROWS = [
     shift_code: 'night',
     scheduled_start_at: NIGHT_START,
     scheduled_end_at: NIGHT_END,
-    absence_due_at: NIGHT_ABSENCE_DUE,
+    absence_due_at: NIGHT_END,
     judgment_due_at: NIGHT_DUE,
     punch_count: 0,
     first_punch_at: null,
@@ -412,7 +409,7 @@ describe('AttendancePage', () => {
     expect(summary).toHaveTextContent('4 people')
     expect(left).toHaveTextContent('2')
 
-    await user.click(within(states).getByRole('button', { name: /^Late past grace/ }))
+    await user.click(within(states).getByRole('button', { name: /^Late/ }))
     expect(summary).toHaveTextContent('4 people')
     expect(left).toHaveTextContent('2')
     expect(within(states).getByRole('button', { name: /^Not due yet/ })).toHaveTextContent('2')
@@ -661,7 +658,6 @@ describe('AttendancePage', () => {
       'Bravo',
       'Alpha',
       'Zeta',
-      '__unassigned__',
     ])
   })
 
@@ -689,13 +685,19 @@ describe('AttendancePage', () => {
     expect(alpha).toHaveValue('Alpha')
   })
 
-  it('scopes Unassigned to rows without a company', async () => {
-    listAttendanceDay.mockResolvedValue({ items: FILTER_ROWS, next_cursor: null })
-    renderPage('/employees/attendance?company=__unassigned__')
+  it('excludes category assignments from attendance even when they have a real shift and punches', async () => {
+    listAttendanceDay.mockResolvedValue({ items: [row(),
+      row({ employee_id: 'G-2', name_en: 'Unassigned', duty_unit: null }),
+      row({ employee_id: 'G-3', name_en: 'Ended', duty_unit: 'منتهي الخدمة' }),
+      row({ employee_id: 'G-4', name_en: 'Unknown', shift_code: 'غير محدد' }),
+    ], next_cursor: null })
+    renderPage('/employees/attendance?company=__unassigned__&shift=منتهي الخدمة')
     await screen.findAllByTestId('attendance-register-unit')
-
-    expect(registerText()).toContain('Night Person')
-    expect(registerText()).not.toContain('Salem Obaid')
+    expect(routeParams().has('company')).toBe(false)
+    expect(routeParams().has('shift')).toBe(false)
+    expect(registerText()).toContain('Ahmed Ali')
+    expect(registerText()).not.toMatch(/Unassigned|Ended|Unknown/)
+    expect(screen.queryByText(/منتهي الخدمة|غير محدد/)).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'On site now' })).toHaveTextContent('1 person')
     expect(screen.getByRole('status', { name: 'Filter results' })).toHaveTextContent('1 person · 1 row shown')
   })

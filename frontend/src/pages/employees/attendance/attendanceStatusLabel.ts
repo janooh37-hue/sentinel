@@ -42,11 +42,11 @@ function verdictLabel(t: TFunction, state: RowState, facts: StatusLabelFacts): s
       const subtype = leaveSubtypeLabel(t, label)
       return subtype ? t('attendance.state.leaveWith', { subtype }) : t('attendance.state.leave')
     }
-    case 'verified':
-      if (facts.onSite) return t('attendance.state.onSite')
-      return t(facts.hasOut ? 'attendance.state.left' : 'attendance.state.verified')
-    case 'grace':
-      return t('attendance.state.grace')
+    case 'verified': {
+      const present = t('attendance.state.verified')
+      if (facts.onSite) return `${present} · ${t('attendance.state.onSite')}`
+      return facts.hasOut ? `${present} · ${t('attendance.state.left')}` : present
+    }
     case 'late':
       return t('attendance.state.late')
     case 'unpaired':

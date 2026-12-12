@@ -204,7 +204,7 @@ describe('AttendanceLegend', () => {
   it('names every verdict once, National Service and leave included', () => {
     render(<AttendanceLegend />)
     const legend = screen.getByTestId('attendance-legend')
-    for (const label of ['On site', 'Left', 'Inside grace', 'Late past grace', 'Single punch', 'Absent', 'Not due yet', 'On leave', 'National Service']) {
+    for (const label of ['On site', 'Left', 'Present', 'Late', 'Single punch', 'Absent', 'Not due yet', 'On leave', 'National Service']) {
       expect(legend).toHaveTextContent(label)
     }
     expect(legend.querySelector('[data-state="national_service"]')).not.toBeNull()

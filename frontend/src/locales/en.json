@@ -8877,9 +8877,8 @@
       "office_day": "Office"
     },
     "state": {
-      "verified": "On time",
-      "grace": "Inside grace",
-      "late": "Late past grace",
+      "verified": "Present",
+      "late": "Late",
       "unpaired": "Single punch",
       "absent": "Absent",
       "leave": "On leave",
@@ -8895,7 +8894,7 @@
     "legend": {
       "title": "Status legend",
       "hint": "Halo = on site now · notch = corrected",
-      "details": "All approved excusing leave is blue and names its type. National Service is purple. Arriving inside the grace is not an exception."
+      "details": "Arrivals within the grace period count as Present. Absence is confirmed at shift end once punches have synced. Approved leave is blue and National Service is purple."
     },
     "results": {
       "label": "Filter results",
@@ -9075,7 +9074,6 @@
       "unitOnDuty": "Unit on duty",
       "due": "Due",
       "seen": "Seen",
-      "grace": "Grace",
       "late": "Late",
       "absent": "Absent",
       "unpaired": "No exit",
@@ -9103,14 +9101,13 @@
       "colIn": "In",
       "colOut": "Out",
       "colTotal": "Total",
+      "duration": "{{hours}}h {{minutes}}m",
       "colLate": "Late",
       "colState": "State",
       "subtitleRoster": "{{date}} · every assignment, one line each",
       "lineCount": "{{count}} lines in this printout",
-      "duration": "{{hours}}h {{minutes}}m",
       "verdict": {
-        "verified": "On time",
-        "grace": "Grace",
+        "verified": "Present",
         "late": "Late",
         "unpaired": "No exit",
         "absent": "Absent",
@@ -9120,7 +9117,7 @@
     },
     "board": {
       "seenOf": "{{seen}}/{{due}}",
-      "personDetails": "{{name}} · {{employeeId}} · {{date}} · {{shift}} · {{state}} · In {{in}} · Out {{out}}",
+      "personDetails": "{{name}} · {{employeeId}} · {{date}} · {{shift}} · {{state}} · In {{in}} · Out {{out}} · Total {{total}}",
       "openEmployee": "Open employee file · {{details}}",
       "leaveCount_one": "On leave: {{count}}",
       "leaveCount_other": "On leave: {{count}}",
@@ -9135,7 +9132,7 @@
       "employee": "Employee",
       "in": "In",
       "out": "Out",
-      "rowLabel": "{{name}} · {{employeeId}} · {{date}} · {{shift}} · {{state}} · In {{in}} · Out {{out}}"
+      "rowLabel": "{{name}} · {{employeeId}} · {{date}} · {{shift}} · {{state}} · In {{in}} · Out {{out}} · Total {{total}}"
     },
     "attention": {
       "title": "Needs a decision",
@@ -9182,8 +9179,8 @@
       },
       "reasons": {
         "punch_out_recorded": "Exit recorded",
-        "no_in_after_threshold": "No arrival after threshold",
-        "scheduled_before_absence_boundary": "Awaiting absence threshold",
+        "no_in_after_threshold": "No arrival by shift end",
+        "scheduled_before_absence_boundary": "Waiting for shift end",
         "punch_recorded_directionless": "Punch recorded",
         "punch_in_active": "On-duty punch",
         "shift_ended": "Shift ended",
@@ -9273,7 +9270,15 @@
     },
     "empty": "No attendance rows for this day yet.",
     "notStartedHint": "This window has not opened yet, so nothing is missing.",
-    "loadFailed": "Attendance could not be loaded."
+    "loadFailed": "Attendance could not be loaded.",
+    "hours": {
+      "total": "Total",
+      "live": "Live",
+      "day": "Daily total",
+      "month": "Monthly total",
+      "early": "Early by {{minutes}} min",
+      "worked": "Completed hours"
+    }
   },
   "statementPrint": {
     "print": "Print",
@@ -9317,10 +9322,10 @@
     "content": "Content",
     "summaryTableShort": "Summary table",
     "calendar": "Month calendar",
-    "exceptionsList": "Exceptions list (late, absent, single punch)",
+    "exceptionsList": "Exceptions list (late, early exit, absent, single punch)",
     "dailyTable": "Daily table",
     "dailyExceptionsOnly": "Exception days only",
-    "punchTimes": "Punch times (first and last)",
+    "punchTimes": "In, Out and total hours",
     "contentHint": "The page states what a filtered daily table leaves out.",
     "signatures": "Signatures",
     "signBoth": "Prepared by, employee acknowledgement",
@@ -9405,8 +9410,8 @@
         "detail": "Detail",
         "shift": "Shift",
         "exception": "Exception",
-        "firstPunch": "First punch",
-        "lastPunch": "Last punch",
+        "firstPunch": "In",
+        "lastPunch": "Out",
         "punches": "Punches",
         "pastGrace": "Past grace (min)",
         "day": "Day",
@@ -9415,24 +9420,22 @@
       "summary": "Summary",
       "sum": {
         "scheduled": "Scheduled shifts",
-        "onTime": "On time",
-        "grace": "Inside grace",
+        "onTime": "Present",
         "late": "Late past grace (days)",
         "lateMinutes": "{{minutes}} min in total",
         "absent": "Absent",
         "single": "Single punch",
         "rest": "Rest days",
         "punctuality": "Punctuality",
-        "punctualityHint": "on time and inside grace, of judged shifts",
+        "punctualityHint": "share of judged shifts with arrival within the grace period",
         "leave": "On leave (days)",
         "pending": "Not judged yet",
         "withheld": "Leave or absence days (withheld)"
       },
       "legend": "Legend",
       "state": {
-        "verified": "On time",
-        "grace": "Inside grace",
-        "late": "Late past grace",
+        "verified": "Present",
+        "late": "Late",
         "absent": "Absent",
         "unpaired": "Single punch",
         "leave": "On leave",
@@ -9447,9 +9450,9 @@
         "night": "L",
         "office_day": "O"
       },
-      "noDirection": "Devices record punches without direction: the first and last punch of the day are shown. +1 marks a last punch after midnight.",
+      "noDirection": "Hours run from first In to last confirmed Out. +1 means the next day. Completed hours exclude live shifts.",
       "exceptions": "Exceptions",
-      "exceptionsCount": "late, absent and single-punch days: {{count}}",
+      "exceptionsCount": "Shifts with late arrival, early exit, absence or a single punch: {{count}}",
       "noExceptions": "No exceptions in this period",
       "daily": "Daily record",
       "daysWithoutExceptions_one": "{{count}} day without exceptions",

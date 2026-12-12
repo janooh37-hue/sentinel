@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from math import ceil, floor
+from math import floor
 from typing import Any, NamedTuple, cast
 from zoneinfo import ZoneInfo
 
@@ -20,6 +20,7 @@ from app.core import clock, leave_lifecycle
 from app.core.attendance_verdict import (
     NON_ATTENDANCE_SHIFT_CODES,
     JudgedRow,
+    arrival_offset_minutes,
     automatic_absence_override,
     early_checkout_minutes,
     freshness_covers_end,
@@ -103,8 +104,6 @@ class _RegisterCase(NamedTuple):
 type EffectiveAttendanceRow = tuple[_RegisterCase, JudgedRow, dict[str, Any] | None]
 type _CaseWindow = AttendanceCase | _RegisterCase
 type _RegisterPunchEvidence = tuple[list[datetime], dict[int, int], dict[int, str] | None]
-
-_OUT_ONLY_REASONS = {"PUNCH_OUT_ONLY_INFERRED", "PUNCH_SEQUENCE_INVALID"}
 
 
 def _latest_evaluations(db: Session, case_ids: list[int]) -> dict[int, AttendanceEvaluation]:
@@ -626,15 +625,6 @@ def _absence_verifiable(
     )
 
 
-def _late_minutes(
-    case: _CaseWindow, arrival_at: datetime | None, reason: str | None
-) -> int | None:
-    """Raw arrival offset for the register; subtracting grace matches the evaluator."""
-    if arrival_at is None or reason in _OUT_ONLY_REASONS:
-        return None
-    return max(0, ceil((arrival_at - case.scheduled_start_at).total_seconds() / 60))
-
-
 def _sqlite_register_rows(db: Session, query: Select[*tuple[Any, ...]]) -> list[tuple[Any, ...]]:
     """Read a bulk column projection as SQLite tuples without wrapping each row.
 
@@ -728,6 +718,7 @@ def _register_cases(
     # A totals-only request never displays this hierarchy; project it only
     # when it is needed for scope enforcement.
     omit_hierarchy = totals_only and unrestricted
+    unit_column = ATTENDANCE_UNIT
     revision = aliased(AttendanceEvaluation)
     latest_id = (
         select(revision.id)
@@ -747,7 +738,7 @@ def _register_cases(
             AttendanceCase.shift_occurrence_id,
             AttendanceCase.shift_code_snapshot,
             null() if omit_hierarchy else ATTENDANCE_DEPARTMENT,
-            null() if omit_hierarchy else ATTENDANCE_UNIT,
+            null() if omit_hierarchy else unit_column,
             null() if omit_hierarchy else ATTENDANCE_POST,
             AttendanceCase.employee_status_snapshot,
             AttendanceEvaluation.id,
@@ -773,7 +764,7 @@ def _register_cases(
     if shift_code is not None:
         query = query.where(AttendanceCase.shift_code_snapshot == shift_code)
     if duty_unit is not None:
-        query = query.where(ATTENDANCE_UNIT == duty_unit)
+        query = query.where(unit_column == duty_unit)
     if include_day_fields:
         query = (
             query.add_columns(
@@ -1049,14 +1040,13 @@ def _project_register(
         person = people.get(case.employee_id)
         # Preserve a proven historical absence if the current provider mapping
         # has changed. A legacy revision whose source stopped early is not proof.
-        verifiable = (
-            bool(case.recorded_absence_verifiable)
-            or (person is not None and _absence_verifiable(case, timing.absence_due, person[1]))
+        verifiable = bool(case.recorded_absence_verifiable) or (
+            person is not None and _absence_verifiable(case, timing.absence_due, person[1])
         )
         absence_due = case.scheduled_end_at if verifiable else timing.absence_due
 
         if not corrected:
-            late = _late_minutes(case, arrival, reason)
+            late = arrival_offset_minutes(case.scheduled_start_at, arrival, reason)
         else:
             effective = attendance_correction_service.overlay(
                 {
@@ -1473,7 +1463,7 @@ def employee_attendance_range(
                 "late_minutes": (
                     effective["late_minutes"]
                     if adjustment is not None and effective is not None
-                    else _late_minutes(case, arrival, reason)
+                    else arrival_offset_minutes(case.scheduled_start_at, arrival, reason)
                 ),
                 "punch_count": count,
                 "grace_minutes": policy.grace_minutes if policy is not None else None,

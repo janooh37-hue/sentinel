@@ -1,17 +1,17 @@
 /**
  * What the attendance statement prints, derived from the employee's judged
  * days. Every verdict comes from the shared ladder (`rowState`), so the paper
- * and the Attendance tab cannot disagree about one day. Punch direction is
- * unknown: the paper shows the first and last punch, never in/out.
+ * and the Attendance tab cannot disagree about one day. Only evaluated or corrected punches establish working hours.
  */
 
 import type { EmployeeAttendanceDay } from '@/lib/api'
 import {
   isExcused,
+  workedTime,
+  workedTotal,
   minutesPastGrace,
   parseInstant,
   rowState,
-  siteTime,
   type RowState,
 } from '@/pages/employees/attendance/attendanceModel'
 
@@ -28,7 +28,6 @@ const WORST_FIRST: readonly PaperState[] = [
   'absent',
   'unpaired',
   'late',
-  'grace',
   'verified',
   'pending',
   'leave',
@@ -36,18 +35,23 @@ const WORST_FIRST: readonly PaperState[] = [
   'rest',
 ]
 
-export const EXCEPTION_STATES: readonly PaperState[] = ['late', 'absent', 'unpaired']
+export function isPaperException(c: PaperCase): boolean {
+  return c.earlyMinutes > 0 || c.state === 'late' || c.state === 'absent' || c.state === 'unpaired'
+}
 
 /** Every glyph the paper can print, in legend order (`withheld` only for readers without leave access). */
-export const LEGEND_STATES: readonly PaperState[] = ['verified', 'grace', 'late', 'absent', 'unpaired', 'leave', 'national_service', 'pending', 'rest']
+export const LEGEND_STATES: readonly PaperState[] = ['verified', 'late', 'absent', 'unpaired', 'leave', 'national_service', 'pending', 'rest']
 
 export interface PaperCase {
   date: string
   shiftCode: string | null
   state: PaperState
-  /** `HH:MM` site time, Western digits. */
-  firstPunch: string | null
-  lastPunch: string | null
+  /** Effective bounds, not the raw scan list. */
+  first_in_at: string | null
+  final_out_at: string | null
+  minutes: number | null
+  live: boolean
+  earlyMinutes: number
   /** The last punch fell after midnight of the operational date. */
   lastNextDay: boolean
   punchCount: number
@@ -64,7 +68,7 @@ export interface PaperDay {
 export interface AttendanceStats {
   scheduled: number
   onTime: number
-  grace: number
+  workedMinutes: number | null
   late: number
   lateMinutes: number
   absent: number
@@ -96,19 +100,19 @@ function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boo
   // Same privacy rule as the tab: without leave access, leave and absence
   // verdicts are not this reader's to see. The day stays a day, marked withheld.
   const withheld = !canViewLeaveFacts && (isExcused(state) || state === 'absent')
-  const punches = (day.punches ?? [])
-    .map((punch) => ({ iso: punch.occurred_at, at: parseInstant(punch.occurred_at) }))
-    .filter((punch): punch is { iso: string; at: number } => punch.at !== null)
-    .sort((a, b) => a.at - b.at)
-  const first = punches[0]
-  const last = punches.length > 1 ? punches[punches.length - 1] : undefined
+  const hidden = withheld || isExcused(state) || state === 'absent'
+  const first = hidden ? null : day.first_in_at ?? null
+  const last = hidden ? null : day.final_out_at ?? null
+  const end = parseInstant(last)
   return {
     date: day.operational_date,
     shiftCode: day.shift_code ?? null,
     state: withheld ? 'withheld' : state,
-    firstPunch: first ? siteTime(first.iso) : null,
-    lastPunch: last ? siteTime(last.iso) : null,
-    lastNextDay: last !== undefined && siteDate.format(new Date(last.at)) > day.operational_date,
+    first_in_at: first,
+    final_out_at: last,
+    ...workedTime({ first_in_at: first, final_out_at: last, scheduled_end_at: day.scheduled_end_at }, now),
+    earlyMinutes: end === null ? 0 : day.early_exit_minutes ?? 0,
+    lastNextDay: end !== null && siteDate.format(new Date(end)) > day.operational_date,
     punchCount: day.punch_count,
     pastGrace: minutesPastGrace(day),
   }
@@ -144,7 +148,7 @@ export function attendanceStats(days: readonly PaperDay[]): AttendanceStats {
   const stats: AttendanceStats = {
     scheduled: 0,
     onTime: 0,
-    grace: 0,
+    workedMinutes: workedTotal(days.flatMap((day) => day.cases)),
     late: 0,
     lateMinutes: 0,
     absent: 0,
@@ -166,7 +170,6 @@ export function attendanceStats(days: readonly PaperDay[]): AttendanceStats {
       }
       stats.scheduled += 1
       if (c.state === 'verified') stats.onTime += 1
-      else if (c.state === 'grace') stats.grace += 1
       else if (c.state === 'late') {
         stats.late += 1
         stats.lateMinutes += c.pastGrace
@@ -176,12 +179,12 @@ export function attendanceStats(days: readonly PaperDay[]): AttendanceStats {
     }
   }
   const judged = stats.scheduled - stats.pending
-  stats.punctuality = judged === 0 ? null : Math.round(((stats.onTime + stats.grace) / judged) * 100)
+  stats.punctuality = judged === 0 ? null : Math.round((stats.onTime / judged) * 100)
   return stats
 }
 
 export function exceptionCases(days: readonly PaperDay[]): PaperCase[] {
-  return days.flatMap((day) => day.cases.filter((c) => EXCEPTION_STATES.includes(c.state)))
+  return days.flatMap((day) => day.cases.filter(isPaperException))
 }
 
 /**

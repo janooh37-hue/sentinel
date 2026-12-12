@@ -229,12 +229,12 @@ function TimelineRow({
           {axis && scheduledStart !== null && graceEnd !== null && (
             <>
               <i
-                className="absolute inset-y-2 bg-caution-soft"
+                className="absolute inset-y-2 bg-success-soft"
                 style={{ insetInlineStart: `${position(axis, scheduledStart)}%`, width: `${Math.max(0, position(axis, graceEnd) - position(axis, scheduledStart))}%` }}
               />
               <i
                 data-testid="attendance-timeline-grace-line"
-                className="absolute inset-y-1 w-px bg-caution"
+                className="absolute inset-y-1 w-px bg-success"
                 style={{ insetInlineStart: `${position(axis, graceEnd)}%` }}
               />
             </>
