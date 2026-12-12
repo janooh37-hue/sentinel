@@ -149,23 +149,31 @@ describe('useTimesheetDownload', () => {
     await expect(result.current.download(ARGS)).resolves.toBeUndefined()
   })
 
-  it.each([
-    ['en', 'The month kept changing while the workbook was being prepared. Download it again.'],
-    ['ar', 'ظلّت بيانات الشهر تتغيّر أثناء تجهيز المصنف. أعد تنزيله.'],
-  ])('asks for another download when the month kept changing (%s)', async (language, message) => {
-    // The test setup loads English only.
-    i18n.addResourceBundle('ar', 'translation', ar)
-    await i18n.changeLanguage(language)
-    fetchExport.mockRejectedValue(new ApiError(409, 'TIMESHEET_CHANGED', 'The month kept changing.'))
+  it.each(['en', 'ar'])('asks for another download when the month kept changing (%s)', async (language) => {
+    const serverText = 'The month kept changing.'
+    const key = 'timesheet.release.changed'
+    // The test setup loads English only; Arabic is added here and removed again.
+    const hadArabic = i18n.hasResourceBundle('ar', 'translation')
+    const previousLanguage = i18n.language
+    fetchExport.mockRejectedValue(new ApiError(409, 'TIMESHEET_CHANGED', serverText))
     const { result } = renderDownload(useTimesheetDownload)
 
     try {
+      if (!hadArabic) i18n.addResourceBundle('ar', 'translation', ar)
+      await i18n.changeLanguage(language)
       await act(async () => { await result.current.download(ARGS) })
-    } finally {
-      await i18n.changeLanguage('en')
-    }
 
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith(message, { id: 'pending-download' })
+      const recovery = i18n.t(key, { lng: language })
+      expect(recovery).not.toBe(key)
+      expect(recovery).not.toBe(serverText)
+      if (language === 'ar') expect(recovery).not.toBe(i18n.t(key, { lng: 'en' }))
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(recovery, { id: 'pending-download' })
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(createObjectURL).not.toHaveBeenCalled()
+    } finally {
+      await i18n.changeLanguage(previousLanguage)
+      if (!hadArabic) i18n.removeResourceBundle('ar', 'translation')
+    }
   })
 
   it('resolves the loading toast when saving the workbook throws', async () => {
