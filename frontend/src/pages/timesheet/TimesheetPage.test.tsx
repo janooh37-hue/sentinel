@@ -338,11 +338,28 @@ describe('TimesheetPage shell', () => {
     )
     renderPage()
     expect(await screen.findByTestId('timesheet-skeleton')).toBeInTheDocument()
+    expect(screen.queryByText('Ready')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('timesheet-dock')).not.toBeInTheDocument()
 
     act(() => release(EMPTY_MONTH))
     expect(await screen.findByText(/no one was employed at JD 908 in this month/i)).toBeInTheDocument()
     expect(screen.queryByTestId('timesheet-skeleton')).not.toBeInTheDocument()
     expect(within(screen.getByTestId('timesheet-empty')).getByRole('button', { name: /previous month/i })).toBeEnabled()
+  })
+
+  it('withholds release when a different workbook fails and restores it on retry', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('timesheet-dock')
+    getTimesheet.mockRejectedValueOnce(new Error('offline'))
+    await user.click(screen.getByRole('button', { name: 'Drivers' }))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.queryByText('Ready')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('timesheet-dock')).not.toBeInTheDocument()
+    getTimesheet.mockResolvedValueOnce({ ...EMPTY_MONTH, sheet: 'drivers' })
+    await user.click(retry)
+    expect(await screen.findByTestId('timesheet-dock')).toBeVisible()
+    expect(getTimesheet).toHaveBeenLastCalledWith(expect.objectContaining({ sheet: 'drivers' }))
   })
 
   // Amendment A3: `timesheet.view` alone must still be a USABLE page, not a
@@ -354,7 +371,7 @@ describe('TimesheetPage shell', () => {
       has: (cap) => cap === 'timesheet.view',
     })
     renderPage()
-    await screen.findByTestId('timesheet-shell')
+    await screen.findByTestId('timesheet-glance')
 
     // The side glance prints the same eight meanings as a filter list, so both
     // assertions below are about the RIBBON and have to say so: an unscoped

@@ -12,6 +12,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { RecordExpansion } from './RecordExpansion'
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'leaves.edit' }),
+}))
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@/lib/api')>()
@@ -58,6 +61,7 @@ describe('cancel requires a reason', () => {
     // "Cancel leave" is the only button matching /cancel/i at this point
     // (the delete-confirm Cancel is inside a conditional branch that starts hidden).
     const cancelBtn = screen.getByRole('button', { name: /cancel/i })
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
     expect(cancelBtn).toBeDisabled()
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'shortage' } })
     expect(cancelBtn).not.toBeDisabled()

@@ -76,9 +76,9 @@
   --color-border-strong: var(--border-strong);
   --color-hairline: var(--hairline);
   --color-ring: var(--primary);
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-sm: 4px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
   --radius-pill: 99px;
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
   /* Keep Noto Sans Arabic right after IBM Plex Mono (before ui-monospace /
@@ -103,17 +103,17 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --mobile-dock-h: calc(3.5rem + var(--safe-bottom));
   --mobile-dock-clearance: var(--safe-bottom);
-  --bg: #f5f4f1;
+  --bg: #f1f5f8;
   --surface: #ffffff;
-  --shelf: #c9c3b4;
-  --surface-raised: #fafaf6;
-  --surface-tinted: #f0eee8;
+  --shelf: #c1ced9;
+  --surface-raised: #f8fafc;
+  --surface-tinted: #eaf0f5;
   /* Artwork needs a fixed light ground in both themes, not a themed UI surface. */
   --store-art-surface: #fafaf6;
   --primary: #0d2845;
   --primary-hover: #1d3a5e;
-  --primary-soft: #e8edf3;
-  --primary-on-soft: #0d2845;
+  --primary-soft: #ddeff0;
+  --primary-on-soft: #0a5159;
   /* Primary-tone TEXT (links, selected chips, inline figures) on surface,
      surface-raised and primary-soft; ≥ 4.5:1 in both themes. */
   --primary-text: #0d2845;
@@ -140,12 +140,12 @@
   /* Error text on surface or on a destructive/accent tint (alerts, query
      errors). `--destructive` itself is 4.1:1 on its own tint. */
   --destructive-text: #b91c1c;
-  --text: #1c1f24;
-  --text-muted: #5a6068;
-  --text-faint: #8b9098;
-  --border: #e6e4dd;
-  --border-strong: #d4d1c8;
-  --hairline: #efece5;
+  --text: #152a3b;
+  --text-muted: #475d70;
+  --text-faint: #586978;
+  --border: #d8e1e9;
+  --border-strong: #a6b6c5;
+  --hairline: #e7edf2;
   --hero-grad: linear-gradient(135deg, #0a1f3a 0%, #0d2845 50%, #1d3a5e 100%);
   --mountain: rgba(13, 40, 69, 0.18);
   --org-card: #0d2845;
@@ -160,7 +160,6 @@
      <300ms ceiling for daily-use tools). Curve unchanged. */
   --motion-entrance: 220ms;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
   /* iOS-native sheet/drawer curve (Vaul). Used for the mobile nav drawer and
      the bottom-sheet approval dialog so panel slides feel platform-familiar. */
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
@@ -289,11 +288,11 @@
   --shelf: #4a5370;
   --surface-raised: #1a2034;
   --surface-tinted: #1f263b;
-  --primary: #5778cf;
-  --primary-hover: #7491db;
-  --primary-soft: #1c2849;
-  --primary-on-soft: #7491db;
-  --primary-text: #8aa4e8;
+  --primary: #8daff1;
+  --primary-hover: #abc8ff;
+  --primary-soft: #15373e;
+  --primary-on-soft: #9de0de;
+  --primary-text: #aac8ff;
   --on-primary: #0a0e18;
   --accent: #ef4858;
   --accent-hover: #f56b78;
@@ -314,8 +313,8 @@
   --destructive-foreground: #1c1f24;
   --destructive-text: #fca5a5;
   --text: #e6e9f2;
-  --text-muted: #8a93a7;
-  --text-faint: #5f6678;
+  --text-muted: #b5c1d4;
+  --text-faint: #9baac1;
   --border: #2a3148;
   --border-strong: #3a4360;
   --hairline: #1f263b;
@@ -676,7 +675,7 @@
 }
 
 /* The entire motion budget for editing (UI spec §7). */
-.ts-cell[data-commit='1'] { animation: ts-commit var(--motion-fast) var(--ease-spring); }
+.ts-cell[data-commit='1'] { animation: ts-commit var(--motion-fast) var(--ease-out-expo); }
 
 @media (prefers-reduced-motion: reduce) {
   .ts-cell[data-commit='1'] { animation: none; }
@@ -830,195 +829,63 @@
   display: block;
 }
 
-/* TopNav adaptation (UI-02). The header is a dense single row: logo + brand
-   copy, up to 7 destinations, then AaSlider + language + theme + intake +
-   baskets + gateway + bell + settings + avatar. Measured on main before this
-   block existed, at the default 16px content scale: the row needs ~1530px, so
-   at 1440 the brand tagline wrapped onto four lines (header 71px -> 120px) and
-   from 1366 down the page itself overflowed horizontally (48px at 1366, 134px
-   at 1280, 390px at 1024) — which pushed the bell, settings and avatar off
-   screen where no amount of scrolling inside the header could reach them.
-
-   The row now NEVER wraps and NEVER overflows; it sheds decoration in tiers,
-   widest-first, and every control stays clickable. The brand is the GSSG
-   wordmark (126px wide, 20px tall), with the tagline beside it in the widest
-   tier. Measured with every destination granted, at the default content
-   scale (clearance = labelled strip to the utilities, en / ar):
-     Tier 1 (<1960px): the tagline goes, the wordmark (still a labelled link
-       to the dashboard) stays; gaps and padding tighten. At 1960 the full
-       row keeps ~50px / ~85px clear.
-     Tier 1b (<1640px): the two widest utilities shed their extras (the Aa
-       range, whose ± buttons remain; the language word, whose globe remains).
-       At 1640 the strip keeps ~39px / ~55px clear; at 1380, ~25px / ~30px.
-     Tier 1c (<1380px): destination links tighten their side padding; at 1280
-       the labelled strip keeps ~33px / ~38px clear.
-     Tier 2 (<1280px): destinations collapse to their icons — the icon lives in
-       the DOM at every width and is revealed here, with the accessible name
-       kept on the link.
-   Large content scales (20-24) get Tier 2 at any width, and keep the old cap
-   on the header's OWN font so chrome stays usable while page content grows. */
-/* The link icon is decoration until a collapsed tier needs it as the only
-   label — declared first so the tier rules below can reveal it. */
-[data-topnav] .topnav-link-icon {
-  display: none;
+/* Always use words for destinations. Preserve utility targets; only the
+   link strip scrolls. Local covers mask the shadows at the two physical ends. */
+[data-topnav] {
+  padding-left: max(1rem, var(--safe-left));
+  padding-right: max(1rem, var(--safe-right));
+  font-size: min(1rem, 18px);
 }
 
-@media (max-width: 1959px) {
-  [data-topnav] {
-    gap: 0.5rem;
-    /* Physical env() insets: a landscape phone's notch/island sits on a physical side whatever the direction. */
-    padding-left: max(1rem, var(--safe-left));
-    padding-right: max(1rem, var(--safe-right));
-  }
+.topnav-destinations {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding-block: 4px;
+  margin-block: -4px;
+  scroll-padding-inline: 6px;
+  background:
+    linear-gradient(to right, var(--surface) 30%, transparent) 0 0 / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 30%, transparent) 100% 0 / 28px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--text) 22%, transparent), transparent) 0 0 / 14px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 22%, transparent), transparent) 100% 0 / 14px 100% no-repeat scroll;
+}
 
-  [data-topnav] .topnav-brand-copy {
+@media (max-width: 1620px) {
+  [data-topnav] [data-topnav-aa-range],
+  [data-topnav] .topnav-link-icon {
     display: none;
   }
-
-  /* 12px past the header gap, so the wordmark reads as the brand, not as
-     destination zero. */
-  [data-topnav] .topnav-destinations {
-    margin-inline-start: 0.75rem;
+  [data-topnav] [data-topnav-aa] {
     gap: 0.125rem;
+    padding-inline: 0.25rem;
+  }
+  [data-topnav] .topnav-link {
+    padding-inline: 0.625em;
   }
 }
 
-@media (max-width: 1639px) {
-  [data-topnav] [data-topnav-aa-range],
+@media (max-width: 1220px) {
+  [data-topnav] {
+    gap: 6px;
+  }
+  [data-topnav] .topnav-utilities {
+    gap: 1px;
+  }
+  [data-topnav] .topnav-menu span {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
   [data-topnav] [data-topnav-language-label] {
     display: none;
   }
-
-  [data-topnav] .topnav-utilities {
-    gap: 0.25rem;
-  }
-
-  [data-topnav] [data-topnav-aa] {
-    gap: 0.25rem;
-    padding-inline: 0.5rem;
-  }
 }
 
-@media (max-width: 1379px) {
-  [data-topnav] .topnav-link {
-    padding-inline: 0.5rem;
-  }
-}
-
-@media (max-width: 1279px) {
-  [data-topnav] .topnav-link-label {
-    display: none;
-  }
-
-  [data-topnav] .topnav-link-icon {
-    display: block;
-  }
-
-  [data-topnav] .topnav-link {
-    min-width: 42px;
-    min-height: 42px;
-  }
-}
-
-/* Touch screens (a phone or tablet in landscape lands in this row, not the phone bar): every control is a real
-   44px target. The fixed row cannot always hold that many 44px targets (a landscape phone is 844px wide, minus
-   notch insets, with up to 17 controls), so the destinations strip scrolls sideways instead of squeezing a link
-   below 44px or pushing a utility off-screen. The strip's bottom padding/negative margin keep the 3px active
-   underline (which hangs below its link) inside the scrolling box.
-
-   The strip says that it scrolls: a soft shadow on the physical edge that has destinations hidden past it, and
-   only there (the classic scroll-shadow: two `local` covers in the surface colour travel with the content and
-   hide the two `scroll` shadows once that end is reached, so nothing shows when the strip fits). Physical
-   left/right is right for RTL too: the clipped links are on whichever side the strip has not scrolled to. */
-@media (pointer: coarse) {
-  [data-topnav] .topnav-link {
-    min-width: 44px;
-    min-height: 44px;
-    flex-shrink: 0;
-  }
-
-  [data-topnav] .topnav-destinations {
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    padding-bottom: 14px;
-    margin-bottom: -14px;
-    background:
-      linear-gradient(to right, var(--surface) 30%, transparent) 0 0 / 28px calc(100% - 14px) no-repeat local,
-      linear-gradient(to left, var(--surface) 30%, transparent) 100% 0 / 28px calc(100% - 14px) no-repeat local,
-      linear-gradient(to right, color-mix(in srgb, var(--text) 22%, transparent), transparent) 0 0 / 14px calc(100% - 14px) no-repeat scroll,
-      linear-gradient(to left, color-mix(in srgb, var(--text) 22%, transparent), transparent) 100% 0 / 14px calc(100% - 14px) no-repeat scroll;
-  }
-}
-
-:is(
-  [data-font-scale="20"],
-  [data-font-scale="21"],
-  [data-font-scale="22"],
-  [data-font-scale="23"],
-  [data-font-scale="24"]
-) [data-topnav] {
-  font-size: 18px;
-  gap: 0.5rem;
-  padding-left: max(1rem, var(--safe-left));
-  padding-right: max(1rem, var(--safe-right));
-}
-:is(
-  [data-font-scale="20"],
-  [data-font-scale="21"],
-  [data-font-scale="22"],
-  [data-font-scale="23"],
-  [data-font-scale="24"]
-) [data-topnav] .topnav-brand-copy,
-:is(
-  [data-font-scale="20"],
-  [data-font-scale="21"],
-  [data-font-scale="22"],
-  [data-font-scale="23"],
-  [data-font-scale="24"]
-) [data-topnav] .topnav-link-label,
-:is(
-  [data-font-scale="20"],
-  [data-font-scale="21"],
-  [data-font-scale="22"],
-  [data-font-scale="23"],
-  [data-font-scale="24"]
-) [data-topnav] [data-topnav-aa-range],
-:is(
-  [data-font-scale="20"],
-  [data-font-scale="21"],
-  [data-font-scale="22"],
-  [data-font-scale="23"],
-  [data-font-scale="24"]
-) [data-topnav] [data-topnav-language-label] {
-  display: none;
-}
-:is(
-  [data-font-scale="20"],
-  [data-font-scale="21"],
-  [data-font-scale="22"],
-  [data-font-scale="23"],
-  [data-font-scale="24"]
-) [data-topnav] .topnav-link-icon {
-  display: block;
-}
-:is(
-  [data-font-scale="20"],
-  [data-font-scale="21"],
-  [data-font-scale="22"],
-  [data-font-scale="23"],
-  [data-font-scale="24"]
-) [data-topnav] .topnav-destinations {
-  margin-inline-start: 0;
-  gap: 0.125rem;
-}
-:is(
-  [data-font-scale="20"],
-  [data-font-scale="21"],
-  [data-font-scale="22"],
-  [data-font-scale="23"],
-  [data-font-scale="24"]
-) [data-topnav] .topnav-utilities {
-  gap: 0.25rem;
+::selection {
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 * {
@@ -1269,7 +1136,7 @@ input[type="password"],
   to   { opacity: 1; transform: scale(1); }
 }
 .anim-empty > .anim-empty-icon {
-  animation: gssg-empty-icon 360ms var(--ease-spring) backwards;
+  animation: gssg-empty-icon var(--motion-base) var(--ease-out-expo) backwards;
 }
 .anim-empty > .anim-empty-text {
   animation: gssg-fade-up 320ms var(--ease-out-expo) 90ms backwards;
@@ -1284,7 +1151,7 @@ input[type="password"],
   100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 .anim-check-settle {
-  animation: gssg-check-settle 460ms var(--ease-spring) both;
+  animation: gssg-check-settle var(--motion-base) var(--ease-out-expo) both;
 }
 
 /* Service artwork: every calibrated tile keeps the incumbent card/icon lift,

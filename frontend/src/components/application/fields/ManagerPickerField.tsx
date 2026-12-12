@@ -104,8 +104,8 @@ export function ManagerPickerField({
                 setActiveIndex((i) => (i <= 0 ? filtered.length - 1 : i - 1))
               }
             } else if (e.key === 'Enter') {
+              if (open) e.preventDefault()
               if (open && activeIndex >= 0 && filtered[activeIndex]) {
-                e.preventDefault()
                 commit(filtered[activeIndex]!)
               }
             } else if (e.key === 'Escape') {

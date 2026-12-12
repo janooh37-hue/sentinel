@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 import type { ApprovalLogItem, BookRead } from '@/lib/api'
@@ -65,6 +65,80 @@ it('forwards the chosen branch candidate and note against the current version', 
   await waitFor(() => expect(api.forwardToBranch).toHaveBeenCalledWith(42, 101, 9, 'Please review the vehicle allocation.'))
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['books'] })
+})
+
+it('preview offers no decision on a pending-looking step the server does not let this user sign', async () => {
+  vi.mocked(api.getBook).mockResolvedValue({ ...pendingBook, can_sign: false, can_forward_to_branch: false })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { container } = render(<QueryClientProvider client={client}><ApprovalPreviewActions item={logItem} onClose={vi.fn()} /></QueryClientProvider>)
+  await waitFor(() => expect(client.getQueryState(['books', 'detail', 42, 101])?.status).toBe('success'))
+  expect(container).toBeEmptyDOMElement()
+})
+
+it('preview closes the sign confirmation when the revision changes, even to another signable one', async () => {
+  const legacyItem = { ...logItem, version_id: null }
+  vi.mocked(api.getBook).mockResolvedValue({ ...pendingBook, can_forward_to_branch: false })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><ApprovalPreviewActions item={legacyItem} onClose={vi.fn()} /></QueryClientProvider>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+  expect(await screen.findByText('Sign & approve this record?')).toBeVisible()
+
+  const next = { ...pendingBook.versions![0], id: 102, version_no: 3 }
+  client.setQueryData(['books', 'detail', 42, null], { ...pendingBook, can_forward_to_branch: false, selected_version_id: 102, versions: [pendingBook.versions![0], next] })
+
+  await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+  expect(api.signBook).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeVisible()
+})
+
+describe('preview Return reason stays bound to its revision', () => {
+  const legacyItem = { ...logItem, version_id: null }
+  const signable = { ...pendingBook, can_forward_to_branch: false }
+  async function openReturn(client: QueryClient): Promise<void> {
+    render(<QueryClientProvider client={client}><ApprovalPreviewActions item={legacyItem} onClose={vi.fn()} /></QueryClientProvider>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Return for changes' }))
+    await userEvent.type(screen.getByRole('textbox'), 'Wrong vehicle')
+  }
+
+  it('drops the open form and its reason when another signable revision lands', async () => {
+    vi.mocked(api.getBook).mockResolvedValue(signable)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await openReturn(client)
+
+    const next = { ...pendingBook.versions![0], id: 102, version_no: 3 }
+    client.setQueryData(['books', 'detail', 42, null], { ...signable, selected_version_id: 102, versions: [pendingBook.versions![0], next] })
+
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: 'Return for changes' }))
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    expect(api.decideBook).not.toHaveBeenCalled()
+  })
+
+  it('does not bring a withdrawn form back when the decision returns', async () => {
+    vi.mocked(api.getBook).mockResolvedValue(signable)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await openReturn(client)
+
+    client.setQueryData(['books', 'detail', 42, null], { ...signable, can_sign: false })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Return for changes' })).not.toBeInTheDocument())
+    client.setQueryData(['books', 'detail', 42, null], signable)
+
+    expect(await screen.findByRole('button', { name: 'Return for changes' })).toBeVisible()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('keeps the reason through a same-revision refetch and returns that revision', async () => {
+    vi.mocked(api.getBook).mockResolvedValue(signable)
+    vi.mocked(api.decideBook).mockResolvedValue({ ...signable, approval_state: 'returned' })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await openReturn(client)
+
+    client.setQueryData(['books', 'detail', 42, null], { ...signable })
+    expect(screen.getByRole('textbox')).toHaveValue('Wrong vehicle')
+    const confirm = screen.getAllByRole('button', { name: 'Return for changes' })
+    await userEvent.click(confirm[confirm.length - 1]!)
+    await waitFor(() => expect(api.decideBook).toHaveBeenCalledExactlyOnceWith(42, 101, 'return', 'Wrong vehicle'))
+  })
 })
 
 it.each([true, false])('preview exposes Forward only when the detail flag is %s', async (can_forward_to_branch) => {

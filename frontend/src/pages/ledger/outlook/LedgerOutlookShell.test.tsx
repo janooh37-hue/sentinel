@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LedgerEntryRead, LedgerListItem } from '@/lib/api'
 import { api } from '@/lib/api'
@@ -39,22 +39,41 @@ vi.mock('@/components/ui/rich-editor', () => ({
   RichEditor: ({ name }: { name: string }) => <div data-testid={`rich-editor-${name}`} />,
 }))
 const { isMobile } = vi.hoisted(() => ({ isMobile: { value: false } }))
+const access = vi.hoisted(() => ({ send: true, people: 0 }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'ledger.view' || (cap === 'ledger.send' && access.send) }),
+}))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => isMobile.value }))
 vi.mock('@/lib/toast', () => ({
   toast: Object.assign(vi.fn(() => 'trash-toast-id'), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }),
 }))
 vi.mock('./useSyncStatus', () => ({ useSyncStatus: () => ({ status: null }) }))
-vi.mock('./useContextSource', () => ({ useContextSource: () => ({ peopleCount: 0, entry: null }) }))
+vi.mock('./useContextSource', () => ({ useContextSource: () => ({ peopleCount: access.people, entry: null, attachments: [], bookRefs: [] }) }))
 // Stubbed down to the one shell-relevant affordance: the ＋New email button.
 // The stub reproduces the real rail's accessible name (`aria-label` →
 // `ledger.outlook.newEmail`) so the click target is the same one users hit.
 vi.mock('./FolderRail', () => ({
   FolderRail: ({ onNewEmail, onToggleAllMail }: { onNewEmail?: () => void; onToggleAllMail: (all: boolean) => void }) => (
-    <><button type="button" onClick={() => onNewEmail?.()}>ledger.outlook.newEmail</button><button type="button" onClick={() => onToggleAllMail(true)}>All mail</button></>
+    <>{onNewEmail && <button type="button" onClick={onNewEmail}>ledger.outlook.newEmail</button>}<button type="button" onClick={() => onToggleAllMail(true)}>All mail</button></>
   ),
 }))
-vi.mock('./ContextPanel', () => ({ ContextPanel: () => null }))
-vi.mock('./ReadingPaneSlot', () => ({ ReadingPaneSlot: ({ selectedId, scope }: { selectedId: number | null; scope?: string }) => <div data-testid="reading-pane" data-scope={scope}>{selectedId ?? 'none'}</div> }))
+vi.mock('./ContextPanel', () => ({ ContextPanel: ({ onEmail }: { onEmail?: (id: string) => void }) =>
+  onEmail ? <button onClick={() => onEmail('G1')}>Email employee</button> : null }))
+vi.mock('./ReadingPaneSlot', () => ({ ReadingPaneSlot: ({ selectedId, scope, onReply, onReplyAll, onForward }: {
+  selectedId: number | null
+  scope?: string
+  onReply?: (mail: LedgerEntryRead) => void
+  onReplyAll?: (mail: LedgerEntryRead) => void
+  onForward?: (mail: LedgerEntryRead) => void
+}) => {
+  const mail = entry(42) as unknown as LedgerEntryRead
+  return <div data-testid="reading-pane" data-scope={scope}>
+    {selectedId ?? 'none'}
+    {selectedId && onReply && <button onClick={() => onReply(mail)}>Reply</button>}
+    {selectedId && onReplyAll && <button onClick={() => onReplyAll(mail)}>Reply all</button>}
+    {selectedId && onForward && <button onClick={() => onForward(mail)}>Forward</button>}
+  </div>
+} }))
 vi.mock('./MessageList', () => ({ MessageList: ({ items, onSelect, onBulkTrash, onDelete }: {
   items: LedgerListItem[]
   onSelect: (id: number) => void
@@ -97,26 +116,60 @@ function LocationProbe(): React.JSX.Element {
   return <output data-testid="location">{location.search}</output>
 }
 
-function renderShell(initialEntry: string, state?: Record<string, unknown>): void {
+const matchMedia = window.matchMedia.bind(window)
+afterEach(() => {
+  access.send = true
+  access.people = 0
+  vi.unstubAllGlobals()
+})
+
+function renderShell(initialEntry: string, state?: Record<string, unknown>) {
   const [pathname, search] = initialEntry.split('?')
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter
-        initialEntries={[{ pathname, search: search ? `?${search}` : '', state: state ?? null }]}
-      >
-        <LedgerOutlookShell />
-        <LocationProbe />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  )
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const max = /max-width: (\d+)px/.exec(query)
+    return { ...matchMedia(query), matches: !!max && Number(max[1]) >= (isMobile.value ? 390 : window.innerWidth) }
+  })
+  const router = createMemoryRouter([{
+    path: '/ledger', element: <><LedgerOutlookShell /><LocationProbe /></>,
+  }], { initialEntries: [{ pathname, search: search ? `?${search}` : '', state: state ?? null }] })
+  render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
+  return router
 }
+
+beforeEach(() => { vi.stubGlobal('innerWidth', 1440) })
 
 describe('LedgerOutlookShell mail URLs', () => {
   beforeEach(() => {
     vi.mocked(api.listLedger).mockResolvedValue({ items: [entry(42)], total: 1, limit: 500, offset: 0 })
     vi.mocked(api.getSmartFolderSuggestions).mockResolvedValue([])
     vi.mocked(api.getLedgerEntry).mockResolvedValue(entry(42) as unknown as LedgerEntryRead)
+  })
+
+  it('hides every compose entry and clears denied direct links and prefills without losing the mail', async () => {
+    access.send = false
+    const router = renderShell('/ledger?mail=42&action=compose', { composePrefill: { subject: 'Private draft' } })
+    await waitFor(() => expect(router.state.location.search).toBe('?mail=42'))
+    expect(router.state.location.state).toBeNull()
+    expect(screen.getByTestId('reading-pane')).toHaveTextContent('42')
+    expect(screen.queryByRole('button', { name: /newEmail|Reply|Forward|Email employee/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'compose.title.new' })).not.toBeInTheDocument()
+  })
+
+  it('uses the People sheet at 800px in RTL and returns to the open mail on Escape', async () => {
+    vi.stubGlobal('innerWidth', 800)
+    const dir = document.documentElement.dir
+    document.documentElement.dir = 'rtl'
+    access.people = 1
+    try {
+      renderShell('/ledger?mail=42')
+      expect(screen.queryByRole('button', { name: 'Email employee' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'ledger.outlook.peopleSheet' }))
+      expect(screen.getByRole('dialog')).toContainElement(screen.getByRole('button', { name: 'Email employee' }))
+      await userEvent.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByTestId('reading-pane')).toHaveTextContent('42')
+    } finally { document.documentElement.dir = dir }
   })
 
   it('opens mail from the shareable mail parameter', async () => {
@@ -217,6 +270,26 @@ describe('LedgerOutlookShell Outlook handoff surface', () => {
     vi.unstubAllGlobals()
   })
 
+  it.each(['ledger.outlook.newEmail', 'Reply', 'Reply all', 'Forward'])('protects %s attachments on Back and discards only on confirmation', async (action) => {
+    vi.mocked(api.getLedgerEntry).mockResolvedValue(entry(42) as unknown as LedgerEntryRead)
+    const router = renderShell('/ledger?mail=42')
+    await userEvent.click(screen.getByRole('button', { name: action }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'ledger.outlook.handoff.modeDraft' })).toBeChecked())
+    const file = new File(['%PDF'], 'unsent.pdf', { type: 'application/pdf' })
+    await userEvent.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, file)
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+    await act(async () => { await router.navigate(-1) })
+    await userEvent.click(await screen.findByRole('button', { name: 'ledger.draftCompose.keepEditing' }))
+    expect(screen.getByText('unsent.pdf')).toBeVisible()
+    if (action === 'Forward') expect(screen.getByDisplayValue('FW: Entry 42')).toBeVisible()
+    await act(async () => { await router.navigate(-1) })
+    await userEvent.click(await screen.findByRole('button', { name: 'ledger.draftCompose.discard' }))
+    expect(await screen.findByTestId('reading-pane')).toHaveTextContent('42')
+    expect(router.state.location.search).toBe('?mail=42')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+    expect(api.emailHandoff).not.toHaveBeenCalled()
+  })
+
   it('New email opens the handoff surface with both modes, not the SMTP composer', async () => {
     renderShell('/ledger')
     await userEvent.click(
@@ -246,6 +319,20 @@ describe('LedgerOutlookShell Outlook handoff surface', () => {
     await userEvent.click(screen.getByRole('button', { name: 'ledger.outlook.back' }))
     expect(await screen.findByTestId('message-list')).toBeInTheDocument()
     expect(screen.getByTestId('location').textContent).toBe('')
+  })
+
+  it('keeps a text-only draft on cancelled navigation and releases the guard after successful handoff', async () => {
+    vi.mocked(api.emailHandoff).mockResolvedValue({ ledger_entry_id: 77, mode: 'draft' })
+    const router = renderShell('/ledger', { composePrefill: { to: ['hr@gssg.ae'], subject: 'Draft' } })
+    const subject = await screen.findByDisplayValue('Draft')
+    await userEvent.type(subject, ' changes')
+    await act(async () => { await router.navigate('/ledger') })
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByDisplayValue('Draft changes')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'ledger.outlook.handoff.submit' }))
+    expect(await screen.findByTestId('message-list')).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(api.emailHandoff).toHaveBeenCalledTimes(1)
   })
 
   it('consumes a route-state basket prefill into the handoff surface', async () => {

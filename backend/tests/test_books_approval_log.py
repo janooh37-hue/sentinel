@@ -1162,3 +1162,201 @@ def test_sign_api_accepts_note_and_rejects_over_limit_before_signing(api_db, mon
         result = client.post(endpoint, json={"version_id": 1, "note": note})
         assert result.status_code == 200, result.text
         sign.assert_called_with(api_db, book.id, user_id=signer.id, version_id=1, note=note)
+
+
+def _chain_book(
+    db: Session,
+    book_id: int,
+    *,
+    created_minute: int,
+    steps: list[tuple[User, str, str]],
+    superseded: list[tuple[User, str, str]] | None = None,
+    ref: str | None = None,
+    category: str = "HR",
+    template: str | None = None,
+    state: str = "pending",
+    confidentiality: str = "general",
+    deleted: bool = False,
+) -> Book:
+    """A record whose current revision carries ``steps`` (assignee, kind,
+    state) in step order; ``superseded`` adds an older revision's chain."""
+    book = Book(
+        id=book_id,
+        category_id=category,
+        ref_number=ref or f"{category}-{book_id:04d}",
+        subject=f"Synthetic subject {book_id}",
+        approval_state=state,
+        confidentiality=confidentiality,
+        created_at=datetime(2026, 1, 1) + timedelta(minutes=created_minute),
+        deleted_at=datetime(2026, 1, 2) if deleted else None,
+    )
+    chains = [superseded, steps] if superseded is not None else [steps]
+    for version_no, chain in enumerate(chains, start=1):
+        version = BookVersion(
+            version_no=version_no, trigger="initial", status=state, template_id=template
+        )
+        for order, (assignee, kind, step_state) in enumerate(chain):
+            version.approval_steps.append(
+                BookApprovalStep(
+                    book_id=book_id,
+                    step_order=order,
+                    stage_label="Stage",
+                    assignee_user_id=assignee.id,
+                    kind=kind,
+                    state=step_state,
+                )
+            )
+        book.versions.append(version)
+    db.add(book)
+    db.commit()
+    return book
+
+
+@pytest.mark.parametrize("can_sign", [True, False])
+def test_awaiting_list_loads_only_current_actionable_assignments(api_db: Session, can_sign: bool):
+    """``list_awaiting`` and ``awaiting_count`` agree over a mixed population:
+    only the active stage of the latest revision counts, retained or revoked
+    history never does, late advisory reviews and Report manager reviews do.
+    The list materialises only the matching records, newest first, and push
+    items still go to every assignee whatever their signing capability."""
+    from sqlalchemy import event, select
+    from sqlalchemy.orm import Session as OrmSession
+
+    from app.db.models import BookRevisionAccess, UserPermission
+    from app.services import book_service, notification_service
+
+    me = _user(api_db, "awaiting-me@x.ae", "manager")
+    signer = _user(api_db, "awaiting-signer@x.ae", "manager")
+    other = _user(api_db, "awaiting-other@x.ae", "operator")
+    admin = _user(api_db, "awaiting-admin@x.ae", "admin")
+    if not can_sign:
+        api_db.add(UserPermission(user_id=me.id, capability="books.approve", effect="deny"))
+    api_db.add(BookCategory(id="GS", name_en="General", name_ar="عام", prefix="GS"))
+    api_db.commit()
+
+    # Revoked retained review: completed on the current revision, then revoked.
+    revoked = _submitted_book(api_db, book_id=20, ref="HR-0020", submitter=other, approver=signer)
+    book_service.add_reviewers(api_db, revoked.id, user_ids=[me.id])
+    book_service.record_review(
+        api_db,
+        revoked.id,
+        user_id=me.id,
+        version_id=revoked.versions[0].id,
+        decision="reviewed",
+        note="Completed then revoked",
+    )
+    grant = api_db.scalar(select(BookRevisionAccess).where(BookRevisionAccess.user_id == me.id))
+    assert grant is not None
+    book_service.revoke_revision_access(
+        api_db,
+        book_id=revoked.id,
+        access_id=grant.id,
+        actor=admin,
+        reason="Synthetic revocation",
+    )
+
+    report = {"category": "GS", "template": "Report"}
+    pending, approved = "pending", "approved"
+    population = {
+        # Current actionable assignments, created out of id order.
+        1: {"created_minute": 5, "steps": [(me, "approver", pending)], "confidentiality": "secret"},
+        2: {"created_minute": 9, "steps": [(me, "", pending)]},
+        3: {
+            "created_minute": 1,
+            "state": "approved",
+            "steps": [(signer, "approver", approved), (me, "reviewer", pending)],
+        },
+        4: {
+            "created_minute": 7,
+            "ref": "REPORT-0004",
+            **report,
+            "steps": [(me, "approver", pending)],
+        },
+        5: {"created_minute": 3, "steps": [(me, "approver", pending), (me, "reviewer", pending)]},
+        6: {
+            "created_minute": 8,
+            "steps": [(signer, "approver", approved), (me, "approver", pending)],
+        },
+        # Someone else's chain, a later stage, superseded and retained history,
+        # a deleted record, a stage after a rejection and another's Report.
+        7: {
+            "created_minute": 2,
+            "steps": [(signer, "approver", pending), (other, "reviewer", pending)],
+        },
+        8: {
+            "created_minute": 4,
+            "steps": [(signer, "approver", pending), (me, "approver", pending)],
+        },
+        9: {
+            "created_minute": 6,
+            "steps": [(signer, "approver", pending)],
+            "superseded": [(me, "approver", pending), (me, "reviewer", pending)],
+        },
+        10: {
+            "created_minute": 10,
+            "steps": [(signer, "approver", pending)],
+            "superseded": [(me, "approver", approved)],
+        },
+        11: {"created_minute": 11, "steps": [(me, "approver", pending)], "deleted": True},
+        12: {
+            "created_minute": 12,
+            "state": "rejected",
+            "steps": [(signer, "approver", "rejected"), (me, "approver", pending)],
+        },
+        13: {
+            "created_minute": 13,
+            "ref": "REPORT-0013",
+            **report,
+            "steps": [(signer, "approver", pending)],
+        },
+    }
+    for book_id, spec in population.items():
+        _chain_book(api_db, book_id, **spec)
+
+    roles = {
+        1: "approver",
+        2: "approver",
+        3: "reviewer",
+        4: "reviewer",
+        5: "approver",
+        6: "approver",
+    }
+    newest_first = [2, 6, 4, 1, 5, 3]
+
+    loaded: list[object] = []
+
+    def on_load(target: object, _context: object) -> None:
+        loaded.append(target)
+
+    with OrmSession(api_db.get_bind()) as fresh:
+        for model in (Book, BookVersion, BookApprovalStep):
+            event.listen(model, "load", on_load)
+        try:
+            rows = book_service.list_awaiting(fresh, user_id=me.id)
+        finally:
+            for model in (Book, BookVersion, BookApprovalStep):
+                event.remove(model, "load", on_load)
+        assert [book.id for book in rows] == newest_first
+        assert {book.id: book_service.your_step_kind(book, me.id) for book in rows} == roles
+        assert {type(o).__name__ for o in loaded} == {"Book", "BookVersion", "BookApprovalStep"}
+        assert sorted(o.id for o in loaded if isinstance(o, Book)) == sorted(roles)
+        assert all(
+            o.book_id in roles for o in loaded if isinstance(o, BookVersion | BookApprovalStep)
+        )
+
+    assert book_service.awaiting_count(api_db, user_id=me.id, reviewer_only=False) == 6
+    assert book_service.awaiting_count(api_db, user_id=me.id, reviewer_only=True) == 2
+    counts = notification_service.relevant_counts(api_db, me)
+    assert counts.approvals == (6 if can_sign else 2)
+
+    items = {
+        item.ref: item
+        for item in notification_service.actionable_items(api_db, me)
+        if item.kind in {"approval", "review"}
+    }
+    assert {ref: item.kind for ref, item in items.items()} == {
+        f"book:{book_id}": "review" if role == "reviewer" else "approval"
+        for book_id, role in roles.items()
+    }
+    assert items["book:1"].subject is None
+    assert items["book:2"].subject == "Synthetic subject 2"

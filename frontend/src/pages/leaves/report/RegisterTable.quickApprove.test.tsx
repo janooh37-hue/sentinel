@@ -8,6 +8,8 @@ import * as apiMod from '@/lib/api'
 import i18n from '@/lib/i18n'
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+const has = vi.hoisted(() => vi.fn((cap: string) => cap === 'leaves.edit'))
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has }) }))
 
 const PENDING_COMPASSIONATE = {
   id: 7,
@@ -51,6 +53,14 @@ function renderTable() {
 }
 
 describe('RegisterTable quick approve', () => {
+  it('keeps the row but hides both quick decisions without edit permission', () => {
+    has.mockReturnValueOnce(false)
+    renderTable()
+    expect(screen.getByRole('button', { name: i18n.t('leaves.report.expandRow') })).toBeVisible()
+    expect(screen.queryByRole('button', { name: i18n.t('leaves.report.quickApprove') })).toBeNull()
+    expect(screen.queryByRole('button', { name: i18n.t('leaves.report.quickReject') })).toBeNull()
+  })
+
   it.each([
     ['en', 'Decided by another record'],
     ['ar', 'يُبتّ فيها عبر سجل آخر'],

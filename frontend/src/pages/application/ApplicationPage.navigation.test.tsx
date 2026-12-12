@@ -26,6 +26,8 @@ vi.mock('@/lib/api', async (original) => {
       getTemplateFields: vi.fn(),
       getInmateRegisterMonth: vi.fn(),
       getInmateRegisterAwaitingClose: vi.fn(),
+      getDecisionNotices: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+      getInboxSummary: vi.fn().mockResolvedValue({ unread: 0 }),
       getInmateRegisterCandidates: vi.fn(),
       listInmateNationalities: vi.fn(),
       getApprovalSummary: vi.fn().mockResolvedValue({
@@ -48,13 +50,14 @@ const templateEditor = vi.hoisted(() => ({ allowed: true }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({
   isLoading: false,
   has: (capability: string) => capability === 'books.view' || capability === 'documents.generate' ||
-    capability.startsWith('books.service.') || (capability === 'messages.templates' && templateEditor.allowed),
+    capability.startsWith('books.service.') || capability === 'books.servicerecords.Inmate Conduct Violations' ||
+    (capability === 'messages.templates' && templateEditor.allowed),
 }) }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ isAdmin: false }) }))
-vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({ useAwaitingReturnCount: () => 0 }))
-vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({ useFlagCount: () => 0 }))
+vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({ useAwaitingReturnCount: () => ({ data: { count: 0 } }) }))
+vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({ useFlagCount: () => ({ data: { count: 0 } }) }))
 vi.mock('@/pages/scanBack/useScanBack', () => ({ useScanBack: () => ({ count: 0 }) }))
-vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({ useScanInboxCount: () => 0 }))
+vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({ useScanInboxCount: () => ({ data: { total: 0 } }) }))
 vi.mock('@/lib/applicationFormSchema', () => ({ buildZodSchema: () => z.object({}) }))
 vi.mock('@/components/application/TemplateForm', () => ({ TemplateForm: () => <div data-testid="template-form" /> }))
 vi.mock('@/components/application/AttachmentsBlock', () => ({ AttachmentsBlock: () => null }))
@@ -142,6 +145,14 @@ describe('ApplicationPage same-path monthly navigation', () => {
 })
 
 describe('ApplicationPage service URLs', () => {
+  it('keeps statistics mode when the register month changes', async () => {
+    const user = userEvent.setup()
+    renderServices(inmateRegisterHref(2026, 8))
+    await user.click(await screen.findByRole('button', { name: i18n.t('inmateStats.month.previous') }))
+    expect(screen.getByTestId('location')).toHaveTextContent(inmateRegisterHref(2026, 7))
+    expect(api.getInmateRegisterMonth).toHaveBeenCalledWith({ year: 2026, month: 7 })
+  })
+
   it('shows notification and email editors from the message service catalog', async () => {
     vi.mocked(messageTemplatesApi.list).mockResolvedValue([{
       event: 'demo', label: { en: 'Demo', ar: 'نموذج' }, group: 'forms', services: ['Demo'],

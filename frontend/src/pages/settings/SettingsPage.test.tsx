@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const granted = vi.hoisted(() => new Set<string>())
+const auth = vi.hoisted(() => ({ role: 'operator' }))
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
@@ -27,14 +28,14 @@ vi.mock('@/lib/authContext', () => ({
       name_en: 'Operator',
       name_ar: null,
       employee_id: 'G-0001',
-      role: 'operator',
+      role: auth.role,
     },
   }),
 }))
 vi.mock('@/lib/api', () => ({
   api: {
     getSettings: vi.fn().mockResolvedValue({
-      stamp_style: 'header',
+      stamp_style: 'Header Text (Ref: XX-0000)',
       admin_gate_enabled: false,
       sentry_opt_in: false,
       sms_autosend_enabled: true,
@@ -57,6 +58,8 @@ vi.mock('@/lib/api', () => ({
     createSubmitter: vi.fn(),
     deleteSubmitter: vi.fn(),
     listAuthUsers: vi.fn().mockResolvedValue([]),
+    listApprovers: vi.fn().mockResolvedValue([]),
+    listManagers: vi.fn().mockResolvedValue([]),
   },
 }))
 vi.mock('./SigningSignatureSection', () => ({
@@ -72,6 +75,7 @@ vi.mock('@/pages/system/MigrationWizard', () => ({
   MigrationWizard: () => null,
 }))
 
+import { api } from '@/lib/api'
 import { SettingsPage } from './SettingsPage'
 
 function renderPage(): void {
@@ -84,7 +88,10 @@ function renderPage(): void {
   )
 }
 
-beforeEach(() => granted.clear())
+beforeEach(() => {
+  granted.clear()
+  auth.role = 'operator'
+})
 
 describe('SettingsPage capability alignment', () => {
   it('does not offer backend-gated controls without their capabilities', async () => {
@@ -104,25 +111,59 @@ describe('SettingsPage capability alignment', () => {
     granted.add('settings.edit')
     granted.add('submitters.manage')
     granted.add('system.admin')
+    auth.role = 'admin'
     renderPage()
 
-    fireEvent.click(screen.getByRole('button', { name: /settings.navigation.documents/ }))
-    expect(screen.getByText('settings.defaults.title')).toBeInTheDocument()
-    expect(screen.getByText('settings.submitters.title')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'settings.defaults.title' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'settings.submitters.title' })).toBeVisible()
+    expect(screen.queryByText('settings.navigation.application')).not.toBeInTheDocument()
+    expect(screen.queryByText('settings.appearance.title')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /settings.navigation.application/ }))
-    expect(await screen.findAllByText('settings.appearance.title')).not.toHaveLength(0)
-
-    fireEvent.click(screen.getByRole('button', { name: /settings.navigation.system/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'settings.system.title' }))
     expect(screen.getByText('migration.buttons.runMigration')).toBeInTheDocument()
     expect(screen.getByText('settings.advanced.title')).toBeInTheDocument()
+  })
+
+  it('withholds the admin-only Defaults panel from a non-admin settings editor', () => {
+    granted.add('settings.edit')
+    renderPage()
+
+    expect(screen.getByRole('button', { name: 'settings.managers.title' })).toBeVisible()
+    expect(screen.queryByText('settings.defaults.title')).not.toBeInTheDocument()
+  })
+
+  it('finds an individual control without exposing restricted settings or empty groups', async () => {
+    granted.add('settings.edit')
+    auth.role = 'admin'
+    renderPage()
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'migration.buttons.runMigration' } })
+    expect(screen.getByRole('status')).toBeVisible()
+    expect(screen.queryByText('settings.navigation.administration')).not.toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'inmateReportApprovalManager' } })
+    fireEvent.click(screen.getByRole('button', { name: /settings.defaults.title/ }))
+    expect(
+      await screen.findByRole('combobox', { name: 'settings.defaults.inmateReportApprovalManager' }),
+    ).toBeVisible()
+  })
+
+  it('does not change the admin key until the operator confirms', async () => {
+    granted.add('system.admin')
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'settings.advanced.title' }))
+    const gate = await screen.findByRole('checkbox', { name: 'settings.advanced.adminGate' })
+    fireEvent.click(gate)
+    expect(screen.getByRole('dialog')).toHaveTextContent('settings.advanced.createKey')
+    expect(api.setAdminKey).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+    expect(gate).not.toBeChecked()
   })
 
   it('opens email settings from the communications rail', async () => {
     granted.add('email.manage')
     renderPage()
 
-    fireEvent.click(screen.getByRole('button', { name: /settings.navigation.communications/ }))
+    fireEvent.click(screen.getByRole('button', { name: /settings.email.heading/ }))
     expect(await screen.findByText('email-section')).toBeInTheDocument()
   })
 
@@ -135,7 +176,6 @@ describe('SettingsPage capability alignment', () => {
     granted.add('settings.edit')
     renderPage()
 
-    fireEvent.click(await screen.findByRole('button', { name: /settings.navigation.documents/ }))
     expect(screen.queryByText('timesheet.designations.title')).not.toBeInTheDocument()
     expect(screen.queryByText('designation-catalog')).not.toBeInTheDocument()
   })
@@ -144,7 +184,6 @@ describe('SettingsPage capability alignment', () => {
     granted.add('timesheet.edit')
     renderPage()
 
-    fireEvent.click(await screen.findByRole('button', { name: /settings.navigation.documents/ }))
     fireEvent.click(screen.getByRole('button', { name: /timesheet.designations.title/ }))
     expect(await screen.findByText('designation-catalog')).toBeInTheDocument()
   })
