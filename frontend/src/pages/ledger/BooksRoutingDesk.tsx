@@ -39,6 +39,7 @@ import { cn } from '@/lib/utils'
 import { inboxSummaryKey } from '@/pages/books/useInboxCount'
 import { defaultPaperKey, paperCountOf, paperKey, papersOf } from '@/pages/books/recordPapers'
 import type { PaperKey } from '@/pages/books/recordPapers'
+import { toast } from '@/lib/toast'
 import { BookFolderHeader } from './BookFolderHeader'
 import { BooksRail, ScopeIcon } from './BooksRail'
 import type { Scope } from './BooksRail'
@@ -249,12 +250,31 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
   return (
     <section ref={deskRef} dir={i18n.dir()} className="flex min-h-0 flex-1 flex-col bg-surface" aria-label={t('ledger.tabs.books')}>
       {/* Keep the list mounted while a book is open so Back restores search and scroll. */}
-      <div hidden={open} className={cn('min-h-0 min-w-0 flex-1', open ? 'hidden' : 'flex', isMobile && 'flex-col')}>
+      <div
+        hidden={open}
+        className={cn('min-h-0 min-w-0 flex-1', open ? 'hidden' : 'flex', isMobile && 'flex-col')}
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+        }}
+        onDropCapture={(event) => {
+          // Don't let the browser open an external file over the desk.
+          if (!event.dataTransfer.types.includes('Files')) return
+          event.preventDefault()
+          event.stopPropagation()
+          toast.error(t('ledger.booksDesk.folders.existingOnly'))
+        }}
+      >
         {isMobile ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
             {switcher}
             <Sheet open={folderDrawerOpen} onOpenChange={setFolderDrawerOpen}>
-              <SheetTrigger asChild><Button variant="ghost" size="sm" className="min-w-0">{folderId ? <Folder className="h-4 w-4 shrink-0" aria-hidden /> : <ScopeIcon scope={scope} />}<span className="truncate">{placeLabel}</span></Button></SheetTrigger>
+              <SheetTrigger asChild>
+                <Button variant="outline" size="sm" className="min-h-11 min-w-0 max-w-full">
+                  <Folder className="h-4 w-4 shrink-0" aria-hidden />
+                  {t('ledger.booksDesk.folders.navigation')}
+                  <span className="truncate border-s ps-2 text-muted-foreground"><bdi>{placeLabel}</bdi></span>
+                </Button>
+              </SheetTrigger>
               <SheetContent dir={i18n.dir()} className="w-[260px] bg-rail p-0 pt-10" aria-describedby={undefined}>
                 <SheetTitle className="sr-only">{t('ledger.booksDesk.folders.navigation')}</SheetTitle>
                 {rail}
@@ -265,7 +285,12 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="shrink-0 border-b border-border px-4 py-3 lg:px-6">
           <div className="flex w-full flex-wrap items-center gap-2">
-            <div className="relative w-full max-w-2xl">
+            {!isMobile && !folderId && !searching && (
+              <h2 className="me-2 flex items-center gap-2 text-base font-semibold">
+                <ScopeIcon scope={scope} />{placeLabel}
+              </h2>
+            )}
+            <div className="relative min-w-0 max-w-2xl flex-[1_1_14rem]">
               <label htmlFor="routing-search" className="sr-only">{t('ledger.booksDesk.searchLabel')}</label>
               <Search className="pointer-events-none absolute inset-y-0 start-2.5 my-auto h-4 w-4 text-muted-foreground" aria-hidden />
               <Input
@@ -311,8 +336,10 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
             </Select>
           </div>
         </div>
-        {activeFolder && <BookFolderHeader key={activeFolder.id} folder={activeFolder} />}
         <div className="min-h-0 flex-1 overflow-y-auto" aria-busy={list.isFetching}>
+          {activeFolder && (
+            <BookFolderHeader key={activeFolder.id} folder={activeFolder} onFind={() => searchRef.current?.focus()} />
+          )}
           {searching && list.data && (
             <p role="status" className="border-b border-hairline px-4 py-2 text-xs text-muted-foreground lg:px-6">{t('ledger.booksDesk.results', { count: list.data.total })}</p>
           )}
@@ -326,7 +353,7 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
             </div>
           ) : (
             <>
-              <div className={cn('sticky top-0 z-10 hidden gap-x-3 border-b border-hairline bg-surface px-6 py-2 text-xs font-medium text-muted-foreground xl:grid', DESK_GRID)}>
+              <div className={cn('sticky top-0 z-10 hidden gap-x-3 border-b border-hairline bg-surface-tinted px-6 py-2 text-xs font-medium text-muted-foreground xl:grid', DESK_GRID)}>
                 {sortHeader('purpose')}
                 {sortHeader('ref')}
                 <span className="flex flex-wrap items-center gap-x-3">{sortHeader('subject')}{sortHeader('confidentiality')}</span>
@@ -528,8 +555,11 @@ function BookFolderMenu({ bookId, disabled }: { bookId: number; disabled: boolea
   const { folders, filing } = useBookFolderFiling(bookId, open && !disabled)
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} dir={i18n.dir()}>
-      <DropdownMenuTrigger asChild><Button variant="outline" size="sm" disabled={disabled}><FolderPlus className="h-4 w-4" aria-hidden />{t('ledger.booksDesk.folders.folder')}</Button></DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild><Button variant="outline" size="sm" disabled={disabled}><FolderPlus className="h-4 w-4" aria-hidden />{t('ledger.booksDesk.folders.file')}</Button></DropdownMenuTrigger>
       <DropdownMenuContent className="max-h-80 max-w-xs overflow-y-auto" align="start">
+        <p className="border-b border-hairline px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
+          {t('ledger.booksDesk.folders.filingHint')}
+        </p>
         {folders.isPending ? <DropdownMenuItem disabled>{t('common.loading')}</DropdownMenuItem> : folders.isError ? (
           <DropdownMenuItem onSelect={(event) => { event.preventDefault(); void folders.refetch() }}>{t('ledger.booksDesk.folders.loadError')} {t('ledger.booksDesk.retry')}</DropdownMenuItem>
         ) : !folders.data?.length ? <DropdownMenuItem disabled>{t('ledger.booksDesk.folders.createFirst')}</DropdownMenuItem> : (
