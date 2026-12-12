@@ -599,18 +599,28 @@ def _setup_readiness(
     }
 
 
-def _eligible_employee_ids(
+def _scoped_roster(
     db: Session, *, scope: Any | None, self_employee_id: str | None
-) -> set[str]:
-    return {
-        employee.id
-        for employee in db.scalars(select(Employee))
-        if _is_active_employee(employee.status)
-        and (
-            (scope is not None and _employee_in_scope(employee, scope))
-            or (scope is None and self_employee_id is not None and employee.id == self_employee_id)
-        )
-    }
+) -> tuple[set[str], set[str]]:
+    """Return ``(all scoped employee ids, active scoped employee ids)`` in one pass.
+
+    Provider mapping completeness counts inactive people too; crews, schedules and
+    the aggregate count active people only. Without an aggregate scope the roster
+    is at most the caller's own record, so it never reaches anyone else.
+    """
+    if scope is None:
+        own = db.get(Employee, self_employee_id) if self_employee_id is not None else None
+        employees = [] if own is None else [own]
+    else:
+        employees = [
+            employee
+            for employee in db.scalars(select(Employee))
+            if _employee_in_scope(employee, scope)
+        ]
+    return (
+        {employee.id for employee in employees},
+        {employee.id for employee in employees if _is_active_employee(employee.status)},
+    )
 
 
 def _membership_covers(membership: WorkCrewMembership, occurrence: WorkShiftOccurrence) -> bool:
@@ -753,7 +763,7 @@ def get_workforce_snapshot(
     aware_now, naive_now, operational_date = _now(now)
     sync_health = _stream_health(db, now=aware_now)
     aggregate_scope = scope if include_aggregate else None
-    eligible_employees = _eligible_employee_ids(
+    scoped_employees, eligible_employees = _scoped_roster(
         db, scope=aggregate_scope, self_employee_id=self_employee_id
     )
     value: dict[str, Any] = {
@@ -860,28 +870,19 @@ def get_workforce_snapshot(
         for row in memberships
         if row.effective_to is None or row.effective_to > naive_now
     }
-    scoped_employees = [
-        employee
-        for employee in db.scalars(select(Employee))
-        if _employee_in_scope(employee, aggregate_scope)
-    ]
+    # Every provider row counts, so one person with two rows counts twice.
     mapped: Counter[str] = Counter()
     for row in db.scalars(select(AttendanceProviderPerson)):
-        if row.employee_id in {employee.id for employee in scoped_employees}:
+        if row.employee_id in scoped_employees:
             mapped[row.mapping_state] += 1
     value["mapping_completeness"] = {
         "verified": mapped["verified"],
         "unmapped": mapped["unmapped"],
         "conflict": mapped["conflict"],
     }
-    active_scoped = [
-        employee for employee in scoped_employees if _is_active_employee(employee.status)
-    ]
     value["schedule_completeness"] = {
-        "scheduled": sum(employee.id in membership_employee_ids for employee in active_scoped),
-        "unscheduled": sum(
-            employee.id not in membership_employee_ids for employee in active_scoped
-        ),
+        "scheduled": len(eligible_employees & membership_employee_ids),
+        "unscheduled": len(eligible_employees - membership_employee_ids),
     }
     # Current cases include overnight staff; fallback cases must not claim "on site now".
     on_site_cases = [
@@ -904,7 +905,7 @@ def get_workforce_snapshot(
         else None
     )
     value["aggregate"] = {
-        "active_employees": len(active_scoped),
+        "active_employees": len(eligible_employees),
         "on_site": on_site,
     }
     return DashboardProjection(value)
