@@ -1,5 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { siteToday } from '@/components/employees/useAttendanceAttention'
+import { computeEndDate } from '@/lib/leaveDateMath'
 import i18n from 'i18next'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -81,8 +84,11 @@ function summary(): DashboardSummary {
 
 const DEFAULT_WIDGETS = DEFAULT_LAYOUT.widgets ?? []
 
-function renderPage(data = summary(), widgets = DEFAULT_WIDGETS.map((widget) => ({ ...widget, visible: Boolean(visibleWidgets[widget.id]) }))) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+function renderPage(
+  data = summary(),
+  widgets = DEFAULT_WIDGETS.map((widget) => ({ ...widget, visible: Boolean(visibleWidgets[widget.id]) })),
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } }),
+) {
   client.setQueryData(['dashboard'], data)
   client.setQueryData(['dashboard-layout', 1], {
     ...DEFAULT_LAYOUT,
@@ -114,12 +120,22 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
   })
 
-  it('preserves all cards and hero returners for authorized readers', () => {
-    renderPage()
+  it('counts approved records, not distinct staff, and links full names to leave ending today', () => {
+    const data = summary()
+    const second = { ...data.upcoming_leave_ends[0]!, leave_id: 2, employee_name_en: 'Aisha Ali Noor', employee_name_ar: 'عائشة علي نور' }
+    data.upcoming_leave_ends.push(second)
+    data.on_leave_today.push(second)
+    renderPage(data)
     for (const id of ['violations', 'ledger', 'workspace', 'on_leave_today', 'upcoming_leave']) {
       expect(screen.getByRole('region', { name: i18n.t(`dashboard.widgets.${id}.title`) })).toBeInTheDocument()
     }
-    expect(screen.getByRole('button', { name: i18n.t('dashboard.hero.reviewLeave') })).toBeInTheDocument()
+    const today = siteToday()
+    const events = screen.getByText(i18n.t('dashboard.hero.endingToday')).closest('a')!
+    expect(events).toHaveAttribute('href', `/leaves?status=Approved&end_from=${today}&end_to=${today}`)
+    expect(events).toHaveAccessibleName(language === 'ar' ? /2 عائشة نور، عائشة علي نور/ : /2 Aisha Noor, Aisha Ali Noor/)
+    const records = screen.getByText(i18n.t('dashboard.hero.approvedToday')).closest('a')
+    expect(records).toHaveTextContent('2')
+    expect(records).toHaveAttribute('href', `/leaves?status=Approved&on=${today}`)
   })
 
   it('hides violations when violations.view is denied', () => {
@@ -135,9 +151,10 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
     expect(screen.queryByRole('region', { name: i18n.t('dashboard.widgets.on_leave_today.title') })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: i18n.t('dashboard.widgets.upcoming_leave.title') })).not.toBeInTheDocument()
     expect(screen.queryByText(language === 'ar' ? 'عائشة نور' : 'Aisha Noor')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: i18n.t('dashboard.hero.reviewLeave') })).not.toBeInTheDocument()
-    expect(screen.queryByText(i18n.t('dashboard.hero.onLeaveChip'))).not.toBeInTheDocument()
-    expect(screen.queryByText(i18n.t('dashboard.hero.allPresent'))).not.toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('dashboard.hero.endingToday'))).not.toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('dashboard.hero.approvedToday'))).not.toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('dashboard.widgets.workspace.onSite'))).not.toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('dashboard.widgets.workspace.onLeave'))).not.toBeInTheDocument()
   })
 
   it('hides ledger metric and recent correspondence when ledger.view is denied', () => {
@@ -153,8 +170,7 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
     expect(screen.getByRole('region', { name: i18n.t('dashboard.widgets.on_leave_today.title') })).toBeInTheDocument()
   })
 
-  it('renders unavailable leave and on-site counts as em dashes, not zero or all-present claims', () => {
-    capabilityState.allowed.delete('leaves.view')
+  it('renders unavailable roster counts as em dashes, not zero or attendance claims', () => {
     const data = summary()
     data.totals.on_leave_today = null
     data.totals.present_today = null
@@ -166,17 +182,32 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
     expect(within(workspace).queryByText('0')).not.toBeInTheDocument()
     expect(within(workspace).getAllByText(language === 'ar' ? 'غير متاح' : 'Not available')).toHaveLength(2)
     expect(within(workspace).getAllByText('—').every((node) => node.getAttribute('aria-hidden') === 'true')).toBe(true)
-    expect(screen.queryByText(i18n.t('dashboard.hero.allPresent'))).not.toBeInTheDocument()
-    expect(screen.queryByText(i18n.t('dashboard.hero.calm', { n: 0 }))).not.toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('dashboard.hero.approvedToday'))).not.toBeInTheDocument()
   })
 
-  it('omits calm insight when employee counts are unavailable', () => {
+  it('links zero leave records and upcoming ends without claiming attendance or requiring employee access', () => {
     capabilityState.allowed.delete('employees.view')
     const data = summary()
     data.totals.present_today = null
-    data.upcoming_leave_ends = []
+    data.totals.on_leave_today = 0
+    data.on_leave_today = []
+    data.upcoming_leave_ends[0]!.days_remaining = 1
     renderPage(data)
-    expect(screen.queryByText(i18n.t('dashboard.hero.calm', { n: '—' }))).not.toBeInTheDocument()
+    const today = siteToday()
+    expect(screen.getByText(i18n.t('dashboard.hero.approvedToday')).closest('a')).toHaveTextContent('0')
+    expect(screen.getByText(i18n.t('dashboard.hero.endingSoon')).closest('a')).toHaveAttribute('href', `/leaves?status=Approved&end_from=${today}&end_to=${computeEndDate(today, 8)}`)
+    expect(screen.queryByText(/All present|on site|الجميع حاضر|في الموقع/i)).not.toBeInTheDocument()
+  })
+
+  it('withdraws cached counts and names when leave refresh fails', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    renderPage(summary(), DEFAULT_WIDGETS.map((item) => ({ ...item, visible: false })), client)
+    expect(screen.getByText(i18n.t('dashboard.hero.endingToday'))).toBeVisible()
+    vi.mocked(api.getDashboardSummary).mockRejectedValueOnce(new Error('offline'))
+    await act(() => client.invalidateQueries({ queryKey: ['dashboard'] }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('dashboard.hero.leaveError'))
+    expect(screen.queryByText(i18n.t('dashboard.hero.approvedToday'))).not.toBeInTheDocument()
+    expect(screen.queryByText(language === 'ar' ? 'عائشة نور' : 'Aisha Noor')).not.toBeInTheDocument()
   })
 
   it('packs the sole authorized card without a denied workspace placeholder', () => {
@@ -270,16 +301,31 @@ describe('Scoped reporter home', () => {
     expect(api.getDashboardLayout).not.toHaveBeenCalled()
   })
 
-  it('keeps pagination restricted to the fleet reporter’s own papers', async () => {
-    vi.mocked(api.listBooks).mockResolvedValue({ items: [PAPER], total: 5, limit: 4, offset: 0 })
+  it('keeps keyboard focus on both paging controls and requests only the fleet reporter’s own papers', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listBooks).mockImplementation(async (params) => ({
+      items: [{ ...PAPER, subject: params?.offset ? 'Last paper' : 'First paper' }],
+      total: 5, limit: 4, offset: params?.offset ?? 0,
+    }))
     renderPage()
     await screen.findAllByText(PAPER.ref_number)
     const section = screen.getByRole('heading', { name: i18n.t('dashboard.fleetReporter.pending') }).closest('section')
     if (!section) throw new Error('Pending papers section missing')
-    fireEvent.click(within(section).getByRole('button', { name: i18n.t('dashboard.inmateReporter.next') }))
-    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({
-      approval_state: 'pending', limit: 4, offset: 4, created_by_me: true,
-    }))
+    const next = within(section).getByRole('button', { name: i18n.t('dashboard.inmateReporter.next') })
+    const previous = within(section).getByRole('button', { name: i18n.t('dashboard.inmateReporter.previous') })
+    next.focus()
+    await user.keyboard('{Enter}')
+    expect(await within(section).findByText('Last paper')).toBeVisible()
+    expect(api.listBooks).toHaveBeenCalledWith({ approval_state: 'pending', limit: 4, offset: 4, created_by_me: true })
+    expect(next).toHaveFocus()
+    expect(next).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Enter}')
+    expect(api.listBooks).toHaveBeenCalledTimes(3)
+    previous.focus()
+    await user.keyboard('{Enter}')
+    expect(await within(section).findByText('First paper')).toBeVisible()
+    expect(previous).toHaveFocus()
+    expect(previous).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('uses the fleet untitled-paper fallback', async () => {
