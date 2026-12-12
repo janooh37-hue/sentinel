@@ -1,5 +1,5 @@
 /**
- * LookupHeroCards — three glass info-cards rendered inside the navy
+ * LookupHeroCards — directory shortcuts rendered inside the navy
  * EmployeeSearchHero band (passes them as `children`):
  *
  *   1. آخر الملفات المفتوحة — Recently-opened employee chips (hidden when
@@ -8,9 +8,6 @@
  *      rows sorted by days_remaining ascending; footer link → /expiry.
  *   3. ملفات ناقصة البيانات  — Data-gap summary: completeness badge +
  *      localized top-missing field labels; CTA opens the first incomplete profile.
- *
- * Styling mirrors `.hcard` / `.rchip` from the employee-page prototype
- * (glass: bg-white/[.07] border-white/[.14] rounded-2xl).
  */
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -27,11 +24,11 @@ function twoChars(name: string): string {
   return name.slice(0, 2)
 }
 
-// ─── Shared glass card shell ──────────────────────────────────────────────────
+// ─── Shared shortcut section ──────────────────────────────────────────────────
 
 function HCard({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="rounded-2xl border border-white/[.14] bg-white/[.07] p-3 backdrop-blur-sm md:p-4">
+    <div className="min-w-0 rounded-lg bg-white/[.07] p-3">
       {children}
     </div>
   )
@@ -53,16 +50,9 @@ function HCardHead({
   warn?: boolean
 }): React.JSX.Element {
   return (
-    <div className="mb-[11px] flex items-center gap-[9px]">
-      <span
-        aria-hidden
-        className={`grid h-7 w-7 shrink-0 place-items-center rounded-[9px] text-[.85rem] ${
-          warn ? 'bg-amber-400/[.18] text-amber-400' : 'bg-white/[.12] text-white/85'
-        }`}
-      >
-        {icon}
-      </span>
-      <h4 className="text-[12px] font-bold tracking-[.08em] opacity-[.85]">{title}</h4>
+    <div className="mb-2 flex items-center gap-2">
+      <span aria-hidden className="shrink-0 text-white/80">{icon}</span>
+      <h2 className="text-sm font-semibold">{title}</h2>
       {badge != null && badge > 0 && (
         <span
           data-testid={badgeTestId}
@@ -98,7 +88,7 @@ function Chip({
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full cursor-pointer items-center gap-[9px] rounded-xl border border-white/[.1] bg-white/[.06] px-2.5 py-1.5 text-start font-[inherit] text-white transition-colors hover:bg-white/[.14]"
+      className="flex w-full cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-start text-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white pointer-coarse:min-h-11"
     >
       <span
         aria-hidden
@@ -106,11 +96,12 @@ function Chip({
       >
         {avatar}
       </span>
-      <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">{label}</span>
+      <bdi className="min-w-0 flex-1 truncate text-[0.82em] font-medium">{label}</bdi>
       {meta != null && (
         <span
-          className={`shrink-0 text-[10.5px] font-bold ${
-            metaWarn ? 'text-amber-400' : 'font-mono opacity-60'
+          dir="auto"
+          className={`shrink-0 text-xs font-medium tabular-nums ${
+            metaWarn ? 'text-amber-400' : 'font-mono text-white/80'
           }`}
         >
           {meta}
@@ -176,9 +167,7 @@ interface Props {
   /** Open the profile directly from an expiry row or the gaps CTA. */
   onOpenProfile: (id: string) => void
   /**
-   * An optional fourth card (Attendance). Rendered first so the live signal
-   * leads; the grid widens to four columns only when one is supplied, so a user
-   * without the capability keeps the original three-column hero.
+   * An optional fourth card (Attendance). Rendered first so the live signal leads.
    */
   extraCard?: React.ReactNode
 }
@@ -202,7 +191,7 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
     staleTime: 60_000,
   })
 
-  const allExpiry = expiryQuery.data ?? []
+  const allExpiry = expiryQuery.isError ? [] : expiryQuery.data ?? []
   const sortedExpiry = [...allExpiry].sort((a, b) => a.days_remaining - b.days_remaining)
   const topExpiry = sortedExpiry.slice(0, 2)
   const expiryCount = allExpiry.length
@@ -214,7 +203,7 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
     staleTime: 60_000,
   })
 
-  const completeness = completenessQuery.data ?? null
+  const completeness = completenessQuery.isError ? null : completenessQuery.data ?? null
   const incompleteCount = completeness?.incomplete ?? 0
   const firstIncompleteId = completeness?.first_incomplete_id ?? null
 
@@ -226,11 +215,7 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
 
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div
-      className={`mt-4 grid grid-cols-1 gap-2.5 text-start md:mt-[26px] md:grid-cols-2 md:gap-3.5 ${
-        extraCard ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
-      }`}
-    >
+    <div className="mt-4 grid grid-cols-1 gap-3 text-start sm:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
       {extraCard}
       {/* ── Card 1: Recently-opened files ──────────────────────────────────
           Hidden entirely when localStorage has no recents. */}
@@ -286,15 +271,15 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
               })}
             </div>
           ) : (
-            !expiryQuery.isPending && (
-              <p className="text-[12px] opacity-75">{t('employees.lookup.expiryNone')}</p>
-            )
+            <p className="text-sm text-white/85" role={expiryQuery.isError ? 'alert' : 'status'}>
+              {t(expiryQuery.isError ? 'common.loadError' : expiryQuery.isPending ? 'common.loading' : 'employees.lookup.expiryNone')}
+            </p>
           )}
 
           <div className="mt-[10px]">
             <Link
               to="/expiry"
-              className="text-[11.5px] font-semibold text-white/75 no-underline hover:text-white"
+              className="inline-flex items-center text-sm font-semibold text-white/90 hover:underline focus-visible:ring-2 focus-visible:ring-white pointer-coarse:min-h-11"
             >
               {t('employees.lookup.expiryViewAll')}
             </Link>
@@ -313,23 +298,30 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
         />
 
         {completeness != null ? (
-          incompleteCount > 0 && joinedFields.length > 0 ? (
-            <p className="mb-[10px] text-[12px] leading-[1.6] opacity-75">
+          incompleteCount === 0 ? (
+            <p className="text-sm text-white/85">{t('employees.lookup.gapsNone')}</p>
+          ) : joinedFields && (
+            <p className="text-sm leading-relaxed text-white/85">
               {t('employees.lookup.gapsSummary', { fields: joinedFields })}
             </p>
-          ) : (
-            <p className="mb-[10px] text-[12px] opacity-75">
-              {t('employees.lookup.gapsNone')}
-            </p>
           )
-        ) : null}
+        ) : (
+          <p className="text-sm text-white/85" role={completenessQuery.isError ? 'alert' : 'status'}>
+            {t(completenessQuery.isError ? 'common.loadError' : 'common.loading')}
+            {completenessQuery.isError && (
+              <button type="button" className="ms-2 font-semibold underline pointer-coarse:min-h-11" onClick={() => void completenessQuery.refetch()}>
+                {t('common.retry')}
+              </button>
+            )}
+          </p>
+        )}
 
         {firstIncompleteId != null && (
           <div className="mt-[10px]">
             <button
               type="button"
               onClick={() => onOpenProfile(firstIncompleteId)}
-              className="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-semibold text-white/75 hover:text-white"
+              className="cursor-pointer text-sm font-semibold text-white/90 hover:underline focus-visible:ring-2 focus-visible:ring-white pointer-coarse:min-h-11"
             >
               {t('employees.lookup.gapsCta')}
             </button>
