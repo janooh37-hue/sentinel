@@ -11,6 +11,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
 import type { AttendanceRow } from './attendanceModel'
 import {
+  durationText,
   groupByUnitAndPost,
   inAt,
   isExcused,
@@ -22,6 +23,7 @@ import {
   rowState,
   siteTime,
   splitByShift,
+  workedTime,
 } from './attendanceModel'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
 import { attendanceStatusLabel } from './attendanceStatusLabel'
@@ -86,6 +88,13 @@ export function BoardView({ rows, operationalDate, now, graceMinutes, onOpenEmpl
                         const state = rowState(row, input)
                         const onSite = isOnSiteNow(row, input)
                         const departure = outAt(row)
+                        const arrivalText = siteTime(inAt(row))
+                        const departureText = siteTime(departure)
+                        const early = row.early_exit_minutes ?? 0
+                        const earlyLabel = departure && early > 0 ? t('attendance.hours.early', { minutes: early }) : null
+                        const total = workedTime(row, now)
+                        const totalText = durationText(total.minutes)
+                        const liveLabel = total.live ? t('attendance.hours.live') : null
                         const name = pickEmployeeName(
                           { name_en: row.name_en, name_ar: row.name_ar ?? null },
                           i18n.language,
@@ -102,8 +111,9 @@ export function BoardView({ rows, operationalDate, now, graceMinutes, onOpenEmpl
                           date: bidi(operationalDate),
                           shift: shiftLabel,
                           state: label,
-                          in: siteTime(inAt(row)),
-                          out: siteTime(departure),
+                          in: arrivalText,
+                          out: earlyLabel ? `${departureText} · ${earlyLabel}` : departureText,
+                          total: liveLabel ? `${bidi(totalText)} ${liveLabel}` : bidi(totalText),
                         })
                         return (
                           <div key={`${row.employee_id}-${row.shift_code}`} className="min-w-0 rounded-md border border-border bg-surface-raised p-2">
@@ -123,14 +133,22 @@ export function BoardView({ rows, operationalDate, now, graceMinutes, onOpenEmpl
                                 <bdi dir="ltr" className="font-mono">{row.employee_id}</bdi>
                                 <span>{label}</span>
                               </span>
-                              <span className="mt-2 flex flex-wrap justify-between gap-2 text-[0.7em] text-foreground">
-                                <span>
-                                  {t('attendance.register.in')} <bdi dir="ltr" className="font-mono">{siteTime(inAt(row))}</bdi>
+                              <span className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-xs text-foreground">
+                                <span className="whitespace-nowrap">
+                                  {t('attendance.register.in')} <bdi dir="ltr" className="font-mono tabular-nums">{arrivalText}</bdi>
                                   {state === 'late' && (
                                     <span className="ms-1 text-warning">{t('attendance.register.pastGrace', { minutes: minutesPastGrace(row, input) })}</span>
                                   )}
                                 </span>
-                                <span>{t('attendance.register.out')} <bdi dir="ltr" className="font-mono">{siteTime(departure)}</bdi></span>
+                                <span className="whitespace-nowrap">
+                                  {t('attendance.register.out')} <bdi dir="ltr" className="font-mono tabular-nums">{departureText}</bdi>
+                                  {earlyLabel && <span className="block text-warning">{earlyLabel}</span>}
+                                </span>
+                                <span className="whitespace-nowrap">
+                                  {t('attendance.hours.total')}{' '}
+                                  <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{totalText}</bdi>
+                                  {liveLabel && <span className="text-muted-foreground">{' '}{liveLabel}</span>}
+                                </span>
                               </span>
                             </button>
                             <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
