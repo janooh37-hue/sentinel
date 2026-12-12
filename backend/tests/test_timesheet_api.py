@@ -613,6 +613,23 @@ def test_force_on_a_blocked_sealed_snapshot_does_not_mark_it_as_a_draft(client, 
     assert client.get(month).json()["closed_at"] == closed
 
 
+def test_closing_a_sealed_month_with_a_blocked_snapshot_is_refused_and_keeps_the_seal(
+    client, db_session
+):
+    _guard(db_session)
+    month = "/api/v1/timesheet/2026/7"
+    closed = client.post(f"{month}/close").json()["closed_at"]
+    snapshot = db_session.query(TimesheetSnapshotRow).one()
+    snapshot.designation_en = snapshot.designation_ar = None
+    db_session.commit()
+
+    response = client.post(f"{month}/close")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "TIMESHEET_BLOCKED"
+    assert client.get(month).json()["closed_at"] == closed
+
+
 @pytest.mark.parametrize(
     ("kind", "export_sheet"),
     [
