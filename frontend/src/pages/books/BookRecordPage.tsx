@@ -53,7 +53,7 @@ import {
   shouldShowSendForApproval,
 } from '@/components/books/book-detail-drawer-utils'
 import { reportReviewOf, signedSourceOf, type ReportReview } from './bookStateLabel'
-import { approverStep, changesRequestedCount, isApproverAssignee, myPendingReviewerStep } from '@/components/books/reviewers'
+import { approverStep, changesRequestedCount, myPendingReviewerStep } from '@/components/books/reviewers'
 import { ForwardToBranchDialog } from '@/components/books/ForwardToBranchDialog'
 import { SubmitForApprovalDialog } from '@/components/books/SubmitForApprovalDialog'
 import { RecordStateOverrideDialog } from '@/components/books/RecordStateOverrideDialog'
@@ -492,10 +492,15 @@ function BookRecordPageBody(): React.JSX.Element {
   // optional, so the base nested step type is assignable) — the generated nested
   // approval_steps type lacks them until `gen:api` is run.
   const currentSteps: BookApprovalStepRead[] = current?.approval_steps ?? book?.approval_steps ?? []
-  const isAssignee = isLiveCurrentVersion && isApproverAssignee(currentSteps, user?.id)
+  // Decision authority comes only from the server's flags for the selected
+  // revision. The steps are history: an assigned-revision reader may see its
+  // own revision as the last visible one, with a step that still looks pending,
+  // while a newer revision it cannot read is the record's current one.
+  const isAssignee = isLiveCurrentVersion && book?.can_sign === true
   const activeApprover = approverStep(currentSteps)
   const signingBranch = isAssignee && activeApprover?.stage_label === 'branch_manager'
-  const myReview = isLiveCurrentVersion ? myPendingReviewerStep(currentSteps, user?.id) : null
+  const myReview =
+    isLiveCurrentVersion && book?.can_review === true ? myPendingReviewerStep(currentSteps, user?.id) : null
   const action = isScopedRole
     ? reporterAction === 'correct-resubmit' && !isInmateReport && !isScopedFleetLetter
       ? 'revise'
@@ -511,12 +516,24 @@ function BookRecordPageBody(): React.JSX.Element {
       })
   const canForwardToBranch = action === 'decide' && book?.can_forward_to_branch === true
 
-  const decision =
-    overlay.value === 'decision'
-      ? searchParams.get('decision') === 'reject'
-        ? 'reject'
-        : 'return'
-      : null
+  // Keep the draft bound to the Book, Revision and decision it was written for.
+  // On the same Revision a different decision opens an empty form; a different
+  // target invalidates the overlay instead of rebinding it.
+  const decisionTarget = action === 'decide' && book && current ? `${book.id}:${current.id}` : null
+  const requestedDecision = overlayValue === 'decision'
+    ? (searchParams.get('decision') === 'reject' ? 'reject' : 'return')
+    : null
+  const [decisionFor, setDecisionFor] = useState<{ target: string; act: 'return' | 'reject' } | null>(null)
+  if (requestedDecision === null) {
+    if (decisionFor !== null) setDecisionFor(null)
+  } else if (decisionTarget !== null &&
+    (decisionFor === null || (decisionFor.target === decisionTarget && decisionFor.act !== requestedDecision))) {
+    setDecisionFor({ target: decisionTarget, act: requestedDecision })
+  }
+  const decision = decisionFor?.target === decisionTarget && decisionFor.act === requestedDecision
+    ? requestedDecision
+    : null
+  if (decision === null && reason !== '') setReason('')
 
   useEffect(() => {
     const value = overlayValue
@@ -529,7 +546,7 @@ function BookRecordPageBody(): React.JSX.Element {
         !isScopedRole &&
         canOverrideState &&
         canMutateCurrent) ||
-      (value === 'decision' && action === 'decide') ||
+      (value === 'decision' && decision !== null) ||
       (value === 'forward-to-branch' && canForwardToBranch) ||
       (value === 'send' && book.can_send) ||
       (value === 'level' && book.can_change_confidentiality) ||
@@ -540,7 +557,6 @@ function BookRecordPageBody(): React.JSX.Element {
       (value === 'thread' && !isScopedRole && book.access_scope === 'full')
     if (!allowed) closeOverlay()
   }, [
-    action,
     book,
     canDerive,
     canForwardToBranch,
@@ -550,6 +566,7 @@ function BookRecordPageBody(): React.JSX.Element {
     canMutateCurrent,
     canOverrideState,
     capabilitiesLoading,
+    decision,
     has,
     isScopedRole,
     isPending,
@@ -781,8 +798,9 @@ function BookRecordPageBody(): React.JSX.Element {
         })
       }
     },
-    onConfirm: (act: 'return' | 'reject') =>
-      decideMutation.mutate({ act, note: reason.trim() }),
+    onConfirm: (act: 'return' | 'reject') => {
+      if (decision === act) decideMutation.mutate({ act, note: reason.trim() })
+    },
   }
 
   const openMobileDecision = useCallback((nextDecision: 'return' | 'reject'): void => {
