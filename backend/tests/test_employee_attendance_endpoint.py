@@ -480,16 +480,14 @@ def test_non_shift_category_does_not_hide_valid_duty_history(db_session, non_shi
 
 
 def test_a_newer_captured_duty_outranks_a_legacy_transfer_for_scope(db_session) -> None:
-    fixture = build_attendance_day(db_session, operational_date=DAY, posts=[("Desk", 1)])
-    morning, night = fixture.cases
-    captured_at = morning.scheduled_start_at - timedelta(days=1)
-    for case in fixture.cases:
-        case.created_at = captured_at
-        case.duty_unit_snapshot = "Reception"
-    transferred_at = captured_at - timedelta(days=60)
+    fixture = build_attendance_day(
+        db_session, operational_date=DAY - timedelta(days=1), posts=[("Desk", 1)]
+    )
+    (employee,) = fixture.employees
+    transferred_at = utc_naive(local(DAY - timedelta(days=60), time(9)))
     db_session.add(
         DutyAssignmentEvent(
-            employee_id=morning.employee_id,
+            employee_id=employee.id,
             event_type="transfer",
             from_unit="Alpha",
             to_department="Security",
@@ -500,17 +498,27 @@ def test_a_newer_captured_duty_outranks_a_legacy_transfer_for_scope(db_session) 
             actor_user_id=fixture.admin.id,
         )
     )
-    # The move to Reception has a captured duty but no historical transfer record.
-    # A subsequent explicit clear must still take the later night shift off the list.
+    # A legacy direct edit has no transfer record. The directory already held
+    # this placement before the next pair of shifts was due.
+    employee.duty_unit = "Reception"
+    employee.updated_at = utc_naive(local(DAY - timedelta(days=1), time(12)))
+    db_session.commit()
+    morning, night = attendance_evaluation_service.materialize_scheduled_cases(
+        db_session,
+        employee_id=employee.id,
+        evaluation_start_at=local(DAY, time()),
+        horizon=local(DAY, time(23)),
+    )
+    # A later clear changes the night duty, not the frozen morning placement.
+    employee.duty_unit = employee.duty_post = None
     db_session.add(
         DutyAssignmentEvent(
-            employee_id=morning.employee_id,
+            employee_id=employee.id,
             event_type="manual_change",
             from_unit="Reception",
             to_department="Security",
             to_unit=None,
             effective_at=night.scheduled_start_at,
-            created_at=morning.scheduled_end_at,
             actor_user_id=fixture.admin.id,
         )
     )

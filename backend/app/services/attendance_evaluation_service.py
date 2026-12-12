@@ -599,27 +599,40 @@ def materialize_scheduled_cases(
         ):
             duty_event = duty_events[duty_event_index]
             duty_event_index += 1
+        # A legacy direct edit may not have a journal entry. At creation only, the
+        # last directory save proves its placement was already in effect by this
+        # shift. Never date the move itself or re-evaluate a captured assignment
+        # from a later employee edit.
+        assignment = duty_event
+        if (
+            assignment is not None
+            and assignment.effective_at < employee.updated_at <= occurrence.starts_at
+            and assignment.created_at < employee.updated_at
+            and (assignment.to_department, assignment.to_unit, assignment.to_post)
+            != (employee.department, employee.duty_unit, employee.duty_post)
+        ):
+            assignment = None
         case = AttendanceCase(
             employee_id=employee_id,
             shift_occurrence_id=occurrence.id,
-            duty_assignment_event_id=duty_event.id if duty_event is not None else None,
+            duty_assignment_event_id=assignment.id if assignment is not None else None,
             employee_status_snapshot=employee.status,
             crew_code_snapshot=crew.code if crew is not None else None,
             crew_name_snapshot=(crew.name_en or crew.name_ar) if crew is not None else None,
             shift_code_snapshot=shift.code if shift is not None else "unknown",
             department_snapshot=(
-                duty_event.to_department if duty_event is not None else employee.department
+                assignment.to_department if assignment is not None else employee.department
             ),
             duty_unit_snapshot=(
-                duty_event.to_unit if duty_event is not None else employee.duty_unit
+                assignment.to_unit if assignment is not None else employee.duty_unit
             ),
             duty_post_snapshot=(
-                duty_event.to_post if duty_event is not None else employee.duty_post
+                assignment.to_post if assignment is not None else employee.duty_post
             ),
             scheduled_start_at=occurrence.starts_at,
             scheduled_end_at=occurrence.ends_at,
             operational_date=occurrence.operational_date,
-            organization_snapshot_state="reconstructed" if duty_event is not None else "captured",
+            organization_snapshot_state="reconstructed" if assignment is not None else "captured",
         )
         db.add(case)
         existing_keys.add(case_key)
