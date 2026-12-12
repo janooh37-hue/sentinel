@@ -398,11 +398,10 @@ export function EmailSection(): React.JSX.Element {
               {hasAccount ? t('settings.email.newPassword') : t('settings.email.password')}
               {!hasAccount && <span className="ms-0.5 text-accent">*</span>}
             </label>
-            <div className="relative">
+            <div className="relative" dir="ltr">
               <input
                 id="email-password"
                 type={showPassword ? 'text' : 'password'}
-                dir="ltr"
                 value={form.password ?? ''}
                 onChange={(e) => update('password', e.target.value)}
                 aria-describedby={hasAccount ? 'email-password-hint' : undefined}
@@ -418,7 +417,6 @@ export function EmailSection(): React.JSX.Element {
                     ? t('settings.email.hidePassword')
                     : t('settings.email.showPassword')
                 }
-                aria-pressed={showPassword}
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" strokeWidth={1.7} />
