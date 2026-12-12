@@ -639,9 +639,16 @@ def test_move_signature_with_width_resizes_and_records_sizes(
     from app.db.models import AuditLog
 
     audit = db_session.query(AuditLog).filter(AuditLog.action == "signature.position_changed").one()
-    payload = json.loads(audit.payload or "{}")
-    assert payload["before_width_pt"] == 90.0
-    assert payload["after_width_pt"] == 135.0
+    assert json.loads(audit.payload or "{}") == {
+        "version_id": version.id,
+        "signature_id": signature_id,
+        "actor_user_id": 7,
+        "revision": 2,
+        "before_page": 1,
+        "after_page": 1,
+        "before_width_pt": 90.0,
+        "after_width_pt": 135.0,
+    }
 
 
 # ---------------------------------------------------------------------------
