@@ -23,6 +23,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { EmployeePicker } from '@/pages/application/EmployeePicker'
+import { permitEditNotice, reportPermitEdit } from './permitEdit'
 
 const DEFAULT_RECIPIENT = 'مسؤول وحدة التفتيش'
 const DEFAULT_SITE = 'مبنى مركز الإصلاح والتأهيل الوثبة - 2'
@@ -148,7 +149,7 @@ export function ItemPermitFormDialog({
       void qc.invalidateQueries({ queryKey: ['item-permits-summary'] })
       void qc.invalidateQueries({ queryKey: ['item-permit', data.id] })
       void qc.invalidateQueries({ queryKey: ['books', 'permit'] })
-      if (permit) toast.success(t('common.savedToast'))
+      if (permit) reportPermitEdit(t, permit, data)
       onSaved?.(data)
       onOpenChange(false)
     },
@@ -161,11 +162,11 @@ export function ItemPermitFormDialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
+        <DialogHeader className="pe-12">
+          <DialogTitle className="text-base">
             {isEdit ? t('permits.items.form.editTitle') : t('permits.items.form.newTitle')}
           </DialogTitle>
-          <DialogDescription>{t('permits.items.form.help')}</DialogDescription>
+          {!permit && <DialogDescription>{t('permits.items.form.help')}</DialogDescription>}
         </DialogHeader>
 
         <form
@@ -173,7 +174,7 @@ export function ItemPermitFormDialog({
           onSubmit={handleSubmit((v) => mutation.mutate(v))}
           noValidate
         >
-          <div className="flex flex-col gap-3 overflow-y-auto px-4 py-4 text-sm">
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4 text-sm">
             {/* Employee */}
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">{t('permits.items.form.employee')}</span>
@@ -206,7 +207,7 @@ export function ItemPermitFormDialog({
                 control={control}
                 name="zones"
                 render={({ field }) => (
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     {ZONES.map((z) => {
                       const selected = field.value.includes(z)
                       return (
@@ -219,7 +220,7 @@ export function ItemPermitFormDialog({
                               ZONES.filter((k) => (k === z ? !selected : field.value.includes(k))),
                             )
                           }
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-sm font-medium text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 py-1.5 text-start text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-9 ${
                             selected
                               ? 'border-primary bg-primary-soft text-primary'
                               : 'border-border text-muted-foreground hover:bg-surface-tinted'
@@ -244,14 +245,14 @@ export function ItemPermitFormDialog({
             </label>
 
             {/* Items */}
-            <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+            <div className="flex flex-col gap-2 border-t border-hairline pt-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-foreground">
+                <span className="font-semibold text-foreground">
                   {t('permits.items.form.items')}
                 </span>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline"
+                  className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline md:min-h-8"
                   disabled={fields.length >= 50}
                   onClick={() => append({ name: '', quantity: 1 })}
                 >
@@ -263,9 +264,9 @@ export function ItemPermitFormDialog({
                 const rowErr = errors.items?.[i]
                 return (
                   <div key={field.id} className="flex flex-col gap-1">
-                    <div className="grid grid-cols-[1fr_5rem_auto] items-center gap-2">
+                    <div className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2">
                       <input
-                        className={inputCls}
+                        className={`${inputCls} min-w-0`}
                         dir="auto"
                         placeholder={t('permits.items.form.itemName')}
                         aria-label={`${t('permits.items.form.itemName')} ${i + 1}`}
@@ -342,7 +343,12 @@ export function ItemPermitFormDialog({
             )}
           </div>
 
-          <div className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
+            {permit && (
+              <DialogDescription className="me-auto basis-full text-sm leading-snug text-foreground sm:flex-1">
+                {permitEditNotice(t, permit)}
+              </DialogDescription>
+            )}
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>

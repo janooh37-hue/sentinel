@@ -19,6 +19,8 @@ vi.mock('@/lib/api', () => ({
   api: {
     getLedgerUnreadRecent: vi.fn().mockResolvedValue({ items: [], total_unread: 0 }),
     getDecisionNotices: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    getInmateRegisterAwaitingClose: vi.fn().mockResolvedValue({ months: [], count: 0 }),
+    getInboxSummary: vi.fn().mockResolvedValue({ unread: 0 }),
     listAuthUsers: vi.fn().mockResolvedValue([]),
     getExpirySummary: vi.fn().mockResolvedValue({ urgent: 1 }),
     getApprovalSummary: vi.fn().mockResolvedValue({
@@ -46,16 +48,16 @@ vi.mock('@/lib/authContext', () => ({
 }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ isAdmin: false }) }))
 vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({
-  useAwaitingReturnCount: (enabled: boolean) => awaitingReturnCount(enabled),
+  useAwaitingReturnCount: (enabled: boolean) => ({ data: { count: awaitingReturnCount(enabled) } }),
 }))
 vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({
-  useFlagCount: (enabled: boolean) => flagCount(enabled),
+  useFlagCount: (enabled: boolean) => ({ data: { count: flagCount(enabled) } }),
 }))
 vi.mock('@/pages/scanBack/useScanBack', () => ({
   useScanBack: (scope: string, enabled: boolean) => scanBack(scope, enabled),
 }))
 vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({
-  useScanInboxCount: (enabled: boolean) => scanInboxCount(enabled),
+  useScanInboxCount: (enabled: boolean) => ({ data: { total: scanInboxCount(enabled) } }),
 }))
 
 import { api } from '@/lib/api'
@@ -140,6 +142,8 @@ it('requires books.edit for scan-back and documents.scan for scan-inbox', async 
   expect(flagCount).toHaveBeenCalledWith(false)
   await userEvent.click(screen.getByRole('button', { name: /notification/i }))
   expect(screen.queryByText('Signed copy not filed')).not.toBeInTheDocument()
+  expect(api.getInmateRegisterAwaitingClose).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument()
   expect(screen.queryByText('Scan inbox')).not.toBeInTheDocument()
 })
 

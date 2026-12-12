@@ -3,7 +3,7 @@
  *
  *  - Edit wiring: clicking the ID-card edit button navigates to the edit page
  *  - Default tab: the chip row starts on 'profile'
- *  - Mini search focus: focusing the mini search input navigates to /employees
+ *  - Search only leaves the profile on activation or Ctrl+K
  *  - Gaps card: missing_fields from the detail response are passed through
  *  - Time sheet: the ID card's own span reaches the per-employee export
  *
@@ -14,6 +14,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, vi, test, expect } from 'vitest'
 import { AuthContext } from '@/lib/authContext'
+import userEvent from '@testing-library/user-event'
+import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
 
 const { mockHasCapability, mockLanguage } = vi.hoisted(() => ({
   mockHasCapability: vi.fn<(cap: string) => boolean>(() => true),
@@ -44,7 +46,11 @@ vi.mock('react-i18next', async (importOriginal) => ({
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn() } }))
 vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {
-    status = 0
+    readonly status: number
+    constructor(status: number) {
+      super()
+      this.status = status
+    }
   },
   api: {
     getEmployeeDetail: vi.fn(),
@@ -171,7 +177,7 @@ vi.mock('@/components/ui/document-viewer-dialog', () => ({
 }))
 vi.mock('./tabs/MessagesTab', () => ({ MessagesTab: () => null }))
 
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import { EmployeeDetailPage } from './EmployeeDetailPage'
 
 const detail = {
@@ -201,7 +207,7 @@ function renderPage(initialEntry = '/employees/G100', previous: string[] = [], l
       }}>
       <MemoryRouter initialEntries={[...previous, initialEntry]} initialIndex={previous.length}>
         <Routes>
-          <Route path="/employees/:id" element={<EmployeeDetailPage />} />
+          <Route path="/employees/:id" element={<KeyboardShortcutsProvider><EmployeeDetailPage /></KeyboardShortcutsProvider>} />
           <Route path="/employees" element={<div>lookup-page</div>} />
           <Route path="/employees/:id/edit" element={<div>employee-edit-page</div>} />
         </Routes>
@@ -243,12 +249,48 @@ test('changing tabs replaces history instead of adding an entry', async () => {
   expect(await screen.findByText('lookup-page')).toBeInTheDocument()
 })
 
-test('mini search focus navigates to /employees', async () => {
+test('Tab stays on the profile until the directory link is activated', async () => {
+  const user = userEvent.setup()
   vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
   renderPage()
-  const input = await screen.findByPlaceholderText('employees.lookup.miniPlaceholder')
-  fireEvent.focus(input)
-  expect(screen.getByText('lookup-page')).toBeInTheDocument()
+  const link = await screen.findByRole('link', { name: 'employees.lookup.searchDirectory' })
+  await user.tab()
+  expect(link).toHaveFocus()
+  expect(screen.getByTestId('location')).toHaveTextContent('/employees/G100')
+  await user.keyboard('{Enter}')
+  expect(await screen.findByText('lookup-page')).toBeInTheDocument()
+})
+
+test('Ctrl+K opens the directory without having to focus the link', async () => {
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  renderPage()
+  await screen.findByTestId('tab-chips')
+  fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+  expect(await screen.findByText('lookup-page')).toBeInTheDocument()
+})
+
+test('a 503 offers retry on the requested tab rather than claiming the file is missing', async () => {
+  vi.mocked(api.getEmployeeDetail).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', ''))
+    .mockResolvedValueOnce(detail as never)
+  renderPage('/employees/G100?tab=documents')
+  expect(await screen.findByRole('alert')).toHaveTextContent('employees.activity.employeeLoadError')
+  fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
+  expect(await screen.findByTestId('tab-chips')).toHaveAttribute('data-active', 'documents')
+})
+
+test('a missing employee gets the not-found page', async () => {
+  vi.mocked(api.getEmployeeDetail).mockRejectedValueOnce(new ApiError(404, 'NOT_FOUND', ''))
+  renderPage()
+  expect(await screen.findByRole('heading', { name: 'notFound.title' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'common.retry' })).not.toBeInTheDocument()
+})
+
+test('a viewer cannot start editing from the gaps sidebar', async () => {
+  mockHasCapability.mockImplementation((cap) => cap === 'employees.view')
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue({ ...detail, missing_fields: ['nationality'] } as never)
+  renderPage()
+  await screen.findByTestId('tab-chips')
+  expect(screen.queryByText('complete-now')).not.toBeInTheDocument()
 })
 
 test('default tab is profile', async () => {

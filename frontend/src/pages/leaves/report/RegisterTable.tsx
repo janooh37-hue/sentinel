@@ -23,6 +23,7 @@ import { api } from '@/lib/api'
 import type { LeaveListItem, LeaveStatus } from '@/lib/api'
 import { splitBilingual } from '@/lib/bilingualValue'
 import { cn } from '@/lib/utils'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
@@ -30,7 +31,7 @@ import { Input } from '@/components/ui/input'
 import { actionsFor, needsAction } from '../lifecycle'
 import { StatusBadge } from '../StatusBadge'
 import { leaveEmployeeName } from '../leaveEmployeeName'
-import { leaveErrorToast } from '../useLeaveDecisionActions'
+import { LEAVE_EDIT_CAP, leaveErrorToast } from '../useLeaveDecisionActions'
 import { EmployeeProfileStrip } from './EmployeeProfileStrip'
 import { PeriodRun } from './PeriodRun'
 import { RecordExpansion } from './RecordExpansion'
@@ -104,6 +105,7 @@ export function RegisterTable({
 }: RegisterTableProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
+  const canEdit = useCapabilities().has(LEAVE_EDIT_CAP)
   const groupLabelId = useId()
   const locale = dateLocale(i18n.language)
 
@@ -374,8 +376,8 @@ export function RegisterTable({
                   )}
                   {g.rows.map((row) => {
                     const open = expandedId === row.id
-                    const rowActions = actionsFor(row.leave_type, row.status, row.end_date, today)
-                    const showQuick = rowActions.includes('approve')
+                    const showQuick = canEdit && !open &&
+                      actionsFor(row.leave_type, row.status, row.end_date, today).includes('approve')
                     const attention = needsAction(row.leave_type, row.status, row.end_date, today)
                     const profileOpen = profileEmployeeId === row.employee_id
                     return (
@@ -478,7 +480,7 @@ export function RegisterTable({
                                     e.stopPropagation()
                                     quickMutation.mutate({ row, status: 'Approved' })
                                   }}
-                                  className="h-6 rounded-full px-2 text-[0.7em]"
+                                  className="h-7 px-2"
                                 >
                                   {t('leaves.report.quickApprove')}
                                 </Button>
@@ -490,7 +492,7 @@ export function RegisterTable({
                                     e.stopPropagation()
                                     quickMutation.mutate({ row, status: 'Rejected' })
                                   }}
-                                  className="h-6 rounded-full px-2 text-[0.7em] text-accent"
+                                  className="h-7 px-2 text-destructive-text"
                                 >
                                   {t('leaves.report.quickReject')}
                                 </Button>

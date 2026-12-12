@@ -183,6 +183,17 @@ afterEach(() => {
 })
 
 describe('AbsencesPage', () => {
+  it('retries the register in place without treating a failed request as empty', async () => {
+    listAbsenceRegister.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(REGISTER)
+    renderPage(['/absences?q=John'])
+    expect(screen.queryByText('No absences recorded yet.')).not.toBeInTheDocument()
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.queryByText('No absences recorded yet.')).not.toBeInTheDocument()
+    fireEvent.click(retry)
+    expect((await screen.findAllByText('John Doe')).length).toBeGreaterThan(0)
+    expect(screen.getByRole('searchbox')).toHaveValue('John')
+  })
+
   it('opens the email draft tab from its URL for a template editor', async () => {
     renderPage(['/absences?tab=email-draft&q=John'])
     expect(screen.getByRole('tab', { name: 'Email draft' })).toHaveAttribute('aria-selected', 'true')

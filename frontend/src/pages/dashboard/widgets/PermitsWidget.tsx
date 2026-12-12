@@ -20,6 +20,7 @@ import {
   type PermitZone,
 } from '@/lib/api'
 import { WidgetEmpty, WidgetFrame, WIDGET_SUPPORT } from '@/components/dashboard/WidgetFrame'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { useFitCount } from '@/components/dashboard/useFitCount'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -60,10 +61,10 @@ function Tiles({ tiles, className }: { tiles: Tile[]; className: string }): Reac
           <Link
             to={tile.to}
             title={`${tile.count} ${tile.label}`}
-            className="flex h-full min-w-0 flex-col items-start rounded-xl border border-border bg-surface px-2.5 py-1.5 text-start transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            className="flex min-h-11 min-w-0 flex-col items-start rounded-md px-1.5 py-1 text-start hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <bdi className={cn('font-mono text-[1.3em] font-bold leading-tight tabular-nums', toneCls[tile.tone])}>{tile.count}</bdi>
-            <span className="w-full truncate text-[0.68em] leading-tight text-muted-foreground">{tile.label}</span>
+            <bdi dir="ltr" className={cn('text-lg font-semibold leading-tight tabular-nums', tile.count ? toneCls[tile.tone] : 'text-muted-foreground')}>{tile.count ?? '—'}</bdi>
+            <span className="text-[0.8125em] leading-snug text-muted-foreground">{tile.label}</span>
           </Link>
         </li>
       ))}
@@ -104,7 +105,7 @@ function SecurityRow({ row, to }: { row: PermitListItem; to: string }): React.JS
   return (
     <Link to={to} className={rowCls}>
       <span className="flex min-w-0 items-center justify-between gap-2">
-        <bdi className="truncate text-[0.78em] font-medium text-foreground">{row.company}</bdi>
+        <bdi className="min-w-0 text-sm font-medium text-foreground">{row.company}</bdi>
         <Badge tone={statusTone(row.derived_status)}>{t(`permits.status.${row.derived_status}`)}</Badge>
       </span>
       <span className="flex min-w-0 items-center gap-2 text-[0.65em] text-muted-foreground">
@@ -124,7 +125,7 @@ function ItemRow({ row, to }: { row: ItemPermitRead; to: string }): React.JSX.El
   return (
     <Link to={to} className={rowCls}>
       <span className="flex min-w-0 items-center justify-between gap-2">
-        <bdi className="truncate text-[0.78em] font-medium text-foreground">{isAr ? row.employee_name : row.employee_name_en}</bdi>
+        <bdi className="min-w-0 text-sm font-medium text-foreground">{isAr ? row.employee_name : row.employee_name_en}</bdi>
         <Badge tone={approval === 'awaiting_scan' ? 'warning' : approvalTone(approval)}>
           {approval === 'awaiting_scan' ? t('dashboard.widgets.permits.awaitingScan') : t(`permits.approval.${approval}`)}
         </Badge>
@@ -260,12 +261,7 @@ export function PermitsWidget({ tier, rows }: WidgetProps): React.JSX.Element {
       {!canView ? (
         <p className="text-[0.75em] text-muted-foreground">{t('dashboard.widgets.permits.noAccess')}</p>
       ) : queries.some((query) => query.isError) ? (
-        <div role="alert" className="text-[0.75em] text-muted-foreground">
-          <p>{t('common.loadError')}</p>
-          <button type="button" className={linkCls} onClick={() => queries.forEach((query) => void query.refetch())}>
-            {t('common.retry')}
-          </button>
-        </div>
+        <DashboardAlert compact message={t('common.loadError')} onRetry={() => queries.forEach((query) => void query.refetch())} />
       ) : queries.some((query) => query.isPending) ? (
         <div role="status" aria-label={t('common.loading')} className="flex min-h-0 flex-1 flex-col gap-2">
           <Skeleton className="h-7 w-1/2" />

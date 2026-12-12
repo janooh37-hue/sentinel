@@ -1,20 +1,19 @@
 /**
  * Employee Detail page — `/employees/:id`.
  *
- * Layout: compact navy band (eyebrow + «Employee file» title + mini search that
- * navigates back to the lookup list on focus) → 2-column grid with a sticky
- * sidebar (EmployeeIdCard + EmployeeGapsCard) and a main column with pill-chip
- * tabs (EmployeeTabChips) + active tab body.
+ * The directory link and Ctrl+K hand off to search. The employee stays in
+ * view alongside the selected section on desktop and above it on phones.
  *
  * Default tab: profile.
  * Calls recordRecentEmployee when data loads.
  */
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Pencil } from 'lucide-react'
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { ChevronDown, Pencil, Search } from 'lucide-react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useUrlOverlay } from '@/lib/urlState'
@@ -37,6 +36,7 @@ import {
 import { useEmployeeSheetDownload } from '@/pages/timesheet/useTimesheet'
 
 import { EmployeeGapsCard } from './EmployeeGapsCard'
+import { EmployeeLoadError } from './EmployeeLoadError'
 import { EmployeeIdCard } from './EmployeeIdCard'
 import type { Tab } from './EmployeeTabChips'
 import { EmployeeTabChips } from './EmployeeTabChips'
@@ -184,29 +184,18 @@ export function EmployeeDetailPage(): React.JSX.Element {
   } | null>(null)
   const handleFixHandled = useCallback(() => setFixField(null), [])
   const qc = useQueryClient()
-  const keydownListenerRef = useRef<((e: KeyboardEvent) => void) | null>(null)
   // One employee's own sheet. `download` never rejects — `onError` has already
   // shown the operator the server's message — so `void` is the whole handler.
   const employeeSheet = useEmployeeSheetDownload()
 
 
-  // Wire Ctrl+K keyboard shortcut to navigate to employees lookup
-  useEffect(() => {
-    keydownListenerRef.current = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        navigate('/employees')
-      }
-    }
-    document.addEventListener('keydown', keydownListenerRef.current)
-    return () => {
-      if (keydownListenerRef.current) {
-        document.removeEventListener('keydown', keydownListenerRef.current)
-      }
-    }
-  }, [navigate])
+  useShortcutAction('focusSearch', () => {
+    // Never leave a modal (including a pending batch upload) behind.
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false
+    void navigate('/employees', { state: { focusEmployeeSearch: true } })
+  })
 
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: ['employee-detail', id],
     queryFn: () => api.getEmployeeDetail(id!),
     enabled: !!id,
@@ -259,7 +248,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
     }
   }, [data?.employee])
 
-  if (isLoading) {
+  if (isPending) {
     return (
       <div className="mx-auto max-w-[1180px] px-4 py-6 text-muted-foreground md:px-8">
         {t('common.loading')}
@@ -267,13 +256,9 @@ export function EmployeeDetailPage(): React.JSX.Element {
     )
   }
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />
-  if (isError || !data) {
-    return (
-      <div className="mx-auto max-w-[1180px] px-4 py-6 text-accent md:px-8">
-        {t('employee.notFound')}
-      </div>
-    )
-  }
+  const loadError = error && <EmployeeLoadError error={error} retry={() => void refetch()} />
+  // A transient refresh failure must not unmount an editor or upload queue.
+  if (!data || (error instanceof ApiError && error.status < 500)) return <>{loadError}</>
 
   const name = pickEmployeeName(data.employee, i18n.language)
   const canEdit = has('employees.edit')
@@ -315,46 +300,24 @@ export function EmployeeDetailPage(): React.JSX.Element {
     // Single column root: the app shell lays route children out horizontally,
     // so a fragment would place the band beside the content instead of above it.
     <div className="flex flex-1 flex-col overflow-auto bg-background">
-      {/* ── Compact navy band ─────────────────────────────────────────────────── */}
-      <div className="relative shrink-0 overflow-hidden text-white" style={{ background: 'var(--hero-grad)' }}>
-        <div className="mx-auto flex max-w-[1180px] items-center gap-2 px-3 py-3 sm:gap-6 sm:px-6 md:px-8 md:py-5">
-          <div className="shrink-0">
-            <div className="hidden text-[0.65em] font-semibold uppercase tracking-[0.22em] opacity-65 sm:block">
-              {t('employees.lookup.eyebrow')}
-            </div>
-            <h1 className="whitespace-nowrap text-[1.02em] font-bold sm:mt-0.5 sm:text-[1.18em]">
-              {t('employees.lookup.fileTitle')}
-            </h1>
-          </div>
-          {/* Mini search — focuses then hands off to the lookup list */}
-          <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-white/22 bg-white/10 px-3 sm:h-11 sm:gap-3 sm:px-5">
-            <svg
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              className="shrink-0 text-white opacity-60"
-              aria-hidden
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.3-3.3" />
-            </svg>
-            <input
-              type="search"
-              placeholder={t('employees.lookup.miniPlaceholder')}
-              aria-label={t('employees.lookup.miniPlaceholder')}
-              onFocus={() => navigate('/employees')}
-              className="min-w-0 flex-1 border-0 bg-transparent text-[0.84em] text-white outline-none placeholder:text-white/60"
-            />
-            <kbd className="hidden shrink-0 rounded-md border border-white/25 px-1.5 py-0.5 font-mono text-[0.65em] font-medium text-white/50 md:inline-flex pointer-coarse:hidden">
+      <header className="shrink-0 border-b border-hairline bg-surface">
+        <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-x-4 px-3 py-2 sm:px-6 md:px-8">
+          <h1 className="text-lg font-semibold">{t('employees.lookup.fileTitle')}</h1>
+          <Link
+            to="/employees"
+            state={{ focusEmployeeSearch: true }}
+            aria-keyshortcuts="Control+k Meta+k"
+            className="inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium text-primary-text hover:bg-surface-tinted"
+          >
+            <Search className="size-4 shrink-0" aria-hidden />
+            {t('employees.lookup.searchDirectory')}
+            <kbd aria-hidden dir="ltr" className="hidden rounded border px-1.5 py-0.5 text-xs text-muted-foreground md:inline-flex pointer-coarse:hidden">
               Ctrl K
             </kbd>
-          </div>
+          </Link>
         </div>
-      </div>
+      </header>
+      {loadError}
 
       {/* ── Main page layout ──────────────────────────────────────────────────── */}
       <div className="mx-auto w-full max-w-[1180px] px-3 py-4 pb-20 sm:px-6 md:px-8 md:py-6">
@@ -449,8 +412,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
                       <button
                         type="button"
                         onClick={handleGenerate}
-                        className="flex min-h-[40px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-[0.78em] font-semibold shadow-sm transition-colors hover:bg-white/90 pointer-coarse:min-h-[44px]"
-                        style={{ color: 'var(--primary)' }}
+                        className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-full bg-primary-soft px-3 py-1.5 text-[0.78em] font-semibold text-primary-on-soft transition-colors hover:underline"
                       >
                         {t('employee.card.createDoc')}
                       </button>
@@ -489,11 +451,13 @@ export function EmployeeDetailPage(): React.JSX.Element {
                     }
                     onChangeStatus={() => editOverlay.open('status')}
                   />
-                  <EmployeeGapsCard
-                    missing={data.missing_fields}
-                    completeness={data.completeness}
-                    onFix={handleFixGap}
-                  />
+                  {canEdit && (
+                    <EmployeeGapsCard
+                      missing={data.missing_fields}
+                      completeness={data.completeness}
+                      onFix={handleFixGap}
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -510,16 +474,18 @@ export function EmployeeDetailPage(): React.JSX.Element {
                 }
                 onChangeStatus={() => editOverlay.open('status')}
               />
-              <EmployeeGapsCard
-                missing={data.missing_fields}
-                completeness={data.completeness}
-                onFix={handleFixGap}
-              />
+              {canEdit && (
+                <EmployeeGapsCard
+                  missing={data.missing_fields}
+                  completeness={data.completeness}
+                  onFix={handleFixGap}
+                />
+              )}
             </div>
           )}
 
           {/* Main column — chip tabs + active tab body */}
-          <div className="min-w-0">
+          <div className="min-w-0" key={data.employee.id}>
             <EmployeeTabChips
               active={tab}
               counts={{
@@ -538,6 +504,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
               showUniform={canViewUniform}
               showArmory={canViewArmory}
             />
+            <div id="employee-tab-panel" role="tabpanel" aria-labelledby={`employee-tab-${tab}`} tabIndex={0}>
             {tab === 'profile' && (
               <ProfileTab
                 employee={data.employee}
@@ -599,6 +566,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
                 }}
               />
             )}
+            </div>
           </div>
         </div>
       </div>

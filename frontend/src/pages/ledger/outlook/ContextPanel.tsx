@@ -148,12 +148,12 @@ export function ContextPanel({
   // ── Sheet variant: body only (the mobile Sheet supplies its own chrome). ──
   if (variant === 'sheet') {
     return (
-      <div data-testid="cx-panel" className="flex h-full min-h-0 flex-col">
-        <div className="flex flex-none items-center border-b border-border px-3.5 py-3">
-          <span className="text-[0.62rem] font-semibold uppercase tracking-wider text-muted-foreground" dir="auto">
+      <div data-testid="cx-panel" className="flex h-full min-h-0 w-full min-w-0 flex-col">
+        <div className="flex min-h-12 flex-none items-center border-b border-border py-3 pe-12 ps-3.5">
+          <span className="text-sm font-semibold text-foreground" dir="auto">
             {peopleCount > 0
               ? t('ledger.outlook.peopleIn', { count: peopleCount })
-              : t('ledger.outlook.context')}
+              : t('ledger.outlook.details')}
           </span>
         </div>
         {body}

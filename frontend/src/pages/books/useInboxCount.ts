@@ -19,9 +19,3 @@ export function useInboxSummary(enabled = true) {
     staleTime: 15_000,
   })
 }
-
-/** Unread received records; 0 while disabled or loading. */
-export function useInboxCount(enabled = true): number {
-  const { data } = useInboxSummary(enabled)
-  return enabled ? (data?.unread ?? 0) : 0
-}

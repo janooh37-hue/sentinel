@@ -173,6 +173,18 @@ beforeEach(async () => {
 })
 
 describe('VehicleEditPage', () => {
+  it('offers a way back and retries a failed site lookup without reloading the vehicle', async () => {
+    vi.mocked(api.getVehicle).mockResolvedValue(baseVehicle())
+    vi.mocked(api.listVehicleSites).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+    renderEditor()
+    await screen.findByText(i18n.t('vehicles.import.sitesLoadError'))
+    expect(screen.getByRole('link', { name: i18n.t('vehicles.selectVehicleToEdit') })).toHaveAttribute('href', '/vehicles/edit')
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('vehicles.retry') }))
+    expect(await screen.findByLabelText('Make')).toBeInTheDocument()
+    expect(api.getVehicle).toHaveBeenCalledOnce()
+    expect(api.listVehicleSites).toHaveBeenCalledTimes(2)
+  })
+
   it('renders an archived vehicle read-only with a link back to its file', async () => {
     vi.mocked(api.getVehicle).mockResolvedValue(
       baseVehicle({ archived_at: '2026-09-07T00:00:00' }),

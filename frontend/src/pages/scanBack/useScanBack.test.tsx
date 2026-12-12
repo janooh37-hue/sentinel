@@ -189,7 +189,8 @@ describe('useScanBackUpload', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['notifications', 'counts'] })
   })
 
-  it('parks an uncertain scan in the inbox with an informational toast', async () => {
+  it.each([true, false])('offers the parked scan link only with inbox access (allowed=%s)', async (allowed) => {
+    capabilityState.allowed = new Set(allowed ? ['documents.scan'] : [])
     const qc = new QueryClient()
     const invalidate = vi.spyOn(qc, 'invalidateQueries')
     vi.spyOn(apiMod.api, 'scanBack').mockResolvedValue({
@@ -205,7 +206,7 @@ describe('useScanBackUpload', () => {
       id: 'upload-toast',
       reference: '1/5/141',
       duration: 8000,
-      action: { label: 'scanBack.viewInbox', onClick: expect.any(Function) },
+      action: allowed ? { label: 'scanBack.viewInbox', onClick: expect.any(Function) } : undefined,
     })
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['scan-inbox'] })

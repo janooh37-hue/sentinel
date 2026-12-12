@@ -35,14 +35,14 @@ export function SentApprovalsWidget({ tier, rows }: WidgetProps): React.JSX.Elem
   const visible = candidates.slice(0, visibleCount)
   const oldest = summary?.sent.oldest
   return (
-    <WidgetFrame title={t('dashboard.widgets.sent_approvals.title')} count={list ? summary?.sent.count : undefined} viewAllTo={PENDING_URL} compact={tier === 'glance'}>
+    <WidgetFrame title={t('dashboard.widgets.sent_approvals.title')} count={list && query.isSuccess ? summary?.sent.count : undefined} viewAllTo={PENDING_URL} compact={tier === 'glance'}>
       {query.isPending || query.isError || !summary ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
         {!list && summary.sent.count > 0 && <Link to={PENDING_URL} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}><bdi dir="ltr" className={BIG_NUMBER}>{summary.sent.count}</bdi>{' '}<span className="min-w-0 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.sent_approvals.pending')}</span></Link>}
         {summary.returned_count > 0 && <Link to={RETURNED_URL} className={`${INLINE_LINK} mt-1 max-w-full w-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[0.75em] text-accent`}>{t('dashboard.widgets.sent_approvals.needsChanges', { count: summary.returned_count })}</Link>}
         {summary.sent.count === 0 ? <WidgetEmpty message={t('dashboard.widgets.sent_approvals.empty')} to={PENDING_URL} action={t('dashboard.widgets.sent_approvals.emptyAction')} /> : list ? preview.isPending || preview.isError ? <WidgetFeedback pending={preview.isPending} retry={preview.refetch} /> : <>
           <ul ref={listRef} className="min-h-0 flex-1 overflow-hidden divide-y divide-hairline">
             {visible.map((item) => <li key={item.book_id}><Link to={approvalRecordUrl(item.book_id, item.version_id ?? null, CONTEXT)} className={RECORD_ROW}>
-              <span className="min-w-0 flex-1"><span className="block truncate" dir="auto">{item.subject || item.ref_number}</span><span className="block truncate text-muted-foreground">{t('dashboard.widgets.sent_approvals.waitingOn', { name: (isAr ? item.approver_name_ar || item.approver_name : item.approver_name) || t('dashboard.widgets.sent_approvals.unassigned') })}</span></span>
+              <span className="min-w-0 flex-1"><bdi className="block font-medium">{item.subject || item.ref_number}</bdi><span className="block text-muted-foreground">{t('dashboard.widgets.sent_approvals.waitingOn', { name: (isAr ? item.approver_name_ar || item.approver_name : item.approver_name) || t('dashboard.widgets.sent_approvals.unassigned') })}</span></span>
               <span className="max-w-24 shrink-0 text-muted-foreground">{recordAge(item.submitted_at, isAr)}</span>
             </Link></li>)}
           </ul>

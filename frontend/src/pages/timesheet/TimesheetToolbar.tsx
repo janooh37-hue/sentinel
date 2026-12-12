@@ -106,7 +106,7 @@ export interface TimesheetToolbarProps {
   sheet: TimesheetSheet
   variant: TimesheetVariant
   density: TimesheetDensity
-  rowCount: number
+  rowCount: number | undefined
   daysInMonth: number
   onStepMonth: (delta: -1 | 1) => void
   onSheetChange: (sheet: TimesheetSheet) => void
@@ -129,7 +129,7 @@ export function TimesheetToolbar({
 }: TimesheetToolbarProps): React.JSX.Element {
   const { t } = useTranslation()
   return (
-    <div className="flex flex-wrap items-center gap-2.5 rounded-full border border-border bg-surface px-2.5 py-1.5">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-surface px-3 py-2">
       <MonthStepper year={year} month={month} onStep={onStepMonth} />
       <span className="h-4 w-px shrink-0 bg-border" aria-hidden />
       <Segmented
@@ -150,32 +150,26 @@ export function TimesheetToolbar({
           { value: 'statistics', label: t('timesheet.statistics') },
         ]}
       />
-      <span className="h-4 w-px shrink-0 bg-border" aria-hidden />
-      <span
-        data-ts-caps
-        className="shrink-0 text-[0.62rem] font-semibold uppercase tracking-[0.14em] text-faint"
-      >
-        {t('timesheet.zoom')}
-      </span>
-      <Segmented
-        label={t('timesheet.zoom')}
-        value={density}
-        onChange={onDensityChange}
-        options={[
-          // S / M / L are glyphs, not copy — the accessible name carries the
-          // meaning, in whichever language the operator is reading.
-          { value: 'compact', label: 'S', ariaLabel: t('timesheet.zoomCompact') },
-          { value: 'default', label: 'M', ariaLabel: t('timesheet.zoomDefault') },
-          { value: 'roomy', label: 'L', ariaLabel: t('timesheet.zoomRoomy') },
-        ]}
-      />
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium text-foreground">{t('timesheet.zoom')}</span>
+        <Segmented
+          label={t('timesheet.zoom')}
+          value={density}
+          onChange={onDensityChange}
+          options={[
+            { value: 'compact', label: 'S', ariaLabel: t('timesheet.zoomCompact') },
+            { value: 'default', label: 'M', ariaLabel: t('timesheet.zoomDefault') },
+            { value: 'roomy', label: 'L', ariaLabel: t('timesheet.zoomRoomy') },
+          ]}
+        />
+      </div>
       {/* Each phrase is isolated so the `·` between two numerals cannot pull
           one of them to the wrong end of an Arabic line (UI spec §14). */}
-      <span className="ms-auto flex shrink-0 items-center gap-1.5 text-[0.75em] text-muted-foreground">
+      {rowCount !== undefined && <span className="ms-auto flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
         <span className="[unicode-bidi:isolate]">{t('timesheet.rows', { count: rowCount })}</span>
         <span aria-hidden>·</span>
         <span className="[unicode-bidi:isolate]">{t('timesheet.days', { count: daysInMonth })}</span>
-      </span>
+      </span>}
     </div>
   )
 }

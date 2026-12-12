@@ -15,6 +15,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
+from app.api.errors import NotFoundError
+from app.api.v1 import timesheet as timesheet_api
 from app.core import timesheet_xlsx
 from app.core.constants import ARABIC_MONTHS
 from app.db import session as session_mod
@@ -34,6 +36,7 @@ from app.db.models import (
 )
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
+from app.schemas.timesheet import TimesheetRosterAssignmentWrite, TimesheetStartAckRequest
 from app.services import perm_service
 from app.services import timesheet_service as svc
 
@@ -1093,6 +1096,124 @@ def test_the_employee_export_404s_for_someone_off_the_sheet(client, db_session):
     off_roster = client.get("/api/v1/timesheet/employee/G3000/2026/7/export")
     assert off_roster.status_code == 404
     assert off_roster.json()["error"]["code"] == "EMPLOYEE_NOT_ON_SHEET"
+
+
+@pytest.fixture()
+def wal_sessions(tmp_path):
+    """A reader and a writer on one WAL database file, the production journal mode."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'wal.db'}")
+    attach_sqlite_pragmas(engine)
+    Base.metadata.create_all(engine)
+    with (
+        Session(engine, autoflush=False, expire_on_commit=False) as reader,
+        Session(engine, autoflush=False, expire_on_commit=False) as writer,
+    ):
+        svc.seed_designations(reader)
+        _guard(reader)
+        yield reader, writer
+    engine.dispose()
+
+
+@pytest.mark.parametrize("months", [1, 2])
+def test_a_reopen_while_the_employee_export_reads_the_seal_returns_the_sealed_sheet(
+    wal_sessions, monkeypatch, months
+):
+    reader, writer = wal_sessions
+    viewer = User(email="viewer@x.ae", password_hash="x", role="operator", status="active")
+    svc.close_month(writer, 2026, 7)
+
+    def export() -> list[list[tuple[object, ...]]]:
+        response = timesheet_api.export_employee("G1001", 2026, 7, reader, viewer, months=months)
+        workbook = load_workbook(io.BytesIO(response.body))
+        try:
+            return [list(sheet.iter_rows(values_only=True)) for sheet in workbook.worksheets]
+        finally:
+            workbook.close()
+
+    sealed = export()
+    read_sealed_rows = svc._sealed_rows
+    reopened: list[bool] = []
+
+    def reopen_then_read(*args, **kwargs):
+        if not reopened:
+            svc.reopen_month(writer, 2026, 7)
+            reopened.append(True)
+        return read_sealed_rows(*args, **kwargs)
+
+    monkeypatch.setattr(svc, "_sealed_rows", reopen_then_read)
+
+    assert export() == sealed
+    assert reopened
+    assert svc.build_month(writer, 2026, 7).closed_at is None  # the reopen landed
+
+
+def _move_to_drivers_after_the_lookup(monkeypatch, writer: Session) -> list[str]:
+    """Commit G1001's Main→Drivers move on ``writer`` right after a route picks his sheet."""
+
+    sheet_of = timesheet_api._sheet_of
+    looked_up: list[str] = []
+
+    def lookup_then_move(db, year, month, employee_id):
+        sheet = sheet_of(db, year, month, employee_id)
+        if not looked_up:
+            driver = writer.query(TimesheetDesignation).filter_by(name_en="Driver").one()
+            move = TimesheetRosterAssignmentWrite(employee_id=employee_id, designation_id=driver.id)
+            svc.set_roster_assignments(writer, year, month, [move], actor_id=None)
+            looked_up.append(sheet)
+        return sheet
+
+    monkeypatch.setattr(timesheet_api, "_sheet_of", lookup_then_move)
+    return looked_up
+
+
+def _on_sheet(db: Session, sheet: str) -> list[str]:
+    return [row.employee_id for row in svc.build_month(db, 2026, 7, sheet=sheet).rows]
+
+
+def test_a_roster_move_while_a_start_ack_checks_the_roster_still_saves_it(
+    wal_sessions, monkeypatch
+):
+    reader, writer = wal_sessions
+    moved = _move_to_drivers_after_the_lookup(monkeypatch, writer)
+
+    def ack(employee_id: str) -> int:
+        payload = TimesheetStartAckRequest(employee_id=employee_id)
+        return timesheet_api.acknowledge_start(2026, 7, payload, reader, User()).status_code
+
+    assert ack("G1001") == 204
+    assert moved == ["main"]
+    assert (_on_sheet(writer, "main"), _on_sheet(writer, "drivers")) == ([], ["G1001"])
+    assert [a.employee_id for a in writer.query(TimesheetStartAck)] == ["G1001"]
+
+    # Someone truly off the month, or unknown, is still refused, with nothing held.
+    writer.add(Employee(id="G3000", name_en="LATER", nationality="الإمارات", doj=date(2026, 9, 1)))
+    writer.commit()
+    for employee_id, code in (("G3000", "EMPLOYEE_NOT_ON_SHEET"), ("G9999", "EMPLOYEE_NOT_FOUND")):
+        with pytest.raises(NotFoundError) as refused:
+            ack(employee_id)
+        assert refused.value.code == code
+        assert not reader.in_transaction()
+    assert writer.query(TimesheetStartAck).count() == 1
+
+
+def test_a_roster_move_while_the_employee_export_reads_keeps_his_sheet(wal_sessions, monkeypatch):
+    reader, writer = wal_sessions
+    viewer = User(email="viewer@x.ae", password_hash="x", role="operator", status="active")
+
+    def export() -> list[list[tuple[object, ...]]]:
+        response = timesheet_api.export_employee("G1001", 2026, 7, reader, viewer, months=1)
+        workbook = load_workbook(io.BytesIO(response.body))
+        try:
+            return [list(sheet.iter_rows(values_only=True)) for sheet in workbook.worksheets]
+        finally:
+            workbook.close()
+
+    before = export()
+    moved = _move_to_drivers_after_the_lookup(monkeypatch, writer)
+
+    assert export() == before
+    assert moved == ["main"]
+    assert _on_sheet(writer, "drivers") == ["G1001"]  # the move landed
 
 
 # --------------------------------------------------------------------------- #
