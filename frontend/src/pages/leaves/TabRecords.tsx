@@ -41,6 +41,8 @@ import { ReturnFormDialog } from './ReturnFormDialog'
 import { StatusBadge } from './StatusBadge'
 import { LeaveEmployeePicker } from './LeaveEmployeePicker'
 import { leaveEmployeeName } from './leaveEmployeeName'
+import { useLeaveSnapshot } from './useLeaveSnapshot'
+import { LeaveRefreshNotice } from './LeaveRefreshNotice'
 import { LeavesReport } from './report/LeavesReport'
 import { dateLocale, fmtDayMonthYear } from './report/fmt'
 import { SendButton } from '@/components/notify/SendButton'
@@ -338,12 +340,8 @@ function LeaveDetailDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, editOpen, amendOpen, returnOpen, confirmDelete])
 
-  const detailQuery = useQuery({
-    queryKey: ['leave', leaveId],
-    queryFn: () => api.getLeave(leaveId),
-  })
-
-  const leave: LeaveRead | undefined = detailQuery.isSuccess ? detailQuery.data : undefined
+  const detailQuery = useLeaveSnapshot(['leave', leaveId], () => api.getLeave(leaveId))
+  const leave = detailQuery.data
   const approvalNotify = useApprovalNotify(leave?.leave_type ?? '')
 
   // Seed notes from the loaded leave once per leave id.
@@ -416,6 +414,7 @@ function LeaveDetailDrawer({
           </div>
         ) : (
           <div className="flex flex-1 flex-col gap-5 p-5">
+            {detailQuery.refreshFailed && <LeaveRefreshNotice retry={() => void detailQuery.refetch()} />}
             {/* Fields */}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               <div className="col-span-2 flex flex-col gap-0.5">

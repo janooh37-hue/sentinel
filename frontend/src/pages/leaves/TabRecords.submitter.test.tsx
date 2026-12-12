@@ -1,15 +1,17 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type * as ApiModule from '@/lib/api'
 import type { LeaveRead } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { TabRecords } from './TabRecords'
 
-vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => true }))
+const mobile = vi.hoisted(() => vi.fn(() => true))
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: mobile }))
 const granted = vi.hoisted(() => new Set(['leaves.view']))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => granted.has(cap), isLoading: false }),
@@ -44,8 +46,8 @@ const leave: LeaveRead = {
   certificate_path: null,
 }
 
-function renderDrawer(submittedBy: string | null) {
-  vi.mocked(api.getLeave).mockResolvedValue({ ...leave, submitted_by_g: submittedBy })
+function renderDrawer(submittedBy: string | null, status: LeaveRead['status'] = leave.status) {
+  vi.mocked(api.getLeave).mockResolvedValue({ ...leave, status, submitted_by_g: submittedBy })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -54,11 +56,52 @@ function renderDrawer(submittedBy: string | null) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 afterEach(async () => {
+  mobile.mockReturnValue(true)
+  vi.mocked(api.listLeaves).mockResolvedValue({ items: [], total: 0, limit: 500, offset: 0 })
+  granted.delete('leaves.edit')
   granted.delete('leaves.delete')
   await i18n.changeLanguage('en')
+})
+
+describe('leave editor refresh', () => {
+  it.each([
+    ['mobile', 503], ['desktop', 503], ['mobile', 401], ['mobile', 403], ['mobile', 404], ['desktop', 403],
+  ] as const)('protects a pending edit on %s when refresh returns %s', async (surface, status) => {
+    const phone = surface === 'mobile'
+    mobile.mockReturnValue(phone)
+    granted.add('leaves.edit')
+    if (!phone) {
+      vi.mocked(api.listLeaves).mockResolvedValue({
+        items: [{ ...leave, status: 'Pending', has_certificate: false }], total: 1, limit: 500, offset: 0,
+      })
+    }
+    const client = renderDrawer('G200', 'Pending')
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('leaves.edit.action') }))
+    const editor = await screen.findByRole('dialog', { name: i18n.t('leaves.edit.title') })
+    const notes = within(editor).getByRole('textbox', { name: i18n.t('leaves.report.notes') })
+    fireEvent.change(notes, { target: { value: 'Keep these dates' } })
+    const error = new ApiError(status, `HTTP_${status}`, 'Refresh failed')
+    if (phone) vi.mocked(api.getLeave).mockRejectedValue(error)
+    else vi.mocked(api.listLeaves).mockRejectedValue(error)
+    const queryKey = phone ? ['leave', 1] : ['leaves-list', 'report-all']
+    await act(async () => {
+      await client.refetchQueries({ queryKey })
+      await delay(0)
+    })
+    if (status === 503) {
+      expect(editor).toBeInTheDocument()
+      expect(screen.getByDisplayValue('Keep these dates')).toBeInTheDocument()
+      expect(await screen.findByText(i18n.t('leaves.refreshFailed'))).toBeInTheDocument()
+    } else {
+      await waitFor(() => expect(editor).not.toBeInTheDocument())
+      expect(screen.queryByText('G200')).toBeNull()
+      expect(screen.queryByDisplayValue('Keep these dates')).toBeNull()
+    }
+  })
 })
 
 describe('mobile leave submission details', () => {

@@ -24,6 +24,7 @@ import { Skeleton, SkeletonRow } from '@/components/ui/skeleton'
 
 import { displayState } from '../lifecycle'
 import { leaveEmployeeName } from '../leaveEmployeeName'
+import { LeaveRefreshNotice } from '../LeaveRefreshNotice'
 import { FigKindBars } from './FigKindBars'
 import { FigMonthColumns } from './FigMonthColumns'
 import { FigOutcomes } from './FigOutcomes'
@@ -219,6 +220,7 @@ export function LeavesReport({
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-4">
       <div className="flex flex-col gap-4" data-print-hide>
+        {report.refreshFailed && <LeaveRefreshNotice retry={() => void report.refetch()} />}
         {/* View toolbar: the switch keeps its place in both views. */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="group" aria-label={t('leaves.report.viewLabel')} className={SEGMENT_GROUP}>
