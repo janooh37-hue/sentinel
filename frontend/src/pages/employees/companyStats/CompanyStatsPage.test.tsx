@@ -114,6 +114,17 @@ describe('CompanyStatsPage', () => {
     expect(cards.getByRole('button', { name: 'Unassigned' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('identifies figures from the previous scope and blocks both exports while switching', async () => {
+    renderPage()
+    await screen.findByRole('heading', { name: 'Period summary' })
+    vi.mocked(api.getCompanyStats).mockReturnValueOnce(new Promise<CompanyStats>(() => {}))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Company' }), { target: { value: 'Alpha' } })
+    expect(await screen.findByText(/figures still reflect the previous filters/)).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'All companies' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Excel' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
+  })
+
   it('switches units without requesting a different report', async () => {
     renderPage()
     const cards = within(await screen.findByRole('region', { name: 'Companies' }))

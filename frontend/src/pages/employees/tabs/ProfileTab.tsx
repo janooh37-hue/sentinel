@@ -8,13 +8,16 @@ import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementM
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeftRight } from 'lucide-react'
+import { ArrowLeftRight, Upload } from 'lucide-react'
 import { differenceInDays, parseISO } from 'date-fns'
 import { toast } from '@/lib/toast'
 
 import { IdentityDocCard } from '@/components/employees/IdentityDocCard'
 import { SignaturePad } from '@/components/employees/SignaturePad'
 import { PassportField } from './PassportField'
+import { ProfilePdfUploadDialog } from './ProfilePdfUploadDialog'
+import { VAULT_MANAGE_CAP } from './profilePdfNaming'
+import { pickEmployeeName } from '@/lib/employeeName'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { EmployeeRead, EmployeeUpdate } from '@/lib/api'
 import { pickPosition } from '@/lib/employeePosition'
@@ -93,10 +96,9 @@ function getFieldValue(
         <>
           {val}
           {uaeExpiryDays !== null && (
-            <span className="ms-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[0.65em] font-bold text-amber-700">
-              {'⚠ '}
+            <bdi dir="auto" className="ms-2 inline-flex rounded-md bg-warning-soft px-2 py-0.5 font-sans text-xs font-semibold text-warning">
               {t('employees.lookup.daysLeft', { count: uaeExpiryDays })}
-            </span>
+            </bdi>
           )}
         </>
       )
@@ -180,7 +182,7 @@ function InlineFieldEditor({ employeeId, field, onDone }: InlineFieldEditorProps
           if (e.key === 'Escape') onDone()
         }}
         dir={isDate || isMono ? 'ltr' : undefined}
-        className="h-8 min-w-0 flex-1 basis-36 rounded-md border border-amber-300 bg-surface px-2 text-start text-[0.9em] text-foreground outline-none focus:ring-2 focus:ring-amber-400 pointer-coarse:min-h-[44px] pointer-coarse:px-3 pointer-coarse:text-base"
+        className="h-9 min-w-0 flex-1 basis-36 rounded-md border bg-surface px-2 text-start text-sm text-foreground pointer-coarse:min-h-11 pointer-coarse:px-3 pointer-coarse:text-base"
         aria-label={t(`employee.field.${field}`)}
       />
       <button
@@ -226,39 +228,38 @@ function FieldRow({
   const isMiss = missingSet.has(field)
   const isMono = MONO_FIELDS.has(field)
   const isFeminine = FEMININE_FIELDS.has(field)
-  const isFixing = isMiss && fixingField === field
+  const isFixing = canEdit && isMiss && fixingField === field
   const val = getFieldValue(field, employee, uaeExpiryDays, t, i18n.language)
 
   return (
     <div
       data-field-row={field}
       className={cn(
-        'grid items-baseline gap-3 border-b border-hairline pb-3 pt-3 sm:grid-cols-[140px_1fr]',
-        isFixing ? 'grid-cols-1' : 'grid-cols-[120px_1fr]',
-        isMiss && 'rounded-md bg-gradient-to-l from-transparent to-amber-50/60 rtl:bg-gradient-to-r',
+        'grid items-baseline gap-x-3 gap-y-1 border-b border-hairline py-2.5 last:border-b-0',
+        isFixing ? 'grid-cols-1' : 'grid-cols-[minmax(0,36%)_minmax(0,1fr)]',
       )}
     >
-      <div className="shrink-0 text-[0.78em] font-semibold uppercase tracking-wider text-muted-foreground">
+      <div className="text-[0.82em] font-medium text-muted-foreground [overflow-wrap:anywhere]">
         {t(`employee.field.${field}`)}
       </div>
       <div
         className={cn(
-          'min-w-0 break-words text-[0.95em] text-foreground',
-          isMono && !isFixing && 'font-mono text-[0.88em] text-start',
+          'min-w-0 text-[0.94em] text-foreground [overflow-wrap:anywhere]',
+          isMono && !isMiss && 'font-mono text-[0.88em] tabular-nums',
         )}
-        dir={isMono && !isFixing ? 'ltr' : undefined}
+        dir={isMono && !isMiss ? 'ltr' : undefined}
       >
         {isFixing ? (
           <InlineFieldEditor employeeId={employee.id} field={field} onDone={onDoneFix} />
         ) : isMiss ? (
           <span className="flex flex-wrap items-center gap-2.5">
-            <span className="text-[0.88em] font-semibold text-amber-600">
+            <span className="text-sm font-medium text-warning">
               {isFeminine ? t('employee.gaps.notSetF') : t('employee.gaps.notSet')}
             </span>
             {canEdit && (
               <button
                 type="button"
-                className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[0.75em] font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 pointer-coarse:min-h-[44px] pointer-coarse:px-3"
+                className="rounded-md bg-warning-soft px-2.5 py-1 text-sm font-semibold text-warning underline-offset-4 hover:underline pointer-coarse:min-h-11"
                 onClick={() => onStartFix(field)}
               >
                 {t('employee.gaps.addNow')}
@@ -304,17 +305,17 @@ function SectionCard({
   const missingCount = trackedFields.filter((f) => missingSet.has(f)).length
 
   return (
-    <div className="rounded-2xl bg-surface p-4 md:p-6">
-      <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-[0.78em] font-semibold uppercase tracking-wider text-muted-foreground">
+    <section className="min-w-0 rounded-lg border border-hairline bg-surface p-4">
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-base font-semibold text-foreground">
           {t(`employee.section.${sectionKey}`)}
         </h3>
         {missingCount > 0 ? (
-          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[0.78em] font-bold text-amber-700">
+          <span className="rounded-md bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">
             {t('employee.gaps.sectionMissing', { count: missingCount })}
           </span>
         ) : (
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[0.78em] font-bold text-emerald-700">
+          <span className="text-xs font-medium text-success">
             {t('employee.gaps.sectionComplete')}
           </span>
         )}
@@ -333,7 +334,7 @@ function SectionCard({
         />
       ))}
       {footer}
-    </div>
+    </section>
   )
 }
 
@@ -354,13 +355,16 @@ export function ProfileTab({
   requestedFixField,
   onFixHandled,
 }: Props): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
   const qc = useQueryClient()
   const canEdit = has('employees.edit')
   // Vault uploads/replace/delete are their own atomic capability — profile
   // edits don't cover vault contents (mirrors the backend route gate).
-  const canManageVault = has('employees.vault.manage')
+  const canManageVault = has(VAULT_MANAGE_CAP)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const uploadButton = useRef<HTMLButtonElement>(null)
+  const employeeName = pickEmployeeName(employee, i18n.language)
 
   const [transferOpen, setTransferOpen] = useState(false)
   const [fixingField, setFixingField] = useState<string | null>(null)
@@ -387,7 +391,7 @@ export function ProfileTab({
 
   const handleDoneFix = (): void => setFixingField(null)
 
-  const { data: tree, isError: vaultError } = useQuery({
+  const { data: tree, isError: vaultError, refetch: retryVault } = useQuery({
     queryKey: ['vault', employee.id],
     queryFn: () => api.getVault(employee.id),
   })
@@ -423,9 +427,28 @@ export function ProfileTab({
   ) : null
 
   return (
-    <div className="space-y-5">
-      {/* ── Four section cards ─────────────────────────────────────────────── */}
-      <div className="grid gap-4 md:grid-cols-2">
+    <div className="space-y-4">
+      {canManageVault && employee.id && (
+        <section className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
+          <div className="min-w-0 flex-1 basis-64">
+            <h2 className="text-base font-semibold">{t('employee.docs.upload.profileTitle')}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t('employee.docs.upload.destinationNote')}</p>
+          </div>
+          <Button ref={uploadButton} type="button" className="min-h-11" onClick={() => setUploadOpen(true)}>
+            <Upload className="size-4" aria-hidden />
+            {t('employee.docs.upload.button')}
+          </Button>
+          <ProfilePdfUploadDialog
+            open={uploadOpen}
+            onOpenChange={setUploadOpen}
+            employeeId={employee.id}
+            employeeName={employeeName}
+            returnFocusRef={uploadButton}
+            onUploaded={(count) => toast.success(t('employee.docs.upload.filedFeedback', { count, name: employeeName }))}
+          />
+        </section>
+      )}
+      <div className="grid items-start gap-4 md:grid-cols-2">
         {/* Personal */}
         <SectionCard
           sectionKey="personal"
@@ -488,8 +511,9 @@ export function ProfileTab({
       <section className="space-y-3">
         <h3 className="text-[0.92em] font-semibold">{t('employee.identity.title')}</h3>
         {vaultError ? (
-          <div className="rounded-md border border-dashed border-border px-4 py-10 text-center text-xs text-muted-foreground">
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive-text">
             {t('common.loadError')}
+            <Button type="button" variant="secondary" onClick={() => void retryVault()}>{t('common.retry')}</Button>
           </div>
         ) : (
           tree && (

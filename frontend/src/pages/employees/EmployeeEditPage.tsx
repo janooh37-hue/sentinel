@@ -14,6 +14,7 @@ import type { ExtractionResponse } from '@/lib/extraction'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { EmployeeLoadError } from './EmployeeLoadError'
 import { ACTIVITY_STATEMENT_QUERY } from './statement/statementModel'
 
 type EditLocationState = {
@@ -67,7 +68,8 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
 
   if (detail.isPending) return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
   if (detail.error instanceof ApiError && detail.error.status === 404) return <NotFoundPage />
-  if (!detail.data) return <div role="alert" className="p-6 text-destructive-text">{apiErrorMessage(detail.error)}</div>
+  const loadError = detail.error && <EmployeeLoadError error={detail.error} retry={() => void detail.refetch()} />
+  if (!detail.data || (detail.error instanceof ApiError && detail.error.status < 500)) return <>{loadError}</>
   const employee = detail.data.employee
   const name = pickEmployeeName(employee, i18n.language)
   const otherName = i18n.language.startsWith('ar') ? employee.name_en : employee.name_ar
@@ -101,6 +103,7 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
           {canEdit && correctionPanel}
         </div>
       </header>
+      {loadError}
       <main className="mx-auto w-full max-w-[1240px] px-4 py-6 md:px-8">
         {idChanged && <div role="status" className="mb-5 flex items-start justify-between gap-4 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-foreground"><p>{t('employees.idChange.done', idChanged)}</p><Button type="button" variant="ghost" className="size-11 shrink-0 p-0" aria-label={t('employees.idChange.dismiss')} onClick={() => setIdChanged(undefined)}><X className="size-4" aria-hidden /></Button></div>}
         {!canEdit && correctionPanel}

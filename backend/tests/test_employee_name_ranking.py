@@ -434,6 +434,116 @@ def test_typo_fallback_also_hydrates_only_page(db_session):
         event.remove(db_session, "loaded_as_persistent", track_load)
 
 
+def _seed_mixed_fallback(db_session):
+    # Inserted out of ID order: equal fuzzy keys keep scan order, not ID order.
+    departs = date(2027, 1, 5)
+    db_session.add_all(
+        [
+            Employee(
+                id="SYN9",
+                name_en="Ahmed Al Somesun",
+                name_ar="أحمد الصومسن",
+                status="Active",
+                pending_status="Resigned",
+                end_date=departs,
+            ),
+            Employee(
+                id="SYN1",
+                name_en="Ahmed Al Somesun",
+                status="Active",
+                pending_status="Resigned",
+                end_date=departs,
+            ),
+            Employee(
+                id="SYN3",
+                name_en="Ahmed Al Somesin",
+                status="Active",
+                pending_status="Resigned",
+                end_date=date(2027, 2, 1),
+            ),
+            Employee(id="SYN5", name_en="Unrelated Person", passport_no="PX123456"),
+        ]
+    )
+    db_session.flush()
+    db_session.add(
+        EmployeeFormerId(employee_id="SYN5", former_id="OLD7X", new_id="SYN5", reason="Synthetic")
+    )
+    db_session.commit()
+    db_session.expunge_all()
+
+
+@pytest.mark.parametrize(
+    ("query", "options", "expected", "total", "fuzzy"),
+    [
+        ("Ahmed1 Somesen", {"limit": 2}, ["SYN3", "SYN9"], 3, True),
+        ("Ahmed1 Somesen", {"limit": 1, "offset": 2}, ["SYN1"], 3, True),
+        ("Ahmed1 Somesen", {"offset": 3}, [], 3, True),
+        ("Ahmed1 Somesen", {"pending": True}, ["SYN9", "SYN1", "SYN3"], 3, True),
+        ("Ahmed1 Somesen", {"identity_only": True}, ["SYN3", "SYN9", "SYN1"], 3, True),
+        ("احمد1 الصومسن", {}, ["SYN9"], 1, True),
+        ("G99999X", {}, [], 0, True),
+        ("PX123456", {"identity_only": True}, [], 0, True),
+        ("PX123456", {}, ["SYN5"], 1, False),
+        ("OLD7X", {}, ["SYN5"], 1, False),
+        ("SYN", {"offset": 10}, [], 4, False),
+        ("99999", {}, [], 0, False),
+    ],
+)
+def test_mixed_letter_digit_fallback_hydrates_only_its_page(
+    db_session, query, options, expected, total, fuzzy
+):
+    _seed_mixed_fallback(db_session)
+    loaded = []
+
+    def track_load(session, instance):
+        if isinstance(instance, Employee):
+            loaded.append(instance.id)
+
+    event.listen(db_session, "loaded_as_persistent", track_load)
+    try:
+        context = employee_service.EmployeeSearchContext()
+        rows, count = employee_service.list_employees(
+            db_session, q=query, search_context=context, **options
+        )
+    finally:
+        event.remove(db_session, "loaded_as_persistent", track_load)
+    assert [row.id for row in rows] == expected
+    assert count == total
+    assert context.fuzzy is fuzzy
+    assert sorted(loaded) == sorted(expected)  # Misses and past-end pages build no profiles.
+    if fuzzy:
+        matches = employee_service.search_matches(
+            db_session, rows, query, {row.id: [] for row in rows}, search_context=context
+        )
+        field = "name_ar" if query.startswith("احمد") else "name_en"
+        assert matches == {row.id: [{"field": field, "kind": "similar"}] for row in rows}
+
+
+@pytest.mark.parametrize("change", ["delete", "status"])
+def test_mixed_fallback_hydration_race_keeps_survivors_and_total(db_session, monkeypatch, change):
+    _seed_mixed_fallback(db_session)
+    original_scalars = db_session.scalars
+
+    def change_before_hydration(statement):
+        if change == "delete":
+            db_session.execute(delete(Employee).where(Employee.id == "SYN9"))
+        else:
+            db_session.execute(
+                update(Employee).where(Employee.id == "SYN9").values(status="Loaned")
+            )
+        db_session.commit()
+        return original_scalars(statement)
+
+    monkeypatch.setattr(db_session, "scalars", change_before_hydration)
+    context = employee_service.EmployeeSearchContext()
+    rows, total = employee_service.list_employees(
+        db_session, q="Ahmed1 Somesen", status="Active", search_context=context
+    )
+    assert total == 3  # Count belongs to the projection, even if the page shrinks.
+    assert [row.id for row in rows] == ["SYN3", "SYN1"]
+    assert context.fuzzy is True
+
+
 @pytest.mark.parametrize("query", ["...", "---", "،", "ـَ"])
 def test_punctuation_or_marks_cannot_normalize_to_match_all(db_session, query):
     db_session.add(

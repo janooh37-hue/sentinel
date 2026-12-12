@@ -10,7 +10,7 @@
  * for row taps and status transitions.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useSearchParams } from 'react-router-dom'
@@ -32,7 +32,7 @@ import { Input } from '@/components/ui/input'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { actionsFor, canonStatus, displayState, lifecycleGroup } from './lifecycle'
 import { leaveApprovalEvent, useApprovalNotify } from './approvalNotify'
-import { useLeaveDecisionActions } from './useLeaveDecisionActions'
+import { LEAVE_DELETE_CAP, LEAVE_EDIT_CAP, useLeaveDecisionActions } from './useLeaveDecisionActions'
 import { NationalServiceDialog } from './NationalServiceDialog'
 import { NsControls } from './NsControls'
 import { AmendLeaveDialog } from './AmendLeaveDialog'
@@ -41,6 +41,8 @@ import { ReturnFormDialog } from './ReturnFormDialog'
 import { StatusBadge } from './StatusBadge'
 import { LeaveEmployeePicker } from './LeaveEmployeePicker'
 import { leaveEmployeeName } from './leaveEmployeeName'
+import { useLeaveSnapshot } from './useLeaveSnapshot'
+import { LeaveRefreshNotice } from './LeaveRefreshNotice'
 import { LeavesReport } from './report/LeavesReport'
 import { dateLocale, fmtDayMonthYear } from './report/fmt'
 import { SendButton } from '@/components/notify/SendButton'
@@ -314,6 +316,9 @@ function LeaveDetailDrawer({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
+  const { has } = useCapabilities()
+  const canEdit = has(LEAVE_EDIT_CAP)
+  const notesId = useId()
   const [notes, setNotes] = useState('')
   // Approve-only notify switch, seeded from the approval event's default.
   // Reject/cancel send no choice: the backend applies their event default.
@@ -327,18 +332,16 @@ function LeaveDetailDrawer({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape' && !editOpen) onClose()
+      if (e.defaultPrevented || e.key !== 'Escape' || editOpen || amendOpen || returnOpen) return
+      if (confirmDelete) setConfirmDelete(false)
+      else onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, editOpen])
+  }, [onClose, editOpen, amendOpen, returnOpen, confirmDelete])
 
-  const detailQuery = useQuery({
-    queryKey: ['leave', leaveId],
-    queryFn: () => api.getLeave(leaveId),
-  })
-
-  const leave: LeaveRead | undefined = detailQuery.data
+  const detailQuery = useLeaveSnapshot(['leave', leaveId], () => api.getLeave(leaveId))
+  const leave = detailQuery.data
   const approvalNotify = useApprovalNotify(leave?.leave_type ?? '')
 
   // Seed notes from the loaded leave once per leave id.
@@ -359,7 +362,7 @@ function LeaveDetailDrawer({
   // Lifecycle-driven actions (derived from the loaded leave detail).
   const isNs = leave ? lifecycleGroup(leave.leave_type) === 'ns' : false
   const hasCertificate = !!leave?.certificate_path
-  const acts = leave ? actionsFor(leave.leave_type, leave.status, leave.end_date, today, hasCertificate) : []
+  const acts = canEdit && leave ? actionsFor(leave.leave_type, leave.status, leave.end_date, today, hasCertificate) : []
   const hasRequestActions =
     acts.includes('approve') || acts.includes('reject') || acts.includes('cancel')
   const sendEvent = leaveApprovalEvent(leave?.leave_type ?? '')
@@ -401,12 +404,17 @@ function LeaveDetailDrawer({
           </button>
         </div>
 
-        {detailQuery.isLoading ? (
-          <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+        {detailQuery.isPending ? (
+          <div role="status" className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
             {t('common.loading')}
           </div>
-        ) : !leave ? null : (
+        ) : !leave ? (
+          <div role="alert" className="p-5">
+            <EmptyState message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void detailQuery.refetch()} />
+          </div>
+        ) : (
           <div className="flex flex-1 flex-col gap-5 p-5">
+            {detailQuery.refreshFailed && <LeaveRefreshNotice retry={() => void detailQuery.refetch()} />}
             {/* Fields */}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               <div className="col-span-2 flex flex-col gap-0.5">
@@ -441,7 +449,7 @@ function LeaveDetailDrawer({
                     {labelKey === 'leaves.columns.status' ? (
                       <StatusBadge status={leave.status} leaveType={leave.leave_type} endDate={leave.end_date} hasCertificate={hasCertificate} />
                     ) : (
-                      <span className="font-mono text-[0.9em]">{val}</span>
+                      <bdi className="font-medium tabular-nums [overflow-wrap:anywhere]">{val}</bdi>
                     )}
                   </dd>
                 </div>
@@ -451,10 +459,11 @@ function LeaveDetailDrawer({
             {/* Notes — shown for request actions */}
             {hasRequestActions && (
               <div className="flex flex-col gap-1.5">
-                <label className="text-[0.7em] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                <label htmlFor={notesId} className="text-xs font-semibold text-muted-foreground">
                   {t('leaves.report.notes')}
                 </label>
                 <textarea
+                  id={notesId}
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
@@ -570,6 +579,7 @@ function LeaveDetailDrawer({
               <div className="border-t border-hairline pt-3">
                 <NsControls
                   row={leave}
+                  canEdit={acts.includes('delay')}
                   hasCertificate={hasCertificate}
                   awaitingCert={awaitingCert}
                   onMutated={onMutated}
@@ -578,15 +588,16 @@ function LeaveDetailDrawer({
             )}
 
             {/* Delete */}
-            <div className="mt-auto border-t border-hairline pt-4">
+            {has(LEAVE_DELETE_CAP) && <div className="mt-auto border-t border-hairline pt-4">
               {confirmDelete ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-accent">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-full text-sm font-medium text-foreground">
                     {t('leaves.actions.confirmDelete')}
                   </span>
                   <Button
                     variant="secondary"
                     size="sm"
+                    autoFocus
                     onClick={() => setConfirmDelete(false)}
                     className="rounded-full"
                   >
@@ -594,7 +605,7 @@ function LeaveDetailDrawer({
                   </Button>
                   <Button
                     size="sm"
-                    className="rounded-full bg-accent text-white hover:bg-accent-hover"
+                    variant="destructive"
                     onClick={() => deleteMutation.mutate()}
                     disabled={deleteMutation.isPending}
                   >
@@ -611,12 +622,12 @@ function LeaveDetailDrawer({
                   {t('common.delete')}
                 </Button>
               )}
-            </div>
+            </div>}
           </div>
         )}
       </div>
     </div>
-    {leave && (
+    {leave && acts.includes('return') && (
       <ReturnFormDialog
         open={returnOpen}
         leave={leave}
@@ -624,10 +635,10 @@ function LeaveDetailDrawer({
         onFiled={onMutated}
       />
     )}
-    {leave && (
+    {leave && acts.includes('amend') && (
       <AmendLeaveDialog open={amendOpen} leave={leave} onOpenChange={setAmendOpen} onAmended={onMutated} />
     )}
-    {leave && (
+    {leave && acts.includes('edit') && (
       <EditLeaveDialog
         open={editOpen}
         leave={leave}
@@ -772,10 +783,12 @@ export function TabRecords(): React.JSX.Element {
       {/* Mobile filter row — sticky search + Filters bottom-sheet trigger */}
       <div className="md:hidden flex items-center gap-2" data-print-hide>
         <Input
+          type="search"
+          aria-label={t('leaves.filters.search')}
           placeholder={t('leaves.filters.search')}
           value={filters.q}
           onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-          className="h-11 min-w-0 flex-1 rounded-full border-hairline bg-surface text-sm"
+          className="h-11 min-w-0 flex-1 rounded-md border-input bg-surface text-base"
         />
         <FilterSheet
           title={t('leaves.filters.title')}
@@ -788,10 +801,9 @@ export function TabRecords(): React.JSX.Element {
 
       {/* Result count — folded into the list top edge to keep the list dominant. */}
       <div className="md:hidden -mb-1 px-1" data-print-hide>
-        <span className="font-mono text-[0.72em] text-muted-foreground">
-          {listQuery.isPending
-            ? t('common.loading')
-            : `${rows.length} / ${listQuery.data?.total ?? 0}`}
+        <span role="status" className="text-xs tabular-nums text-muted-foreground">
+          {listQuery.isPending && t('common.loading')}
+          {listQuery.isSuccess && <bdi dir="ltr">{rows.length} / {listQuery.data.total}</bdi>}
         </span>
         {(params.on_date || params.end_from || params.end_to) && <button type="button" className="ms-2 text-[0.72em] text-primary underline" onClick={() => setFilters(DEFAULT_FILTERS)}>{t('dashboard.widgets.workspace.clearFilters')}</button>}
       </div>
@@ -803,6 +815,10 @@ export function TabRecords(): React.JSX.Element {
             {Array.from({ length: 6 }).map((_, i) => (
               <SkeletonRow key={i} cols={7} />
             ))}
+          </div>
+        ) : listQuery.isError ? (
+          <div role="alert" className="h-full overflow-auto rounded-md border border-hairline bg-surface px-4">
+            <EmptyState message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void listQuery.refetch()} />
           </div>
         ) : rows.length === 0 ? (
           <div className="flex h-full items-center justify-center rounded-2xl border border-hairline bg-surface">
@@ -820,6 +836,7 @@ export function TabRecords(): React.JSX.Element {
 
       {isMobile && desktopOpenId !== null && (
         <LeaveDetailDrawer
+          key={desktopOpenId}
           leaveId={desktopOpenId}
           onClose={closeDetail}
           onMutated={() => {

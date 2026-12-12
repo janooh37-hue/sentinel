@@ -156,19 +156,10 @@ const UNREAD_ITEMS = Array.from({ length: 5 }, (_, i) => ({
   preview: `Preview text of synthetic message number ${i}, long enough to need an ellipsis in a narrow panel`,
 }))
 
-/**
- * `fullDesktop`: a mouse desktop wide enough to print the destination LABELS (>= 1280px). With all eight
- * destinations the existing TopNav row already overflows there (the strip runs into the utilities; unchanged
- * and out of this fix's scope), so those cells omit the two extra destinations; every other cell keeps them.
- */
-function stubs(lang: Lang, aa: number, rich: boolean, fullDesktop: boolean, theme: 'light' | 'dark'): Record<string, unknown> {
+function stubs(lang: Lang, aa: number, rich: boolean, theme: 'light' | 'dark'): Record<string, unknown> {
   return {
     '/auth/me': SESSION_USER,
-    '/auth/me/capabilities': rich
-      ? fullDesktop
-        ? RICH_CAPS.filter((cap) => cap !== 'vehicles.view' && cap !== 'permits.view')
-        : RICH_CAPS
-      : THIN_CAPS,
+    '/auth/me/capabilities': rich ? RICH_CAPS : THIN_CAPS,
     '/auth/capabilities': [],
     '/auth/users': rich ? [{ id: 2, email: 'pending.user@example.invalid', status: 'pending', role: 'operator' }] : [],
     '/system/migration-status': { has_db: true, has_data: true, v3_data_dir_detected: null, last_migration: null },
@@ -255,7 +246,7 @@ async function openApp(browser: Browser, c: Cell): Promise<Harness> {
   })
   const page = await ctx.newPage()
   const unmocked: string[] = []
-  const table = stubs(c.lang, c.aa, c.rich, !c.touch && c.w >= 1280, c.theme ?? 'light')
+  const table = stubs(c.lang, c.aa, c.rich, c.theme ?? 'light')
   await page.route('**/*', (route: Route) => {
     const req = route.request()
     const url = new URL(req.url())
@@ -276,9 +267,8 @@ async function openApp(browser: Browser, c: Cell): Promise<Harness> {
   if (c.browserFont) await cdp.send('Page.setFontSizes', { fontSizes: { standard: c.browserFont, fixed: 13 } })
   await page.addInitScript(
     ([lang, aa, theme]) => {
-      localStorage.setItem('i18nextLng', String(lang))
-      localStorage.setItem('lang', String(lang))
-      localStorage.setItem('gssg.fontScale', String(aa))
+      localStorage.setItem('gssg.lang', String(lang))
+      localStorage.setItem('gssg.font-scale', String(aa))
       if (theme) localStorage.setItem('gssg.theme', String(theme))
     },
     [c.lang, c.aa, c.theme ?? ''],
@@ -1331,7 +1321,7 @@ async function stripPaintsCue(page: Page, strip: Locator, edge: 'left' | 'right'
 
 test.describe('TopNav destinations strip scrolls on touch and shows it', () => {
   for (const [name, c] of [
-    ['844x390 en Aa24 (3 of 6 destinations visible at rest)', cell(844, 390, { aa: 24, insets: landscape(47, 47) })],
+    ['844x390 en Aa24', cell(844, 390, { aa: 24, insets: landscape(47, 47) })],
     ['844x390 ar Aa24', cell(844, 390, { lang: 'ar', aa: 24, insets: landscape(47, 47) })],
     ['932x430 en Aa24', cell(932, 430, { aa: 24, insets: landscape(59, 59) })],
     ['768x1024 en Aa16 tablet', cell(768, 1024, { insets: portrait(24, 20) })],

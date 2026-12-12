@@ -5,6 +5,7 @@ import { Crosshair, Expand, GripVertical, Minimize2, Pencil, Search, Shrink, Zoo
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError, api, type OrgNodeRead } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -296,7 +297,12 @@ export function OrgTreeView({ unit }: OrgTreeViewProps): React.JSX.Element {
   }
 
   if (treeQuery.isLoading) return <Skeleton className="h-[520px] w-full rounded-2xl" />
-  if (treeQuery.isError) return <p className="py-12 text-center text-sm text-accent">{t('employees.orgTree.loadError')}</p>
+  if (treeQuery.isError) return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 p-4 text-sm text-destructive-text">
+      {t('employees.orgTree.loadError')}
+      <Button variant="secondary" onClick={() => void treeQuery.refetch()}>{t('common.retry')}</Button>
+    </div>
+  )
   if (people.length === 0) return <p className="py-12 text-center text-sm text-muted-foreground">{t('employees.orgTree.empty')}</p>
 
   const supervisors = people.filter((person) => directReports(people, person.id).length > 0).length

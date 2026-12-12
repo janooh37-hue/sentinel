@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 
 import { WidgetEmpty, WidgetFrame, WIDGET_SUPPORT } from '@/components/dashboard/WidgetFrame'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { useFitCount } from '@/components/dashboard/useFitCount'
 import { Skeleton } from '@/components/ui/skeleton'
 import { bidi } from '@/lib/bidi'
@@ -41,10 +42,7 @@ export function ViolationMonthsWidget({ tier, rows }: WidgetProps): React.JSX.El
           <Skeleton className="h-3 w-3/4" />
         </div>
       ) : query.isError ? (
-        <div className="flex flex-col gap-2" role="alert">
-          <p className="text-[0.75em] text-muted-foreground">{t('common.loadError')}</p>
-          <button type="button" className={`${linkClass} self-start`} onClick={() => void query.refetch()}>{t('common.retry')}</button>
-        </div>
+        <DashboardAlert compact message={t('common.loadError')} onRetry={query.refetch} />
       ) : total === 0 ? (
         <WidgetEmpty message={t('dashboard.widgets.violation_months.empty')} to={viewAllTo} action={t('dashboard.widgets.violation_months.emptyAction')} />
       ) : !list ? (

@@ -630,11 +630,11 @@ export function TemplateForm({
           const groupLabel = t(`application.groups.${groupKey}`, { defaultValue: groupKey })
 
           return (
-            <fieldset key={groupKey} className="rounded-md border border-border p-3 sm:p-4">
-              <legend className="px-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:normal-case rtl:tracking-normal">
+            <fieldset key={groupKey} className="min-w-0">
+              <legend className="w-full border-b pb-2 text-base font-semibold text-foreground">
                 {groupLabel}
               </legend>
-              <div className="mt-2 grid grid-cols-1 gap-3 sm:mt-3 sm:grid-cols-2 sm:gap-4">
+              <div className="mt-3 grid grid-cols-1 gap-4 sm:mt-4 sm:grid-cols-2 sm:gap-x-6">
                 {groupFields.map((f) => renderField(f, schema.fields, employeeId, templateId))}
               </div>
             </fieldset>

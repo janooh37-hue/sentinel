@@ -1,9 +1,10 @@
-/** Roomy settings workspace: grouped category rail, focused controls, editor. */
+/** Settings: one searchable, capability-filtered index on desktop and phone. */
 
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
+import { searchKey } from '@/lib/searchKey'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Copy as CopyIcon, ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react'
 
@@ -22,6 +23,7 @@ import { TEMPLATES_CAP } from '@/lib/messageTemplates'
 import { copyToClipboard } from '@/lib/clipboard'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Input } from '@/components/ui/input'
 import { EmailSection } from './EmailSection'
 import { ManagersSection } from './ManagersSection'
 import { DesignationCatalog } from './DesignationCatalog'
@@ -65,7 +67,7 @@ export function SectionCard({
   )
 }
 
-/** Read-only key/value row: 180px uppercase tracking label + foreground value. */
+/** Read-only key/value row. */
 function KeyValueRow({
   label,
   children,
@@ -74,8 +76,8 @@ function KeyValueRow({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <div className="grid grid-cols-1 gap-0.5 border-b border-hairline/60 py-3 last:border-0 sm:grid-cols-[180px_1fr] sm:items-center sm:gap-4">
-      <span className="text-[0.72em] font-semibold uppercase tracking-[0.1em] text-muted-foreground rtl:tracking-normal">
+    <div className="grid grid-cols-1 gap-1 border-b border-hairline py-3 last:border-0 sm:grid-cols-[minmax(8rem,30%)_minmax(0,1fr)] sm:items-center sm:gap-4">
+      <span className="text-sm font-medium text-muted-foreground">
         {label}
       </span>
       <div className="min-w-0 text-[0.9em] text-foreground [overflow-wrap:anywhere]">{children}</div>
@@ -178,50 +180,17 @@ function AccountSection(): React.JSX.Element {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Appearance — informational only (font size + theme live in TopNav)
-// ---------------------------------------------------------------------------
-
-function CrashReportingSection({
-  settings,
-  onUpdate,
-}: {
-  settings: AppSettingsRead
-  onUpdate: (u: AppSettingsUpdate) => void
-}): React.JSX.Element {
-  const { t } = useTranslation()
-
-  return (
-    <SectionCard
-      title={t('settings.appearance.title')}
-      description={t('settings.appearance.description')}
-    >
-      <div>
-        <label className="flex cursor-pointer items-center gap-2.5 text-[0.86em] text-foreground">
-          <input
-            type="checkbox"
-            checked={settings.sentry_opt_in}
-            onChange={(e) => onUpdate({ sentry_opt_in: e.target.checked })}
-            className="h-4 w-4 accent-primary"
-          />
-          <span>{t('settings.appearance.sentryLabel')}</span>
-        </label>
-        <p className="ms-6 mt-1 text-[0.78em] text-muted-foreground">
-          {t('settings.appearance.sentryHint')}
-        </p>
-      </div>
-    </SectionCard>
-  )
-}
-
 function SmsAutosendSection({
   settings,
   onUpdate,
+  pending,
 }: {
   settings: AppSettingsRead
   onUpdate: (u: AppSettingsUpdate) => void
+  pending: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
+  const [confirmEnable, setConfirmEnable] = useState(false)
 
   return (
     <SectionCard
@@ -233,18 +202,28 @@ function SmsAutosendSection({
           <input
             type="checkbox"
             checked={settings.sms_autosend_enabled}
-            onChange={(e) => onUpdate({ sms_autosend_enabled: e.target.checked })}
+            disabled={pending}
+            onChange={(e) => e.target.checked ? setConfirmEnable(true) : onUpdate({ sms_autosend_enabled: false })}
             className="h-4 w-4 accent-primary"
           />
           <span>{t('settings.smsAutosend.label')}</span>
         </label>
       </div>
+      <ConfirmDialog
+        open={confirmEnable}
+        onOpenChange={setConfirmEnable}
+        title={t('settings.smsAutosend.confirm')}
+        description={t('settings.smsAutosend.hint')}
+        confirmLabel={t('settings.smsAutosend.enable')}
+        onConfirm={() => onUpdate({ sms_autosend_enabled: true })}
+      />
     </SectionCard>
   )
 }
 
 // ---------------------------------------------------------------------------
-// Defaults — stamp style + manager hand-sign default
+// Defaults — inmate report approval manager (admin only; the panel is
+// registered for admins alone, matching the PATCH /settings role check)
 // ---------------------------------------------------------------------------
 
 function DefaultsSection({
@@ -255,17 +234,13 @@ function DefaultsSection({
   onUpdate: (u: AppSettingsUpdate) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
   const { data: approvers } = useQuery({
     queryKey: ['books', 'approvers'],
     queryFn: () => api.listApprovers(),
-    enabled: isAdmin,
   })
   const { data: managers } = useQuery({
     queryKey: ['managers'],
     queryFn: () => api.listManagers(),
-    enabled: isAdmin,
   })
   const managerCounts = new Map<number, number>()
   for (const manager of managers ?? []) {
@@ -280,68 +255,38 @@ function DefaultsSection({
     settings as AppSettingsRead & { inmate_reporter_manager_user_id: number | null }
   ).inmate_reporter_manager_user_id
 
-  const stampOptions: { value: string; label: string }[] = [
-    { value: 'header', label: t('settings.defaults.stampHeader') },
-    { value: 'bold_top_right', label: t('settings.defaults.stampBoldTopRight') },
-    { value: 'watermark', label: t('settings.defaults.stampWatermark') },
-  ]
-
   return (
     <SectionCard
       title={t('settings.defaults.title')}
       description={t('settings.defaults.description')}
     >
-      <div className="space-y-4">
-        <div className="flex flex-col gap-1.5">
-          <label className="text-[0.72em] font-semibold uppercase tracking-[0.1em] text-muted-foreground rtl:tracking-normal">
-            {t('settings.defaults.stampStyle')}
-          </label>
-          <Select
-            value={settings.stamp_style}
-            onValueChange={(v) => onUpdate({ stamp_style: v })}
+      <div className="flex flex-col gap-1.5">
+        <label className="text-[0.72em] font-semibold uppercase tracking-[0.1em] text-muted-foreground rtl:tracking-normal">
+          {t('settings.defaults.inmateReportApprovalManager')}
+        </label>
+        <Select
+          value={inmateReporterManagerUserId == null ? 'none' : String(inmateReporterManagerUserId)}
+          onValueChange={(value) =>
+            onUpdate({
+              inmate_reporter_manager_user_id: value === 'none' ? null : Number(value),
+            } as AppSettingsUpdate)
+          }
+        >
+          <SelectTrigger
+            aria-label={t('settings.defaults.inmateReportApprovalManager')}
+            className="max-w-md"
           >
-            <SelectTrigger className="max-w-md">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {stampOptions.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {isAdmin ? (
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[0.72em] font-semibold uppercase tracking-[0.1em] text-muted-foreground rtl:tracking-normal">
-              {t('settings.defaults.inmateReportApprovalManager')}
-            </label>
-            <Select
-              value={inmateReporterManagerUserId == null ? 'none' : String(inmateReporterManagerUserId)}
-              onValueChange={(value) =>
-                onUpdate({
-                  inmate_reporter_manager_user_id: value === 'none' ? null : Number(value),
-                } as AppSettingsUpdate)
-              }
-            >
-              <SelectTrigger
-                aria-label={t('settings.defaults.inmateReportApprovalManager')}
-                className="max-w-md"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">—</SelectItem>
-                {eligibleApprovers.map((approver) => (
-                  <SelectItem key={approver.id} value={String(approver.id)}>
-                    {pickEmployeeName({ name_en: approver.name ?? '', name_ar: approver.name_ar }, i18n.language)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">—</SelectItem>
+            {eligibleApprovers.map((approver) => (
+              <SelectItem key={approver.id} value={String(approver.id)}>
+                {pickEmployeeName({ name_en: approver.name ?? '', name_ar: approver.name_ar }, i18n.language)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
     </SectionCard>
   )
@@ -492,7 +437,7 @@ function AccessRequestsSection(): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
 
-  const { data: users } = useQuery({
+  const { data: users, isError, refetch } = useQuery({
     queryKey: ['auth-users'],
     queryFn: () => api.listAuthUsers(),
   })
@@ -504,7 +449,14 @@ function AccessRequestsSection(): React.JSX.Element {
       description={t('access.settingsCard.desc')}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {pendingCount > 0 ? (
+        {isError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            {t('access.loadError')}
+            <OutlineButton onClick={() => void refetch()}>{t('common.retry')}</OutlineButton>
+          </div>
+        ) : !users ? (
+          <Skeleton className="h-5 w-40" />
+        ) : pendingCount > 0 ? (
           <span className="inline-flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-[0.84em] font-medium text-accent">
             <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[0.72em] font-bold text-white">
               {pendingCount}
@@ -538,7 +490,7 @@ function SystemSection(): React.JSX.Element {
   const { t } = useTranslation()
   const [showMigration, setShowMigration] = useState(false)
 
-  const { data: info, isLoading: infoLoading } = useQuery({
+  const { data: info, isLoading: infoLoading, isError, refetch } = useQuery({
     queryKey: ['system-info'],
     queryFn: () => api.getSystemInfo(),
   })
@@ -602,11 +554,17 @@ function SystemSection(): React.JSX.Element {
             <Skeleton key={i} className="h-8 w-full rounded-md" />
           ))}
         </div>
+      ) : isError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+          {t('settings.system.loadError')}
+          <OutlineButton onClick={() => void refetch()}>{t('common.retry')}</OutlineButton>
+        </div>
       ) : (
         <div>
           {rows.map((row) => (
             <KeyValueRow key={row.label} label={row.label}>
               <span
+                dir={row.mono ? 'ltr' : 'auto'}
                 className={
                   row.mono
                     ? 'break-all font-mono text-[0.82em] text-foreground'
@@ -650,11 +608,11 @@ function SystemSection(): React.JSX.Element {
           >
             {t('migration.buttons.runMigration')}
           </OutlineButton>
+          {showMigration && (
+            <MigrationWizard detectedDir={null} onClose={() => setShowMigration(false)} />
+          )}
         </CapabilityGate>
       </div>
-      {showMigration && (
-        <MigrationWizard detectedDir={null} onClose={() => setShowMigration(false)} />
-      )}
     </SectionCard>
   )
 }
@@ -676,10 +634,13 @@ function AdvancedSection({
     queryFn: () => api.getSystemInfo(),
   })
 
+  const [gateChange, setGateChange] = useState<boolean | null>(null)
   const adminMut = useMutation({
     mutationFn: (enabled: boolean) => api.setAdminKey(enabled),
     onSuccess: (res) => {
-      void qc.invalidateQueries({ queryKey: ['settings'] })
+      qc.setQueryData<AppSettingsRead>(['settings'], (current) =>
+        current && { ...current, admin_gate_enabled: res.admin_gate_enabled },
+      )
       toast.success(
         res.admin_gate_enabled
           ? t('settings.advanced.adminGateOnToast')
@@ -707,12 +668,24 @@ function AdvancedSection({
               type="checkbox"
               checked={settings.admin_gate_enabled}
               disabled={adminMut.isPending}
-              onChange={(e) => adminMut.mutate(e.target.checked)}
+              aria-label={t('settings.advanced.adminGate')}
+              onChange={(e) => setGateChange(e.target.checked)}
               className="h-4 w-4 accent-primary"
             />
             {t('settings.advanced.adminGateEnabled')}
           </label>
         </KeyValueRow>
+        {gateChange !== null && (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => { if (!open) setGateChange(null) }}
+            title={t('settings.advanced.adminGate')}
+            description={t(gateChange ? 'settings.advanced.createKey' : 'settings.advanced.removeKey')}
+            confirmLabel={t(gateChange ? 'settings.advanced.enable' : 'settings.advanced.disable')}
+            destructive={!gateChange}
+            onConfirm={() => adminMut.mutate(gateChange)}
+          />
+        )}
         {info && (
           <>
             <KeyValueRow label={t('settings.advanced.dataDir')}>
@@ -759,21 +732,18 @@ type SettingsPanelId =
   | 'sms'
   | 'messageTemplates'
   | 'access'
-  | 'crashReporting'
   | 'system'
   | 'advanced'
-
-type SettingsGroupId = 'personal' | 'operations' | 'administration'
 
 interface SettingsPanelItem {
   id: SettingsPanelId
   title: string
   description: string
+  controls?: string[]
 }
 
 interface SettingsCategory {
   id: string
-  group: SettingsGroupId
   label: string
   panels: SettingsPanelItem[]
 }
@@ -782,17 +752,23 @@ export function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const { has } = useCapabilities()
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'admin'
   const isMobile = useIsMobile()
   const scrollRef = useRef<HTMLDivElement>(null)
   const [activePanel, setActivePanel] = useState<SettingsPanelId>('account')
   const [mobileDrilled, setMobileDrilled] = useState(false)
+  const [search, setSearch] = useState('')
+  const indexScroll = useRef(0)
+  const indexRef = useRef<HTMLElement>(null)
 
-  const { data: settings, isLoading } = useQuery({
+  const { data: settings, isError, refetch } = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.getSettings(),
   })
 
   const updateMut = useMutation({
+    scope: { id: 'settings' },
     mutationFn: (body: AppSettingsUpdate) => api.updateSettings(body),
     onSuccess: (updated) => {
       qc.setQueryData(['settings'], updated)
@@ -810,6 +786,7 @@ export function SettingsPage(): React.JSX.Element {
       id: 'account',
       title: t('settings.account.title'),
       description: t('settings.account.description'),
+      controls: [t('settings.account.email'), t('settings.account.name'), t('settings.account.role')],
     },
     signing: {
       id: 'signing',
@@ -820,6 +797,7 @@ export function SettingsPage(): React.JSX.Element {
       id: 'defaults',
       title: t('settings.defaults.title'),
       description: t('settings.defaults.description'),
+      controls: [t('settings.defaults.inmateReportApprovalManager')],
     },
     submitters: {
       id: 'submitters',
@@ -856,36 +834,36 @@ export function SettingsPage(): React.JSX.Element {
       title: t('access.settingsCard.title'),
       description: t('access.settingsCard.desc'),
     },
-    crashReporting: {
-      id: 'crashReporting',
-      title: t('settings.appearance.title'),
-      description: t('settings.appearance.description'),
-    },
     system: {
       id: 'system',
       title: t('settings.system.title'),
       description: t('settings.system.description'),
+      controls: [
+        t('settings.system.checkUpdates'), t('settings.system.version'), t('settings.system.database'),
+        t('settings.system.logFile'), t('settings.system.dataDir'), t('settings.system.uptime'),
+        ...(has('system.admin') ? [t('migration.buttons.runMigration')] : []),
+      ],
     },
     advanced: {
       id: 'advanced',
       title: t('settings.advanced.title'),
       description: t('settings.advanced.description'),
+      controls: [t('settings.advanced.adminGate'), t('settings.advanced.dataDir'), t('settings.advanced.logFile')],
     },
   }
 
   const categories = ([
     {
       id: 'profile',
-      group: 'personal',
       label: t('settings.navigation.profile'),
       panels: [panels.account, panels.signing],
     },
     {
       id: 'documents',
-      group: 'operations',
       label: t('settings.navigation.documents'),
       panels: [
-        ...(has('settings.edit') ? [panels.defaults, panels.managers] : []),
+        // Defaults holds one control, and only an admin may change it.
+        ...(has('settings.edit') ? [...(isAdmin ? [panels.defaults] : []), panels.managers] : []),
         ...(has('submitters.manage') ? [panels.submitters] : []),
         // The catalog's only effect is the order the two monthly workbooks
         // print, so it belongs with the other "what our paperwork says"
@@ -895,7 +873,6 @@ export function SettingsPage(): React.JSX.Element {
     },
     {
       id: 'communications',
-      group: 'operations',
       label: t('settings.navigation.communications'),
       panels: [
         ...(has('email.manage') ? [panels.email] : []),
@@ -904,41 +881,34 @@ export function SettingsPage(): React.JSX.Element {
       ],
     },
     {
-      id: 'people',
-      group: 'administration',
-      label: t('settings.navigation.peopleAccess'),
-      panels: has('users.manage') ? [panels.access] : [],
-    },
-    {
-      id: 'application',
-      group: 'administration',
-      label: t('settings.navigation.application'),
-      panels: has('settings.edit') ? [panels.crashReporting] : [],
-    },
-    {
-      id: 'system',
-      group: 'administration',
-      label: t('settings.navigation.system'),
-      panels: [panels.system, ...(has('system.admin') ? [panels.advanced] : [])],
+      id: 'administration',
+      label: t('settings.navigation.administration'),
+      panels: [
+        ...(has('users.manage') ? [panels.access] : []),
+        panels.system,
+        ...(has('system.admin') ? [panels.advanced] : []),
+      ],
     },
   ] satisfies SettingsCategory[]).filter((category) => category.panels.length > 0)
 
-  const visiblePanelIds = new Set(
-    categories.flatMap((category) => category.panels.map((panel) => panel.id)),
-  )
-  const selectedPanelId = visiblePanelIds.has(activePanel) ? activePanel : 'account'
-  const selectedCategory =
-    categories.find((category) =>
-      category.panels.some((panel) => panel.id === selectedPanelId),
-    ) ?? categories[0]!
+  const selectedPanelId = categories.some(({ panels }) => panels.some(({ id }) => id === activePanel))
+    ? activePanel
+    : 'account'
+  const needle = searchKey(search)
+  const matches = (text: string): boolean => searchKey(text).includes(needle)
+  const visibleCategories = needle ? categories.map((category) => ({
+    ...category,
+    panels: category.panels.filter((panel) =>
+      matches(category.label) || matches(panel.title) || matches(panel.description) || panel.controls?.some(matches),
+    ),
+  })).filter((category) => category.panels.length > 0) : categories
 
-  const groups: { id: SettingsGroupId; label: string }[] = [
-    { id: 'personal', label: t('settings.navigation.personal') },
-    { id: 'operations', label: t('settings.navigation.operations') },
-    { id: 'administration', label: t('settings.navigation.administration') },
-  ]
-
-  const settingsSkeleton = (
+  const settingsFallback = isError ? (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-surface p-5 text-sm">
+      {t('settings.navigation.loadError')}
+      <OutlineButton onClick={() => void refetch()}>{t('common.retry')}</OutlineButton>
+    </div>
+  ) : (
     <div className="space-y-3 rounded-2xl bg-surface p-4 sm:p-6">
       <Skeleton className="h-6 w-48 rounded-md" />
       <Skeleton className="h-4 w-72 max-w-full rounded-md" />
@@ -959,7 +929,7 @@ export function SettingsPage(): React.JSX.Element {
       case 'defaults':
         return settings ? (
           <DefaultsSection settings={settings} onUpdate={handleUpdate} />
-        ) : settingsSkeleton
+        ) : settingsFallback
       case 'submitters':
         return <SubmittersSection />
       case 'designations':
@@ -970,247 +940,121 @@ export function SettingsPage(): React.JSX.Element {
         return <EmailSection />
       case 'sms':
         return settings ? (
-          <SmsAutosendSection settings={settings} onUpdate={handleUpdate} />
-        ) : settingsSkeleton
+          <SmsAutosendSection settings={settings} onUpdate={handleUpdate} pending={updateMut.isPending} />
+        ) : settingsFallback
       case 'messageTemplates':
         return <MessageTemplatesSection />
       case 'access':
         return <AccessRequestsSection />
-      case 'crashReporting':
-        return settings ? (
-          <CrashReportingSection settings={settings} onUpdate={handleUpdate} />
-        ) : settingsSkeleton
       case 'system':
         return <SystemSection />
       case 'advanced':
-        return settings ? <AdvancedSection settings={settings} /> : settingsSkeleton
+        return settings ? <AdvancedSection settings={settings} /> : settingsFallback
     }
   }
 
-  if (isMobile) {
-    if (mobileDrilled) {
-      return (
-        <div ref={scrollRef} className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background">
-          <div className="sticky top-0 z-10 flex items-center gap-2.5 border-b border-hairline bg-surface/95 px-3 py-2 backdrop-blur-sm">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileDrilled(false)
-                if (scrollRef.current) scrollRef.current.scrollTop = 0
-              }}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-surface-tinted px-3.5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ArrowLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={1.8} aria-hidden />
-              {t('ledger.outlook.back')}
-            </button>
-            <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
-              {panels[selectedPanelId].title}
-            </h1>
-          </div>
-          <section
-            aria-label={panels[selectedPanelId].title}
-            className="mx-auto w-full min-w-0 flex-1 px-3 pb-10 pt-4"
-          >
-            {isLoading && selectedPanelId !== 'account' && selectedPanelId !== 'system'
-              ? settingsSkeleton
-              : renderSelectedPanel()}
-          </section>
-        </div>
-      )
-    }
-
+  if (isMobile && mobileDrilled) {
     return (
-      <div ref={scrollRef} className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background">
-        <div className="mx-auto w-full flex-1 px-4 pb-10 pt-5">
-          <header className="mb-5">
-            <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground rtl:normal-case rtl:tracking-normal">
-              {t('settings.eyebrow')}
-            </div>
-            <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
-              {t('settings.title')}
-            </h1>
-            <p className="mt-1 text-[0.86em] text-muted-foreground">
-              {t('settings.subtitle')}
-            </p>
-          </header>
-
-          <nav aria-label={t('settings.navigation.categories')} className="space-y-6">
-            {groups.map((group) => {
-              const groupCategories = categories.filter(
-                (category) => category.group === group.id,
-              )
-              if (groupCategories.length === 0) return null
-              return (
-                <div key={group.id} className="space-y-3">
-                  <div className="px-1 text-[0.72em] font-bold uppercase tracking-[0.14em] text-muted-foreground rtl:tracking-normal">
-                    {group.label}
-                  </div>
-                  {groupCategories.map((category) => (
-                    <div
-                      key={category.id}
-                      className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-sm"
-                    >
-                      <div className="border-b border-hairline bg-surface-raised px-4 py-2.5 text-xs font-semibold text-muted-foreground">
-                        {category.label}
-                      </div>
-                      <div className="divide-y divide-hairline">
-                        {category.panels.map((panel) => (
-                          <button
-                            key={panel.id}
-                            type="button"
-                            onClick={() => {
-                              setActivePanel(panel.id)
-                              setMobileDrilled(true)
-                              if (scrollRef.current) scrollRef.current.scrollTop = 0
-                            }}
-                            className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors hover:bg-surface-tinted active:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
-                          >
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-sm font-semibold text-foreground">
-                                {panel.title}
-                              </span>
-                              <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
-                                {panel.description}
-                              </span>
-                            </span>
-                            <ChevronRight
-                              className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180"
-                              strokeWidth={1.8}
-                              aria-hidden
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )
-            })}
-          </nav>
-        </div>
+      <div key="detail" className="flex flex-1 flex-col overflow-y-auto bg-background">
+        <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-hairline bg-surface px-3 py-1">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => {
+              setMobileDrilled(false)
+              requestAnimationFrame(() => {
+                if (!scrollRef.current) return
+                scrollRef.current.scrollTop = indexScroll.current
+                scrollRef.current.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus()
+              })
+            }}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium hover:bg-surface-tinted"
+          >
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />
+            {t('ledger.outlook.back')}
+          </button>
+          <h1 className="min-w-0 text-sm font-semibold">{panels[selectedPanelId].title}</h1>
+        </header>
+        <section aria-label={panels[selectedPanelId].title} className="min-w-0 px-3 pb-10 pt-4">
+          {renderSelectedPanel()}
+        </section>
       </div>
     )
   }
 
   return (
-    <div ref={scrollRef} className="flex flex-1 flex-col overflow-auto bg-background">
-      <div className="mx-auto w-full max-w-[1240px] flex-1 px-4 pb-10 pt-6 sm:px-8">
-        {/* TAMM page header */}
-        <header className="mb-5">
-          <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-            {t('settings.eyebrow')}
-          </div>
-          <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
-            {t('settings.title')}
-          </h1>
-          <p className="mt-1 text-[0.86em] text-muted-foreground">
-            {t('settings.subtitle')}
-          </p>
-        </header>
-
-        <div className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-sm lg:grid lg:grid-cols-[250px_220px_minmax(0,1fr)] xl:grid-cols-[285px_240px_minmax(0,1fr)]">
+    <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+      <div className="mx-auto w-full max-w-[1180px] px-4 pb-10 pt-4 lg:px-8 lg:pt-6">
+        <h1 className="mb-4 text-2xl font-semibold text-foreground">{t('settings.title')}</h1>
+        <div className="grid items-start gap-5 md:grid-cols-[15rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
           <nav
+            ref={indexRef}
             aria-label={t('settings.navigation.categories')}
-            className="overflow-x-auto bg-primary p-2 text-primary-foreground lg:min-h-[620px] lg:overflow-y-auto lg:p-5"
+            className="min-w-0 space-y-4 md:sticky md:top-3 md:max-h-[calc(100dvh-8rem)] md:overflow-y-auto md:px-1 md:pb-3"
           >
-            <div className="hidden lg:block">
-              <h2 className="text-xl font-bold">{t('settings.title')}</h2>
-              <p className="mt-1 text-xs leading-relaxed text-primary-foreground/70">
-                {t('settings.subtitle')}
-              </p>
+            <div className="sticky top-0 z-10 bg-background py-1">
+              <Input
+                type="search"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value)
+                  const container = isMobile ? scrollRef.current : indexRef.current
+                  if (container) container.scrollTop = 0
+                }}
+                aria-label={t('settings.navigation.search')}
+                placeholder={t('settings.navigation.search')}
+                className="h-11 bg-surface"
+              />
             </div>
-
-            <div className="flex min-w-max gap-1 lg:mt-5 lg:block lg:min-w-0">
-              {groups.map((group) => {
-                const groupCategories = categories.filter(
-                  (category) => category.group === group.id,
-                )
-                if (groupCategories.length === 0) return null
-                return (
-                  <div key={group.id} className="contents lg:block">
-                    <div className="mb-1 mt-5 hidden px-2 text-[0.68em] font-bold uppercase tracking-[0.16em] text-primary-foreground/55 first:mt-0 rtl:tracking-normal lg:block">
-                      {group.label}
-                    </div>
-                    {groupCategories.map((category) => {
-                      const active = category.id === selectedCategory.id
-                      return (
-                        <button
-                          key={category.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setActivePanel(category.panels[0].id)}
-                          className={`flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-start text-sm transition-colors lg:mb-0.5 lg:w-full ${
-                            active
-                              ? 'bg-surface font-semibold text-primary shadow-sm'
-                              : 'text-primary-foreground/80 hover:bg-white/10 hover:text-primary-foreground'
-                          }`}
-                        >
-                          <span>{category.label}</span>
-                          {category.panels.length > 1 && (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[0.72em] ${
-                                active
-                                  ? 'bg-surface-tinted text-primary'
-                                  : 'bg-white/10 text-primary-foreground/75'
-                              }`}
-                            >
-                              {category.panels.length}
+            {visibleCategories.length === 0 && (
+              <p role="status" className="px-2 text-sm text-muted-foreground">{t('settings.navigation.noMatches')}</p>
+            )}
+            {visibleCategories.map((category) => (
+              <div key={category.id}>
+                <h2 className="mb-1 px-2 text-xs font-semibold text-muted-foreground">{category.label}</h2>
+                <div className="divide-y divide-hairline rounded-xl border border-hairline bg-surface md:divide-y-0 md:border-0 md:bg-transparent">
+                  {category.panels.map((panel) => {
+                    const active = panel.id === selectedPanelId
+                    const matchedControl = needle && panel.controls?.find(matches)
+                    return (
+                      <button
+                        key={panel.id}
+                        type="button"
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => {
+                          setActivePanel(panel.id)
+                          if (isMobile) {
+                            indexScroll.current = scrollRef.current?.scrollTop ?? 0
+                            setMobileDrilled(true)
+                          } else if (scrollRef.current) {
+                            scrollRef.current.scrollTop = 0
+                          }
+                        }}
+                        className={`flex min-h-11 w-full items-center gap-2 px-3 py-3 text-start text-sm first:rounded-t-xl last:rounded-b-xl md:rounded-lg md:py-2 ${
+                          active && !isMobile ? 'bg-primary-soft font-semibold text-primary' : 'font-medium hover:bg-surface-tinted'
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1">
+                          {panel.title}
+                          {(matchedControl || isMobile || needle) && (
+                            <span className="mt-0.5 line-clamp-2 text-xs font-normal leading-relaxed text-muted-foreground">
+                              {matchedControl || panel.description}
                             </span>
                           )}
-                        </button>
-                      )
-                    })}
-                  </div>
-                )
-              })}
-            </div>
+                        </span>
+                        {(active || isMobile) && <ChevronRight className="h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
           </nav>
-
-          <nav
-            aria-label={t('settings.navigation.controls')}
-            className="max-h-64 overflow-y-auto border-b border-hairline lg:max-h-none lg:min-h-[620px] lg:border-b-0 lg:border-e"
-          >
-            <div className="border-b border-hairline px-4 py-4">
-              <h2 className="font-semibold text-foreground">{selectedCategory.label}</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('settings.navigation.controlsCount', {
-                  count: selectedCategory.panels.length,
-                })}
-              </p>
-            </div>
-            {selectedCategory.panels.map((panel) => {
-              const active = panel.id === selectedPanelId
-              return (
-                <button
-                  key={panel.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setActivePanel(panel.id)}
-                  className={`block min-h-[4.5rem] w-full border-b border-hairline border-s-4 px-4 py-3 text-start transition-colors ${
-                    active
-                      ? 'border-s-primary bg-primary/5'
-                      : 'border-s-transparent hover:bg-surface-tinted'
-                  }`}
-                >
-                  <span className="block text-sm font-semibold text-foreground">
-                    {panel.title}
-                  </span>
-                  <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
-                    {panel.description}
-                  </span>
-                </button>
-              )
-            })}
-          </nav>
-
-          <section
-            aria-label={panels[selectedPanelId].title}
-            className="min-w-0 bg-surface-raised p-3 sm:p-4"
-          >
-            {isLoading && selectedPanelId !== 'account' && selectedPanelId !== 'system'
-              ? settingsSkeleton
-              : renderSelectedPanel()}
-          </section>
+          {!isMobile && (
+            <section aria-label={panels[selectedPanelId].title} className="min-w-0">
+              {renderSelectedPanel()}
+            </section>
+          )}
         </div>
       </div>
     </div>

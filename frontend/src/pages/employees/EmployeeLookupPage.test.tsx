@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { MemoryRouter, parsePath, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
@@ -72,10 +73,11 @@ vi.mock('@/lib/api', async (orig) => {
   }
 })
 
+let canCreate = false
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
     isLoading: false,
-    has: (cap: string) => cap === 'employees.view' || cap === 'expiry.view',
+    has: (cap: string) => cap === 'employees.view' || cap === 'expiry.view' || (canCreate && cap === 'employees.create'),
   }),
 }))
 
@@ -108,7 +110,7 @@ function setup(
         <Routes>
           <Route
             path="/employees"
-            element={<EmployeeLookupPage />}
+            element={<KeyboardShortcutsProvider><EmployeeLookupPage /></KeyboardShortcutsProvider>}
           />
           <Route
             path="/employees/:id"
@@ -135,6 +137,7 @@ function LocationProbe(): React.JSX.Element {
 describe('EmployeeLookupPage', () => {
   beforeEach(() => {
     localStorage.clear()
+    canCreate = false
     recordRecentEmployee(recentEmployee)
     vi.clearAllMocks()
     vi.mocked(api.listEmployees).mockImplementation(async ({ q, limit = 30, offset = 0 } = {}) => {
@@ -322,7 +325,53 @@ describe('EmployeeLookupPage', () => {
     await waitFor(() => expect(api.listEmployeeActivity).toHaveBeenLastCalledWith({ employee_id: 'G3190', kind: 'leave', limit: 25, offset: 0 }))
   })
 
+  it('retries a failed search without clearing the term or offering to create a duplicate', async () => {
+    canCreate = true
+    vi.mocked(api.listEmployees).mockRejectedValueOnce(new Error('unavailable'))
+    setup()
+    await userEvent.type(screen.getByRole('searchbox'), 'Abdulla')
+    const retry = await screen.findByRole('button', { name: en.common.retry })
+    expect(screen.queryByRole('button', { name: lookup.createNew })).not.toBeInTheDocument()
+    await userEvent.click(retry)
+    expect(await screen.findByRole('option', { name: /ABDULLA ALABRI/ })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox')).toHaveValue('Abdulla')
+  })
+
+  it('focuses search on arrival from a profile and on Ctrl+K', async () => {
+    setup('/employees', { focusEmployeeSearch: true })
+    const input = screen.getByRole('searchbox')
+    expect(input).toHaveFocus()
+    await userEvent.tab()
+    expect(input).not.toHaveFocus()
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    expect(input).toHaveFocus()
+  })
+
+  it('hides creation in the directory and empty results and rejects direct and keyboard entry without create', async () => {
+    setup('/employees?create=1&kind=leave')
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/employees?kind=leave'))
+    expect(screen.queryByRole('button', { name: lookup.newEmployee })).not.toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'n', ctrlKey: true })
+    expect(screen.queryByTestId('employee-form')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByRole('searchbox'), 'zzzz')
+    expect(await screen.findByText(lookup.noResults)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: lookup.createNew })).not.toBeInTheDocument()
+    expect(api.createEmployee).not.toHaveBeenCalled()
+  })
+
+  it('opens the focused create task from Ctrl+N and returns to the same directory on cancel', async () => {
+    canCreate = true
+    setup('/employees?kind=leave')
+    expect(screen.getByRole('button', { name: lookup.newEmployee })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'n', ctrlKey: true })
+    expect(await screen.findByLabelText('First create field')).toHaveFocus()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'cancel-create' }))
+    expect(await screen.findByRole('button', { name: activity.leave })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('opens from ?create=1 and cancelling removes create from the URL', async () => {
+    canCreate = true
     setup('/employees?create=1')
     expect(await screen.findByTestId('employee-form')).toHaveAttribute('data-mode', 'create')
     await userEvent.click(screen.getByRole('button', { name: 'cancel-create' }))

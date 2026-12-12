@@ -1,14 +1,5 @@
-/**
- * TopNav — the contract CSS cannot state.
- *
- * Below the collapsed breakpoint the destination LABEL is hidden and the icon
- * becomes the only visible cue, so every link must carry both an icon and an
- * accessible name at all times. A link that renders text alone would go blank
- * on a 1280px laptop; one without an accessible name would go silent for a
- * screen reader. Both were real states of this header before the tiers landed.
- */
-
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,7 +33,6 @@ vi.mock('@/components/shell/AccountMenu', () => ({
   AccountMenu: () => <button type="button">account</button>,
 }))
 
-import { NAV_ITEMS } from '@/components/shell/navItems'
 import { TopNav } from '@/components/shell/TopNav'
 
 function renderNav() {
@@ -61,30 +51,23 @@ beforeEach(() => {
 })
 
 describe('TopNav', () => {
-  it('gives every destination an accessible name and an icon to collapse to', () => {
+  it('keeps everyday work one click away and lets operators find other sections by name', async () => {
     renderNav()
-
-    const nav = screen.getByRole('navigation', { name: 'Menu' })
-    const links = Array.from(nav.querySelectorAll('a.topnav-link'))
-    expect(links).toHaveLength(NAV_ITEMS.length)
-
-    for (const link of links) {
-      expect(link.getAttribute('aria-label')).toBeTruthy()
-      expect(link.querySelector('.topnav-link-icon')).not.toBeNull()
-      expect(link.querySelector('.topnav-link-label')?.textContent).toBeTruthy()
-    }
+    const user = userEvent.setup()
+    const nav = within(screen.getByRole('navigation', { name: 'Menu' }))
+    expect(nav.getByRole('link', { name: 'Records' })).toHaveAttribute('href', '/books')
+    const opener = screen.getByRole('button', { name: 'All sections' })
+    await user.click(opener)
+    const drawer = within(screen.getByRole('dialog'))
+    await user.type(drawer.getByRole('searchbox'), 'veh')
+    expect(drawer.getByRole('link', { name: 'Vehicles' })).toHaveAttribute('href', '/vehicles')
+    expect(drawer.queryByRole('link', { name: 'Records' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(opener).toHaveFocus()
   })
 
-  it('keeps the collapsible brand copy and the utility cluster addressable', () => {
+  it('keeps utilities available alongside navigation', () => {
     renderNav()
-
-    // The tiers hide these by class; the elements must exist to be hidden.
-    expect(document.querySelector('.topnav-brand-copy')).not.toBeNull()
-    expect(document.querySelector('.topnav-utilities')).not.toBeNull()
-    expect(document.querySelector('[data-topnav-aa-range]')).not.toBeNull()
-    expect(document.querySelector('[data-topnav-language-label]')).not.toBeNull()
-
-    // Every action still renders, collapsed or not.
     for (const name of ['intake', 'baskets', 'bell', 'account']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
@@ -104,12 +87,13 @@ describe('TopNav', () => {
     { caps: ['store.view'], visible: true },
     { caps: ['armory.view'], visible: true },
     { caps: ['armory.edit'], visible: false },
-  ])('shows Assets only with a viewable section: $caps', ({ caps, visible }) => {
+  ])('shows Assets only with a viewable section: $caps', async ({ caps, visible }) => {
     for (const capability of ['store.view', 'uniform.view', 'armory.view']) {
       if (!caps.includes(capability)) capabilityState.denied.add(capability)
     }
     renderNav()
 
+    await userEvent.click(screen.getByRole('button', { name: 'All sections' }))
     const link = screen.queryByRole('link', { name: 'Assets' })
     if (visible) {
       expect(link).toHaveAttribute('href', '/holdings')
