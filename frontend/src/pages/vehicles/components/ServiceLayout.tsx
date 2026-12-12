@@ -62,7 +62,7 @@ export function ServiceBand({
   return (
     <header
       className={cn(
-        'shrink-0 bg-primary text-primary-foreground',
+        'shrink-0 bg-primary text-primary-foreground [[data-theme=dark]_&]:bg-surface-tinted [[data-theme=dark]_&]:[--on-primary:var(--text)]',
         big ? 'pt-3 md:pt-8' : 'pt-2.5 md:pt-4',
         // Room for the counter, which rides up over the band's lower edge.
         withCounter ? 'pb-12 md:pb-[4.5rem]' : 'pb-3.5 md:pb-6',
@@ -72,7 +72,7 @@ export function ServiceBand({
         {back && (
           <Link
             to={back.to}
-            className="mb-1 inline-flex items-center gap-1 rounded-sm text-[0.76rem] font-semibold text-primary-foreground/80 transition-colors hover:text-primary-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground motion-reduce:transition-none"
+            className="mb-1 inline-flex min-h-9 items-center gap-1 rounded-sm text-sm font-medium text-primary-foreground hover:underline focus-visible:ring-2 focus-visible:ring-primary-foreground pointer-coarse:min-h-11"
           >
             <Back className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
             {back.label}
@@ -81,7 +81,7 @@ export function ServiceBand({
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 md:gap-x-6 md:gap-y-3">
           <div className="min-w-0">
             {eyebrow && (
-              <p className="hidden text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-primary-foreground/70 md:block rtl:tracking-normal">
+              <p className="hidden text-xs font-medium text-primary-foreground/90 md:block">
                 {eyebrow}
               </p>
             )}
@@ -94,7 +94,7 @@ export function ServiceBand({
               {title}
             </h1>
             {description && (
-              <p className="mt-1 hidden max-w-[65ch] text-[0.82rem] text-primary-foreground/80 md:block">
+              <p className="mt-1 hidden max-w-[65ch] text-sm text-primary-foreground/90 md:block">
                 {description}
               </p>
             )}
@@ -293,12 +293,13 @@ export function RegisterTabs<K extends string>({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(item.key)}
+              style={{ borderBottomColor: active ? 'var(--primary-text)' : 'transparent' }}
             className={cn(
               'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 py-2 text-[0.84rem] font-semibold transition-colors pointer-coarse:min-h-[44px]',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none',
               active
-                ? 'border-primary text-primary-text'
-                : 'border-transparent text-muted-foreground hover:text-foreground',
+                ? 'text-primary-text'
+                : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {item.label}
@@ -354,7 +355,7 @@ export function RegisterSheet({
   return (
     <section
       className={cn(
-        'mb-4 overflow-hidden rounded-b-md border border-t-2 border-border border-t-primary bg-surface',
+        'mb-4 overflow-hidden rounded-md border border-border bg-surface',
         className,
       )}
     >

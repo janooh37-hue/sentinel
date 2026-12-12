@@ -25,9 +25,8 @@
  *
  * Screen/paper split is CSS, not `useIsMobile`: print has to produce the paper
  * whatever the viewport is, so the sheet is `hidden md:block print:block` and
- * the phone's record cards carry `data-print-hide`. Both actions call
- * `window.print()` — «Save PDF» is the print dialog's own PDF target, which is
- * how every other document in the app is saved.
+ * the phone's record cards carry `data-print-hide`. The browser's print
+ * dialog owns both printer and PDF output.
  *
  * The paper reads Arabic in both UI languages (`lng: 'ar'`, `name_ar`,
  * `type_ar`): it is an Arabic letterhead document, the same contract
@@ -37,10 +36,10 @@
 
 import { useId, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, FileDown, FileText, Printer } from 'lucide-react'
+import { isValid, parseISO } from 'date-fns'
+import { ChevronLeft, ChevronRight, FileText, Printer } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link, useSearchParams } from 'react-router-dom'
-import { toast } from '@/lib/toast'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { Button } from '@/components/ui/button'
@@ -132,11 +131,27 @@ export function VehicleFinesReportPage(): React.JSX.Element {
   const toFieldId = useId()
   const paperHeadingId = useId()
 
+  const { state } = useLocation()
+  const returnToFines = typeof state?.finesSearch === 'string'
   const [searchParams, setSearchParams] = useSearchParams()
   const rawSiteId = searchParams.get('site_id')
-  const siteId = rawSiteId && /^\d+$/.test(rawSiteId) ? Number(rawSiteId) : null
+  const siteId = rawSiteId && /^[1-9]\d*$/.test(rawSiteId) ? Number(rawSiteId) : null
   const from = searchParams.get('date_from') ?? ''
   const to = searchParams.get('date_to') ?? ''
+  const invalidSite = rawSiteId !== null && (!Number.isSafeInteger(siteId) || searchParams.getAll('site_id').length > 1)
+  const invalidDates = ['date_from', 'date_to'].some((key) => {
+    const value = searchParams.get(key)
+    return value !== null && (searchParams.getAll(key).length > 1 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000') || !isValid(parseISO(value)))
+  })
+  const reversedDates = Boolean(from && to && from > to)
+  const changeFilter = (key: string, value: string) => {
+    setSearchParams((params) => {
+      if (value) params.set(key, value)
+      else params.delete(key)
+      return params
+    }, { replace: true, state })
+  }
   // ON by default: the fleet-wide copy exists for investigations.
   const [hideNames, setHideNames] = useState(true)
 
@@ -150,26 +165,37 @@ export function VehicleFinesReportPage(): React.JSX.Element {
     return next
   }, [siteId, from, to])
 
-  const finesQuery = useQuery({
-    queryKey: [...VEHICLE_QUERY_KEYS.fines, params],
-    queryFn: () => api.listVehicleFines(params),
-  })
   const sitesQuery = useQuery({
     queryKey: VEHICLE_QUERY_KEYS.sites,
     queryFn: () => api.listVehicleSites(),
   })
-
-  const fines = finesQuery.data ?? NO_FINES
   const sites = sitesQuery.data ?? NO_SITES
-  const activeSites = useMemo(() => sites.filter((site) => site.active), [sites])
-  const selectedSite = siteId == null ? null : (sites.find((s) => s.id === siteId) ?? null)
+  const sitesById = useMemo(() => new Map(sites.map((site) => [site.id, site])), [sites])
+  const selectedSite = siteId == null ? null : (sitesById.get(siteId) ?? null)
+  const siteUnavailable = invalidSite || (siteId !== null && sitesQuery.isSuccess && !selectedSite)
+  const scopeError = siteUnavailable ? 'vehicles.fines.reportSiteUnavailable'
+    : invalidDates ? 'vehicles.fines.reportInvalidDates'
+    : reversedDates ? 'vehicles.fines.invalidDateRange'
+    : null
+  const finesQuery = useQuery({
+    queryKey: [...VEHICLE_QUERY_KEYS.fines, params],
+    queryFn: () => api.listVehicleFines(params),
+    enabled: !scopeError && (siteId === null || selectedSite !== null),
+  })
 
-  const sitesById = useMemo(
-    () => new Map(sites.map((site) => [site.id, site])),
-    [sites],
-  )
+  // Keep a matching preview in place on focus refetch, but withhold it from
+  // both the print action and native print until both sources settle.
+  const loaded = !scopeError && sitesQuery.isSuccess && finesQuery.isSuccess &&
+    !sitesQuery.isPlaceholderData && !finesQuery.isPlaceholderData
+  const fines = loaded ? finesQuery.data ?? NO_FINES : NO_FINES
+  const mismatch = useMemo(() => fines.some((fine) =>
+    (siteId !== null && fine.vehicle_site_id !== siteId) ||
+    (from && fine.date < from) || (to && fine.date > to),
+  ), [fines, siteId, from, to])
+  const ready = loaded && !mismatch && sitesQuery.fetchStatus === 'idle' && finesQuery.fetchStatus === 'idle'
 
   const groups = useMemo<FineGroup[]>(() => {
+    if (mismatch) return []
     const byVehicle = new Map<number, FineGroup>()
     for (const fine of fines) {
       let group = byVehicle.get(fine.vehicle_id)
@@ -202,17 +228,10 @@ export function VehicleFinesReportPage(): React.JSX.Element {
         a.plate.localeCompare(b.plate, lang, { numeric: true }),
     )
     return list
-  }, [fines, sitesById, lang])
+  }, [fines, sitesById, lang, mismatch])
 
   const grandTotal = groups.reduce((sum, group) => sum + group.subtotal, 0)
   const recordCount = groups.reduce((sum, group) => sum + group.fines.length, 0)
-
-  /** Both actions are the same act: the browser's print dialog owns the
-   *  printer and the «Save as PDF» target alike. */
-  const print = (): void => {
-    window.print()
-    toast.success(t('vehicles.sentPrint'))
-  }
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
@@ -220,7 +239,8 @@ export function VehicleFinesReportPage(): React.JSX.Element {
           every screen-only control lives in one. */}
       <header className="shrink-0 px-4 pb-2 pt-3 md:px-6 md:pb-3 md:pt-5">
         <Link
-          to="/vehicles"
+          to={returnToFines ? { pathname: '/vehicles/fines', search: state.finesSearch } : '/vehicles'}
+          replace={returnToFines}
           className="inline-flex items-center gap-1.5 text-[0.8em] font-medium text-primary transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none"
         >
           {isAr ? (
@@ -228,28 +248,24 @@ export function VehicleFinesReportPage(): React.JSX.Element {
           ) : (
             <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
           )}
-          {t('vehicles.backHub')}
+          {returnToFines ? t('vehicles.fines.backToFines') : t('vehicles.backHub')}
         </Link>
 
-        <div className="mt-1.5 flex flex-wrap items-start justify-between gap-3">
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-foreground md:text-[1.55em]">
+            <h1 className="text-xl font-bold tracking-tight text-foreground md:text-[1.55em] rtl:tracking-normal">
               {t('vehicles.finesReport')}
             </h1>
-            <p className="mt-1 hidden text-[0.84em] text-muted-foreground md:block">
-              {t('vehicles.finesReportDesc')}
+            <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+              {t('vehicles.fines.reportScope')}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <RefreshButton />
-            <Button type="button" variant="secondary" size="sm" onClick={print}>
-              <Printer className="h-3.5 w-3.5" aria-hidden />
-              {t('vehicles.print')}
-            </Button>
-            <Button type="button" size="sm" onClick={print}>
-              <FileDown className="h-3.5 w-3.5" aria-hidden />
-              {t('vehicles.savePdf')}
+            <Button type="button" disabled={!ready} onClick={() => window.print()}>
+              <Printer className="h-4 w-4" aria-hidden />
+              {t('vehicles.fines.printReport')}
             </Button>
           </div>
         </div>
@@ -257,11 +273,11 @@ export function VehicleFinesReportPage(): React.JSX.Element {
 
       <div className="flex-1 overflow-y-auto px-4 pb-24 md:px-6">
         <div
-          className="mb-4 rounded-xl border border-border bg-surface p-2.5"
+          className="mb-3 rounded-lg border border-border bg-surface p-3"
           data-print-hide
         >
-          <div className="flex flex-wrap items-end gap-2.5">
-            <div className="min-w-[11rem] flex-1">
+          <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[1fr_10rem_10rem_1.25fr]">
+            <div className="col-span-2 min-w-0 lg:col-span-1">
               <label
                 htmlFor={siteFieldId}
                 className="mb-1 block text-[0.72em] font-medium text-muted-foreground"
@@ -271,20 +287,17 @@ export function VehicleFinesReportPage(): React.JSX.Element {
               <select
                 id={siteFieldId}
                 className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-                value={siteId == null ? '' : String(siteId)}
-                onChange={(event) =>
-                  setSearchParams(
-                    (prev) => {
-                      if (event.target.value) prev.set('site_id', event.target.value)
-                      else prev.delete('site_id')
-                      return prev
-                    },
-                    { replace: true },
-                  )
-                }
+                value={rawSiteId === null ? '' : selectedSite && !invalidSite ? String(siteId) : 'unresolved'}
+                aria-invalid={siteUnavailable || undefined}
+                onChange={(event) => changeFilter('site_id', event.target.value)}
               >
+                {rawSiteId !== null && (!selectedSite || invalidSite) && (
+                  <option value="unresolved" disabled>
+                    {siteUnavailable ? t('vehicles.fines.reportSiteUnavailable') : t('vehicles.site')}
+                  </option>
+                )}
                 <option value="">{t('vehicles.allSites')}</option>
-                {activeSites.map((site) => (
+                {sites.filter((site) => site.active || site.id === siteId).map((site) => (
                   <option key={site.id} value={site.id}>
                     {localized(site.name_ar, site.name_en, lang)}
                   </option>
@@ -294,7 +307,7 @@ export function VehicleFinesReportPage(): React.JSX.Element {
 
             {/* The two bounds cap each other, so the range cannot be inverted
                 into a silently empty report. */}
-            <div className="min-w-[9rem]">
+            <div className="min-w-0">
               <label
                 htmlFor={fromFieldId}
                 className="mb-1 block text-[0.72em] font-medium text-muted-foreground"
@@ -304,22 +317,15 @@ export function VehicleFinesReportPage(): React.JSX.Element {
               <Input
                 id={fromFieldId}
                 type="date"
-                className="h-9 font-mono tabular-nums"
+                dir="ltr"
+                className="h-9 min-w-0 tabular-nums"
                 value={from}
+                aria-invalid={invalidDates || reversedDates || undefined}
                 max={to || undefined}
-                onChange={(event) =>
-                  setSearchParams(
-                    (prev) => {
-                      if (event.target.value) prev.set('date_from', event.target.value)
-                      else prev.delete('date_from')
-                      return prev
-                    },
-                    { replace: true },
-                  )
-                }
+                onChange={(event) => changeFilter('date_from', event.target.value)}
               />
             </div>
-            <div className="min-w-[9rem]">
+            <div className="min-w-0">
               <label
                 htmlFor={toFieldId}
                 className="mb-1 block text-[0.72em] font-medium text-muted-foreground"
@@ -329,19 +335,12 @@ export function VehicleFinesReportPage(): React.JSX.Element {
               <Input
                 id={toFieldId}
                 type="date"
-                className="h-9 font-mono tabular-nums"
+                dir="ltr"
+                className="h-9 min-w-0 tabular-nums"
                 value={to}
+                aria-invalid={invalidDates || reversedDates || undefined}
                 min={from || undefined}
-                onChange={(event) =>
-                  setSearchParams(
-                    (prev) => {
-                      if (event.target.value) prev.set('date_to', event.target.value)
-                      else prev.delete('date_to')
-                      return prev
-                    },
-                    { replace: true },
-                  )
-                }
+                onChange={(event) => changeFilter('date_to', event.target.value)}
               />
             </div>
 
@@ -349,19 +348,26 @@ export function VehicleFinesReportPage(): React.JSX.Element {
           </div>
         </div>
 
-        {finesQuery.isError || sitesQuery.isError ? (
+        {scopeError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm" data-print-hide>
+            <span>{t(scopeError)}</span>
+            <Button type="button" variant="secondary" onClick={() => setSearchParams({}, { replace: true, state })}>
+              {t('vehicles.fines.resetFilters')}
+            </Button>
+          </div>
+        ) : finesQuery.isError || sitesQuery.isError || mismatch ? (
           <div className="rounded-xl border border-border bg-surface" data-print-hide>
             <EmptyState
               icon={FileText}
-              message={t('common.loadError')}
+              message={mismatch ? t('vehicles.fines.reportMismatch') : t('common.loadError')}
               actionLabel={t('common.retry')}
               onAction={() => {
-                if (finesQuery.isError) void finesQuery.refetch()
-                if (sitesQuery.isError) void sitesQuery.refetch()
+                if (finesQuery.isError || mismatch) void finesQuery.refetch()
+                if (sitesQuery.isError || mismatch) void sitesQuery.refetch()
               }}
             />
           </div>
-        ) : finesQuery.isLoading ? (
+        ) : !loaded ? (
           <div className="flex flex-col gap-3" data-print-hide>
             <Skeleton className="h-9 w-56" />
             <Skeleton className="h-[26rem] w-full" />
@@ -420,7 +426,11 @@ export function VehicleFinesReportPage(): React.JSX.Element {
                 {t('vehicles.finesReport')}
               </h2>
               <div className="overflow-x-auto p-3 print:p-0">
-                <PaperSheet reference={REPORT_REFERENCE} title={t('vehicles.finesReport', { lng: 'ar' })}>
+                <PaperSheet
+                  reference={REPORT_REFERENCE}
+                  title={t('vehicles.finesReport', { lng: 'ar' })}
+                  className={ready ? undefined : 'print:hidden!'}
+                >
                   <ReportScope
                     site={selectedSite}
                     from={from}
@@ -702,7 +712,7 @@ function HideNamesSwitch({
   const label = t('vehicles.hideNames')
 
   return (
-    <label className="flex min-w-[13rem] flex-1 items-center gap-3 rounded-md border border-hairline bg-muted/20 px-3 py-1.5">
+    <label className="col-span-2 flex min-h-11 min-w-0 cursor-pointer items-center gap-3 lg:col-span-1">
       <span className="min-w-0">
         <span className="block text-[0.8em] font-medium text-foreground">{label}</span>
         <span className="mt-0.5 block text-[0.72em] text-muted-foreground">
