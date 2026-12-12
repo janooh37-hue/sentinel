@@ -141,14 +141,20 @@ describe('QuickCorrection', () => {
     expect(screen.getByRole('region', { name: 'Current evidence' })).toHaveTextContent('—')
   })
 
-  it('keeps ordinary new day-shift times saveable when the date controls are expanded', async () => {
+  it('saves a new day-shift correction with checkout grace when the date controls are expanded', async () => {
     getAttendanceCase.mockResolvedValue({
-      data: { ...CASE, effective: { presence_state: 'unknown' } }, etag: 'case-v1',
+      data: {
+        ...CASE,
+        scheduled_end_at: '2026-11-17T09:00:00Z',
+        early_exit_grace_minutes: 30,
+        effective: { presence_state: 'unknown' },
+      },
+      etag: 'case-v1',
     })
     const user = userEvent.setup()
     renderCorrection()
     await user.type(await screen.findByLabelText('In time (24h)'), '07:10')
-    await user.type(screen.getByLabelText(/Out time \(24h\)/), '14:45')
+    await user.type(screen.getByLabelText(/Out time \(24h\)/), '12:50')
     await enterReason(user)
     await user.click(screen.getByRole('button', { name: 'Change dates' }))
     expect(screen.getByLabelText('In date')).toHaveValue('2026-11-17')
@@ -156,7 +162,9 @@ describe('QuickCorrection', () => {
     await user.click(screen.getByRole('button', { name: 'Save correction' }))
     await waitFor(() => expect(createAttendanceAdjustment).toHaveBeenCalledWith(42, 'case-v1', expect.objectContaining({
       replacement_first_in_at: '2026-11-17T03:10:00.000Z',
-      replacement_final_out_at: '2026-11-17T10:45:00.000Z',
+      replacement_final_out_at: '2026-11-17T08:50:00.000Z',
+      replacement_late_minutes: 10,
+      replacement_early_exit_minutes: 0,
     })))
   })
 

@@ -38,7 +38,7 @@ export type QuickCorrectionError = 'reasonRequired' | 'inRequired' | 'dateRequir
   | 'futureTime' | 'clearUnavailable'
 
 type QuickCorrectionCase = Pick<AttendanceCase,
-  'operational_date' | 'scheduled_start_at' | 'scheduled_end_at' | 'effective'>
+  'operational_date' | 'scheduled_start_at' | 'scheduled_end_at' | 'early_exit_grace_minutes' | 'effective'>
 
 export function quickCorrectionDraftFromCase(attendanceCase: QuickCorrectionCase): QuickCorrectionDraft {
   const effective = attendanceCase.effective
@@ -166,6 +166,12 @@ export function buildQuickCorrectionPayload(
     }
   }
   const { firstInAt, finalOutAt } = quickCorrectionTimes(draft)
+  let earlyExitMinutes: number | null = null
+  if (finalOutAt !== null) {
+    const minutes = (utcDate(attendanceCase.scheduled_end_at).getTime() - Date.parse(finalOutAt)) / 60_000
+    const grace = attendanceCase.early_exit_grace_minutes
+    earlyExitMinutes = Math.max(0, typeof grace === 'number' ? Math.ceil(minutes) - grace : Math.floor(minutes))
+  }
   return {
     replacement_presence_state: finalOutAt === null ? 'on_duty' : 'completed',
     replacement_first_in_at: firstInAt,
@@ -173,8 +179,7 @@ export function buildQuickCorrectionPayload(
     replacement_final_out_at: finalOutAt,
     replacement_late_minutes: Math.max(0,
       Math.floor((Date.parse(firstInAt) - utcDate(attendanceCase.scheduled_start_at).getTime()) / 60_000)),
-    replacement_early_exit_minutes: finalOutAt === null ? null : Math.max(0,
-      Math.floor((utcDate(attendanceCase.scheduled_end_at).getTime() - Date.parse(finalOutAt)) / 60_000)),
+    replacement_early_exit_minutes: earlyExitMinutes,
     replacement_missing_checkout: false,
     reason,
   }

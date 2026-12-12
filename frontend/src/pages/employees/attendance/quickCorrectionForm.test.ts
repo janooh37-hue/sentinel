@@ -89,6 +89,25 @@ describe('quick correction snapshots', () => {
     })
   })
 
+  it.each([
+    ['12:50', '09:00:00', 30, 0],
+    ['12:25', '09:00:00', 30, 5],
+    ['12:50', '09:00:30', 0, 11],
+    ['12:25', '09:00:30', 30, 6],
+    ['12:50', '09:00:30', null, 10],
+  ] as const)('scores checkout at %s for a shift ending at %s UTC with grace %s', (outTime, utcEnd, grace, expected) => {
+    const attendance = {
+      ...attendanceCase,
+      scheduled_start_at: '2026-11-17T03:00:30',
+      scheduled_end_at: `2026-11-17T${utcEnd}`,
+      early_exit_grace_minutes: grace,
+    }
+    expect(buildQuickCorrectionPayload(attendance, { ...draft, outTime }, labels, now)).toMatchObject({
+      replacement_late_minutes: 9,
+      replacement_early_exit_minutes: expected,
+    })
+  })
+
   it('clamps early arrivals and late departures to zero minutes', () => {
     expect(buildQuickCorrectionPayload(attendanceCase, {
       ...draft, inTime: '06:55', outTime: '15:05',
@@ -96,7 +115,8 @@ describe('quick correction snapshots', () => {
   })
 
   it('records on duty without an optional Out and clears the prior checkout', () => {
-    expect(buildQuickCorrectionPayload(attendanceCase, { ...draft, outTime: '' }, labels, now)).toMatchObject({
+    const attendance = { ...attendanceCase, early_exit_grace_minutes: 30 }
+    expect(buildQuickCorrectionPayload(attendance, { ...draft, outTime: '' }, labels, now)).toMatchObject({
       replacement_presence_state: 'on_duty',
       replacement_final_out_at: null,
       replacement_early_exit_minutes: null,
@@ -122,11 +142,12 @@ describe('quick correction snapshots', () => {
     })
   })
 
-  it('uses the following Dubai date for an overnight checkout', () => {
+  it('applies early-exit grace against the following Dubai date for an overnight checkout', () => {
     const overnight = {
       ...attendanceCase,
       scheduled_start_at: '2026-11-17T18:00:00Z',
       scheduled_end_at: '2026-11-18T02:00:00Z',
+      early_exit_grace_minutes: 15,
     }
     expect(buildQuickCorrectionPayload(overnight, {
       ...draft, inTime: '22:10', outTime: '05:40', outDate: '2026-11-18',
@@ -134,7 +155,7 @@ describe('quick correction snapshots', () => {
       replacement_first_in_at: '2026-11-17T18:10:00.000Z',
       replacement_final_out_at: '2026-11-18T01:40:00.000Z',
       replacement_late_minutes: 10,
-      replacement_early_exit_minutes: 20,
+      replacement_early_exit_minutes: 5,
     })
     expect(quickCorrectionTimes({ ...draft, inTime: '22:10', outTime: '05:40', outDate: '2026-11-18' }))
       .toMatchObject({ inDate: '2026-11-17', outDate: '2026-11-18' })
