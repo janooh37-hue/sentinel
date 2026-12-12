@@ -356,7 +356,8 @@ def _parse_uid_set(uid_set: str) -> set[int]:
 
 def _header_fields(raw: bytes, names: list[str]) -> bytes:
     """``BODY[HEADER.FIELDS (...)]``: the named header lines plus the blank line."""
-    head = re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0]
+    # A message that opens with a blank line has no header at all.
+    head = b"" if raw.startswith((b"\r\n", b"\n")) else re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0]
     kept: list[bytes] = []
     keep = False
     for line in head.splitlines():

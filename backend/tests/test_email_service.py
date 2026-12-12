@@ -46,6 +46,7 @@ def _isolate_mailbox_boundaries(
     monkeypatch.setattr(imaplib, "IMAP4", refuse)
     monkeypatch.setattr(imaplib, "IMAP4_SSL", refuse)
     monkeypatch.setenv("GSSG_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(email_service, "_UNSAVEABLE_REPAIRS", set())
     get_settings.cache_clear()
     crypto._load_or_create_key.cache_clear()
     yield
@@ -2274,8 +2275,6 @@ def test_sync_downloads_known_mail_only_for_real_attachment_repairs(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # A small cap keeps the over-limit file small; the fake reports its real size.
-    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", 1024)
     user = _user(db_session, email="repairs@test.ae")
     account = _account(db_session, user)
     prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
@@ -2301,13 +2300,6 @@ def test_sync_downloads_known_mail_only_for_real_attachment_repairs(
         subject="Known mail with an unsaved file type",
         tags=["email", "msgid:unsaved-known@example.com"],
         message_id="<unsaved-known@example.com>",
-    )
-    oversized = _email_entry(
-        db_session,
-        owner_user_id=user.id,
-        subject="Known mail with an over-limit file",
-        tags=["email", "msgid:oversized-known@example.com"],
-        message_id="<oversized-known@example.com>",
     )
     db_session.commit()
     server = FakeImapServer()
@@ -2346,23 +2338,11 @@ def test_sync_downloads_known_mail_only_for_real_attachment_repairs(
     )
     server.add_message("INBOX", unsaved_message.as_bytes(), internal_date=datetime.now(UTC), uid=3)
     _plain_backlog(server, "INBOX", range(4, 54), sender="vendor@example.com")
-    oversized_message = EmailMessage()
-    oversized_message["From"] = "vendor@example.com"
-    oversized_message["To"] = account.email
-    oversized_message["Subject"] = oversized.subject
-    oversized_message["Message-ID"] = "<oversized-known@example.com>"
-    oversized_message.set_content("Over-limit file attached")
-    oversized_message.add_attachment(
-        b"%PDF" + b"x" * 1500, maintype="application", subtype="pdf", filename="large.pdf"
-    )
-    server.add_message(
-        "INBOX", oversized_message.as_bytes(), internal_date=datetime.now(UTC), uid=54
-    )
 
     first = email_service.sync_now(db_session, user.id, connector=server.connector)
 
     # Fifty unseen messages take the whole download budget; the repair waits.
-    assert (first.imported, first.skipped_duplicate) == (50, 4)
+    assert (first.imported, first.skipped_duplicate) == (50, 3)
     assert first.errors == ["INBOX: fetch limit hit (1 pending)"]
     assert _downloaded_uids(server.connections[0]) == list(range(4, 54))
     assert account.last_synced_at == prior
@@ -2374,8 +2354,7 @@ def test_sync_downloads_known_mail_only_for_real_attachment_repairs(
 
     second = email_service.sync_now(db_session, user.id, connector=server.connector)
 
-    assert (second.imported, second.skipped_duplicate, second.errors) == (0, 54, [])
-    # Neither plain mail nor a file the importer would refuse is downloaded again.
+    assert (second.imported, second.skipped_duplicate, second.errors) == (0, 53, [])
     assert _downloaded_uids(server.connections[1]) == [2]
     db_session.refresh(repair)
     assert [(tmp_path / path).read_bytes() for path in repair.attachment_paths] == [
@@ -2386,15 +2365,16 @@ def test_sync_downloads_known_mail_only_for_real_attachment_repairs(
     assert [row.ledger_entry_id for row in db_session.execute(select(ScanInbox)).scalars()] == [
         repair.id
     ]
-    for row in (plain, unsaved, oversized):
-        db_session.refresh(row)
-        assert row.attachment_paths == []
+    db_session.refresh(plain)
+    db_session.refresh(unsaved)
+    assert plain.attachment_paths == []
+    assert unsaved.attachment_paths == []
     assert account.last_synced_at is not None
     assert account.last_synced_at > prior
 
     third = email_service.sync_now(db_session, user.id, connector=server.connector)
 
-    assert (third.imported, third.skipped_duplicate, third.errors) == (0, 54, [])
+    assert (third.imported, third.skipped_duplicate, third.errors) == (0, 53, [])
     assert _body_fetches(server.connections[2]) == []
 
 
@@ -2427,36 +2407,86 @@ def _relabel_uid(data: list[object], *, source: int, target: int) -> list[object
     ]
 
 
+def _replace_uid(
+    data: list[object], uid: int, make: Callable[[bytes, bytes], object]
+) -> list[object]:
+    """A FETCH reply whose literal item for *uid* is rebuilt by ``make(prefix, literal)``."""
+    return [
+        make(item[0], item[1])
+        if isinstance(item, tuple) and f"(UID {uid} ".encode() in item[0]
+        else item
+        for item in data
+    ]
+
+
+def _without_literal(prefix: bytes) -> bytes:
+    return prefix.rsplit(b" {", 1)[0]
+
+
+def _nil_structure(prefix: bytes, literal: bytes) -> tuple[bytes, bytes]:
+    start = prefix.index(b"BODYSTRUCTURE ")
+    return prefix[:start] + b"BODYSTRUCTURE NIL" + prefix[prefix.index(b" BODY[HEADER") :], literal
+
+
+_SEARCH = "SEARCH"
 _BODY_ITEMS = "(UID BODY.PEEK[])"
 _HEADER_ITEMS = (
     f"(UID BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS ({email_service._SYNC_HEADER_FIELDS})])"
 )
 _FETCH_FAULTS: dict[str, tuple[str, Callable[[str | bytes, list[object]], tuple[object, ...]]]] = {
+    "missing search": (_SEARCH, lambda _s, _d: ("OK", [None])),
+    "zero search uid": (_SEARCH, lambda _s, _d: ("OK", [b"0 1 2 3"])),
     "refused headers": (_HEADER_ITEMS, lambda _s, _d: ("NO", [b"headers refused"])),
     "refused bodies": (_BODY_ITEMS, lambda _s, _d: ("NO", [b"bodies refused"])),
     "malformed bodies": (_BODY_ITEMS, lambda _s, _d: ("OK", [b"1 (UID 1 BODY[] {5}", b")"])),
     "empty bodies": (_BODY_ITEMS, lambda _s, _d: ("OK", [None])),
+    "truncated bodies": (
+        _BODY_ITEMS,
+        lambda s, d: (s, _replace_uid(d, 2, lambda prefix, _raw: _without_literal(prefix))),
+    ),
     "partial headers": (_HEADER_ITEMS, lambda s, d: (s, _without_uid(d, 2))),
     "partial bodies": (_BODY_ITEMS, lambda s, d: (s, _without_uid(d, 2))),
+    "NIL headers": (
+        _HEADER_ITEMS,
+        lambda s, d: (s, _replace_uid(d, 2, lambda p, _r: _without_literal(p) + b" NIL")),
+    ),
+    "NIL structure": (_HEADER_ITEMS, lambda s, d: (s, _replace_uid(d, 2, _nil_structure))),
+    "NIL bodies": (
+        _BODY_ITEMS,
+        lambda s, d: (s, _replace_uid(d, 2, lambda p, _r: _without_literal(p) + b" NIL")),
+    ),
+    "zero-length body": (
+        _BODY_ITEMS,
+        lambda s, d: (s, _replace_uid(d, 2, lambda p, _r: (_without_literal(p) + b" {0}", b""))),
+    ),
     "mislabelled body": (_BODY_ITEMS, lambda s, d: (s, _relabel_uid(d, source=1, target=2))),
 }
+_MISSED_ONE = "INBOX: FETCH reply missed 1 of 3 messages"
 
 
 @pytest.mark.parametrize(
-    ("fault", "error"),
+    ("fault", "error", "imported_despite_fault"),
     [
-        ("refused headers", "INBOX: FETCH NO: headers refused"),
-        ("refused bodies", "INBOX: FETCH NO: bodies refused"),
-        ("malformed bodies", "INBOX: FETCH reply is malformed"),
-        ("empty bodies", "INBOX: FETCH reply missed 3 of 3 messages"),
-        ("partial headers", "INBOX: FETCH reply missed 1 of 3 messages"),
-        ("partial bodies", "INBOX: FETCH reply missed 1 of 3 messages"),
-        ("mislabelled body", "INBOX: UID 2 changed identity during sync"),
+        ("missing search", "INBOX: SEARCH reply is missing", set()),
+        ("zero search uid", "INBOX: SEARCH reply is malformed", set()),
+        ("refused headers", "INBOX: FETCH NO: headers refused", set()),
+        ("refused bodies", "INBOX: FETCH NO: bodies refused", set()),
+        ("malformed bodies", "INBOX: FETCH reply is malformed", set()),
+        ("empty bodies", "INBOX: FETCH reply missed 3 of 3 messages", set()),
+        ("truncated bodies", "INBOX: FETCH reply is malformed", set()),
+        ("partial headers", _MISSED_ONE, {1, 3}),
+        ("partial bodies", _MISSED_ONE, {1, 3}),
+        ("NIL headers", _MISSED_ONE, {1, 3}),
+        ("NIL structure", _MISSED_ONE, {1, 3}),
+        ("NIL bodies", _MISSED_ONE, {1, 3}),
+        ("zero-length body", _MISSED_ONE, {1, 3}),
+        ("mislabelled body", "INBOX: UID 2 changed identity during sync", {1, 3}),
     ],
 )
 def test_sync_failed_or_partial_fetch_holds_watermark_until_a_clean_pass(
     fault: str,
     error: str,
+    imported_despite_fault: set[int],
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2481,7 +2511,8 @@ def test_sync_failed_or_partial_fetch_holds_watermark_until_a_clean_pass(
         def uid_command(command: str, *args: str) -> object:
             nonlocal faulted
             status, data = real_uid(command, *args)
-            if faulted or args[1:] != (faulted_items,):
+            hit = command == _SEARCH if faulted_items == _SEARCH else args[1:] == (faulted_items,)
+            if faulted or not hit:
                 return status, data
             faulted = True  # only the first (INBOX) reply of this kind
             return reply(status, list(data))
@@ -2491,9 +2522,7 @@ def test_sync_failed_or_partial_fetch_holds_watermark_until_a_clean_pass(
 
     first = email_service.sync_now(db_session, user.id, connector=faulty_connector)
 
-    expected_first = {"Backlog 4"}
-    if fault.startswith(("partial", "mislabelled")):
-        expected_first |= {"Backlog 1", "Backlog 3"}
+    expected_first = {f"Backlog {uid}" for uid in (*imported_despite_fault, 4)}
     assert first.errors == [error]
     assert set(db_session.execute(select(LedgerEntry.subject)).scalars()) == expected_first
     assert account.last_synced_at == prior
@@ -2597,3 +2626,187 @@ def test_sync_empty_window_and_no_id_mail_need_no_repeat_download(
         "msgid:no-id-Sat, 05 Sep 2026 08:00:00 +0000-vendor@example.com-Mail without a Message-ID"
         in row.tags
     )
+
+
+def _known_with_file(
+    db: Session,
+    server: FakeImapServer,
+    *,
+    owner_user_id: int,
+    uid: int,
+    data: bytes,
+    filename: str,
+    cte: str | None = None,
+) -> LedgerEntry:
+    """A known row with no saved files whose mailbox copy carries one file."""
+    message_id = f"<known-file-{uid}@example.com>"
+    row = _email_entry(
+        db,
+        owner_user_id=owner_user_id,
+        subject=f"Known file {uid}",
+        tags=["email", f"msgid:{message_id.strip('<>')}"],
+        message_id=message_id,
+    )
+    message = EmailMessage()
+    message["From"] = "vendor@example.com"
+    message["To"] = "sender@gssg.ae"
+    message["Subject"] = row.subject
+    message["Message-ID"] = message_id
+    message.set_content("File attached")
+    maintype, subtype = ("application", "pdf") if filename.endswith(".pdf") else ("text", "csv")
+    extra = {"cte": cte} if cte else {}
+    message.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename, **extra)
+    server.add_message("INBOX", message.as_bytes(), internal_date=datetime.now(UTC), uid=uid)
+    return row
+
+
+def test_sync_repairs_files_at_the_cap_and_downloads_over_cap_files_once(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    cap = 1024
+    monkeypatch.setattr(email_service, "EMAIL_ATTACHMENT_MAX_BYTES", cap)
+    user = _user(db_session, email="cap-repairs@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    # Wrapped base64 and quoted-printable both encode well above the cap even
+    # at exactly the cap, so only the decoded bytes can decide.
+    binary = bytes(range(256)) * 5
+    quoted = ("é=,a\n" * 200).encode()
+    plain = (b"x" * 63 + b"\n") * 17
+    files = {
+        1: (binary[:cap], "at-cap.pdf", None),
+        2: (binary[: cap + 1], "over-cap.pdf", None),
+        3: (quoted[:cap], "at-cap.csv", "quoted-printable"),
+        4: (quoted[: cap + 1], "over-cap.csv", "quoted-printable"),
+        5: (plain[:cap], "plain-at-cap.csv", "7bit"),
+        6: (plain[: cap + 1], "plain-over-cap.csv", "7bit"),
+    }
+    rows = {
+        uid: _known_with_file(
+            db_session,
+            server,
+            owner_user_id=user.id,
+            uid=uid,
+            data=data,
+            filename=name,
+            cte=cte,
+        )
+        for uid, (data, name, cte) in files.items()
+    }
+    db_session.commit()
+    # Forty-eight unseen messages leave room for two repairs in the first pass.
+    _plain_backlog(server, "INBOX", range(7, 55), sender="vendor@example.com")
+
+    first = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert first.imported == 48
+    assert first.errors == ["INBOX: fetch limit hit (4 pending)"]
+    assert _downloaded_uids(server.connections[0]) == [1, 2, *range(7, 55)]
+    assert account.last_synced_at == prior
+
+    second = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (second.imported, second.errors) == (0, [])
+    assert _downloaded_uids(server.connections[1]) == [3, 4, 5, 6]
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+    for uid, (data, _name, _cte) in files.items():
+        db_session.refresh(rows[uid])
+        saved = [(tmp_path / path).read_bytes() for path in rows[uid].attachment_paths]
+        assert saved == ([data] if len(data) == cap else [])
+
+    third = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    # Over-cap files were judged on their decoded bytes once; they are not repairs.
+    assert (third.imported, third.errors) == (0, [])
+    assert _body_fetches(server.connections[2]) == []
+
+
+def test_sync_imports_a_real_headerless_message_once(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="headerless@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    db_session.commit()
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    server.add_message("INBOX", b"\r\nHeaderless body\r\n", internal_date=datetime.now(UTC))
+
+    first = email_service.sync_now(db_session, user.id, connector=server.connector)
+    repeat = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert (first.imported, first.errors) == (1, [])
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior
+    assert (repeat.imported, repeat.skipped_duplicate, repeat.errors) == (0, 1, [])
+    assert _body_fetches(server.connections[1]) == []
+    row = db_session.execute(select(LedgerEntry)).scalar_one()
+    assert (row.subject, row.counterparty, row.message_id) == ("(no subject)", "(unknown)", None)
+    assert "Headerless body" in (row.notes_html or "")
+
+
+def test_sync_known_row_with_truncated_structure_holds_watermark_until_repaired(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    user = _user(db_session, email="truncated-structure@test.ae")
+    account = _account(db_session, user)
+    prior = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    account.last_synced_at = prior
+    server = FakeImapServer()
+    server.add_folder("INBOX")
+    server.add_folder("Sent")
+    row = _known_with_file(
+        db_session,
+        server,
+        owner_user_id=user.id,
+        uid=1,
+        data=b"%PDF-1.4 known",
+        filename="known.pdf",
+    )
+    db_session.commit()
+
+    def truncated(prefix: bytes, literal: bytes) -> tuple[bytes, bytes]:
+        start = prefix.index(b"BODYSTRUCTURE ") + len(b"BODYSTRUCTURE ")
+        rest = prefix[prefix.index(b" BODY[HEADER") :]
+        return prefix[:start] + b'("APPLICATION" "PDF")' + rest, literal
+
+    def faulty_connector(fake_account: EmailAccount) -> FakeImapConnection:
+        connection = server.connector(fake_account)
+        real_uid = connection.uid
+
+        def uid_command(command: str, *args: str) -> object:
+            status, data = real_uid(command, *args)
+            if args[1:] != (_HEADER_ITEMS,):
+                return status, data
+            return status, _replace_uid(list(data), 1, truncated)
+
+        monkeypatch.setattr(connection, "uid", uid_command)
+        return connection
+
+    first = email_service.sync_now(db_session, user.id, connector=faulty_connector)
+
+    assert first.errors == ["INBOX: UID 1: BODYSTRUCTURE is malformed"]
+    assert _body_fetches(server.connections[0]) == []
+    assert account.last_synced_at == prior
+
+    second = email_service.sync_now(db_session, user.id, connector=server.connector)
+
+    assert second.errors == []
+    assert _body_fetches(server.connections[1]) == ["1"]
+    db_session.refresh(row)
+    assert [(tmp_path / path).read_bytes() for path in row.attachment_paths] == [b"%PDF-1.4 known"]
+    assert account.last_synced_at is not None
+    assert account.last_synced_at > prior

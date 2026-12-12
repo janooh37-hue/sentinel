@@ -1780,8 +1780,12 @@ def _uid_set(uids: Sequence[int]) -> str:
 
 def _search_uids(conn: ImapConnection, since: datetime) -> list[int]:
     data = _imap_ok(conn.uid("SEARCH", f"(SINCE {since.strftime('%d-%b-%Y')})"), "SEARCH")
+    # No match is ``[b""]``; imaplib answers ``[None]`` when the server sent no
+    # SEARCH response at all, which says nothing about the folder.
+    if not data or not all(isinstance(item, bytes) for item in data):
+        raise _ImapReplyError("SEARCH reply is missing")
     tokens = b" ".join(item for item in data if isinstance(item, bytes)).split()
-    if not all(token.isdigit() for token in tokens):
+    if not all(token.isdigit() and int(token) > 0 for token in tokens):
         raise _ImapReplyError("SEARCH reply is malformed")
     return sorted({int(token) for token in tokens})
 
@@ -1798,9 +1802,11 @@ def _uid_fetch(conn: ImapConnection, uids: Sequence[int], items: str) -> dict[in
     for value in _parse_imap_data(data):
         if not isinstance(value, list):
             continue  # the message sequence number before each item list
+        if len(value) % 2:
+            raise _ImapReplyError("FETCH reply is malformed")
         record = {
             key.upper().split(b" ", 1)[0]: item
-            for key, item in zip(value[::2], value[1::2], strict=False)
+            for key, item in zip(value[::2], value[1::2], strict=True)
             if isinstance(key, bytes)
         }
         uid = record.get(b"UID")
@@ -1827,22 +1833,35 @@ def _structure_header(value: str, params: _ImapValue) -> str:
 
 
 def _structure_has_attachment(node: _ImapValue) -> bool:
-    """Whether a BODYSTRUCTURE holds an attachment the importer would save.
+    """Whether a BODYSTRUCTURE holds an attachment the importer might save.
 
-    Applies ``_attachment_name`` and the saved-file checks to each leaf part,
-    so a known message is downloaded again only for a real attachment repair.
+    Applies ``_attachment_name`` and the file-type check to each leaf part, so
+    plain mail is never downloaded again. The encoded size cannot tell whether
+    a file fits ``EMAIL_ATTACHMENT_MAX_BYTES`` (line breaks, padding,
+    quoted-printable), so only the download decides; see ``_UNSAVEABLE_REPAIRS``.
+    A structure too broken to answer raises, so a repair is never missed.
     """
     if not isinstance(node, list) or not node:
-        return False
+        raise _ImapReplyError("BODYSTRUCTURE is malformed")
     if isinstance(node[0], list):  # multipart: child parts, then subtype and extensions
-        children = takewhile(lambda child: isinstance(child, list), node)
+        children = list(takewhile(lambda child: isinstance(child, list), node))
+        if len(children) == len(node) or not isinstance(node[len(children)], bytes):
+            raise _ImapReplyError("BODYSTRUCTURE is malformed")
         return any(_structure_has_attachment(child) for child in children)
-    if len(node) < 7:
-        return False
+    size = node[6] if len(node) > 6 else None
+    if not (
+        isinstance(node[0], bytes)
+        and isinstance(node[1], bytes)
+        and isinstance(size, bytes)
+        and size.isdigit()
+    ):
+        raise _ImapReplyError("BODYSTRUCTURE is malformed")
     maintype, subtype = _structure_text(node[0]).lower(), _structure_text(node[1]).lower()
     if (maintype, subtype) == ("message", "rfc822"):
         # The stdlib walks into an attached message, and so does the importer.
-        return len(node) > 8 and _structure_has_attachment(node[8])
+        if len(node) < 10:
+            raise _ImapReplyError("BODYSTRUCTURE is malformed")
+        return _structure_has_attachment(node[8])
     part = Message()
     part["Content-Type"] = _structure_header(f"{maintype}/{subtype}", node[2])
     disposition_index = 9 if maintype == "text" else 8
@@ -1851,15 +1870,9 @@ def _structure_has_attachment(node: _ImapValue) -> bool:
         params = disposition[1] if len(disposition) > 1 else None
         part["Content-Disposition"] = _structure_header(_structure_text(disposition[0]), params)
     filename = _attachment_name(part)
-    size = node[6]
-    if filename is None or not isinstance(size, bytes) or not size.isdigit():
-        return False
-    # BODYSTRUCTURE gives the encoded size; base64 decodes to about 3/4 of it.
-    decoded_size = int(size)
-    if _structure_text(node[5]).lower() == "base64":
-        decoded_size = decoded_size * 3 // 4
     return (
-        0 < decoded_size <= EMAIL_ATTACHMENT_MAX_BYTES
+        filename is not None
+        and int(size) > 0
         and Path(_safe_email_filename(filename)).suffix.lower() in EMAIL_ATTACHMENT_ALLOWED_EXTS
     )
 
@@ -1885,6 +1898,13 @@ def _choose_downloads(unseen: list[int], repairs: list[int]) -> list[int]:
         newest = PER_SYNC_FETCH_LIMIT - OLDEST_UNSEEN_RESERVE
         return unseen[:OLDEST_UNSEEN_RESERVE] + unseen[-newest:]
     return sorted(unseen + repairs[: PER_SYNC_FETCH_LIMIT - len(unseen)])
+
+
+# ``(entry id, message tag)`` of known rows whose downloaded message held no
+# file ``_save_email_attachment`` accepts (over the size cap, empty). The answer
+# depends only on the message bytes, so this process never downloads them again;
+# without it an over-cap file would be downloaded on every pass in its window.
+_UNSAVEABLE_REPAIRS: Final[set[tuple[int, str]]] = set()
 
 
 @dataclass
@@ -1918,7 +1938,9 @@ class _MailboxSync:
         repairs: list[int] = []
         header_items = f"BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS ({_SYNC_HEADER_FIELDS})]"
         for page in batched(_search_uids(self.conn, since), HEADER_FETCH_CHUNK):
-            for uid, header, record in self._fetch(folder, page, header_items, _SYNC_HEADER_KEY):
+            for uid, header, record in self._fetch(
+                folder, page, header_items, _SYNC_HEADER_KEY, structure=True
+            ):
                 try:
                     headers = stdlib_email.message_from_bytes(header)
                     _msg_id, tag = _message_identity(headers)
@@ -1934,8 +1956,10 @@ class _MailboxSync:
                     self.skipped += 1
                     if _apply_recipient_backfill(row, headers):
                         self.db.commit()
-                    if not row.attachment_paths and _structure_has_attachment(
-                        record.get(b"BODYSTRUCTURE")
+                    if (
+                        not row.attachment_paths
+                        and (row.id, tag) not in _UNSAVEABLE_REPAIRS
+                        and _structure_has_attachment(record[b"BODYSTRUCTURE"])
                     ):
                         repairs.append(uid)
                 except Exception as e:
@@ -1958,9 +1982,20 @@ class _MailboxSync:
                 self._store(msg, msg_id=msg_id, tag=tag, direction=direction)
 
     def _fetch(
-        self, folder: str, uids: tuple[int, ...], items: str, key: bytes
+        self,
+        folder: str,
+        uids: tuple[int, ...],
+        items: str,
+        key: bytes,
+        *,
+        structure: bool = False,
     ) -> list[tuple[int, bytes, _FetchRecord]]:
-        """``(uid, bytes of *key*, record)`` per message; report a refused or partial reply."""
+        """``(uid, bytes of *key*, record)`` per complete record.
+
+        A refused reply, or a record that is missing, NIL or truncated (no
+        message bytes, or no BODYSTRUCTURE when *structure* was asked for), is
+        reported. Headers may be empty for a headerless message; a message never is.
+        """
         try:
             records = _uid_fetch(self.conn, uids, items)
         except _ImapReplyError as e:
@@ -1969,9 +2004,12 @@ class _MailboxSync:
         found: list[tuple[int, bytes, _FetchRecord]] = []
         for uid in uids:
             record = records.get(uid, {})
-            value = record.get(key, [])  # absent or a list: not a usable reply
-            if not isinstance(value, list):
-                found.append((uid, value or b"", record))
+            value = record.get(key)
+            if not isinstance(value, bytes) or (key == _SYNC_BODY_KEY and not value):
+                continue
+            if structure and not isinstance(record.get(b"BODYSTRUCTURE"), list):
+                continue
+            found.append((uid, value, record))
         if len(found) < len(uids):
             self.errors.append(
                 f"{folder}: FETCH reply missed {len(uids) - len(found)} of {len(uids)} messages"
@@ -2017,6 +2055,8 @@ class _MailboxSync:
                         if cid_map:
                             row.inline_images = {**(row.inline_images or {}), **cid_map}
                         self.db.commit()
+                    else:
+                        _UNSAVEABLE_REPAIRS.add((row.id, tag))
                 return
             entry = _build_entry(
                 msg,
