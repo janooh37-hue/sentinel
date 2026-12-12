@@ -2,18 +2,21 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState, type DragEvent 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { useTranslation } from 'react-i18next'
-import { format } from 'date-fns'
-import { ar as arLocale } from 'date-fns/locale'
-import { Pencil } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { CalendarDays, CircleCheck, Pencil } from 'lucide-react'
 import {
   api,
   apiErrorMessage,
   type DashboardLayout,
   type DashboardQuickActionConfig,
+  type DashboardSummary,
 } from '@/lib/api'
 import { AppLockContext } from '@/lib/appLockContext'
-import { Skeleton } from '@/components/ui/skeleton'
+import { siteToday } from '@/components/employees/useAttendanceAttention'
+import { approvalQueueUrl } from '@/lib/approvals'
+import { bidi } from '@/lib/bidi'
 import { WidgetEditDialog } from '@/components/dashboard/WidgetEditDialog'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import {
   AddWidgetsPanel,
@@ -32,9 +35,11 @@ import {
   rowsPerHeight,
   tierOf,
   widgetsForApi,
+  type PackedWidget,
   type QuickActionId,
   type WidgetId,
   type WidgetSize,
+  type WidgetSource,
   type ResolvedDashboardLayout,
 } from '@/lib/dashboardLayout'
 import { hijriToday } from '@/lib/hijri'
@@ -49,6 +54,7 @@ import { useWorkforceGlance } from '@/lib/workforceGlance'
 import { PullToRefresh } from '@/components/refresh/PullToRefresh'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { DashboardHeroBadges } from './DashboardHeroBadges'
+import { approvedLeaveOn, approvedLeaveEnding, summaryEmployeeName } from './widgets/peopleWidgetData'
 import { WorkforceCoverageSheet } from './widgets/WorkforceCoverageSheet'
 import { DashboardRuntimeContext } from './widgets/dashboardWidgetContext'
 import { widgetRegistry } from './widgetRegistry'
@@ -57,56 +63,39 @@ import { ScopedReporterDashboard } from './ScopedReporterDashboard'
 export type DashboardPage = 'employees' | 'services' | 'books' | 'leaves' | 'ledger' | 'settings' | 'dashboard'
 export interface DashboardPageProps { onNavigate: (page: DashboardPage) => void }
 
-interface NameLike {
-  employee_name_en: string
-  employee_name_ar: string | null
+const HOME_GROUPS = ['services', 'work', 'people', 'operations'] as const
+type HomeGroup = (typeof HOME_GROUPS)[number]
+const HOME_GROUP: Record<WidgetSource, HomeGroup> = {
+  services: 'services',
+  approvals: 'work', records: 'work', ledger: 'work',
+  employees: 'people', leaves: 'people', workforce: 'people',
+  permits: 'operations', store: 'operations', armory: 'operations',
+}
+const homeGroupOf = (id: WidgetId): HomeGroup => HOME_GROUP[widgetRegistry[id].source]
+function groupHome<T extends { id: WidgetId }>(widgets: readonly T[]) {
+  const sections: { key: string; group: HomeGroup | 'more'; widgets: T[] }[] = []
+  for (const widget of widgets) {
+    const group = homeGroupOf(widget.id)
+    const last = sections.at(-1)
+    if (last?.group === group || last?.group === 'more') {
+      last.widgets.push(widget)
+      continue
+    }
+    // Older saved layouts interleave categories. Pack the mixed tail together
+    // rather than repeating headings or stretching each small tile to a row.
+    const repeated = sections.some(section => section.group === group)
+    sections.push({ key: widget.id, group: repeated ? 'more' : group, widgets: [widget] })
+  }
+  return sections
 }
 
-function pickName(item: NameLike, isAr: boolean): string {
-  if (isAr && item.employee_name_ar) return item.employee_name_ar
-  return item.employee_name_en
-}
-
-function initialsFor(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '·'
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase()
-  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase()
-}
-
-/** Arabic family-name connectors that must stay glued to the word after them,
- *  so "آل علي" / "آل منصوري" survive shortening as one family name (not "علي"). */
-const FAMILY_CONNECTORS = new Set(['آل', 'ال', 'أبو', 'ابو', 'بن', 'ابن', 'بنت', 'عبد'])
-
-/** Shorten a full name to "First Second Family". GSSG names run 5+ tokens,
- *  which blows up the hero greeting (wraps on a phone). The family name keeps
- *  its Arabic prefix attached — in Arabic "... آل علي" is two tokens, so the
- *  bare last-token rule dropped the "آل". */
-function firstSecondFamilyName(full: string): string {
-  const parts = full.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return ''
-  // Family name = last token, plus a preceding connector token if present.
-  let famStart = parts.length - 1
-  if (famStart > 0 && FAMILY_CONNECTORS.has(parts[famStart - 1]!)) famStart -= 1
-  const family = parts.slice(famStart).join(' ')
-  const given = parts.slice(0, Math.min(2, famStart)).join(' ')
-  return given ? `${given} ${family}` : family
-}
-
-/** Time-of-day greeting bucket from the local clock. */
-function heroGreetingKey(): 'morning' | 'afternoon' | 'evening' {
-  const h = new Date().getHours()
-  if (h < 12) return 'morning'
-  if (h < 17) return 'afternoon'
-  return 'evening'
-}
-
-/** Join names with a locale-aware list conjunction ("A, B and C" / "A، B و C"). */
-function joinNames(names: string[], isAr: boolean): string {
-  if (names.length <= 1) return names[0] ?? ''
-  const sep = isAr ? '، ' : ', '
-  const and = isAr ? ' و ' : ' and '
-  return names.slice(0, -1).join(sep) + and + names[names.length - 1]
+// A new or reset Home leads with the service shortcuts, then one section per
+// group. A saved layout, including a migrated layout, keeps its own order.
+const homeDefaults = {
+  ...DEFAULT_LAYOUT,
+  widgets: widgetsForApi([...DEFAULT_LAYOUT.widgets].sort(
+    (a, b) => HOME_GROUPS.indexOf(homeGroupOf(a.id)) - HOME_GROUPS.indexOf(homeGroupOf(b.id)),
+  )),
 }
 
 export function DashboardPage(props: DashboardPageProps): React.JSX.Element {
@@ -130,8 +119,8 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
     queryFn: api.getDashboardSummary,
     staleTime: 60_000,
   })
-  const summary = summaryQuery.data
-  const approvalSummary = useApprovalSummary().data
+  const approvals = useApprovalSummary()
+  const approvalSummary = approvals.data
   const locked = useContext(AppLockContext)
   const workforce = useWorkforceGlance(capabilitiesLoading ? null : user, has, !locked)
   const layoutQuery = useQuery<DashboardLayout | null>({
@@ -139,7 +128,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
     queryFn: api.getDashboardLayout,
     enabled: Boolean(user),
   })
-  const layout = useMemo(() => resolveLayout(layoutQuery.data), [layoutQuery.data])
+  const layout = useMemo(() => layoutQuery.data ? resolveLayout(layoutQuery.data) : homeDefaults, [layoutQuery.data])
   const [draft, setDraft] = useState<ResolvedDashboardLayout | null>(null)
   const editing = draft !== null
   const activeLayout = draft ?? layout
@@ -199,14 +188,42 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
       workforceAccess: workforce.access,
     }),
   )
-  // The Armory widget is default-on only for users without a saved layout, so it waits for the
-  // stored layout instead of flashing (and querying) from the placeholder defaults.
-  const visibleWidgets = [...activeLayout.widgets]
-    .sort((a, b) => a.order - b.order)
+  // Never mount or query default widgets before a private layout is known.
+  const visibleWidgets = !editing && layoutQuery.data === undefined ? [] : activeLayout.widgets
     .filter((widget) => widget.visible && availableIds.includes(widget.id))
-    .filter((widget) => widget.id !== 'armory_exceptions' || draft !== null || !layoutQuery.isPending)
+  const showReceived = visibleWidgets.some(({ id }) => id === 'waiting_approvals')
+  const showSent = visibleWidgets.some(({ id }) => id === 'sent_approvals')
+  const queues: { to: string; label: string; count: number }[] = []
+  if (!editing && !approvals.isError && approvalSummary) {
+    if (showReceived && approvalSummary.available_received_kinds?.includes('approver') && approvalSummary.signature.count > 0) {
+      queues.push({ to: approvalQueueUrl({ tab: 'received', kind: 'sign', status: 'pending', sort: 'newest', page: 1 }), label: t('dashboard.hero.sign'), count: approvalSummary.signature.count })
+    }
+    if (showReceived && approvalSummary.available_received_kinds?.includes('reviewer') && approvalSummary.review.count > 0) {
+      queues.push({ to: approvalQueueUrl({ tab: 'received', kind: 'review', status: 'pending', sort: 'newest', page: 1 }), label: t('dashboard.hero.review'), count: approvalSummary.review.count })
+    }
+    if (showSent && approvalSummary.can_view_sent && approvalSummary.returned_count > 0) {
+      queues.push({ to: approvalQueueUrl({ tab: 'sent', status: 'returned', sort: 'newest', page: 1 }), label: t('dashboard.hero.revise'), count: approvalSummary.returned_count })
+    }
+  }
+  const queuesClear = !editing && !approvals.isError && approvalSummary !== undefined && (showReceived || showSent) && queues.length === 0
+  const assignmentsError = approvals.isError && !approvalSummary && !showSent && activeLayout.widgets.some(({ id, visible }) => visible && id === 'waiting_approvals')
+  const leaveSummary = has('leaves.view') && !summaryQuery.isError && summaryQuery.data?.totals.on_leave_today != null ? summaryQuery.data : null
+  const leaveError = has('leaves.view') && summaryQuery.isError
+  const showNext = queues.length > 0 || queuesClear || assignmentsError || leaveSummary !== null || leaveError
   const cols = isMobile ? 2 : activeLayout.canvas_width === 'wide' ? 6 : 4
-  const packed = packLayout(visibleWidgets, cols)
+  // A two-row empty queue would otherwise inherit two full rows of its
+  // neighbours. Pack it as a summary without changing the user's saved size.
+  const boardWidgets = editing ? visibleWidgets : visibleWidgets.map((widget) => {
+    if (widget.size === 'L' && (
+      (widget.id === 'waiting_approvals' && approvalSummary?.actionable_count === 0) ||
+      (widget.id === 'on_leave_today' && summaryQuery.data?.on_leave_today.length === 0)
+    )) return { id: widget.id, size: 'M' as const }
+    return widget
+  })
+  const editPlaced = editing ? packLayout(boardWidgets, cols).placed : []
+  const sections = editing ? [] : groupHome(boardWidgets).map(({ key, group, widgets }) => ({
+    key, group, placed: packLayout(widgets, cols).placed,
+  }))
   const catalog = availableIds.map((id) => ({
     id,
     title: t(widgetRegistry[id].titleKey),
@@ -225,18 +242,10 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
     isQuickActionAllowed(item.id, has),
   )
   const coverageOperationalDate = workforce.operationalDate ?? ''
-  const welcomeName = useMemo(() => {
-    if (!identity?.linked) return null
-    const full = isAr && identity.name_ar ? identity.name_ar : identity.name_en
-    return full ? firstSecondFamilyName(full) : null
-  }, [identity, isAr])
-  const heroReturners = useMemo<HeroReturner[]>(
-    () =>
-      has('leaves.view') ? (summary?.upcoming_leave_ends ?? [])
-        .filter((row) => row.days_remaining <= 0)
-        .map((row) => ({ name: pickName(row, isAr), employee_id: row.employee_id })) : [],
-    [summary, isAr, has],
-  )
+  const welcomeName = identity?.linked && ((isAr && identity.name_ar) || identity.name_en)
+  const today = siteToday()
+  const date = new Date(`${today}T12:00:00`)
+  const hijri = hijriToday()
 
   const changeSize = (id: WidgetId, size: WidgetSize) => {
     setDraft((current) =>
@@ -311,9 +320,76 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
     setQuickActionsDialogOpen(false)
   }
 
+  const renderWidget = (box: PackedWidget, index: number) => {
+    const id = box.id as WidgetId
+    const { Component, titleKey } = widgetRegistry[id]
+    const title = t(titleKey)
+    const widget = visibleWidgets.find((item) => item.id === id)!
+    return (
+      <article
+        key={id}
+        data-widget-id={id}
+        aria-label={title}
+        className={`relative min-w-0 bg-surface ${
+          editing ? 'flex min-h-0 flex-col overflow-hidden rounded-lg ring-1 ring-border-strong' : ''
+        }`}
+        style={{
+          gridColumn: `${box.c + 1} / span ${box.w}`,
+          gridRow: `${box.r + 1} / span ${box.h}`,
+        }}
+        onDragOver={allowDrop}
+        onDrop={(event) => dropWidget(event, id)}
+      >
+        {editing && (
+          <WidgetControls
+            item={widget}
+            title={title}
+            atStart={index === 0}
+            atEnd={index === visibleWidgets.length - 1}
+            isSaving={updateLayout.isPending}
+            onSize={(size) => changeSize(id, size)}
+            onMove={(direction) => moveRelative(id, index, direction)}
+            onRemove={() => removeWidget(id)}
+            onEditTiles={
+              id === 'quick_actions'
+                ? () => setQuickActionsDialogOpen(true)
+                : undefined
+            }
+          />
+        )}
+        <div
+          className={editing ? 'pointer-events-none min-h-0 flex-1 overflow-hidden' : undefined}
+          inert={editing}
+        >
+          <DashboardRuntimeContext.Provider
+            value={{
+              layout: activeLayout,
+              editing,
+              has,
+              onNavigate,
+              onOpenCoverage: () => setCoverageOpen(true),
+              box: { w: box.w, h: box.h, cols },
+            }}
+          >
+            <Component tier={tierOf(box.w, box.h)} rows={rowsPerHeight(box.h)} />
+          </DashboardRuntimeContext.Provider>
+        </div>
+      </article>
+    )
+  }
+  const gridStyle = { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: editing ? '9.25rem' : 'max-content' }
+  const hasQueueRow = queues.length > 0 || queuesClear || assignmentsError
+  const leave = leaveError ? (
+    <DashboardAlert className="my-1 flex-1" message={t('dashboard.hero.leaveError')} onRetry={summaryQuery.refetch} />
+  ) : leaveSummary ? (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+      <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <LeaveEvents summary={leaveSummary} today={today} />
+    </div>
+  ) : null
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
-      <h1 className="sr-only">{t('nav.dashboard')}</h1>
       <div className="min-h-0 flex-1">
         <PullToRefresh scrollerClassName={editing ? 'max-sm:scroll-pb-32' : ''}>
           <div
@@ -323,50 +399,84 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
               activeLayout.canvas_width === 'wide' ? '' : 'mx-auto max-w-[1180px]'
             }`}
           >
-            <DashboardHero
-              name={welcomeName}
-              isAr={isAr}
-              isLoading={summaryQuery.isPending}
-              welcomeGuest={t('dashboard.welcomeBackGuest')}
-              staffOnSite={summary?.totals.present_today ?? null}
-              onLeaveToday={has('leaves.view') ? summary?.totals.on_leave_today ?? null : null}
-              returnersToday={heroReturners}
-              upcomingThisWeek={has('leaves.view') ? summary?.upcoming_leave_ends.length ?? 0 : 0}
-              onReviewLeaves={() => onNavigate('leaves')}
-              badges={(
-                <DashboardHeroBadges
-                  isAr={isAr}
-                  accountId={user?.id}
-                  dutyState={workforce.dutyState}
-                  crews={workforce.snapshot?.current_shift.crews}
-                />
-              )}
-            />
-            <div className="mb-3.5 flex items-center justify-between gap-2">
-              <h3 className="text-lg font-semibold tracking-tight text-foreground">
-                {t('dashboard.myWidgets')}
-              </h3>
-              <div className="flex items-center gap-2">
-                <RefreshButton />
-                <button
-                  ref={customizeRef}
-                  type="button"
-                  aria-expanded={editing}
-                  disabled={editing || !user || layoutQuery.isPending}
-                  onClick={() => setDraft(structuredClone(layout))}
-                  className="inline-flex items-center gap-1.5 rounded-sm text-[0.85em] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                >
-                  {t('dashboard.customize.action')}
-                  <Pencil className="size-3.5" aria-hidden />
-                </button>
+            <header className="mb-5 space-y-3 md:mb-7 md:space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                <h1 className="min-w-0 text-2xl font-semibold leading-tight tracking-tight text-foreground [overflow-wrap:anywhere] md:text-[1.75rem]">
+                  {welcomeName ? t('dashboard.welcomeBack', { name: bidi(welcomeName) }) : t('dashboard.welcomeBackGuest')}
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm leading-relaxed text-muted-foreground">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <time dateTime={today} className="font-medium text-foreground">{date.toLocaleDateString(isAr ? 'ar-AE' : 'en-GB', {
+                      weekday: 'long', day: 'numeric', month: 'long', numberingSystem: 'latn',
+                    })}</time>
+                    {hijri && <bdi dir="rtl" lang="ar">{hijri}</bdi>}
+                  </div>
+                  <DashboardHeroBadges
+                    isAr={isAr}
+                    accountId={user?.id}
+                    dutyState={workforce.dutyState}
+                    crews={workforce.snapshot?.current_shift.crews}
+                  />
+                </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1 max-md:[&>button]:min-h-11 max-md:[&>button]:min-w-11">
+                  <RefreshButton />
+                  <button
+                    ref={customizeRef}
+                    type="button"
+                    aria-expanded={editing}
+                    aria-label={t('dashboard.customize.action')}
+                    disabled={editing || !user || layoutQuery.data === undefined}
+                    onClick={() => setDraft(structuredClone(layout))}
+                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-2 text-sm font-medium text-primary-text hover:bg-surface-tinted disabled:opacity-50"
+                  >
+                    <Pencil className="size-4" aria-hidden />
+                    <span className="hidden sm:inline">{t('dashboard.customize.action')}</span>
+                  </button>
+                </div>
               </div>
-            </div>
+              {showNext && (
+                <section
+                  aria-labelledby="dashboard-next-title"
+                  className="overflow-hidden rounded-lg border border-border-strong border-s-4 border-s-primary bg-surface shadow-sm"
+                >
+                  <div className="flex flex-col gap-2 px-3 py-3 sm:px-4 md:flex-row md:items-center md:gap-5">
+                    <h2 id="dashboard-next-title" className="shrink-0 text-[0.9375rem] font-semibold text-foreground md:min-w-32">
+                      {t('dashboard.hero.nextTitle')}
+                    </h2>
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+                      {hasQueueRow ? <div className="contents">
+                      {queues.map((queue) => <WorkLink key={queue.to} {...queue} />)}
+                      {queuesClear && (
+                        <p className="flex min-h-9 items-center gap-2 text-sm text-foreground">
+                          <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
+                          {t('dashboard.hero.clear')}
+                        </p>
+                      )}
+                      {assignmentsError && (
+                        <DashboardAlert message={t('dashboard.hero.assignmentsError')} onRetry={approvals.refetch} />
+                      )}
+                      </div> : leave}
+                    </div>
+                  </div>
+                  {hasQueueRow && leave && (
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-hairline px-3 py-1.5 text-sm sm:px-4">
+                      {leave}
+                    </div>
+                  )}
+                </section>
+              )}
+              {layoutQuery.isError && (
+                <DashboardAlert message={t('dashboard.customize.loadError')} onRetry={layoutQuery.refetch} />
+              )}
+            </header>
             {editing && (
               <Sheet open={addWidgetsOpen} onOpenChange={setAddWidgetsOpen}>
                 <CustomizeBanner
                   width={activeLayout.canvas_width ?? 'compact'}
                   onWidth={(width) => setDraft({ ...activeLayout, canvas_width: width })}
-                  onReset={() => setDraft(structuredClone(DEFAULT_LAYOUT))}
+                  onReset={() => setDraft(structuredClone(homeDefaults))}
                   onCancel={closeCustomize}
                   isSaving={updateLayout.isPending}
                   onSave={saveLayout}
@@ -396,69 +506,26 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
                 ref={boardRef}
                 data-testid="widget-grid"
                 data-columns={cols}
-                className="grid w-full min-w-0 flex-1 gap-2.5 sm:gap-3.5"
-                style={{
-                  gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                  gridAutoRows: isMobile ? 'minmax(9.25rem, auto)' : '9.25rem',
-                }}
+                aria-busy={layoutQuery.isPending}
+                className={editing ? 'grid w-full min-w-0 flex-1 gap-3' : 'flex w-full min-w-0 flex-1 flex-col gap-6 empty:hidden md:gap-8'}
+                style={editing ? gridStyle : undefined}
               >
-                {packed.placed.map((box, index) => {
-                  const id = box.id as WidgetId
-                  const { Component, titleKey } = widgetRegistry[id]
-                  const title = t(titleKey)
-                  const widget = visibleWidgets.find((item) => item.id === id)!
+                {editing ? editPlaced.map(renderWidget) : sections.map(({ key, group, placed }) => {
+                  const grid = (
+                    <div className="grid gap-px overflow-clip rounded-lg border border-border-strong bg-border shadow-sm" style={gridStyle}>
+                      {placed.map(renderWidget)}
+                    </div>
+                  )
+                  // A lone widget is already named by its own header.
+                  if (placed.length < 2) return <div key={key} data-home-group={group}>{grid}</div>
                   return (
-                    <article
-                      key={id}
-                      data-widget-id={id}
-                      aria-label={title}
-                      className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl ${
-                        editing ? 'ring-1 ring-border-strong' : ''
-                      }`}
-                      style={{
-                        gridColumn: `${box.c + 1} / span ${box.w}`,
-                        gridRow: `${box.r + 1} / span ${box.h}`,
-                      }}
-                      onDragOver={allowDrop}
-                      onDrop={(event) => dropWidget(event, id)}
-                    >
-                      {editing && (
-                        <WidgetControls
-                          item={widget}
-                          title={title}
-                          atStart={index === 0}
-                          atEnd={index === visibleWidgets.length - 1}
-                          isSaving={updateLayout.isPending}
-                          onSize={(size) => changeSize(id, size)}
-                          onMove={(direction) => moveRelative(id, index, direction)}
-                          onRemove={() => removeWidget(id)}
-                          onEditTiles={
-                            id === 'quick_actions'
-                              ? () => setQuickActionsDialogOpen(true)
-                              : undefined
-                          }
-                        />
-                      )}
-                      <div
-                        className={`min-h-0 flex-1 overflow-hidden ${
-                          editing ? 'pointer-events-none' : ''
-                        }`}
-                        inert={editing}
-                      >
-                        <DashboardRuntimeContext.Provider
-                          value={{
-                            layout: activeLayout,
-                            editing,
-                            has,
-                            onNavigate,
-                            onOpenCoverage: () => setCoverageOpen(true),
-                            box: { w: box.w, h: box.h, cols },
-                          }}
-                        >
-                          <Component tier={tierOf(box.w, box.h)} rows={rowsPerHeight(box.h)} />
-                        </DashboardRuntimeContext.Provider>
-                      </div>
-                    </article>
+                    <section key={key} data-home-group={group} aria-labelledby={`dashboard-group-${key}`}>
+                      <h2 id={`dashboard-group-${key}`} className="mb-2.5 flex items-center gap-2 text-[0.9375rem] font-semibold text-foreground">
+                        <span aria-hidden className="h-4 w-1 shrink-0 rounded-full bg-primary" />
+                        {t(`dashboard.groups.${group}`)}
+                      </h2>
+                      {grid}
+                    </section>
                   )
                 })}
               </div>
@@ -499,187 +566,48 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
   )
 }
 
-interface HeroReturner {
-  name: string
-  employee_id: string
-}
-
-interface DashboardHeroProps {
-  name: string | null
-  isAr: boolean
-  isLoading: boolean
-  welcomeGuest: string
-  staffOnSite: number | null
-  onLeaveToday: number | null
-  returnersToday: HeroReturner[]
-  upcomingThisWeek: number
-  onReviewLeaves: () => void
-  badges: React.ReactNode
-}
-
-/**
- * Event-led dashboard hero. Beyond the greeting + name it surfaces the single
- * most relevant "today" signal in an insight line. The priority order in the
- * design spec is overdue forms → new joiners → returners → exits → calm; only
- * the **returners-from-leave** branch and the **calm fallback** are wired here
- * because they're the events the existing summary endpoint actually carries.
- * Joiner / overdue / pending-approval events are deferred until the backend
- * exposes them, rather than inventing API fields the dashboard doesn't have.
- */
-function DashboardHero({
-  name,
-  isAr,
-  isLoading,
-  welcomeGuest,
-  staffOnSite,
-  onLeaveToday,
-  returnersToday,
-  upcomingThisWeek,
-  onReviewLeaves,
-  badges,
-}: DashboardHeroProps): React.JSX.Element {
-  const { t } = useTranslation()
-
-  const headline = name ? t('dashboard.welcomeBack', { name }) : welcomeGuest
-  const greeting = t(`dashboard.greeting.${heroGreetingKey()}`)
-  const gregorian = format(new Date(), 'EEE, dd MMM', { locale: isAr ? arLocale : undefined })
-  const hijri = hijriToday()
-
-  const link = (label: string) => (
-    <button
-      type="button"
-      onClick={onReviewLeaves}
-      className="cursor-pointer rounded-sm font-medium text-white/95 underline decoration-white/40 underline-offset-2 transition-colors hover:decoration-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-    >
-      {label}
-    </button>
-  )
-
-  let insight: React.ReactNode
-  if (onLeaveToday == null || staffOnSite == null) {
-    insight = null
-  } else if (returnersToday.length === 0) {
-    insight = (
-      <span>
-        {t('dashboard.hero.calm', { n: staffOnSite })}
-        {upcomingThisWeek > 0 && ` ${t('dashboard.hero.calmUpcoming', { n: upcomingThisWeek })}`}
-      </span>
-    )
-  } else {
-    const n = returnersToday.length
-    const verb = n === 1 ? t('dashboard.hero.returnsSingle') : t('dashboard.hero.returnPlural')
-    let lead: React.ReactNode
-    if (n === 1) {
-      lead = <b className="font-medium text-white/95">{returnersToday[0]!.name}</b>
-    } else if (n <= 3) {
-      const firsts = returnersToday.map((r) => r.name.split(/\s+/)[0]!)
-      lead = <b className="font-medium text-white/95">{joinNames(firsts, isAr)}</b>
-    } else {
-      lead = (
-        <b className="font-medium text-white/95">{t('dashboard.hero.peopleCount', { n })}</b>
-      )
-    }
-    insight = (
-      <>
-        <HeroAvatars returners={returnersToday} />
-        <span>
-          {lead} {verb}.{' '}
-          {n >= 4 ? link(t('dashboard.hero.seeAll')) : link(t('dashboard.hero.reviewLeave'))}
-        </span>
-      </>
-    )
-  }
-
+function WorkLink({ to, label, count }: { to: string; label: string; count: number }) {
   return (
-    <div
-      className="anim-fade-up relative mb-4 flex min-h-0 flex-col gap-4 overflow-hidden rounded-2xl px-4 py-4 md:mb-6 md:min-h-[150px] md:flex-row md:items-stretch md:gap-5 md:px-8 md:py-6"
-      style={{ background: 'var(--hero-grad)', animationDelay: '0ms' }}
-    >
-      {/* Bottom depth gradient */}
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-transparent to-black/[0.18]"
-      />
+    <Link to={to} className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary-hover md:min-h-9">
+      {label}{' '}
+      <bdi dir="ltr" className="min-w-6 rounded-full bg-primary-foreground px-1.5 text-center text-primary tabular-nums">{count}</bdi>
+    </Link>
+  )
+}
 
-      <div className="relative z-[1] flex min-w-0 flex-1 flex-col gap-2 text-white">
-        <span className="text-[0.68em] font-medium uppercase tracking-[0.08em] text-white/60">
-          {greeting}
-        </span>
-        {isLoading && !name ? (
-          <Skeleton className="h-7 w-72 max-w-full bg-white/20" />
-        ) : (
-          <h2 className="m-0 text-[1.2em] font-semibold leading-tight tracking-tight [hyphens:none] [overflow-wrap:anywhere] [word-break:keep-all] md:text-[1.5em]">{headline}</h2>
-        )}
-
-        {/* Date + status strip */}
-        <div className="flex flex-wrap items-center gap-2.5 text-[0.72em] text-white/85">
-          <span className="inline-flex items-center gap-2 font-mono text-white/90">
-            {gregorian}
-            {hijri && (
-              <>
-                <span aria-hidden className="text-white/30">·</span>
-                <span
-                  dir="rtl"
-                  className="text-white/55"
-                  style={{ fontFamily: 'var(--font-arabic)' }}
-                >
-                  {hijri}
+function LeaveEvents({ summary, today }: { summary: DashboardSummary; today: string }) {
+  const { t, i18n } = useTranslation()
+  const upcoming = summary.upcoming_leave_ends
+  const ending = upcoming.filter((item) => item.days_remaining === 0)
+  const link = 'inline-flex min-h-11 min-w-0 flex-wrap items-center gap-x-1.5 rounded-sm text-primary-text hover:underline md:min-h-9'
+  return (
+    <>
+      <Link to={approvedLeaveOn(today)} className={link}>
+        {t('dashboard.hero.approvedToday')}{' '}
+        <bdi dir="ltr" className="font-semibold tabular-nums">{summary.on_leave_today.length}</bdi>
+      </Link>
+      {ending.length > 0 ? (
+        <Link to={approvedLeaveEnding(today, today)} className={link}>
+          {t('dashboard.hero.endingToday')}{' '}
+          <bdi dir="ltr" className="font-semibold tabular-nums">{ending.length}</bdi>{' '}
+          {ending.length <= 3 && (
+            <span className="text-foreground [overflow-wrap:anywhere]">
+              {ending.map((item, index) => (
+                <span key={item.leave_id}>
+                  {index > 0 && (i18n.language.startsWith('ar') ? '، ' : ', ')}
+                  <bdi>{summaryEmployeeName(item, i18n.language)}</bdi>
                 </span>
-              </>
-            )}
-          </span>
-          {onLeaveToday != null && (onLeaveToday > 0 ? (
-            <button
-              type="button"
-              onClick={onReviewLeaves}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 py-1 font-medium text-white/90 transition-colors hover:bg-white/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-            >
-              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-              <span className="font-mono font-semibold tabular-nums text-white">{onLeaveToday}</span>
-              {t('dashboard.hero.onLeaveChip')}
-            </button>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 py-1 font-medium text-white/90">
-              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-              {t('dashboard.hero.allPresent')}
+              ))}
             </span>
-          ))}
-        </div>
-
-        {badges}
-
-        {/* Insight line — verbose secondary context; hidden on phones to keep
-            the hero compact (the on-leave chip + leave section cards below
-            carry the same signal). */}
-        <div className="hidden flex-wrap items-center gap-2 text-[0.78em] leading-relaxed text-white/80 md:flex">
-          {insight}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** Overlapping initials avatars for the hero insight cluster. Shows up to 3
- *  then collapses the rest into a "+N" chip. Decorative (aria-hidden). */
-function HeroAvatars({ returners }: { returners: HeroReturner[] }): React.JSX.Element {
-  const shown = returners.slice(0, 3)
-  const extra = returners.length - shown.length
-  return (
-    <span aria-hidden className="me-1 inline-flex shrink-0 items-center">
-      {shown.map((r) => (
-        <span
-          key={r.employee_id}
-          className="-ms-2.5 inline-flex h-[26px] w-[26px] items-center justify-center rounded-full border-2 border-[#0d2845] bg-white/[0.18] font-mono text-[0.62em] font-semibold text-white shadow-sm first:ms-0"
-        >
-          {initialsFor(r.name)}
-        </span>
-      ))}
-      {extra > 0 && (
-        <span className="-ms-2.5 inline-flex h-[26px] w-[26px] items-center justify-center rounded-full border-2 border-[#0d2845] bg-white/[0.05] font-mono text-[0.62em] font-semibold text-white/85 shadow-sm">
-          +{extra}
-        </span>
+          )}
+        </Link>
+      ) : upcoming.length > 0 && (
+        <Link to={approvedLeaveEnding(today)} className={link}>
+          {t('dashboard.hero.endingSoon')}{' '}
+          <bdi dir="ltr" className="font-semibold tabular-nums">{upcoming.length}</bdi>
+        </Link>
       )}
-    </span>
+    </>
   )
 }
 

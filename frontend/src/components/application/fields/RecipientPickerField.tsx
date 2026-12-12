@@ -9,7 +9,8 @@
  * Sends `recipient_id` (number | null) as the form value.
  */
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
+import { usePickerList } from './usePickerList'
 import { Controller, useFormContext } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -33,10 +34,8 @@ export function RecipientPickerField({
   const isAr = i18n.language.startsWith('ar')
   const label = isAr ? label_ar : label_en
 
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
+  const { query, open, setQuery, close, listboxId, option, input } = usePickerList()
   const [managerOpen, setManagerOpen] = useState(false)
-  const listboxId = useId()
 
   const {
     control,
@@ -60,7 +59,7 @@ export function RecipientPickerField({
       api.createRecipient({ name: recipientName }),
     onSuccess: (created) => {
       void qc.invalidateQueries({ queryKey: ['general-book', 'recipients'] })
-      toast.success(isAr ? 'تمت إضافة المستلم' : 'Recipient added')
+      toast.success(t('application.recipientAdded'))
       return created
     },
     onError: (e: Error) => toast.error(apiErrorMessage(e)),
@@ -117,17 +116,8 @@ export function RecipientPickerField({
                   className="flex h-9 w-full rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
                   placeholder={t('application.searchRecipients')}
                   value={open ? query : (selected ? displayName(selected) : '')}
-                  onFocus={() => {
-                    setOpen(true)
-                    setQuery('')
-                  }}
-                  onBlur={() => {
-                    // Delay so click on option registers first
-                    setTimeout(() => {
-                      setOpen(false)
-                    }, 200)
-                  }}
-                  onChange={(e) => setQuery(e.target.value)}
+                  ref={field.ref}
+                  {...input}
                 />
                 {open && (
                   <div
@@ -151,11 +141,11 @@ export function RecipientPickerField({
                             type="button"
                             role="option"
                             aria-selected={field.value === r.id}
-                            className="flex w-full flex-col px-3 py-1.5 text-start text-sm hover:bg-muted focus-visible:bg-muted"
-                            onMouseDown={() => {
+                            {...option(String(r.id))}
+                            className="flex min-h-11 w-full flex-col justify-center px-3 py-1.5 text-start text-sm hover:bg-surface-tinted data-[active=true]:bg-primary-soft"
+                            onClick={() => {
                               field.onChange(r.id)
-                              setOpen(false)
-                              setQuery('')
+                              close()
                             }}
                           >
                             <span>{displayName(r)}</span>
@@ -172,11 +162,11 @@ export function RecipientPickerField({
                             type="button"
                             role="option"
                             aria-selected={false}
-                            className="flex w-full items-center gap-1.5 px-3 py-1.5 text-start text-sm text-primary hover:bg-muted focus-visible:bg-muted"
-                            onMouseDown={async () => {
+                            {...option('add')}
+                            className="flex min-h-11 w-full items-center gap-1.5 px-3 py-1.5 text-start text-sm text-primary-text hover:bg-surface-tinted data-[active=true]:bg-primary-soft"
+                            onClick={async () => {
                               const trimmed = query.trim()
-                              setOpen(false)
-                              setQuery('')
+                              close()
                               try {
                                 const created = await createMut.mutateAsync(trimmed)
                                 field.onChange(created.id)
@@ -187,9 +177,7 @@ export function RecipientPickerField({
                           >
                             <span aria-hidden>+</span>
                             <span>
-                              {isAr
-                                ? `إضافة "${query.trim()}"`
-                                : `Add "${query.trim()}"`}
+                              {t('application.addNamedRecipient', { name: query.trim() })}
                             </span>
                           </button>
                           </CapabilityGate>
@@ -210,7 +198,7 @@ export function RecipientPickerField({
                     field.onChange(null)
                     setQuery('')
                   }}
-                  aria-label={isAr ? 'مسح المستلم' : 'Clear recipient'}
+                  aria-label={t('application.clearRecipient')}
                 >
                   ×
                 </Button>

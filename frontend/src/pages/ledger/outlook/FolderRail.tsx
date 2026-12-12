@@ -24,7 +24,8 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, SquarePen } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 import { api } from '@/lib/api'
 import { useIdentity } from '@/lib/useIdentity'
@@ -124,29 +125,18 @@ export function FolderRail({ header, activeView, onSelectView, onNewEmail, allMa
         {!collapsed && <span>{t('ledger.outlook.collapseFolders')}</span>}
       </button>
 
-      {/* ＋ New email — opens a new blank compose (Phase 6). */}
-      <button
-        type="button"
-        onClick={() => onNewEmail?.()}
-        aria-label={t('ledger.outlook.newEmail')}
-        title={collapsed ? t('ledger.outlook.newEmail') : undefined}
-        className={cn(
-          'mb-2.5 flex w-full items-center gap-2.5 rounded-md bg-info px-2.5 py-2 text-start text-[0.82em] font-semibold text-white transition-colors hover:bg-info/90 active:translate-y-px',
-          collapsed ? 'justify-center px-0' : 'justify-start',
-        )}
-      >
-        <span
-          className="grid h-[26px] w-[26px] flex-none place-items-center rounded-sm bg-white/20 text-[1.05em] font-bold leading-none"
-          aria-hidden
+      {onNewEmail && (
+        <Button
+          type="button"
+          onClick={onNewEmail}
+          aria-label={t('ledger.outlook.newEmail')}
+          title={collapsed ? t('ledger.outlook.newEmail') : undefined}
+          className={cn('mb-2.5 w-full shrink-0 bg-surface text-foreground hover:bg-surface-tinted', collapsed ? 'px-0' : 'justify-start')}
         >
-          ＋
-        </span>
-        {!collapsed && (
-          <span className="min-w-0 flex-1 truncate text-start" dir="auto">
-            {t('ledger.outlook.newEmail')}
-          </span>
-        )}
-      </button>
+          <SquarePen className="h-4 w-4 shrink-0" aria-hidden />
+          {!collapsed && <span className="truncate">{t('ledger.outlook.newEmail')}</span>}
+        </Button>
+      )}
 
       {/* Account header — the signed-in user (name + status dot + email). */}
       <div className={cn('flex items-center gap-2 px-2 py-0.5 text-[0.75em] text-rail-faint', collapsed && 'justify-center px-0')}>
@@ -256,7 +246,7 @@ export function FolderButton({ icon, label, active, badge, count, collapsed, onC
       aria-label={collapsed ? label : count != null || badge != null ? `${label} ${count ?? badge}` : undefined}
       title={collapsed ? label : undefined}
       className={cn(
-        'flex min-w-0 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-[0.82em] transition-colors',
+        'flex min-w-0 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-start text-sm transition-colors pointer-coarse:min-h-11',
         collapsed && 'justify-center px-0',
         active ? 'bg-rail-3 font-semibold text-white' : 'text-rail-text hover:bg-rail-2',
       )}

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { WidgetFrame, WIDGET_SUPPORT } from '@/components/dashboard/WidgetFrame'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -67,10 +68,7 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
   return (
     <WidgetFrame title={t('dashboard.widgets.workforce_pulse.title')}>
       {accessQuery.isError || snapshotQuery.isError ? (
-        <div className="flex min-h-0 flex-col gap-2" role="alert">
-          <p className="text-[0.75em] text-muted-foreground">{t('common.loadError')}</p>
-          <button type="button" className={actionClass} onClick={() => void (accessQuery.isError ? accessQuery.refetch() : snapshotQuery.refetch())}>{t('common.retry')}</button>
-        </div>
+        <DashboardAlert compact message={t('common.loadError')} onRetry={() => accessQuery.isError ? accessQuery.refetch() : snapshotQuery.refetch()} />
       ) : loading ? (
         <div className="space-y-2" aria-label={t('common.loading')}>
           <Skeleton className="h-7 w-1/2" />

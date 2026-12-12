@@ -2,14 +2,8 @@
  * ApplicationPage — document generation tab (TAMM vocabulary).
  *
  * Two views driven by `selectedTemplate`:
- *   - null  → Services gallery: a centered home-screen grid of emoji tiles,
- *             one per form template, with a search box above it.
- *   - set   → Form detail: a `‹ Services` back button + the picked form's
- *             emoji and title, then the existing field/preview flow.
- *
- * Picking a tile (or arriving at `/services/<slug>`) animates the form panel in with a
- * 420ms out-expo expand; the back button returns to the gallery with the same
- * motion. Both honour `prefers-reduced-motion`.
+ *   - null  → Searchable service directory, grouped by task.
+ *   - set   → Form detail and document review.
  *
  * State machine:
  *   - selectedTemplate → triggers field schema fetch
@@ -27,18 +21,22 @@
  *   - ?mode=upload → Inmate Conduct Violations opens on "import a signed paper violation"
  *   - ?group=<id> → gallery opened inside that service folder (see serviceGroups.ts)
  *
+ * The directory lists every folder; each folder header collapses or expands it,
+ * remembered per account (serviceGroupCollapse.ts). Search lists every match.
+ *
  * The RHF useForm instance is reset whenever the selected template changes.
  */
 
 import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Eye, Info, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft } from 'lucide-react'
 import { toast } from '@/lib/toast'
+import { searchKey } from '@/lib/searchKey'
 
 import { effectiveNotify, notifyEmployeeField } from '@/lib/notifyChoice'
 import { shouldShowNotifyToggle } from './notifyToggle'
@@ -47,6 +45,7 @@ import { savedGenerationFromJob, type SavedGeneration } from './savedGeneration'
 import { ApprovedViolationUpload } from './ApprovedViolationUpload'
 import { InmateViolationGroupPicker } from './InmateViolationGroupPicker'
 import { StatisticsTab } from './statistics/StatisticsTab'
+import { parseMonthKey } from './statistics/registerModel'
 import { InmateReporterApplication } from './InmateReporterApplication'
 import { FleetReporterApplication } from './FleetReporterApplication'
 import { scopedRoleOf } from '@/lib/scopedRole'
@@ -115,6 +114,7 @@ import {
   OTHER_GROUP_ID,
   SERVICE_GROUPS,
 } from './serviceGroups'
+import { setServiceGroupCollapsed, useCollapsedServiceGroups } from './serviceGroupCollapse'
 import {
   nowHM,
   restoreThenSeedResignationDate,
@@ -136,6 +136,25 @@ interface GalleryTile {
   basketCount?: number
   hasCode?: boolean
   onSelect: () => void
+}
+
+// Search vocabulary, not display labels. Index it only for permitted destinations.
+const taskTerms: Record<string, string> = {
+  'General Book': 'letter correspondence memo word كتاب خطاب مراسلة مذكرة',
+  Report: 'incident word تقرير واقعة',
+  'Leave Application Form': 'vacation annual sick medical certificate إجازة سنوية مرضية شهادة طبية',
+  'Duty Resumption Form': 'return to work back from leave مباشرة عودة من إجازة',
+  'Salary Transfer Request': 'bank account iban حساب بنكي آيبان',
+  'Employee Clearance Form': 'end of service offboarding إخلاء طرف نهاية الخدمة',
+  'Employee Performance Appraisal Form': 'evaluation review تقييم الأداء',
+  'Material Request Form': 'supplies stock store طلب مواد مخزن مستلزمات',
+  'Material Request Form (Arabic)': 'supplies stock store طلب مواد مخزن مستلزمات',
+  'UAE ID Release List': 'emirates identity بطاقة الهوية الإماراتية',
+  [EMPLOYEE_ABSENCE_ID]: 'absent absence no show غياب موظف',
+  [NATIONAL_SERVICE_ID]: 'national service خدمة وطنية',
+  [DUTY_LOCATIONS_ID]: 'post transfer duty location نقل تغيير موقع العمل',
+  [INMATE_IMPORT_SIGNED_ID]: 'upload import approved signed paper violation scan رفع إدراج مخالفة موقعة معتمدة',
+  [INMATE_MONTHLY_STATS_ID]: 'monthly statistics register violations report سجل إحصائيات شهري مخالفات',
 }
 
 /** Services printed on an English or an Arabic paper: one gallery tile, and a
@@ -171,15 +190,11 @@ const WIDE_FIELD_TYPES = new Set([
   'inmates_table',
 ])
 
-/** Pick the form-detail max-width track from the field set:
- *   - A4 ribbon (arabic_rich_full)         → max-w-5xl
- *   - table/grid forms (clearance, items…) → max-w-4xl
- *   - plain forms                          → max-w-2xl (readable measure) */
 function formWidthClass(fields: readonly TemplateField[] | undefined): string {
-  if (!fields) return 'mx-auto w-full max-w-2xl'
-  if (fields.some((f) => f.type === 'arabic_rich_full')) return 'mx-auto w-full max-w-5xl'
-  if (fields.some((f) => WIDE_FIELD_TYPES.has(f.type))) return 'mx-auto w-full max-w-4xl'
-  return 'mx-auto w-full max-w-2xl'
+  if (fields?.some((field) => field.type === 'arabic_rich_full' || WIDE_FIELD_TYPES.has(field.type))) {
+    return 'max-w-5xl'
+  }
+  return 'max-w-3xl'
 }
 
 export function ApplicationPage(): React.JSX.Element {
@@ -193,10 +208,35 @@ export function ApplicationPage(): React.JSX.Element {
 }
 
 function StandardApplicationPage(): React.JSX.Element {
+  const { slug } = useParams()
+  const [params] = useSearchParams()
+  const [sequence, setSequence] = useState(0)
+
+  // Keep local drafts across paper switches, not after leaving Services.
+  useEffect(() => {
+    let armed = false
+    const id = window.setTimeout(() => { armed = true }, 0)
+    return () => {
+      window.clearTimeout(id)
+      if (armed) clearAllDrafts()
+    }
+  }, [])
+
+  // A new destination or employee gets its own form, upload callbacks and jobs.
+  return (
+    <ServiceWorkspace
+      key={JSON.stringify([slug, params.get('employee_id'), sequence])}
+      restart={() => setSequence((value) => value + 1)}
+    />
+  )
+}
+
+function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
-  const scoped = scopedRoleOf(useContext(AuthContext)?.user) !== null
+  const operator = useContext(AuthContext)?.user
+  const scoped = scopedRoleOf(operator) !== null
 
   // Per-template email-basket counts → the marker on each gallery tile.
   const { baskets } = useEmailBasket()
@@ -229,6 +269,9 @@ function StandardApplicationPage(): React.JSX.Element {
   // committed save so it regenerates a NEW version under the same ref. The API
   // authorizes the book; the URL only selects it.
   const [reviseParam, setReviseParam] = useSearchParam('revise')
+  const [initialRevision, setInitialRevision] = useState(reviseParam)
+  // Interface language is a default for a new paper, never a command to replace it.
+  const [preferArabicPaper] = useState(isAr && !reviseParam)
   const reviseBookId = /^\d+$/.test(reviseParam) ? Number(reviseParam) : null
   useEffect(() => {
     if (pendingInjection || pendingAttachment) {
@@ -239,11 +282,10 @@ function StandardApplicationPage(): React.JSX.Element {
   }, [])
 
   const { slug } = useParams<{ slug?: string }>()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const employeeIdFromUrl = searchParams.get('employee_id')
 
   // Page state
-  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null)
   const [selectedEmployee, setSelectedEmployee] = useState<string | null>(
     employeeIdFromUrl,
   )
@@ -255,10 +297,16 @@ function StandardApplicationPage(): React.JSX.Element {
   const [previewJobStatus, setPreviewJobStatus] =
     useState<JobStatusResponse['status'] | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [previewChanged, setPreviewChanged] = useState(false)
+  const [saveComplete, setSaveComplete] = useState(false)
+  const [review, setReview] = useState<DocumentGenerateRequest | null>(null)
+  const [previewRevision, setPreviewRevision] = useState<number | null>(null)
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
   const [query, setQuery] = useSearchParam('q')
-  // Folder currently open in the gallery (no value = the folder grid). Pushed so Back
-  // from a service returns to the folder the user came from.
+  // A group link narrows the directory. Search always covers all services.
   const [groupId, setGroupId] = useSearchParam('group', { push: true })
+  const collapsedGroups = useCollapsedServiceGroups(operator?.id)
   // General Book: classification code selected by the picker. Required for
   // every ref-allocating submit (both body modes); null only while unpicked.
   const [pickedClassificationCode, setClassificationCode] = useState<string | null>(null)
@@ -291,15 +339,10 @@ function StandardApplicationPage(): React.JSX.Element {
   const [lastSaved, setLastSaved] = useState<
     (SavedGeneration & { notification?: NotificationChoice }) | null
   >(null)
-  const requestedInmateMode: 'stats' | 'upload' | null =
-    slug === 'inmate_conduct_violations' &&
-    (searchParams.get('mode') === 'stats' || searchParams.get('mode') === 'upload')
-      ? (searchParams.get('mode') as 'stats' | 'upload')
-      : null
-  const hydratedStatsNavigationRef = useRef<string | null>(null)
-  const [inmateEntryMode, setInmateEntryMode] = useState<InmateEntryMode>('create')
-  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false)
-  const [approvedImport, setApprovedImport] = useState<ApprovedViolationImportRead | null>(null)
+  useEffect(() => {
+    if (initialRevision !== reviseParam && !saveComplete) restart()
+  }, [initialRevision, reviseParam, restart, saveComplete])
+  const [approvedImport, setApprovedImport] = useState<(ApprovedViolationImportRead & { reportMonth: string }) | null>(null)
   const [approvedImportBusy, setApprovedImportBusy] = useState(false)
   const approvedImportSuccessRef = useRef<HTMLHeadingElement | null>(null)
 
@@ -332,11 +375,47 @@ function StandardApplicationPage(): React.JSX.Element {
     [allTemplates, has],
   )
 
+  const selectedTemplate = slug && !capabilitiesLoading ? resolveTemplateIdFromSlug(slug, templates) : null
+  const selectedMeta = templates.find((tpl) => tpl.id === selectedTemplate) ?? null
+  const isAdminCategory = selectedMeta?.category === 'admin'
+  const isInmateService = selectedTemplate === 'Inmate Conduct Violations'
+  const mode = searchParams.get('mode')
+  const inmateEntryMode: InmateEntryMode = isInmateService && mode === 'stats' && has('books.view')
+    ? 'stats'
+    : isInmateService && mode === 'upload' ? 'upload' : 'create'
+  const statsMonth = searchParams.get('stats_month') ?? ''
+  const currentMonth = todayIso().slice(0, 7)
+
+  const switchEntryMode = (next: InmateEntryMode): void => {
+    if (approvedImportBusy || next === inmateEntryMode) return
+    const params = new URLSearchParams(searchParams)
+    params.delete('tab')
+    if (next === 'create') params.delete('mode')
+    else params.set('mode', next)
+    if (next === 'stats') params.set('stats_month', approvedImport?.reportMonth ?? currentMonth)
+    else params.delete('stats_month')
+    setApprovedImport(null)
+    setSearchParams(params, { replace: true })
+  }
+
+  useEffect(() => {
+    if (!isInmateService || approvedImportBusy) return
+    const canonicalMode = inmateEntryMode === 'create' ? null : inmateEntryMode
+    const month = inmateEntryMode === 'stats' ? (parseMonthKey(statsMonth) ? statsMonth : currentMonth) : null
+    if (mode === canonicalMode && searchParams.get('stats_month') === month) return
+    const params = new URLSearchParams(searchParams)
+    if (canonicalMode) params.set('mode', canonicalMode)
+    else params.delete('mode')
+    if (month) params.set('stats_month', month)
+    else params.delete('stats_month')
+    setSearchParams(params, { replace: true })
+  }, [approvedImportBusy, currentMonth, inmateEntryMode, isInmateService, mode, searchParams, setSearchParams, statsMonth])
+
   // Employee data for basket item — dedupes with EmployeeHeader's query.
   const employeeQuery = useQuery({
     queryKey: ['employee-lookup', selectedEmployee],
     queryFn: () => api.getEmployeeLookup(selectedEmployee as string),
-    enabled: !scoped && !!selectedEmployee,
+    enabled: !scoped && !!selectedEmployee && !!selectedMeta && !isAdminCategory,
     staleTime: 5 * 60 * 1000,
   })
 
@@ -365,7 +444,6 @@ function StandardApplicationPage(): React.JSX.Element {
     )
     schema.needs_manager = false
   }
-  const selectedMeta = templates.find((tpl) => tpl.id === selectedTemplate) ?? null
   const messageTemplates = useMessageTemplates()
   const draftVariants = useDraftVariants()
   // Template tabs exist only for users who may edit them (see the permissions skill).
@@ -428,21 +506,29 @@ function StandardApplicationPage(): React.JSX.Element {
   // programmatic resets (template switch, restore, post-save clear) can't
   // resurrect a draft that clearDraft just removed.
   const attachmentsDirtyRef = useRef(false)
+  const invalidateReview = useCallback(() => {
+    if (!activeJobId || previewJobStatus === 'queued') return
+    setPreviewChanged(previewJobStatus === 'done' && !saveComplete)
+    setActiveJobId(null)
+    setPreviewJobStatus(null)
+    setLastSaved(null)
+    setSaveComplete(false)
+    setReview(null)
+    setNotifyChoice(null)
+    setNotifyDefault(undefined)
+  }, [activeJobId, previewJobStatus, saveComplete])
   const handleAttachmentsChange = useCallback((next: AttachmentsState) => {
     attachmentsDirtyRef.current = true
+    invalidateReview()
     setAttachmentsState(next)
-  }, [])
-  // Admin-category templates (e.g. General Book) have no employee binding —
-  // the backend allows employee_id=null for them, so we hide the picker entirely
-  // and don't gate Generate on a selection. See document_service.generate_document.
-  const isAdminCategory = selectedMeta?.category === 'admin'
-  const isInmateService = selectedTemplate === 'Inmate Conduct Violations'
+  }, [invalidateReview])
   // General Book — the only form carrying the rich Arabic body editor. Its
   // classification picker is REQUIRED: every book (rich-editor or Word) takes
   // its ref from the classified register (1/{tab}/GSSG/{serial}).
   const isGeneralBookForm = !!schema?.fields.some((f) => f.type === 'arabic_rich_full') && selectedTemplate !== 'Report'
   // Report: body authored in Word, with finish/discard on the Word session page.
   const isReportForm = selectedTemplate === 'Report'
+  const startsWord = isReportForm || (isGeneralBookForm && bodyMode === 'word')
 
   // Build Zod schema + RHF instance
   const zodSchema = schema ? buildZodSchema(schema.fields, t) : null
@@ -452,8 +538,14 @@ function StandardApplicationPage(): React.JSX.Element {
     defaultValues: {},
   })
 
-  const currentFormValues = form.watch()
-  const leaveType = currentFormValues.leave_type as string | undefined
+  // Form edits include programmatic setValue calls (scan, table and date helpers).
+  useEffect(() => {
+    if (!activeJobId || activeTab !== 'fields') return
+    const subscription = form.watch(() => invalidateReview())
+    return () => subscription.unsubscribe()
+  }, [activeJobId, activeTab, form, invalidateReview])
+
+  const leaveType = form.watch('leave_type') as string | undefined
   const visibleSlots = useMemo(
     () => visibleAttachmentSlots(attachmentSlots, leaveType),
     [attachmentSlots, leaveType],
@@ -510,17 +602,25 @@ function StandardApplicationPage(): React.JSX.Element {
   // The mounted preview owns the save notice; handleJobDone resolves it.
   const generateMutation = useMutation({
     mutationFn: (body: DocumentGenerateRequest) => api.generateDocument(body),
-    onSuccess: (resp) => {
+    onSuccess: (resp, payload) => {
+      if (!payload.commit) {
+        setReview(payload)
+        setPreviewRevision(reviseBookId)
+      }
       setActiveJobId(resp.job_id)
       // New job → preview tab is not yet "done"; the Save button on the
       // Preview tab stays disabled until JobStatus reports a successful
       // render.
       setPreviewJobStatus('queued')
+      setPreviewChanged(false)
+      setSaveComplete(false)
       setLastSaved(null)
       setActiveTab('preview')
       setSubmitError(null)
     },
     onError: (err) => {
+      pendingCommitRef.current = false
+      pendingNotificationRef.current = undefined
       if (err instanceof ApiError && err.code === 'LEAVE_ALREADY_ISSUED') {
         const ref = String(err.details.ref_number ?? '')
         const message = t('application.leaveAlreadyIssuedNoRef')
@@ -558,12 +658,14 @@ function StandardApplicationPage(): React.JSX.Element {
     },
   })
 
-  // Build the generation payload from current form values. Separated from the
-  // submit handler so Preview + Save share the exact same transformation.
-  const buildPayload = (
-    values: Record<string, unknown>,
-    commit: boolean,
-  ): DocumentGenerateRequest | null => {
+  const busy = uploading || generateMutation.isPending || wordSessionMutation.isPending || previewJobStatus === 'queued'
+  const failedQuery = [schemaQuery, reviseBookQuery, reviseFieldsQuery].find((query) => query.isError)
+  const awaitingRevision = reviseBookId !== null && !reviseFields
+  useEffect(() => {
+    if (activeTab === 'preview') reviewHeading.current?.focus()
+  }, [activeTab, activeJobId])
+
+  const buildPayload = (values: Record<string, unknown>): DocumentGenerateRequest | null => {
     if (!selectedTemplate) return null
 
     // Extract manager_id and submitter_id from field values
@@ -624,7 +726,7 @@ function StandardApplicationPage(): React.JSX.Element {
       submitter_id: scoped ? undefined : submitterId ?? undefined,
       embed_signature:
         Object.keys(embedSignature).length > 0 ? embedSignature : undefined,
-      commit,
+      commit: false,
       // Per-book notify choice — only when the switch is shown, and then only when
       // it departs from the event default (or the default is unknown); omitted,
       // the backend applies the default.
@@ -633,7 +735,7 @@ function StandardApplicationPage(): React.JSX.Element {
       // Revise mode: only the committed save regenerates a new version under
       // the existing book's ref (the backend requires commit=True for it). A
       // scoped author's preview carries it too: it authorizes that preview.
-      revise_of_book_id: commit || scopedRevise ? reviseBookId ?? undefined : undefined,
+      revise_of_book_id: scopedRevise ? reviseBookId ?? undefined : undefined,
       // Revise mode keeps the book's level server-side; state stays 'general' there.
       confidentiality,
       // General Book: the classification drives the classified-register ref.
@@ -641,11 +743,30 @@ function StandardApplicationPage(): React.JSX.Element {
     }
   }
 
-  const notifyPayload = showNotifyPreview
-    ? buildPayload(currentFormValues, false)
-    : null
+  const notifyPayload = showNotifyPreview ? review : null
 
-  const submitWithCommit = (commit: boolean) => {
+  // Save the validated document we actually previewed. The notification choice
+  // is made at review time, and revision authorization is required on commit.
+  const handleSave = (): void => {
+    if (busy || saveComplete || !review || previewRevision !== reviseBookId || previewJobStatus !== 'done' || missingSlotKeys.length) return
+    if (isGeneralBookForm && classificationCode == null) {
+      setSubmitError(t('books.word.classificationRequired'))
+      setActiveTab('fields')
+      return
+    }
+    pendingCommitRef.current = true
+    pendingNotificationRef.current = showNotifyEmployee
+      ? notifyEmployee ? 'enabled' : 'skipped'
+      : undefined
+    generateMutation.mutate({
+      ...review,
+      commit: true,
+      revise_of_book_id: reviseBookId ?? undefined,
+      notify_employee: showNotifyEmployee ? notifyEmployeeField(notifyChoice, notifyDefault) : undefined,
+    })
+  }
+
+  const submitForm = () => {
     // General Book Word mode: the create needs only classification + subject —
     // it must NOT route through form.handleSubmit, whose Zod schema belongs to
     // the editor path (it validates fields Word mode never renders, and a
@@ -655,13 +776,15 @@ function StandardApplicationPage(): React.JSX.Element {
       return (e?: React.BaseSyntheticEvent) => {
         e?.preventDefault()
         if (classificationCode == null) {
-          toast.error(t('books.word.classificationRequired'))
+          document.getElementById('classification_code')?.focus()
+          setSubmitError(t('books.word.classificationRequired'))
           return
         }
         const values = form.getValues() as Record<string, unknown>
         const subject = typeof values['subject'] === 'string' ? values['subject'].trim() : ''
         if (!subject) {
-          toast.error(t('books.word.subjectRequired'))
+          form.setError('subject', { message: t('books.word.subjectRequired') }, { shouldFocus: true })
+          setSubmitError(t('books.word.subjectRequired'))
           return
         }
         if (missingSlotKeys.length > 0) {
@@ -721,32 +844,14 @@ function StandardApplicationPage(): React.JSX.Element {
         return
       }
 
-      // General Book: the classification drives the ref (1/{tab}/GSSG/{serial})
-      // — the editor path allocates on commit, so gate the committed submit.
-      // Preview (commit=false) stays open so drafting isn't blocked.
-      if (isGeneralBookForm && classificationCode == null && commit) {
-        toast.error(t('books.word.classificationRequired'))
-        return
-      }
-
-      const payload = buildPayload(values, commit)
+      const payload = buildPayload(values)
       if (!payload) return
-      if (pendingCommitToastRef.current !== undefined) {
-        toast.dismiss(pendingCommitToastRef.current)
-        pendingCommitToastRef.current = undefined
-      }
-      pendingCommitRef.current = commit
-      if (commit) {
-        pendingNotificationRef.current = showNotifyEmployee
-          ? notifyEmployee ? 'enabled' : 'skipped'
-          : undefined
-      }
+      pendingCommitRef.current = false
       generateMutation.mutate(payload)
     })
   }
 
-  const handlePreview = submitWithCommit(false)
-  const handleSave = submitWithCommit(true)
+  const handlePreview = submitForm()
 
   // JobStatus calls this with the final job payload once polling resolves.
   // Save-mode toasts the new ref + clears the draft; preview-mode is silent
@@ -767,6 +872,10 @@ function StandardApplicationPage(): React.JSX.Element {
         }
         return
       }
+      if (!pendingCommitRef.current && !job.documents?.length) {
+        setPreviewJobStatus('failed')
+        return
+      }
       const saved = savedGenerationFromJob(job)
       void qc.invalidateQueries({ queryKey: ['books'] })
       // A generated superseding leave removes the absence days it covers.
@@ -780,6 +889,7 @@ function StandardApplicationPage(): React.JSX.Element {
             year: 'numeric',
             month: 'short',
             day: 'numeric',
+            numberingSystem: 'latn',
           })
         toast.warning(
           t('absences.overwritten', {
@@ -794,6 +904,7 @@ function StandardApplicationPage(): React.JSX.Element {
         void qc.invalidateQueries({ queryKey: ['absence-register'] })
       }
       if (pendingCommitRef.current && selectedTemplate) {
+        setSaveComplete(true)
         if (saved) {
           setLastSaved({ ...saved, notification: pendingNotificationRef.current })
           toast.success(t('application.toast.saved'), { id: pendingCommitToastRef.current, reference: saved.ref })
@@ -818,67 +929,14 @@ function StandardApplicationPage(): React.JSX.Element {
         // is back to approval_state="none", so threading revise_of_book_id on a
         // SECOND save would hit the BOOK_NOT_REVISABLE guard. Clear it now (only
         // for committed saves, not previews) so subsequent saves behave normally.
-        if (saved) setReviseParam(null)
+        if (saved && reviseBookId !== null) {
+          setInitialRevision('')
+          setReviseParam(null)
+        }
       }
     },
-    [qc, selectedTemplate, t, i18n.language, setReviseParam],
+    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId],
   )
-
-  const handleSelectTemplate = useCallback((id: string) => {
-    setSelectedTemplate(id)
-    // Seed from localStorage so a reload mid-draft restores the form.
-    // The actual values are applied by the effect below (after the schema
-    // arrives so RHF doesn't reject keys for unmounted fields).
-    form.reset({})
-    attachmentsDirtyRef.current = false
-    setAttachmentsState(emptyAttachmentsState())
-    setActiveJobId(null)
-    setPreviewJobStatus(null)
-    setLastSaved(null)
-    setInmateEntryMode('create')
-    setMobileDetailsOpen(false)
-    setApprovedImport(null)
-    pendingNotificationRef.current = undefined
-    // Per-book notify switch is not remembered — each newly-picked form starts at its default.
-    setNotifyChoice(null)
-    setNotifyDefault(undefined)
-    setSubmitError(null)
-    setClassificationCode(null)
-    setConfidentiality('general')
-    // M5: General Book is Word-only; the editor toggle is hidden. Reset to
-    // 'word' (not 'editor') or the form flips back to HugeRTE on every re-pick.
-    setBodyMode('word')
-    setTemplateName(null)
-  }, [form])
-
-  // The shell stays mounted on same-path bell navigation. Hydrate each register
-  // navigation (including the same URL again), not only the initial page mount.
-  // Keep the canonical form parameter so reloads retain the statistics service.
-  useEffect(() => {
-    if (
-      requestedInmateMode === null ||
-      capabilitiesLoading ||
-      approvedImportBusy ||
-      hydratedStatsNavigationRef.current === location.key
-    ) {
-      return
-    }
-    const id = resolveTemplateIdFromSlug('inmate_conduct_violations', templates)
-    if (!id) return
-    hydratedStatsNavigationRef.current = location.key
-    if (selectedTemplate !== id) handleSelectTemplate(id)
-    setInmateEntryMode(requestedInmateMode === 'stats' && !has('books.view') ? 'create' : requestedInmateMode)
-    setApprovedImport(null)
-  }, [
-    requestedInmateMode,
-    capabilitiesLoading,
-    approvedImportBusy,
-    location.key,
-    templates,
-    selectedTemplate,
-    handleSelectTemplate,
-    has,
-  ])
 
   // Restore the draft once the template + schema-query are in hand. Running
   // after the schema query resolves means RHF's defaultValues machinery is
@@ -889,7 +947,7 @@ function StandardApplicationPage(): React.JSX.Element {
 
   const reviseAppliedRef = useRef(false)
   useEffect(() => {
-    if (!selectedTemplate || !schemaReady) return
+    if (!selectedTemplate || !schemaReady || saveComplete) return
     // In revise mode the version snapshot is authoritative — apply it once the
     // schema is ready (fields registered) and don't fall through to a stale
     // localStorage draft. `reviseFields` is a dep so a snapshot that resolves
@@ -901,14 +959,21 @@ function StandardApplicationPage(): React.JSX.Element {
       }
       return
     }
-    const draft = loadDraft(selectedTemplate)
+    const saved = pendingAttachment || pendingInjection ? null : loadDraft(selectedTemplate)
+    const draft = saved?.__ownerId != null && saved.__ownerId !== operator?.id ? null : saved
+    // A picker selection has no URL parameter. Only resume it for the same
+    // operator; an explicit employee link or an incoming scan always wins.
+    const resumeEmployee = !selectedEmployee && !isAdminCategory && !scoped && operator &&
+      draft?.__ownerId === operator.id && typeof draft.__employeeId === 'string'
+      ? draft.__employeeId : null
+    if (resumeEmployee) setSelectedEmployee(resumeEmployee)
     let base: AttachmentsState | null = null
     let restoredValues: Record<string, unknown> | null = null
-    if (draft) {
-      // The draft payload carries the attachments state under a reserved
-      // `__attachments` key (spec §6: a refresh keeps staged tokens). Split
-      // it out before resetting RHF so the form never sees the blob.
+    if (draft && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
+      // Metadata is not part of the document's fields.
       const { __attachments, ...values } = draft
+      delete values.__employeeId
+      delete values.__ownerId
       restoredValues = values
       base = parseAttachmentsState(__attachments)
       if (base) attachmentsDirtyRef.current = false
@@ -946,21 +1011,21 @@ function StandardApplicationPage(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTemplate, schemaReady, reviseFields])
 
-  // Persist form values on every change, debounced. Skip when no template is
-  // selected (gallery view) or when the schema hasn't loaded yet (writing
-  // empty `{}` would clobber any pre-existing draft). The attachments state
-  // rides the same draft blob under `__attachments` — it is a dep, so an
-  // attach/remove re-runs the effect and persists the merged payload too
-  // (the immediate `persist` call below covers that path; the restore effect
-  // above runs first on mount, so we never save over an unread draft).
+  // Never overwrite an unread draft while loading a schema or revising a record.
+  const draftTemplate = schemaReady && reviseBookId === null && !lastSaved ? selectedTemplate : null
+  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null) => {
+    if (!draftTemplate) return
+    saveDraft(draftTemplate, {
+      ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
+    })
+  }, [draftTemplate, operator?.id, attachmentsState])
+
   useEffect(() => {
-    if (!selectedTemplate || !schemaReady) return
+    if (!draftTemplate) return
     let timer: number | undefined
     const persist = (values: Record<string, unknown>): void => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        saveDraft(selectedTemplate, { ...values, __attachments: attachmentsState })
-      }, 400)
+      timer = window.setTimeout(() => writeDraft(values, selectedEmployee), 400)
     }
     const subscription = form.watch((values) => {
       persist(values as Record<string, unknown>)
@@ -975,95 +1040,36 @@ function StandardApplicationPage(): React.JSX.Element {
       window.clearTimeout(timer)
       subscription.unsubscribe()
     }
-  }, [selectedTemplate, schemaReady, form, attachmentsState])
+  }, [draftTemplate, form, selectedEmployee, writeDraft])
 
-  // Leaving the Services page discards in-progress form autosaves so a returning
-  // visit starts fresh (no stale typed-but-unsaved input). Explicitly-saved drafts
-  // live in Records (DB), not localStorage, so they're unaffected. The deferred
-  // flag skips React 18 StrictMode's throwaway-mount cleanup, which would
-  // otherwise wipe a draft the restore effect just applied.
-  useEffect(() => {
-    let armed = false
-    const id = window.setTimeout(() => {
-      armed = true
-    }, 0)
-    return () => {
-      window.clearTimeout(id)
-      if (armed) clearAllDrafts()
+  const handleSelectEmployee = (id: string | null): void => {
+    if (id === selectedEmployee) return
+    if (selectedEmployee && selectedTemplate) {
+      clearDraft(selectedTemplate)
+      const params = new URLSearchParams(searchParams)
+      if (id) params.set('employee_id', id)
+      else params.delete('employee_id')
+      params.delete('tab')
+      setSearchParams(params, { replace: true })
+      if (id === employeeIdFromUrl) restart()
+    } else {
+      // The first pick is not a form field. Save the current values with it
+      // before changing the selection cancels any pending field autosave.
+      writeDraft(form.getValues(), id)
+      setSelectedEmployee(id)
     }
-  }, [])
+  }
 
-  const handleSelectEmployee = useCallback((id: string | null) => {
-    setSelectedEmployee(id)
-  }, [])
-
-  // Clear the picked form back to the gallery state. Applied when the URL
-  // leaves a service (back button, Ctrl+N, browser Back).
-  const resetToGallery = useCallback(() => {
-    if (approvedImportBusy) return
-    form.reset({})
-    setSelectedTemplate(null)
-    attachmentsDirtyRef.current = false
-    setAttachmentsState(emptyAttachmentsState())
-    setActiveJobId(null)
-    setPreviewJobStatus(null)
-    setLastSaved(null)
-    setInmateEntryMode('create')
-    setMobileDetailsOpen(false)
-    setApprovedImport(null)
-    pendingNotificationRef.current = undefined
-    // Per-book notify switch is not remembered — each newly-picked form starts at its default.
-    setNotifyChoice(null)
-    setNotifyDefault(undefined)
-    setSubmitError(null)
-    setClassificationCode(null)
-    setConfidentiality('general')
-    // M5: General Book is Word-only — reset to 'word', not 'editor' (see above).
-    setBodyMode('word')
-    setTemplateName(null)
-  }, [approvedImportBusy, form])
-
-  // The URL owns which service is open: every navigation (tile, Back, bell,
-  // direct load) lands here. The monthly register is selected by its own effect.
+  const redirectToArabicPaper = paperChoice && selectedTemplate === paperChoice.en && preferArabicPaper && searchParams.get('paper') !== 'en'
+    ? paperChoice.ar : null
+  const redirectToGallery = !!slug && !capabilitiesLoading && templatesQuery.isSuccess && !selectedTemplate
   useEffect(() => {
-    if (requestedInmateMode !== null || capabilitiesLoading || templates.length === 0) return
-    const id = slug ? resolveTemplateIdFromSlug(slug, templates) : null
-    if (slug && !id) {
+    if (redirectToGallery) {
       navigate('/services', { replace: true })
-      return
+    } else if (redirectToArabicPaper) {
+      navigate({ pathname: serviceHref(redirectToArabicPaper), search: location.search }, { replace: true })
     }
-    if (id === selectedTemplate) return
-    // A two-paper service opens on the UI language's paper, unless the user is
-    // switching from its other paper, revising a book, or the link asks for the
-    // English paper explicitly (?paper=en, e.g. the Store's HQ material request).
-    const pair = PAPER_LANGUAGES.find((p) => p.en === id)
-    if (
-      pair &&
-      isAr &&
-      reviseBookId === null &&
-      searchParams.get('paper') !== 'en' &&
-      selectedTemplate !== pair.ar &&
-      templates.some((tpl) => tpl.id === pair.ar)
-    ) {
-      navigate({ pathname: serviceHref(pair.ar), search: location.search }, { replace: true })
-      return
-    }
-    if (id) handleSelectTemplate(id)
-    else resetToGallery()
-  }, [
-    requestedInmateMode,
-    capabilitiesLoading,
-    templates,
-    slug,
-    selectedTemplate,
-    isAr,
-    reviseBookId,
-    location.search,
-    searchParams,
-    handleSelectTemplate,
-    resetToGallery,
-    navigate,
-  ])
+  }, [redirectToGallery, redirectToArabicPaper, location.search, navigate])
 
   const openService = useCallback(
     (id: string) => {
@@ -1092,18 +1098,27 @@ function StandardApplicationPage(): React.JSX.Element {
         (target?.fields ?? []).filter((f) => f.id in values).map((f) => [f.id, values[f.id]]),
       )
       saveDraft(id, { ...loadDraft(id), ...shared, __attachments: attachmentsState })
-      navigate({ pathname: serviceHref(id), search: location.search }, { replace: true })
+      const params = new URLSearchParams(searchParams)
+      params.delete('tab')
+      if (id === paperChoice?.en) params.set('paper', 'en')
+      else params.delete('paper')
+      navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true })
     },
-    [selectedTemplate, qc, form, attachmentsState, navigate, location.search],
+    [selectedTemplate, qc, form, attachmentsState, navigate, searchParams, paperChoice],
   )
   const openGallery = useCallback(() => {
-    if (!approvedImportBusy) navigate('/services')
-  }, [approvedImportBusy, navigate])
+    if (!approvedImportBusy && !busy) navigate('/services')
+  }, [approvedImportBusy, busy, navigate])
 
   // Ctrl+N — clear and pick again from the gallery.
   useShortcutAction('newItem', openGallery)
 
   const previewTabLabel = t('application.tabs.preview')
+  const workspaceWidth = !selectedTemplate || activeTab !== 'fields' || inmateEntryMode !== 'create'
+    ? 'max-w-[1320px]'
+    : formWidthClass(schema?.fields)
+  const errors = form.formState.errors
+  const invalidFields = schema?.fields.filter((field) => errors[field.id]) ?? []
   // A two-paper service is titled by its English entry's catalog name.
   const titleMeta =
     (paperPair && templates.find((tpl) => tpl.id === paperPair.en)) || selectedMeta
@@ -1115,14 +1130,13 @@ function StandardApplicationPage(): React.JSX.Element {
   // Gallery tiles: the Arabic paper of a two-paper service hides behind its
   // English tile (when both are allowed) and is reached through the form's tab.
   const galleryTemplates = useMemo(
-    () =>
-      templates.filter(
+    () => selectedTemplate ? [] : templates.filter(
         (tpl) =>
           !PAPER_LANGUAGES.some(
             (p) => p.ar === tpl.id && templates.some((other) => other.id === p.en),
           ),
       ),
-    [templates],
+    [templates, selectedTemplate],
   )
 
   // Every tile the user can open, by id. Synthetic tiles (record shortcuts and the
@@ -1170,7 +1184,7 @@ function StandardApplicationPage(): React.JSX.Element {
     tileMap.set(tpl.id, {
       id: tpl.id,
       name,
-      searchText: `${tpl.name_en} ${tpl.name_ar} ${tpl.id}`,
+      searchText: `${tpl.name_en} ${tpl.name_ar} ${tpl.id} ${tpl.form_number ?? ''} ${serviceHref(tpl.id).split('/').pop()}`,
       category: t(`application.formList.${tpl.category}`),
       emoji: emojiForTemplate(tpl.id),
       artwork: artworkForTemplate(tpl.id),
@@ -1200,20 +1214,13 @@ function StandardApplicationPage(): React.JSX.Element {
           category: t('application.formList.admin'),
           emoji: '📊',
           artwork: 'inmate-monthly-statistics',
-          onSelect: () => navigate(`${inmateHref}?mode=stats`),
+          onSelect: () => navigate(`${inmateHref}?mode=stats&stats_month=${currentMonth}`),
         })
       }
     }
   }
 
-  // Search is global: while the box has text, results ignore the folders.
-  const searchQuery = query.trim().toLowerCase()
-  const searching = searchQuery !== ''
-  const searchTiles = [...tileMap.values()].filter((tile) =>
-    tile.searchText.toLowerCase().includes(searchQuery),
-  )
-
-  // Folders: configured groups with at least one openable tile, then an "Other"
+  // Configured groups with at least one openable tile, then an "Other"
   // folder for any tile no group lists so a new service is never invisible.
   const galleryGroups = SERVICE_GROUPS.map((g) => ({
     id: g.id,
@@ -1226,121 +1233,108 @@ function StandardApplicationPage(): React.JSX.Element {
     galleryGroups.push({ id: OTHER_GROUP_ID, icon: OTHER_GROUP_ICON, tiles: ungroupedTiles })
   }
   const activeGroup = galleryGroups.find((g) => g.id === groupId) ?? null
-  const galleryGridCls =
-    'grid grid-cols-2 gap-3 [grid-auto-rows:1fr] sm:grid-cols-3 lg:grid-cols-4'
-  const renderTile = (tile: GalleryTile): React.JSX.Element => (
-    <ServiceCell
-      key={tile.id}
-      name={tile.name}
-      category={tile.category}
-      emoji={tile.emoji}
-      artwork={tile.artwork}
-      basketCount={tile.basketCount}
-      hasCode={tile.hasCode}
-      onSelect={tile.onSelect}
-    />
-  )
+  const terms = searchKey(query).split(/\s+/).filter(Boolean)
+  const searching = terms.length > 0
+  const results = searching
+    ? galleryGroups.flatMap((group) => group.tiles.filter((tile) => {
+        const text = searchKey(`${tile.searchText} ${taskTerms[tile.id] ?? ''} ${tile.category} ${t(`application.serviceGroups.${group.id}`)}`)
+        return terms.every((term) => text.includes(term))
+      }))
+    : activeGroup?.tiles
+  const renderTile = (tile: GalleryTile) => <ServiceCell key={tile.id} {...tile} />
+
+  // Do not expose a transient directory or the wrong language form while the
+  // router replaces a denied or language-neutral destination.
+  if (redirectToGallery || redirectToArabicPaper) {
+    return <p role="status" className="p-6 text-sm text-muted-foreground">{t('common.loading')}</p>
+  }
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
-      <h1 className="sr-only">{t('nav.services')}</h1>
-      <div className="mx-auto w-full max-w-[1320px] flex-1 px-3 pb-10 pt-3 sm:px-8 sm:pt-6">
+      <div className={`mx-auto w-full flex-1 px-3 pb-10 pt-3 sm:px-6 sm:pt-5 ${workspaceWidth}`}>
         {selectedTemplate === null ? (
           /* ───────────────── Services gallery ───────────────── */
-          <div className="anim-fade-up" key="gallery">
-            <header className="mb-3 sm:mb-5">
-              <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground rtl:normal-case rtl:tracking-normal sm:block">
-                {t('application.eyebrow')}
+          <div key="gallery">
+            <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-baseline gap-3">
+                <h1 className="text-2xl font-bold text-foreground">{t('application.servicesTitle')}</h1>
+                {!templatesQuery.isLoading && !templatesQuery.isError && !capabilitiesLoading && (
+                  <span role="status" className="text-sm tabular-nums text-muted-foreground">
+                    {t('application.groupCount', { count: results?.length ?? tileMap.size })}
+                  </span>
+                )}
               </div>
-              <h2 className="text-[1.35em] font-bold tracking-tight text-foreground sm:mt-1 sm:text-[1.7em]">
-                {t('application.servicesTitle')}
-              </h2>
-              <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
-                {t('application.meta', { count: galleryTemplates.length })}
-              </div>
-            </header>
-
-            <div className="w-full">
-              {/* Search */}
-              <label className="mb-4 flex items-center gap-2.5 rounded-2xl bg-surface px-3.5 py-2.5 ring-1 ring-hairline focus-within:ring-2 focus-within:ring-primary sm:mb-6 sm:px-4">
-                <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
+              <label className="relative w-full sm:max-w-md">
+                <Search className="pointer-events-none absolute start-3 top-3.5 size-4 text-muted-foreground" aria-hidden />
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t('application.searchServices')}
                   aria-label={t('application.searchServices')}
-                  className="w-full bg-transparent text-[0.92em] text-foreground outline-none placeholder:text-faint"
+                  className="h-11 w-full rounded-md border bg-surface pe-3 ps-10 text-sm text-foreground placeholder:text-muted-foreground"
                 />
               </label>
-
-              {/* Grid / loading / empty — full-width card rail per the design
-                  system (components-service-tile.html): 2/3/4 columns that fill
-                  the available width, equal-height rows, descriptive sub-line. */}
-              {templatesQuery.isError ? (
-                <p className="py-12 text-center text-[0.86em] text-accent">
-                  {t('application.pickerLoadError')}
-                </p>
-              ) : templatesQuery.isLoading ? (
-                <div className="grid grid-cols-2 gap-3 [grid-auto-rows:1fr] sm:grid-cols-3 lg:grid-cols-4">
-                  {Array.from({ length: 16 }).map((_, i) => (
-                    <Skeleton key={i} className="h-[120px] w-full rounded-2xl" />
-                  ))}
-                </div>
-              ) : (searching ? searchTiles.length : galleryGroups.length) === 0 ? (
-                <p className="py-12 text-center text-[0.86em] text-muted-foreground">
-                  {t('application.noServicesMatch')}
-                </p>
-              ) : searching ? (
-                <div className={galleryGridCls}>{searchTiles.map(renderTile)}</div>
-              ) : activeGroup ? (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setGroupId(null)}
-                    className="mb-3 inline-flex items-center gap-1.5 text-[0.86em] font-medium text-primary transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  >
-                    {isAr ? (
-                      <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                    ) : (
-                      <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                    )}
-                    {t('application.backToAllServices')}
-                  </button>
-                  <div className="mb-4 flex items-center gap-3">
-                    <img src={activeGroup.icon} alt="" draggable={false} className="h-12 w-12 object-contain" />
-                    <h3 className="text-[1.25em] font-semibold tracking-tight text-foreground">
-                      {t(`application.serviceGroups.${activeGroup.id}`)}
-                    </h3>
+            </header>
+            {templatesQuery.isError ? (
+              <LoadError retry={() => void templatesQuery.refetch()} />
+            ) : templatesQuery.isLoading || capabilitiesLoading ? (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {Array.from({ length: 9 }, (_, i) => <Skeleton key={i} className="h-14" />)}
+              </div>
+            ) : tileMap.size === 0 ? (
+              <p className="py-10 text-center text-muted-foreground">{t('application.noServices')}</p>
+            ) : results ? (
+              <>
+                {activeGroup && !searching && (
+                  <div className="mb-3 flex flex-wrap items-center gap-3">
+                    <Button variant="ghost" size="sm" onClick={() => setGroupId(null)}>
+                      <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden />
+                      {t('application.backToAllServices')}
+                    </Button>
+                    <img src={activeGroup.icon} alt="" className="size-8" />
+                    <h2 className="font-semibold">{t(`application.serviceGroups.${activeGroup.id}`)}</h2>
                   </div>
-                  <div className={galleryGridCls}>{activeGroup.tiles.map(renderTile)}</div>
-                </div>
-              ) : (
-                <div className={galleryGridCls}>
-                  {galleryGroups.map((g) => (
-                    <FolderCell
-                      key={g.id}
-                      name={t(`application.serviceGroups.${g.id}`)}
-                      description={t(`application.serviceGroupDescriptions.${g.id}`)}
-                      count={t('application.groupCount', { count: g.tiles.length })}
-                      icon={g.icon}
-                      tiles={g.tiles}
-                      onSelect={() => setGroupId(g.id)}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
+                )}
+                {results.length ? (
+                  <div className="grid gap-x-5 rounded-md border bg-surface px-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {results.map(renderTile)}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-center gap-3 py-10 text-sm">
+                    {t('application.noServicesMatch')}
+                    <Button variant="outline" onClick={() => setQuery(null)}>{t('application.clearSearch')}</Button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="gap-7 rounded-md border bg-surface px-3 py-2 sm:columns-2 sm:px-5 lg:columns-3">
+                {galleryGroups.map((group) => {
+                  const expanded = !collapsedGroups.has(group.id)
+                  return (
+                    <ServiceGroupSection
+                      key={group.id}
+                      label={t(`application.serviceGroups.${group.id}`)}
+                      count={t('application.groupCount', { count: group.tiles.length })}
+                      expanded={expanded}
+                      onToggle={() => setServiceGroupCollapsed(operator?.id, group.id, expanded)}
+                    >
+                      {group.tiles.map(renderTile)}
+                    </ServiceGroupSection>
+                  )
+                })}
+              </div>
+            )}
           </div>
         ) : (
           /* ───────────────── Form detail ───────────────── */
-          <div className="anim-fade-up" key="form">
+          <div key="form">
             <header className="mb-3 sm:mb-5">
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 sm:mb-2.5">
                 <button
                   type="button"
                   onClick={openGallery}
-                  disabled={approvedImportBusy}
+                  disabled={approvedImportBusy || busy}
                   className="inline-flex min-h-9 items-center gap-1.5 text-[0.86em] font-medium text-primary transition-colors hover:underline pointer-coarse:min-h-[44px] sm:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   {isAr ? (
@@ -1352,7 +1346,7 @@ function StandardApplicationPage(): React.JSX.Element {
                 </button>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {paperChoice && selectedTemplate && (
-                    <Tabs value={selectedTemplate} onValueChange={(id) => void switchPaper(id)}>
+                    <Tabs value={selectedTemplate} onValueChange={(id) => { if (!busy) void switchPaper(id) }}>
                       <TabsList
                         aria-label={t('application.paperLanguage')}
                         className="inline-flex gap-1 rounded-lg border border-border bg-surface-tinted p-0.5 sm:p-1 [[data-theme=dark]_&]:bg-background"
@@ -1366,16 +1360,6 @@ function StandardApplicationPage(): React.JSX.Element {
                       </TabsList>
                     </Tabs>
                   )}
-                  <button
-                    type="button"
-                    aria-expanded={mobileDetailsOpen}
-                    aria-label={t('ledger.booksDesk.details')}
-                    onClick={() => setMobileDetailsOpen((open) => !open)}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-full border border-hairline bg-surface px-2.5 text-[0.76em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground pointer-coarse:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
-                  >
-                    <Info className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
-                    {t('ledger.booksDesk.details')}
-                  </button>
                 </div>
               </div>
               <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
@@ -1390,15 +1374,12 @@ function StandardApplicationPage(): React.JSX.Element {
                   )}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h2 className="break-words text-[1.15em] font-bold leading-snug tracking-tight text-foreground sm:truncate sm:text-[1.4em]">
+                  <h1 className="break-words text-xl font-bold leading-snug text-foreground sm:text-2xl">
                     {selectedTemplateName || t('application.formCard.fallbackTitle')}
-                  </h2>
-                  <p className="mt-0.5 hidden text-[0.82em] text-muted-foreground sm:block">
-                    {t('application.formCard.description')}
-                  </p>
-                  {mobileDetailsOpen && (
-                    <p className="mt-1 text-[0.8em] leading-relaxed text-muted-foreground sm:hidden">
-                      {t('application.formCard.description')}
+                  </h1>
+                  {reviseBookQuery.data?.ref_number && (
+                    <p className="text-sm text-muted-foreground">
+                      {t('application.revising')} <bdi dir="ltr">{reviseBookQuery.data.ref_number}</bdi>
                     </p>
                   )}
                 </div>
@@ -1413,12 +1394,8 @@ function StandardApplicationPage(): React.JSX.Element {
                   className="pointer-coarse:min-h-[44px]"
                   variant={inmateEntryMode === 'create' ? 'default' : 'ghost'}
                   aria-pressed={inmateEntryMode === 'create'}
-                  disabled={approvedImportBusy}
-                  onClick={() => {
-                    if (approvedImportBusy) return
-                    setInmateEntryMode('create')
-                    setApprovedImport(null)
-                  }}
+                  disabled={approvedImportBusy || busy}
+                  onClick={() => switchEntryMode('create')}
                 >
                   {t('application.approvedViolation.createForm')}
                 </Button>
@@ -1428,12 +1405,8 @@ function StandardApplicationPage(): React.JSX.Element {
                   className="pointer-coarse:min-h-[44px]"
                   variant={inmateEntryMode === 'upload' ? 'default' : 'ghost'}
                   aria-pressed={inmateEntryMode === 'upload'}
-                  disabled={approvedImportBusy}
-                  onClick={() => {
-                    if (approvedImportBusy) return
-                    setInmateEntryMode('upload')
-                    setApprovedImport(null)
-                  }}
+                  disabled={approvedImportBusy || busy}
+                  onClick={() => switchEntryMode('upload')}
                 >
                   {t('application.approvedViolation.uploadApproved')}
                 </Button>
@@ -1444,12 +1417,8 @@ function StandardApplicationPage(): React.JSX.Element {
                     className="pointer-coarse:min-h-[44px]"
                     variant={inmateEntryMode === 'stats' ? 'default' : 'ghost'}
                     aria-pressed={inmateEntryMode === 'stats'}
-                    disabled={approvedImportBusy}
-                    onClick={() => {
-                      if (approvedImportBusy) return
-                      setInmateEntryMode('stats')
-                      setApprovedImport(null)
-                    }}
+                    disabled={approvedImportBusy || busy}
+                    onClick={() => switchEntryMode('stats')}
                   >
                     {t('application.approvedViolation.monthlyStatistics')}
                   </Button>
@@ -1479,7 +1448,7 @@ function StandardApplicationPage(): React.JSX.Element {
                         <Button
                           type="button"
                           variant="link"
-                          onClick={() => setInmateEntryMode('stats')}
+                          onClick={() => switchEntryMode('stats')}
                         >
                           {t('application.approvedViolation.openRegister')}
                         </Button>
@@ -1495,7 +1464,7 @@ function StandardApplicationPage(): React.JSX.Element {
                   </div>
                 ) : (
                   <ApprovedViolationUpload
-                    onSaved={setApprovedImport}
+                    onSaved={(result, reportMonth) => setApprovedImport({ ...result, reportMonth })}
                     onSaveBusyChange={setApprovedImportBusy}
                   />
                 )}
@@ -1508,7 +1477,7 @@ function StandardApplicationPage(): React.JSX.Element {
             )}
             <section
               hidden={isInmateService && inmateEntryMode !== 'create'}
-              className="rounded-2xl bg-surface px-3 py-3.5 sm:px-7 sm:py-6"
+              className="rounded-md border bg-surface px-3 py-3 sm:px-6 sm:py-5"
             >
               {/* Service tabs share the form's horizontally scrollable strip;
                   preview actions drop cleanly onto their own row on phones so
@@ -1517,20 +1486,24 @@ function StandardApplicationPage(): React.JSX.Element {
                 <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   <TabButton
                     active={activeTab === 'fields'}
+                    disabled={busy}
                     onClick={() => setActiveTab('fields')}
                   >
                     {t('application.tabs.fields')}
                   </TabButton>
-                  <TabButton
-                    active={activeTab === 'preview'}
-                    onClick={() => setActiveTab('preview')}
-                    disabled={!activeJobId}
-                  >
-                    {previewTabLabel}
-                  </TabButton>
+                  {!startsWord && (
+                    <TabButton
+                      active={activeTab === 'preview'}
+                      onClick={() => setActiveTab('preview')}
+                      disabled={!activeJobId || busy}
+                    >
+                      {previewTabLabel}
+                    </TabButton>
+                  )}
                   {hasNotificationTab && (
                     <TabButton
                       active={activeTab === 'notification'}
+                      disabled={busy}
                       onClick={() => setActiveTab('notification')}
                     >
                       {t('msgTemplates.tabs.notification')}
@@ -1539,6 +1512,7 @@ function StandardApplicationPage(): React.JSX.Element {
                   {hasDraftTab && (
                     <TabButton
                       active={activeTab === 'email-draft'}
+                      disabled={busy}
                       onClick={() => setActiveTab('email-draft')}
                     >
                       {t('msgTemplates.tabs.emailDraft')}
@@ -1547,14 +1521,18 @@ function StandardApplicationPage(): React.JSX.Element {
                 </div>
 
                 {/* Preview-only actions on the right of the tab strip (below on mobile) */}
-                {activeTab === 'preview' && activeJobId && (
+                {activeTab === 'preview' && activeJobId && !busy && (
                   <div className="flex shrink-0 flex-wrap items-center gap-2 sm:ms-auto sm:flex-nowrap">
                     <PreviewActions
                       onEditFields={() => setActiveTab('fields')}
                       onNewForm={() => {
-                        form.reset({})
-                        setActiveJobId(null)
-                        setActiveTab('fields')
+                        clearDraft(selectedTemplate)
+                        const params = new URLSearchParams(searchParams)
+                        params.delete('tab')
+                        params.delete('employee_id')
+                        params.delete('revise')
+                        setSearchParams(params, { replace: true })
+                        restart()
                       }}
                     />
                   </div>
@@ -1569,66 +1547,41 @@ function StandardApplicationPage(): React.JSX.Element {
                 <ServiceDraftTab service={selectedTemplate} />
               )}
               {activeTab === 'fields' && (
-                <div
-                  className={
-                    // General Book and other forms with the full Word-like
-                    // ribbon need an A4-width canvas. Table/grid-heavy forms
-                    // (clearance, items, violation checkboxes) need room for
-                    // their many columns. Plain forms stay at a tight,
-                    // readable measure. Report: body is in Word so skip the
-                    // arabic_rich_full width expansion.
-                    formWidthClass(
-                      isReportForm
-                        ? schema?.fields.filter((f) => f.type !== 'arabic_rich_full')
-                        : schema?.fields,
-                    )
-                  }
-                >
-                  {!isAdminCategory && (
-                    <>
-                      <EmployeeHeader
-                        selectedId={selectedEmployee}
-                        onSelect={handleSelectEmployee}
-                      />
-
-                      {!selectedEmployee && (
-                        <div className="mb-4 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[0.78em] text-warning">
-                          {t('application.noEmployeeSelected')}
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {submitError && (
-                    <div
-                      role="alert"
-                      className="mb-4 rounded-lg border border-accent/30 bg-accent-soft px-3 py-2 text-[0.78em] text-accent"
+                <div>
+                  {failedQuery ? (
+                    <LoadError retry={() => void failedQuery.refetch()} />
+                  ) : schemaQuery.isLoading || awaitingRevision ? (
+                    <p role="status" className="py-6 text-sm text-muted-foreground">{t('common.loading')}</p>
+                  ) : schema && (
+                    <form
+                      noValidate
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        if (busy || startsWord) return
+                        setSubmitError(null)
+                        void handlePreview(event)
+                      }}
                     >
-                      {submitError}
-                    </div>
-                  )}
-
-                  {schemaQuery.isLoading && (
-                    <p className="text-[0.78em] text-muted-foreground">{t('common.loading')}</p>
-                  )}
-
-                  {schema && (
-                    // Default submit (Enter) maps to Preview — the safer
-                    // action. Save requires an explicit click on the primary
-                    // button so the ref isn't allocated by accident.
-                    <form onSubmit={handlePreview} noValidate>
+                      <fieldset disabled={generateMutation.isPending || wordSessionMutation.isPending} className="min-w-0">
+                      {!isAdminCategory && (
+                        <EmployeeHeader selectedId={selectedEmployee} onSelect={handleSelectEmployee} />
+                      )}
                       <TemplateForm
                         templateId={selectedTemplate}
                         schema={schema}
                         form={form}
-                        employeeId={selectedEmployee}
+                        employeeId={isAdminCategory ? null : selectedEmployee}
                         initialExtraction={pendingInjection}
                         onExtractionConsumed={() => setPendingInjection(undefined)}
                         classificationCode={classificationCode}
-                        onClassificationChange={setClassificationCode}
+                        onClassificationChange={(code) => {
+                          if (code !== classificationCode) invalidateReview()
+                          setClassificationCode(code)
+                        }}
                         isClassificationAllowed={scoped ? (code) => has(`books.category.${code}`) : undefined}
                         bodyMode={bodyMode}
                         onBodyModeChange={(mode) => {
+                          invalidateReview()
                           setBodyMode(mode)
                           if (mode !== 'word') setTemplateName(null)
                         }}
@@ -1644,100 +1597,76 @@ function StandardApplicationPage(): React.JSX.Element {
                         slots={visibleSlots}
                         state={attachmentsState}
                         onChange={handleAttachmentsChange}
+                        onBusyChange={setUploading}
                       />
-
-                      {/* Action row: Word mode → "Create & open in Word"; normal → Preview. */}
-                      <div className="mt-7 flex flex-wrap items-center justify-between gap-2.5 border-t border-hairline pt-4">
-                        {isGeneralBookForm && bodyMode === 'word' ? (
-                          // Word mode — single action: create the book and open it in Word.
-                          // Word-brand blue (#185abd) is reserved for open-in-Word actions.
-                          <>
-                            {!scoped && <ConfidentialitySelect value={confidentiality} onChange={setConfidentiality} className="w-full sm:w-60" />}
-                            <p className="text-[0.78em] text-muted-foreground">
-                              {t('books.word.bodyInWord')}
-                            </p>
-                            <Button
-                              type="submit"
-                              size="commit"
-                              disabled={
-                                (!isAdminCategory && !selectedEmployee) ||
-                                wordSessionMutation.isPending
-                              }
-                              className="min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
-                              style={{ backgroundColor: '#185abd', color: '#fff' }}
-                            >
-                              {wordSessionMutation.isPending
-                                ? t('common.loading')
-                                : t('books.word.createAndOpen')}
-                              {isAr ? (
-                                <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                              ) : (
-                                <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                              )}
-                            </Button>
-                          </>
-                        ) : isReportForm ? (
-                          // Report form: author body in Word — same Word handoff as General Book.
-                          <>
-                            {!scoped && <ConfidentialitySelect value={confidentiality} onChange={setConfidentiality} className="w-full sm:w-60" />}
-                            <p className="text-[0.78em] text-muted-foreground">
-                              {t('books.word.bodyInWord')}
-                            </p>
-                            <Button
-                              type="submit"
-                              size="commit"
-                              disabled={
-                                wordSessionMutation.isPending
-                              }
-                              className="min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
-                              style={{ backgroundColor: '#185abd', color: '#fff' }}
-                            >
-                              {wordSessionMutation.isPending
-                                ? t('common.loading')
-                                : t('books.word.createAndOpen')}
-                              {isAr ? (
-                                <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                              ) : (
-                                <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                              )}
-                            </Button>
-                          </>
-                        ) : (
-                          // Normal mode — Preview then Save flow.
-                          <>
-                            <p className="text-[0.78em] text-muted-foreground">
-                              {t('application.previewFirstHint')}
-                            </p>
-                            <Button
-                              type="submit"
-                              variant="commit"
-                              size="commit"
-                              disabled={
-                                (!isAdminCategory && !selectedEmployee) || generateMutation.isPending
-                              }
-                              className="min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              <Eye className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                              {generateMutation.isPending && !pendingCommitRef.current
-                                ? t('common.loading')
-                                : t('application.actions.preview')}
-                              {isAr ? (
-                                <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                              ) : (
-                                <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                              )}
-                            </Button>
-                          </>
-                        )}
+                      {!scoped && reviseBookId === null && (
+                        <ConfidentialitySelect value={confidentiality} onChange={(level) => {
+                          if (level !== confidentiality) invalidateReview()
+                          setConfidentiality(level)
+                        }} className="mt-5 w-full sm:w-64" />
+                      )}
+                      {invalidFields.length > 0 && (
+                        <p role="alert" className="mt-4 text-sm font-medium text-destructive-text">
+                          {t('application.checkFields')} {invalidFields.map((field) => isAr ? field.label_ar : field.label_en).join(isAr ? '، ' : ', ')}
+                        </p>
+                      )}
+                      {submitError && <p role="alert" className="mt-4 text-sm text-destructive-text">{submitError}</p>}
+                      <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t pt-4">
+                        <p role="status" className="min-w-0 flex-[1_1_16rem] text-sm leading-relaxed text-muted-foreground">
+                          {uploading ? t('application.attachments.uploading')
+                            : !isAdminCategory && !selectedEmployee ? t('application.noEmployeeSelected')
+                            : startsWord && firstMissingSlot ? t('application.attachments.requiredHint', { slot: firstMissingSlotLabel })
+                            : startsWord ? t('application.wordHint')
+                            : previewChanged ? t('application.previewChanged')
+                            : t('application.previewFirstHint')}
+                        </p>
+                        <Button
+                          type={startsWord ? 'button' : 'submit'}
+                          onClick={startsWord ? () => { setSubmitError(null); void handlePreview() } : undefined}
+                          variant="commit"
+                          size="commit"
+                          disabled={busy || (!isAdminCategory && !selectedEmployee)}
+                          className="min-h-11 w-full sm:w-auto"
+                        >
+                          {!startsWord && <Eye className="size-4" aria-hidden />}
+                          {generateMutation.isPending || wordSessionMutation.isPending ? t('common.loading')
+                            : startsWord ? t('application.startWord') : t('application.actions.preview')}
+                          {isAr ? <ArrowLeft className="size-4" aria-hidden /> : <ArrowRight className="size-4" aria-hidden />}
+                        </Button>
                       </div>
+                      </fieldset>
                     </form>
                   )}
                 </div>
               )}
 
               {activeTab === 'preview' && activeJobId && (
-                <div className="flex min-h-[400px] flex-col">
-                  {previewJobStatus === 'done' && !lastSaved && (
+                <div className="min-h-[400px]">
+                  <h2 tabIndex={-1} ref={reviewHeading} className="sr-only">{previewTabLabel}</h2>
+                  {submitError && <p role="alert" className="mb-3 text-sm text-destructive-text">{submitError}</p>}
+                  <div className={previewJobStatus === 'done' && !saveComplete ? 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]' : ''}>
+                    <div className="min-w-0">
+                      <JobStatus
+                        key={activeJobId}
+                        jobId={activeJobId}
+                        onDone={handleJobDone}
+                        onFailed={handleJobDone}
+                        onExitPreview={generateMutation.variables?.commit === false ? () => {
+                          setActiveJobId(null)
+                          setPreviewJobStatus(null)
+                          setReview(null)
+                          setActiveTab('fields')
+                        } : undefined}
+                        canCheckRecords={has('books.view')}
+                        onPollingStopped={() => {
+                          if (pendingCommitToastRef.current !== undefined) {
+                            toast.warning(t('application.jobStatus.unknown'), { id: pendingCommitToastRef.current })
+                            pendingCommitToastRef.current = undefined
+                          }
+                        }}
+                      />
+                    </div>
+                    {previewJobStatus === 'done' && !saveComplete && review && (
                     <GeneratedSaveActions
                       signingPath={schemaQuery.data?.signing_path}
                       showNotify={showNotifyEmployee}
@@ -1765,11 +1694,13 @@ function StandardApplicationPage(): React.JSX.Element {
                           : t('application.saveReadyHint')
                       }
                       onNotifyChange={setNotifyChoice}
-                      onSave={() => void handleSave()}
-                      confidentiality={!scoped && reviseBookId == null ? confidentiality : undefined}
-                      onConfidentialityChange={setConfidentiality}
+                      onSave={handleSave}
+                      employeeId={review.employee_id}
+                      attachments={filterStateToSlots(attachmentsState, visibleSlots)}
+                      revising={reviseBookId !== null}
                     />
-                  )}
+                    )}
+                  </div>
 
                   {lastSaved && (
                     <SavedRecordActions
@@ -1779,23 +1710,7 @@ function StandardApplicationPage(): React.JSX.Element {
                     />
                   )}
 
-                  <JobStatus
-                    key={activeJobId}
-                    jobId={activeJobId}
-                    onDone={handleJobDone}
-                    onFailed={handleJobDone}
-                    onPollingStopped={() => {
-                      setPreviewJobStatus('failed')
-                      if (pendingCommitToastRef.current !== undefined) {
-                        toast.warning(t('errors.network'), { id: pendingCommitToastRef.current })
-                        pendingCommitToastRef.current = undefined
-                      }
-                      pendingCommitRef.current = false
-                      pendingNotificationRef.current = undefined
-                    }}
-                  />
-
-                  {lastSaved && selectedTemplate && employeeQuery.data && (
+                  {lastSaved && !isAdminCategory && selectedEmployee && employeeQuery.data && (
                     <div className="mt-4 flex justify-end">
                       <Button
                         type="button"
@@ -1818,7 +1733,7 @@ function StandardApplicationPage(): React.JSX.Element {
                             bookId: lastSaved.bookId,
                             docId: lastSaved.docId,
                             ref: lastSaved.ref,
-                            employeeId: selectedEmployee as string,
+                            employeeId: selectedEmployee,
                             nameEn: employeeQuery.data.name_en ?? '',
                             nameAr: employeeQuery.data.name_ar ?? null,
                             formKind: selectedTemplate,
@@ -1860,126 +1775,68 @@ function StandardApplicationPage(): React.JSX.Element {
 // Sub-components
 // ---------------------------------------------------------------------------
 
-/** One folder in the Services gallery, with a decorative preview of its visible services. */
-function FolderCell({
-  name,
-  description,
-  count,
-  icon,
-  tiles,
-  onSelect,
-}: {
-  name: string
-  description: string
+function LoadError({ retry }: { retry: () => void }): React.JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-center gap-3 py-8 text-sm">
+      {t('common.loadError')}
+      <Button type="button" variant="outline" onClick={retry}>{t('common.retry')}</Button>
+    </div>
+  )
+}
+
+/** One Services folder: the whole header row expands or collapses its services. */
+function ServiceGroupSection({ label, count, expanded, onToggle, children }: {
+  label: string
   count: string
-  icon: string
-  tiles: readonly GalleryTile[]
-  onSelect: () => void
+  expanded: boolean
+  onToggle: () => void
+  children: React.ReactNode
 }): React.JSX.Element {
+  const panel = useId()
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-label={`${name} ${count}`}
-      className="service-tile group relative flex h-full min-h-[170px] w-full flex-col items-start rounded-2xl border-t-4 border-primary bg-surface p-4 text-start shadow-sm ring-1 ring-hairline transition-[transform,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 hover:shadow-md focus-visible:-translate-y-1 focus-visible:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-reduce:!translate-none motion-reduce:transition-none"
-    >
-      <span className="flex min-h-[5.125rem] w-full items-start gap-3">
-        <img
-          src={icon}
-          alt=""
-          draggable={false}
-          className="h-[4.5rem] w-[4.5rem] min-w-0 object-contain transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-y-1.5 group-focus-visible:-translate-y-1.5 motion-reduce:!translate-none motion-reduce:transition-none"
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none ms-auto grid shrink-0 grid-cols-2 gap-[0.3rem] rounded-[0.8rem] bg-surface-tinted p-[0.4rem] opacity-55 transition-opacity duration-200 group-hover:opacity-85 group-focus-visible:opacity-85 motion-reduce:transition-none"
+    <section className="break-inside-avoid pb-3">
+      <h2>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={panel}
+          onClick={onToggle}
+          className="flex min-h-12 w-full items-center gap-2 rounded-md px-1.5 text-start font-semibold text-primary-text transition-colors hover:bg-surface-tinted"
         >
-          {tiles.slice(0, tiles.length === 4 ? 4 : 3).map((tile) => (
-            <span key={tile.id} className="grid h-8 w-8 place-items-center rounded-lg bg-surface p-1">
-              {tile.artwork ? (
-                <ServiceArtwork artwork={tile.artwork} size="row" />
-              ) : (
-                <span className="text-lg leading-none">{tile.emoji}</span>
-              )}
-            </span>
-          ))}
-          {tiles.length > 4 && (
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-surface text-[0.7em] font-bold text-muted-foreground">
-              <bdi dir="ltr">+{tiles.length - 3}</bdi>
-            </span>
-          )}
-        </span>
-      </span>
-      <span className="mt-2.5 line-clamp-2 pb-0.5 text-[0.95em] font-semibold leading-snug text-foreground rtl:leading-normal">
-        {name}
-      </span>
-      <span className="mt-1 block w-full line-clamp-2 pb-0.5 text-[0.72em] leading-relaxed text-muted-foreground">
-        {description}
-      </span>
-      <span className="mt-auto pt-1.5 text-[0.68em] font-medium uppercase tracking-[0.06em] text-muted-foreground rtl:normal-case rtl:tracking-normal">
-        {count}
-      </span>
-    </button>
+          <ChevronDown
+            aria-hidden
+            className={`size-4 shrink-0 transition-transform motion-reduce:transition-none ${expanded ? '' : '-rotate-90 rtl:rotate-90'}`}
+          />
+          <span className="min-w-0 flex-1 break-words leading-snug rtl:leading-relaxed">{label}</span>
+          <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{count}</span>
+        </button>
+      </h2>
+      <div id={panel} hidden={!expanded} className="pb-2">
+        {children}
+      </div>
+    </section>
   )
 }
 
-/** One service card in the Services gallery.
- *
- * Mirrors the design-system service tile (components-service-tile.html):
- * left-aligned card, 4px primary top accent, emoji → title → category
- * sub-line, equal-height rows (parent grid uses `grid-auto-rows: 1fr`). */
-function ServiceCell({
-  name,
-  category,
-  emoji,
-  artwork,
-  basketCount,
-  hasCode,
-  onSelect,
-}: {
-  name: string
-  category: string
-  emoji: string
-  artwork?: ServiceArtworkId
-  basketCount?: number
-  /** Whether the generated form carries a scannable ref code. Omit on synthetic
-   *  tiles (National Service / Duty Locations) that aren't standard forms. */
-  hasCode?: boolean
-  onSelect: () => void
-}): React.JSX.Element {
+function ServiceCell({ name, emoji, artwork, basketCount, hasCode, onSelect }: GalleryTile): React.JSX.Element {
   return (
     <button
       type="button"
       onClick={onSelect}
-      className="service-tile group relative flex h-full min-h-[120px] w-full flex-col items-start rounded-2xl border-t-4 border-primary bg-surface p-4 text-start shadow-sm ring-1 ring-hairline transition-[transform,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 hover:shadow-md focus-visible:-translate-y-1 focus-visible:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-reduce:!translate-none motion-reduce:transition-none"
+      className="group flex min-h-14 w-full items-center gap-3 border-t px-1.5 py-2 text-start text-sm text-foreground transition-colors hover:bg-surface-tinted focus-visible:bg-primary-soft"
     >
+      <span className="grid size-8 shrink-0 place-items-center text-xl" aria-hidden>
+        {artwork ? <ServiceArtwork artwork={artwork} size="row" /> : emoji}
+      </span>
+      <span className="min-w-0 flex-1 break-words font-medium leading-snug rtl:leading-relaxed">{name}</span>
+      {!!basketCount && <BasketMarker count={basketCount} />}
       {hasCode !== undefined && <CodeBadge hasCode={hasCode} />}
-      {artwork ? (
-        <span className="block w-8 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-y-1.5 group-focus-visible:-translate-y-1.5 motion-reduce:!translate-none motion-reduce:transition-none">
-          <ServiceArtwork artwork={artwork} size="gallery" />
-        </span>
-      ) : (
-        <span
-          className="block text-[1.6em] leading-none transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-y-[3px] group-focus-visible:-translate-y-[3px] motion-reduce:!translate-none motion-reduce:transition-none"
-          aria-hidden
-        >
-          {emoji}
-        </span>
-      )}
-      <span className="mt-2.5 line-clamp-2 pb-0.5 text-[0.84em] font-semibold leading-snug text-foreground rtl:leading-normal">
-        {name}
-      </span>
-      <span className="mt-auto flex w-full items-center gap-2.5 pt-1.5">
-        {basketCount !== undefined && <BasketMarker count={basketCount} />}
-        <span className="min-w-0 truncate text-[0.68em] font-medium uppercase tracking-[0.06em] text-muted-foreground rtl:normal-case rtl:tracking-normal">
-          {category}
-        </span>
-      </span>
     </button>
   )
 }
 
-/** Code badge pinned to a service tile's top-inside corner. A solid primary chip
+/** A solid primary chip
  *  means the generated form carries a scannable ref code; a muted, slashed chip
  *  marks any form that can't (none today, but kept for future forms with no
  *  clear corner), so "does this scan back deterministically?" reads at a glance. */
@@ -1990,8 +1847,8 @@ function CodeBadge({ hasCode }: { hasCode: boolean }): React.JSX.Element {
     <span
       title={label}
       className={[
-        'absolute top-2.5 end-2.5 grid h-[22px] w-[22px] place-items-center rounded-md',
-        hasCode ? 'bg-primary-soft text-primary' : 'bg-surface-tinted text-faint',
+        'relative grid size-5 shrink-0 place-items-center',
+        hasCode ? 'text-muted-foreground' : 'text-faint',
       ].join(' ')}
     >
       <QrCode className="h-[13px] w-[13px]" strokeWidth={1.8} aria-hidden />
@@ -2008,36 +1865,14 @@ function CodeBadge({ hasCode }: { hasCode: boolean }): React.JSX.Element {
   )
 }
 
-/** Email-basket marker on a service tile's bottom row. Faint envelope when the
- *  basket is empty (signals "can collect"); envelope + crimson count when docs
- *  are waiting to be emailed. */
 function BasketMarker({ count }: { count: number }): React.JSX.Element {
   const { t } = useTranslation()
-  const pending = count > 0
+  const label = t('basket.tile.pending', { count })
   return (
-    <span
-      title={pending ? t('basket.tile.pending', { count }) : t('basket.tile.empty')}
-      className={[
-        'relative inline-flex shrink-0 leading-none transition-colors',
-        pending
-          ? 'text-muted-foreground group-hover:text-foreground'
-          : 'text-faint group-hover:text-muted-foreground',
-      ].join(' ')}
-    >
-      <Mail className="h-[15px] w-[15px]" strokeWidth={1.8} aria-hidden />
-      {pending && (
-        <>
-          <span
-            aria-hidden
-            className="absolute -top-[7px] end-[-6px] grid h-[15px] min-w-[15px] place-items-center rounded-full border-2 border-surface bg-accent px-1 text-[9px] font-bold leading-none tabular-nums text-white shadow-sm motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
-          >
-            {count}
-          </span>
-          {/* The empty envelope is decorative; only the pending count is
-              meaningful state, so expose it (not the title) to screen readers. */}
-          <span className="sr-only">{t('basket.tile.pending', { count })}</span>
-        </>
-      )}
+    <span title={label} className="inline-flex items-center gap-1 text-xs font-semibold text-primary-text">
+      <Mail className="size-4" aria-hidden />
+      <bdi aria-hidden>{count}</bdi>
+      <span className="sr-only">{label}</span>
     </span>
   )
 }

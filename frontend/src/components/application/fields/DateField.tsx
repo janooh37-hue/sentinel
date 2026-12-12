@@ -30,12 +30,14 @@ export function DateField({
       </Label>
       <Input
         id={name}
+        aria-required={required} aria-invalid={!!error} aria-describedby={error ? `${name}-error` : undefined}
+        dir="ltr"
         type="date"
         {...register(name)}
         className="font-mono"
       />
       {error && (
-        <span role="alert" className="text-xs text-destructive">
+        <span id={`${name}-error`} role="alert" className="text-xs text-destructive-text">
           {error}
         </span>
       )}

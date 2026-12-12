@@ -2,15 +2,17 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import i18n from 'i18next'
 import { z } from 'zod'
 
 import en from '@/locales/en.json'
+import type * as ApiModule from '@/lib/api'
 import { api } from '@/lib/api'
 import { ApplicationPage } from './ApplicationPage'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (original) => ({
+  ...(await original<typeof ApiModule>()),
   api: {
     listTemplates: vi.fn(),
     getSettings: vi.fn(),
@@ -77,7 +79,7 @@ vi.mock('./ApprovedViolationUpload', () => ({
       ref_number: string
       approval_state: string
       signed_pdf_url: string
-    }) => void
+    }, month: string) => void
     onSaveBusyChange?: (busy: boolean) => void
   }) => (
     <div data-testid="approved-violation-upload">
@@ -96,7 +98,7 @@ vi.mock('./ApprovedViolationUpload', () => ({
             ref_number: 'NAT-0042',
             approval_state: 'approved',
             signed_pdf_url: '/signed.pdf',
-          })
+          }, '2026-08')
         }
       >
         Complete approved upload
@@ -105,6 +107,12 @@ vi.mock('./ApprovedViolationUpload', () => ({
   ),
 }))
 
+vi.mock('./statistics/StatisticsTab', () => ({ StatisticsTab: () => <div>Monthly register</div> }))
+
+function LocationProbe() {
+  return <output data-testid="location">{useLocation().search}</output>
+}
+
 const mockedApi = vi.mocked(api)
 
 function renderPage(form: string) {
@@ -112,6 +120,7 @@ function renderPage(form: string) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[`/services/${form}`]}>
+        <LocationProbe />
         <Routes>
           <Route path="/services/:slug?" element={<ApplicationPage />} />
         </Routes>
@@ -185,6 +194,20 @@ describe('ApplicationPage approved violation entry mode', () => {
     await user.click(screen.getByRole('button', { name: 'Create form' }))
     expect(screen.getByTestId('template-form')).toBeVisible()
     expect(screen.queryByTestId('approved-violation-upload')).not.toBeInTheDocument()
+  })
+
+  it('links to the filed report month and clears stale month and mode parameters', async () => {
+    const user = userEvent.setup()
+    renderPage('inmate_conduct_violations?mode=stats&stats_month=2026-07')
+    await user.click(await screen.findByRole('button', { name: 'Import signed violation' }))
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\?mode=upload$/)
+    await user.click(screen.getByRole('button', { name: 'Complete approved upload' }))
+    await user.click(screen.getByRole('button', { name: en.application.approvedViolation.openRegister }))
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\?mode=stats&stats_month=2026-08$/)
+    await user.click(screen.getByRole('button', { name: 'Create form' }))
+    expect(screen.getByTestId('location')).toBeEmptyDOMElement()
+    await user.click(screen.getByRole('button', { name: 'Monthly statistics' }))
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\?mode=stats&stats_month=\d{4}-\d{2}$/)
   })
 
   it('locks mode switching and Services navigation while an approved save is pending', async () => {

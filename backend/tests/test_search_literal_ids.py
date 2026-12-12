@@ -456,7 +456,7 @@ def books_api(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[SimpleNames
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_user] = lambda: current["user"]
     with TestClient(app) as client:
-        yield SimpleNamespace(client=client, current=current, **vars(scenario))
+        yield SimpleNamespace(client=client, current=current, db=db, **vars(scenario))
     db.close()
     eng.dispose()
 
@@ -504,6 +504,7 @@ def _entry(
     channel: str = "letter",
     owner: int | None = None,
     deleted: bool = False,
+    related_book_id: int | None = None,
 ) -> LedgerEntry:
     entry = LedgerEntry(
         entry_date=date(2026, 7, 1),
@@ -515,6 +516,7 @@ def _entry(
         attachment_paths=[],
         tags=[],
         owner_user_id=owner,
+        related_book_id=related_book_id,
         to_recipients=[],
         cc_recipients=[],
         bcc_recipients=[],
@@ -540,6 +542,23 @@ def test_ledger_identifier_in_notes_is_found(ledger_db: Session, query: str) -> 
 
     assert [h.entry.id for h in hits] == [target.id]
     assert hits[0].snippet
+
+
+def test_ledger_hits_keep_rank_order_with_one_batched_load(
+    ledger_db: Session, count_queries
+) -> None:
+    worst = _entry(ledger_db, notes="E-40817 " + "filler " * 30)
+    best = _entry(ledger_db, notes="E-40817 E-40817 E-40817")
+    middle = _entry(ledger_db, notes="E-40817 filler filler")
+    ledger_db.expunge_all()  # as in a fresh request session: nothing cached
+
+    with count_queries() as q:
+        hits = search_service.search(ledger_db, "E-40817")
+
+    assert [h.entry.id for h in hits] == [best.id, middle.id, worst.id]
+    assert [h.score for h in hits] == sorted(h.score for h in hits)
+    assert all("<mark>" in h.snippet for h in hits)
+    assert q.count <= 2, f"expected the ranked query plus one batched load, got {q.count}"
 
 
 def test_ledger_multi_word_query_is_one_phrase(ledger_db: Session) -> None:
@@ -599,6 +618,27 @@ def test_ledger_large_phrase_keeps_every_constraint(ledger_db: Session) -> None:
     _entry(ledger_db, notes=" ".join(reversed(ids)))
 
     assert _ledger(ledger_db, " ".join(ids), limit=200) == {exact.id}
+
+
+def test_api_ledger_search_hides_entries_about_hidden_records(
+    books_api: SimpleNamespace,
+) -> None:
+    db = books_api.db
+    search_service.create_fts_schema(db.get_bind())
+    about_visible = _entry(db, notes="E-40817 gate visit", related_book_id=books_api.visible.id)
+    about_hidden = _entry(db, notes="E-40817 watch list", related_book_id=books_api.hidden.id)
+    unlinked = _entry(db, notes="E-40817 general note")
+
+    def found(user) -> set[int]:
+        books_api.current["user"] = user
+        res = books_api.client.get("/api/v1/ledger/search", params={"q": "E-40817"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["total"] == len(body["hits"])
+        return {hit["entry"]["id"] for hit in body["hits"]}
+
+    assert found(books_api.admin) == {about_visible.id, about_hidden.id, unlinked.id}
+    assert found(books_api.clerk) == {about_visible.id, unlinked.id}
 
 
 def test_ledger_very_long_token_neither_raises_nor_broadens(ledger_db: Session) -> None:

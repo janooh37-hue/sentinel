@@ -101,6 +101,7 @@ export function InmateReporterApplication({ user }: { user: SessionUser }): Reac
   const [serviceChoice, setServiceChoice] = useState<'choose' | 'violations' | 'report'>(initialBookId === null ? 'choose' : 'violations')
   const [activeTab, setActiveTab] = useState<'fields' | 'preview'>('fields')
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
+  const [monitoring, setMonitoring] = useState(false)
   const [lastSaved, setLastSaved] = useState<SavedGeneration | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [submissionIssue, setSubmissionIssue] = useState<SubmissionIssue | null>(null)
@@ -209,6 +210,7 @@ export function InmateReporterApplication({ user }: { user: SessionUser }): Reac
     mutationFn: (body: DocumentGenerateRequest) => api.generateDocument(body),
     onSuccess: (response) => {
       setActiveJobId(response.job_id)
+      setMonitoring(true)
       setLastSaved(null)
       setSubmitted(false)
       setSubmissionIssue(null)
@@ -232,6 +234,7 @@ export function InmateReporterApplication({ user }: { user: SessionUser }): Reac
   }
 
   const handleJobDone = useCallback((job: JobStatusResponse) => {
+    setMonitoring(false)
     if (job.status === 'failed') {
       submitAfterSaveRef.current = false
       return
@@ -287,7 +290,8 @@ export function InmateReporterApplication({ user }: { user: SessionUser }): Reac
   const displayName = (
     isAr ? user.name_ar || user.name_en : user.name_en || user.name_ar
   ) || user.email
-  const busy = generateMutation.isPending || submitMutation.isPending
+  const busy = monitoring || generateMutation.isPending || submitMutation.isPending
+  const failedQuery = [schemaQuery, revisionBookQuery, revisionFieldsQuery].find((query) => query.isError)
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
@@ -317,10 +321,10 @@ export function InmateReporterApplication({ user }: { user: SessionUser }): Reac
 
         <section className="rounded-2xl bg-surface px-4 py-6 sm:px-7">
           <div className="mb-5 flex items-center gap-1 border-b border-hairline pb-4">
-            <Button type="button" size="sm" variant={activeTab === 'fields' ? 'default' : 'ghost'} onClick={() => setActiveTab('fields')}>
+            <Button type="button" size="sm" disabled={busy} variant={activeTab === 'fields' ? 'default' : 'ghost'} onClick={() => setActiveTab('fields')}>
               {t('application.tabs.fields')}
             </Button>
-            <Button type="button" size="sm" variant={activeTab === 'preview' ? 'default' : 'ghost'} disabled={!activeJobId} onClick={() => setActiveTab('preview')}>
+            <Button type="button" size="sm" variant={activeTab === 'preview' ? 'default' : 'ghost'} disabled={!activeJobId || activeTab === 'fields'} onClick={() => setActiveTab('preview')}>
               {t('application.tabs.preview')}
             </Button>
           </div>
@@ -350,14 +354,15 @@ export function InmateReporterApplication({ user }: { user: SessionUser }): Reac
                 />
               )}
 
-              {schemaQuery.isLoading || revisionFieldsQuery.isLoading ? (
+              {schemaQuery.isLoading || revisionBookQuery.isLoading || revisionFieldsQuery.isLoading ? (
                 <div className="flex min-h-40 items-center justify-center text-muted-foreground">
                   <Loader2 className="h-5 w-5 animate-spin" aria-label={t('common.loading')} />
                 </div>
-              ) : schemaQuery.isError || revisionBookQuery.isError || revisionFieldsQuery.isError ? (
-                <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              ) : failedQuery ? (
+                <div role="alert" className="flex flex-wrap items-center gap-3 py-3 text-sm">
                   {t('application.inmateReporter.loadError')}
-                </p>
+                  <Button type="button" variant="outline" onClick={() => void failedQuery.refetch()}>{t('common.retry')}</Button>
+                </div>
               ) : schema ? (
                 <form onSubmit={(event) => { event.preventDefault(); save(false) }} noValidate>
                   <TemplateForm templateId={TEMPLATE_ID} schema={schema} form={form} />
@@ -388,7 +393,7 @@ export function InmateReporterApplication({ user }: { user: SessionUser }): Reac
 
           {activeTab === 'preview' && activeJobId && (
             <div className="space-y-4">
-              <JobStatus key={activeJobId} jobId={activeJobId} onDone={handleJobDone} />
+              <JobStatus key={activeJobId} jobId={activeJobId} onDone={handleJobDone} onFailed={handleJobDone} />
               {lastSaved && (
                 <div className="rounded-xl border border-hairline bg-surface-tinted p-4">
                   <p className="font-semibold text-foreground">
@@ -576,7 +581,7 @@ export function WordReportForm({ user, onBack }: { user: SessionUser; onBack: ()
             </label>
             <label className="block space-y-1.5 text-sm font-medium">
               <span>{t('application.inmateReporter.reportDate')}</span>
-              <input required type="date" value={date} onChange={(event) => setDate(event.target.value)} className="w-full rounded-lg border border-hairline bg-background px-3 py-2" />
+              <input required dir="ltr" type="date" value={date} onChange={(event) => setDate(event.target.value)} className="w-full rounded-lg border border-hairline bg-background px-3 py-2" />
             </label>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             {isMobile ? (
@@ -585,9 +590,12 @@ export function WordReportForm({ user, onBack }: { user: SessionUser; onBack: ()
                 <p className="text-xs text-muted-foreground">{t('books.word.needsPc')}</p>
               </div>
             ) : (
-              <Button type="button" disabled={!subject.trim() || !date || create.isPending} onClick={() => void begin()}>
-                {create.isPending ? t('application.inmateReporter.creatingReport') : t('application.inmateReporter.continueToWord')}
-              </Button>
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t pt-4">
+                <p className="flex-[1_1_16rem] text-sm text-muted-foreground">{t('application.wordHint')}</p>
+                <Button type="button" disabled={!subject.trim() || !date || create.isPending} onClick={() => void begin()}>
+                  {create.isPending ? t('application.inmateReporter.creatingReport') : t('application.startWord')}
+                </Button>
+              </div>
             )}
           </section>
         )}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -50,6 +50,7 @@ function template(id: string): Record<string, unknown> {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
   void i18n.changeLanguage('en')
   vi.mocked(api.listTemplates).mockResolvedValue({
     items: ['Inmate Conduct Violations', 'General Book', 'Brand New Form'].map(template),
@@ -60,26 +61,84 @@ beforeEach(() => {
   )
 })
 
-describe('Services gallery folders', () => {
-  it('opens on folders, hides services until a folder is opened, and counts only openable services', async () => {
+describe('Services directory', () => {
+  it('opens directly on permitted services with every folder expanded', async () => {
+    renderServices('/services')
+
+    // Inmates: the form plus its two split-out entry modes (import + monthly stats).
+    expect(await screen.findByRole('button', { name: /Inmates.*3 services/, expanded: true })).toBeVisible()
+    expect(screen.getByRole('button', { name: /General Book/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /Monthly statistics/ })).toBeVisible()
+  })
+
+  it('collapses and expands a folder from its header, keeping its count visible', async () => {
     const user = userEvent.setup()
     renderServices('/services')
 
-
-    // Inmates: the form plus its two split-out entry modes (import + monthly stats).
-    expect(await screen.findByRole('button', { name: /Inmates.*3 services/ })).toBeVisible()
-    expect(screen.queryByRole('button', { name: /General Book/ })).toBeNull()
-
-    await user.click(screen.getByRole('button', { name: /Administration/ }))
+    const header = await screen.findByRole('button', { name: /Inmates.*3 services/, expanded: true })
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    expect(header).toHaveTextContent('3 services')
+    expect(screen.queryByRole('button', { name: /Monthly statistics/ })).not.toBeInTheDocument()
+    // Other folders stay open, and the URL is not a folder link.
     expect(screen.getByRole('button', { name: /General Book/ })).toBeVisible()
-    expect(screen.getByTestId('location')).toHaveTextContent('?group=administration')
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/services$/)
+
+    header.focus()
+    await user.keyboard('{Enter}')
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    const panel = document.getElementById(header.getAttribute('aria-controls') ?? '')
+    expect(within(panel!).getByRole('button', { name: /Monthly statistics/ })).toBeVisible()
+
+    await user.keyboard(' ')
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('remembers a collapsed folder when the directory opens again', async () => {
+    const user = userEvent.setup()
+    renderServices('/services')
+    await user.click(await screen.findByRole('button', { name: /Administration/, expanded: true }))
+    cleanup()
+    renderServices('/services')
+
+    expect(await screen.findByRole('button', { name: /Administration/, expanded: false })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /General Book/ })).not.toBeInTheDocument()
+  })
+
+  it('never hides search results behind a collapsed folder', async () => {
+    const user = userEvent.setup()
+    renderServices('/services')
+    await user.click(await screen.findByRole('button', { name: /Administration/, expanded: true }))
+
+    await user.type(screen.getByRole('searchbox'), 'general')
+    expect(await screen.findByRole('button', { name: /General Book/ })).toBeVisible()
+  })
+
+  it('keeps group links as a filtered folder view', async () => {
+    const user = userEvent.setup()
+    renderServices('/services?group=administration')
+
+    expect(await screen.findByRole('button', { name: /General Book/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Monthly statistics/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'All services' }))
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/services$/)
+  })
+
+  it('collapses a folder in Arabic with its Arabic count', async () => {
+    await i18n.changeLanguage('ar')
+    const user = userEvent.setup()
+    renderServices('/services')
+
+    const header = await screen.findByRole('button', { name: /النزلاء.*3 خدمات/, expanded: true })
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    expect(header).toHaveTextContent('3 خدمات')
   })
 
   it('lists a template no folder claims under Other so it is never invisible', async () => {
-    const user = userEvent.setup()
     renderServices('/services')
 
-    await user.click(await screen.findByRole('button', { name: /Other.*1 service/ }))
+    expect(await screen.findByRole('button', { name: /Other.*1 service/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /Brand New Form/ })).toBeVisible()
   })
 
@@ -99,32 +158,15 @@ describe('Services gallery folders', () => {
   })
 })
 
-describe('Folder preview panel', () => {
-  it('previews three services and counts the rest, hidden from assistive tech', async () => {
-    vi.mocked(api.listTemplates).mockResolvedValue({
-      items: [
-        'Leave Application Form',
-        'Leave Permit Form',
-        'Administrative Leave Form',
-        'Duty Resumption Form',
-        'Staff Attendance Form',
-        'Leave Encashment Form',
-      ].map(template),
-    } as never)
-    renderServices('/services')
-
-    const folder = await screen.findByRole('button', { name: /Leave & Attendance/ })
-    const panel = folder.querySelector('[aria-hidden="true"]')
-    expect(panel).not.toBeNull()
-    // 6 templates + 2 synthetic services (absence, national service) = 8 → 3 icons + "+5".
-    expect(panel).toHaveTextContent('+5')
-    expect(folder).toHaveAccessibleName(/Leave & Attendance 8 services/)
-  })
-
-  it('shows no overflow cell when a folder has three or fewer services', async () => {
-    renderServices('/services')
-
-    const folder = await screen.findByRole('button', { name: /Administration/ })
-    expect(folder.querySelector('[aria-hidden="true"]')?.textContent ?? '').not.toContain('+')
+describe('Service search', () => {
+  it.each([
+    ['word letter', /General Book/],
+    ['رفع موقّعة', /Import Signed Violation/],
+    ['register monthly', /Monthly statistics/],
+    ['غياب', /Employee Absence/],
+  ] as const)('matches a task across groups: %s', async (query, name) => {
+    renderServices('/services?group=administration&q=' + encodeURIComponent(query))
+    expect(await screen.findByRole('button', { name })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Brand New Form/ })).not.toBeInTheDocument()
   })
 })
