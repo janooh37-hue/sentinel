@@ -6,7 +6,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import i18n from 'i18next'
@@ -62,11 +62,16 @@ function makeBook(over: Record<string, unknown> = {}): BookRead {
 
 const onDeleted = vi.fn()
 
+function LocationProbe(): React.JSX.Element {
+  return <output data-testid="location">{useLocation().pathname}</output>
+}
+
 function renderPane(book: BookRead, size: 'normal' | 'collapsed' = 'normal'): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/books']}>
+        <LocationProbe />
         <RecordPane
           book={book}
           mode="inline"
@@ -274,13 +279,17 @@ describe('RecordPane footer', () => {
     it('opens the record from Sign & approve instead of signing in the pane', async () => {
       renderPane(pendingMine({ can_sign: true }))
       await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/books\/1$/)
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(api.signBook).not.toHaveBeenCalled()
     })
 
     it('lets the detail record withdraw the list row’s signing flag', async () => {
-      getBook.mockResolvedValue(pendingMine({ can_sign: false }))
+      let resolveDetail: (book: BookRead) => void = () => {}
+      getBook.mockReturnValue(new Promise<BookRead>((resolve) => { resolveDetail = resolve }))
       renderPane(pendingMine({ can_sign: true }))
+      expect(await screen.findByRole('button', { name: 'Sign & approve' })).toBeInTheDocument()
+      resolveDetail(pendingMine({ can_sign: false }))
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument())
     })
   })
