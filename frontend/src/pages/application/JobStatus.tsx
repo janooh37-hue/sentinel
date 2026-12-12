@@ -13,6 +13,7 @@ import { AlertCircle } from 'lucide-react'
 
 import { api } from '@/lib/api'
 import type { JobStatusResponse } from '@/lib/api'
+import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useFakeProgress, useReducedMotion } from '@/lib/useFakeProgress'
 import { DocPreview } from './DocPreview'
@@ -22,19 +23,18 @@ interface JobStatusProps {
   onDone?: (job: JobStatusResponse) => void
   onFailed?: (job: JobStatusResponse) => void
   onPollingStopped?: () => void
+  onExitPreview?: () => void
+  canCheckRecords?: boolean
 }
 
-export function JobStatus({ jobId, onDone, onFailed, onPollingStopped }: JobStatusProps): React.JSX.Element {
+export function JobStatus({
+  jobId, onDone, onFailed, onPollingStopped, onExitPreview, canCheckRecords,
+}: JobStatusProps): React.JSX.Element {
   const { t } = useTranslation()
   const [job, setJob] = useState<JobStatusResponse | null>(null)
-  const [pollError, setPollError] = useState<string | null>(null)
-  const [gaveUp, setGaveUp] = useState(false)
+  const [pollError, setPollError] = useState(false)
+  const [paused, setPaused] = useState(false)
   const reducedMotion = useReducedMotion()
-
-  const startTime = useRef<number>(0)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const mountedRef = useRef(true)
-  const errorCountRef = useRef(0)
 
   // Keep the latest callbacks so the jobId-keyed poll effect always uses them.
   const onDoneRef = useRef(onDone)
@@ -55,57 +55,53 @@ export function JobStatus({ jobId, onDone, onFailed, onPollingStopped }: JobStat
   const MAX_POLL_ERRORS = 5
 
   useEffect(() => {
-    mountedRef.current = true
-    startTime.current = Date.now()
-    errorCountRef.current = 0
-
-    function scheduleNext(): void {
-      const elapsed = Date.now() - startTime.current
-      const interval = elapsed < 5_000 ? 500 : 2_000
-      timerRef.current = setTimeout(poll, interval)
-    }
+    if (paused) return
+    const start = Date.now()
+    let errors = 0
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
 
     async function poll(): Promise<void> {
-      if (!mountedRef.current) return
+      let result: JobStatusResponse | undefined
       try {
-        const result = await api.getJob(jobId)
-        if (!mountedRef.current) return
-        errorCountRef.current = 0
+        result = await api.getJob(jobId)
+      } catch {
+        if (cancelled) return
+        setPollError(true)
+        if (++errors >= MAX_POLL_ERRORS) {
+          setPaused(true)
+          onPollingStoppedRef.current?.()
+          return
+        }
+      }
+      if (cancelled) return
+      if (result) {
+        errors = 0
+        setPollError(false)
         setJob(result)
         if (result.status === 'done') {
           onDoneRef.current?.(result)
-        } else if (result.status === 'failed') {
-          onFailedRef.current?.(result)
-        } else {
-          scheduleNext()
+          return
         }
-      } catch {
-        if (!mountedRef.current) return
-        errorCountRef.current += 1
-        setPollError(t('errors.network'))
-        // Keep trying on transient network hiccups, but give up after a
-        // bounded number of consecutive failures (e.g. server down).
-        if (errorCountRef.current < MAX_POLL_ERRORS) {
-          scheduleNext()
-        } else {
-          setGaveUp(true)
-          onPollingStoppedRef.current?.()
+        if (result.status === 'failed') {
+          onFailedRef.current?.(result)
+          return
         }
       }
+      timer = setTimeout(poll, Date.now() - start < 5_000 ? 500 : 2_000)
     }
 
     void poll()
-
     return () => {
-      mountedRef.current = false
-      if (timerRef.current !== null) clearTimeout(timerRef.current)
+      cancelled = true
+      clearTimeout(timer)
     }
-  }, [jobId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jobId, paused])
 
   const status = job?.status ?? 'queued'
   const isWorking = status === 'queued' || status === 'running'
   const isDone = status === 'done'
-  const isFailed = status === 'failed' || gaveUp
+  const isFailed = status === 'failed'
 
   // Fake-fast progress for the generate wait. `active` drives the fast-fill +
   // crawl; `done` snaps to 100 and holds. On failure/give-up `active` drops
@@ -113,10 +109,34 @@ export function JobStatus({ jobId, onDone, onFailed, onPollingStopped }: JobStat
   // brief 100% hold, so we keep the bar mounted until it self-hides before
   // swapping in the rendered preview.
   const progress = useFakeProgress({
-    active: isWorking && !gaveUp,
+    active: isWorking && !paused,
     done: isDone,
     reducedMotion,
   })
+
+  if (paused) {
+    return (
+      <div role="alert" className="mx-auto flex max-w-md flex-col items-center gap-3 py-12 text-center">
+        <p className="font-semibold">{t('application.jobStatus.unknown')}</p>
+        <p className="text-sm text-muted-foreground">
+          {t(onExitPreview ? 'application.jobStatus.previewInterrupted' : 'application.jobStatus.interrupted')}
+        </p>
+        <Button type="button" onClick={() => {
+          setPollError(false)
+          setPaused(false)
+        }}>
+          {t('application.jobStatus.resume')}
+        </Button>
+        {onExitPreview ? (
+          <Button type="button" variant="outline" onClick={onExitPreview}>{t('application.editFields')}</Button>
+        ) : canCheckRecords ? (
+          <a href="/books" target="_blank" rel="noopener" className="text-sm underline underline-offset-4">
+            {t('application.jobStatus.checkRecords')}
+          </a>
+        ) : null}
+      </div>
+    )
+  }
 
   // --- loading / queued / running (and the brief 100% hold after done) ---
   if ((isWorking || (isDone && progress.visible)) && !isFailed) {
@@ -124,12 +144,12 @@ export function JobStatus({ jobId, onDone, onFailed, onPollingStopped }: JobStat
       <GenerateProgress
         value={progress.value}
         label={t(`application.jobStatus.${isDone ? 'done' : status}`)}
-        error={pollError}
+        error={pollError ? t('errors.network') : null}
       />
     )
   }
 
-  // --- failed (job reported failure, or we gave up polling) ---
+  // Only a terminal server response establishes failure.
   if (isFailed) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
@@ -141,14 +161,12 @@ export function JobStatus({ jobId, onDone, onFailed, onPollingStopped }: JobStat
           {job?.error_code && (
             <p className="mt-1 font-mono text-xs text-muted-foreground">{job.error_code}</p>
           )}
-          {job?.error_message ? (
+          {job?.error_message && (
             <p className="mt-1 text-xs text-destructive">
               {job?.error_code === 'LEAVE_ALREADY_ISSUED'
                 ? t('application.leaveAlreadyIssuedNoRef')
                 : job.error_message}
             </p>
-          ) : (
-            pollError && <p className="mt-1 text-xs text-destructive">{pollError}</p>
           )}
         </div>
       </div>

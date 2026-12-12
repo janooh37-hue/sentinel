@@ -38,7 +38,7 @@ export function PunchLogWidget({ tier }: WidgetProps): React.JSX.Element | null 
             <span className="hidden @[32rem]/widget:block">{t('dashboard.widgets.punch_log.device')}</span>
             <span>{t('dashboard.widgets.punch_log.directionLabel')}</span>
           </div>
-          <ul aria-label={t('dashboard.widgets.punch_log.title')} className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
+          <ul aria-label={t('dashboard.widgets.punch_log.title')} className="max-h-64 min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
             {punches.map((punch) => (
               <li key={punch.punch_id} className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-start gap-2 py-2 text-[0.75em] @[32rem]/widget:grid-cols-[3.5rem_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
                 <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(punch.occurred_at)}</bdi>

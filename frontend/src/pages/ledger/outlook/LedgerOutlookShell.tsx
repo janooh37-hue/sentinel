@@ -26,11 +26,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeft, FolderOpen, Users } from 'lucide-react'
+import { ArrowLeft, FolderOpen, SquarePen, Users, X } from 'lucide-react'
 
 import { api } from '@/lib/api'
 import type { LedgerEntryRead, LedgerListItem, LedgerSearchResponse } from '@/lib/api'
-import { useIsMobile } from '@/lib/useIsMobile'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { OutlookComposePage, type OutlookComposePrefill } from '../OutlookComposePage'
 import { ContextPanel } from './ContextPanel'
@@ -100,7 +101,17 @@ interface TrashItem extends PendingDelete {
 
 export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellProps = {}): React.JSX.Element {
   const { t } = useTranslation()
-  const isMobile = useIsMobile()
+  const { has, isLoading: loadingCapabilities } = useCapabilities()
+  const canSend = has('ledger.send')
+  // The expanded rails and message list alone take 860px. Use the same
+  // list → reader navigation and sheets on tablets as on phones.
+  const [compactQuery] = useState(() => window.matchMedia('(max-width: 1199px)'))
+  const [isMobile, setIsMobile] = useState(compactQuery.matches)
+  useEffect(() => {
+    const update = (): void => setIsMobile(compactQuery.matches)
+    compactQuery.addEventListener('change', update)
+    return () => compactQuery.removeEventListener('change', update)
+  }, [compactQuery])
   const queryClient = useQueryClient()
 
   const location = useLocation()
@@ -128,7 +139,7 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
   const [compose, setCompose] = useState<ComposeState | null>(null)
   const composePage = useUrlOverlay('action')
   const activeCompose: ComposeState | null =
-    composePage.value === 'compose' ? compose ?? { mode: 'new' } : null
+    canSend && composePage.value === 'compose' ? compose ?? { mode: 'new' } : null
   const [search, setSearch] = useState('')
   const [searchResponse, setSearchResponse] = useState<LedgerSearchResponse | null>(null)
   const [searchPending, setSearchPending] = useState(false)
@@ -167,7 +178,7 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
   // underlying entry query). The button hides when no people resolve. We also
   // read the open entry's linked employee G-number to gate the "This employee"
   // quick filter (D1).
-  const { peopleCount, entry: openEntry } = useContextSource(
+  const { peopleCount, bookRefs, attachments, entry: openEntry } = useContextSource(
     selectedId,
     selectedId == null ? null : 'mail',
     scope,
@@ -236,6 +247,8 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
 
   const handleSelectView = useCallback((view: MailboxView) => {
     setActiveView(view)
+    setSearch('')
+    setSearchResponse(null)
     setSelectedId(null)
     // Quick filters are folder-scoped — reset them when the view changes so a
     // chip from Inbox doesn't silently narrow the next folder. The Follow-ups
@@ -276,11 +289,13 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
   // are only reachable when no compose is in progress.
   const openCompose = useCallback(
     (next: ComposeState) => {
+      if (!canSend) return
       setCompose(next)
       composePage.open('compose')
       setFolderDrawerOpen(false)
+      setPeopleSheetOpen(false)
     },
-    [composePage.open],
+    [canSend, composePage.open],
   )
 
   // Reply / Reply All / Forward open the full-page compose.
@@ -308,25 +323,30 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
   // don't re-open the compose page.
   const consumedPrefill = useRef(false)
   useEffect(() => {
-    if (consumedPrefill.current) return
+    if (loadingCapabilities || consumedPrefill.current) return
     const prefill = (
       location.state as { composePrefill?: ComposeState['prefill'] } | null
     )?.composePrefill
     if (!prefill) return
     consumedPrefill.current = true
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot navigation-state hydration (the BooksPage pattern)
-    setCompose({ mode: 'new', prefill })
+    if (canSend) setCompose({ mode: 'new', prefill })
     // Swap the state for the URL in place: refresh keeps the compose open
     // (blank — the prefill is not shareable) and Close stays on the ledger.
     const params = new URLSearchParams(location.search)
-    params.set('action', 'compose')
-    navigate({ search: `?${params}` }, { replace: true, state: null })
-  }, [location, navigate])
+    if (canSend) params.set('action', 'compose')
+    else params.delete('action')
+    navigate({ search: params.toString() }, { replace: true, state: null })
+  }, [canSend, loadingCapabilities, location, navigate])
 
   // A URL may open compose, nothing else.
   useEffect(() => {
-    if (composePage.value !== null && composePage.value !== 'compose') composePage.close()
-  }, [composePage.close, composePage.value])
+    if (loadingCapabilities || composePage.value === null || (canSend && composePage.value === 'compose')) return
+    // Replace, never pop: a denied action may be on a valid mail deep link.
+    const params = new URLSearchParams(location.search)
+    params.delete('action')
+    navigate({ search: params.toString() }, { replace: true, state: null })
+  }, [canSend, loadingCapabilities, composePage.value, location.search, navigate])
 
   // Deep-link the Follow-ups view from `location.state.ledgerView` (the bell's
   // Follow-ups row). One-shot, then clear the state so Back/F5 don't re-trigger.
@@ -394,10 +414,11 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
 
   // Closing may follow a handoff that already wrote a pending row — refresh so
   // the list shows it without waiting for the next poll.
-  const handleComposeClose = useCallback(() => {
+  const handleComposeClose = useCallback((proceed?: () => void) => {
     void queryClient.invalidateQueries({ queryKey: ['ledger'] })
     setCompose(null)
-    composePage.close()
+    if (proceed) proceed()
+    else composePage.close()
   }, [composePage.close, queryClient])
 
   const { pendingIds, scheduleDelete } = useDeferredDelete<TrashItem>({
@@ -497,9 +518,9 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
       selectedId={selectedId}
       scope={scope}
       selectedKind={selectedKind}
-      onReply={handleReply}
-      onReplyAll={handleReplyAll}
-      onForward={handleForward}
+      onReply={canSend ? handleReply : undefined}
+      onReplyAll={canSend ? handleReplyAll : undefined}
+      onForward={canSend ? handleForward : undefined}
       onDelete={handleDelete}
       onNavigate={handleNavigate}
       onOpenEntry={setSelectedId}
@@ -545,10 +566,6 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
     )
   }
 
-  // ── Mobile (< md): list is full-bleed; the folder rail lives behind a Sheet
-  // drawer opened from a "Folders" header button (the prior Ledger mobile
-  // pattern — a dominant list, secondary nav behind a sheet). The reading-pane
-  // slot is hidden (Phase 5 makes the selected row full-screen). ─────────────
   if (requestedEntryQuery.isError) {
     return (
       <div
@@ -598,28 +615,29 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
               {t('ledger.outlook.back')}
             </button>
 
-            {/* People (N) — opens the context panel in a Sheet (no 4th column
-                on mobile). Hidden when the open mail resolves no people. */}
-            {peopleCount > 0 && (
+            {(peopleCount > 0 || bookRefs.length > 0 || openEntry?.related_book_id || attachments.length > 0) && (
               <Sheet open={peopleSheetOpen} onOpenChange={setPeopleSheetOpen}>
                 <SheetTrigger
                   type="button"
                   className="ms-auto inline-flex items-center gap-1.5 rounded-full bg-surface-tinted px-3 py-1.5 text-[0.8em] font-medium text-foreground transition-colors hover:bg-border pointer-coarse:min-h-[44px] pointer-coarse:px-3.5"
                 >
                   <Users className="h-4 w-4" strokeWidth={1.8} aria-hidden />
-                  {t('ledger.outlook.peopleSheet', { count: peopleCount })}
+                  {peopleCount ? t('ledger.outlook.peopleSheet', { count: peopleCount }) : t('ledger.outlook.details')}
                 </SheetTrigger>
-                <SheetContent className="w-[320px] max-w-[88vw] bg-surface-raised p-0">
+                <SheetContent className="w-[340px] max-w-[92vw] bg-surface-raised p-0" aria-describedby={undefined}>
                   <SheetTitle className="sr-only">
-                    {t('ledger.outlook.peopleIn', { count: peopleCount })}
+                    {peopleCount ? t('ledger.outlook.peopleIn', { count: peopleCount }) : t('ledger.outlook.details')}
                   </SheetTitle>
+                  <Button className="absolute end-1 top-1" variant="ghost" size="icon" aria-label={t('common.close')} onClick={() => setPeopleSheetOpen(false)}>
+                    <X className="h-4 w-4" aria-hidden />
+                  </Button>
                   <div className="flex h-full min-h-0">
                     <ContextPanel
                       selectedId={selectedId}
                       scope={scope}
                       selectedKind={selectedKind}
                       onNavigate={handleContextNavigate}
-                      onEmail={handleContextEmail}
+                      onEmail={canSend ? handleContextEmail : undefined}
                       variant="sheet"
                     />
                   </div>
@@ -635,8 +653,8 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
 
     return (
       <div className="relative flex flex-1 flex-col overflow-hidden bg-background">
-        <div className="flex flex-none items-center gap-2 border-b border-border bg-surface px-3 py-2">
-          {switcher && <div className="min-w-0 max-w-[236px] flex-1">{switcher}</div>}
+        <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2">
+          {switcher && <div className="min-w-0 basis-full sm:max-w-[236px] sm:flex-1">{switcher}</div>}
           <Sheet open={folderDrawerOpen} onOpenChange={setFolderDrawerOpen}>
             <SheetTrigger
               type="button"
@@ -646,13 +664,18 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
               <FolderOpen className="h-4 w-4" strokeWidth={1.8} aria-hidden />
               {t('ledger.outlook.foldersTrigger')}
             </SheetTrigger>
-            <SheetContent className="w-[236px] p-0">
+            <SheetContent className="w-[236px] bg-rail p-0" aria-describedby={undefined}>
               <SheetTitle className="sr-only">{t('ledger.outlook.foldersTrigger')}</SheetTitle>
               <div className="flex h-full min-h-0">
-                <FolderRail activeView={activeView} onSelectView={handleSelectView} onNewEmail={handleNewEmail} allMail={allMail} onToggleAllMail={setAllMail} onReviewSuggestions={() => setReviewOpen(true)} suggestionCount={suggestions.length} />
+                <FolderRail activeView={activeView} onSelectView={handleSelectView} allMail={allMail} onToggleAllMail={setAllMail} onReviewSuggestions={() => setReviewOpen(true)} suggestionCount={suggestions.length} />
               </div>
             </SheetContent>
           </Sheet>
+          {canSend && (
+            <Button type="button" size="sm" className="ms-auto" onClick={handleNewEmail}>
+              <SquarePen className="h-4 w-4" aria-hidden />{t('ledger.outlook.newEmail')}
+            </Button>
+          )}
         </div>
         {messageList}
         {smartOverlays}
@@ -661,17 +684,17 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
   }
 
   return (
-    <div className="relative grid flex-1 grid-cols-[auto_312px_1fr_auto] overflow-hidden bg-background">
+    <div className="relative grid min-w-0 flex-1 grid-cols-[auto_312px_minmax(0,1fr)_auto] overflow-hidden bg-background">
       {/* Folder rail at the inline start; the list, reading pane, and context panel follow. */}
       <div className="flex min-h-0">
-        <FolderRail header={switcher} activeView={activeView} onSelectView={handleSelectView} onNewEmail={handleNewEmail} allMail={allMail} onToggleAllMail={setAllMail} onReviewSuggestions={() => setReviewOpen(true)} suggestionCount={suggestions.length} />
+        <FolderRail header={switcher} activeView={activeView} onSelectView={handleSelectView} onNewEmail={canSend ? handleNewEmail : undefined} allMail={allMail} onToggleAllMail={setAllMail} onReviewSuggestions={() => setReviewOpen(true)} suggestionCount={suggestions.length} />
       </div>
 
       {/* Message list — the middle pane. */}
       {messageList}
 
       {/* Reading-pane slot — empty state or reading pane. */}
-      <div className="flex min-h-0">{readingPaneSlot}</div>
+      <div className="flex min-h-0 min-w-0">{readingPaneSlot}</div>
 
       {/* Context panel: the `auto` track lets the panel own its width
           (312px expanded / 42px collapsed) at the inline end. */}
@@ -680,7 +703,7 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
         scope={scope}
         selectedKind={selectedKind}
         onNavigate={handleContextNavigate}
-        onEmail={handleContextEmail}
+        onEmail={canSend ? handleContextEmail : undefined}
       />
 
       {/* Smart-folder review sheet + create dialog (portal to body). */}

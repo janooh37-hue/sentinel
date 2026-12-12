@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import uuid
 from pathlib import Path
 
 import pymupdf
@@ -17,7 +18,7 @@ from app.db.models import (
     Document,
     User,
 )
-from app.services import artifact_service, book_service, document_service
+from app.services import artifact_service, book_service, document_service, staging_service
 
 
 def _service():
@@ -126,6 +127,62 @@ def test_in_app_signing_preserves_signed_base_then_appends_current_papers(
         "COMPANION",
         "PAPER",
     ]
+    get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("signed", [False, True])
+def test_paperless_publish_keeps_an_independent_base_for_later_paper_edits(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, signed: bool
+) -> None:
+    monkeypatch.setenv("GSSG_DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    service = _service()
+    book, version, document, creator, _paper = _record(db_session, tmp_path)
+    book.merged_attachment_paths = []
+    db_session.commit()
+    label = "SIGNED-FORM" if signed else "FRESH-FORM"
+    form = _pdf(tmp_path / f"{label.lower()}.pdf", [label])
+    if signed:
+        service.publish_signed_package(db_session, book, version, form, physical_scan=False)
+        version.status = "approved"
+        db_session.commit()
+    else:
+        service.publish_generated_package(
+            db_session, book, version, document, form, invalidate_revision=True
+        )
+        db_session.commit()
+
+    def paths() -> tuple[Path, Path]:
+        if signed:
+            return (
+                tmp_path / str(version.signed_base_pdf_path),
+                tmp_path / str(version.signed_pdf_path),
+            )
+        return tmp_path / str(document.base_pdf_path), tmp_path / str(document.pdf_path)
+
+    base, published = paths()
+    fixed = [label, "COMPANION"]
+    assert base.resolve() != published.resolve()
+    assert _texts(base) == _texts(published) == fixed
+    assert book.included_papers_revision == 1
+
+    late = _pdf(tmp_path / "late.pdf", ["LATE"])
+    staged = staging_service.stage(late.read_bytes(), late.name)
+    added = service.save_package(
+        db_session,
+        book.id,
+        user_id=creator.id,
+        revision=1,
+        proposal=[service.PaperProposal(str(uuid.uuid4()), staged.token, staged.filename)],
+    )
+    assert (added.base_page_count, added.total_page_count) == (2, 3)
+    assert _texts(paths()[0]) == fixed
+    assert _texts(paths()[1]) == [*fixed, "LATE"]
+
+    removed = service.save_package(db_session, book.id, user_id=creator.id, revision=2, proposal=[])
+    assert (removed.base_page_count, removed.total_page_count) == (2, 2)
+    assert paths()[0] == base
+    assert _texts(base) == _texts(paths()[1]) == fixed
     get_settings.cache_clear()
 
 

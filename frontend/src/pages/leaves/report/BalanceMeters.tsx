@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
 
 import { fmtN } from './fmt'
 
@@ -39,7 +40,14 @@ export function BalanceMeters({ employeeId }: BalanceMetersProps): React.JSX.Ele
   }
 
   if (balanceQuery.isError || !balanceQuery.data) {
-    return <p className="text-[0.78em] text-muted-foreground">—</p>
+    return (
+      <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+        <p>{t('leaves.balance.loadError')}</p>
+        <Button size="sm" variant="secondary" onClick={() => void balanceQuery.refetch()}>
+          {t('common.retry')}
+        </Button>
+      </div>
+    )
   }
 
   const b = balanceQuery.data

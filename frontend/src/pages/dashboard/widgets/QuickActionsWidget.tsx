@@ -10,7 +10,7 @@ import type { WidgetProps } from './types'
 
 export function QuickActionsWidget({ tier }: WidgetProps): React.JSX.Element {
   const { t } = useTranslation()
-  const { layout, has, box } = useDashboardRuntime()
+  const { layout, has, box, editing } = useDashboardRuntime()
   const columns = box.cols === 2 ? 2 : Math.min(box.w * 2, 8)
   const count = tier === 'glance' ? 2 : columns * Math.max(box.h, 1)
   const actions = layout.quick_actions
@@ -23,8 +23,8 @@ export function QuickActionsWidget({ tier }: WidgetProps): React.JSX.Element {
         <p className="text-[0.78em] text-muted-foreground">{t('dashboard.widgets.quickActions.empty')}</p>
       ) : (
         <div
-          className="grid min-h-0 flex-1 auto-rows-fr gap-x-2 gap-y-1.5"
-          style={{ gridTemplateColumns: `repeat(${tier === 'glance' ? 1 : Math.min(columns, actions.length)}, minmax(0, 1fr))` }}
+          className="grid min-h-0 gap-x-2 gap-y-1"
+          style={{ gridTemplateColumns: `repeat(${tier === 'glance' || tier === 'tall' ? 1 : Math.min(columns, actions.length)}, minmax(0, 1fr))` }}
         >
           {actions.map((action) => {
             const meta = QUICK_ACTION_META[action.id as QuickActionId]
@@ -33,12 +33,12 @@ export function QuickActionsWidget({ tier }: WidgetProps): React.JSX.Element {
                 key={action.id}
                 to={meta.href}
                 className={cn(
-                  'flex min-h-[2.75rem] min-w-0 items-center rounded-md px-1.5 py-1 text-[0.8em] font-semibold leading-snug text-foreground transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none sm:px-2',
-                  tier === 'glance' ? 'gap-2 text-start' : 'flex-col justify-center gap-1 text-center',
+                  'flex min-h-11 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-start text-[0.85em] font-medium leading-snug text-foreground hover:bg-surface-tinted focus-visible:bg-surface-tinted',
+                  !editing && box.cols > 2 && actions.length > box.w && 'flex-col justify-center text-center',
                 )}
               >
                 {meta.artwork ? (
-                  <ServiceArtwork artwork={meta.artwork} size="gallery" className="shrink-0" />
+                  <ServiceArtwork artwork={meta.artwork} size={box.cols === 2 || box.w === 1 ? 'row' : 'gallery'} className="shrink-0" />
                 ) : (
                   <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center text-[1.75em]">{meta.emoji}</span>
                 )}

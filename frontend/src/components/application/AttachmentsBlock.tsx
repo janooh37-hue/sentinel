@@ -43,6 +43,7 @@ export interface AttachmentsBlockProps {
   slots: AttachmentSlotRead[]
   state: AttachmentsState
   onChange: (next: AttachmentsState) => void
+  onBusyChange: (busy: boolean) => void
   /** Mirrors `missingRequired(slots, state).length === 0`. */
   onValidityChange?: (valid: boolean) => void
 }
@@ -51,6 +52,7 @@ export function AttachmentsBlock({
   slots,
   state,
   onChange,
+  onBusyChange,
   onValidityChange,
 }: AttachmentsBlockProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -60,6 +62,11 @@ export function AttachmentsBlock({
   // concurrent uploads each keep their own spinner — the first completion
   // must not clear the second row's busy state.
   const [busyRows, setBusyRows] = useState<ReadonlySet<string>>(() => new Set())
+  const uploading = busyRows.size > 0
+  useEffect(() => {
+    onBusyChange(uploading)
+    return () => onBusyChange(false)
+  }, [uploading, onBusyChange])
   // Which row the From-Records picker is targeting (null = closed).
   const [pickerRow, setPickerRow] = useState<string | null>(null)
   // Whether the free-form extra row is open (before it gets filled).
@@ -147,7 +154,7 @@ export function AttachmentsBlock({
   return (
     <section
       aria-label={t('application.attachments.title')}
-      className="mt-6 rounded-xl border border-hairline bg-surface-tinted/40 p-3.5"
+      className="mt-6 border-t pt-4"
     >
       {/* Header — title + required counter (or a quiet "optional" tag). */}
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
