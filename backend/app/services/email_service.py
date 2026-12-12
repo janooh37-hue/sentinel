@@ -1925,7 +1925,8 @@ type _RepairKey = tuple[int, str]  # entry ID and full identity tag
 class _SyncMemory:
     """Process-local attachment decisions for one configured mailbox."""
 
-    identity: tuple[object, ...]
+    mailbox_identity: tuple[object, ...]
+    folder_roots: tuple[str, str]
     # By folder: distinct copies of the same mail may have different attachments.
     # Only retain repairs whose bytes were rejected (over cap or empty) and
     # that are still in an active search window.
@@ -1936,8 +1937,8 @@ _SYNC_MEMORY: Final[dict[int, _SyncMemory]] = {}
 
 
 def _sync_memory(account: EmailAccount) -> _SyncMemory:
-    """*account*'s memory, reset when the row or the mailbox it reads changes."""
-    identity = (
+    """Discard attachment decisions when the mailbox or its folder roots change."""
+    mailbox_identity = (
         account.owner_user_id,
         account.created_at.isoformat(),
         account.email,
@@ -1945,12 +1946,15 @@ def _sync_memory(account: EmailAccount) -> _SyncMemory:
         account.imap_port,
         account.use_ssl,
         account.username,
-        account.inbox_folder,
-        account.sent_folder,
     )
+    folder_roots = (account.inbox_folder, account.sent_folder)
     memory = _SYNC_MEMORY.get(account.id)
-    if memory is None or memory.identity != identity:
-        memory = _SYNC_MEMORY[account.id] = _SyncMemory(identity)
+    if (
+        memory is None
+        or memory.mailbox_identity != mailbox_identity
+        or memory.folder_roots != folder_roots
+    ):
+        memory = _SYNC_MEMORY[account.id] = _SyncMemory(mailbox_identity, folder_roots)
     return memory
 
 
@@ -1959,11 +1963,11 @@ def _initial_sync_key(account_id: int) -> str:
 
 
 def _initial_sync_since(
-    db: Session, account_id: int, identity: tuple[object, ...], today: date
+    db: Session, account_id: int, mailbox_identity: tuple[object, ...], today: date
 ) -> tuple[date, AppSetting]:
-    """Keep the first lookback day across partial attempts, including restarts."""
+    """Keep the first lookback day across restarts and folder corrections."""
     key = _initial_sync_key(account_id)
-    mailbox = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    mailbox = hashlib.sha256(json.dumps(mailbox_identity).encode()).hexdigest()
     anchor = db.get(AppSetting, key)
     if anchor is not None:
         saved = json.loads(anchor.value)
@@ -2378,7 +2382,7 @@ def _sync_account_locked(
     try:
         memory = _sync_memory(account)
         if account.last_synced_at is None:
-            since, anchor = _initial_sync_since(db, account.id, memory.identity, now.date())
+            since, anchor = _initial_sync_since(db, account.id, memory.mailbox_identity, now.date())
         else:
             since = account.last_synced_at.date()
         account_domain = _domain_of(account.email)

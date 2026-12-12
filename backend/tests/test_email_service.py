@@ -1630,9 +1630,14 @@ def test_never_synced_partial_result_reports_run_time_without_storing_watermark(
     assert account.last_sync_error == "list inbox tree: temporary LIST failure"
 
 
-@pytest.mark.parametrize("restart", [False, True], ids=["same-process", "restarted"])
+@pytest.mark.parametrize(
+    ("restart", "correct_sent_root"),
+    [(False, False), (True, False), (True, True)],
+    ids=["same-process", "restarted", "sent-folder-corrected-after-restart"],
+)
 def test_initial_sync_drains_its_oldest_day_after_midnight(
     restart: bool,
+    correct_sent_root: bool,
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1646,6 +1651,9 @@ def test_initial_sync_drains_its_oldest_day_after_midnight(
     monkeypatch.setattr(email_service, "datetime", Clock)
     user = _user(db_session, email="first-midnight@test.ae")
     account = _account(db_session, user)
+    if correct_sent_root:
+        account.sent_folder = "Unavailable Sent"
+        db_session.commit()
     account_id, owner_id = account.id, user.id
     server = FakeImapServer()
     server.add_folder("INBOX")
@@ -1679,6 +1687,11 @@ def test_initial_sync_drains_its_oldest_day_after_midnight(
         fresh = email_service.sync_now(retry_db, other.id, connector=server.connector)
         assert (fresh.imported, fresh.errors) == (0, [])
 
+        if correct_sent_root:
+            changed = retry_db.get(EmailAccount, account_id)
+            assert changed is not None
+            changed.sent_folder = "Sent"
+            retry_db.commit()
         retry = email_service.sync_now(retry_db, owner_id, connector=server.connector)
 
         assert (retry.imported, retry.errors) == (1, [])
