@@ -543,6 +543,7 @@ export function WordReportForm({ user, onBack }: { user: SessionUser; onBack: ()
       create.mutate()
     } catch (cause) {
       setError(apiErrorMessage(cause))
+      throw cause
     } finally {
       setSignatureBusy(false)
     }
@@ -597,7 +598,7 @@ export function WordReportForm({ user, onBack }: { user: SessionUser; onBack: ()
             <DialogTitle>{t('application.inmateReporter.signatureRequired')}</DialogTitle>
           </DialogHeader>
           <div className="px-4 pb-4">
-            <SignatureDrawPanel showSaveToProfile={false} busy={signatureBusy} onUse={(dataUrl) => void saveSignature(dataUrl)} />
+            <SignatureDrawPanel showSaveToProfile={false} busy={signatureBusy} onUse={(dataUrl) => saveSignature(dataUrl)} />
           </div>
         </DialogContent>
       </DialogRoot>
