@@ -1988,6 +1988,8 @@ def test_snapshot_completeness_counts_scoped_mappings_and_active_schedules_only(
         )
     )
     active = _add_employee(workforce_api_db, "G-ACTIVE", name="Active insider")
+    _add_employee(workforce_api_db, "G-UNSCHEDULED", name="Unscheduled insider")
+    _add_employee(workforce_api_db, "G-LEFT", name="Unscheduled leaver", status="Resigned")
     inactive = _add_employee(
         workforce_api_db, "G-RESIGNED", name="Resigned insider", status="Resigned"
     )
@@ -2047,8 +2049,8 @@ def test_snapshot_completeness_counts_scoped_mappings_and_active_schedules_only(
     ).value
 
     assert aggregate["mapping_completeness"] == {"verified": 1, "unmapped": 1, "conflict": 2}
-    assert aggregate["schedule_completeness"] == {"scheduled": 1, "unscheduled": 0}
-    assert aggregate["aggregate"]["active_employees"] == 1
+    assert aggregate["schedule_completeness"] == {"scheduled": 1, "unscheduled": 1}
+    assert aggregate["aggregate"]["active_employees"] == 2
     assert aggregate["self"]["employee_id"] == outsider.id
     assert "aggregate" not in self_only
     assert self_only["mapping_completeness"] == {"verified": 0, "unmapped": 0, "conflict": 0}
