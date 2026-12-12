@@ -20,8 +20,8 @@ from sqlalchemy.orm import Session, aliased
 from app.api.errors import ValidationFailedError
 from app.core import clock, leave_lifecycle
 from app.core.attendance_verdict import (
-    NON_ATTENDANCE_SHIFT_CODES,
     RowState,
+    is_attendance_unit,
     judge_register_row,
     parse_instant,
 )
@@ -34,7 +34,14 @@ from app.core.company_stats_xlsx import (
 )
 from app.db.models import Book, BookVersion, Document, Employee, Leave
 from app.db.workforce_models import AttendanceCase, DutyAssignmentEvent
+from app.schemas.employee import EMPLOYEE_STATUS_RESIGNED, EMPLOYEE_STATUS_TERMINATED
 from app.schemas.workforce import COMPANY_STATS_UNASSIGNED, CompanyStatsRead, StatsStatus
+from app.services.attendance_roster_query import (
+    ATTENDANCE_DEPARTMENT,
+    ATTENDANCE_POST,
+    ATTENDANCE_UNIT,
+    eligible_attendance_cases,
+)
 from app.services.workforce_read_service import (
     iter_effective_attendance_rows,
     iter_effective_attendance_totals_rows,
@@ -106,16 +113,14 @@ def _period(start: date, end: date, requested_end: date, days: int) -> dict[str,
 def _coverage_from(db: Session, scope: WorkforceScope) -> date | None:
     if not scope.entries:
         return None
-    query = (
+    query = eligible_attendance_cases(
         select(
             AttendanceCase.operational_date,
             AttendanceCase.employee_id,
-            AttendanceCase.department_snapshot,
-            AttendanceCase.duty_unit_snapshot,
-            AttendanceCase.duty_post_snapshot,
-        )
-        .where(AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES))
-        .order_by(AttendanceCase.operational_date)
+            ATTENDANCE_DEPARTMENT,
+            ATTENDANCE_UNIT,
+            ATTENDANCE_POST,
+        ).order_by(AttendanceCase.operational_date)
     )
     # The date index supplies chronological rows. Stop at the first authorized
     # snapshot; do not load judgments or use the caller's company selection.
@@ -405,15 +410,14 @@ def _previous_cases(
     now: datetime,
 ) -> _Totals:
     totals = _Totals()
-    if duty_unit is not None and not duty_unit.strip():
-        return totals  # Blank snapshot names are selected only via the sentinel.
+    if duty_unit is not None and (not duty_unit.strip() or duty_unit == COMPANY_STATS_UNASSIGNED):
+        return totals  # Attendance counts exclude unassigned duties.
     for employee_id, judgment in iter_effective_attendance_totals_rows(
         db,
         scope=scope,
         from_date=start,
         to_date=end,
-        duty_unit=duty_unit if duty_unit != COMPANY_STATS_UNASSIGNED else None,
-        unassigned_only=duty_unit == COMPANY_STATS_UNASSIGNED,
+        duty_unit=duty_unit,
     ):
         totals.add_duty(employee_id, *judge_register_row(judgment, now=now))
     return totals
@@ -434,13 +438,25 @@ def _assignment_timelines(
     end = datetime.combine(today, datetime.max.time(), tzinfo=clock.ORGANIZATION_TIMEZONE)
     last_instant = end.astimezone(UTC).replace(tzinfo=None)
     for ids in batched(employee_ids, 900):
-        for employee_id, effective_at, department, unit, post in db.execute(
+        for (
+            employee_id,
+            effective_at,
+            department,
+            unit,
+            post,
+            former_department,
+            former_unit,
+            former_post,
+        ) in db.execute(
             select(
                 DutyAssignmentEvent.employee_id,
                 DutyAssignmentEvent.effective_at,
                 DutyAssignmentEvent.to_department,
                 DutyAssignmentEvent.to_unit,
                 DutyAssignmentEvent.to_post,
+                DutyAssignmentEvent.from_department,
+                DutyAssignmentEvent.from_unit,
+                DutyAssignmentEvent.from_post,
             )
             .where(
                 DutyAssignmentEvent.employee_id.in_(ids),
@@ -454,6 +470,10 @@ def _assignment_timelines(
         ):
             day = effective_at.replace(tzinfo=UTC).astimezone(clock.ORGANIZATION_TIMEZONE).date()
             events = timelines.setdefault(employee_id, [])
+            if not events and former_unit is not None:
+                # The first recorded move may be the departure from a lawful
+                # assignment. The employee's current empty unit cannot describe it.
+                events.append(_Assignment(date.min, former_department, former_unit, former_post))
             assignment = _Assignment(day, department, unit, post)
             if events and events[-1].day == day:
                 events[-1] = assignment  # Last change of the Dubai day governs that day.
@@ -465,13 +485,20 @@ def _assignment_timelines(
 def _visible_spans(
     employee: Employee, events: list[_Assignment], scope: WorkforceScope, start: date, end: date
 ) -> Iterator[tuple[str | None, date, date]]:
-    """Clip by hierarchy, treating a transfer's Dubai day as an inclusive boundary."""
+    """Clip by eligible hierarchy, with moves effective on their Dubai day."""
+    if employee.end_date is not None and (employee.pending_status or employee.status) in (
+        EMPLOYEE_STATUS_RESIGNED,
+        EMPLOYEE_STATUS_TERMINATED,
+    ):
+        if employee.end_date <= start:
+            return
+        end = min(end, employee.end_date - _DAY)
     index = bisect_right(events, start, key=lambda event: event.day)
     while start <= end:
         assignment = events[index - 1] if index else None
         stop = min(end, events[index].day - _DAY) if index < len(events) else end
         duty_unit = assignment.unit if assignment is not None else employee.duty_unit
-        if scope_allows(
+        if is_attendance_unit(duty_unit) and scope_allows(
             scope,
             employee_id=employee.id,
             department=assignment.department if assignment is not None else employee.department,

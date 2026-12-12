@@ -2,14 +2,14 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from math import ceil
 from typing import Literal
 
 RowState = Literal[
     "verified", "late", "unpaired", "absent", "leave", "national_service", "pending"
 ]
 
-# These roster categories do not describe a timed duty. Match shift snapshots,
-# never an employee's current organization or duty-unit label.
+# These administrative categories do not describe timed attendance duties.
 NON_ATTENDANCE_SHIFT_CODES = ("منتهي الخدمة", "غير محدد")
 AWAITING_SHIFT_END = "SCHEDULED_BEFORE_ABSENCE_BOUNDARY"
 
@@ -26,6 +26,10 @@ class JudgedRow:
     leave_kind: str | None = None
     absence_verifiable: bool = False
     corrected: bool = False
+
+
+def is_attendance_unit(value: str | None) -> bool:
+    return bool(value and (unit := value.strip()) and unit not in NON_ATTENDANCE_SHIFT_CODES)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -52,6 +56,17 @@ def _boundary_reached(due_at: datetime | None, now: datetime) -> bool:
     if due_at.tzinfo is None and now.tzinfo is None:
         return due_at <= now
     return _as_utc(due_at) <= _as_utc(now)
+
+
+def early_checkout_minutes(
+    scheduled_end_at: datetime, out_at: datetime, grace_minutes: int
+) -> int:
+    """Count only time outside the allowed early-exit window."""
+    if scheduled_end_at.tzinfo is None and out_at.tzinfo is None:
+        offset = scheduled_end_at - out_at
+    else:
+        offset = _as_utc(scheduled_end_at) - _as_utc(out_at)
+    return max(0, ceil(offset.total_seconds() / 60) - grace_minutes)
 
 
 def freshness_covers_end(scheduled_end_at: datetime, fresh_through: datetime | None) -> bool:

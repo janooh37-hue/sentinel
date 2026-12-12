@@ -20,9 +20,9 @@ from sqlalchemy.orm import Session
 
 from app.core import leave_lifecycle
 from app.core.attendance_verdict import (
-    NON_ATTENDANCE_SHIFT_CODES,
     automatic_absence_override,
     freshness_covers_end,
+    is_attendance_unit,
 )
 from app.db.models import AppSetting, Employee, Leave
 from app.db.workforce_models import (
@@ -48,6 +48,11 @@ from app.services import (
     attendance_policy,
     attendance_profile_service,
     workforce_leave,
+)
+from app.services.attendance_roster_query import (
+    AttendanceDuty,
+    attendance_roster_rows,
+    eligible_attendance_cases,
 )
 from app.services.workforce_scope_service import normalize_scope_value, scope_allows
 from app.services.workforce_seed_service import OFFICE_CREW_CODE
@@ -139,13 +144,13 @@ def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_life
     return result
 
 
-def _case_in_scope(case: AttendanceCase, scope: Any) -> bool:
+def _case_in_scope(case: AttendanceCase, scope: Any, duty: AttendanceDuty) -> bool:
     return _scope_allows(
         scope,
         employee_id=case.employee_id,
-        department=case.department_snapshot,
-        duty_unit=case.duty_unit_snapshot,
-        duty_post=case.duty_post_snapshot,
+        department=duty.department,
+        duty_unit=duty.unit,
+        duty_post=duty.post,
     )
 
 
@@ -294,15 +299,14 @@ def on_site_employee_ids_at_duty_path(
         return set()
     cases = [
         case
-        for case in db.scalars(
+        for case, duty in attendance_roster_rows(
+            db,
             select(AttendanceCase).where(
                 AttendanceCase.scheduled_start_at <= now,
                 AttendanceCase.scheduled_end_at > now,
-                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
-            )
+            ),
         )
-        if normalize_scope_value(case.duty_unit_snapshot) == unit
-        and normalize_scope_value(case.duty_post_snapshot) == post
+        if normalize_scope_value(duty.unit) == unit and normalize_scope_value(duty.post) == post
     ]
     queued = _queued_case_ids(db, cases)
     latest = _latest_evaluations(db, (case.id for case in cases if case.id not in queued))
@@ -370,35 +374,35 @@ def _current_cases(
 ) -> list[AttendanceCase]:
     # Keep today's fallback candidates, plus yesterday's still-running overnight cases.
     candidates = list(
-        db.scalars(
+        attendance_roster_rows(
+            db,
             select(AttendanceCase).where(
                 AttendanceCase.operational_date >= operational_date - timedelta(days=1),
                 AttendanceCase.operational_date <= operational_date,
-                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
                 or_(
                     AttendanceCase.operational_date == operational_date,
                     (AttendanceCase.scheduled_start_at <= as_of_naive)
                     & (AttendanceCase.scheduled_end_at > as_of_naive),
                 ),
-            )
+            ),
         )
     )
     current = [
         case
-        for case in candidates
+        for case, duty in candidates
         if case.scheduled_start_at <= as_of_naive < case.scheduled_end_at
-        and _case_in_scope(case, scope)
+        and _case_in_scope(case, scope, duty)
     ]
     # After a daily shift has concluded, the last completed operational-date
     # occurrence is still the most recent workforce fact.  This preserves an
     # honest read without pretending that the roster is currently on duty.
     if current:
         return current
-    latest_start = max((case.scheduled_start_at for case in candidates), default=None)
+    latest_start = max((case.scheduled_start_at for case, _ in candidates), default=None)
     return [
         case
-        for case in candidates
-        if case.scheduled_start_at == latest_start and _case_in_scope(case, scope)
+        for case, duty in candidates
+        if case.scheduled_start_at == latest_start and _case_in_scope(case, scope, duty)
     ]
 
 
@@ -459,16 +463,17 @@ def _self_block(
 ) -> dict[str, Any]:
     cases = list(
         db.scalars(
-            select(AttendanceCase).where(
-                AttendanceCase.employee_id == employee_id,
-                AttendanceCase.operational_date >= operational_date - timedelta(days=1),
-                AttendanceCase.operational_date <= operational_date,
-                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
-                or_(
-                    AttendanceCase.operational_date == operational_date,
-                    (AttendanceCase.scheduled_start_at <= as_of_naive)
-                    & (AttendanceCase.scheduled_end_at > as_of_naive),
-                ),
+            eligible_attendance_cases(
+                select(AttendanceCase).where(
+                    AttendanceCase.employee_id == employee_id,
+                    AttendanceCase.operational_date >= operational_date - timedelta(days=1),
+                    AttendanceCase.operational_date <= operational_date,
+                    or_(
+                        AttendanceCase.operational_date == operational_date,
+                        (AttendanceCase.scheduled_start_at <= as_of_naive)
+                        & (AttendanceCase.scheduled_end_at > as_of_naive),
+                    ),
+                )
             )
         )
     )
@@ -638,7 +643,11 @@ def _scoped_roster(
         ]
     return (
         {employee.id for employee in employees},
-        {employee.id for employee in employees if _is_active_employee(employee.status)},
+        {
+            employee.id
+            for employee in employees
+            if _is_active_employee(employee.status) and is_attendance_unit(employee.duty_unit)
+        },
     )
 
 
@@ -942,47 +951,31 @@ def get_coverage_children(
 ) -> list[dict[str, Any]]:
     """Return child aggregates only, never names or employee identifiers."""
     _, _, _ = _now(now)
-    cases = [
-        case
-        for case in db.scalars(
-            select(AttendanceCase).where(
-                AttendanceCase.operational_date == operational_date,
-                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
-            )
-        )
-        if _case_in_scope(case, scope)
-    ]
-    # Each branch selects a different hierarchy depth, so the grouping key is
-    # a variable-length tuple of snapshot column names.
-    child_kind: str
-    fields: tuple[str, ...]
+    parent: tuple[str | None, ...]
     if parent_kind == "organization":
-        child_kind, fields = "department", ("department_snapshot",)
+        child_kind, parent = "department", ()
     elif parent_kind == "department":
-        cases = [
-            case for case in cases if normalize_scope_value(case.department_snapshot) == department
-        ]
-        child_kind, fields = "duty_unit", ("department_snapshot", "duty_unit_snapshot")
+        child_kind, parent = "duty_unit", (department,)
     elif parent_kind == "duty_unit":
-        cases = [
-            case
-            for case in cases
-            if normalize_scope_value(case.department_snapshot) == department
-            and normalize_scope_value(case.duty_unit_snapshot) == duty_unit
-        ]
-        child_kind, fields = (
-            "duty_post",
-            ("department_snapshot", "duty_unit_snapshot", "duty_post_snapshot"),
-        )
+        child_kind, parent = "duty_post", (department, duty_unit)
     else:
         raise ValueError("parent_kind must be organization, department, or duty_unit")
+
+    buckets: dict[tuple[str | None, ...], list[AttendanceCase]] = defaultdict(list)
+    case_ids: list[int] = []
+    for case, duty in attendance_roster_rows(
+        db, select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
+    ):
+        if not _case_in_scope(case, scope, duty):
+            continue
+        path = tuple(normalize_scope_value(value) for value in duty)
+        if path[: len(parent)] == parent:
+            buckets[path[: len(parent) + 1]].append(case)
+            case_ids.append(case.id)
     live_by_date = {operational_date: _live_leaves(db, operational_date=operational_date)}
     health = _stream_health(db, now=datetime.now(UTC))
-    latest = _latest_evaluations(db, (case.id for case in cases))
-    adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
-    buckets: dict[tuple[str | None, ...], list[AttendanceCase]] = defaultdict(list)
-    for case in cases:
-        buckets[tuple(normalize_scope_value(getattr(case, field)) for field in fields)].append(case)
+    latest = _latest_evaluations(db, case_ids)
+    adjustments = attendance_correction_service.active_corrections(db, case_ids)
     result: list[dict[str, Any]] = []
     for key, bucket in buckets.items():
         metrics = _case_metrics(
@@ -1022,24 +1015,21 @@ def get_workforce_analytics(
     """Build the heavier aggregate analytics projection without identity leakage."""
     aware_now, _, operational_date = _now(now)
     health = _stream_health(db, now=aware_now)
-    cases = [
-        case
-        for case in db.scalars(
-            select(AttendanceCase).where(
-                AttendanceCase.operational_date == operational_date,
-                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
-            )
-        )
-        if _case_in_scope(case, scope)
-    ]
     live_by_date = {operational_date: _live_leaves(db, operational_date=operational_date)}
-    latest = _latest_evaluations(db, (case.id for case in cases))
-    adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
     by_department: dict[str | None, list[AttendanceCase]] = defaultdict(list)
+    units_by_department: dict[str | None, set[str | None]] = defaultdict(set)
     by_shift: dict[str, list[AttendanceCase]] = defaultdict(list)
-    for case in cases:
-        by_department[case.department_snapshot].append(case)
-        by_shift[case.shift_code_snapshot].append(case)
+    case_ids: list[int] = []
+    for case, duty in attendance_roster_rows(
+        db, select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
+    ):
+        if _case_in_scope(case, scope, duty):
+            by_department[duty.department].append(case)
+            units_by_department[duty.department].add(duty.unit)
+            by_shift[case.shift_code_snapshot].append(case)
+            case_ids.append(case.id)
+    latest = _latest_evaluations(db, case_ids)
+    adjustments = attendance_correction_service.active_corrections(db, case_ids)
     coverage: list[dict[str, Any]] = []
     for department, bucket in sorted(by_department.items(), key=lambda item: item[0] or ""):
         coverage.append(
@@ -1056,7 +1046,7 @@ def get_workforce_analytics(
                     latest=latest,
                     adjustments=adjustments,
                 ),
-                "child_count": len({case.duty_unit_snapshot for case in bucket}),
+                "child_count": len(units_by_department[department]),
             }
         )
     shift_roster = [

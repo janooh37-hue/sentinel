@@ -15,14 +15,24 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from app.api.errors import AppError, ValidationFailedError
 from app.core import clock
 from app.db.models import Leave
-from app.db.workforce_models import AttendanceEvaluation, AttendancePunchProfile, AttendanceSyncState
+from app.db.workforce_models import (
+    AttendanceEvaluation,
+    AttendancePunchAssignment,
+    AttendancePunchProfile,
+    AttendanceSyncState,
+    DutyAssignmentEvent,
+)
+from app.schemas.employee import EmployeeUpdate
 from app.services import (
     attendance_correction_service,
     attendance_evaluation_service,
+    employee_service,
+    employee_status_history,
     perm_service,
     workforce_read_service,
 )
@@ -32,7 +42,7 @@ from app.services.workforce_scope_service import (
     resolve_workforce_scope,
 )
 from tests.conftest import make_user
-from tests.factories.attendance import add_punch, build_attendance_day, local
+from tests.factories.attendance import add_punch, build_attendance_day, local, utc_naive
 
 # `api_db` is a file-backed SQLite session with check_same_thread=False and a
 # monkeypatched SessionLocal, which is what lets TestClient's worker thread
@@ -298,7 +308,7 @@ def test_employee_days_expose_correction_aware_in_and_out(api_db, correction) ->
                 "replacement_latest_in_at": None,
                 "replacement_final_out_at": corrected_out,
                 "replacement_late_minutes": None,
-                "replacement_early_exit_minutes": None,
+                "replacement_early_exit_minutes": 4 if corrected_out else None,
                 "replacement_missing_checkout": False,
                 "reason": "Arrival verified against the gate register",
             },
@@ -323,6 +333,7 @@ def test_employee_days_expose_correction_aware_in_and_out(api_db, correction) ->
         "clear_out": None,
     }[correction]
     assert day["corrected"] is (correction != "none")
+    assert day["early_exit_minutes"] == {"none": 0, "different_out": 4, "clear_out": None}[correction]
 
 
 @pytest.mark.parametrize("direction", ["out", "unknown"])
@@ -450,3 +461,148 @@ def test_non_shift_category_does_not_hide_valid_duty_history(db_session, non_shi
     )
     assert [row["case_id"] for row in rows] == [morning.id]
     assert [row["case_id"] for row in month["days"]] == [morning.id]
+
+
+def test_administrative_categories_are_not_attendance_even_with_real_shifts(api_db) -> None:
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 5)])
+    kept, *excluded = fixture.employees
+    for employee, unit in zip(excluded, (None, " \t ", "غير محدد", "منتهي الخدمة"), strict=True):
+        for case in fixture.cases:
+            if case.employee_id == employee.id:
+                case.duty_unit_snapshot = unit
+    api_db.commit()
+
+    client = _client(api_db, fixture.admin)
+    params = {"operational_date": DAY.isoformat()}
+    for path in ("roster", "attendance/day", "attendance/exceptions"):
+        response = client.get(f"/api/v1/workforce/{path}", params=params)
+        assert response.status_code == 200, response.text
+        assert {row["employee_id"] for row in response.json()["items"]} == {kept.id}
+
+
+@pytest.mark.parametrize(("status", "returned"), [("Resigned", False), ("Terminated", True)])
+def test_departure_effective_date_does_not_remove_earlier_duty(
+    db_session, status, returned
+) -> None:
+    fixture = build_attendance_day(db_session, operational_date=DAY, posts=[("Gate 1", 1)])
+    employee = fixture.employees[0]
+    employee_status_history.record_status_event(
+        db_session,
+        employee.id,
+        from_status="Active",
+        to_status=status,
+        effective_date=DAY,
+        kind=employee_status_history.KIND_APPLIED,
+        source=employee_status_history.SOURCE_SCHEDULER,
+    )
+    # In either current state, the old workplace only applies on dates when
+    # the worker was actually eligible.
+    if returned:
+        employee_status_history.record_status_event(
+            db_session,
+            employee.id,
+            from_status=status,
+            to_status="Active",
+            effective_date=DAY + timedelta(days=1),
+            kind=employee_status_history.KIND_CHANGED,
+            source=employee_status_history.SOURCE_MANUAL,
+        )
+        employee.duty_unit = "Reception"
+    else:
+        employee.status = status
+        employee.duty_unit = None
+        employee.end_date = DAY
+    db_session.flush()
+    scope = resolve_workforce_scope(db_session, fixture.admin)
+    history = workforce_read_service.employee_attendance_range(
+        db_session,
+        scope=scope,
+        employee_id=employee.id,
+        from_date=DAY - timedelta(days=3),
+        to_date=DAY,
+    )["days"]
+    assert history
+    assert all(row["operational_date"] < DAY for row in history)
+    assert not workforce_read_service.list_attendance_day(
+        db_session, scope=scope, operational_date=DAY
+    )
+
+
+def test_editing_duty_unit_keeps_started_duty_and_raw_punches(
+    api_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
+    employee = fixture.employees[0]
+    former_unit = employee.duty_unit
+    morning, night = fixture.cases
+    punch = add_punch(
+        api_db,
+        provider_person=fixture.provider_people[employee.id],
+        occurred_at=local(DAY, time(21, 2)),
+    )
+    api_db.add(
+        AttendancePunchAssignment(
+            punch_id=punch.id,
+            attendance_case_id=night.id,
+            algorithm_version="duty-history-test",
+        )
+    )
+    at = utc_naive(local(DAY, time(16)))
+    monkeypatch.setattr(employee_service, "utcnow", lambda: at)
+    employee_service.update_employee(
+        api_db, employee.id, EmployeeUpdate(duty_unit=None), actor_user_id=fixture.admin.id
+    )
+
+    client = _client(api_db, fixture.admin)
+    params = {"operational_date": DAY.isoformat()}
+    register = client.get("/api/v1/workforce/attendance/day", params=params)
+    punch_log = client.get("/api/v1/workforce/attendance/punches", params=params)
+    assert register.status_code == punch_log.status_code == 200
+    assert [(item["case_id"], item["duty_unit"]) for item in register.json()["items"]] == [
+        (morning.id, former_unit)
+    ]
+    assert [item["case_id"] for item in punch_log.json()["items"]] == [night.id]
+    assert night.duty_unit_snapshot == former_unit
+    event = api_db.scalar(
+        select(DutyAssignmentEvent).where(DutyAssignmentEvent.employee_id == employee.id)
+    )
+    assert event is not None and (event.from_unit, event.to_unit) == (former_unit, None)
+
+
+@pytest.mark.parametrize(("out_local", "early"), [(time(12, 29, 59), 1), (time(12, 30), 0)])
+def test_confirmed_early_checkout_uses_policy_before_window_closes(api_db, out_local, early):
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
+    employee = fixture.employees[0]
+    case = next(case for case in fixture.cases if case.shift_code_snapshot == "morning")
+    provider_person = fixture.provider_people[employee.id]
+    arrival = add_punch(api_db, provider_person=provider_person, occurred_at=local(DAY, time(5)))
+    departure = add_punch(api_db, provider_person=provider_person, occurred_at=local(DAY, out_local))
+    arrival.direction = "in"
+    departure.direction = "out"
+    api_db.flush()
+    evaluated_at = local(DAY, time(12, 31))
+    evaluation = attendance_evaluation_service.evaluate_case(
+        api_db, case.id, evaluated_at=evaluated_at
+    )
+    assert evaluation is not None and evaluation.early_exit_minutes == early
+    api_db.commit()
+
+    client = _client(api_db, fixture.admin)
+    register = client.get(
+        "/api/v1/workforce/attendance/day",
+        params={"operational_date": DAY.isoformat(), "shift_code": "morning"},
+    )
+    month = client.get(
+        f"/api/v1/workforce/employees/{employee.id}/attendance",
+        params={"from_date": DAY.isoformat(), "to_date": DAY.isoformat()},
+    )
+    exceptions = client.get(
+        "/api/v1/workforce/attendance/exceptions", params={"operational_date": DAY.isoformat()}
+    )
+    assert register.status_code == month.status_code == exceptions.status_code == 200
+    for rows in (register.json()["items"], month.json()["days"]):
+        row = next(item for item in rows if item["case_id"] == case.id)
+        assert row["early_exit_minutes"] == early
+    assert [
+        row["early_exit_minutes"] for row in exceptions.json()["items"] if row["case_id"] == case.id
+    ] == ([early] if early else [])

@@ -21,6 +21,7 @@ from app.core.attendance_verdict import (
     NON_ATTENDANCE_SHIFT_CODES,
     JudgedRow,
     automatic_absence_override,
+    early_checkout_minutes,
     freshness_covers_end,
 )
 from app.db.models import AuditLog, Employee, Leave
@@ -56,6 +57,15 @@ from app.services import (
     workforce_leave,
     workforce_schedule_service,
 )
+from app.services.attendance_roster_query import (
+    ATTENDANCE_DEPARTMENT,
+    ATTENDANCE_POST,
+    ATTENDANCE_UNIT,
+    AttendanceDuty,
+    attendance_case_duty,
+    attendance_roster_rows,
+    eligible_attendance_cases,
+)
 from app.services.workforce_access_service import (
     allows_hierarchy,
     employee_in_scope,
@@ -86,6 +96,7 @@ class _RegisterCase(NamedTuple):
     crew_code_snapshot: str | None = None
     first_in_at: datetime | None = None
     final_out_at: datetime | None = None
+    early_exit_minutes: int | None = None
     primary_leave_type: str | None = None
 
 
@@ -146,13 +157,15 @@ def _case_leave_fields(
     return result
 
 
-def _case_allowed(case: _CaseWindow, scope: WorkforceScope) -> bool:
+def _case_allowed(
+    case: _CaseWindow, scope: WorkforceScope, duty: AttendanceDuty | None = None
+) -> bool:
     return scope_allows(
         scope,
         employee_id=case.employee_id,
-        department=case.department_snapshot,
-        duty_unit=case.duty_unit_snapshot,
-        duty_post=case.duty_post_snapshot,
+        department=duty.department if duty is not None else case.department_snapshot,
+        duty_unit=duty.unit if duty is not None else case.duty_unit_snapshot,
+        duty_post=duty.post if duty is not None else case.duty_post_snapshot,
     )
 
 
@@ -170,15 +183,17 @@ def _employees_for_cases(db: Session, cases: Sequence[_CaseWindow]) -> dict[str,
     }
 
 
-def _person_fields(case: _CaseWindow, employees: dict[str, Employee]) -> dict[str, Any]:
+def _person_fields(
+    case: _CaseWindow, employees: dict[str, Employee], duty: AttendanceDuty | None = None
+) -> dict[str, Any]:
     employee = employees.get(case.employee_id)
     return {
         "employee_id": case.employee_id,
         "name_en": employee.name_en if employee else "",
         "name_ar": employee.name_ar if employee else None,
-        "department": case.department_snapshot,
-        "duty_unit": case.duty_unit_snapshot,
-        "duty_post": case.duty_post_snapshot,
+        "department": duty.department if duty is not None else case.department_snapshot,
+        "duty_unit": duty.unit if duty is not None else case.duty_unit_snapshot,
+        "duty_post": duty.post if duty is not None else case.duty_post_snapshot,
         "crew_code": case.crew_code_snapshot,
         "shift_code": case.shift_code_snapshot,
         "scheduled_start_at": case.scheduled_start_at,
@@ -189,28 +204,26 @@ def _person_fields(case: _CaseWindow, employees: dict[str, Employee]) -> dict[st
 def list_roster(
     db: Session, *, scope: WorkforceScope, operational_date: date
 ) -> list[dict[str, Any]]:
-    cases = [
-        case
-        for case in db.scalars(
-            select(AttendanceCase).where(
-                AttendanceCase.operational_date == operational_date,
-                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
-            )
+    rows = [
+        (case, duty)
+        for case, duty in attendance_roster_rows(
+            db, select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
         )
-        if _case_allowed(case, scope)
+        if _case_allowed(case, scope, duty)
     ]
+    cases = [case for case, _ in rows]
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     employees = _employees_for_cases(db, cases)
     result: list[dict[str, Any]] = []
     now = clock.utcnow()
-    for case in cases:
+    for case, duty in rows:
         effective = _effective_evaluation_values(
             latest.get(case.id), adjustments.get(case.id), case=case, now=now
         )
         result.append(
             {
-                **_person_fields(case, employees),
+                **_person_fields(case, employees, duty),
                 "presence_state": effective["presence_state"] if effective else None,
                 "reason_code": effective["reason_code"] if effective else None,
             }
@@ -226,28 +239,41 @@ def list_exceptions(
     presence: str | None = None,
     exception: str | None = None,
 ) -> list[dict[str, Any]]:
-    query = select(AttendanceCase).where(
-        AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES)
-    )
+    query = select(AttendanceCase)
     if operational_date is not None:
         query = query.where(AttendanceCase.operational_date == operational_date)
-    cases = [case for case in db.scalars(query) if _case_allowed(case, scope)]
+    rows = [
+        (case, duty)
+        for case, duty in attendance_roster_rows(db, query)
+        if _case_allowed(case, scope, duty)
+    ]
+    cases = [case for case, _ in rows]
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     employees = _employees_for_cases(db, cases)
+    policies = _policies_for_cases(db, cases)
     result: list[dict[str, Any]] = []
     now = clock.utcnow()
-    for case in cases:
+    for case, duty in rows:
+        adjustment = adjustments.get(case.id)
         effective = _effective_evaluation_values(
-            latest.get(case.id), adjustments.get(case.id), case=case, now=now
+            latest.get(case.id), adjustment, case=case, now=now
         )
         if effective is None:
             continue
         if presence and effective["presence_state"] != presence:
             continue
+        early = _effective_early_exit(
+            case,
+            policies[case.id],
+            effective["final_out_at"],
+            effective["early_exit_minutes"],
+            corrected=adjustment is not None,
+            presence_state=effective["presence_state"],
+        )
         has_exception = bool(
             (effective["late_minutes"] or 0) > 0
-            or (effective["early_exit_minutes"] or 0) > 0
+            or (early or 0) > 0
             or effective["missing_checkout"]
             or effective["presence_state"] in {"absent", "unknown"}
         )
@@ -257,12 +283,12 @@ def list_exceptions(
             continue
         result.append(
             {
-                **_person_fields(case, employees),
+                **_person_fields(case, employees, duty),
                 "case_id": case.id,
                 "presence_state": effective["presence_state"],
                 "reason_code": effective["reason_code"],
                 "late_minutes": effective["late_minutes"],
-                "early_exit_minutes": effective["early_exit_minutes"],
+                "early_exit_minutes": early,
                 "missing_checkout": effective["missing_checkout"],
             }
         )
@@ -555,6 +581,28 @@ def _arrival_evidence(
     return (first_in if directional else first_at), count
 
 
+def _effective_early_exit(
+    case: _CaseWindow,
+    policy: WorkAttendancePolicy | None,
+    out_at: datetime | None,
+    stored_minutes: int | None,
+    *,
+    corrected: bool,
+    presence_state: str | None,
+) -> int | None:
+    # Older evaluations already have a confirmed Out but waited until the match
+    # window closed to record its early-exit offset. Corrections are full snapshots.
+    if (
+        corrected
+        or stored_minutes is not None
+        or presence_state == "excused_leave"
+        or policy is None
+        or out_at is None
+    ):
+        return stored_minutes
+    return early_checkout_minutes(case.scheduled_end_at, out_at, policy.early_exit_grace_minutes)
+
+
 def _judgment_due_at(case: _CaseWindow, policy: WorkAttendancePolicy | None) -> datetime | None:
     if policy is None:
         return None
@@ -670,7 +718,6 @@ def _register_cases(
     duty_unit: str | None,
     include_day_fields: bool,
     totals_only: bool = False,
-    unassigned_only: bool = False,
 ) -> list[_RegisterCase]:
     unrestricted = (
         scope.is_organization
@@ -678,8 +725,8 @@ def _register_cases(
         and scope.requested_duty_unit is None
         and scope.requested_duty_post is None
     )
-    # A totals-only request never displays this hierarchy. Keep the snapshots
-    # when they are needed for scope enforcement or the Unassigned filter.
+    # A totals-only request never displays this hierarchy; project it only
+    # when it is needed for scope enforcement.
     omit_hierarchy = totals_only and unrestricted
     revision = aliased(AttendanceEvaluation)
     latest_id = (
@@ -699,9 +746,9 @@ def _register_cases(
             AttendanceCase.scheduled_end_at,
             AttendanceCase.shift_occurrence_id,
             AttendanceCase.shift_code_snapshot,
-            null() if omit_hierarchy else AttendanceCase.department_snapshot,
-            null() if omit_hierarchy and not unassigned_only else AttendanceCase.duty_unit_snapshot,
-            null() if omit_hierarchy else AttendanceCase.duty_post_snapshot,
+            null() if omit_hierarchy else ATTENDANCE_DEPARTMENT,
+            null() if omit_hierarchy else ATTENDANCE_UNIT,
+            null() if omit_hierarchy else ATTENDANCE_POST,
             AttendanceCase.employee_status_snapshot,
             AttendanceEvaluation.id,
             AttendanceEvaluation.presence_state,
@@ -713,12 +760,10 @@ def _register_cases(
         )
         .select_from(AttendanceCase)
         .outerjoin(AttendanceEvaluation, AttendanceEvaluation.id == latest_id)
-        .where(
-            AttendanceCase.operational_date.between(from_date, to_date),
-            AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
-        )
+        .where(AttendanceCase.operational_date.between(from_date, to_date))
         .order_by(AttendanceCase.operational_date)
     )
+    query = eligible_attendance_cases(query)
     if not totals_only:
         query = query.order_by(
             AttendanceCase.scheduled_start_at,
@@ -728,13 +773,14 @@ def _register_cases(
     if shift_code is not None:
         query = query.where(AttendanceCase.shift_code_snapshot == shift_code)
     if duty_unit is not None:
-        query = query.where(AttendanceCase.duty_unit_snapshot == duty_unit)
+        query = query.where(ATTENDANCE_UNIT == duty_unit)
     if include_day_fields:
         query = (
             query.add_columns(
                 AttendanceCase.crew_code_snapshot,
                 AttendanceEvaluation.first_in_at,
                 AttendanceEvaluation.final_out_at,
+                AttendanceEvaluation.early_exit_minutes,
                 Leave.leave_type,
             )
             .outerjoin(
@@ -751,8 +797,6 @@ def _register_cases(
         if include_day_fields
         else _compact_register_cases(db, query, grouped=totals_only)
     )
-    if unassigned_only:
-        cases = [case for case in cases if not (case.duty_unit_snapshot or "").strip()]
     if unrestricted:
         # Organization scope allows any captured hierarchy, but not a blank ID.
         return [case for case in cases if case.employee_id.strip()]
@@ -1061,6 +1105,18 @@ def _project_register(
                 "presence_state": status,
                 "reason_code": reason,
                 "final_out_at": final_out,
+                "early_exit_minutes": _effective_early_exit(
+                    case,
+                    timing.policy,
+                    final_out,
+                    (
+                        adjustment.replacement_early_exit_minutes
+                        if adjustment is not None
+                        else case.early_exit_minutes
+                    ),
+                    corrected=corrected,
+                    presence_state=status,
+                ),
                 "leave_kind": kind,
                 "leave_label": (
                     leave_lifecycle.leave_label(case.primary_leave_type)
@@ -1111,7 +1167,6 @@ def iter_effective_attendance_totals_rows(
     from_date: date,
     to_date: date,
     duty_unit: str | None = None,
-    unassigned_only: bool = False,
 ) -> Iterator[tuple[str, JudgedRow]]:
     """The same judgment inputs, in duty order per person, without display fields."""
     for case, judgment, _ in _iter_register_rows(
@@ -1121,7 +1176,6 @@ def iter_effective_attendance_totals_rows(
         to_date=to_date,
         duty_unit=duty_unit,
         totals_only=True,
-        unassigned_only=unassigned_only,
     ):
         yield case.employee_id, judgment
 
@@ -1136,7 +1190,6 @@ def _iter_register_rows(
     duty_unit: str | None = None,
     include_day_fields: bool = False,
     totals_only: bool = False,
-    unassigned_only: bool = False,
 ) -> Iterator[EffectiveAttendanceRow]:
     start = from_date
     while start <= to_date:
@@ -1151,7 +1204,6 @@ def _iter_register_rows(
             duty_unit=duty_unit,
             include_day_fields=include_day_fields,
             totals_only=totals_only,
-            unassigned_only=unassigned_only,
         )
         yield from _project_register(
             db, cases, start=start, end=end, include_day_fields=include_day_fields
@@ -1313,17 +1365,16 @@ def employee_attendance_range(
 
     cases = [
         case
-        for case in db.scalars(
+        for case, duty in attendance_roster_rows(
+            db,
             select(AttendanceCase)
             .where(
                 AttendanceCase.employee_id == employee_id,
-                AttendanceCase.operational_date >= from_date,
-                AttendanceCase.operational_date <= to_date,
-                AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
+                AttendanceCase.operational_date.between(from_date, to_date),
             )
-            .order_by(AttendanceCase.operational_date, AttendanceCase.scheduled_start_at)
+            .order_by(AttendanceCase.operational_date, AttendanceCase.scheduled_start_at),
         )
-        if _case_allowed(case, scope)
+        if _case_allowed(case, scope, duty)
     ]
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
@@ -1396,6 +1447,7 @@ def employee_attendance_range(
             {"occurred_at": punch.occurred_at, "device_name": punch.device_name}
             for punch, _assignment_case_id in case_punch_rows
         ]
+        final_out = effective["final_out_at"] if effective else None
         days.append(
             {
                 "operational_date": case.operational_date,
@@ -1408,7 +1460,15 @@ def employee_attendance_range(
                 "leave_kind": leave_kind,
                 "leave_label": leave_label,
                 "first_in_at": effective["first_in_at"] if effective else None,
-                "final_out_at": effective["final_out_at"] if effective else None,
+                "final_out_at": final_out,
+                "early_exit_minutes": _effective_early_exit(
+                    case,
+                    policy,
+                    final_out,
+                    effective["early_exit_minutes"] if effective else None,
+                    corrected=corrected,
+                    presence_state=status,
+                ),
                 "corrected": corrected,
                 "late_minutes": (
                     effective["late_minutes"]
@@ -1595,7 +1655,7 @@ def get_attendance_case_snapshot(
     case = db.get(AttendanceCase, case_id)
     if case is None:
         raise NotFoundError("ATTENDANCE_CASE_NOT_FOUND", "Attendance case was not found.")
-    if not _case_allowed(case, scope):
+    if not _case_allowed(case, scope, attendance_case_duty(db, case)):
         from app.api.errors import AppError
 
         raise AppError("FORBIDDEN", "Attendance case is outside workforce scope.", http_status=403)
