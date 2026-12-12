@@ -7399,7 +7399,8 @@
     "scanButton": "Scan",
     "drawerTitle": "Scan document",
     "pageTitle": "Scan intake",
-    "pageSubtitle": "Scan a returned form or inbound document. GSSG Manager recognises the type and routes it to the right place.",
+    "pageSubtitle": "Upload a returned form or incoming document, then check the match before you continue.",
+    "fileHint": "One image or PDF, up to 10 MB",
     "scanAnother": "Scan another document",
     "returnedForm": {
       "title": "Returned form recognised",
@@ -7409,6 +7410,7 @@
       "attachedToast": "Attachment added",
       "viewRecord": "View record",
       "isSignedCopy": "Is this the signed copy?",
+      "signedHint": "Filing this scan as the signed copy approves the record.",
       "approve": "Approve — signed copy",
       "justAttach": "Just attach",
       "approved": "Approved",
@@ -7594,9 +7596,11 @@
     }
   },
   "scanBack": {
-    "title": "Scan-back",
-    "blurb": "Printed, signed, but the scan was never filed. Upload one and the record closes itself.",
-    "empty": "Nothing waiting — every signed copy is filed.",
+    "title": "Signed copies due",
+    "blurb": "Records waiting more than 24 hours. Filing a signed copy closes the record.",
+    "empty": "No records in this view have been waiting more than 24 hours.",
+    "loadError": "Couldn’t load records waiting for a signed copy.",
+    "refreshError": "Couldn’t refresh the list. These records may be out of date. Retry before filing.",
     "age_one": "{{count}} day",
     "age_other": "{{count}} days",
     "viewAll_one": "View all {{count}}",
@@ -7627,8 +7631,8 @@
     "gate": {
       "title_one": "{{count}} record is waiting for its signed copy",
       "title_other": "{{count}} records are waiting for their signed copy",
-      "blurb": "You printed these but the scan never made it back. The three oldest:",
-      "upload": "Upload",
+      "blurb": "Use a scan of the signed document to close its record. To add supporting pages, open the draft instead.",
+      "upload": "File signed copy",
       "later": "Not now",
       "close": "Dismiss until tomorrow"
     },
@@ -7643,7 +7647,7 @@
   "scanInbox": {
     "eyebrow": "Documents",
     "pageTitle": "Scan Inbox",
-    "pageSubtitle": "Documents arriving by email are scanned automatically. Confident ones file themselves; uncertain ones wait here for you.",
+    "pageSubtitle": "Check each scan against its destination before filing.",
     "empty": "Nothing to triage — you're all caught up.",
     "loadError": "Couldn't load the scan inbox.",
     "sections": {
@@ -7660,7 +7664,7 @@
     "manual": "Couldn't match this automatically — route it.",
     "autoFiledBook": "Filed to {{ref}}",
     "autoFiledEmployee": "Filed to {{name}}'s documents",
-    "errorRead": "Couldn't read this document — route it manually.",
+    "errorRead": "Couldn’t read this scan. Open the document to check it.",
     "showDetails": "Show details",
     "hideDetails": "Hide details",
     "ocrRead": "What we read",
@@ -7673,7 +7677,9 @@
     "barcodeDateMismatch": "Barcode date: {{date}} — please verify",
     "bestGuesses": "Best guesses",
     "openInFile": "Open in file",
-    "reMatch": "Wrong? Re-match",
+    "undoTitle": "Undo automatic filing?",
+    "undoDescription": "This removes the scan from its current file and returns it to Needs confirmation. Filing it elsewhere is a separate step.",
+    "undoConfirm": "Remove from file",
     "fileTo": "File to {{dest}}",
     "ocrField": {
       "name_en": "Name",
@@ -7697,6 +7703,10 @@
     },
     "match": {
       "title": "Match this document",
+      "description": "Selecting a result files the scan immediately. You can’t undo this here.",
+      "searchError": "Some results couldn’t be loaded.",
+      "searchBooks": "Search records…",
+      "searchEmployees": "Search employees…",
       "searchPlaceholder": "Search employees or records…",
       "employees": "Employees",
       "records": "Records",
