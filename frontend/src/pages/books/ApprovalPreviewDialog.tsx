@@ -140,7 +140,7 @@ export function ApprovalPreviewDialog({ item, triggerRef, onClose, context }: Pr
               {/* A flex chain, not `h-full`: the dialog only has a max-height, so a
                   percentage height here resolves to auto, the viewer grows to the
                   whole document and its scroll area never overflows. */}
-              <div className="flex h-[70dvh] min-h-0 shrink flex-col overflow-hidden bg-background p-2 md:p-4">
+              <div className="flex h-[70dvh] min-h-0 shrink flex-col overflow-hidden bg-[#0f131b] p-2 md:p-4">
                 <div className="relative mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col">
                   {papers.length > 0 ? (
                     <Suspense fallback={<DocumentState kind="loading" className="text-white/80" />}>
