@@ -1,7 +1,8 @@
 """RED contracts for the durable, coalescing attendance evaluation outbox."""
+
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -11,6 +12,7 @@ from app.db.models import AuditLog, Employee, User
 from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluationQueue,
+    WorkAttendancePolicy,
     WorkCrew,
     WorkCrewSchedule,
     WorkRotationPattern,
@@ -27,6 +29,7 @@ from app.services.attendance_queue_service import (
 
 NOW = datetime(2026, 8, 17, 12, tzinfo=UTC)
 
+
 def _db_utc(value: datetime) -> datetime:
     return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo is not None else value
 
@@ -36,6 +39,7 @@ def _employee(db_session, employee_id: str = "G-QUEUE-1") -> Employee:
     db_session.add(employee)
     db_session.flush()
     return employee
+
 
 def _occurrence(db_session) -> WorkShiftOccurrence:
     actor = User(
@@ -169,6 +173,174 @@ def test_fresh_through_crossing_enqueues_work_without_provider_events(db_session
     assert rows[0].reason_codes == ["PUNCH_FRESHNESS_ADVANCED"]
 
 
+def _case(
+    db_session,
+    occurrence: WorkShiftOccurrence,
+    employee_id: str,
+    starts_at: datetime,
+    ends_at: datetime,
+    operational_date: date | None = None,
+) -> AttendanceCase:
+    """A case of the fixture shift; its own times and day decide boundaries and policy."""
+    case = AttendanceCase(
+        employee_id=employee_id,
+        shift_occurrence_id=occurrence.id,
+        employee_status_snapshot="active",
+        shift_code_snapshot="queue-fixture-shift",
+        scheduled_start_at=_db_utc(starts_at),
+        scheduled_end_at=_db_utc(ends_at),
+        operational_date=operational_date or starts_at.date(),
+        organization_snapshot_state="captured",
+    )
+    db_session.add(case)
+    db_session.flush()
+    return case
+
+
+def _policy(
+    db_session,
+    *,
+    absence_after: int,
+    match_after: int,
+    effective_from: date = date(2026, 1, 1),
+    effective_to: date | None = None,
+    shift_definition_id: int | None = None,
+) -> None:
+    actor_id = db_session.scalar(select(User.id))
+    db_session.add(
+        WorkAttendancePolicy(
+            shift_definition_id=shift_definition_id,
+            grace_minutes=0,
+            absence_after_minutes=absence_after,
+            early_exit_grace_minutes=0,
+            match_before_minutes=0,
+            match_after_minutes=match_after,
+            effective_from=effective_from,
+            effective_to=effective_to,
+            created_by_user_id=actor_id,
+            approved_by_user_id=actor_id,
+            approved_at=_db_utc(NOW),
+        )
+    )
+    db_session.flush()
+
+
+def _crossed_windows(
+    db_session, employee_id: str, previous: datetime, current: datetime
+) -> set[tuple[datetime, datetime]]:
+    enqueue_freshness_boundary_crossings(
+        db_session,
+        employee_id=employee_id,
+        previous_fresh_through=previous,
+        fresh_through=current,
+        now=NOW,
+    )
+    return {
+        (row.window_start_at, row.window_end_at) for row in _pending_rows(db_session, employee_id)
+    }
+
+
+def test_freshness_crossing_resolves_each_cases_own_policy_even_after_it_expired(db_session):
+    employee = _employee(db_session)
+    occurrence = _occurrence(db_session)
+    shift_day = date(2026, 8, 16)
+    _policy(
+        db_session,
+        absence_after=30,
+        match_after=12 * 60,
+        effective_from=shift_day,
+        effective_to=NOW.date(),
+        shift_definition_id=occurrence.shift_definition_id,
+    )
+    _policy(db_session, absence_after=30, match_after=30)
+    starts_at = NOW - timedelta(hours=20)
+    _case(db_session, occurrence, employee.id, starts_at, NOW - timedelta(hours=12), shift_day)
+    # The next day's case resolves the global policy, so its checkout closed 11 hours ago.
+    _case(
+        db_session,
+        occurrence,
+        employee.id,
+        NOW - timedelta(hours=19),
+        NOW - timedelta(hours=11, minutes=30),
+        NOW.date(),
+    )
+
+    # On its own day the expired shift policy outranks the global one: checkout closes now.
+    assert _crossed_windows(
+        db_session, employee.id, NOW - timedelta(hours=1), NOW + timedelta(hours=1)
+    ) == {(_db_utc(starts_at), _db_utc(NOW))}
+
+
+@pytest.mark.parametrize(
+    ("starts_at", "duration", "absence_after"),
+    [
+        pytest.param(datetime(2026, 8, 17, 10, 40), timedelta(minutes=30), 90, id="short"),
+        pytest.param(datetime(2026, 8, 16, 22), timedelta(hours=8), 9 * 60, id="overnight"),
+    ],
+)
+def test_absence_boundary_after_checkout_closes_still_queues_the_case(
+    db_session, starts_at, duration, absence_after
+):
+    employee = _employee(db_session)
+    occurrence = _occurrence(db_session)
+    _policy(db_session, absence_after=absence_after, match_after=0)
+    ends_at = starts_at + duration
+    _case(db_session, occurrence, employee.id, starts_at, ends_at)
+    absence_at = starts_at + timedelta(minutes=absence_after)
+    assert ends_at <= absence_at - timedelta(minutes=30)
+
+    assert _crossed_windows(
+        db_session, employee.id, absence_at - timedelta(minutes=30), absence_at
+    ) == {(starts_at, ends_at)}
+
+
+def test_case_without_an_approved_policy_is_queued_while_active_across_a_quiet_interval(
+    db_session,
+):
+    employee = _employee(db_session)
+    occurrence = _occurrence(db_session)
+    running = _case(
+        db_session, occurrence, employee.id, NOW - timedelta(hours=10), NOW + timedelta(hours=2)
+    )
+    _case(db_session, occurrence, employee.id, NOW - timedelta(hours=30), NOW - timedelta(hours=22))
+
+    assert _crossed_windows(
+        db_session, employee.id, NOW - timedelta(minutes=1), NOW + timedelta(minutes=1)
+    ) == {(running.scheduled_start_at, running.scheduled_end_at)}
+
+
+def test_each_boundary_is_queued_only_by_the_interval_that_crosses_it(db_session):
+    """Freshness intervals are (previous, current], in any caller time zone."""
+    employee = _employee(db_session)
+    occurrence = _occurrence(db_session)
+    _policy(db_session, absence_after=30, match_after=30)
+    starts_at = NOW - timedelta(hours=4)
+    ends_at = starts_at + timedelta(hours=8)
+    _case(db_session, occurrence, employee.id, starts_at, ends_at)
+    window = (_db_utc(starts_at), _db_utc(ends_at + timedelta(minutes=30)))
+    dubai = timezone(timedelta(hours=4))
+    steps = [
+        (starts_at, True),
+        (starts_at + timedelta(minutes=29), False),
+        (starts_at + timedelta(minutes=30), True),
+        (ends_at - timedelta(minutes=1), False),
+        (ends_at, True),
+        (ends_at + timedelta(minutes=29), False),
+        (ends_at + timedelta(minutes=30), True),
+        (ends_at + timedelta(hours=1), False),
+    ]
+
+    previous = (starts_at - timedelta(minutes=1)).astimezone(dubai)
+    for fresh_through, crossed in steps:
+        current = fresh_through.astimezone(dubai)
+        queued = _crossed_windows(db_session, employee.id, previous, current)
+        assert queued == ({window} if crossed else set()), fresh_through
+        for row in _pending_rows(db_session, employee.id):
+            db_session.delete(row)
+        db_session.flush()
+        previous = current
+
+
 def test_drain_leases_oldest_bounded_work_and_keeps_failure_visible_for_explicit_retry(db_session):
     employee = _employee(db_session)
     for offset in (2, 1):
@@ -207,7 +379,9 @@ def test_drain_leases_oldest_bounded_work_and_keeps_failure_visible_for_explicit
     assert later.failed_at is None
 
 
-def test_pending_and_terminal_error_counts_exclude_affected_dashboard_judgments_from_final_totals(db_session):
+def test_pending_and_terminal_error_counts_exclude_affected_dashboard_judgments_from_final_totals(
+    db_session,
+):
     employee = _employee(db_session)
     enqueue_evaluation(
         db_session,
@@ -336,6 +510,9 @@ def test_retry_refuses_a_live_row_so_it_cannot_steal_an_active_lease(db_session)
     db_session.refresh(live)
     assert (live.attempts, live.lease_until, live.available_at, live.last_error_code) == before
     # A refused retry is not an audited event.
-    assert db_session.scalars(
-        select(AuditLog).where(AuditLog.action == "workforce.evaluation_queue.retried")
-    ).all() == []
+    assert (
+        db_session.scalars(
+            select(AuditLog).where(AuditLog.action == "workforce.evaluation_queue.retried")
+        ).all()
+        == []
+    )
