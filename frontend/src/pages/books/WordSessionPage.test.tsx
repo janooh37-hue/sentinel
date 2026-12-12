@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router-dom'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import ar from '@/locales/ar.json'
@@ -12,8 +12,8 @@ import type { BookRead, WordSessionDetailRead } from '@/lib/api'
 import { WordSessionPage } from './WordSessionPage'
 
 void i18n.use(initReactI18next).init({ lng: 'ar', resources: { ar: { translation: ar } }, interpolation: { escapeValue: false } })
-const capabilities = vi.hoisted(() => ({ templates: true }))
-vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => cap !== 'books.templates' || capabilities.templates }) }))
+const capabilities = vi.hoisted(() => ({ templates: true, booksView: true }))
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => cap === 'books.templates' ? capabilities.templates : cap !== 'books.view' || capabilities.booksView }) }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => 'loading-toast'), dismiss: vi.fn() } }))
 vi.mock('@/pages/application/DocPdfCanvas', () => ({ default: ({ pdfUrl }: { pdfUrl: string }) => <div data-testid="paper" data-url={pdfUrl} /> }))
 vi.mock('@/components/books/SavedRecordActions', () => ({ SavedRecordActions: ({ bookId }: { bookId: number }) => <div>saved:{bookId}</div> }))
@@ -39,9 +39,14 @@ const book: BookRead = {
   submitted_by_name: 'SAEED ALHARBI', submitted_by_g: 'G1234',
 }
 
-function setup() {
+function Destination(): React.JSX.Element {
+  const location = useLocation()
+  return <output aria-label="destination">{location.pathname}{location.search}</output>
+}
+
+function setup(state?: unknown, under: string[] = []) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={['/books/42/word']}><Routes><Route path="/books/:id/word" element={<WordSessionPage />} /><Route path="/books/word-templates/:sessionId" element={<div>template-session</div>} /></Routes></MemoryRouter></QueryClientProvider>)
+  render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[...under, { pathname: '/books/42/word', state }]} initialIndex={under.length}><Routes><Route path="/books/:id/word" element={<WordSessionPage />} /><Route path="/books/word-templates/:sessionId" element={<div>template-session</div>} /><Route path="*" element={<Destination />} /></Routes></MemoryRouter></QueryClientProvider>)
   return qc
 }
 
@@ -49,6 +54,7 @@ beforeEach(() => {
   vi.restoreAllMocks()
   vi.clearAllMocks()
   capabilities.templates = true
+  capabilities.booksView = true
   vi.spyOn(api, 'getBook').mockResolvedValue(book)
   vi.spyOn(api, 'getWordSession').mockResolvedValue(session)
   vi.spyOn(api, 'getWordSaveStatus').mockResolvedValue({ last_put_at: null })
@@ -142,6 +148,117 @@ describe('WordSessionPage in Arabic', () => {
     await userEvent.click(finish)
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.any(String), { id: 'loading-toast', reference: session.ref_number }))
     expect(toast.loading).toHaveBeenCalledWith(ar.books.word.finishing)
+  })
+
+  describe('started by New book on the Ledger Books desk', () => {
+    const fromFolder = { booksLedgerReturn: { scope: 'incoming', folder: 3, sort: 'ref' } }
+    const finished = { ...book, versions: [{ template_id: 'General Book', pdf_url: '/final.pdf', docx_url: '/final.docx' }] } as BookRead
+
+    async function finish(state: unknown): Promise<void> {
+      vi.mocked(api.getWordSession).mockResolvedValue({ ...session, last_put_at: '2026-10-12T10:05:00Z' })
+      vi.spyOn(api, 'finishWordSession').mockResolvedValue(finished)
+      setup(state)
+      const button = await screen.findByRole('button', { name: 'حفظ الكتاب' })
+      await waitFor(() => expect(button).toBeEnabled())
+      await userEvent.click(button)
+    }
+    async function discard(state?: unknown, under?: string[]): Promise<void> {
+      vi.spyOn(api, 'discardWordSession').mockResolvedValue({ ...book, voided_at: '2026-10-12T10:06:00Z' })
+      setup(state, under)
+      await userEvent.click(await screen.findByRole('button', { name: ar.books.word.discard }))
+      await userEvent.click(await screen.findByRole('button', { name: ar.books.word.discardConfirmLabel }))
+    }
+
+    it('returns to the same folder with the finished book open', async () => {
+      await finish(fromFolder)
+      expect(await screen.findByLabelText('destination')).toHaveTextContent('/ledger?tab=books&folder=3&sort=ref&book=42')
+      expect(toast.success).toHaveBeenCalledWith(ar.books.word.finished, { id: 'loading-toast', reference: session.ref_number })
+    })
+
+    it.each(['finish', 'discard'])('does not replace a new task when a late %s completes', async (action) => {
+      let settle!: (book: BookRead) => void
+      const result = new Promise<BookRead>((resolve) => { settle = resolve })
+      vi.mocked(api.getWordSession).mockResolvedValue({ ...session, last_put_at: session.created_at })
+      const request = action === 'finish'
+        ? vi.spyOn(api, 'finishWordSession').mockReturnValue(result)
+        : vi.spyOn(api, 'discardWordSession').mockReturnValue(result)
+      const router = createMemoryRouter([
+        { path: '/books/:id/word', element: <WordSessionPage /> },
+        { path: '*', element: <Destination /> },
+      ], { initialEntries: [{ pathname: '/books/42/word', state: fromFolder }] })
+      render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
+      const label = action === 'finish' ? ar.books.word.finish : ar.books.word.discard
+      const button = await screen.findByRole('button', { name: label })
+      await waitFor(() => expect(button).toBeEnabled())
+      await userEvent.click(button)
+      if (action === 'discard') {
+        await userEvent.click(await screen.findByRole('button', { name: ar.books.word.discardConfirmLabel }))
+      }
+      await waitFor(() => expect(request).toHaveBeenCalledWith(42))
+      await act(async () => { await router.navigate('/employees') })
+      await act(async () => { settle(finished); await result })
+      await waitFor(() => expect(toast.success).toHaveBeenCalled())
+      expect(screen.getByLabelText('destination')).toHaveTextContent(/^\/employees$/)
+    })
+
+    it('stays on the Word page when saving fails', async () => {
+      vi.mocked(api.getWordSession).mockResolvedValue({ ...session, last_put_at: '2026-10-12T10:05:00Z' })
+      vi.spyOn(api, 'finishWordSession').mockRejectedValue(new Error('failed'))
+      setup(fromFolder)
+      const button = await screen.findByRole('button', { name: 'حفظ الكتاب' })
+      await waitFor(() => expect(button).toBeEnabled())
+      await userEvent.click(button)
+      await waitFor(() => expect(toast.error).toHaveBeenCalled())
+      expect(screen.getByRole('button', { name: 'حفظ الكتاب' })).toBeVisible()
+      expect(screen.queryByLabelText('destination')).not.toBeInTheDocument()
+    })
+
+    it('returns to the same folder, without a book, after discarding', async () => {
+      await discard(fromFolder)
+      expect(await screen.findByLabelText('destination')).toHaveTextContent(/^\/ledger\?tab=books&folder=3&sort=ref$/)
+      expect(api.discardWordSession).toHaveBeenCalledWith(42)
+    })
+
+    it('discards onto the desk entry already in history instead of adding a second one', async () => {
+      window.history.replaceState({ idx: 1 }, '')
+      try {
+        await discard(fromFolder, ['/ledger?tab=books&sort=ref&folder=3'])
+        expect(await screen.findByLabelText('destination')).toHaveTextContent(/^\/ledger\?tab=books&sort=ref&folder=3$/)
+      } finally {
+        window.history.replaceState(null, '')
+      }
+    })
+
+    it('keeps the session when the discard is cancelled', async () => {
+      vi.spyOn(api, 'discardWordSession')
+      setup(fromFolder)
+      await userEvent.click(await screen.findByRole('button', { name: ar.books.word.discard }))
+      await userEvent.click(await screen.findByRole('button', { name: ar.common.cancel }))
+      expect(api.discardWordSession).not.toHaveBeenCalled()
+      expect(screen.getByRole('link', { name: 'فتح في Word' })).toBeVisible()
+      expect(screen.queryByLabelText('destination')).not.toBeInTheDocument()
+    })
+
+    it('discards a standalone session to Records, as before', async () => {
+      await discard()
+      expect(await screen.findByLabelText('destination')).toHaveTextContent(/^\/books$/)
+    })
+
+    it.each([
+      ['a path instead of a desk place', { booksLedgerReturn: '/settings' }],
+      ['a place that smuggles another page', { booksLedgerReturn: { scope: 'incoming', folder: '3&tab=email', sort: '-date' } }],
+    ])('ignores %s and stays on the finished record', async (_label, state) => {
+      await finish(state)
+      expect(await screen.findByText('saved:42')).toBeVisible()
+      expect(screen.queryByLabelText('destination')).not.toBeInTheDocument()
+    })
+
+    it('does not send a user without Books access to the Ledger', async () => {
+      capabilities.booksView = false
+      await finish(fromFolder)
+      expect(await screen.findByText('saved:42')).toBeVisible()
+      expect(screen.queryByLabelText('destination')).not.toBeInTheDocument()
+    })
   })
 
   it('creates a new template Word session and navigates to it', async () => {

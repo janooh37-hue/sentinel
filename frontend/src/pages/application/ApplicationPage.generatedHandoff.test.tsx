@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import i18n from 'i18next'
 import { z } from 'zod'
 import type { UseFormReturn } from 'react-hook-form'
@@ -590,5 +590,104 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith('loading-toast')
     expect(toast.error).not.toHaveBeenCalled()
     expect(toast.success).not.toHaveBeenCalled()
+  })
+})
+
+describe('ApplicationPage New book from the Ledger Books desk', () => {
+  const fromFolder = { booksLedgerReturn: { scope: 'incoming', folder: 3, sort: '-date' } }
+
+  function HistoryProbe(): React.JSX.Element {
+    const location = useLocation()
+    const navigate = useNavigate()
+    return (
+      <>
+        <output aria-label="location">{location.pathname}{location.search}</output>
+        <output aria-label="router state">{JSON.stringify(location.state)}</output>
+        <button type="button" onClick={() => navigate(-1)}>browser back</button>
+      </>
+    )
+  }
+
+  /** The desk entry sits under the service form, as after pressing New book. */
+  function openService(templateId: string, state?: unknown): void {
+    mockedApi.listTemplates.mockResolvedValue({
+      items: [{ id: templateId, name_en: templateId, name_ar: templateId, category: 'admin' }],
+    } as never)
+    mockedApi.getTemplateFields.mockResolvedValue({
+      meta: {},
+      fields: templateId === 'Report' ? [] : [{ id: 'body', type: 'arabic_rich_full' }],
+      attachment_slots: [],
+    } as never)
+    mockedApi.createWordBook.mockResolvedValue({ book_id: 99 } as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter
+          initialEntries={['/ledger?tab=books&folder=3&sort=-date', { pathname: `/services/${templateId === 'Report' ? 'report' : 'general_book'}`, state }]}
+          initialIndex={1}
+        >
+          <Routes>
+            <Route path="/services/:slug?" element={<ApplicationPage />} />
+            <Route path="*" element={null} />
+          </Routes>
+          <HistoryProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  async function reserve(user: UserEvent): Promise<void> {
+    await user.type(await screen.findByRole('textbox', { name: 'Subject' }), 'Package subject')
+    await user.click(screen.getByRole('button', { name: 'Set classification' }))
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+    await waitFor(() => expect(screen.getByLabelText('location')).toHaveTextContent('/books/99/word'))
+  }
+
+  it('hands the desk place to the Word session and leaves no form behind it', async () => {
+    const user = userEvent.setup()
+    openService('General Book', fromFolder)
+    await reserve(user)
+    expect(JSON.parse(screen.getByLabelText('router state').textContent ?? '')).toEqual(fromFolder)
+    await user.click(screen.getByRole('button', { name: 'browser back' }))
+    expect(screen.getByLabelText('location')).toHaveTextContent('/ledger?tab=books&folder=3')
+  })
+
+  it('cancels back to the desk place from the form', async () => {
+    const user = userEvent.setup()
+    openService('General Book', fromFolder)
+    await user.click(await screen.findByRole('button', { name: en.ledger.booksDesk.backToList }))
+    expect(screen.getByLabelText('location')).toHaveTextContent(/^\/ledger\?tab=books&folder=3$/)
+    expect(mockedApi.createWordBook).not.toHaveBeenCalled()
+  })
+
+  it('cancels onto the desk entry already in history instead of adding a second one', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState({ idx: 1 }, '')
+    try {
+      openService('General Book', fromFolder)
+      await user.click(await screen.findByRole('button', { name: en.ledger.booksDesk.backToList }))
+      expect(screen.getByLabelText('location')).toHaveTextContent(/^\/ledger\?tab=books&folder=3&sort=-date$/)
+    } finally {
+      window.history.replaceState(null, '')
+    }
+  })
+
+  it('opens a standalone General Book with no return', async () => {
+    const user = userEvent.setup()
+    openService('General Book')
+    expect(await screen.findByRole('button', { name: en.application.servicesTitle })).toBeVisible()
+    expect(screen.queryByRole('button', { name: en.ledger.booksDesk.backToList })).not.toBeInTheDocument()
+    await reserve(user)
+    expect(screen.getByLabelText('router state')).toHaveTextContent('null')
+    await user.click(screen.getByRole('button', { name: 'browser back' }))
+    expect(screen.getByLabelText('location')).toHaveTextContent('/services/general_book')
+  })
+
+  it('never carries the desk place into another service', async () => {
+    const user = userEvent.setup()
+    openService('Report', fromFolder)
+    expect(await screen.findByRole('button', { name: en.application.servicesTitle })).toBeVisible()
+    expect(screen.queryByRole('button', { name: en.ledger.booksDesk.backToList })).not.toBeInTheDocument()
+    await reserve(user)
+    expect(screen.getByLabelText('router state')).toHaveTextContent('null')
   })
 })

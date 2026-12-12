@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { DragEvent, ReactNode } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Archive, ArrowDownUp, ArrowLeft, BookText, Check, CheckCheck, ChevronDown, ChevronUp, Eye, FileText, Flag,
+  Archive, ArrowDownUp, ArrowLeft, BookText, Check, CheckCheck, ChevronDown, ChevronUp, Eye, FilePlus2, FileText, Flag,
   Folder, FolderPlus, Maximize2, MessageSquareText, Minimize2, Search, Send, X,
 } from 'lucide-react'
 import { CheckboxItem, ItemIndicator } from '@radix-ui/react-dropdown-menu'
@@ -32,6 +32,8 @@ import { useAuth } from '@/lib/authContext'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { formatDmy } from '@/lib/formatDmy'
+import { serviceHref } from '@/lib/quickActions'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
@@ -41,6 +43,7 @@ import { defaultPaperKey, paperCountOf, paperKey, papersOf } from '@/pages/books
 import type { PaperKey } from '@/pages/books/recordPapers'
 import { toast } from '@/lib/toast'
 import { BookFolderHeader } from './BookFolderHeader'
+import { canStartLedgerBook, ledgerReturnState, LEDGER_BOOK_SERVICE } from './booksLedgerReturn'
 import { BooksRail, ScopeIcon } from './BooksRail'
 import type { Scope } from './BooksRail'
 import { BOOK_DRAG_TYPE, useBookFolders } from './useBookFolders'
@@ -118,6 +121,8 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
   const { t, i18n } = useTranslation()
   const isMobile = useIsMobile()
   const qc = useQueryClient()
+  const { has } = useCapabilities()
+  const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const rawScope = params.get('scope')
   const scope: Scope = rawScope === 'done' || rawScope === 'outgoing' || rawScope === 'archived' ? rawScope : 'incoming'
@@ -334,6 +339,12 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
                 {MOBILE_SORTS.filter((value) => !asSent || value !== 'status').map((value) => <SelectItem key={value} value={value}>{t(value === '-date' ? 'ledger.booksDesk.sortNewest' : value === 'date' ? 'ledger.booksDesk.sortOldest' : SORT_LABEL[value.replace('-', '') as SortColumn])}</SelectItem>)}
               </SelectContent>
             </Select>
+            {/* The place rides router state, so finishing or discarding the book returns here. */}
+            {canStartLedgerBook(has, user) && (
+              <Link to={serviceHref(LEDGER_BOOK_SERVICE)} state={ledgerReturnState({ scope, folder: folderId, sort })} className={cn(buttonVariants(), 'ms-auto shrink-0')}>
+                <FilePlus2 className="h-4 w-4" aria-hidden />{t('ledger.booksDesk.newBook')}
+              </Link>
+            )}
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto" aria-busy={list.isFetching}>

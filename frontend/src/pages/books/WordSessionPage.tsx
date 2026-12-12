@@ -1,16 +1,19 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
+import { AuthContext } from '@/lib/authContext'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { SavedRecordActions } from '@/components/books/SavedRecordActions'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { booksLedgerHref, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
 import { WordSteps } from './WordSteps'
 
 const DocPdfCanvas = lazy(() => import('@/pages/application/DocPdfCanvas'))
@@ -22,7 +25,10 @@ export function WordSessionPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const locale = i18n.language.startsWith('ar') ? 'ar-AE' : 'en-GB'
   const { has } = useCapabilities()
+  const isMobile = useIsMobile()
   const qc = useQueryClient()
+  // Set only when this session was started by New book on the Ledger Books desk.
+  const ledgerReturn = readLedgerReturn(useLocation().state, has, useContext(AuthContext)?.user)
   const [discardOpen, setDiscardOpen] = useState(false)
   const [opened, setOpened] = useState(false)
   const [templateAction, setTemplateAction] = useState<'save' | 'new' | null>(null)
@@ -44,6 +50,13 @@ export function WordSessionPage(): React.JSX.Element {
       toast.success(t('books.word.finished'), { id: toastId, reference: book.ref_number })
     },
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId, reference: bookQuery.data?.ref_number }),
+  })
+  // Per-call callbacks stop observing when the user leaves this page. A slow
+  // conversion still updates the cache and toast without replacing a new task.
+  const finish = () => finishMutation.mutate(undefined, {
+    onSuccess: (book) => {
+      if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn, book.id), { replace: true })
+    },
   })
   const noActiveSession = sessionQuery.error instanceof ApiError && sessionQuery.error.status === 409 && sessionQuery.error.code === 'NO_ACTIVE_SESSION'
   const finishedBook = finishMutation.data ?? (noActiveSession ? bookQuery.data : undefined)
@@ -84,13 +97,17 @@ export function WordSessionPage(): React.JSX.Element {
   })
   const preparer = preparerQuery.data
   const preparerPosition = preparer && (isAr ? preparer.position_ar || preparer.position : preparer.position)
-  const goBack = () => { if (window.history.state?.idx > 0) navigate(-1); else navigate('/books') }
+  // From the desk the Word page replaced the form, so the entry under it is the desk place itself.
+  const goBack = () => {
+    if (window.history.state?.idx > 0) navigate(-1)
+    else if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
+    else navigate('/books')
+  }
   const discardMutation = useMutation({
     mutationFn: () => api.discardWordSession(bookId),
     onSuccess: (book) => {
       void qc.invalidateQueries({ queryKey: ['books'] })
       toast.success(t(book.voided_at ? 'books.toast.voided' : 'books.toast.wordSessionDiscarded'), { reference: book.ref_number })
-      goBack()
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
@@ -123,23 +140,34 @@ export function WordSessionPage(): React.JSX.Element {
     setTemplateAction(action)
   }
   const error = bookQuery.error ?? (!noActiveSession ? sessionQuery.error : null)
-  if (error) return <p role="alert" className="p-3 text-destructive sm:p-6">{apiErrorMessage(error)}</p>
+  if (error) return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 p-3 sm:p-6">
+      <span className="text-sm text-destructive">{apiErrorMessage(error)}</span>
+      <Button type="button" variant="outline" disabled={bookQuery.isFetching || sessionQuery.isFetching} onClick={() => {
+        if (bookQuery.isError) void bookQuery.refetch()
+        if (sessionQuery.isError && !noActiveSession) void sessionQuery.refetch()
+      }}>{t('common.retry')}</Button>
+    </div>
+  )
   if (!book || (!session && !finishedBook)) return <p className="p-3 text-muted-foreground sm:p-6">{t('common.loading')}</p>
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background lg:overflow-hidden" dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'}>
-      <div className="h-2 shrink-0 bg-[#0d2845]" aria-hidden />
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline bg-surface px-3 py-2.5 sm:gap-x-6 sm:gap-y-3 sm:px-6 sm:py-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-4">
           <h1 className="text-base font-semibold sm:text-lg">{t(finishedBook ? 'books.word.finishedPageTitle' : 'books.word.sessionTitle')}</h1>
-          <bdi dir="ltr" className="rounded-lg border border-red-600/30 bg-red-50 px-2.5 py-0.5 font-mono text-lg font-black tracking-tight text-red-600 dark:bg-red-950/30 sm:px-3 sm:text-xl">{session?.ref_number ?? book.ref_number}</bdi>
+          <bdi dir="ltr" className="break-all font-mono text-sm font-semibold tabular-nums text-primary">{session?.ref_number ?? book.ref_number}</bdi>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center lg:ms-auto">
           {!finishedBook && <>
             {/* Word launches from a REAL anchor (user gesture), never a location.href write: Chrome's protocol prompt can otherwise swallow clicks. */}
-            <a href={session!.word_url} onClick={() => setOpened(true)} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#185abd] px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10">{t('books.word.openInWord')}</a>
-            <Button variant="commit" size="commit" className="pointer-coarse:min-h-[44px]" disabled={!hasSave || finishMutation.isPending || discardMutation.isPending} onClick={() => finishMutation.mutate()}>{t('books.word.finish')}</Button>
-            <Button variant="ghost" disabled={finishMutation.isPending || discardMutation.isPending} className="col-span-2 border border-accent/50 text-accent hover:bg-accent/10 pointer-coarse:min-h-[44px]" onClick={() => setDiscardOpen(true)}>{t('books.word.discard')}</Button>
+            {isMobile ? (
+              <p className="col-span-2 text-sm text-muted-foreground">{t('books.word.needsPc')}</p>
+            ) : (
+              <a href={session!.word_url} onClick={() => setOpened(true)} className="inline-flex min-h-10 items-center justify-center rounded-md border border-border bg-surface px-4 text-sm font-semibold text-foreground hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-ring">{t('books.word.openInWord')}</a>
+            )}
+            <Button variant="commit" size="commit" className="pointer-coarse:min-h-[44px]" disabled={!hasSave || finishMutation.isPending || discardMutation.isPending} onClick={finish}>{t('books.word.finish')}</Button>
+            <Button variant="ghost" disabled={finishMutation.isPending || discardMutation.isPending} className="text-destructive hover:text-destructive" onClick={() => setDiscardOpen(true)}>{t('books.word.discard')}</Button>
             {has('books.templates') && <span className="mx-1 hidden h-6 w-px bg-hairline sm:block" aria-hidden />}
           </>}
           {/* Templates are desk work: hidden on phones to keep the bar to the session's own actions. */}
@@ -152,7 +180,7 @@ export function WordSessionPage(): React.JSX.Element {
         <section aria-label={t(finishedBook ? 'books.word.finishedPageTitle' : 'books.word.sessionTitle')} className="border-hairline px-3 pb-2 pt-3 sm:px-6 sm:pt-5 lg:col-start-1 lg:row-start-1 lg:border-e lg:pb-5">
           {finishedBook
             ? <SavedRecordActions bookId={bookId} refNumber={book.ref_number} detail={book.subject ?? undefined} />
-            : <WordSteps opened={opened} saveTimes={saveHistory.times} finishLabel={t('books.word.finish')} />}
+            : !isMobile && <WordSteps opened={opened} saveTimes={saveHistory.times} finishLabel={t('books.word.finish')} />}
         </section>
         <section aria-label={t('books.word.preview')} className={`${(finishedBook ? pdfUrl : lastPutAt) ? 'h-[65dvh] min-h-[360px] sm:h-[75vh] sm:min-h-[400px]' : 'h-40'} p-3 sm:p-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-auto lg:min-h-0`}>
           {finishedBook ? (
@@ -199,7 +227,7 @@ export function WordSessionPage(): React.JSX.Element {
           </dl>
         </section>
       </div>
-      <ConfirmDialog open={discardOpen} onOpenChange={setDiscardOpen} title={t('books.word.discardConfirmLabel')} description={t(book.versions?.length ? 'books.word.discardReopenConfirm' : 'books.word.discardConfirm')} confirmLabel={t('books.word.discardConfirmLabel')} onConfirm={() => discardMutation.mutate()} destructive />
+      <ConfirmDialog open={discardOpen} onOpenChange={setDiscardOpen} title={t('books.word.discardConfirmLabel')} description={t(book.versions?.length ? 'books.word.discardReopenConfirm' : 'books.word.discardConfirm')} confirmLabel={t('books.word.discardConfirmLabel')} onConfirm={() => discardMutation.mutate(undefined, { onSuccess: goBack })} destructive />
       <DialogRoot open={templateAction != null} onOpenChange={(open) => { if (!open) setTemplateAction(null) }}>
         <DialogContent>
           <DialogHeader>

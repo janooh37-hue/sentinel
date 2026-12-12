@@ -5017,6 +5017,7 @@
       "opening": "Opening in Word…",
       "step1": "Press «Open in Word»",
       "step2": "Save from inside Word (Ctrl+S)",
+      "retrySaveStatus": "Couldn’t check for a Word save. Check again",
       "step3": "Press «{{action}}» here",
       "preparedBy": "Prepared by",
       "draft": "Draft — number reserved",
@@ -5101,6 +5102,7 @@
       "outgoing": "Outgoing",
       "archived": "Archived",
       "search": "Search all books",
+      "newBook": "New book",
       "backToList": "Back to books",
       "columns": {
         "ref": "Reference",
