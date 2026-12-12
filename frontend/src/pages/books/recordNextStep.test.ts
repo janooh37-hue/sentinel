@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BookApprovalStepRead, BookRead } from '@/lib/api'
-import { approverStep, isApproverAssignee } from '@/components/books/reviewers'
+import { approverStep } from '@/components/books/reviewers'
 
 import {
   recordNextStep,
@@ -114,10 +114,7 @@ describe('sequential approval stages', () => {
 
   it('selects the lowest unfinished approver independent of array order', () => {
     expect(approverStep([project, branch])).toBe(branch)
-    expect(isApproverAssignee([project, branch], 7)).toBe(false)
-    expect(isApproverAssignee([project, branch], 8)).toBe(true)
     expect(approverStep([{ ...branch, state: 'approved' }, project])).toBe(project)
-    expect(isApproverAssignee([{ ...branch, state: 'approved' }, project], 7)).toBe(true)
     expect(approverStep([{ ...branch, state: 'approved' }, { ...project, state: 'approved' }])).toBeUndefined()
   })
 
@@ -151,7 +148,7 @@ describe('sequential approval stages', () => {
 
   it('never skips a rejected or returned earlier stage', () => {
     for (const state of ['rejected', 'returned']) {
-      expect(isApproverAssignee([{ ...branch, state }, project], 7)).toBe(false)
+      expect(approverStep([{ ...branch, state }, project])?.id).toBe(branch.id)
     }
   })
 })

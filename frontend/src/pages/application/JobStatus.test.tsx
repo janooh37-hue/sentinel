@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import i18n from 'i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -89,5 +89,14 @@ describe('JobStatus failed job messages', () => {
     expect(onPollingStopped).toHaveBeenCalledExactlyOnceWith()
     expect(onFailed).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(en.application.jobStatus.unknown)
+    expect(screen.queryByText(en.application.jobStatus.failed)).not.toBeInTheDocument()
+    vi.mocked(api.getJob).mockResolvedValue({ job_id: 'j1', status: 'done', documents: [] })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: en.application.jobStatus.resume }))
+    })
+    expect(api.getJob).toHaveBeenLastCalledWith('j1')
+    expect(onDone).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ job_id: 'j1' }))
+    expect(onFailed).not.toHaveBeenCalled()
   })
 })

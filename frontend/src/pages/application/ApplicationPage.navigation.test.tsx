@@ -145,6 +145,14 @@ describe('ApplicationPage same-path monthly navigation', () => {
 })
 
 describe('ApplicationPage service URLs', () => {
+  it('keeps statistics mode when the register month changes', async () => {
+    const user = userEvent.setup()
+    renderServices(inmateRegisterHref(2026, 8))
+    await user.click(await screen.findByRole('button', { name: i18n.t('inmateStats.month.previous') }))
+    expect(screen.getByTestId('location')).toHaveTextContent(inmateRegisterHref(2026, 7))
+    expect(api.getInmateRegisterMonth).toHaveBeenCalledWith({ year: 2026, month: 7 })
+  })
+
   it('shows notification and email editors from the message service catalog', async () => {
     vi.mocked(messageTemplatesApi.list).mockResolvedValue([{
       event: 'demo', label: { en: 'Demo', ar: 'نموذج' }, group: 'forms', services: ['Demo'],
