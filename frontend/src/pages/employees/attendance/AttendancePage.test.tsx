@@ -812,6 +812,23 @@ describe('AttendancePage', () => {
     },
   )
 
+  it('withholds paper until the selected day loads and retries without clearing the search', async () => {
+    listAttendanceDay.mockRejectedValueOnce(new Error('offline'))
+    const user = userEvent.setup()
+    renderPage()
+    const print = screen.getByRole('button', { name: 'Biometric register' })
+    expect(print).toBeDisabled()
+    expect(document.querySelector('.print-attendance')).toBeNull()
+    await screen.findByText('Attendance could not be loaded.')
+    await user.type(screen.getByRole('searchbox'), 'Ahmed')
+    expect(print).toBeDisabled()
+    expect(document.querySelector('.print-attendance')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(print).toBeEnabled())
+    expect(screen.getByRole('searchbox')).toHaveValue('Ahmed')
+    expect(document.querySelector('.print-attendance')).not.toBeNull()
+  })
+
   it('renders the empty state for a day with no rows', async () => {
     listAttendanceDay.mockResolvedValue({ items: [], next_cursor: null })
 
@@ -833,8 +850,16 @@ describe('AttendancePage', () => {
     }))
     try {
       const user = userEvent.setup()
-      listAttendanceDay.mockResolvedValue({ items: FILTER_ROWS, next_cursor: null })
+      listAttendanceDay.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: FILTER_ROWS, next_cursor: null })
       renderPage()
+      await screen.findByText('Attendance could not be loaded.')
+      await user.click(within(screen.getByTestId('attendance-toolbar')).getByRole('button', { name: 'Filters' }))
+      const failedSheet = within(await screen.findByRole('dialog'))
+      for (const name of ['Biometric register', 'Attendance audit', 'Duty attendance']) {
+        expect(failedSheet.getByRole('button', { name })).toBeDisabled()
+      }
+      await user.keyboard('{Escape}')
+      await user.click(await screen.findByRole('button', { name: 'Retry' }))
       await screen.findAllByTestId('attendance-register-unit')
 
       expect(screen.queryByRole('combobox', { name: 'Company' })).not.toBeInTheDocument()

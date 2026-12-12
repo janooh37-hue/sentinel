@@ -2,7 +2,7 @@
  * Leave History page — TAMM redesign.
  *
  * Layout:
- *   Page header (small eyebrow · big title · subtitle)
+ *   Page header (title · subtitle)
  *   Inner tabs (Records | Balance | Notification | Email draft)
  *   Tab content
  *
@@ -36,15 +36,10 @@ export function LeavesPage(): React.JSX.Element {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
-      {/* Page header — TAMM eyebrow + big title.
-          Mobile: tighter padding, subtitle hidden to give the list room. */}
-      <header className="px-4 pb-2 pt-3 md:px-6 md:pb-3 md:pt-5">
+      <header className="px-4 pb-1 pt-3 md:px-6 md:pt-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              {t('leaves.eyebrow', { defaultValue: t('employees.eyebrow') })}
-            </div>
-            <h1 className="mt-1 text-xl font-bold tracking-tight text-foreground md:text-[1.7em]">
+            <h1 className="text-xl font-bold tracking-tight text-foreground md:text-[1.55em]">
               {t('leaves.title')}
             </h1>
             <div className="mt-1 hidden text-[0.86em] text-muted-foreground md:block">
