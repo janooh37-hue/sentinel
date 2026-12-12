@@ -10,20 +10,27 @@ in every ordinary test invocation without Microsoft Word installed.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import pymupdf
 import pytest
+from sqlalchemy import event, update
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, ConflictError, NotFoundError
 from app.config import Settings
 from app.core.signature_layout import SignatureGeometry, SignatureLayout, SignaturePageInfo
 from app.db.models import (
+    AuditLog,
     Book,
     BookCategory,
     BookVersion,
     Document,
+    Employee,
     SignatureArtifactRevision,
     User,
 )
@@ -1050,3 +1057,277 @@ def test_reassign_signature_unknown_employee_not_found(
             source_sha256="whatever",
             employee_id="NO-SUCH-EMPLOYEE",
         )
+
+
+# ---------------------------------------------------------------------------
+# move_signature / reassign_signature — failure after publication
+# ---------------------------------------------------------------------------
+
+_KINDS = (sps.SOURCE_KIND_APPROVAL, sps.SOURCE_KIND_AUTO_MANAGER)
+# A quote and a backslash: an audit payload must stay valid JSON for any id.
+_ODD_EMPLOYEE = 'G"10\\42'
+
+
+class _Injected(RuntimeError):
+    pass
+
+
+def _files(root: Path) -> dict[str, str]:
+    return {
+        p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in root.rglob("*")
+        if p.is_file()
+    }
+
+
+def _correction(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    action: str,
+    kind: str,
+    outside_pdf: bool = False,
+    during_word: Callable[[], None] | None = None,
+) -> Callable[[], object]:
+    """A tracked record plus a mocked Word engine that, like the real one,
+    writes the corrected DOCX and its PDF into the attempt's own directory.
+    Returns a call running *action*: move by the original signer (user 7),
+    reassign by an administrator to an employee whose linked account is 11."""
+    settings = Settings(data_dir=tmp_path, templates_dir=tmp_path)
+    monkeypatch.setattr(sps, "get_settings", lambda: settings)
+    monkeypatch.setattr("app.services.included_papers_service.get_settings", lambda: settings)
+    _book, version, document = _record(db, tmp_path)
+    active = _active_row(db, version, tmp_path, signer_user_id=7)
+    active.source_kind = kind
+    signer = User(id=7, email="s@x.ae", password_hash="x", role="manager", status="active")
+    admin = User(id=9, email="a@x.ae", password_hash="x", role="admin", status="active")
+    db.add_all([signer, admin, Employee(id=_ODD_EMPLOYEE, name_en="Synthetic", position="Head")])
+    db.flush()
+    db.add(
+        User(
+            id=11,
+            email="l@x.ae",
+            password_hash="x",
+            role="manager",
+            status="active",
+            employee_id=_ODD_EMPLOYEE,
+        )
+    )
+    db.commit()
+
+    sig_file = tmp_path / "vault" / "synthetic.png"
+    sig_file.parent.mkdir(parents=True)
+    sig_file.write_bytes(b"synthetic-signature")
+    monkeypatch.setattr("app.core.signature.employee_signature_str", lambda _v, _e: str(sig_file))
+    layout = _fake_layout(page=1, x=0.2, y=0.2, sha=active.docx_sha256, signature_id=_SIG_ID)
+    monkeypatch.setattr(_pdf_executor, "measure_signature_position", lambda _p: layout)
+
+    def _word(destination: Path) -> tuple[SignatureLayout, Path]:
+        destination.write_bytes(b"corrected-docx")
+        pdf = tmp_path / "word-out.pdf" if outside_pdf else destination.with_suffix(".pdf")
+        _pdf(pdf, ["CORRECTED"])
+        if during_word is not None:
+            during_word()
+        return layout, pdf
+
+    monkeypatch.setattr(
+        _pdf_executor, "move_signature_position", lambda _s, destination, **_k: _word(destination)
+    )
+    monkeypatch.setattr(
+        _pdf_executor, "reassign_signature_image", lambda _s, destination, **_k: _word(destination)
+    )
+    sha = active.docx_sha256
+    if action == "move":
+        return lambda: sps.move_signature(
+            db,
+            document.id,
+            user=signer,
+            signature_id=_SIG_ID,
+            signature_revision=1,
+            package_revision=0,
+            source_sha256=sha,
+            page=1,
+            x=0.35,
+            y=0.4,
+        )
+    return lambda: sps.reassign_signature(
+        db,
+        document.id,
+        user=admin,
+        signature_id=_SIG_ID,
+        signature_revision=1,
+        package_revision=0,
+        source_sha256=sha,
+        employee_id=_ODD_EMPLOYEE,
+    )
+
+
+def _committed(db: Session) -> tuple[int, int, str | None, str | None]:
+    """``(signature_revision, included_papers_revision, document.pdf_path,
+    version.signed_pdf_path)`` as committed — request teardown rolls back."""
+    db.rollback()
+    version = db.query(BookVersion).one()
+    book = db.query(Book).one()
+    document = db.query(Document).one()
+    return (
+        version.signature_revision,
+        book.included_papers_revision,
+        document.pdf_path,
+        version.signed_pdf_path,
+    )
+
+
+@pytest.mark.parametrize("failure", ["copy2", "flush", "commit"])
+@pytest.mark.parametrize("kind", _KINDS)
+@pytest.mark.parametrize("action", ["move", "reassign"])
+def test_correction_failure_after_publication_removes_only_its_own_files(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    action: str,
+    kind: str,
+    failure: str,
+) -> None:
+    run = _correction(
+        db_session,
+        monkeypatch,
+        tmp_path,
+        action=action,
+        kind=kind,
+        outside_pdf=failure == "copy2",
+    )
+    before = _files(tmp_path)
+
+    def _fail(*_args: object, **_kwargs: object) -> None:
+        raise _Injected(failure)
+
+    def _fail_flush(session: Session, *_args: object) -> None:
+        if any(isinstance(obj, SignatureArtifactRevision) for obj in session.new):
+            raise _Injected(failure)
+
+    if failure == "copy2":
+        monkeypatch.setattr(shutil, "copy2", _fail)
+    elif failure == "flush":
+        event.listen(db_session, "before_flush", _fail_flush)
+    else:
+        monkeypatch.setattr(db_session, "commit", _fail)
+
+    with pytest.raises(_Injected):
+        run()
+
+    assert _committed(db_session) == (1, 0, "generated.pdf", None)
+    assert db_session.query(SignatureArtifactRevision).count() == 1
+    assert db_session.query(AuditLog).count() == 0
+    after = _files(tmp_path)
+    assert {name: after.get(name) for name in before} == before  # previous files untouched
+    assert set(after) - set(before) <= {"word-out.pdf"}  # no retained or package orphans
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+@pytest.mark.parametrize("action", ["move", "reassign"])
+def test_correction_commit_that_landed_keeps_its_files(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str, kind: str
+) -> None:
+    run = _correction(db_session, monkeypatch, tmp_path, action=action, kind=kind)
+    real_commit = db_session.commit
+
+    def _commit_then_raise() -> None:
+        real_commit()
+        raise _Injected("commit acknowledged late")
+
+    monkeypatch.setattr(db_session, "commit", _commit_then_raise)
+    with pytest.raises(_Injected):
+        run()
+
+    revision, package_revision, _pdf_path, _signed = _committed(db_session)
+    assert (revision, package_revision) == (2, 1)
+    row = db_session.query(SignatureArtifactRevision).filter_by(revision=2).one()
+    version = db_session.query(BookVersion).one()
+    document = db_session.query(Document).one()
+    kept = [row.docx_path, row.primary_pdf_path, row.published_pdf_path]
+    kept.append(
+        version.signed_base_pdf_path if kind == sps.SOURCE_KIND_APPROVAL else document.base_pdf_path
+    )
+    assert all(rel is not None and (tmp_path / rel).is_file() for rel in kept)
+
+
+@pytest.mark.parametrize("action", ["move", "reassign"])
+def test_correction_with_unreadable_commit_outcome_keeps_its_files(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    run = _correction(db_session, monkeypatch, tmp_path, action=action, kind=_KINDS[0])
+    before = set(_files(tmp_path))
+
+    def _unreachable(*_args: object, **_kwargs: object) -> None:
+        raise _Injected("database unreachable")
+
+    def _commit() -> None:
+        monkeypatch.setattr(db_session, "execute", _unreachable)
+        monkeypatch.setattr(db_session, "scalar", _unreachable)
+        raise _Injected("commit outcome unknown")
+
+    monkeypatch.setattr(db_session, "commit", _commit)
+    with pytest.raises(_Injected):
+        run()
+
+    created = set(_files(tmp_path)) - before
+    assert any(name.startswith("signature_artifacts/") for name in created)
+    assert any(name.startswith("book_packages/") for name in created)
+
+
+@pytest.mark.parametrize("action", ["move", "reassign"])
+def test_correction_losing_to_a_concurrent_winner_leaves_the_winner(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    winner = tmp_path / "signature_artifacts" / "1" / "2-winner" / "tracked.docx"
+
+    def _winner_lands() -> None:
+        winner.parent.mkdir(parents=True)
+        winner.write_bytes(b"winner")
+        db_session.execute(update(BookVersion).values(signature_revision=2))
+        db_session.commit()
+
+    run = _correction(
+        db_session,
+        monkeypatch,
+        tmp_path,
+        action=action,
+        kind=_KINDS[0],
+        during_word=_winner_lands,
+    )
+    with pytest.raises(ConflictError):
+        run()
+
+    assert _committed(db_session)[:2] == (2, 0)
+    assert winner.read_bytes() == b"winner"
+    assert [p.name for p in winner.parent.parent.iterdir()] == ["2-winner"]
+    assert not any((tmp_path / "book_packages").rglob("*.pdf"))
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_reassign_records_the_linked_signer_and_a_json_audit_payload(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
+) -> None:
+    run = _correction(db_session, monkeypatch, tmp_path, action="reassign", kind=kind)
+    run()
+
+    revision, package_revision, pdf_path, signed_pdf_path = _committed(db_session)
+    assert (revision, package_revision) == (2, 1)
+    row = db_session.query(SignatureArtifactRevision).filter_by(revision=2).one()
+    assert row.signer_user_id == 11
+    if kind == sps.SOURCE_KIND_APPROVAL:
+        assert pdf_path == "generated.pdf"
+        assert signed_pdf_path == row.published_pdf_path
+    else:
+        assert pdf_path == row.published_pdf_path
+        assert signed_pdf_path is None
+    audit = db_session.query(AuditLog).one()
+    assert audit.payload is not None
+    assert json.loads(audit.payload) == {
+        "version_id": row.version_id,
+        "signature_id": _SIG_ID,
+        "actor_user_id": 9,
+        "revision": 2,
+        "employee_id": _ODD_EMPLOYEE,
+    }
