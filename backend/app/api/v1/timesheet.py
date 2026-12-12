@@ -342,11 +342,6 @@ def export_month(
 
     Preflight and rendering run before the seal so a refused download freezes nothing.
     Unsealed statistics drafts carry ``X-Timesheet-Draft: true``.
-
-    Rendering runs outside the write lock, so the seal re-reads both sheets under
-    it and goes on only when they still equal what was rendered. A month edited
-    in between is rendered again from the fresh read; a month another download
-    sealed first answers with the winning seal's workbook.
     """
     if force and variant != "statistics":
         raise ValidationFailedError(
@@ -370,6 +365,7 @@ def export_month(
     if grid.closed_at is not None:
         return response
 
+    # Render outside the write lock. Only return a workbook matching the winning seal.
     held = svc.close_month(db, year, month, user_id=user.id, expected=grids)
     attempts = 1
     while held != grids:
