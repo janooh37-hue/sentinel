@@ -113,6 +113,9 @@ function pendingFixture(overrides: Record<string, unknown> = {}): unknown {
     created_at: '2026-08-01T09:00:00Z',
     access_scope: 'full',
     can_write: true,
+    // The server's flags: user 7 holds the active approver step while pending.
+    can_sign: (overrides.approval_state ?? 'pending') === 'pending',
+    can_review: false,
     approval_steps: [
       { id: 1, step_order: 1, stage_label: 'Manager', assignee_user_id: 7, state: 'pending', note: null, decided_at: null, kind: 'approver' },
     ],
@@ -325,6 +328,96 @@ describe('BookRecordPage — unified sign confirmation', () => {
     await userEvent.click(confirmBtns[confirmBtns.length - 1])
 
     await waitFor(() => expect(api.signBook).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('BookRecordPage — decision authority comes from the server flags', () => {
+  const branch = { id: 1, step_order: 0, stage_label: 'branch_manager', assignee_user_id: 8, assignee_name: 'Ali', state: 'approved', note: null, kind: 'approver' }
+  const project = { id: 2, step_order: 1, stage_label: 'project_manager', assignee_user_id: 7, assignee_name: 'Me', state: 'pending', note: null, kind: 'approver' }
+  const reviewer = { id: 3, step_order: 2, stage_label: null, assignee_user_id: 7, assignee_name: 'Me', state: 'pending', note: null, kind: 'reviewer' }
+  const v1 = (steps: unknown[]): unknown[] => [{ id: 5, version_no: 1, status: 'pending', template_id: 'Administrative Leave Form', document_id: 900, created_at: '2026-08-01T09:00:00Z', approval_steps: steps }]
+
+  beforeEach(() => {
+    mockHas.mockImplementation((cap) => cap === 'books.approve')
+    vi.mocked(api.getBook).mockReset()
+    vi.mocked(api.signBook).mockReset()
+  })
+
+  it('offers no decision on the last visible revision when the server grants none', async () => {
+    // A completed grant reassigned on v1, then superseded by a v2 this reader
+    // cannot see: v1 is the last visible revision and its steps still look
+    // pending, but the server answers can_sign=false and can_review=false.
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture({
+      access_scope: 'assigned_revision',
+      can_write: false,
+      can_sign: false,
+      can_review: false,
+      selected_version_id: 5,
+      versions: v1([branch, project, reviewer]),
+    }) as never)
+    renderRecord(makeQc())
+
+    const stages = await screen.findByRole('list', { name: 'Approval stages' })
+    expect(within(stages).getByText('Project Manager')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Request changes' })).not.toBeInTheDocument()
+  })
+
+  it('closes an open confirmation when the same revision loses its signing flag', async () => {
+    const qc = makeQc()
+    const assigned = { access_scope: 'assigned_revision', can_write: false, selected_version_id: 5 }
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture(assigned) as never)
+    renderRecord(qc)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+    await screen.findByText('Sign & approve this record?')
+
+    // A newer revision the reader cannot see now supersedes v1.
+    qc.setQueryData(['books', 'detail', 48, null], pendingFixture({ ...assigned, can_sign: false }))
+
+    await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(api.signBook).not.toHaveBeenCalled()
+  })
+
+  it('lets a Report manager review through the signing flag, not as an advisory reviewer', async () => {
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture({
+      service_id: 'Report',
+      ref_number: 'REPORT-0048',
+      your_step_kind: 'reviewer',
+      versions: v1([{ ...project, stage_label: null }]),
+    }) as never)
+    vi.mocked(api.signBook).mockResolvedValue(pendingFixture({ approval_state: 'approved' }) as never)
+    renderRecord(makeQc())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark as reviewed' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Mark this report as reviewed?')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as reviewed' }))
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledExactlyOnceWith(48, 5))
+  })
+
+  it.each(['returned', 'approved'])('keeps late advisory review on a %s record without edit or approval rights', async (state) => {
+    mockHas.mockImplementation((cap) => cap === 'books.view')
+    const book = (can_review: boolean): unknown => pendingFixture({
+      approval_state: state,
+      can_write: false,
+      can_review,
+      versions: [{ ...(v1([branch, { ...project, state }, reviewer])[0] as object), status: state }],
+    })
+    vi.mocked(api.getBook).mockResolvedValue(book(true) as never)
+    const first = makeQc()
+    renderRecord(first)
+    expect(await screen.findByRole('button', { name: 'Approve as reviewed' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Request changes' })).toBeVisible()
+
+    first.setQueryData(['books', 'detail', 48, null], book(false))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Request changes' })).not.toBeInTheDocument()
   })
 })
 

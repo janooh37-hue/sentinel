@@ -67,6 +67,30 @@ it('forwards the chosen branch candidate and note against the current version', 
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['books'] })
 })
 
+it('preview offers no decision on a pending-looking step the server does not let this user sign', async () => {
+  vi.mocked(api.getBook).mockResolvedValue({ ...pendingBook, can_sign: false, can_forward_to_branch: false })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { container } = render(<QueryClientProvider client={client}><ApprovalPreviewActions item={logItem} onClose={vi.fn()} /></QueryClientProvider>)
+  await waitFor(() => expect(client.getQueryState(['books', 'detail', 42, 101])?.status).toBe('success'))
+  expect(container).toBeEmptyDOMElement()
+})
+
+it('preview closes the sign confirmation when the revision changes, even to another signable one', async () => {
+  const legacyItem = { ...logItem, version_id: null }
+  vi.mocked(api.getBook).mockResolvedValue({ ...pendingBook, can_forward_to_branch: false })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><ApprovalPreviewActions item={legacyItem} onClose={vi.fn()} /></QueryClientProvider>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+  expect(await screen.findByText('Sign & approve this record?')).toBeVisible()
+
+  const next = { ...pendingBook.versions![0], id: 102, version_no: 3 }
+  client.setQueryData(['books', 'detail', 42, null], { ...pendingBook, can_forward_to_branch: false, selected_version_id: 102, versions: [pendingBook.versions![0], next] })
+
+  await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+  expect(api.signBook).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeVisible()
+})
+
 it.each([true, false])('preview exposes Forward only when the detail flag is %s', async (can_forward_to_branch) => {
   vi.mocked(api.getBook).mockResolvedValue({ ...pendingBook, can_forward_to_branch })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

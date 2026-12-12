@@ -4,10 +4,9 @@ import { useTranslation } from 'react-i18next'
 
 import { ForwardToBranchDialog } from '@/components/books/ForwardToBranchDialog'
 import { useBookApprovalActions } from '@/components/books/useBookApprovalActions'
-import { approverStep, isApproverAssignee } from '@/components/books/reviewers'
+import { approverStep } from '@/components/books/reviewers'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api, type ApprovalLogItem } from '@/lib/api'
-import { useAuth } from '@/lib/authContext'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { DecisionReasonForm } from './DecisionReasonForm'
@@ -16,7 +15,6 @@ import { RecordDecisionActions } from './RecordDecisionActions'
 /** The log item is not an authorization snapshot: fetch its exact revision. */
 export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogItem; onClose: () => void }): React.JSX.Element | null {
   const { t } = useTranslation()
-  const { user } = useAuth()
   const { has } = useCapabilities()
   const canApprove = has('books.approve')
   const detail = useQuery({
@@ -30,15 +28,18 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
     ? book.versions?.find((version) => version.id === book.selected_version_id)
     : live
   const steps = current?.approval_steps ?? book?.approval_steps ?? []
-  const canDecide = canApprove && book?.approval_state === 'pending' && current != null &&
-    current.version_no === live?.version_no && (item.version_id == null || current.id === item.version_id) &&
-    isApproverAssignee(steps, user?.id)
+  // Authority is the server's flag for this exact revision, never a step that
+  // still looks pending on the last revision this reader can see.
+  const canDecide = canApprove && book?.can_sign === true && book.approval_state === 'pending' && current != null &&
+    current.version_no === live?.version_no && (item.version_id == null || current.id === item.version_id)
   const canForward = canDecide && book?.can_forward_to_branch === true
   const isReport = book?.service_id === 'Report'
   const signingBranch = approverStep(steps)?.stage_label === 'branch_manager'
   const [decision, setDecision] = useState<'return' | 'reject' | null>(null)
   const [reason, setReason] = useState('')
-  const [signOpen, setSignOpen] = useState(false)
+  // The revision the open sign confirmation is for; a refetch that changes
+  // the revision closes it instead of signing the new one.
+  const [signFor, setSignFor] = useState<number | null>(null)
   const [signNote, setSignNote] = useState('')
   const [forwardOpen, setForwardOpen] = useState(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
@@ -52,6 +53,7 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
   })
   const busy = decideMutation.isPending || signMutation.isPending
 
+  if (signFor !== null && (!canDecide || signFor !== current?.id)) setSignFor(null)
   if (!canDecide || !book || !current) return null
 
   const openDecision = (act: 'return' | 'reject'): void => {
@@ -70,7 +72,7 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
         onForward={() => setForwardOpen(true)}
         onReturn={() => openDecision('return')}
         onReject={() => openDecision('reject')}
-        onSign={() => { setSignNote(''); setSignOpen(true) }}
+        onSign={() => { setSignNote(''); setSignFor(current.id) }}
         signButtonRef={signRef}
       />
       {decision && (
@@ -87,8 +89,8 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
         />
       )}
       <ConfirmDialog
-        open={signOpen}
-        onOpenChange={setSignOpen}
+        open={signFor === current.id}
+        onOpenChange={(open) => { if (!open) setSignFor(null) }}
         title={t(isReport ? 'books.approval.reviewConfirmTitle' : 'books.approval.signConfirmTitle')}
         description={
           <div className="space-y-3">
@@ -104,7 +106,7 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
           </div>
         }
         confirmLabel={t(canForward ? 'books.fleetReporter.approveFinish' : isReport ? 'books.approval.markReviewed' : 'books.approval.signApprove')}
-        onConfirm={() => { if (!busy) signMutation.mutate(signingBranch ? signNote : undefined) }}
+        onConfirm={() => { if (!busy && signFor === current.id) signMutation.mutate(signingBranch ? signNote : undefined) }}
         returnFocusRef={signRef}
       />
       {forwardOpen && canForward && (

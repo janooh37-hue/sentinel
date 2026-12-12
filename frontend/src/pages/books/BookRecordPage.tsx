@@ -53,7 +53,7 @@ import {
   shouldShowSendForApproval,
 } from '@/components/books/book-detail-drawer-utils'
 import { reportReviewOf, signedSourceOf, type ReportReview } from './bookStateLabel'
-import { approverStep, changesRequestedCount, isApproverAssignee, myPendingReviewerStep } from '@/components/books/reviewers'
+import { approverStep, changesRequestedCount, myPendingReviewerStep } from '@/components/books/reviewers'
 import { ForwardToBranchDialog } from '@/components/books/ForwardToBranchDialog'
 import { SubmitForApprovalDialog } from '@/components/books/SubmitForApprovalDialog'
 import { RecordStateOverrideDialog } from '@/components/books/RecordStateOverrideDialog'
@@ -492,10 +492,15 @@ function BookRecordPageBody(): React.JSX.Element {
   // optional, so the base nested step type is assignable) — the generated nested
   // approval_steps type lacks them until `gen:api` is run.
   const currentSteps: BookApprovalStepRead[] = current?.approval_steps ?? book?.approval_steps ?? []
-  const isAssignee = isLiveCurrentVersion && isApproverAssignee(currentSteps, user?.id)
+  // Decision authority comes only from the server's flags for the selected
+  // revision. The steps are history: an assigned-revision reader may see its
+  // own revision as the last visible one, with a step that still looks pending,
+  // while a newer revision it cannot read is the record's current one.
+  const isAssignee = isLiveCurrentVersion && book?.can_sign === true
   const activeApprover = approverStep(currentSteps)
   const signingBranch = isAssignee && activeApprover?.stage_label === 'branch_manager'
-  const myReview = isLiveCurrentVersion ? myPendingReviewerStep(currentSteps, user?.id) : null
+  const myReview =
+    isLiveCurrentVersion && book?.can_review === true ? myPendingReviewerStep(currentSteps, user?.id) : null
   const action = isScopedRole
     ? reporterAction === 'correct-resubmit' && !isInmateReport && !isScopedFleetLetter
       ? 'revise'
