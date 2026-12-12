@@ -516,12 +516,20 @@ function BookRecordPageBody(): React.JSX.Element {
       })
   const canForwardToBranch = action === 'decide' && book?.can_forward_to_branch === true
 
-  const decision =
-    overlay.value === 'decision'
-      ? searchParams.get('decision') === 'reject'
-        ? 'reject'
-        : 'return'
-      : null
+  // The Book/Revision a Return/Reject form was opened for, by a button or a
+  // shared URL. A refetch that lands another Revision, another Book, or a lost
+  // decision makes it stale: the form and its reason go and the overlay closes,
+  // so a typed reason never submits against a target it was not written for.
+  const decisionTarget = action === 'decide' && book && current ? `${book.id}:${current.id}` : null
+  const [decisionFor, setDecisionFor] = useState<string | null>(null)
+  if (overlayValue !== 'decision') {
+    if (decisionFor !== null) setDecisionFor(null)
+  } else if (decisionFor === null && decisionTarget !== null) {
+    setDecisionFor(decisionTarget)
+  }
+  const decisionLive = decisionFor !== null && decisionFor === decisionTarget
+  if (decisionFor !== null && !decisionLive && reason !== '') setReason('')
+  const decision = decisionLive ? (searchParams.get('decision') === 'reject' ? 'reject' : 'return') : null
 
   useEffect(() => {
     const value = overlayValue
@@ -534,7 +542,7 @@ function BookRecordPageBody(): React.JSX.Element {
         !isScopedRole &&
         canOverrideState &&
         canMutateCurrent) ||
-      (value === 'decision' && action === 'decide') ||
+      (value === 'decision' && decisionLive) ||
       (value === 'forward-to-branch' && canForwardToBranch) ||
       (value === 'send' && book.can_send) ||
       (value === 'level' && book.can_change_confidentiality) ||
@@ -555,6 +563,7 @@ function BookRecordPageBody(): React.JSX.Element {
     canMutateCurrent,
     canOverrideState,
     capabilitiesLoading,
+    decisionLive,
     has,
     isScopedRole,
     isPending,
@@ -786,8 +795,9 @@ function BookRecordPageBody(): React.JSX.Element {
         })
       }
     },
-    onConfirm: (act: 'return' | 'reject') =>
-      decideMutation.mutate({ act, note: reason.trim() }),
+    onConfirm: (act: 'return' | 'reject') => {
+      if (decisionLive) decideMutation.mutate({ act, note: reason.trim() })
+    },
   }
 
   const openMobileDecision = useCallback((nextDecision: 'return' | 'reject'): void => {

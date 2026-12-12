@@ -29,6 +29,7 @@ vi.mock('@/lib/api', async (orig) => {
       getBook: vi.fn(),
       getBookThread: vi.fn().mockResolvedValue([]),
       signBook: vi.fn(),
+      decideBook: vi.fn(),
       getBookVersionFields: vi.fn().mockResolvedValue({ fields: {} }),
       getEmployee: vi.fn().mockResolvedValue({ name_en: 'SAEED ALYAHYAEE', name_ar: 'سعيد' }),
       listBookAnnotations: vi.fn().mockResolvedValue([]),
@@ -152,6 +153,20 @@ describe('BookRecordPage — unified sign confirmation (mobile)', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Branch Manager notes/ }), 'Branch consent')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
     await waitFor(() => expect(api.signBook).toHaveBeenCalledExactlyOnceWith(48, 5, 'Branch consent'))
+  })
+
+  it('closes the inline Return form and drops its reason when another signable revision lands', async () => {
+    const qc = makeQc()
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
+    renderRecord(qc)
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Return for changes' }))[0]!)
+    await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), 'Missing dates')
+
+    const v2 = { id: 6, version_no: 2, status: 'pending', template_id: 'General Book', document_id: 901, created_at: '2026-08-02T09:00:00Z', approval_steps: [{ id: 2, step_order: 1, stage_label: 'Manager', assignee_user_id: 7, state: 'pending', note: null, kind: 'approver' }] }
+    qc.setQueryData(['books', 'detail', 48, null], pendingFixture({ versions: [v2] }))
+
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument())
+    expect(api.decideBook).not.toHaveBeenCalled()
   })
 
   it('offers neither the inline nor the dock sign control when the server grants no decision', async () => {

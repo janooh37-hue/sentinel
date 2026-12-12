@@ -37,9 +37,11 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
   const signingBranch = approverStep(steps)?.stage_label === 'branch_manager'
   const [decision, setDecision] = useState<'return' | 'reject' | null>(null)
   const [reason, setReason] = useState('')
-  // The revision the open sign confirmation is for; a refetch that changes
-  // the revision closes it instead of signing the new one.
-  const [signFor, setSignFor] = useState<number | null>(null)
+  const [signOpen, setSignOpen] = useState(false)
+  // The revision the open reason form or sign confirmation is for. A refetch
+  // that lands another revision, or withdraws the decision, closes both and
+  // drops the reason instead of acting on a target it was not opened for.
+  const [openFor, setOpenFor] = useState<number | null>(null)
   const [signNote, setSignNote] = useState('')
   const [forwardOpen, setForwardOpen] = useState(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
@@ -53,11 +55,18 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
   })
   const busy = decideMutation.isPending || signMutation.isPending
 
-  if (signFor !== null && (!canDecide || signFor !== current?.id)) setSignFor(null)
+  if (openFor !== null && (!canDecide || openFor !== current?.id)) {
+    setOpenFor(null)
+    setDecision(null)
+    setReason('')
+    setSignOpen(false)
+  }
   if (!canDecide || !book || !current) return null
+  const isOpenFor = openFor === current.id
 
   const openDecision = (act: 'return' | 'reject'): void => {
     setReason('')
+    setOpenFor(current.id)
     setDecision(act)
     requestAnimationFrame(() => reasonRef.current?.focus())
   }
@@ -72,7 +81,7 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
         onForward={() => setForwardOpen(true)}
         onReturn={() => openDecision('return')}
         onReject={() => openDecision('reject')}
-        onSign={() => { setSignNote(''); setSignFor(current.id) }}
+        onSign={() => { setSignNote(''); setOpenFor(current.id); setSignOpen(true) }}
         signButtonRef={signRef}
       />
       {decision && (
@@ -85,12 +94,12 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
           inputRef={reasonRef}
           onReasonChange={setReason}
           onCancel={() => setDecision(null)}
-          onConfirm={(act) => decideMutation.mutate({ act, note: reason.trim() })}
+          onConfirm={(act) => { if (isOpenFor) decideMutation.mutate({ act, note: reason.trim() }) }}
         />
       )}
       <ConfirmDialog
-        open={signFor === current.id}
-        onOpenChange={(open) => { if (!open) setSignFor(null) }}
+        open={signOpen && isOpenFor}
+        onOpenChange={setSignOpen}
         title={t(isReport ? 'books.approval.reviewConfirmTitle' : 'books.approval.signConfirmTitle')}
         description={
           <div className="space-y-3">
@@ -106,7 +115,7 @@ export function ApprovalPreviewActions({ item, onClose }: { item: ApprovalLogIte
           </div>
         }
         confirmLabel={t(canForward ? 'books.fleetReporter.approveFinish' : isReport ? 'books.approval.markReviewed' : 'books.approval.signApprove')}
-        onConfirm={() => { if (!busy && signFor === current.id) signMutation.mutate(signingBranch ? signNote : undefined) }}
+        onConfirm={() => { if (!busy && isOpenFor) signMutation.mutate(signingBranch ? signNote : undefined) }}
         returnFocusRef={signRef}
       />
       {forwardOpen && canForward && (

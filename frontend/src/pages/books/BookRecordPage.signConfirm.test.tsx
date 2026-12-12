@@ -32,6 +32,7 @@ vi.mock('@/lib/api', async (orig) => {
       getBook: vi.fn(),
       getBookThread: vi.fn().mockResolvedValue([]),
       signBook: vi.fn(),
+      decideBook: vi.fn(),
       submitBook: vi.fn(),
       listApprovers: vi.fn().mockResolvedValue([]),
       listReviewerCandidates: vi.fn().mockResolvedValue([]),
@@ -418,6 +419,78 @@ describe('BookRecordPage — decision authority comes from the server flags', ()
     first.setQueryData(['books', 'detail', 48, null], book(false))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument())
     expect(screen.queryByRole('button', { name: 'Request changes' })).not.toBeInTheDocument()
+  })
+})
+
+describe('BookRecordPage — a Return/Reject reason stays bound to its revision', () => {
+  const v2 = {
+    id: 6, version_no: 2, status: 'pending', document_id: 901, template_id: 'General Book', has_fields: true,
+    pdf_url: '/api/v1/documents/901/download?format=pdf', signed_pdf_url: null, signed_source: null,
+    created_at: '2026-08-02T09:00:00Z', created_by_name: 'Operator',
+    approval_steps: [{ id: 2, step_order: 1, stage_label: 'Manager', assignee_user_id: 7, state: 'pending', note: null, decided_at: null, kind: 'approver' }],
+  }
+
+  function renderAt(qc: QueryClient, entry: string): void {
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[entry]}>
+          <LocationProbe />
+          <RecordDeleteProvider>
+            <Routes>
+              <Route path="/books/:id" element={<BookRecordPage />} />
+            </Routes>
+          </RecordDeleteProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  async function typeReturnReason(qc: QueryClient): Promise<void> {
+    renderAt(qc, '/books/48')
+    await userEvent.click(await screen.findByRole('button', { name: 'Return for changes' }))
+    await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), 'Missing dates')
+  }
+
+  beforeEach(() => {
+    mockHas.mockImplementation((cap) => cap === 'books.approve')
+    vi.mocked(api.getBook).mockReset()
+    vi.mocked(api.decideBook).mockReset()
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
+  })
+
+  it('closes the form and drops the reason when another signable revision lands', async () => {
+    const qc = makeQc()
+    await typeReturnReason(qc)
+
+    qc.setQueryData(['books', 'detail', 48, null], pendingFixture({ versions: [v2] }))
+
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/books\/48$/))
+    await userEvent.click(screen.getByRole('button', { name: 'Return for changes' }))
+    expect(await screen.findByRole('textbox', { name: /Reason/ })).toHaveValue('')
+    expect(api.decideBook).not.toHaveBeenCalled()
+  })
+
+  it('keeps the reason through a same-revision refetch and returns that revision', async () => {
+    const qc = makeQc()
+    vi.mocked(api.decideBook).mockResolvedValue(pendingFixture({ approval_state: 'returned' }) as never)
+    await typeReturnReason(qc)
+
+    qc.setQueryData(['books', 'detail', 48, null], pendingFixture())
+    expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Missing dates')
+    const confirm = screen.getAllByRole('button', { name: 'Return for changes' })
+    await userEvent.click(confirm[confirm.length - 1]!)
+    await waitFor(() => expect(api.decideBook).toHaveBeenCalledExactlyOnceWith(48, 5, 'return', 'Missing dates'))
+  })
+
+  it('opens a Reject form from a shared URL and rejects the revision on screen', async () => {
+    vi.mocked(api.decideBook).mockResolvedValue(pendingFixture({ approval_state: 'rejected' }) as never)
+    renderAt(makeQc(), '/books/48?action=decision&decision=reject')
+
+    await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), 'Duplicate request')
+    const confirm = screen.getAllByRole('button', { name: 'Reject' })
+    await userEvent.click(confirm[confirm.length - 1]!)
+    await waitFor(() => expect(api.decideBook).toHaveBeenCalledExactlyOnceWith(48, 5, 'reject', 'Duplicate request'))
   })
 })
 
