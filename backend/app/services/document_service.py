@@ -2901,7 +2901,7 @@ def generate_document(
         # Return-form filing: attach to the existing leave; no new register row.
         doc_row.leave_id = return_for_leave_id
         leave_id = return_for_leave_id
-    elif template_id in _LEAVE_FORM_IDS and employee_id is not None:
+    elif commit and template_id in _LEAVE_FORM_IDS and employee_id is not None:
         leave_row = _make_leave_row(employee_id, template_id, fields, docx_path, ts)
         # Idempotency guard (WF-03): a client retry / double-submit / runaway
         # loop must not spam exact-duplicate Leave rows (the documented
@@ -2925,7 +2925,7 @@ def generate_document(
                 existing_leave.end_date = leave_row.end_date
                 existing_leave.days = leave_row.days
                 existing_leave.doc_path = leave_row.doc_path
-            if commit and existing_leave is not None and gated_leave.take_over:
+            if existing_leave is not None and gated_leave.take_over:
                 gated_leave_changed = book_service.set_leave_status(
                     db, existing_leave, "Pending", user_id=actor_id
                 )
@@ -2970,7 +2970,7 @@ def generate_document(
     # 13. Violation form — insert Violation row
     # ------------------------------------------------------------------
     violation_id: int | None = None
-    if template_id in _VIOLATION_FORM_IDS and employee_id is not None:
+    if commit and template_id in _VIOLATION_FORM_IDS and employee_id is not None:
         vio_row = _make_violation_row(employee_id, fields, docx_path, ts)
         db.add(vio_row)
         db.flush()
