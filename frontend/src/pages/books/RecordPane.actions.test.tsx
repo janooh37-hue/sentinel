@@ -4,13 +4,13 @@
  * More menu with the guarded, deferred Delete.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import i18n from 'i18next'
-import type { BookRead } from '@/lib/api'
+import { api, type BookRead } from '@/lib/api'
 
 import { RecordPane } from './RecordPane'
 
@@ -21,7 +21,7 @@ const gates = vi.hoisted(() => ({ caps: new Set<string>(), role: 'admin' }))
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, getBook, markBookInboxDone, listTemplates: vi.fn().mockResolvedValue({ items: [] }) } }
+  return { ...actual, api: { ...actual.api, getBook, markBookInboxDone, signBook: vi.fn(), listTemplates: vi.fn().mockResolvedValue({ items: [] }) } }
 })
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => gates.caps.has(cap) || gates.caps.has('*') }),
@@ -62,11 +62,16 @@ function makeBook(over: Record<string, unknown> = {}): BookRead {
 
 const onDeleted = vi.fn()
 
+function LocationProbe(): React.JSX.Element {
+  return <output data-testid="location">{useLocation().pathname}</output>
+}
+
 function renderPane(book: BookRead, size: 'normal' | 'collapsed' = 'normal'): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/books']}>
+        <LocationProbe />
         <RecordPane
           book={book}
           mode="inline"
@@ -254,6 +259,40 @@ describe('RecordPane footer', () => {
         { id: 1, kind: 'approver', state: 'approved', assignee_name, decided_at: '2026-10-02T09:00:00' },
       ],
     })
+
+  describe('decision entry', () => {
+    const pendingMine = (over: Record<string, unknown> = {}): BookRead => makeBook({
+      approval_state: 'pending',
+      versions: [{
+        id: 11, version_no: 1, document_id: 5, status: 'pending', signed_pdf_url: null,
+        approval_steps: [{ id: 1, step_order: 0, kind: 'approver', assignee_user_id: 7, state: 'pending' }],
+      }],
+      ...over,
+    })
+
+    it('hides Sign & approve on a pending-looking step the server does not let this user sign', async () => {
+      renderPane(pendingMine({ access_scope: 'assigned_revision', can_write: false, can_sign: false, can_review: false, selected_version_id: 11 }))
+      await screen.findByRole('link', { name: 'Open full record' })
+      expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    })
+
+    it('opens the record from Sign & approve instead of signing in the pane', async () => {
+      renderPane(pendingMine({ can_sign: true }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/books\/1$/)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(api.signBook).not.toHaveBeenCalled()
+    })
+
+    it('lets the detail record withdraw the list row’s signing flag', async () => {
+      let resolveDetail: (book: BookRead) => void = () => {}
+      getBook.mockReturnValue(new Promise<BookRead>((resolve) => { resolveDetail = resolve }))
+      renderPane(pendingMine({ can_sign: true }))
+      expect(await screen.findByRole('button', { name: 'Sign & approve' })).toBeInTheDocument()
+      resolveDetail(pendingMine({ can_sign: false }))
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument())
+    })
+  })
 
   it('never renders a dangling "by ·" when the row carries no approver name', async () => {
     renderPane(signedRow(null))
