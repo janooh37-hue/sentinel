@@ -15,6 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
+from app.api.v1 import timesheet as timesheet_api
 from app.core import timesheet_xlsx
 from app.core.constants import ARABIC_MONTHS
 from app.db import session as session_mod
@@ -1093,6 +1094,55 @@ def test_the_employee_export_404s_for_someone_off_the_sheet(client, db_session):
     off_roster = client.get("/api/v1/timesheet/employee/G3000/2026/7/export")
     assert off_roster.status_code == 404
     assert off_roster.json()["error"]["code"] == "EMPLOYEE_NOT_ON_SHEET"
+
+
+@pytest.fixture()
+def wal_sessions(tmp_path):
+    """A reader and a writer on one WAL database file, the production journal mode."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'wal.db'}")
+    attach_sqlite_pragmas(engine)
+    Base.metadata.create_all(engine)
+    with (
+        Session(engine, autoflush=False, expire_on_commit=False) as reader,
+        Session(engine, autoflush=False, expire_on_commit=False) as writer,
+    ):
+        svc.seed_designations(reader)
+        _guard(reader)
+        yield reader, writer
+    engine.dispose()
+
+
+@pytest.mark.parametrize("months", [1, 2])
+def test_a_reopen_while_the_employee_export_reads_the_seal_returns_the_sealed_sheet(
+    wal_sessions, monkeypatch, months
+):
+    reader, writer = wal_sessions
+    viewer = User(email="viewer@x.ae", password_hash="x", role="operator", status="active")
+    svc.close_month(writer, 2026, 7)
+
+    def export() -> list[list[tuple[object, ...]]]:
+        response = timesheet_api.export_employee("G1001", 2026, 7, reader, viewer, months=months)
+        workbook = load_workbook(io.BytesIO(response.body))
+        try:
+            return [list(sheet.iter_rows(values_only=True)) for sheet in workbook.worksheets]
+        finally:
+            workbook.close()
+
+    sealed = export()
+    read_sealed_rows = svc._sealed_rows
+    reopened: list[bool] = []
+
+    def reopen_then_read(*args, **kwargs):
+        if not reopened:
+            svc.reopen_month(writer, 2026, 7)
+            reopened.append(True)
+        return read_sealed_rows(*args, **kwargs)
+
+    monkeypatch.setattr(svc, "_sealed_rows", reopen_then_read)
+
+    assert export() == sealed
+    assert reopened
+    assert svc.build_month(writer, 2026, 7).closed_at is None  # the reopen landed
 
 
 # --------------------------------------------------------------------------- #

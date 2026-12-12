@@ -1090,6 +1090,11 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
     golden-file test.
     """
 
+    with read_snapshot(db):
+        return _build_month(db, year, month, sheet=sheet)
+
+
+def _build_month(db: Session, year: int, month: int, *, sheet: str) -> MonthGrid:
     days_in_month, month_start, month_end = _month_bounds(year, month)
     designations = _designations_by_id(db)
     assignments = _roster_assignments_on(db, month_start)
@@ -1221,7 +1226,7 @@ def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> M
 
 
 @contextmanager
-def _read_snapshot(db: Session) -> Iterator[None]:
+def read_snapshot(db: Session) -> Iterator[None]:
     """Keep every read inside the block on one database snapshot.
 
     pysqlite runs a SELECT outside a transaction on its own, so each read would
@@ -1256,7 +1261,7 @@ def build_sheets(db: Session, year: int, month: int) -> dict[str, MonthGrid]:
     the other's state.
     """
 
-    with _read_snapshot(db):
+    with read_snapshot(db):
         return {sheet: build_month(db, year, month, sheet=sheet) for sheet in SHEETS}
 
 

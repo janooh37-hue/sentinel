@@ -410,18 +410,18 @@ def export_employee(
     A man on neither month still 404s, out of ``render_single_span``.
     """
 
-    sheet = _sheet_of(db, year, month, employee_id)
-    grid = svc.build_month(db, year, month, sheet=sheet)
+    span = [(year, month)] if months == 1 else [svc.previous_month(year, month), (year, month)]
+    # Every month's sheet choice and rows come from one snapshot, released before rendering.
+    with svc.read_snapshot(db):
+        grids = [svc.build_month(db, y, m, sheet=_sheet_of(db, y, m, employee_id)) for y, m in span]
+    grid = grids[-1]
     if months == 1:
         return _attachment(
             timesheet_xlsx.render_single(grid, employee_id),
             timesheet_xlsx.filename_for_single(grid, employee_id),
         )
-    earlier_year, earlier_month = svc.previous_month(year, month)
-    earlier_sheet = _sheet_of(db, earlier_year, earlier_month, employee_id)
-    earlier = svc.build_month(db, earlier_year, earlier_month, sheet=earlier_sheet)
-    payload = timesheet_xlsx.render_single_span([earlier, grid], employee_id)
-    named = grid if any(row.employee_id == employee_id for row in grid.rows) else earlier
+    payload = timesheet_xlsx.render_single_span(grids, employee_id)
+    named = grid if any(row.employee_id == employee_id for row in grid.rows) else grids[0]
     return _attachment(payload, timesheet_xlsx.filename_for_single(named, employee_id))
 
 
