@@ -1685,6 +1685,7 @@
     "editVehicleService": "تعديل مركبة",
     "editVehicleServiceDesc": "تصحيح أو إكمال ملف مركبة موجودة",
     "editVehicle": "تعديل المركبة",
+    "moreActions": "المزيد من الإجراءات للمركبة {{plate}}",
     "editVehicleDesc": "تحديث ملف المركبة. التعديل لا يغيّر تواريخ الترخيص المسجلة أبدًا.",
     "selectVehicleToEdit": "اختر مركبة للتعديل",
     "searchVehicle": "ابحث باللوحة أو النوع أو الموقع",
