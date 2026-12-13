@@ -20,23 +20,36 @@
 }
 
 .phone-lock-face {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  min-inline-size: 0;
-  padding-block-start: calc(var(--safe-top) + 1rem);
-  background: linear-gradient(#091c38, #134567);
-  color: white;
-}
-
-.phone-lock-horizon {
+  --horizon-height: clamp(66px, min(35cqi, 18cqb), 180px);
+  --sky: #123e5f;
+  --twilight: #485775;
+  --haze: #cf8472;
+  --sunset: #ffcf87;
   --ridge-far: #db8662;
   --ridge: #aa5853;
   --ridge-near: #623e55;
   --ridge-shadow: #27304c;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-inline-size: 0;
+  padding-block-start: calc(var(--safe-top) + 1rem);
+  /* One continuous sky, starting in the colour behind the iOS safe area. */
+  background: linear-gradient(
+    var(--rail) var(--safe-top),
+    #0d2b4a 33%,
+    var(--sky) calc(100% - var(--horizon-height) * 1.5),
+    #1f4666 calc(100% - var(--horizon-height) * 1.22),
+    var(--twilight) calc(100% - var(--horizon-height) * 0.98),
+    var(--haze) calc(100% - var(--horizon-height) * 0.65),
+    var(--sunset) calc(100% - var(--horizon-height) * 0.48)
+  );
+  color: white;
+}
+
+.phone-lock-horizon {
   position: relative;
   isolation: isolate;
-  block-size: clamp(66px, min(35cqi, 18cqb), 180px);
-  background: linear-gradient(#134567, #cf8472 36%, #ffcf87 52%);
+  block-size: var(--horizon-height);
 }
 
 .phone-lock-horizon::before {
@@ -56,12 +69,14 @@
   block-size: 100%;
 }
 
-.phone-lock-face[data-night] .phone-lock-horizon {
+.phone-lock-face[data-night] {
+  --twilight: #335e81;
+  --haze: #5888a7;
+  --sunset: #83bbcf;
   --ridge-far: #6987ab;
   --ridge: #435e83;
   --ridge-near: #273d62;
   --ridge-shadow: #172843;
-  background: linear-gradient(#134567, #83bbcf 54%);
 }
 
 .phone-lock-face[data-night] .phone-lock-horizon::before {
@@ -119,6 +134,12 @@
   margin-block-start: 1rem;
   font-weight: 550;
   line-height: 1.4;
+}
+
+.phone-lock-almanac .lock-company {
+  justify-content: center;
+  margin-block-start: 0.5rem;
+  font-size: 0.9375rem;
 }
 
 .phone-lock-weather strong {
@@ -315,15 +336,27 @@
   }
 
   .phone-lock-face {
-    padding-block-end: calc(var(--safe-bottom) + 0.5rem);
+    --horizon-height: 0px;
+    padding-block: calc(var(--safe-top) + 12px) calc(var(--safe-bottom) + 12px);
   }
 
   .phone-lock-clock {
-    font-size: min(9cqi, 5rem);
+    font-size: min(9cqi, max(40px, 16cqb), 5rem);
   }
 
   .phone-lock-almanac {
-    padding: 0.5rem 1rem;
+    padding: 8px 12px;
+    padding-inline-start: max(12px, var(--safe-left), var(--safe-right));
+  }
+
+  .phone-lock-dates {
+    margin-block-start: 8px;
+    gap: 2px;
+  }
+
+  .phone-lock-almanac .lock-company {
+    margin-block-start: 6px;
+    line-height: 1.4;
   }
 
   .phone-lock-weather {
@@ -360,6 +393,10 @@
 
   .phone-lock-weather {
     margin-block-start: 0.25rem;
+  }
+
+  .phone-lock-face {
+    --horizon-height: 0px;
   }
 
   .phone-lock-horizon,
