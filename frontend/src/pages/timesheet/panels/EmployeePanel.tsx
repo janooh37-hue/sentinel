@@ -100,8 +100,8 @@ export function EmployeePanel({
       return (
         id.includes(needle) ||
         id.replace(/^g/, '').startsWith(digits) ||
-        row.name_en.toLowerCase().includes(needle) ||
-        (row.designation_en ?? '').toLowerCase().includes(needle) ||
+        (phone ? searchText(row.name_en) : row.name_en.toLowerCase()).includes(needle) ||
+        (phone ? searchText(row.designation_en ?? '') : (row.designation_en ?? '').toLowerCase()).includes(needle) ||
         (phone ? searchText(row.designation_ar ?? '') : row.designation_ar ?? '').includes(needle)
       )
     })
