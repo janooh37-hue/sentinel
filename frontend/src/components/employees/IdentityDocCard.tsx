@@ -6,7 +6,7 @@
  * profile-edit). No scan → an "Add scan" affordance.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -46,6 +46,7 @@ export function IdentityDocCard({
   const kindLabel = t(`vault.folders.${kind}`)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [viewerOpen, setViewerOpen] = useState(false)
+  const replaceInput = useRef<HTMLInputElement>(null)
   const art = kind === 'uae_id' ? <EmiratesIdArt /> : <PassportArt />
 
   const save = useMutation({
@@ -95,17 +96,22 @@ export function IdentityDocCard({
         onClick={entry ? () => setViewerOpen(true) : undefined}
       />
 
-      {/* Hover actions for a present scan (vault managers only) */}
+      {/* Scan actions are always visible on a phone; wide layouts retain the hover controls. */}
       {entry && canManageVault && (
-        <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-          <label className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-white/90 text-foreground shadow ring-1 ring-black/5 hover:bg-white">
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-            <span className="sr-only">{t('common.replace')}</span>
-            <input type="file" accept={ACCEPT} className="hidden" onChange={onPick} disabled={save.isPending} />
-          </label>
+        <div className="absolute end-2 top-2 flex gap-1 transition-opacity max-md:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
+          <input ref={replaceInput} type="file" accept={ACCEPT} className="hidden" onChange={onPick} disabled={save.isPending} />
           <button
             type="button"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-destructive shadow ring-1 ring-black/5 hover:bg-white disabled:opacity-60"
+            onClick={() => replaceInput.current?.click()}
+            disabled={save.isPending}
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-white/90 text-foreground shadow ring-1 ring-black/5 hover:bg-white max-md:min-h-11 max-md:min-w-11"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+            <span className="sr-only">{t('common.replace')}</span>
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-destructive shadow ring-1 ring-black/5 hover:bg-white disabled:opacity-60 max-md:min-h-11 max-md:min-w-11"
             disabled={remove.isPending}
             onClick={() => setConfirmOpen(true)}
           >

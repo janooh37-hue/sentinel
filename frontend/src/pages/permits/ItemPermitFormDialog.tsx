@@ -36,7 +36,8 @@ const ZONE_DOT: Record<ItemPermitZone, string> = {
 }
 
 const inputCls =
-  'h-9 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'h-9 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-w-0 max-md:max-w-full'
+const footerButtonCls = 'max-md:h-auto max-md:min-h-11 max-md:max-w-full max-md:whitespace-normal max-md:py-2 max-md:leading-snug'
 
 // Messages are i18n keys, translated where rendered.
 const REQUIRED = 'permits.items.form.required'
@@ -174,7 +175,7 @@ export function ItemPermitFormDialog({
           onSubmit={handleSubmit((v) => mutation.mutate(v))}
           noValidate
         >
-          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4 text-sm">
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4 text-sm max-md:min-w-0">
             {/* Employee */}
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">{t('permits.items.form.employee')}</span>
@@ -226,7 +227,7 @@ export function ItemPermitFormDialog({
                               : 'border-border text-muted-foreground hover:bg-surface-tinted'
                           }`}
                         >
-                          <span className={`h-2.5 w-2.5 rounded-full ${ZONE_DOT[z]}`} aria-hidden />
+                          <span className={`h-2.5 w-2.5 rounded-full max-md:shrink-0 ${ZONE_DOT[z]}`} aria-hidden />
                           {t(`permits.zone.${z}`)}
                           {selected && <Check className="ms-auto h-3.5 w-3.5" aria-hidden />}
                         </button>
@@ -246,7 +247,7 @@ export function ItemPermitFormDialog({
 
             {/* Items */}
             <div className="flex flex-col gap-2 border-t border-hairline pt-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between max-md:flex-wrap max-md:gap-x-2">
                 <span className="font-semibold text-foreground">
                   {t('permits.items.form.items')}
                 </span>
@@ -264,9 +265,9 @@ export function ItemPermitFormDialog({
                 const rowErr = errors.items?.[i]
                 return (
                   <div key={field.id} className="flex flex-col gap-1">
-                    <div className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2">
+                    <div className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2 max-md:grid-cols-[minmax(0,1fr)_auto]">
                       <input
-                        className={`${inputCls} min-w-0`}
+                        className={`${inputCls} min-w-0 max-md:col-span-full`}
                         dir="auto"
                         placeholder={t('permits.items.form.itemName')}
                         aria-label={`${t('permits.items.form.itemName')} ${i + 1}`}
@@ -345,14 +346,14 @@ export function ItemPermitFormDialog({
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
             {permit && (
-              <DialogDescription className="me-auto basis-full text-sm leading-snug text-foreground sm:flex-1">
+              <DialogDescription className="me-auto basis-full text-sm leading-snug text-foreground sm:flex-1 max-md:min-w-0 max-md:[overflow-wrap:anywhere]">
                 {permitEditNotice(t, permit)}
               </DialogDescription>
             )}
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="ghost" className={footerButtonCls} onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button type="submit" className={footerButtonCls} disabled={mutation.isPending}>
               {isEdit ? t('permits.items.form.save') : t('permits.items.form.create')}
             </Button>
           </div>

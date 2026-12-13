@@ -154,6 +154,56 @@ describe('EmployeeActivitySection', () => {
     expect(icon?.style.color).toBe('var(--primary-on-soft)')
   })
 
+  it('shows the complete mixed-script assignment when selected from the compact type control', async () => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage('ar')
+    document.documentElement.dir = 'rtl'
+    const occurredAt = '2026-12-10T05:30:00Z'
+    const fromPost = 'Visitor Communications and Coordination Gate A-125'
+    const toPost = 'نقطة مراقبة البوابة الخارجية الشمالية'
+    const reason = 'تغطية مؤقتة من 05:30 إلى 13:30 لطاقم مبنى Dispatch-B17'
+    const dutyItem: EmployeeActivityItemRead = {
+      ...items[0],
+      kind: 'duty_location',
+      source_id: 55,
+      target_id: 55,
+      employee_id: 'G500',
+      employee_name_ar: 'موظف تجريبي',
+      occurred_at: occurredAt,
+      title: 'transfer',
+      event_type: 'transfer',
+      from_unit: 'Operations',
+      from_post: fromPost,
+      to_unit: 'وحدة الإشراف الميداني',
+      to_post: toPost,
+      reason,
+    }
+    vi.mocked(api.listEmployeeActivity).mockImplementation(async ({ kind } = {}) => {
+      const matching = kind === 'duty_location' ? [dutyItem] : items
+      return { items: matching, total: matching.length, limit: 25, offset: 0 }
+    })
+
+    renderFeed()
+    const user = userEvent.setup()
+    const type = screen.getByRole('combobox', { name: ar.employees.activity.typeLabel })
+    expect(type).toHaveDisplayValue(ar.employees.activity.all)
+    await user.selectOptions(type, 'duty_location')
+    expect(type).toHaveDisplayValue(ar.employees.activity.duty_location)
+
+    const row = await screen.findByRole('link', { name: /فتح نشاط الموظف/ })
+    expect(row).toHaveAttribute('href', '/employees/G500?tab=activity')
+    expect(row).toHaveTextContent(fromPost)
+    expect(row).toHaveTextContent(toPost)
+    expect(row).toHaveTextContent(reason)
+    expect(row).toHaveTextContent('موظف تجريبي')
+    const date = row.querySelector(`time[datetime="${occurredAt}"]`)
+    expect(date).toHaveTextContent(/\d+:\d{2}/)
+    expect(date).not.toHaveTextContent(/[٠-٩]/)
+    expect(api.listEmployeeActivity).toHaveBeenLastCalledWith({ kind: 'duty_location', limit: 25, offset: 0 })
+    await user.selectOptions(type, 'all')
+    expect(await screen.findByText('Employment Certificate')).toBeInTheDocument()
+  })
+
   it('filters and links status history to the employee profile', async () => {
     const statusItem: EmployeeActivityItemRead = {
       ...items[0],
@@ -324,7 +374,7 @@ describe('EmployeeActivitySection', () => {
     expect(within(row).getByText('Joins November 30, 2026')).toHaveAttribute('datetime', '2026-11-30')
     const olderRow = screen.getByRole('link', { name: /Added.*NOUR ALI.*G720/ })
     expect(olderRow).not.toHaveTextContent(/\bby\b/)
-    expect(olderRow.querySelector('time')).not.toBeInTheDocument()
+    expect(within(olderRow).queryByText(/^Joins? |^Joined /)).not.toBeInTheDocument()
   })
 
   it('words a joining date that has passed in the past tense', async () => {

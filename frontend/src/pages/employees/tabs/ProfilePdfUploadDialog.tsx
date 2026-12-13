@@ -259,7 +259,7 @@ export function ProfilePdfUploadDialog({
   return (
     <DialogRoot open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="max-w-lg"
+        className="max-w-lg max-md:overflow-y-auto"
         hideClose={isUploading}
         returnFocusRef={returnFocusRef}
         onEscapeKeyDown={(e) => {
@@ -269,9 +269,9 @@ export function ProfilePdfUploadDialog({
           if (isUploading) e.preventDefault()
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="max-md:pe-[66px]">
           <DialogTitle className="text-base">{t('employee.docs.upload.title')}</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="max-md:wrap-anywhere">
             {t('employee.docs.upload.destinationPrefix', { name: employeeName })}{' '}
             <bdi dir="ltr" className="font-mono font-medium text-foreground">
               {employeeId}
@@ -281,7 +281,7 @@ export function ProfilePdfUploadDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 max-md:flex-none max-md:overflow-visible max-md:wrap-anywhere">
           {/* Drop zone + file picker */}
           <div
             onDragOver={(e) => {
@@ -306,7 +306,7 @@ export function ProfilePdfUploadDialog({
               variant="secondary"
               disabled={isUploading}
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[44px]"
+              className="min-h-[44px] max-md:h-auto max-md:max-w-full max-md:py-2 max-md:leading-snug max-md:whitespace-normal"
             >
               <FileUp className="h-4 w-4" aria-hidden />
               {t('employee.docs.upload.choose')}
@@ -394,7 +394,7 @@ export function ProfilePdfUploadDialog({
                           aria-label={t('employee.docs.upload.removeFile', {
                             name: item.originalName,
                           })}
-                          className="-me-1 -mt-1 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+                          className="-me-1 -mt-1 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] max-md:min-h-11 max-md:min-w-11"
                         >
                           <X className="h-4 w-4" aria-hidden />
                         </button>
@@ -449,7 +449,7 @@ export function ProfilePdfUploadDialog({
           )}
         </div>
 
-        <div className="flex flex-none items-center justify-end gap-2 border-t border-border px-4 py-3">
+        <div className="flex flex-none items-center justify-end gap-2 border-t border-border px-4 py-3 max-md:flex-wrap max-md:[&>button]:h-auto max-md:[&>button]:max-w-full max-md:[&>button]:py-2 max-md:[&>button]:leading-snug max-md:[&>button]:whitespace-normal">
           <Button
             type="button"
             variant="secondary"
