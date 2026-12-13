@@ -19,6 +19,13 @@
     var(--surface);
 }
 
+/* Arabic WebKit inserts RTL marks in the separators. Isolate each one
+   so a numeric date reads 31/10/2026 rather than 3110//2026. */
+.store-movement-dates input::-webkit-datetime-edit-text {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 @media (pointer: coarse) and (height <= 500px) {
   @container (width >= 540px) {
     .store-movement-filters {
