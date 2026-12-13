@@ -268,7 +268,7 @@
 
 /* Container height follows the visual viewport rather than the layout viewport,
    which does not shrink for the iOS keyboard. Keep the clock and date readable. */
-@container phone-lock (max-height: 560px) and (max-width: 539px), phone-lock (max-height: 300px) {
+@container phone-lock ((max-height: 560px) and (max-width: 539px)) or (max-height: 300px) {
   .phone-lock-face {
     gap: 0.5rem;
     padding-block-end: 0.75rem;
