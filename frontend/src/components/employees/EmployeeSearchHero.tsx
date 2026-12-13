@@ -201,7 +201,7 @@ export function EmployeeSearchHero({
               aria-label={t('employees.lookup.placeholder')}
               aria-controls={showDropdown ? resultsId : undefined}
               autoComplete="off"
-              className="min-w-0 flex-1 border-0 bg-transparent font-[inherit] text-base text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden lookup-phone:text-ellipsis lookup-phone:[text-align:match-parent]"
+              className="min-w-0 flex-1 border-0 bg-transparent font-[inherit] text-base text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden lookup-phone:text-ellipsis [text-align:match-parent]"
             />
 
             {canClear && (

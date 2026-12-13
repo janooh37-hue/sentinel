@@ -394,7 +394,7 @@ function ActivityRow({
         ) : (
           <>
             <span dir="auto" className="block truncate text-sm font-semibold text-foreground lookup-phone:[text-align:match-parent]">{item.title}</span>
-            <span className="mt-0.5 block truncate text-xs text-muted-foreground">{action}{item.detail ? <> · <bdi>{item.detail}</bdi></> : null}</span>
+            <span dir="auto" className="mt-0.5 block truncate text-xs text-muted-foreground lookup-phone:[text-align:match-parent]">{action}{item.detail ? <> · <bdi>{item.detail}</bdi></> : null}</span>
           </>
         )}
       </span>
