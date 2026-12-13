@@ -12,11 +12,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import * as pdfjsLib from 'pdfjs-dist'
 
-import { base64ToBytes, pdfWorkerUrl, toBase64Url } from '@/lib/pdf'
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+import { base64ToBytes, toBase64Url } from '@/lib/pdf'
+import { getDocument } from '@/lib/pdfRuntime'
 
 export default function ScanPdfCanvas({
   pdfUrl,
@@ -38,7 +36,7 @@ export default function ScanPdfCanvas({
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const data = base64ToBytes(await res.text())
         if (cancelled) return
-        const doc = await pdfjsLib.getDocument({ data, disableFontFace: true }).promise
+        const doc = await getDocument({ data, disableFontFace: true }).promise
         const page = await doc.getPage(1)
         const canvas = canvasRef.current
         if (cancelled || !canvas) return

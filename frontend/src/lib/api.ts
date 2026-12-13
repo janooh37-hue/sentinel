@@ -1383,10 +1383,11 @@ async function unwrap<T>(res: Response): Promise<T> {
   return parsed as T
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   // `same-origin` carries the httpOnly `gssg_session` cookie through the Vite
   // proxy (dev) and the pywebview origin (packaged) so auth survives requests.
   const init: RequestInit = { method, cache: 'no-store', credentials: 'same-origin' }
+  if (signal) init.signal = signal
   if (body !== undefined) {
     init.headers = { 'content-type': 'application/json' }
     init.body = JSON.stringify(body)
@@ -1759,7 +1760,7 @@ export const api = {
     include_deleted?: boolean
     limit?: number
     offset?: number
-  } = {}) => request<LeaveListResponse>('GET', `/leaves${qs({ ...params })}`),
+  } = {}, signal?: AbortSignal) => request<LeaveListResponse>('GET', `/leaves${qs({ ...params })}`, undefined, signal),
   getLeaveAwaitingReturnCount: () =>
     request<LeaveAwaitingReturnCount>('GET', '/leaves/awaiting-return/count'),
   getLeave: (id: number) => request<LeaveRead>('GET', `/leaves/${id}`),

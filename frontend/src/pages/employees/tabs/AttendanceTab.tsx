@@ -354,7 +354,7 @@ function AttendanceTabContent({
   )
 
   return (
-    <div className="grid gap-3.5">
+    <div className="grid gap-3.5 max-md:grid-cols-1">
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-5">
         <Kpi
           id="punctuality"
@@ -463,12 +463,12 @@ function AttendanceTabContent({
               <TimeReading label={t('attendance.hours.month')} value={durationText(monthTotal)} />
             </dl>
           )}
-          <div className="ms-auto flex flex-wrap items-center gap-1.5">
+          <div className="ms-auto flex flex-wrap items-center gap-1.5 max-md:min-w-0">
             <Link
               to={attendancePrintPath(employeeId, `mode=month&y=${bounds.year}&m=${bounds.month}`)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[0.78em] text-primary hover:bg-primary-soft pointer-coarse:min-h-[44px]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[0.78em] text-primary hover:bg-primary-soft pointer-coarse:min-h-[44px] max-md:min-h-11 max-md:max-w-full max-md:wrap-anywhere"
             >
-              <Printer className="size-3.5" aria-hidden="true" />
+              <Printer className="size-3.5 max-md:shrink-0" aria-hidden="true" />
               {t('statementPrint.attendanceAction')}
             </Link>
             <button

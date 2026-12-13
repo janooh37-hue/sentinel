@@ -16,6 +16,7 @@ import {
 import { useAuth } from '@/lib/authContext'
 import { weatherCategory, type LockWeather } from '@/lib/lockWeather'
 import { useIdentity } from '@/lib/useIdentity'
+import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { formatWeatherNumber, useLocalWeather } from '@/lib/useLocalWeather'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { DEFAULT_IDLE_LOCK_SECONDS } from '@/lib/useLockState'
@@ -281,13 +282,15 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
     const approvals = queryClient.getQueryData<ApprovalSummaryResponse>([
       'books', 'approval-summary', user?.id ?? 0,
     ])
-    const unread = queryClient.getQueryData<UnreadRecentResponse>(['ledger', 'unread-recent'])
+    const unread = canViewLedger
+      ? queryClient.getQueryData<UnreadCountResponse>(ledgerUnreadCountKey)
+      : undefined
     const expiry = queryClient.getQueryData<ExpirySummary>(['expiry', 'summary'])
     if (approvals) items.push({ key: 'approvals', count: approvals.actionable_count })
-    if (unread) items.push({ key: 'inbox', count: unread.total_unread })
+    if (unread) items.push({ key: 'inbox', count: unread.count })
     if (expiry) items.push({ key: 'expiry', count: expiry.urgent })
     return items
-  }, [fleet, queryClient, user?.id])
+  }, [canViewLedger, fleet, queryClient, user?.id])
 
   const documentsToday = fleet ? undefined : activityQuery.data?.documents_today
   const documentsWeek = fleet ? undefined : activityQuery.data?.documents_week
