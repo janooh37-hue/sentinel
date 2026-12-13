@@ -41,6 +41,7 @@ import { DEFAULT_IDLE_LOCK_SECONDS } from '@/lib/useLockState'
 import type { LockLayout, LockTimerSeconds } from '@/lib/useLockState'
 import { headerPopoverStyle } from '@/components/shell/headerPopover'
 import { usePopoverFocus } from '@/components/shell/usePopoverFocus'
+import { usePhoneLockScreen } from '@/components/shell/usePhoneLockScreen'
 
 function initialsOf(email: string | undefined): string {
   if (!email) return '?'
@@ -97,6 +98,7 @@ export function AccountMenu({
   phone = false,
 }: AccountMenuProps): React.JSX.Element {
   const place = headerPopoverStyle(phone)
+  const phoneLock = usePhoneLockScreen()
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const [open, setOpen] = useState(false)
@@ -401,11 +403,13 @@ export function AccountMenu({
               disabled={!user || lockTimerMutation.isPending}
               onChange={(seconds) => lockTimerMutation.mutate(seconds)}
             />
-            <LockLayoutControl
-              value={user?.lock_layout ?? 'band'}
-              disabled={!user || lockLayoutMutation.isPending}
-              onChange={(layout) => lockLayoutMutation.mutate(layout)}
-            />
+            {!phone && !phoneLock && (
+              <LockLayoutControl
+                value={user?.lock_layout ?? 'band'}
+                disabled={!user || lockLayoutMutation.isPending}
+                onChange={(layout) => lockLayoutMutation.mutate(layout)}
+              />
+            )}
             {user && !scoped && <DashboardWeatherControl key={user.id} accountId={user.id} />}
             {onOpenSettings && (
               <button

@@ -169,6 +169,7 @@ class SyntheticApi {
     lock_layout: 'band' as LockLayout,
   }
 
+  appearance: { theme: 'light' | 'dark'; font_scale: number } = { theme: 'light', font_scale: 16 }
   readonly unhandledRequests: string[] = []
   readonly createdBookIds: number[] = []
   readonly createdSubjects: string[] = []
@@ -472,9 +473,8 @@ class SyntheticApi {
         stamp_style: 'Header Text (Ref: XX-0000)',
         default_manager_id: null,
         manager_hand_sign_default: false,
-        theme: 'light',
+        ...this.appearance,
         language: 'en',
-        font_scale: 1,
         sig_personnel_path: null,
         sig_admin_path: null,
         legacy_signature_path: null,
@@ -493,6 +493,20 @@ class SyntheticApi {
     }
     if (method === 'GET' && path === '/email/account') {
       await this.fulfillJson(route, null)
+      return
+    }
+    if (method === 'GET' && path === '/email/draft-templates') {
+      await this.fulfillJson(route, { overrides: {}, tokens: {} })
+      return
+    }
+    if (method === 'GET' && path === '/notify/templates') {
+      await this.fulfillJson(route, [])
+      return
+    }
+    if (method === 'GET' && path === '/books/inbox/summary') {
+      await this.fulfillJson(route, {
+        unread: 0, received: 0, sent: 0, archived: 0, by_purpose: { info: 0, action: 0, reply: 0 },
+      })
       return
     }
     if (method === 'GET' && path === '/notifications/decisions') {
@@ -815,12 +829,16 @@ async function expectHandoff(page: Page, locale: Locale, ref: string): Promise<L
   return dialog
 }
 
-async function idleLock(page: Page, locale: Locale, layout: LockLayout): Promise<Locator> {
+async function idleLock(page: Page, locale: Locale, layout: LockLayout | 'phone'): Promise<Locator> {
   await page.clock.fastForward(IDLE_ADVANCE_MS)
   const lock = lockDialog(page, locale)
   await expect(lock).toBeVisible()
-  await expect(lock).toHaveAttribute('data-layout', layout)
-  await expect(page.locator('#lock-pwd')).toBeFocused()
+  if (layout === 'phone') {
+    await expect(lock).toBeFocused()
+  } else {
+    await expect(lock).toHaveAttribute('data-layout', layout)
+    await expect(page.locator('#lock-pwd')).toBeFocused()
+  }
   return lock
 }
 
@@ -890,8 +908,8 @@ async function expectLockUsable(page: Page): Promise<void> {
     const viewportHeight = window.innerHeight
     const controls = [
       element.querySelector<HTMLInputElement>('#lock-pwd'),
-      element.querySelector<HTMLButtonElement>('.lock-submit'),
-      element.querySelector<HTMLButtonElement>('.lock-signout'),
+      element.querySelector<HTMLButtonElement>('button[type="submit"]'),
+      element.querySelector<HTMLButtonElement>('.lock-signout, .phone-lock-signout'),
     ]
     return {
       horizontalOverflow: element.scrollWidth - element.clientWidth,
@@ -1231,7 +1249,7 @@ test('late Records reopen response stays behind the lock and presents once after
   expect(backend.createdBookIds).toEqual([])
 })
 
-test('Arabic narrow stack layout works with no background dialog and preserves an ordinary dialog on the next cycle', async ({
+test('Arabic phone lock ignores the saved stack layout and preserves an ordinary dialog on the next cycle', async ({
   page,
   backend,
 }, testInfo) => {
@@ -1243,9 +1261,14 @@ test('Arabic narrow stack layout works with no background dialog and preserves a
   await fillGeneralBook(page, locale, 'اختبار واجهة عربية ضيقة')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  await idleLock(page, locale, 'stack')
+  const lock = await idleLock(page, locale, 'phone')
   await expectLockUsable(page)
-  await attachPasswordSafeScreenshot(page, testInfo, 'locked-ar-narrow-stack')
+  await expect(lock.locator('time')).toBeInViewport({ ratio: 1 })
+  await expect(lock.locator('time')).toHaveText(/^\d{2}:\d{2}$/)
+  await expect(lock.getByText('مشغل الاختبار')).toBeVisible()
+  await expect(lock.getByText(backend.user.email)).toHaveCount(0)
+  await expect(lock.getByRole('region', { name: 'ملخص شاشة القفل' })).toHaveCount(0)
+  await attachPasswordSafeScreenshot(page, testInfo, 'locked-ar-phone')
   await unlockWithKeyboard(page, locale)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expectFocusInside(page, '#main-content')
@@ -1257,7 +1280,7 @@ test('Arabic narrow stack layout works with no background dialog and preserves a
     exact: true,
   })
   await expect(ordinaryDialog).toBeVisible()
-  await idleLock(page, locale, 'stack')
+  await idleLock(page, locale, 'phone')
   await page.keyboard.press('Escape')
   await expect(lockDialog(page, locale)).toBeVisible()
   await unlockWithKeyboard(page, locale)
@@ -1267,4 +1290,101 @@ test('Arabic narrow stack layout works with no background dialog and preserves a
   expect(backend.createdBookIds).toEqual([])
   expect(backend.finishedBookIds).toEqual([])
   expect(backend.discardedBookIds).toEqual([])
+})
+
+test.describe('phone lock with touch input', () => {
+  test.use({ hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce' })
+
+  test('short phone keyboard leaves password and secondary actions reachable', async ({
+    page,
+    backend,
+  }, testInfo) => {
+    backend.appearance = { theme: 'dark', font_scale: 24 }
+    const locale = await prepareApp(page, backend, {
+      layout: 'console',
+      viewport: { width: 844, height: 390 },
+    })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('html')).toHaveAttribute('data-font-scale', '24')
+    const viewport = await page.evaluateHandle(() => {
+      document.documentElement.style.setProperty('--safe-left', '48px')
+      document.documentElement.style.setProperty('--safe-bottom', '21px')
+      const visual = Object.assign(new EventTarget(), {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        offsetTop: 0,
+        offsetLeft: 0,
+        scale: 1,
+      })
+      Object.defineProperty(window, 'visualViewport', { value: visual, configurable: true })
+      return visual
+    })
+
+    await page.getByRole('button', { name: backend.user.email, exact: true }).tap()
+    const menu = page.getByRole('dialog', { name: 'Account', exact: true })
+    await expect(menu.getByRole('group', { name: 'Lock screen layout' })).toHaveCount(0)
+    await expect(menu.getByRole('button', { name: 'Shorter lock timer' })).toBeVisible()
+    await menu.getByRole('button', { name: 'Lock app' }).tap()
+    const lock = lockDialog(page, locale)
+    const signOut = lock.getByRole('button', { name: 'Not you? Sign out', exact: true })
+    await expect(lock).toBeFocused()
+    await expect(lock.locator('time')).toBeInViewport({ ratio: 1 })
+    await expect(signOut).toBeInViewport({ ratio: 1 })
+    await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-phone-landscape')
+
+    const password = lock.getByLabel('Password', { exact: true })
+    await password.tap()
+    // Emulate the iOS layout viewport staying tall while the visible part pans
+    // and shrinks. The focus and scroll actions below use the browser itself.
+    await viewport.evaluate((visual) => {
+      visual.height = 172
+      visual.offsetTop = 20
+      visual.dispatchEvent(new Event('resize'))
+      visual.dispatchEvent(new Event('scroll'))
+    })
+    await expect(password).toBeInViewport({ ratio: 1 })
+    await password.fill(FIXTURE_PASSWORD)
+    const reveal = lock.getByRole('button', { name: 'Show password', exact: true })
+    await page.keyboard.press('Tab')
+    await expect(reveal).toBeFocused()
+    await expect(reveal).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Tab')
+    await expect(lock.getByRole('button', { name: 'Unlock', exact: true })).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Tab')
+    await expect(signOut).toBeFocused()
+    await expect(signOut).toBeInViewport({ ratio: 1 })
+    await password.fill('')
+    await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-phone-keyboard')
+
+    await page.setViewportSize({ width: 320, height: 700 })
+    await expect.poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]))
+      .toEqual([320, 700])
+    await viewport.evaluate((visual) => {
+      document.documentElement.style.removeProperty('--safe-left')
+      visual.width = window.innerWidth
+      visual.height = window.innerHeight
+      visual.offsetTop = 0
+      visual.dispatchEvent(new Event('resize'))
+    })
+    await expect(password).toBeFocused()
+    await expect(password).toBeInViewport({ ratio: 1 })
+    await lock.locator('time').scrollIntoViewIfNeeded()
+    await expect(lock.locator('time')).toBeInViewport({ ratio: 1 })
+    await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-phone-large-type')
+
+    await password.fill(FIXTURE_PASSWORD)
+    await password.press('Enter')
+    await expect(lock).toBeHidden()
+    expect(backend.verifyRequests).toBe(1)
+    await viewport.dispose()
+
+    // A wide screen still offers the server-persisted layout unchanged.
+    await page.setViewportSize(DESKTOP)
+    await page.getByRole('button', { name: backend.user.email, exact: true }).tap()
+    await expect(menu.getByRole('button', { name: 'Briefing console', pressed: true })).toBeVisible()
+    await menu.getByRole('button', { name: 'Lock app', exact: true }).tap()
+    await expect(lock).toHaveAttribute('data-layout', 'console')
+    await expect(password).toBeFocused()
+    await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-desktop-console')
+  })
 })

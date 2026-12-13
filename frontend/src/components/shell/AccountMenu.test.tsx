@@ -37,12 +37,13 @@ const USER: SessionUser = {
 
 function renderMenu(
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  options: Partial<React.ComponentProps<typeof AccountMenu>> = {},
 ): QueryClient {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <AuthProvider>
-          <AccountMenu onLock={vi.fn()} />
+          <AccountMenu onLock={vi.fn()} {...options} />
         </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -66,6 +67,22 @@ describe('AccountMenu lock timer', () => {
   afterEach(async () => {
     vi.restoreAllMocks()
     await i18n.changeLanguage('en')
+  })
+
+  it('keeps the timer, lock and sign-out but not the desktop layout setting on the phone bar', async () => {
+    const onLock = vi.fn()
+    const onSignOut = vi.fn()
+    const user = userEvent.setup()
+    renderMenu(undefined, { phone: true, onLock, onSignOut })
+
+    await openMenu(user)
+    expect(screen.queryByRole('group', { name: 'Lock screen layout' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Shorter lock timer' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Lock app' }))
+    expect(onLock).toHaveBeenCalledOnce()
+    await openMenu(user)
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(onSignOut).toHaveBeenCalledOnce()
   })
 
   it('steps down immediately and survives a late session refetch', async () => {
