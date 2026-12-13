@@ -3921,6 +3921,8 @@
     "title": "Leave History",
     "subtitle": "Records and accrual balances for all employees",
     "empty": "No leaves match these filters.",
+    "loadMore": "Load more leaves",
+    "matchedProgress": "Matches: {{matched}} · Loaded {{scanned}} of {{total}}",
     "refreshFailed": "Couldn’t refresh leave records. Showing the last loaded details.",
     "signGatedToast": "Decided by another record",
     "signGated": "This leave is approved when the manager signs that record.",

@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
-import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryFunction, type QueryKey } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api'
 
 /** A temporary refresh failure must not unmount an open leave editor. */
-export function useLeaveSnapshot<T>(queryKey: QueryKey, queryFn: () => Promise<T>) {
+export function useLeaveSnapshot<T>(queryKey: QueryKey, queryFn: QueryFunction<T>) {
   const client = useQueryClient()
   const { data, error, isPending, isError, refetch } = useQuery({ queryKey, queryFn })
   const unavailable = error instanceof ApiError && [401, 403, 404, 410].includes(error.status)
