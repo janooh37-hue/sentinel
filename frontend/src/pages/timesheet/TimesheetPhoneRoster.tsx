@@ -91,8 +91,8 @@ export function TimesheetPhoneRoster({ editor, draft, rows }: PhoneRosterProps):
               <li key={item.id} className="flex min-w-0 flex-wrap items-center justify-between gap-1 py-1 text-[0.85em] [overflow-wrap:anywhere]">
                 <bdi>{name}</bdi>
                 <DesignationDialog sheet={editor.sheet} designation={item} phone>
-                  <Button type="button" variant="ghost" disabled={editor.pending} className={PHONE_BUTTON} aria-label={t('timesheet.rosterEdit.rename', { name })}>
-                    {t('common.edit')}
+                  <Button type="button" variant="ghost" disabled={editor.pending} className={PHONE_BUTTON}>
+                    {t('common.edit')} <bdi className="sr-only">{name}</bdi>
                   </Button>
                 </DesignationDialog>
               </li>
