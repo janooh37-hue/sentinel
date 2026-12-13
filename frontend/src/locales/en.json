@@ -1576,6 +1576,7 @@
     "editVehicleService": "Edit Vehicle",
     "editVehicleServiceDesc": "Correct or complete an existing vehicle's profile",
     "editVehicle": "Edit vehicle",
+    "moreActions": "More actions for {{plate}}",
     "editVehicleDesc": "Update the vehicle's profile. Editing never rewrites its stored licence dates.",
     "selectVehicleToEdit": "Select a vehicle to edit",
     "searchVehicle": "Search by plate, type, or site",
