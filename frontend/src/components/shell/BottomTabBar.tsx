@@ -30,6 +30,17 @@ import { useWaitingSignals } from './useWaitingSignals'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
 import { NAV_ITEMS, type NavItem } from './navItems'
 
+const DOCK_LABEL_KEYS: Partial<Record<string, string>> = {
+  'nav.dashboard': 'nav.dock.home',
+  'nav.employees': 'nav.dock.staff',
+  'nav.signals.scanback': 'nav.dock.scanback',
+  'nav.signals.ledgerUnread': 'nav.dock.unread',
+  'books.inbox.sentToMe': 'nav.dock.incoming',
+}
+
+const DOCK_ACTION_CLASS = 'flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-px px-px text-foreground transition-transform active:scale-95 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+const EDIT_ACTION_CLASS = 'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary-soft px-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none'
+
 interface DockSlotVisualProps {
   Icon: LucideIcon
   label: string
@@ -43,7 +54,7 @@ function DockSlotVisual({ Icon, label, count, active = false, selected = false }
     <>
       <span
         className={cn(
-          'relative inline-flex h-8 w-11 items-center justify-center rounded-[14px] transition-colors motion-reduce:transition-none',
+          'relative inline-flex h-[22px] w-[44px] max-w-full shrink-0 items-center justify-center rounded-full transition-colors motion-reduce:transition-none',
           active ? 'bg-primary text-primary-foreground' : 'bg-transparent text-muted-foreground',
           selected && 'ring-2 ring-primary ring-offset-2 ring-offset-surface',
         )}
@@ -52,16 +63,15 @@ function DockSlotVisual({ Icon, label, count, active = false, selected = false }
         {count > 0 && (
           <span
             aria-hidden
-            className="absolute -top-1 -end-[7px] inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-mono font-semibold leading-none text-white tabular-nums"
+            className="absolute -top-1 -end-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-mono font-semibold leading-none text-white tabular-nums"
           >
             {count}
           </span>
         )}
       </span>
       <span
-        title={label}
         className={cn(
-          'w-full truncate text-center text-[11px] font-medium leading-tight',
+          'w-full text-center text-[clamp(12px,4vw,0.875rem)] font-medium leading-tight tracking-normal [overflow-wrap:anywhere]',
           active ? 'text-primary-text' : 'text-muted-foreground',
         )}
       >
@@ -90,7 +100,7 @@ function EntryPicker({ entry, label, count, placed, onSelect }: EntryPickerProps
       onClick={() => onSelect(entry.id)}
       onPointerEnter={() => prefetchRouteForPath(entry.to)}
       className={cn(
-        'flex min-w-0 flex-col items-center gap-1 rounded-xl p-1 text-center transition-colors motion-reduce:transition-none',
+        'flex min-h-[44px] min-w-0 flex-col items-center gap-1 rounded-xl p-1 text-center transition-colors motion-reduce:transition-none',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
         'hover:bg-surface-tinted',
         placed && 'ring-1 ring-primary/35',
@@ -112,7 +122,7 @@ function EntryPicker({ entry, label, count, placed, onSelect }: EntryPickerProps
           </span>
         )}
       </span>
-      <span className="line-clamp-2 w-full text-[11px] font-medium leading-tight text-foreground [overflow-wrap:anywhere]">
+      <span className="w-full text-xs font-medium leading-tight text-foreground [overflow-wrap:anywhere]">
         {label}
       </span>
     </button>
@@ -158,13 +168,13 @@ function ScopedRoleBottomTabBar({ role }: { role: ScopedRoleName }): React.JSX.E
           key={to}
           to={to}
           end={to === '/'}
-          aria-label={t(labelKey)}
+          title={t(labelKey)}
           onPointerEnter={() => prefetchRouteForPath(to)}
           onFocus={() => prefetchRouteForPath(to)}
-          className="flex min-w-0 flex-1 flex-col items-center gap-px px-1 active:scale-95 transition-transform motion-reduce:transform-none text-foreground [-webkit-touch-callout:none] select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className={cn(DOCK_ACTION_CLASS, 'select-none [-webkit-touch-callout:none]')}
         >
           {({ isActive }) => (
-            <DockSlotVisual Icon={Icon} label={t(labelKey)} count={0} active={isActive} />
+            <DockSlotVisual Icon={Icon} label={t(DOCK_LABEL_KEYS[labelKey] ?? labelKey)} count={0} active={isActive} />
           )}
         </NavLink>
       ))}
@@ -194,14 +204,18 @@ function CustomizableBottomTabBar(): React.JSX.Element {
   const sheetOpen = sheet !== 'closed'
   useEffect(() => {
     if (!sheetOpen) return
-    // Main owns nested page/PTR scrollers; preserve each inline value on dismissal.
     const main = document.getElementById('main-content')
-    const targets = [document.body, ...(main ? [main, ...main.querySelectorAll<HTMLElement>('*')] : [])]
-      .filter((element) => element === document.body || element === main ||
-        element.hasAttribute('data-ptr-scroller') || /auto|scroll/.test(getComputedStyle(element).overflowY))
+    const targets = [document.body, ...(main ? [main, ...main.querySelectorAll<HTMLElement>('[data-ptr-scroller]')] : [])]
     const previous = targets.map((element) => [element, element.style.overflow] as const)
+    const wasInert = main?.hasAttribute('inert')
+    // The backdrop blocks touch and wheel; inert prevents focus from scrolling
+    // nested page content without changing those scrollers' layout or position.
+    main?.setAttribute('inert', '')
     targets.forEach((element) => { element.style.overflow = 'hidden' })
-    return () => { previous.forEach(([element, overflow]) => { element.style.overflow = overflow }) }
+    return () => {
+      if (!wasInert) main?.removeAttribute('inert')
+      previous.forEach(([element, overflow]) => { element.style.overflow = overflow })
+    }
   }, [sheetOpen])
 
   // Composes the static capability gate with the assignment-aware approvals
@@ -213,16 +227,16 @@ function CustomizableBottomTabBar(): React.JSX.Element {
     [has, approvalsAvailable],
   )
 
+  const availableSections = SECTION_ENTRIES.filter(entryAllowed)
   const renderedSlots = (() => {
     const used = new Set<string>()
-    const allowedSections = SECTION_ENTRIES.filter(entryAllowed)
     return slotIds.flatMap((slotId, index) => {
       const requested = entryById(slotId)
       const preferred = entryById(DEFAULT_SLOT_IDS[index] ?? '')
       const entry =
         requested && entryAllowed(requested) && !used.has(requested.id)
           ? requested
-          : [preferred, ...allowedSections].find(
+          : [preferred, ...availableSections].find(
               (candidate) =>
                 candidate != null &&
                 entryAllowed(candidate) &&
@@ -263,27 +277,27 @@ function CustomizableBottomTabBar(): React.JSX.Element {
     })
   }
 
-  const availableSections = SECTION_ENTRIES.filter(entryAllowed)
-  const availableSignals = SIGNAL_ENTRIES.filter(entryAllowed)
+  const availableSignals = sheetOpen ? SIGNAL_ENTRIES.filter(entryAllowed) : []
+  const selected = isEditing ? renderedSlots.find(({ sourceSlotIndex }) => sourceSlotIndex === selectedSlot) : undefined
 
   return (
     // modal={false}: a modal dialog sets pointer-events:none on <body>, which would
     // kill the edit-mode dock (slot selection + reset handles) and the More button's
     // own toggle tap, both of which live outside the portal. Non-modal keeps the dock
     // interactive; onInteractOutside below stops dock taps from closing the sheet.
-    <RadixDialog.Root open={sheet !== 'closed'} modal={false} onOpenChange={(open) => !open && closeSheet()}>
+    <RadixDialog.Root open={sheetOpen} modal={false} onOpenChange={(open) => open ? setSheet('browse') : closeSheet()}>
       <nav
         ref={navRef}
         aria-label={t('nav.menu')}
         onContextMenu={(event) => event.preventDefault()}
         className={cn(
-          // Visibility follows App’s px breakpoint; the bottom inset belongs to the bar.
+          // App controls visibility; the safe bottom inset belongs to the bar.
           'fixed inset-x-0 bottom-0 flex min-h-[var(--mobile-dock-h)] items-stretch border-t border-border/80 bg-surface/95 px-[max(0.25rem,var(--safe-left),var(--safe-right))] pt-1 pb-[calc(0.25rem+var(--safe-bottom))] backdrop-blur-xl',
           sheet !== 'closed' ? 'z-50' : 'z-40',
         )}
       >
         {renderedSlots.map(({ entry, sourceSlotIndex }, renderedIndex) => {
-          const label = t(entry.labelKey)
+          const label = t(DOCK_LABEL_KEYS[entry.labelKey] ?? entry.labelKey)
           const count = countFor(entry)
           const rotation = renderedIndex % 2 === 0 ? 'motion-safe:-rotate-[2.2deg]' : 'motion-safe:rotate-[2.2deg]'
 
@@ -300,9 +314,10 @@ function CustomizableBottomTabBar(): React.JSX.Element {
               {isEditing ? (
                 <button
                   type="button"
-                  aria-label={label}
+                  title={t(entry.labelKey)}
+                  aria-pressed={selectedSlot === sourceSlotIndex}
                   onClick={() => setSelectedSlot(sourceSlotIndex)}
-                  className="flex min-w-0 flex-1 flex-col items-center gap-px px-1 active:scale-95 transition-transform motion-reduce:transform-none text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className={DOCK_ACTION_CLASS}
                 >
                   <DockSlotVisual
                     Icon={entry.Icon}
@@ -315,39 +330,24 @@ function CustomizableBottomTabBar(): React.JSX.Element {
                 <NavLink
                   to={entry.to}
                   end={entry.to === '/'}
-                  aria-label={label}
+                  title={t(entry.labelKey)}
                   onPointerEnter={() => prefetchRouteForPath(entry.to)}
                   onFocus={() => prefetchRouteForPath(entry.to)}
-                  onClick={() => sheet !== 'closed' && closeSheet()}
-                  className="flex min-w-0 flex-1 flex-col items-center gap-px px-1 active:scale-95 transition-transform motion-reduce:transform-none text-foreground [-webkit-touch-callout:none] select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => sheetOpen && closeSheet()}
+                  className={cn(DOCK_ACTION_CLASS, 'select-none [-webkit-touch-callout:none]')}
                 >
                   {({ isActive }) => <DockSlotVisual Icon={entry.Icon} label={label} count={count} active={isActive} />}
                 </NavLink>
-              )}
-              {isEditing && (
-                <button
-                  type="button"
-                  aria-label={t('nav.customize.reset')}
-                  onClick={() => restoreSlot(sourceSlotIndex)}
-                  className="absolute -top-1.5 end-0 inline-flex h-7 w-7 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] items-center justify-center text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-reduce:transition-none"
-                >
-                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-primary shadow-sm"><Minus className="h-2.5 w-2.5" strokeWidth={1.8} aria-hidden /></span>
-                </button>
               )}
             </div>
           )
         })}
         <div className="relative flex min-w-0 flex-1 justify-center">
-          <button
-            type="button"
-            aria-label={t('nav.tools.more')}
-            aria-haspopup="dialog"
-            aria-expanded={sheet !== 'closed'}
-            onClick={() => (sheet === 'closed' ? setSheet('browse') : closeSheet())}
-            className="flex min-w-0 flex-1 flex-col items-center gap-px px-1 active:scale-95 transition-transform motion-reduce:transform-none text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            <DockSlotVisual Icon={Grip} label={t('nav.tools.more')} count={0} active={sheet !== 'closed'} />
-          </button>
+          <RadixDialog.Trigger asChild>
+            <button type="button" className={DOCK_ACTION_CLASS}>
+              <DockSlotVisual Icon={Grip} label={t('nav.tools.more')} count={0} active={sheetOpen} />
+            </button>
+          </RadixDialog.Trigger>
         </div>
       </nav>
 
@@ -371,41 +371,50 @@ function CustomizableBottomTabBar(): React.JSX.Element {
           <div {...swipe} className="touch-none">
             <span aria-hidden className="mx-auto mt-2.5 block h-1 w-10 rounded-full bg-hairline" />
             <header className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-3">
-              <RadixDialog.Title className="text-[0.95em] font-semibold text-foreground">
+              <RadixDialog.Title className="min-w-0 text-[0.95em] font-semibold text-foreground [overflow-wrap:anywhere]">
                 {t(isEditing ? 'nav.customize.title' : 'nav.tools.title')}
               </RadixDialog.Title>
-              {isEditing ? (
-                <RadixDialog.Close asChild>
-                  <button
-                    type="button"
-                    className="rounded-full bg-primary-soft px-3 py-1.5 text-[0.78em] font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none"
-                  >
-                    {t('nav.customize.done')}
-                  </button>
-                </RadixDialog.Close>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
+              <button
+                type="button"
+                onClick={() => {
+                  if (isEditing) closeSheet()
+                  else {
                     setSheet('edit')
-                    setSelectedSlot(0)
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1.5 text-[0.78em] font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none"
-                >
-                  <Pencil className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-                  {t('nav.customize.edit')}
-                </button>
-              )}
+                    setSelectedSlot(renderedSlots[0]?.sourceSlotIndex ?? null)
+                  }
+                }}
+                className={EDIT_ACTION_CLASS}
+              >
+                {!isEditing && <Pencil className="size-3.5 shrink-0" strokeWidth={1.8} aria-hidden />}
+                {t(isEditing ? 'nav.customize.done' : 'nav.customize.edit')}
+              </button>
             </header>
           </div>
           <div className="space-y-5 px-5 py-4">
-            {isEditing && <p className="text-[0.78em] text-muted-foreground">{t('nav.customize.hint')}</p>}
+            {isEditing && (
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">{t('nav.customize.hint')}</p>
+                {selected && (
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{t(selected.entry.labelKey)}</span>
+                    <button
+                      type="button"
+                      onClick={() => restoreSlot(selected.sourceSlotIndex)}
+                      className={EDIT_ACTION_CLASS}
+                    >
+                      <Minus className="size-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
+                      {t('nav.customize.reset')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {availableSections.length > 0 && (
               <section aria-labelledby="dock-sections-title">
                 <h3 id="dock-sections-title" className="mb-2 text-[0.75em] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                   {t('nav.customize.sections')}
                 </h3>
-                <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))] gap-x-2 gap-y-3">
                   {availableSections.map((entry) => (
                     <EntryPicker
                       key={entry.id}
@@ -424,7 +433,7 @@ function CustomizableBottomTabBar(): React.JSX.Element {
                 <h3 id="dock-signals-title" className="mb-2 text-[0.75em] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                   {t('nav.customize.signals')}
                 </h3>
-                <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))] gap-x-2 gap-y-3">
                   {availableSignals.map((entry) => (
                     <EntryPicker
                       key={entry.id}

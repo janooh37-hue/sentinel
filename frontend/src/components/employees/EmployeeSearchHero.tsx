@@ -3,7 +3,7 @@
  * employee's activity. The caller supplies creation only when authorized.
  */
 import { useId, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { Trans, useTranslation } from 'react-i18next'
@@ -18,6 +18,8 @@ import { statusDetailText } from '@/components/employees/statusDetail'
 import { isWorkingStatus } from '@/components/employees/schema'
 
 type SearchMatch = NonNullable<EmployeeListResponse['matches']>[string][number]
+
+const TOUCH_LOOKUP = '(width < 1024px) and (pointer: coarse)'
 
 function markMatchedText(text: string, match: SearchMatch | undefined): React.ReactNode {
   if (match?.kind !== 'text' || !match.spans?.length) return text
@@ -103,12 +105,13 @@ export function EmployeeSearchHero({
 
   const items = isError ? [] : data?.items ?? []
 
-  function selectEmployee(employee: EmployeeListItem): void {
+  function selectEmployee(employee: EmployeeListItem, viaKeyboard = false): void {
     // Search results already include the full roster projection the badge needs.
     queryClient.setQueryData(activityEmployeeKey(employee.id), employee)
     setQ('')
     onSelect(employee.id)
-    inputRef.current?.focus({ preventScroll: true })
+    if (!viaKeyboard && window.matchMedia(TOUCH_LOOKUP).matches) inputRef.current?.blur()
+    else inputRef.current?.focus({ preventScroll: true })
   }
 
   function submitSearch(event: React.FormEvent<HTMLFormElement>): void {
@@ -144,15 +147,18 @@ export function EmployeeSearchHero({
       className="relative shrink-0 overflow-visible text-white"
       style={{ background: 'var(--hero-grad)' }}
     >
-      <div className={`relative z-[30] mx-auto grid max-w-[1180px] items-center gap-3 px-4 md:px-8 ${compact ? 'py-3' : 'grid-cols-[1fr_auto] pt-4 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-6 md:pt-5'}`}>
-        <h1 className={compact ? 'sr-only' : 'text-xl font-semibold md:text-2xl'}>
+      <div className={`relative z-[30] mx-auto grid max-w-[1180px] items-center gap-3 px-4 md:px-8 lookup-phone:px-[max(.75rem,var(--safe-left),var(--safe-right))] ${compact
+        ? 'py-3'
+        : 'grid-cols-[1fr_auto] pt-4 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-6 md:pt-5 lookup-phone:flex lookup-phone:flex-wrap lookup-phone:gap-2 lookup-phone:pt-3'
+      }`}>
+        <h1 className={compact ? 'sr-only' : 'text-xl font-semibold md:text-2xl lookup-phone:min-w-0 lookup-phone:grow lookup-phone:text-lg/normal lookup-phone:wrap-anywhere'}>
           {t('employees.lookup.title')}
         </h1>
         {!compact && onCreate && (
           <button
             type="button"
             onClick={onCreate}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white md:col-start-3 md:row-start-1"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white md:col-start-3 md:row-start-1 lookup-phone:min-h-[44px] lookup-phone:py-1.5 lookup-phone:wrap-anywhere"
           >
             <Plus className="size-4 shrink-0" aria-hidden />
             {t('employees.lookup.newEmployee')}
@@ -162,9 +168,9 @@ export function EmployeeSearchHero({
           role="search"
           onSubmit={submitSearch}
           onKeyDown={handleSearchKey}
-          className={`relative min-w-0 text-start ${compact ? '' : 'col-span-full md:col-start-2 md:col-end-3 md:row-start-1'}`}
+          className={`relative min-w-0 text-start ${compact ? '' : 'col-span-full md:col-start-2 md:col-end-3 md:row-start-1 lookup-phone:basis-full'}`}
         >
-          <div className="flex min-h-12 items-center gap-2 rounded-lg bg-surface p-1 ps-3 focus-within:ring-2 focus-within:ring-white/80 focus-within:ring-offset-2 focus-within:ring-offset-primary sm:gap-3 sm:ps-4">
+          <div className="flex min-h-12 items-center gap-2 rounded-lg bg-surface p-1 ps-3 focus-within:ring-2 focus-within:ring-white/80 focus-within:ring-offset-2 focus-within:ring-offset-primary sm:gap-3 sm:ps-4 lookup-phone:gap-0.5 lookup-phone:ps-2">
             {/* Search icon */}
             <svg
               aria-hidden
@@ -175,7 +181,7 @@ export function EmployeeSearchHero({
               stroke="currentColor"
               strokeWidth="2.2"
               strokeLinecap="round"
-              className="shrink-0 text-faint"
+              className="shrink-0 text-faint lookup-phone:hidden"
             >
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-3.3-3.3" />
@@ -187,13 +193,15 @@ export function EmployeeSearchHero({
               data-employee-hero-search-input
               autoFocus={focusOnMount}
               type="search"
+              dir={q ? 'auto' : undefined}
+              enterKeyHint="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={t('employees.lookup.placeholder')}
               aria-label={t('employees.lookup.placeholder')}
               aria-controls={showDropdown ? resultsId : undefined}
               autoComplete="off"
-              className="min-w-0 flex-1 border-0 bg-transparent font-[inherit] text-base text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+              className="min-w-0 flex-1 border-0 bg-transparent font-[inherit] text-base text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden lookup-phone:text-ellipsis [text-align:match-parent]"
             />
 
             {canClear && (
@@ -202,7 +210,7 @@ export function EmployeeSearchHero({
                 onClick={clearSearch}
                 aria-label={t('employees.lookup.clearSearch')}
                 title={t('employees.lookup.clearSearch')}
-                className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lookup-phone:size-[44px]"
               >
                 <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                   <path d="M18 6 6 18M6 6l12 12" />
@@ -211,8 +219,9 @@ export function EmployeeSearchHero({
             )}
 
             {/* Submit button */}
-            <Button type="submit" className="min-h-10 shrink-0 pointer-coarse:min-h-11">
-              {t('employees.lookup.searchBtn')}
+            <Button type="submit" className="min-h-10 shrink-0 pointer-coarse:min-h-11 lookup-phone:size-[44px] lookup-phone:min-h-[44px] lookup-phone:p-0">
+              <Search className="hidden size-5 lookup-phone:block" aria-hidden />
+              <span className="lookup-phone:sr-only">{t('employees.lookup.searchBtn')}</span>
             </Button>
           </div>
 
@@ -223,11 +232,11 @@ export function EmployeeSearchHero({
               ref={resultsRef}
               role="listbox"
               aria-label={t('employees.lookup.results')}
-              className="absolute start-0 end-0 top-[calc(100%+8px)] z-[30] overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-[0_24px_60px_-24px_rgba(13,40,69,.55)]"
+              className="absolute start-0 end-0 top-[calc(100%+8px)] z-[30] overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-[0_24px_60px_-24px_rgba(13,40,69,.55)] lookup-phone:static lookup-phone:mt-2 lookup-phone:shadow-none"
             >
               {/* Header row */}
               {items.length > 0 && (
-                <div className="flex justify-between border-b border-hairline px-[18px] pb-2 pt-[10px] text-[11px] font-semibold uppercase tracking-[.1em] text-faint rtl:tracking-normal">
+                <div className="flex justify-between border-b border-hairline px-[18px] pb-2 pt-[10px] text-[11px] font-semibold uppercase tracking-[.1em] text-faint rtl:tracking-normal lookup-phone:flex-wrap lookup-phone:gap-x-2 lookup-phone:text-xs lookup-phone:normal-case lookup-phone:tracking-normal">
                   <span>{t('employees.lookup.results')}</span>
                   <span>{t('employees.lookup.resultCount', { count: items.length })}</span>
                 </div>
@@ -235,7 +244,7 @@ export function EmployeeSearchHero({
 
               {/* Result rows — capped height so long result sets scroll inside
                   the dropdown instead of stretching past the viewport. */}
-              <div className="max-h-[min(55vh,480px)] overflow-y-auto">
+              <div className={`max-h-[min(55vh,480px)] overflow-y-auto ${items.length === 1 ? 'lookup-phone:max-h-none' : 'lookup-phone:max-h-[50dvh]'}`}>
               {items.length > 0
                 ? items.map((row, idx) => {
                     // Status pill — mirrors EmployeeMobileCard logic
@@ -281,8 +290,8 @@ export function EmployeeSearchHero({
                         type="button"
                         role="option"
                         aria-selected={false}
-                        onClick={() => selectEmployee(row)}
-                        className={`flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-[18px] py-[11px] text-start font-[inherit] transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${idx > 0 ? 'border-t border-hairline' : ''} ${hasPendingDeparture ? 'flex-wrap sm:flex-nowrap' : ''}`}
+                        onClick={(event) => selectEmployee(row, event.detail === 0)}
+                        className={`flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-[18px] py-[11px] text-start font-[inherit] transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary lookup-phone:grid lookup-phone:grid-cols-[auto_minmax(0,1fr)] lookup-phone:gap-x-2 lookup-phone:gap-y-1 lookup-phone:px-3 lookup-phone:wrap-anywhere ${idx > 0 ? 'border-t border-hairline' : ''} ${hasPendingDeparture ? 'flex-wrap sm:flex-nowrap' : ''}`}
                       >
                         {/* Avatar */}
                         <span className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft">
@@ -304,17 +313,17 @@ export function EmployeeSearchHero({
 
                         {/* Name + meta */}
                         <span className="min-w-0 flex-1">
-                          <span className={`block text-[14.5px] font-semibold text-foreground ${nameOverflow}`}>
+                          <span className={`block text-[14.5px] font-semibold text-foreground lookup-phone:overflow-visible lookup-phone:text-sm lookup-phone:whitespace-normal ${nameOverflow}`}>
                             <SearchResultName name={name} match={nameMatch} />
                           </span>
                           {alternateMatch && alternateName && (
-                            <span className="mt-0.5 block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                            <span className="mt-0.5 block text-[13px] text-muted-foreground [overflow-wrap:anywhere] lookup-phone:text-xs">
                               <SearchResultName name={alternateName} match={alternateMatch} />
                             </span>
                           )}
-                          <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
+                          <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground lookup-phone:text-xs">
                             <span>
-                              <bdi dir="ltr" className="font-mono text-[11.5px]">{markMatchedText(row.id, numberMatch)}</bdi>
+                              <bdi dir="ltr" className="font-mono text-[11.5px] lookup-phone:text-xs">{markMatchedText(row.id, numberMatch)}</bdi>
                               {numberMatch?.kind === 'wildcard' && <span className="ms-2">{t('employees.lookup.match.id')}</span>}
                             </span>
                             {row.former_ids?.map(id => {
@@ -330,15 +339,15 @@ export function EmployeeSearchHero({
                             {matches?.some(match => match.field === 'uae_id') && <span>{t('employees.lookup.match.uaeId')}</span>}
                             {pos && (
                               <>
-                                <span aria-hidden className="text-faint">·</span>
-                                <span className="truncate">{pos}</span>
+                                <span aria-hidden className="text-faint lookup-phone:hidden">·</span>
+                                <span className="truncate lookup-phone:overflow-visible lookup-phone:whitespace-normal"><bdi>{pos}</bdi></span>
                               </>
                             )}
                           </span>
                         </span>
 
                         {/* Put the long pending chip below the name on narrow rows. */}
-                        <span className={`flex min-w-0 max-w-[45%] shrink-0 flex-wrap items-center gap-2 ${hasPendingDeparture ? 'max-sm:max-w-full max-sm:basis-full max-sm:ps-[50px] [&>span:last-child]:ms-0 [&>span:last-child]:min-w-0 [&>span:last-child]:max-w-full [&>span:last-child]:whitespace-normal [&>span:last-child]:[overflow-wrap:anywhere] rtl:[&>span:last-child]:tracking-normal' : ''}`}>
+                        <span className={`flex min-w-0 max-w-[45%] shrink-0 flex-wrap items-center gap-2 lookup-phone:col-start-2 lookup-phone:max-w-full lookup-phone:ps-0 ${hasPendingDeparture ? 'max-sm:max-w-full max-sm:basis-full max-sm:ps-[50px] [&>span:last-child]:ms-0 [&>span:last-child]:min-w-0 [&>span:last-child]:max-w-full [&>span:last-child]:whitespace-normal [&>span:last-child]:[overflow-wrap:anywhere] rtl:[&>span:last-child]:tracking-normal' : ''}`}>
                           <span
                             className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-[10px] py-[3px] text-[11.5px] font-bold"
                             style={{ background: pillBg, color: pillFg }}
@@ -348,7 +357,7 @@ export function EmployeeSearchHero({
                               className="h-1.5 w-1.5 shrink-0 rounded-full"
                               style={{ background: pillFg }}
                             />
-                            <span className="truncate" title={pillLabel}>{pillLabel}</span>
+                            <span className="truncate lookup-phone:overflow-visible lookup-phone:text-xs lookup-phone:whitespace-normal" title={pillLabel}>{pillLabel}</span>
                           </span>
                           <PendingDepartureBadge
                             status={row.status}
@@ -391,7 +400,7 @@ export function EmployeeSearchHero({
       </div>
 
       {!compact && children != null && (
-        <div className="relative z-[2] mx-auto max-w-[1180px] px-4 md:px-8">
+        <div className="relative z-[2] mx-auto max-w-[1180px] px-4 md:px-8 lookup-phone:px-[max(.75rem,var(--safe-left),var(--safe-right))]">
           {children}
         </div>
       )}

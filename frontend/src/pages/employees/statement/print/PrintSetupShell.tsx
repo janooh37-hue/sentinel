@@ -9,7 +9,7 @@
  * rendered rows (a row never splits), not a promise.
  */
 
-import { ArrowLeft, Printer } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Printer } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -64,6 +64,8 @@ export function PrintSetupShell({
   paper,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const previewButtonRef = useRef<HTMLButtonElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const [layout, setLayout] = useState({ pages: 1, scale: 1, width: 0, height: 0 })
@@ -121,25 +123,50 @@ export function PrintSetupShell({
   const rtl = i18n.dir() === 'rtl'
   const error = printError ? apiErrorMessage(printError) : null
 
+  const jumpToPreview = () => {
+    const scroll = scrollRef.current
+    const canvas = canvasRef.current
+    if (!scroll || !canvas) return
+    scroll.scrollTop += canvas.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+    canvas.focus({ preventScroll: true })
+  }
+
+  const backToSettings = () => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+    previewButtonRef.current?.focus({ preventScroll: true })
+  }
+
   return (
-    <div className="statement-setup flex min-h-0 flex-1 flex-col bg-background">
+    <div
+      ref={scrollRef}
+      className="statement-setup flex min-h-0 flex-1 flex-col bg-background max-lg:min-w-0 max-lg:overflow-y-auto max-lg:overscroll-y-contain print:overflow-visible"
+    >
       <div
         data-print-hide
-        className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-3 md:px-7"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-3 max-lg:shrink-0 md:px-7"
       >
         <Link
           to={backTo}
-          className="inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-primary hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-primary hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11 max-lg:basis-full"
         >
           <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden="true" />
           {backLabel}
         </Link>
-        <h1 className="text-lg font-semibold text-primary">{title}</h1>
-        <span className="text-sm text-muted-foreground">{employeeLine}</span>
-        <span className="flex-1" />
-        <Button onClick={onPrint} disabled={!canPrint || printPending} aria-busy={printPending || undefined}>
+        <h1 className="text-lg font-semibold text-primary max-lg:basis-full">{title}</h1>
+        <span className="text-sm text-muted-foreground max-lg:min-w-0 max-lg:basis-full max-lg:wrap-anywhere">{employeeLine}</span>
+        <span className="flex-1 max-lg:hidden" />
+        <Button
+          onClick={onPrint}
+          disabled={!canPrint || printPending}
+          aria-busy={printPending || undefined}
+          className="max-lg:h-auto max-lg:min-h-11 max-lg:py-2 max-lg:leading-snug max-lg:whitespace-normal"
+        >
           <Printer className="size-4" aria-hidden="true" />
           {printPending ? t('statementPrint.printing') : t('statementPrint.print')}
+        </Button>
+        <Button ref={previewButtonRef} type="button" variant="secondary" onClick={jumpToPreview} className="min-h-11 lg:hidden">
+          <ArrowDown className="size-4" aria-hidden="true" />
+          {t('statementPrint.jumpToPreview')}
         </Button>
         {error && (
           <p role="alert" className="basis-full text-sm text-accent">
@@ -158,8 +185,8 @@ export function PrintSetupShell({
         )}
       </div>
 
-      {/* Desktop: both columns scroll inside the viewport below the app bar and this header. */}
-      <div className="grid min-h-0 flex-1 lg:h-[calc(100dvh-8.25rem)] lg:grid-cols-[400px_minmax(0,1fr)]">
+      {/* Below lg the whole setup scrolls together; App already reserves dock clearance. */}
+      <div className="max-lg:flex-none lg:grid lg:h-[calc(100dvh-8.25rem)] lg:min-h-0 lg:flex-1 lg:grid-cols-[400px_minmax(0,1fr)]">
         <aside
           data-print-hide
           aria-label={t('statementPrint.settingsLabel')}
@@ -186,15 +213,22 @@ export function PrintSetupShell({
           ref={canvasRef}
           role="region"
           aria-label={t('statementPrint.previewLabel')}
-          className="statement-canvas min-w-0 bg-border-strong px-4 pb-12 pt-6 md:px-7 lg:overflow-auto"
+          tabIndex={-1}
+          className="statement-canvas min-w-0 bg-border-strong px-4 pb-12 pt-6 focus-visible:-outline-offset-2 lg:overflow-auto lg:px-7"
         >
+          <div data-print-hide className="mb-4 lg:hidden">
+            <Button type="button" variant="secondary" onClick={backToSettings} className="h-auto min-h-11 max-w-full whitespace-normal">
+              <ArrowUp className="size-4" aria-hidden="true" />
+              {t('statementPrint.backToSettings')}
+            </Button>
+          </div>
           {notices && (
             <div data-print-hide className="mx-auto mb-4 grid max-w-[210mm] gap-2">
               {notices}
             </div>
           )}
           <div
-            className="statement-zoom mx-auto shadow-[0_2px_14px_rgba(20,30,45,0.28)]"
+            className="statement-zoom mx-auto shadow-[0_2px_14px_rgba(20,30,45,0.28)] max-lg:overflow-clip print:overflow-visible"
             style={
               layout.width
                 ? { width: layout.width * layout.scale, height: layout.height * layout.scale }
@@ -238,7 +272,7 @@ export function SetupNotice({
           : 'flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-foreground'
       }
     >
-      <span className="flex-1">{children}</span>
+      <span className="flex-1 max-lg:min-w-0 max-lg:wrap-anywhere">{children}</span>
       {action}
     </div>
   )

@@ -32,7 +32,9 @@ vi.mock('@/lib/useIdentity', () => ({
   }),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ has: (capability: string) => capability.startsWith('workforce.') }),
+  useCapabilities: () => ({
+    has: (capability: string) => capability === 'ledger.view' || capability.startsWith('workforce.'),
+  }),
 }))
 vi.mock('@/lib/lockWeather', async (importOriginal) => {
   const actual = await importOriginal<typeof LockWeatherModule>()
@@ -188,7 +190,7 @@ describe('LockOverlay', () => {
   it('renders the console digest as a strip below the unlock form, and inline for band', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['books', 'approval-summary', 1], { actionable_count: 3 })
-    client.setQueryData(['ledger', 'unread-recent'], { items: [], total_unread: 2 })
+    client.setQueryData(['ledger-unread-count'], { count: 2 })
     client.setQueryData(['expiry', 'summary'], { expired: 0, critical: 1, urgent: 1 })
 
     mockUser.lock_layout = 'console'
@@ -209,9 +211,10 @@ describe('LockOverlay', () => {
   it('shows only privacy-safe cached digest counts', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['books', 'approval-summary', 1], { actionable_count: 3 })
+    client.setQueryData(['ledger-unread-count'], { count: 2 })
     client.setQueryData(['ledger', 'unread-recent'], {
       items: [{ id: 7, subject: 'Sensitive subject', counterparty: 'Private sender' }],
-      total_unread: 2,
+      total_unread: 48,
     })
     client.setQueryData(['expiry', 'summary'], { expired: 0, critical: 1, urgent: 1 })
 
@@ -220,6 +223,7 @@ describe('LockOverlay', () => {
     expect(await screen.findAllByText('3')).not.toHaveLength(0)
     expect(screen.getAllByText('2')).not.toHaveLength(0)
     expect(screen.getAllByText('1')).not.toHaveLength(0)
+    expect(screen.queryByText('48')).not.toBeInTheDocument()
     expect(screen.queryByText('Sensitive subject')).not.toBeInTheDocument()
     expect(screen.queryByText('Private sender')).not.toBeInTheDocument()
   })

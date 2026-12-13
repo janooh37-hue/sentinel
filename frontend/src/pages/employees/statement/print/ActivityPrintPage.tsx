@@ -29,7 +29,7 @@ import {
 import { ActivityPaper } from './ActivityPaper'
 import { PrintSetupShell, SetupNotice } from './PrintSetupShell'
 import { activitySearch, parseActivitySettings, type ActivitySettings } from './printSettings'
-import { DateField, LanguageAndPaper, OptionRow, SetupFieldset } from './SetupControls'
+import { DateField, DateFields, LanguageAndPaper, OptionRow, SetupFieldset } from './SetupControls'
 import { usePaperIssue, useStatementPrint } from './statementPrintFlow'
 
 export function ActivityPrintPage(): React.JSX.Element {
@@ -109,7 +109,7 @@ export function ActivityPrintPage(): React.JSX.Element {
             />
           )
         })}
-        <div className="mt-2 grid grid-cols-2 gap-2.5">
+        <DateFields>
           <DateField
             label={t('statementPrint.from')}
             value={settings.from ?? ''}
@@ -122,7 +122,7 @@ export function ActivityPrintPage(): React.JSX.Element {
             max={today}
             onChange={(to) => update({ preset: 'custom', to, from: settings.from ?? to })}
           />
-        </div>
+        </DateFields>
       </SetupFieldset>
 
       <SetupFieldset legend={t('statementPrint.sections')}>
@@ -136,7 +136,7 @@ export function ActivityPrintPage(): React.JSX.Element {
             detail={statement.isSuccess ? <span className="font-mono">{counts.get(s) ?? 0}</span> : undefined}
           />
         ))}
-        <div className="mt-1.5 flex gap-1.5">
+        <div className="mt-1.5 flex gap-1.5 max-lg:flex-wrap max-lg:[&>button]:min-h-11">
           <Button variant="secondary" size="xs" onClick={() => update({ cats: [...sections] })}>
             {t('statementPrint.all')}
           </Button>

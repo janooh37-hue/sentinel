@@ -621,7 +621,7 @@ export function TemplateForm({
         {Array.from(groups.entries()).map(([groupKey, groupFields]) => {
           if (groupKey === '_default') {
             return (
-              <div key="_default" className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+              <div key="_default" className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 max-md:[&>*]:min-w-0">
                 {groupFields.map((f) => renderField(f, schema.fields, employeeId, templateId))}
               </div>
             )
@@ -634,7 +634,7 @@ export function TemplateForm({
               <legend className="w-full border-b pb-2 text-base font-semibold text-foreground">
                 {groupLabel}
               </legend>
-              <div className="mt-3 grid grid-cols-1 gap-4 sm:mt-4 sm:grid-cols-2 sm:gap-x-6">
+              <div className="mt-3 grid grid-cols-1 gap-4 sm:mt-4 sm:grid-cols-2 sm:gap-x-6 max-md:[&>*]:min-w-0">
                 {groupFields.map((f) => renderField(f, schema.fields, employeeId, templateId))}
               </div>
             </fieldset>

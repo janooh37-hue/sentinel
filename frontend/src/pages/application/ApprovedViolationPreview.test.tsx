@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { getDocumentMock } = vi.hoisted(() => ({ getDocumentMock: vi.fn() }))
 vi.mock('pdfjs-dist', () => ({
@@ -12,6 +12,10 @@ import { ApprovedViolationPreview } from './ApprovedViolationPreview'
 describe('ApprovedViolationPreview', () => {
   beforeEach(() => {
     getDocumentMock.mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
@@ -44,7 +48,7 @@ describe('ApprovedViolationPreview', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
       {} as CanvasRenderingContext2D,
     )
-    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 })
+    vi.stubGlobal('devicePixelRatio', 2)
     const file = new File(['pdf'], 'approved.pdf', { type: 'application/pdf' })
     Object.defineProperty(file, 'arrayBuffer', {
       value: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3]).buffer),
@@ -64,10 +68,10 @@ describe('ApprovedViolationPreview', () => {
   })
 
   it('shows a useful error when the local PDF cannot render', async () => {
-    getDocumentMock.mockReturnValue({
+    getDocumentMock.mockImplementation(() => ({
       promise: Promise.reject(new Error('bad pdf')),
       destroy: vi.fn(),
-    })
+    }))
     const file = new File(['pdf'], 'broken.pdf', { type: 'application/pdf' })
     Object.defineProperty(file, 'arrayBuffer', {
       value: vi.fn().mockResolvedValue(new Uint8Array([1]).buffer),
