@@ -303,6 +303,8 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const phone = usePhoneLockScreen()
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(() => new Date())
@@ -318,7 +320,7 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
     return () => window.clearInterval(interval)
   }, [])
 
-  async function submitPassword(password: string): Promise<void> {
+  async function submitPassword(): Promise<void> {
     setSubmitting(true)
     setError(null)
     try {
@@ -329,6 +331,19 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
       setError(apiErrorMessage(err))
       setSubmitting(false)
     }
+  }
+
+  // The two layouts remount their forms. Keep the draft only for this lock session.
+  const unlock: LockPasswordActions = {
+    password,
+    setPassword,
+    showPassword,
+    togglePassword: () => setShowPassword((visible) => !visible),
+    error,
+    submitting,
+    onSubmitPassword: submitPassword,
+    onSignOut,
+    idleSeconds,
   }
 
   return (
@@ -360,11 +375,7 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
       {phone ? (
         <PhoneLockScreen
           clock={<TimeBlock now={now} isAr={isAr} phone />}
-          error={error}
-          submitting={submitting}
-          onSubmitPassword={submitPassword}
-          onSignOut={onSignOut}
-          idleSeconds={idleSeconds}
+          {...unlock}
         />
       ) : (
         <>
@@ -372,11 +383,7 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
           <DesktopLockScreen
             now={now}
             layout={layout}
-            error={error}
-            submitting={submitting}
-            onSubmitPassword={submitPassword}
-            onSignOut={onSignOut}
-            idleSeconds={idleSeconds}
+            {...unlock}
           />
         </>
       )}
