@@ -56,68 +56,20 @@ body:has([data-lock-overlay='true']) :is([data-sileo-viewport], [data-toast-anno
    the text extends the page instead of running it into the lighter horizon. */
 .lock-desktop {
   --horizon: clamp(112px, min(19vw, 27dvh), 390px);
-  --twilight: #525571;
-  --haze: #faad79;
-  --lamp: #fff0b0;
-  --far: #d67560;
-  --middle: #9c5060;
-  --near: #593551;
-  --rock: #232741;
+  isolation: isolate;
   position: relative;
   display: grid;
   min-block-size: 100%;
   padding: max(var(--safe-top), 4dvh) max(var(--safe-left), var(--safe-right), 5vw) var(--horizon);
-  background: linear-gradient(
-    #081931,
-    #10395a calc(100% - var(--horizon) * 1.6),
-    #1c4363 calc(100% - var(--horizon) * 1.27),
-    var(--twilight) calc(100% - var(--horizon)),
-    var(--haze) calc(100% - var(--horizon) * 0.6)
-  );
   overflow-wrap: anywhere;
 }
 
-.lock-desktop[data-night] {
-  --twilight: #345b80;
-  --haze: #78adbd;
-  --lamp: #edfaff;
-  --far: #567caf;
-  --middle: #355689;
-  --near: #223861;
-  --rock: #142444;
-}
-
-.lock-landscape {
-  position: absolute;
-  inset: auto 0 0;
-  block-size: var(--horizon);
-  pointer-events: none;
-}
-
-[dir="rtl"] .lock-landscape {
-  transform: scaleX(-1);
-}
-
+.lock-landscape,
 .lock-landscape svg {
   position: absolute;
   inset: 0;
   inline-size: 100%;
   block-size: 100%;
-}
-
-.lock-sun {
-  position: absolute;
-  left: 24%;
-  top: 9%;
-  block-size: 59%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: var(--lamp);
-  box-shadow: 0 0 9vmin color-mix(in srgb, var(--lamp) 62%, transparent);
-}
-
-.lock-desktop[data-night] .lock-sun {
-  block-size: 25%;
 }
 
 .lock-shell {
@@ -179,7 +131,12 @@ body:has([data-lock-overlay='true']) :is([data-sileo-viewport], [data-toast-anno
 .lock-weather-glyph {
   inline-size: 2rem;
   block-size: 2rem;
-  color: var(--lamp);
+  color: #ffdf99;
+}
+
+.lock-weather-glyph.lucide-moon,
+.phone-lock-weather .lucide-moon {
+  color: #d6f3ff;
 }
 
 .lock-weather-main strong {

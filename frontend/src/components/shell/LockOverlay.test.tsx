@@ -252,6 +252,25 @@ describe('LockOverlay', () => {
     ).toBeInTheDocument()
   })
 
+  it('updates the sky after sunset without reopening the lock or clearing the password', async () => {
+    const now = Date.now()
+    vi.mocked(loadLockWeather).mockResolvedValue({
+      location: 'Al Wathba', temperatureC: 32, highC: 35, lowC: 26, humidity: 40,
+      weatherCode: 0, isDay: true, sunriseMs: now - 11 * 3_600_000, sunsetMs: now + 60_000,
+    })
+    renderOverlay()
+    await screen.findByText('Al Wathba')
+    const password = screen.getByLabelText('Password')
+    fireEvent.change(password, { target: { value: 'in progress' } })
+    const sun = document.querySelector('.lock-sun')?.parentElement
+    const moon = document.querySelector('.lock-moon')?.parentElement
+    expect(Number(sun?.style.opacity)).toBeGreaterThan(Number(moon?.style.opacity))
+    vi.setSystemTime(now + 3_600_000)
+    fireEvent(window, new Event('pageshow'))
+    expect(Number(moon?.style.opacity)).toBeGreaterThan(Number(sun?.style.opacity))
+    expect(screen.getByLabelText('Password')).toHaveValue('in progress')
+  })
+
   it('preserves desktop weather readings, document activity, and the RTL unlock arrow', async () => {
     await i18n.changeLanguage('ar')
     renderOverlay()
