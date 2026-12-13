@@ -108,6 +108,13 @@ describe('EmployeePanel', () => {
     expect(await screen.findByRole('option', { name: /RAJESH KUMAR SINGH/ })).toBeInTheDocument()
   })
 
+  it.each(['José', 'jose', 'Réception', 'reception'])('matches phone employee names and designations for %s', (query) => {
+    const employee = { ...rows[1], name_en: 'José', designation_en: 'Réception' }
+    renderPanel(<EmployeePanel {...props} rows={[rows[0], employee]} query={query} onShowWeek={vi.fn()} />)
+    expect(screen.getByRole('combobox', { name: 'Results' })).toHaveValue(employee.employee_id)
+    expect(screen.getByRole('link', { name: employee.employee_id })).toBeVisible()
+  })
+
   it('finds an employee by designation, in either language', async () => {
     const { rerender } = renderPanel(<EmployeePanel {...props} query="supervisor" />)
     expect(await screen.findByRole('option', { name: /RAJESH/ })).toBeInTheDocument()
