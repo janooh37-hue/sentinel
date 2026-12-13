@@ -131,14 +131,21 @@
     "records": "Records",
     "permits": "Permits",
     "settings": "Settings",
+    "dock": {
+      "home": "Home",
+      "staff": "Staff",
+      "scanback": "Scan back",
+      "unread": "Unread",
+      "incoming": "Incoming"
+    },
     "customize": {
-      "title": "Customize navigation",
+      "title": "Edit dock",
       "hint": "Tap a slot, then tap what goes in it.",
       "sections": "Sections",
       "signals": "Waiting signals",
       "done": "Done",
       "reset": "Reset slot",
-      "edit": "Edit dock"
+      "edit": "Edit"
     },
     "tools": {
       "more": "More",
@@ -5064,6 +5071,7 @@
       "templateSessionHint": "Write the shared boilerplate in Word. Keep the reference, date, recipient, subject and CC lines: they are filled separately for each book. This template has no book or reserved reference number.",
       "finishTemplate": "Save to template library",
       "templateSessionDiscarded": "Template editing session discarded",
+      "templateSessionNotFound": "This template editing session is no longer available.",
       "discardTemplateConfirm": "Discard this template draft? It will not be added to the shared library.",
       "discardReopenConfirm": "Discard the Word edits? The saved record and its earlier versions will stay unchanged.",
       "manageTemplates": "Manage templates",
@@ -7750,7 +7758,9 @@
     "tabs": {
       "pending": "Pending",
       "active": "Active users",
+      "activeShort": "Active",
       "suspended": "Blocked accounts",
+      "suspendedShort": "Blocked",
       "history": "History"
     },
     "create": {
@@ -7765,6 +7775,7 @@
     },
     "permReq": {
       "tab": "Permission requests",
+      "tabShort": "Permissions",
       "grantOnce": "Grant temporarily",
       "duration": "Temporary access duration",
       "loadError": "Couldn’t load permission requests.",

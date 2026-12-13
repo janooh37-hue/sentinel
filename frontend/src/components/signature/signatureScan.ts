@@ -233,12 +233,6 @@ async function loadImageSource(file: File): Promise<ScanSource> {
 }
 
 async function loadPdfSource(file: File): Promise<ScanSource> {
-  const [pdfjsLib, { pdfWorkerUrl }] = await Promise.all([
-    import('pdfjs-dist'),
-    import('@/lib/pdf'),
-  ])
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
-
   let disposed = false
   let loadingTask: PDFDocumentLoadingTask | undefined
   let doc: PDFDocumentProxy | undefined
@@ -249,8 +243,11 @@ async function loadPdfSource(file: File): Promise<ScanSource> {
   let cachedPage: { pageNumber: number; image: ImageData } | null = null
 
   try {
-    const buffer = await file.arrayBuffer()
-    loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer), disableFontFace: true })
+    const [{ getDocument }, buffer] = await Promise.all([
+      import('@/lib/pdfRuntime'),
+      file.arrayBuffer(),
+    ])
+    loadingTask = getDocument({ data: new Uint8Array(buffer), disableFontFace: true })
     doc = await loadingTask.promise
   } catch (err) {
     if (loadingTask) void loadingTask.destroy().catch(() => undefined)

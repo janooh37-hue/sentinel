@@ -1,13 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 
 import { DialogRoot, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import type { StoreDeliveryScan, StoreScanLine } from '@/lib/api'
-import { pdfWorkerUrl } from '@/lib/pdf'
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 const MAX_RASTER_PIXELS = 8_000_000
 
@@ -36,11 +32,13 @@ function createLocalSource(file: File, pages: StoreDeliveryScan['pages']): Local
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
   const aborted = (): DOMException => new DOMException('Aborted', 'AbortError')
 
-  const pdfDocument = isPdf ? file.arrayBuffer().then((buffer) => {
-    if (disposed) throw aborted()
-    loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer), disableFontFace: true })
-    return loadingTask.promise
-  }) : null
+  const pdfDocument = isPdf
+    ? Promise.all([import('@/lib/pdfRuntime'), file.arrayBuffer()]).then(([{ getDocument }, buffer]) => {
+        if (disposed) throw aborted()
+        loadingTask = getDocument({ data: new Uint8Array(buffer), disableFontFace: true })
+        return loadingTask.promise
+      })
+    : null
 
   const photo = isPdf ? null : new Promise<Raster>((resolve, reject) => {
     rejectImage = reject
