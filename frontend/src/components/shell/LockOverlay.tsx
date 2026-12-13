@@ -11,10 +11,11 @@ import {
   apiErrorMessage,
   type ApprovalSummaryResponse,
   type ExpirySummary,
-  type UnreadRecentResponse,
+  type UnreadCountResponse,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { weatherCategory, type LockWeather } from '@/lib/lockWeather'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { useIdentity } from '@/lib/useIdentity'
 import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { formatWeatherNumber, useLocalWeather } from '@/lib/useLocalWeather'
@@ -257,6 +258,8 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const fleet = scopedRoleOf(user) === 'fleet_reporter'
+  const { has } = useCapabilities()
+  const canViewLedger = has('ledger.view')
   const { identity } = useIdentity()
   const activityQuery = useQuery({
     queryKey: ['lock-screen', 'doc-activity'],
