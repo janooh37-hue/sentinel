@@ -131,14 +131,21 @@
     "records": "Records",
     "permits": "Permits",
     "settings": "Settings",
+    "dock": {
+      "home": "Home",
+      "staff": "Staff",
+      "scanback": "Scan back",
+      "unread": "Unread",
+      "incoming": "Incoming"
+    },
     "customize": {
-      "title": "Customize navigation",
+      "title": "Edit dock",
       "hint": "Tap a slot, then tap what goes in it.",
       "sections": "Sections",
       "signals": "Waiting signals",
       "done": "Done",
       "reset": "Reset slot",
-      "edit": "Edit dock"
+      "edit": "Edit"
     },
     "tools": {
       "more": "More",
@@ -7750,7 +7757,9 @@
     "tabs": {
       "pending": "Pending",
       "active": "Active users",
+      "activeShort": "Active",
       "suspended": "Blocked accounts",
+      "suspendedShort": "Blocked",
       "history": "History"
     },
     "create": {
@@ -7765,6 +7774,7 @@
     },
     "permReq": {
       "tab": "Permission requests",
+      "tabShort": "Permissions",
       "grantOnce": "Grant temporarily",
       "duration": "Temporary access duration",
       "loadError": "Couldn’t load permission requests.",
