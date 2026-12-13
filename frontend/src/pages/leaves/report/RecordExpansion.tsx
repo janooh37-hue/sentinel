@@ -9,7 +9,7 @@
  * → Delay / Extend / Add certificate (via NsControls); all others → none
  * except delete.
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
@@ -29,6 +29,7 @@ import { AmendLeaveDialog } from '../AmendLeaveDialog'
 import { EditLeaveDialog } from '../EditLeaveDialog'
 import { ReturnFormDialog } from '../ReturnFormDialog'
 import { StatusBadge } from '../StatusBadge'
+import { useRetainLeaveDetail } from '../leaveDetailDraft'
 import { BalanceMeters } from './BalanceMeters'
 import { PeriodRun } from './PeriodRun'
 import { dateLocale, fmtDayMonthYear } from './fmt'
@@ -59,6 +60,7 @@ export function RecordExpansion({
   const queryClient = useQueryClient()
   const { has } = useCapabilities()
   const canEdit = has(LEAVE_EDIT_CAP)
+  const canDelete = has(LEAVE_DELETE_CAP)
   const notesId = useId()
   const [notes, setNotes] = useState('')
   // Approve-only notify switch, seeded from the approval event's default.
@@ -69,6 +71,8 @@ export function RecordExpansion({
   const [amendOpen, setAmendOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const cancelDeleteRef = useRef<HTMLButtonElement>(null)
+  const actionsRef = useRef<HTMLDivElement>(null)
+  const lastActionRef = useRef<HTMLElement>(null)
 
   // When the two-step delete swaps to confirm mode, the Delete button that
   // held focus unmounts — move focus to Cancel so keyboard users stay in the
@@ -126,6 +130,24 @@ export function RecordExpansion({
     employeeId: row.employee_id,
     onMutated,
   })
+  const compactViewport = useRetainLeaveDetail(
+    (hasRequestActions && notes !== '') ||
+    (acts.includes('approve') && approvalNotify.hasChoice) ||
+    (acts.includes('edit') && (editOpen || detail.isFetching)) ||
+    (acts.includes('amend') && amendOpen) ||
+    (acts.includes('return') && returnOpen) ||
+    (canDelete && confirmDelete) ||
+    updateMutation.isPending || deleteMutation.isPending,
+  )
+  useLayoutEffect(() => {
+    if (!compactViewport || editOpen || amendOpen || returnOpen) return
+    // The desktop cards and expansion reflow into one column on a phone.
+    // Keep the active action in view instead of jumping to the register header.
+    const lastAction = lastActionRef.current
+    const target = cancelDeleteRef.current ??
+      (actionsRef.current?.contains(lastAction) ? lastAction : actionsRef.current)
+    target?.scrollIntoView({ block: 'nearest' })
+  }, [compactViewport, editOpen, amendOpen, returnOpen])
 
   const awaitingCert =
     isNs &&
@@ -180,7 +202,11 @@ export function RecordExpansion({
         <BalanceMeters employeeId={row.employee_id} />
 
         {/* 3 — actions */}
-        <div className="flex min-w-[240px] flex-col gap-3">
+        <div
+          ref={actionsRef}
+          onFocusCapture={(event) => { lastActionRef.current = event.target }}
+          className="flex min-w-0 flex-col gap-3 lg:min-w-[240px]"
+        >
           {/* Notes textarea — only shown alongside Approve/Reject/Cancel */}
           {hasRequestActions && (
             <div className="flex flex-col gap-1.5">
@@ -322,7 +348,7 @@ export function RecordExpansion({
           )}
 
           {/* delete — two-step confirm, ported from the drawer */}
-          {has(LEAVE_DELETE_CAP) && <div className="mt-auto border-t border-hairline pt-3">
+          {canDelete && <div className="mt-auto border-t border-hairline pt-3">
             {confirmDelete ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[0.78em] text-accent">

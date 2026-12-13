@@ -7,9 +7,12 @@
  *
  * Mobile (< md): a paged, virtualized list with a detail drawer. The full
  * report is loaded on a phone only when the user opens the print view.
+ *
+ * While a detail has unsaved work, keep its current register and detail
+ * mounted. Resume following the viewport once that work is done.
  */
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -31,6 +34,7 @@ import { AmendLeaveDialog } from './AmendLeaveDialog'
 import { EditLeaveDialog } from './EditLeaveDialog'
 import { ReturnFormDialog } from './ReturnFormDialog'
 import { StatusBadge } from './StatusBadge'
+import { LeaveDetailDraftContext, useRetainLeaveDetail } from './leaveDetailDraft'
 import { leaveEmployeeName } from './leaveEmployeeName'
 import { useLeaveSnapshot } from './useLeaveSnapshot'
 import { LeaveRefreshNotice } from './LeaveRefreshNotice'
@@ -81,11 +85,9 @@ function LeaveDetailDrawer({
   const queryClient = useQueryClient()
   const { has } = useCapabilities()
   const canEdit = has(LEAVE_EDIT_CAP)
+  const canDelete = has(LEAVE_DELETE_CAP)
   const notesId = useId()
-  const [notes, setNotes] = useState('')
-  // Approve-only notify switch, seeded from the approval event's default.
-  // Reject/cancel send no choice: the backend applies their event default.
-  const [seededId, setSeededId] = useState<number | null>(null)
+  const [draftNotes, setDraftNotes] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [returnOpen, setReturnOpen] = useState(false)
   const [amendOpen, setAmendOpen] = useState(false)
@@ -106,14 +108,9 @@ function LeaveDetailDrawer({
   const detailQuery = useLeaveSnapshot(['leave', leaveId], () => api.getLeave(leaveId))
   const leave = detailQuery.data
   const approvalNotify = useApprovalNotify(leave?.leave_type ?? '')
-
-  // Seed notes from the loaded leave once per leave id.
-  // Uses React's "setState-during-render" pattern (guarded by seededId) so a
-  // background refetch does not clobber a value the operator is actively typing.
-  if (leave?.id != null && leave.id !== seededId) {
-    setSeededId(leave.id)
-    setNotes(leave.notes ?? '')
-  }
+  const savedNotes = leave?.notes ?? ''
+  const notes = draftNotes ?? savedNotes
+  if (leave && draftNotes === savedNotes) setDraftNotes(null)
 
   const { updateMutation, deleteMutation } = useLeaveDecisionActions({
     leaveId,
@@ -127,6 +124,15 @@ function LeaveDetailDrawer({
   const acts = canEdit && leave ? actionsFor(leave.leave_type, leave.status, leave.end_date, today, hasCertificate) : []
   const hasRequestActions =
     acts.includes('approve') || acts.includes('reject') || acts.includes('cancel')
+  useRetainLeaveDetail(!!leave && (
+    (hasRequestActions && notes !== savedNotes) ||
+    (acts.includes('approve') && approvalNotify.hasChoice) ||
+    (acts.includes('edit') && editOpen) ||
+    (acts.includes('amend') && amendOpen) ||
+    (acts.includes('return') && returnOpen) ||
+    (canDelete && confirmDelete) ||
+    updateMutation.isPending || deleteMutation.isPending
+  ))
   const sendEvent = leaveApprovalEvent(leave?.leave_type ?? '')
   const awaitingCert =
     leave != null &&
@@ -229,7 +235,7 @@ function LeaveDetailDrawer({
                   id={notesId}
                   rows={3}
                   value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => setDraftNotes(e.target.value === savedNotes ? null : e.target.value)}
                   className="rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 {acts.includes('cancel') && (
@@ -350,7 +356,7 @@ function LeaveDetailDrawer({
             )}
 
             {/* Delete */}
-            {has(LEAVE_DELETE_CAP) && <div className="mt-auto border-t border-hairline pt-4">
+            {canDelete && <div className="mt-auto border-t border-hairline pt-4">
               {confirmDelete ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="w-full text-sm font-medium text-foreground">
@@ -407,7 +413,7 @@ function LeaveDetailDrawer({
         onEdited={() => {
           const updatedNotes = queryClient.getQueryData<LeaveRead>(['leave', leaveId])?.notes ?? ''
           // A date-only edit must not discard an unsaved decision reason.
-          if (updatedNotes !== (leave.notes ?? '')) setNotes(updatedNotes)
+          if (updatedNotes !== savedNotes) setDraftNotes(null)
         }}
       />
     )}
@@ -423,10 +429,25 @@ export function TabRecords(): React.JSX.Element {
   const { value: detailValue, open: openDetail, close: closeDetail } = useUrlOverlay('open')
   const { value: actionValue, close: closeAction } = useUrlOverlay('action')
   const { value: reportView, open: openReport, close: closeReport } = useUrlOverlay('view')
-  const compact = useCompactLeaveRecords()
+  const compactViewport = useCompactLeaveRecords()
 
   const requestedId = Number(detailValue)
   const selectedId = Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : null
+  const [heldLayout, setHeldLayout] = useState<{ id: number | null; compact: boolean; drafts: number } | null>(null)
+  const compact = heldLayout?.id === selectedId ? heldLayout.compact : compactViewport
+  // Multiple controls in the same detail can be active (e.g. NS dates and
+  // delete confirmation). One control closing must not release the others.
+  const retain = useCallback(() => {
+    setHeldLayout((held) => held?.id === selectedId
+      ? { ...held, drafts: held.drafts + 1 }
+      : { id: selectedId, compact, drafts: 1 })
+    return () => setHeldLayout((held) => {
+      if (held?.id !== selectedId) return held
+      return held.drafts === 1 ? null : { ...held, drafts: held.drafts - 1 }
+    })
+  }, [selectedId, compact])
+  const draftLayout = useMemo(() => ({ compactViewport, retain }), [compactViewport, retain])
+
   const selectRecord = useCallback((id: number | null) => {
     if (id === null) closeDetail()
     else if (detailValue === null) openDetail(String(id))
@@ -453,18 +474,20 @@ export function TabRecords(): React.JSX.Element {
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden px-4 pb-6 pt-3 md:gap-3 md:px-6 md:pt-4">
-      {reportView === 'report' ? (
-        <MobileLeavePrintReport onBack={closeReport} />
-      ) : compact ? (
-        <>
-          <MobileLeaveRecords onRowClick={selectRecord} onShowReport={() => openReport('report', { open: null })} />
-          {selectedId !== null && recordDrawer(selectedId)}
-        </>
-      ) : (
-        <div className="h-full overflow-auto">
-          <LeavesReport openId={selectedId} onOpenChange={selectRecord} renderUnlistedRecord={recordDrawer} />
-        </div>
-      )}
+      <LeaveDetailDraftContext.Provider value={draftLayout}>
+        {reportView === 'report' ? (
+          <MobileLeavePrintReport onBack={closeReport} />
+        ) : compact ? (
+          <>
+            <MobileLeaveRecords onRowClick={selectRecord} onShowReport={() => openReport('report', { open: null })} />
+            {selectedId !== null && recordDrawer(selectedId)}
+          </>
+        ) : (
+          <div className="h-full overflow-auto">
+            <LeavesReport openId={selectedId} onOpenChange={selectRecord} renderUnlistedRecord={recordDrawer} />
+          </div>
+        )}
+      </LeaveDetailDraftContext.Provider>
 
       <NationalServiceDialog
         open={actionValue === 'ns-new' && !capabilitiesLoading && has('leaves.create')}

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, type LeaveListItem } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { todayIso } from '@/lib/leaveDateMath'
 import { LeavesPage } from './LeavesPage'
 
@@ -104,6 +105,86 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe.each([[390, 844], [844, 390]])('rotating leaves from %ipx to %ipx', (initialWidth, rotatedWidth) => {
+  function renderSelected(row = item): void {
+    vi.mocked(api.listLeaves).mockResolvedValue({ items: [row], total: 1, limit: 50, offset: 0 })
+    vi.mocked(api.getLeave).mockResolvedValue({ ...detail, ...row })
+    resize(initialWidth)
+    renderLeaves('/leaves?open=7')
+  }
+
+  it('keeps the decision reason visible throughout a round trip', async () => {
+    renderSelected()
+    const notes = { name: i18n.t('leaves.report.notes') }
+    const reason = 'Cover is not yet confirmed'
+    const originalField = await screen.findByRole('textbox', notes)
+    originalField.focus()
+    fireEvent.change(originalField, { target: { value: reason } })
+
+    for (const width of [rotatedWidth, initialWidth]) {
+      resize(width)
+      const field = await screen.findByRole('textbox', notes)
+      expect(field).toBeVisible()
+      expect(field).toHaveValue(reason)
+      expect(field).toHaveFocus()
+    }
+  })
+
+  it('keeps unsaved date changes in the open leave editor', async () => {
+    renderSelected()
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('leaves.edit.action') }))
+    const title = { name: i18n.t('leaves.edit.title') }
+    const editor = within(await screen.findByRole('dialog', title))
+    const start = i18n.t('leaves.edit.startDate')
+    const end = i18n.t('leaves.edit.endDate')
+    fireEvent.change(editor.getByLabelText(start), { target: { value: '2026-09-03' } })
+    fireEvent.change(editor.getByLabelText(end), { target: { value: '2026-09-05' } })
+
+    for (const width of [rotatedWidth, initialWidth]) {
+      resize(width)
+      const activeEditor = screen.queryByRole('dialog', title)
+      expect(activeEditor).toBeVisible()
+      const fields = within(activeEditor!)
+      expect(fields.getByLabelText(start)).toHaveValue('2026-09-03')
+      expect(fields.getByLabelText(end)).toHaveValue('2026-09-05')
+    }
+  })
+
+  it('keeps the delete confirmation open, then follows the current viewport when dismissed', async () => {
+    renderSelected()
+    const deleteLabel = { name: i18n.t('common.delete') }
+    const confirmLabel = { name: i18n.t('leaves.actions.softDelete') }
+    fireEvent.click(await screen.findByRole('button', deleteLabel))
+
+    resize(rotatedWidth)
+    expect(screen.queryByRole('button', confirmLabel)).toBeVisible()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('button', confirmLabel)).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', deleteLabel)).toBeVisible()
+    expect(screen.getByTestId('location')).toHaveTextContent('/leaves?open=7')
+    if (rotatedWidth === 390) {
+      expect(screen.getByRole('dialog', { name: 'ID 7' })).toBeVisible()
+      expect(screen.queryByRole('table', { hidden: true })).not.toBeInTheDocument()
+    } else {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show record details', expanded: true })).toBeVisible()
+    }
+  })
+
+  it('does not discard National Service dates when a confirmation closes after rotation', async () => {
+    renderSelected({ ...item, leave_type: 'National Service' })
+    const date = i18n.t('leaves.report.extendCustom')
+    fireEvent.change(await screen.findByLabelText(date), { target: { value: '2026-09-19' } })
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.delete') }))
+
+    resize(rotatedWidth)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    const field = await screen.findByLabelText(date)
+    expect(field).toBeVisible()
+    expect(field).toHaveValue('2026-09-19')
+  })
+})
+
 describe('Leaves URL state', () => {
   it('opens the National Service dialog from action and closes without leaving Leaves', async () => {
     renderLeaves('/leaves?action=ns-new')
@@ -201,6 +282,7 @@ describe('Leaves URL state', () => {
 
   it('keeps one selected record and a Back path across the rem breakpoint', async () => {
     vi.mocked(api.listLeaves).mockResolvedValue({ items: [item], total: 1, limit: 50, offset: 0 })
+    vi.mocked(api.getLeave).mockResolvedValue({ ...detail, notes: 'Previously saved reason' })
     resize(844, 20)
     renderLeaves('/leaves')
     fireEvent.click(await screen.findByRole('button', { name: /Test Employee/ }))
