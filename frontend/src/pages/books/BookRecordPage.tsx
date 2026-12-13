@@ -90,6 +90,7 @@ import { describeListFrom, useRecordNavContext } from './useRecordNavContext'
 import { currentBookDocId } from '@/lib/bookDocument'
 
 import { useIsMobile } from '@/lib/useIsMobile'
+import { cn } from '@/lib/utils'
 import { useAddScan } from './useAddScan'
 import { RecordScanInput } from './RecordScanInput'
 import { useManagePaper } from './useManagePaper'
@@ -1185,7 +1186,7 @@ function BookRecordPageBody(): React.JSX.Element {
   }
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden bg-background">
+    <div className={cn('flex min-w-0 flex-1 flex-col bg-background', isMobile ? 'overflow-y-auto' : 'overflow-hidden')}>
       <style>{`
         @keyframes recPulse {0%,100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--warning) 32%, transparent)}50%{box-shadow:0 0 0 8px transparent}}
         @keyframes recDash {to{background-position:0 15px}}
@@ -1366,7 +1367,7 @@ function BookRecordPageBody(): React.JSX.Element {
           the Progress rail does NOT flip sides in Arabic — a deliberate exception
           to the app's logical-direction convention. Text inside each column still
           reads per language (the aside re-asserts dir below). */}
-      <div className="flex min-h-0 flex-1" style={{ direction: 'ltr' }}>
+      <div className={cn('flex flex-1', isMobile ? 'min-h-[35dvh]' : 'min-h-0')} style={{ direction: 'ltr' }}>
         {/* desk */}
         <RecordDesk book={book} caps={caps} view={view} actions={actions} />
 

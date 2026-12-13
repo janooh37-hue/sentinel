@@ -12,7 +12,6 @@ const { leasePdfUrlMock } = vi.hoisted(() => ({ leasePdfUrlMock: vi.fn() }))
 vi.mock('@/lib/pdfDocCache', () => ({ leasePdfUrl: leasePdfUrlMock }))
 vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, getDocument: vi.fn() }))
 vi.mock('@/lib/pdf', () => ({
-  pdfWorkerUrl: '/worker.js',
   toBase64Url: (u: string) => u,
   base64ToBytes: () => new Uint8Array(),
 }))
