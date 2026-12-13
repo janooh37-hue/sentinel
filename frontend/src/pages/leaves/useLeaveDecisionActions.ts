@@ -41,7 +41,7 @@ interface Params {
   leaveId: number
   employeeId: string
   /** Called after a successful status update (and after delete unless `onDeleted`). */
-  onMutated: () => void
+  onMutated?: () => void
   /** Called after a successful delete instead of `onMutated` (e.g. close the drawer). */
   onDeleted?: () => void
 }
@@ -85,7 +85,7 @@ export function useLeaveDecisionActions({
       else if (status === 'Rejected') toast.success(t('leaves.toast.rejected'))
       else if (status === 'Cancelled') toast.success(t('leaves.toast.cancelled'))
       else toast.success(t('common.savedToast'))
-      onMutated()
+      onMutated?.()
     },
     onError: (err) => toast.error(...leaveErrorToast(t, err)),
   })
@@ -95,7 +95,7 @@ export function useLeaveDecisionActions({
     onSuccess: () => {
       invalidate()
       toast.success(t('leaves.toast.deleted'))
-      ;(onDeleted ?? onMutated)()
+      ;(onDeleted ?? onMutated)?.()
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
@@ -106,7 +106,7 @@ export function useLeaveDecisionActions({
       invalidate()
       void qc.invalidateQueries({ queryKey: ['books'] })
       toast.success(t('leaves.amend.toast'))
-      onMutated()
+      onMutated?.()
     },
     onError: (err) => toast.error(...leaveErrorToast(t, err)),
   })
@@ -119,7 +119,7 @@ export function useLeaveDecisionActions({
       invalidate()
       void qc.invalidateQueries({ queryKey: ['books'] })
       toast.success(t('leaves.edit.toast'))
-      onMutated()
+      onMutated?.()
     },
     onError: (err) => toast.error(...leaveErrorToast(t, err)),
   })
