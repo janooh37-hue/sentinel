@@ -20,68 +20,21 @@
 }
 
 .phone-lock-face {
-  --horizon-height: clamp(66px, min(35cqi, 18cqb), 180px);
-  --sky: #123e5f;
-  --twilight: #485775;
-  --haze: #cf8472;
-  --sunset: #ffcf87;
-  --ridge-far: #db8662;
-  --ridge: #aa5853;
-  --ridge-near: #623e55;
-  --ridge-shadow: #27304c;
+  --horizon: clamp(66px, min(35cqi, 18cqb), 180px);
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   min-inline-size: 0;
-  padding-block-start: calc(var(--safe-top) + 1rem);
-  /* One continuous sky, starting in the colour behind the iOS safe area. */
-  background: linear-gradient(
-    var(--rail) var(--safe-top),
-    #0d2b4a 33%,
-    var(--sky) calc(100% - var(--horizon-height) * 1.5),
-    #1f4666 calc(100% - var(--horizon-height) * 1.22),
-    var(--twilight) calc(100% - var(--horizon-height) * 0.98),
-    var(--haze) calc(100% - var(--horizon-height) * 0.65),
-    var(--sunset) calc(100% - var(--horizon-height) * 0.48)
-  );
+  padding-block: calc(var(--safe-top) + 1rem) var(--horizon);
   color: white;
 }
 
 .phone-lock-horizon {
-  position: relative;
-  isolation: isolate;
-  block-size: var(--horizon-height);
-}
-
-.phone-lock-horizon::before {
-  content: "";
   position: absolute;
-  inset-block-start: 14%;
-  inset-inline-start: 24%;
-  block-size: 64%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: #fff1bc;
-}
-
-.phone-lock-horizon svg {
-  position: absolute;
+  inset: 0;
   inline-size: 100%;
   block-size: 100%;
-}
-
-.phone-lock-face[data-night] {
-  --twilight: #335e81;
-  --haze: #5888a7;
-  --sunset: #83bbcf;
-  --ridge-far: #6987ab;
-  --ridge: #435e83;
-  --ridge-near: #273d62;
-  --ridge-shadow: #172843;
-}
-
-.phone-lock-face[data-night] .phone-lock-horizon::before {
-  block-size: 33%;
-  background: #ecfaff;
 }
 
 .phone-lock-caption {
@@ -154,10 +107,6 @@
 
 .phone-lock-weather svg {
   color: #ffdf99;
-}
-
-.phone-lock-face[data-night] .phone-lock-weather svg {
-  color: #d6f3ff;
 }
 
 .phone-lock-dates {
@@ -336,7 +285,7 @@
   }
 
   .phone-lock-face {
-    --horizon-height: 0px;
+    --horizon: 0px;
     padding-block: calc(var(--safe-top) + 12px) calc(var(--safe-bottom) + 12px);
   }
 
@@ -361,6 +310,11 @@
 
   .phone-lock-weather {
     margin-block-start: 0.5rem;
+  }
+
+  .phone-lock-face .lock-skyline {
+    block-size: 23%;
+    opacity: 0.16;
   }
 
   .phone-lock-horizon {
@@ -396,7 +350,7 @@
   }
 
   .phone-lock-face {
-    --horizon-height: 0px;
+    --horizon: 0px;
   }
 
   .phone-lock-horizon,

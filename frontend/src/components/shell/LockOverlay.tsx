@@ -14,15 +14,17 @@ import {
   type UnreadRecentResponse,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
-import { weatherCategory, type LockWeather } from '@/lib/lockWeather'
+import type { LockWeather } from '@/lib/lockWeather'
 import { useIdentity } from '@/lib/useIdentity'
-import { formatWeatherNumber, useLocalWeather } from '@/lib/useLocalWeather'
+import { formatWeatherNumber } from '@/lib/useLocalWeather'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { DEFAULT_IDLE_LOCK_SECONDS } from '@/lib/useLockState'
 
 import { BrandWordmark } from './BrandWordmark'
 import { LockCompany } from './LockCompany'
 import { LockLandscape } from './LockLandscape'
+import { LockSky } from './LockSky'
+import { useLockSky, type Sky } from './useLockSky'
 import { LockPasswordForm, type LockPasswordActions } from './LockPasswordForm'
 import { PhoneLockScreen } from './PhoneLockScreen'
 import { usePhoneLockScreen } from './usePhoneLockScreen'
@@ -92,13 +94,16 @@ function DigestList({
   )
 }
 
-function DesktopWeather({ weather }: { weather: LockWeather }): React.JSX.Element {
+function DesktopWeather({ weather, category, isDay }: {
+  weather: LockWeather
+  category: Sky['category']
+  isDay: boolean
+}): React.JSX.Element {
   const { t } = useTranslation()
-  const category = weatherCategory(weather.weatherCode)
   return (
     <section className="lock-weather" aria-label={t('lockScreen.weather.title')}>
       <div className="lock-weather-main">
-        <WeatherGlyph category={category} isDay={weather.isDay} className="lock-weather-glyph" />
+        <WeatherGlyph category={category} isDay={isDay} className="lock-weather-glyph" />
         <strong><bdi dir="ltr">{formatWeatherNumber(weather.temperatureC)}°</bdi></strong>
         <span><WeatherCondition category={category} location={weather.location} /></span>
       </div>
@@ -182,8 +187,22 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
   const idleSeconds = user?.idle_lock_seconds ?? DEFAULT_IDLE_LOCK_SECONDS
 
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(new Date()), 30_000)
-    return () => window.clearInterval(interval)
+    let timer: number
+    function sync() {
+      window.clearTimeout(timer)
+      if (document.hidden) return
+      const current = new Date()
+      setNow(current)
+      timer = window.setTimeout(sync, 60_000 - current.getTime() % 60_000)
+    }
+    timer = window.setTimeout(sync, 60_000 - Date.now() % 60_000)
+    document.addEventListener('visibilitychange', sync)
+    window.addEventListener('pageshow', sync)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', sync)
+      window.removeEventListener('pageshow', sync)
+    }
   }, [])
 
   async function submitPassword(password: string): Promise<void> {
@@ -226,6 +245,7 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
     >
       {phone ? (
         <PhoneLockScreen
+          now={now}
           clock={<TimeBlock now={now} isAr={isAr} phone />}
           error={error}
           submitting={submitting}
@@ -264,7 +284,7 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
     staleTime: 60_000,
     retry: false,
   })
-  const { data: weather } = useLocalWeather(isAr, user?.id)
+  const sky = useLockSky(now, isAr, user?.id)
 
   const email = user?.email
   const initials = (identity?.name_en?.[0] ?? email?.split('@')[0]?.[0] ?? '?').toUpperCase()
@@ -305,13 +325,13 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
           )
 
   return (
-    <div className="lock-desktop" data-night={weather?.isDay === false || undefined}>
-      <LockLandscape />
+    <div className="lock-desktop">
+      <LockSky sky={sky}><LockLandscape /></LockSky>
       <div className="lock-shell">
         <div className="lock-almanac">
           <BrandWordmark tone="on-dark" className="lock-wordmark" />
           <TimeBlock now={now} isAr={isAr} />
-          {weather && <DesktopWeather weather={weather} />}
+          {sky.weather && <DesktopWeather weather={sky.weather} category={sky.category} isDay={sky.sun.isDay} />}
           <LockCompany />
         </div>
         <div className="lock-access">
