@@ -249,14 +249,7 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
       ) : (
         <>
           <Dialog.Title className="sr-only">{t('lockScreen.title')}</Dialog.Title>
-          <DesktopLockScreen
-            now={now}
-            error={error}
-            submitting={submitting}
-            onSubmitPassword={submitPassword}
-            onSignOut={onSignOut}
-            idleSeconds={idleSeconds}
-          />
+          <DesktopLockScreen now={now} {...unlock} />
         </>
       )}
     </Dialog.Content>
