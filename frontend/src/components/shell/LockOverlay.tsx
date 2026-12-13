@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { WeatherCondition, WeatherGlyph } from '@/components/WeatherCondition'
 import { WorkforceCrewNames } from '@/components/WorkforceCrewNames'
 
@@ -25,7 +24,12 @@ import { DEFAULT_IDLE_LOCK_SECONDS, LOCK_LAYOUTS } from '@/lib/useLockState'
 import type { LockLayout } from '@/lib/useLockState'
 import { useWorkforceGlance } from '@/lib/workforceGlance'
 
+import { LockPasswordForm, type LockPasswordActions } from './LockPasswordForm'
+import { PhoneLockScreen } from './PhoneLockScreen'
+import { usePhoneLockScreen } from './usePhoneLockScreen'
+
 import './LockOverlay.css'
+import './PhoneLockScreen.css'
 
 interface LockOverlayProps {
   onUnlocked: () => void
@@ -57,30 +61,41 @@ function formatRange(
   return `${formatInstant(start, locale, timeZone)} – ${formatInstant(end, locale, timeZone)}`
 }
 
-function TimeBlock({ now, isAr }: { now: Date; isAr: boolean }): React.JSX.Element {
+function TimeBlock({ now, isAr, phone = false }: {
+  now: Date
+  isAr: boolean
+  phone?: boolean
+}): React.JSX.Element {
   const locale = isAr ? 'ar-AE' : 'en-GB'
+  const numberingSystem = phone ? 'latn' : undefined
   const time = new Intl.DateTimeFormat(locale, {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
+    numberingSystem,
   }).format(now)
   const date = new Intl.DateTimeFormat(locale, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    numberingSystem,
   }).format(now)
   const hijri = new Intl.DateTimeFormat(
     isAr ? 'ar-SA-u-ca-islamic-umalqura' : 'en-u-ca-islamic-umalqura',
-    { day: 'numeric', month: 'long', year: 'numeric' },
+    { day: 'numeric', month: 'long', year: 'numeric', numberingSystem },
   ).format(now)
 
   return (
-    <div className="lock-time-block" aria-live="off">
-      <time className="lock-clock" dateTime={now.toISOString()}>
+    <div className={phone ? 'phone-lock-time' : 'lock-time-block'} aria-live="off">
+      <time
+        className={phone ? 'phone-lock-clock' : 'lock-clock'}
+        dateTime={now.toISOString()}
+        dir={phone ? 'ltr' : undefined}
+      >
         {time}
       </time>
-      <div className="lock-dates">
+      <div className={phone ? 'phone-lock-dates' : 'lock-dates'}>
         <span>{date}</span>
         <span>{hijri}</span>
       </div>
@@ -257,9 +272,9 @@ function restoreSurvivingWorkflowFocus(previousFocus: HTMLElement | null): void 
   const activeDialog = activeElement?.closest<HTMLElement>(OPEN_DIALOG_SELECTOR)
   if (activeDialog && !activeDialog.hasAttribute('data-lock-overlay')) return
 
-  if (canReceiveRestoredFocus(previousFocus)) {
+  if (previousFocus !== document.body && canReceiveRestoredFocus(previousFocus)) {
     previousFocus.focus()
-    return
+    if (document.activeElement === previousFocus) return
   }
 
   const openDialogs = document.querySelectorAll<HTMLElement>(OPEN_DIALOG_SELECTOR)
@@ -291,24 +306,98 @@ export function LockOverlay({ onUnlocked, onSignOut }: LockOverlayProps): React.
 function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
+  const phone = usePhoneLockScreen()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(() => new Date())
-  const inputRef = useRef<HTMLInputElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
   const successfulUnlockRef = useRef(false)
   const overlayRef = useRef<HTMLDivElement>(null)
-  const unlockRef = useRef<HTMLFormElement>(null)
-  const queryClient = useQueryClient()
+  const { user } = useAuth()
+  const idleSeconds = user?.idle_lock_seconds ?? DEFAULT_IDLE_LOCK_SECONDS
+  const layout = LOCK_LAYOUTS.find((option) => option === user?.lock_layout) ?? 'band'
 
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(interval)
+  }, [])
+
+  async function submitPassword(password: string): Promise<void> {
+    setSubmitting(true)
+    setError(null)
+    try {
+      await api.verifyAuthPassword(password)
+      successfulUnlockRef.current = true
+      onUnlocked()
+    } catch (err) {
+      setError(apiErrorMessage(err))
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Dialog.Content
+      ref={overlayRef}
+      className={phone ? 'lock-overlay lock-overlay--phone' : 'lock-overlay'}
+      data-lock-overlay="true"
+      dir={isAr ? 'rtl' : 'ltr'}
+      data-layout={phone ? undefined : layout}
+      onOpenAutoFocus={(event) => {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        event.preventDefault()
+        const dialog = overlayRef.current
+        const entry = dialog?.querySelector<HTMLElement>('[data-lock-focus]') ?? dialog
+        // On a phone, announce the lock without opening the soft keyboard.
+        entry?.focus({ preventScroll: true })
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault()
+        if (successfulUnlockRef.current) {
+          restoreSurvivingWorkflowFocus(previousFocusRef.current)
+        }
+      }}
+      onEscapeKeyDown={(event) => event.preventDefault()}
+      onInteractOutside={(event) => event.preventDefault()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {phone ? (
+        <PhoneLockScreen
+          clock={<TimeBlock now={now} isAr={isAr} phone />}
+          error={error}
+          submitting={submitting}
+          onSubmitPassword={submitPassword}
+          onSignOut={onSignOut}
+          idleSeconds={idleSeconds}
+        />
+      ) : (
+        <>
+          <Dialog.Title className="sr-only">{t('lockScreen.title')}</Dialog.Title>
+          <DesktopLockScreen
+            now={now}
+            layout={layout}
+            error={error}
+            submitting={submitting}
+            onSubmitPassword={submitPassword}
+            onSignOut={onSignOut}
+            idleSeconds={idleSeconds}
+          />
+        </>
+      )}
+    </Dialog.Content>
+  )
+}
+
+function DesktopLockScreen({ layout, now, ...unlock }: LockPasswordActions & {
+  layout: LockLayout
+  now: Date
+}): React.JSX.Element {
+  const { t, i18n } = useTranslation()
+  const isAr = i18n.language.startsWith('ar')
+  const queryClient = useQueryClient()
   const { user } = useAuth()
   const scopedRole = scopedRoleOf(user)
   const fleet = scopedRole === 'fleet_reporter'
-  const layout: LockLayout = LOCK_LAYOUTS.includes(user?.lock_layout as LockLayout)
-    ? (user?.lock_layout as LockLayout)
-    : 'band'
   const { identity } = useIdentity()
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const { snapshot, currentShiftEnded } = useWorkforceGlance(
@@ -322,62 +411,6 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
     retry: false,
   })
   const weatherQuery = useLocalWeather(isAr)
-
-  useEffect(() => {
-    const interval = window.setInterval(() => setNow(new Date()), 30_000)
-    return () => window.clearInterval(interval)
-  }, [])
-
-  useEffect(() => {
-    const overlay = overlayRef.current
-    const unlock = unlockRef.current
-    if (!overlay || !unlock || typeof ResizeObserver === 'undefined') return
-
-    const updateUnlockHeight = (): void => {
-      const height = Math.ceil(unlock.getBoundingClientRect().height)
-      overlay.style.setProperty('--lock-unlock-height', `${height}px`)
-    }
-    updateUnlockHeight()
-    const observer = new ResizeObserver(updateUnlockHeight)
-    observer.observe(unlock)
-    return () => {
-      observer.disconnect()
-      overlay.style.removeProperty('--lock-unlock-height')
-    }
-  }, [])
-
-  useEffect(() => {
-    const vv = window.visualViewport
-    const overlay = overlayRef.current
-    if (!vv || !overlay) return
-    const update = (): void => {
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
-      overlay.style.setProperty('--lock-kb-inset', `${Math.round(inset)}px`)
-    }
-    update()
-    vv.addEventListener('resize', update)
-    vv.addEventListener('scroll', update)
-    return () => {
-      vv.removeEventListener('resize', update)
-      vv.removeEventListener('scroll', update)
-      overlay.style.removeProperty('--lock-kb-inset')
-    }
-  }, [])
-
-  async function handleSubmit(event: React.FormEvent): Promise<void> {
-    event.preventDefault()
-    if (!password || submitting) return
-    setSubmitting(true)
-    setError(null)
-    try {
-      await api.verifyAuthPassword(password)
-      successfulUnlockRef.current = true
-      onUnlocked()
-    } catch (err) {
-      setError(apiErrorMessage(err))
-      setSubmitting(false)
-    }
-  }
 
   const email = user?.email
   const initials = (identity?.name_en?.[0] ?? email?.split('@')[0]?.[0] ?? '?').toUpperCase()
@@ -439,35 +472,12 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
         : t('lockScreen.cheer.shiftRemainingMinutes', { minutes: shiftRemainingMinutes })
 
   return (
-    <Dialog.Content
-      ref={overlayRef}
-      className="lock-overlay"
-      data-lock-overlay="true"
-      dir={isAr ? 'rtl' : 'ltr'}
-      data-layout={layout}
-      onOpenAutoFocus={(event) => {
-        previousFocusRef.current =
-          document.activeElement instanceof HTMLElement ? document.activeElement : null
-        event.preventDefault()
-        inputRef.current?.focus()
-      }}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault()
-        if (successfulUnlockRef.current) {
-          restoreSurvivingWorkflowFocus(previousFocusRef.current)
-        }
-      }}
-      onEscapeKeyDown={(event) => event.preventDefault()}
-      onInteractOutside={(event) => event.preventDefault()}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <Dialog.Title className="sr-only">{t('lockScreen.title')}</Dialog.Title>
+    <>
       <div className="lock-frost" aria-hidden="true" />
       <div className="lock-shell">
         <TimeBlock now={now} isAr={isAr} />
 
-        <form ref={unlockRef} className="lock-unlock" onSubmit={handleSubmit}>
-          <div className="lock-grab" aria-hidden="true" />
+        <LockPasswordForm {...unlock}>
           <Avatar className="lock-avatar">
             {identity?.photo_url && <AvatarImage src={identity.photo_url} alt="" />}
             <AvatarFallback>{initials}</AvatarFallback>
@@ -478,59 +488,7 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
             {cheerText}
           </p>
           {shiftCountdown && <p className="lock-cheer-shift">{shiftCountdown}</p>}
-          <label className="sr-only" htmlFor="lock-pwd">
-            {t('lockScreen.password')}
-          </label>
-          <div className="lock-field">
-            <input
-              id="lock-pwd"
-              ref={inputRef}
-              type={showPassword ? 'text' : 'password'}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              disabled={submitting}
-              autoComplete="current-password"
-              placeholder={t('lockScreen.password')}
-            />
-            <button
-              className="lock-eye"
-              type="button"
-              onClick={() => setShowPassword((visible) => !visible)}
-              aria-label={t(showPassword ? 'lockScreen.hidePassword' : 'lockScreen.showPassword')}
-            >
-              {showPassword ? <EyeOff /> : <Eye />}
-            </button>
-            <button
-              className="lock-submit"
-              type="submit"
-              disabled={!password || submitting}
-              aria-label={t('lockScreen.unlock')}
-            >
-              {submitting ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <span aria-hidden="true">{isAr ? '←' : '→'}</span>
-              )}
-            </button>
-          </div>
-          {error && (
-            <p className="lock-error" role="alert">
-              {error}
-            </p>
-          )}
-          <Dialog.Description asChild>
-            <p className="lock-idle">
-              {t('lockScreen.idleNote', {
-                duration: t(
-                  `lockTimer.durations.${user?.idle_lock_seconds ?? DEFAULT_IDLE_LOCK_SECONDS}`,
-                ),
-              })}
-            </p>
-          </Dialog.Description>
-          <button className="lock-signout" type="button" onClick={onSignOut}>
-            {t('lockScreen.signOut')}
-          </button>
-        </form>
+        </LockPasswordForm>
 
         <OperationsBlock
           snapshot={snapshot ?? null}
@@ -546,6 +504,6 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
           </div>
         )}
       </div>
-    </Dialog.Content>
+    </>
   )
 }
