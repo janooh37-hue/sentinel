@@ -13,7 +13,7 @@
  * (chevron / name button), tracked via refs at click time.
  */
 import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
-import { Fragment, useEffect, useId, useMemo, useRef } from 'react'
+import { Fragment, useContext, useEffect, useId, useMemo, useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { CalendarDays, ChevronRight, X } from 'lucide-react'
@@ -30,6 +30,7 @@ import { Input } from '@/components/ui/input'
 
 import { actionsFor, needsAction } from '../lifecycle'
 import { StatusBadge } from '../StatusBadge'
+import { LeaveDetailDraftContext } from '../leaveDetailDraft'
 import { leaveEmployeeName } from '../leaveEmployeeName'
 import { LEAVE_EDIT_CAP, leaveErrorToast } from '../useLeaveDecisionActions'
 import { EmployeeProfileStrip } from './EmployeeProfileStrip'
@@ -46,8 +47,10 @@ import {
   type GroupMode, type ReportScope, type SortSpec,
 } from './reportData'
 
-/** Shared row/header grid (plan-locked template). */
-const GRID = 'grid grid-cols-[1.6fr_1.2fr_1.1fr_0.5fr_0.9fr_44px] items-center gap-4 px-4'
+/** Compact tracks are only used when rotation keeps the desktop detail mounted. */
+const GRID =
+  'grid grid-cols-[1.6fr_1.2fr_1.1fr_0.5fr_0.9fr_44px] items-center gap-4 px-4 ' +
+  'max-md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1fr)_2rem] max-md:gap-2 max-md:px-3'
 
 const COLUMNS: { key: SortSpec['key']; labelKey: string; numeric?: boolean }[] = [
   { key: 'employee', labelKey: 'leaves.columns.employee' },
@@ -106,6 +109,8 @@ export function RegisterTable({
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const canEdit = useCapabilities().has(LEAVE_EDIT_CAP)
+  const compact = useContext(LeaveDetailDraftContext)?.compactViewport ?? false
+  const columnCount = compact ? 4 : 6
   const groupLabelId = useId()
   const locale = dateLocale(i18n.language)
 
@@ -171,7 +176,7 @@ export function RegisterTable({
   const profileStrip =
     profileEmployeeId !== null ? (
       <div role="row">
-        <div role="cell" aria-colspan={6}>
+        <div role="cell" aria-colspan={columnCount}>
           <EmployeeProfileStrip
             employeeId={profileEmployeeId}
             rows={allRows}
@@ -290,26 +295,27 @@ export function RegisterTable({
                     key={c.key}
                     role="columnheader"
                     aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                    className="min-w-0"
+                    className={cn('min-w-0', (c.key === 'kind' || c.key === 'days') && 'max-md:hidden')}
                   >
                     <button
                       type="button"
                       onClick={() => cycleSort(c.key)}
                       className={cn(
                         'flex w-full items-center gap-1.5 rounded-sm text-[0.72em] font-semibold uppercase tracking-[0.1em] transition-colors rtl:tracking-normal',
+                        'max-md:gap-1 max-md:normal-case max-md:tracking-normal',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         'motion-reduce:transition-none',
                         c.numeric && 'justify-end',
                         active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
                       )}
                     >
-                      {t(c.labelKey)}
+                      <span className="max-md:min-w-0 max-md:truncate">{t(c.labelKey)}</span>
                       {/* ▲▼ stack on every sortable header (prototype `.arr`)
                           — the affordance is visible before the first click;
                           the active direction is the colored one. */}
                       <span
                         aria-hidden="true"
-                        className="flex flex-col text-[0.55em] leading-[0.8] text-faint"
+                        className="flex flex-col text-[0.55em] leading-[0.8] text-faint max-md:shrink-0"
                       >
                         <span className={cn(active && sort.dir === 'asc' && 'text-primary')}>▲</span>
                         <span className={cn(active && sort.dir === 'desc' && 'text-primary')}>▼</span>
@@ -329,7 +335,7 @@ export function RegisterTable({
             {firstProfileRowId === null && profileStrip}
             {rows.length === 0 ? (
               <div role="row">
-                <div role="cell" aria-colspan={6}>
+                <div role="cell" aria-colspan={columnCount}>
                   <EmptyState
                     icon={CalendarDays}
                     message={t('leaves.report.emptyFiltered')}
@@ -348,7 +354,7 @@ export function RegisterTable({
                     >
                       <div
                         role="cell"
-                        aria-colspan={6}
+                        aria-colspan={columnCount}
                         className="flex flex-wrap items-baseline gap-x-2 px-4 py-1.5 font-mono text-[0.7em] uppercase tracking-[0.1em] text-muted-foreground rtl:tracking-normal"
                       >
                         <span className="font-semibold text-foreground">
@@ -380,6 +386,9 @@ export function RegisterTable({
                       actionsFor(row.leave_type, row.status, row.end_date, today).includes('approve')
                     const attention = needsAction(row.leave_type, row.status, row.end_date, today)
                     const profileOpen = profileEmployeeId === row.employee_id
+                    const kind = t(`leaves.type.${row.leave_type}`, {
+                      defaultValue: splitBilingual(row.leave_type, i18n.language),
+                    })
                     return (
                       <Fragment key={row.id}>
                         <div
@@ -436,15 +445,16 @@ export function RegisterTable({
                             >
                               {row.employee_id}
                             </bdi>
+                            {compact && (
+                              <span className="max-w-full truncate text-[0.72em] text-muted-foreground">{kind}</span>
+                            )}
                           </div>
                           {/* kind */}
-                          <div role="cell" className="min-w-0 truncate text-[0.85em] text-foreground">
+                          <div role="cell" className="min-w-0 truncate text-[0.85em] text-foreground max-md:hidden">
                             <span className="me-1" aria-hidden="true">
                               {kindMeta(classifyLeaveType(row.leave_type)).emoji}
                             </span>
-                            {t(`leaves.type.${row.leave_type}`, {
-                              defaultValue: splitBilingual(row.leave_type, i18n.language),
-                            })}
+                            {kind}
                           </div>
                           {/* period */}
                           <div role="cell" className="min-w-0">
@@ -452,25 +462,32 @@ export function RegisterTable({
                               start={row.start_date}
                               end={row.end_date}
                               locale={locale}
-                              className="text-[0.82em] text-foreground"
+                              className="text-[0.82em] text-foreground max-md:flex-wrap max-md:gap-x-1 max-md:gap-y-0"
                             />
                           </div>
                           {/* days */}
                           <div
                             role="cell"
-                            className="text-end text-[0.85em] font-bold tabular-nums text-foreground"
+                            className="text-end text-[0.85em] font-bold tabular-nums text-foreground max-md:hidden"
                           >
                             {row.days}
                           </div>
                           {/* status + quick actions */}
-                          <div role="cell" className="flex min-w-0 flex-wrap items-center gap-1.5 py-1.5">
+                          <div
+                            role="cell"
+                            className={cn(
+                              'flex min-w-0 flex-wrap items-center gap-1.5 py-1.5',
+                              'max-md:[&>span:first-child]:whitespace-normal max-md:[&>span:first-child]:px-1.5',
+                              'max-md:[&>span:first-child]:[overflow-wrap:anywhere]',
+                            )}
+                          >
                             <StatusBadge status={row.status} leaveType={row.leave_type} endDate={row.end_date} hasCertificate={row.has_certificate} />
                             {showQuick && (
                               // The span absorbs clicks that fall through a
                               // disabled button (Button sets pointer-events-none
                               // while disabled) so they never toggle the row.
                               <span
-                                className="flex items-center gap-1"
+                                className="flex items-center gap-1 max-md:flex-wrap"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <Button
@@ -526,7 +543,7 @@ export function RegisterTable({
                         </div>
                         {open && (
                           <div role="row">
-                            <div role="cell" aria-colspan={6}>
+                            <div role="cell" aria-colspan={columnCount}>
                               {/* key isolates notes/confirm-delete state per record */}
                               <RecordExpansion
                                 key={row.id}
