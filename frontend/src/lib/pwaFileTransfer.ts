@@ -15,7 +15,7 @@
  * Important iOS WebKit constraints handled here:
  * - Pass ONLY `{ files: [file] }` (never `title`/`text`/`url` alongside
  *   `files`, which breaks WhatsApp and Save to Files on iOS Safari).
- * - Reuse cached PDF bytes from `pdfDocCache` when the document is already on
+ * - Reuse cached PDF bytes from `pdfBlobCache` when the document is already on
  *   screen so `navigator.share()` runs synchronously within the tap gesture.
  * - If an uncached fetch outlives WebKit's user-activation window and
  *   `navigator.share()` rejects with `NotAllowedError`, surface a persistent
@@ -27,7 +27,7 @@
 import type { MouseEvent } from 'react'
 import i18n from 'i18next'
 
-import { getCachedPdfBlob } from '@/lib/pdfDocCache'
+import { getCachedPdfBlob } from '@/lib/pdfBlobCache'
 import { toast } from '@/lib/toast'
 
 const LOADING_TOAST_DELAY_MS = 350

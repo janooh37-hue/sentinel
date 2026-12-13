@@ -172,10 +172,12 @@ describe('EmployeesSectionTabs (Arabic)', () => {
     container.dir = 'rtl'
     const bar = screen.getByRole('navigation')
     Object.defineProperties(bar, { clientWidth: { value: 320 }, scrollWidth: { value: 680 } })
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 650, 320, 44))
     const link = screen.getByRole('link', { name: 'كشف الحضور الشهري' })
-    link.scrollIntoView = vi.fn()
+    vi.spyOn(link, 'getBoundingClientRect').mockReturnValue(new DOMRect(-160, 650, 150, 44))
     link.focus()
-    expect(link.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+    expect(bar.scrollLeft).toBe(-160)
+    expect(link).toHaveFocus()
     expect(link).not.toHaveAttribute('aria-current')
   })
 

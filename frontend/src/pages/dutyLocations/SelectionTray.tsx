@@ -52,7 +52,7 @@ export function SelectionTray({
   const grouped = groupByUnit(employees)
 
   return (
-    <div className="fixed inset-x-0 bottom-[var(--mobile-dock-h,calc(3.5rem+var(--safe-bottom)))] z-40 md:bottom-0">
+    <div className="fixed inset-x-0 bottom-0 z-40 [@media(max-width:767px)]:bottom-[var(--mobile-dock-h)]">
       {open && (
         <div
           id="duty-selection-panel"

@@ -10,7 +10,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Pencil, Search } from 'lucide-react'
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
@@ -66,7 +66,7 @@ const VALID_TABS = new Set<Tab>([
   'armory',
 ])
 
-const BELOW_LG_QUERY = '(max-width: 1023px)'
+const BELOW_LG_QUERY = '(width < 64rem)'
 
 const COMPACT_STATUS_DOT: Record<EmployeeStatus, string> = {
   Active: 'bg-success',
@@ -127,6 +127,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const isBelowLg = useIsBelowLg()
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false)
+  const mobileDetailsId = useId()
   const user = useContext(AuthContext)?.user ?? null
   const isSelf = !!user?.employee_id && user.employee_id === id
   const action = searchParams.get('action')
@@ -299,7 +300,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
   return (
     // Single column root: the app shell lays route children out horizontally,
     // so a fragment would place the band beside the content instead of above it.
-    <div className="flex flex-1 flex-col overflow-auto bg-background">
+    <div className="flex flex-1 flex-col overflow-auto bg-background max-md:min-w-0">
       <header className="shrink-0 border-b border-hairline bg-surface">
         <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-x-4 px-3 py-2 sm:px-6 md:px-8">
           <h1 className="text-lg font-semibold">{t('employees.lookup.fileTitle')}</h1>
@@ -321,16 +322,16 @@ export function EmployeeDetailPage(): React.JSX.Element {
 
       {/* ── Main page layout ──────────────────────────────────────────────────── */}
       <div className="mx-auto w-full max-w-[1180px] px-3 py-4 pb-20 sm:px-6 md:px-8 md:py-6">
-        <div className="grid items-start gap-4 lg:grid-cols-[350px_1fr] lg:gap-5">
+        <div className="grid items-start gap-4 max-md:grid-cols-1 lg:grid-cols-[350px_1fr] lg:gap-5">
           {isBelowLg ? (
             /* Compact mobile/tablet identity strip so tabs & content stay above the fold. */
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-3 max-md:min-w-0">
               <div
                 data-testid="employee-mobile-identity"
                 className="rounded-2xl p-3.5 text-white"
                 style={{ background: 'var(--hero-grad)' }}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-start">
                   <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-white/15 ring-1 ring-white/20">
                     {data.employee.has_photo ? (
                       <img
@@ -348,11 +349,11 @@ export function EmployeeDetailPage(): React.JSX.Element {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[0.98em] font-bold leading-snug" dir="auto">
+                    <div className="text-[0.98em] font-bold leading-snug max-md:wrap-anywhere md:truncate" dir="auto">
                       {name}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[0.75em]">
-                      <bdi dir="ltr" className="font-mono opacity-80">
+                      <bdi dir="ltr" className="font-mono opacity-80 max-md:min-w-0 max-md:wrap-anywhere">
                         {data.employee.id}
                       </bdi>
                       {canEdit ? (
@@ -360,13 +361,13 @@ export function EmployeeDetailPage(): React.JSX.Element {
                           type="button"
                           onClick={() => editOverlay.open('status')}
                           aria-label={t('employees.statusDialog.title')}
-                          className="inline-flex max-w-full items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-start font-semibold transition-colors hover:bg-white/25 pointer-coarse:min-h-[32px] pointer-coarse:px-2.5"
+                          className="inline-flex max-w-full items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-start font-semibold transition-colors hover:bg-white/25 pointer-coarse:min-h-[32px] pointer-coarse:px-2.5 max-md:min-h-11"
                         >
                           <span
                             className={`h-1.5 w-1.5 shrink-0 rounded-full ${COMPACT_STATUS_DOT[data.employee.status] ?? 'bg-muted'}`}
                             aria-hidden
                           />
-                          <span className="truncate">{statusText}</span>
+                          <span className="max-md:min-w-0 max-md:wrap-anywhere md:truncate">{statusText}</span>
                           <Pencil className="h-2.5 w-2.5 shrink-0 opacity-75" aria-hidden />
                         </button>
                       ) : (
@@ -375,11 +376,11 @@ export function EmployeeDetailPage(): React.JSX.Element {
                             className={`h-1.5 w-1.5 shrink-0 rounded-full ${COMPACT_STATUS_DOT[data.employee.status] ?? 'bg-muted'}`}
                             aria-hidden
                           />
-                          <span className="truncate">{statusText}</span>
+                          <span className="max-md:min-w-0 max-md:wrap-anywhere md:truncate">{statusText}</span>
                         </span>
                       )}
                       {data.missing_fields.length > 0 && (
-                        <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-semibold text-amber-200">
+                        <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-semibold text-amber-200 max-md:min-w-0 max-md:wrap-anywhere">
                           {t('employee.gaps.sectionMissing', { count: data.missing_fields.length })}
                         </span>
                       )}
@@ -388,16 +389,18 @@ export function EmployeeDetailPage(): React.JSX.Element {
                   <button
                     type="button"
                     aria-expanded={mobileDetailsOpen}
+                    aria-controls={mobileDetailsOpen ? mobileDetailsId : undefined}
                     aria-label={
                       mobileDetailsOpen
                         ? t('activityStatement.collapse')
                         : t('activityStatement.expand')
                     }
                     onClick={() => setMobileDetailsOpen((open) => !open)}
-                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 max-md:col-span-full max-md:w-full max-md:justify-between max-md:gap-2 max-md:px-3 max-md:py-1.5 max-md:text-start max-md:text-sm"
                   >
+                    <span className="md:hidden">{t(mobileDetailsOpen ? 'activityStatement.collapse' : 'activityStatement.expand')}</span>
                     <ChevronDown
-                      className={`h-4 w-4 transition-transform ${mobileDetailsOpen ? 'rotate-180' : ''}`}
+                      className={`h-4 w-4 shrink-0 transition-transform ${mobileDetailsOpen ? 'rotate-180' : ''}`}
                       aria-hidden
                     />
                   </button>
@@ -406,7 +409,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
                 {!mobileDetailsOpen && hasMobileActions && (
                   <div
                     data-testid="employee-mobile-actions"
-                    className="mt-3 flex flex-wrap gap-2"
+                    className="mt-3 flex flex-wrap gap-2 max-md:[&>button]:min-h-11 max-md:[&>button]:flex-auto max-md:[&>button]:text-center max-md:[&>button]:whitespace-normal max-md:[&>button]:wrap-anywhere"
                   >
                     {canCreateDoc && (
                       <button
@@ -440,7 +443,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
               </div>
 
               {mobileDetailsOpen && (
-                <div className="flex flex-col gap-3">
+                <div id={mobileDetailsId} className="flex flex-col gap-3 max-md:min-w-0">
                   <EmployeeIdCard
                     employee={data.employee}
                     onEdit={handleEdit}

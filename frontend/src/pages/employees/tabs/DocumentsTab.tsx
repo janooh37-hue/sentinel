@@ -168,7 +168,7 @@ export function DocumentsTab({
               setFiledFeedbackCount(null)
               setUploadOpen(true)
             }}
-            className="min-h-[44px] shrink-0"
+            className="min-h-[44px] shrink-0 max-md:h-auto max-md:max-w-full max-md:py-2 max-md:leading-snug max-md:whitespace-normal"
           >
             <Upload className="h-4 w-4" aria-hidden />
             {t('employee.docs.upload.button')}
@@ -194,7 +194,7 @@ export function DocumentsTab({
                 setFiledFeedbackCount(null)
               }}
               className={cn(
-                'inline-flex min-h-[36px] items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 pointer-coarse:min-h-[44px]',
+                'inline-flex min-h-[36px] items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 pointer-coarse:min-h-[44px] max-md:min-h-11 max-md:max-w-full max-md:wrap-anywhere',
                 active
                   ? 'border-border bg-surface text-foreground shadow-2xs'
                   : 'border-transparent bg-transparent text-muted-foreground hover:text-foreground',
@@ -208,7 +208,7 @@ export function DocumentsTab({
 
       {/* Live status confirmation after filing */}
       {filedFeedbackCount !== null && (
-        <p role="status" className="text-sm font-medium text-success">
+        <p role="status" className="text-sm font-medium text-success max-md:wrap-anywhere">
           {t('employee.docs.upload.filedFeedback', {
             count: filedFeedbackCount,
             name: employeeName,
@@ -243,7 +243,7 @@ export function DocumentsTab({
 
       {/* Grid or empty/loading states */}
       {items.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 max-md:wrap-anywhere sm:grid-cols-2 lg:grid-cols-4">
           {items.map((item) => {
             if (item.kind === 'uploaded') {
               const { entry } = item
