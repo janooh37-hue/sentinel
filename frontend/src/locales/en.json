@@ -5071,6 +5071,7 @@
       "templateSessionHint": "Write the shared boilerplate in Word. Keep the reference, date, recipient, subject and CC lines: they are filled separately for each book. This template has no book or reserved reference number.",
       "finishTemplate": "Save to template library",
       "templateSessionDiscarded": "Template editing session discarded",
+      "templateSessionNotFound": "This template editing session is no longer available.",
       "discardTemplateConfirm": "Discard this template draft? It will not be added to the shared library.",
       "discardReopenConfirm": "Discard the Word edits? The saved record and its earlier versions will stay unchanged.",
       "manageTemplates": "Manage templates",
