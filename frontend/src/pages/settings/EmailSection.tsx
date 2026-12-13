@@ -28,6 +28,7 @@ import {
 
 import { ApiError, api, apiErrorMessage } from '@/lib/api'
 import type { EmailAccountRead, EmailAccountUpsert } from '@/lib/api'
+import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { parseUtcMs } from '@/lib/time'
 import { useIdentity } from '@/lib/useIdentity'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -197,6 +198,7 @@ export function EmailSection(): React.JSX.Element {
       }
       refreshMailboxState()
       void qc.invalidateQueries({ queryKey: ['ledger'] })
+      void qc.invalidateQueries({ queryKey: ledgerUnreadCountKey })
     },
     onError: (err, _vars, toastId) => {
       toast.error(
