@@ -129,6 +129,7 @@ def test_ocr_mrz_pass_raises_when_tesseract_missing(monkeypatch):
 
 def _stub_ocr(monkeypatch, read):
     monkeypatch.setattr(ps, "_osd_rotation", lambda _: None)
+    monkeypatch.setattr(ps, "_ocrb_pass", read)
     monkeypatch.setattr(ps, "ocr_mrz_pass", read)
 
 
