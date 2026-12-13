@@ -457,7 +457,7 @@ test('uses a localized Arabic day unit for the leaves tab count instead of Engli
 
 function mockBelowLg() {
   return vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-    matches: query === '(max-width: 1023px)',
+    matches: query === '(width < 64rem)',
     media: query,
     onchange: null,
     addListener: vi.fn(),

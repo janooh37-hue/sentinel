@@ -28,7 +28,8 @@ vi.mock('@/lib/api', () => ({
     getDecisionNotices: vi.fn(), markDecisionsSeen: vi.fn().mockResolvedValue(undefined),
     getNotificationCounts: vi.fn(), getApprovalSummary: vi.fn(), getDashboardSummary: vi.fn(),
     getDashboardLayout: vi.fn(), getSettings: vi.fn(), updateSettings: vi.fn(),
-    getLedgerUnreadRecent: vi.fn(), getInmateRegisterAwaitingClose: vi.fn(), getInboxSummary: vi.fn(),
+    getLedgerUnreadRecent: vi.fn(), getLedgerUnreadCount: vi.fn(),
+    getInmateRegisterAwaitingClose: vi.fn(), getInboxSummary: vi.fn(),
     listAwaitingScanBooks: vi.fn(), getExpirySummary: vi.fn(), markBookSeen: vi.fn(),
   },
   apiErrorMessage: (error: unknown) => String(error),
@@ -68,7 +69,7 @@ function mount(phone: boolean) {
 function expectNoClosedQueries() {
   for (const method of [
     api.getNotificationCounts, api.getApprovalSummary, api.getDashboardSummary,
-    api.getDashboardLayout, api.getSettings, api.getLedgerUnreadRecent,
+    api.getDashboardLayout, api.getSettings, api.getLedgerUnreadRecent, api.getLedgerUnreadCount,
     api.getInmateRegisterAwaitingClose, api.getInboxSummary, api.listAwaitingScanBooks,
     api.getExpirySummary,
   ]) expect(method).not.toHaveBeenCalled()

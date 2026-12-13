@@ -39,14 +39,14 @@ export function ActivityPeriodHeader({
           {formatStatementRange(period.from, period.to, language, t('activityStatement.startOfRecord'))}
         </h2>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-1">
+      <div className="flex flex-wrap items-end gap-3 max-md:min-w-0 max-md:basis-full">
+        <div className="space-y-1 max-md:min-w-0 max-md:basis-full">
           <Label htmlFor="activity-period">{t('activityStatement.periodLabel')}</Label>
           <select
             id="activity-period"
             value={preset}
             onChange={(event) => onPreset(event.target.value as ActivityPreset)}
-            className="h-10 rounded-xl border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-10 rounded-xl border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:max-w-full"
           >
             {ACTIVITY_PRESETS.map((value) => (
               <option key={value} value={value}>
@@ -57,7 +57,7 @@ export function ActivityPeriodHeader({
         </div>
         {preset === 'custom' ? (
           <>
-            <div className="space-y-1">
+            <div className="space-y-1 max-md:min-w-0 max-md:basis-[min(100%,11rem)] max-md:grow">
               <Label htmlFor="activity-from">{t('activityStatement.from')}</Label>
               <Input
                 id="activity-from"
@@ -68,7 +68,7 @@ export function ActivityPeriodHeader({
                 onChange={(event) => onCustom(event.target.value, customTo)}
               />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1 max-md:min-w-0 max-md:basis-[min(100%,11rem)] max-md:grow">
               <Label htmlFor="activity-to">{t('activityStatement.to')}</Label>
               <Input
                 id="activity-to"
@@ -81,7 +81,7 @@ export function ActivityPeriodHeader({
             </div>
           </>
         ) : null}
-        <Button type="button" variant="secondary" className="h-10" onClick={onPrint}>
+        <Button type="button" variant="secondary" className="h-10 max-md:h-auto max-md:min-h-11 max-md:max-w-full max-md:py-2 max-md:leading-snug max-md:whitespace-normal" onClick={onPrint}>
           <Printer className="h-4 w-4" aria-hidden />
           {t('activityStatement.printAction')}
         </Button>

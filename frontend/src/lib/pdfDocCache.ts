@@ -9,7 +9,7 @@
  *   … render lease.doc …
  *   lease.release()                        // on cleanup / unmount
  *
- * A document is destroyed when it is evicted (more than `PDF_DOC_CACHE_SIZE`
+ * A document is destroyed when it is evicted (more than `PDF_CACHE_SIZE`
  * loaded entries, least-recently-used idle one first) — never while a lease is
  * still held. Idle entries older than `IDLE_TTL_MS` are dropped instead of
  * reused. A paper whose bytes change gets a new URL (see `recordPapers`), and
@@ -17,15 +17,13 @@
  * replaced files are never served stale. A failed load is never cached, so a
  * "Retry" refetches.
  */
-import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 
+import { base64ToBytes, toBase64Url } from '@/lib/pdf'
+import { forgetPdfBlobs, PDF_CACHE_SIZE, rememberPdfBlob } from '@/lib/pdfBlobCache'
 import { registerPdfCachePurger } from '@/lib/pdfCachePurge'
-import { base64ToBytes, pdfWorkerUrl, toBase64Url } from '@/lib/pdf'
+import { getDocument } from '@/lib/pdfRuntime'
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
-
-export const PDF_DOC_CACHE_SIZE = 3
 const IDLE_TTL_MS = 30_000
 
 export interface PdfDocLease {
@@ -45,47 +43,6 @@ interface Entry {
 
 // Map insertion order = recency (oldest first); a touch re-inserts.
 const entries = new Map<string, Entry>()
-const cachedBlobs = new Map<string, Blob>()
-
-function rememberPdfBlob(key: string, blob: Blob): void {
-  cachedBlobs.delete(key)
-  cachedBlobs.set(key, blob)
-  while (cachedBlobs.size > PDF_DOC_CACHE_SIZE) {
-    const oldest = cachedBlobs.keys().next().value
-    if (oldest === undefined) break
-    cachedBlobs.delete(oldest)
-  }
-}
-
-function stripRevParam(url: string): string {
-  const qIndex = url.indexOf('?')
-  if (qIndex === -1) return url
-  const params = new URLSearchParams(url.slice(qIndex + 1))
-  params.delete('rev')
-  const rest = params.toString()
-  return rest ? `${url.slice(0, qIndex)}?${rest}` : url.slice(0, qIndex)
-}
-
-/**
- * Return cached PDF bytes for a URL already loaded by `leasePdfUrl`, or
- * `undefined` on a miss. Used by iOS standalone PWA downloads so `navigator.share`
- * can open synchronously inside the tap gesture with zero network wait.
- */
-export function getCachedPdfBlob(url: string): Blob | undefined {
-  const exact = cachedBlobs.get(url)
-  if (exact) return exact
-  // Callers like RecordDock hold the base `signed_pdf_url` while DocPdfCanvas
-  // leases the same endpoint with `?rev=<n>`. Only match when the caller itself
-  // carries no `rev` query param, and never across differing semantic params
-  // (`original=true`, `format=...`, `version_id=...`).
-  const qIndex = url.indexOf('?')
-  if (qIndex !== -1 && new URLSearchParams(url.slice(qIndex + 1)).has('rev')) return undefined
-  let matched: Blob | undefined
-  for (const [key, blob] of cachedBlobs) {
-    if (stripRevParam(key) === url) matched = blob
-  }
-  return matched
-}
 
 function destroyQuietly(target: { destroy: () => Promise<void> }): void {
   try {
@@ -111,9 +68,7 @@ function drop(entry: Entry): void {
  */
 export function invalidatePdfDocs(match: string | ((key: string) => boolean)): void {
   const matches = typeof match === 'string' ? (key: string) => key.startsWith(match) : match
-  for (const key of [...cachedBlobs.keys()]) {
-    if (matches(key)) cachedBlobs.delete(key)
-  }
+  forgetPdfBlobs(matches)
   for (const entry of [...entries.values()]) {
     if (!matches(entry.key)) continue
     if (entry.refs === 0) {
@@ -130,9 +85,9 @@ registerPdfCachePurger(() => invalidatePdfDocs(() => true))
 function trim(): void {
   let loaded = 0
   for (const e of entries.values()) if (e.doc) loaded += 1
-  if (loaded <= PDF_DOC_CACHE_SIZE) return
-  for (const e of [...entries.values()]) {
-    if (loaded <= PDF_DOC_CACHE_SIZE) break
+  if (loaded <= PDF_CACHE_SIZE) return
+  for (const e of entries.values()) {
+    if (loaded <= PDF_CACHE_SIZE) break
     if (e.doc && e.refs === 0) {
       drop(e)
       loaded -= 1
@@ -146,10 +101,11 @@ function trim(): void {
  * Aborting `signal` before the document resolves releases the lease and
  * rejects with an `AbortError`.
  */
-export function leasePdfDoc(
+function leasePdfDoc(
   key: string,
-  load: (signal: AbortSignal) => Promise<Uint8Array>,
+  load: (signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>,
   signal?: AbortSignal,
+  cacheForShare = false,
 ): Promise<PdfDocLease> {
   let entry = entries.get(key)
   if (entry?.doc && entry.refs === 0 && Date.now() - entry.releasedAt > IDLE_TTL_MS) {
@@ -169,7 +125,12 @@ export function leasePdfDoc(
     created.promise = load(controller.signal)
       .then((data) => {
         if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
-        const task = pdfjsLib.getDocument({ data, disableFontFace: true })
+        // Snapshot before pdf.js transfers the buffer. A forgotten lease can
+        // finish rendering, but must not repopulate the share cache.
+        if (cacheForShare && entries.get(key) === created) {
+          rememberPdfBlob(key, new Blob([data], { type: 'application/pdf' }))
+        }
+        const task = getDocument({ data, disableFontFace: true })
         // An abort while pdf.js is still parsing must stop the worker-side load too.
         controller.signal.addEventListener('abort', () => destroyQuietly(task), { once: true })
         return task.promise
@@ -265,13 +226,10 @@ export function leasePdfUrl(url: string, signal?: AbortSignal): Promise<PdfDocLe
     async (loadSignal) => {
       const res = await fetch(toBase64Url(url), { credentials: 'same-origin', signal: loadSignal })
       if (!res.ok) throw new PdfFetchError(res.status)
-      const bytes = base64ToBytes(await res.text())
-      // Copy before pdf.js transfers `bytes.buffer` to its worker so iOS
-      // standalone PWA share/save can reuse the bytes synchronously on tap.
-      rememberPdfBlob(url, new Blob([bytes.slice()], { type: 'application/pdf' }))
-      return bytes
+      return base64ToBytes(await res.text())
     },
     signal,
+    true,
   )
 }
 
@@ -288,5 +246,5 @@ export function leasePdfBase64(
 export function clearPdfDocCache(): void {
   for (const e of [...entries.values()]) drop(e)
   entries.clear()
-  cachedBlobs.clear()
+  forgetPdfBlobs(() => true)
 }

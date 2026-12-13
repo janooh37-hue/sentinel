@@ -9,11 +9,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, Loader2 } from 'lucide-react'
-import * as pdfjsLib from 'pdfjs-dist'
 
-import { base64ToBytes, pdfWorkerUrl } from '@/lib/pdf'
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+import { base64ToBytes } from '@/lib/pdf'
+import { getDocument } from '@/lib/pdfRuntime'
 
 export default function PdfViewer({
   base64Url,
@@ -41,7 +39,7 @@ export default function PdfViewer({
         // fingerprinting protection blocks/alters FontFace, which made pdf.js
         // fall back to system fonts with wrong metrics → broken letter spacing.
         // Path rendering is browser-independent (correct in Brave + WebView).
-        const doc = await pdfjsLib.getDocument({
+        const doc = await getDocument({
           data,
           disableFontFace: true,
         }).promise

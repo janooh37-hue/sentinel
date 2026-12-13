@@ -12,7 +12,7 @@ export function RefreshButton() {
       type="button"
       aria-label={t('refresh.action')}
       title={`${t('refresh.action')} · ${t('refresh.hotkey')}`}
-      className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-transparent text-[color:var(--text-faint,#93a0af)] transition hover:border-[color:var(--line)] hover:text-[color:var(--ink)]"
+      className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-transparent text-[color:var(--text-faint,#93a0af)] transition hover:border-[color:var(--line)] hover:text-[color:var(--ink)] max-md:size-[44px] max-md:shrink-0"
       onClick={() => {
         setSpinning(true)
         void refreshAll(qc).finally(() => setSpinning(false))
