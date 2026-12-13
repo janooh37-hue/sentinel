@@ -143,10 +143,10 @@ export function TimesheetPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
   const canEdit = has('timesheet.edit')
-  // The open dialog owns its draft. Switch surfaces only after it closes.
-  const [phoneDialogOpen, setPhoneDialogOpen] = useState(false)
+  // Phone editors own local drafts. Switch surfaces only after they close.
+  const [phoneEditing, setPhoneEditing] = useState(false)
   const compact = useSyncExternalStore(subscribeToPhoneLayout, usesPhoneLayout, () => false)
-  const phone = compact || phoneDialogOpen
+  const phone = compact || phoneEditing
 
   const [params, setParams] = useState<TimesheetParams>(() => ({ ...currentMonth(), sheet: 'main' }))
   const [phoneDay, setPhoneDay] = useState(() => new Date().getDate())
@@ -1040,7 +1040,7 @@ export function TimesheetPage(): React.JSX.Element {
 
   const surface = phone ? (
     <TimesheetPhone
-      onDialogChange={setPhoneDialogOpen}
+      onEditingChange={setPhoneEditing}
       tabs={tabs}
       params={params}
       variant={ui.variant}

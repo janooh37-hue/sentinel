@@ -585,6 +585,24 @@ describe('TimesheetPage phone workspace', () => {
     expect(screen.getByRole('link', { name: 'G7014' })).toBeVisible()
   })
 
+  it('keeps an unfinished designation rename while widening the roster editor', async () => {
+    const user = userEvent.setup()
+    listDesignations.mockResolvedValue([DESIGNATION])
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Workbook' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit roster' }))
+    await user.click(screen.getByText('Rename designations'))
+    await user.click(await screen.findByRole('button', { name: `Edit ${DESIGNATION.name_en}` }))
+    const name = screen.getByLabelText('English name')
+    await user.clear(name)
+    await user.type(name, 'Updated name')
+    widenWindow()
+    expect(screen.getByLabelText('English name')).toHaveValue('Updated name')
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByTestId('timesheet-scroll')).toBeVisible()
+  })
+
   it('stages a selected roster move and blocks release until the draft is saved', async () => {
     const user = userEvent.setup()
     const rosterWrite = vi.mocked(api.setTimesheetRoster)
