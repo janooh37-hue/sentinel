@@ -18,6 +18,7 @@ const scanBack = vi.hoisted(() => vi.fn((_scope: string, enabled: boolean) => ({
 vi.mock('@/lib/api', () => ({
   api: {
     getLedgerUnreadRecent: vi.fn().mockResolvedValue({ items: [], total_unread: 0 }),
+    getLedgerUnreadCount: vi.fn().mockResolvedValue({ count: 0 }),
     getDecisionNotices: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     getInmateRegisterAwaitingClose: vi.fn().mockResolvedValue({ months: [], count: 0 }),
     getInboxSummary: vi.fn().mockResolvedValue({ unread: 0 }),
@@ -82,6 +83,7 @@ it('shows assigned approvals — assignment-aware, not merely books.approve — 
   )
 
   await waitFor(() => {
+    expect(api.getLedgerUnreadCount).not.toHaveBeenCalled()
     expect(api.getLedgerUnreadRecent).not.toHaveBeenCalled()
     expect(api.getApprovalSummary).toHaveBeenCalledOnce()
     expect(api.getExpirySummary).not.toHaveBeenCalled()
@@ -138,6 +140,7 @@ it('requires books.edit for scan-back and documents.scan for scan-inbox', async 
 
   expect(scanBack).toHaveBeenCalledWith('mine', false)
   expect(scanInboxCount).toHaveBeenCalledWith(false)
+  expect(api.getLedgerUnreadCount).not.toHaveBeenCalled()
   expect(api.getLedgerUnreadRecent).not.toHaveBeenCalled()
   expect(flagCount).toHaveBeenCalledWith(false)
   await userEvent.click(screen.getByRole('button', { name: /notification/i }))

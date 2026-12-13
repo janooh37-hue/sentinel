@@ -36,7 +36,7 @@ vi.mock('@/lib/useIdentity', () => ({
 }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
-    has: (capability: string) => capability === workforceCapability,
+    has: (capability: string) => capability === 'ledger.view' || capability === workforceCapability,
     isLoading: false,
   }),
 }))
@@ -96,9 +96,10 @@ function createClient() {
 
 function seedDigest(client: QueryClient) {
   client.setQueryData(['books', 'approval-summary', USER.id], { actionable_count: 3 })
+  client.setQueryData(['ledger-unread-count'], { count: 2 })
   client.setQueryData(['ledger', 'unread-recent'], {
     items: [{ id: 7, subject: 'Sensitive subject', counterparty: 'Private sender' }],
-    total_unread: 2,
+    total_unread: 48,
   })
   client.setQueryData(['expiry', 'summary'], { expired: 0, critical: 1, urgent: 1 })
 }
@@ -238,6 +239,7 @@ describe('LockOverlay', () => {
       expect(item).toBeVisible()
       expect(item).toHaveTextContent(new RegExp(`^${count}\\s*${label}$`))
     }
+    expect(within(lock).queryByText('48')).not.toBeInTheDocument()
     expect(within(lock).queryByText('Sensitive subject')).not.toBeInTheDocument()
     expect(within(lock).queryByText('Private sender')).not.toBeInTheDocument()
   })

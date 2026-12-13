@@ -11,7 +11,7 @@ import {
   apiErrorMessage,
   type ApprovalSummaryResponse,
   type ExpirySummary,
-  type UnreadRecentResponse,
+  type UnreadCountResponse,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import type { LockWeather } from '@/lib/lockWeather'
@@ -276,6 +276,8 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const fleet = scopedRoleOf(user) === 'fleet_reporter'
+  const { has } = useCapabilities()
+  const canViewLedger = has('ledger.view')
   const { identity } = useIdentity()
   const activityQuery = useQuery({
     queryKey: ['lock-screen', 'doc-activity'],
@@ -301,13 +303,15 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
     const approvals = queryClient.getQueryData<ApprovalSummaryResponse>([
       'books', 'approval-summary', user?.id ?? 0,
     ])
-    const unread = queryClient.getQueryData<UnreadRecentResponse>(['ledger', 'unread-recent'])
+    const unread = canViewLedger
+      ? queryClient.getQueryData<UnreadCountResponse>(ledgerUnreadCountKey)
+      : undefined
     const expiry = queryClient.getQueryData<ExpirySummary>(['expiry', 'summary'])
     if (approvals) items.push({ key: 'approvals', count: approvals.actionable_count })
-    if (unread) items.push({ key: 'inbox', count: unread.total_unread })
+    if (unread) items.push({ key: 'inbox', count: unread.count })
     if (expiry) items.push({ key: 'expiry', count: expiry.urgent })
     return items
-  }, [fleet, queryClient, user?.id])
+  }, [canViewLedger, fleet, queryClient, user?.id])
 
   const documentsToday = fleet ? undefined : activityQuery.data?.documents_today
   const documentsWeek = fleet ? undefined : activityQuery.data?.documents_week
