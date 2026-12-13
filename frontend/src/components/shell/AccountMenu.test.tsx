@@ -69,14 +69,13 @@ describe('AccountMenu lock timer', () => {
     await i18n.changeLanguage('en')
   })
 
-  it('keeps the timer, lock and sign-out but not the desktop layout setting on the phone bar', async () => {
+  it('keeps the timer, lock and sign-out on the phone bar', async () => {
     const onLock = vi.fn()
     const onSignOut = vi.fn()
     const user = userEvent.setup()
     renderMenu(undefined, { phone: true, onLock, onSignOut })
 
     await openMenu(user)
-    expect(screen.queryByRole('group', { name: 'Lock screen layout' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Shorter lock timer' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: 'Lock app' }))
     expect(onLock).toHaveBeenCalledOnce()

@@ -986,7 +986,7 @@ test.describe('landscape phones on the desktop TopNav tier and desktop popovers'
         else expect(p.x, 'ends where the trigger ends (RTL)').toBeCloseTo(t.x, 0)
         const steppers = panel.locator('div.grid button')
         const nStep = await steppers.count()
-        expect(nStep, 'lock timer and layout buttons render').toBeGreaterThanOrEqual(5)
+        expect(nStep, 'both lock timer buttons render').toBe(2)
         for (let i = 0; i < nStep; i += 1) {
           const b = await rectOf(steppers.nth(i))
           expect(b.h, `desktop lock control ${i} keeps its 30px height`).toBeCloseTo(30, 0)
