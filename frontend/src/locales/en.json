@@ -9303,6 +9303,8 @@
     "backToAttendance": "Back to Attendance",
     "settingsLabel": "Print settings",
     "previewLabel": "Preview of the printed statement",
+    "jumpToPreview": "Go to preview",
+    "backToSettings": "Back to print settings",
     "loading": "Loading the statement",
     "notReady": "The statement cannot be shown until its data loads.",
     "loadFailed": "The activity record could not be loaded.",

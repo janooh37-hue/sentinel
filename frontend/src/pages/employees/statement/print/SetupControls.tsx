@@ -17,7 +17,7 @@ export function SetupFieldset({
   last?: boolean
 }): React.JSX.Element {
   return (
-    <fieldset className={cn('m-0 grid gap-0.5 border-0 px-0 py-4', !last && 'border-b border-hairline')}>
+    <fieldset className={cn('m-0 grid gap-0.5 border-0 px-0 py-4 max-lg:min-w-0 max-lg:grid-cols-1', !last && 'border-b border-hairline')}>
       <legend className="float-start mb-2 w-full p-0 text-sm font-semibold text-primary">{legend}</legend>
       {children}
     </fieldset>
@@ -45,7 +45,7 @@ export function OptionRow({
   return (
     <label
       className={cn(
-        'flex cursor-pointer items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-sm',
+        'flex cursor-pointer items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-sm max-lg:min-h-11 max-lg:flex-wrap',
         checked ? 'border-primary/50 bg-primary-soft' : 'border-transparent hover:bg-surface-tinted',
         disabled && 'cursor-default opacity-60',
       )}
@@ -56,10 +56,12 @@ export function OptionRow({
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
-        className="size-4 accent-[var(--primary)]"
+        className="size-4 accent-[var(--primary)] max-lg:shrink-0"
       />
-      <span className="flex-1">{label}</span>
-      {detail !== undefined && <span className="text-xs text-muted-foreground">{detail}</span>}
+      <span className="flex-1 max-lg:min-w-0 max-lg:basis-[12ch] max-lg:wrap-anywhere">{label}</span>
+      {detail !== undefined && (
+        <span className="text-xs text-muted-foreground max-lg:min-w-0 max-lg:max-w-full max-lg:wrap-anywhere max-lg:[&>select]:min-h-11 max-lg:[&>select]:max-w-full">{detail}</span>
+      )}
     </label>
   )
 }
@@ -76,7 +78,7 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void
 }): React.JSX.Element {
   return (
-    <div role="group" aria-label={label} className="inline-flex w-fit overflow-hidden rounded-md border border-border bg-surface">
+    <div role="group" aria-label={label} className="inline-flex w-fit overflow-hidden rounded-md border border-border bg-surface max-lg:max-w-full">
       {options.map((option) => (
         <button
           key={option.value}
@@ -85,13 +87,21 @@ export function Segmented<T extends string>({
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
           className={cn(
-            'border-e border-border px-4 py-1.5 text-sm last:border-e-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+            'border-e border-border px-4 py-1.5 text-sm last:border-e-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11 max-lg:min-w-0 max-lg:wrap-anywhere',
             value === option.value ? 'bg-primary font-medium text-primary-foreground' : 'hover:bg-surface-tinted',
           )}
         >
           {option.label}
         </button>
       ))}
+    </div>
+  )
+}
+
+export function DateFields({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <div className="mt-2 grid grid-cols-2 gap-2.5 max-lg:grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))]">
+      {children}
     </div>
   )
 }
@@ -108,7 +118,7 @@ export function DateField({
   onChange: (value: string) => void
 }): React.JSX.Element {
   return (
-    <label className="grid gap-1 text-xs text-muted-foreground">
+    <label className="grid gap-1 text-xs text-muted-foreground max-lg:min-w-0 max-lg:grid-cols-1 max-lg:wrap-anywhere">
       {label}
       <input
         type="date"
@@ -117,7 +127,7 @@ export function DateField({
         onChange={(event) => {
           if (event.target.value) onChange(event.target.value)
         }}
-        className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground"
+        className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground max-lg:min-h-11 max-lg:w-full max-lg:min-w-0"
       />
     </label>
   )

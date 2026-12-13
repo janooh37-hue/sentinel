@@ -3,7 +3,7 @@
  * employee's activity. The caller supplies creation only when authorized.
  */
 import { useId, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { Trans, useTranslation } from 'react-i18next'
@@ -144,7 +144,7 @@ export function EmployeeSearchHero({
       className="relative shrink-0 overflow-visible text-white"
       style={{ background: 'var(--hero-grad)' }}
     >
-      <div className={`relative z-[30] mx-auto grid max-w-[1180px] items-center gap-3 px-4 md:px-8 ${compact ? 'py-3' : 'grid-cols-[1fr_auto] pt-4 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-6 md:pt-5'}`}>
+      <div className={`relative z-[30] mx-auto grid max-w-[1180px] items-center gap-3 px-4 md:px-8 ${compact ? 'py-3' : 'pt-4 max-md:flex max-md:flex-wrap max-md:justify-between md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-6 md:pt-5'}`}>
         <h1 className={compact ? 'sr-only' : 'text-xl font-semibold md:text-2xl'}>
           {t('employees.lookup.title')}
         </h1>
@@ -152,7 +152,7 @@ export function EmployeeSearchHero({
           <button
             type="button"
             onClick={onCreate}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white md:col-start-3 md:row-start-1"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white max-md:min-w-0 max-md:py-1.5 max-md:wrap-anywhere md:col-start-3 md:row-start-1"
           >
             <Plus className="size-4 shrink-0" aria-hidden />
             {t('employees.lookup.newEmployee')}
@@ -162,7 +162,7 @@ export function EmployeeSearchHero({
           role="search"
           onSubmit={submitSearch}
           onKeyDown={handleSearchKey}
-          className={`relative min-w-0 text-start ${compact ? '' : 'col-span-full md:col-start-2 md:col-end-3 md:row-start-1'}`}
+          className={`relative min-w-0 text-start ${compact ? '' : 'max-md:basis-full md:col-start-2 md:col-end-3 md:row-start-1'}`}
         >
           <div className="flex min-h-12 items-center gap-2 rounded-lg bg-surface p-1 ps-3 focus-within:ring-2 focus-within:ring-white/80 focus-within:ring-offset-2 focus-within:ring-offset-primary sm:gap-3 sm:ps-4">
             {/* Search icon */}
@@ -175,7 +175,7 @@ export function EmployeeSearchHero({
               stroke="currentColor"
               strokeWidth="2.2"
               strokeLinecap="round"
-              className="shrink-0 text-faint"
+              className="shrink-0 text-faint max-md:hidden"
             >
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-3.3-3.3" />
@@ -211,8 +211,9 @@ export function EmployeeSearchHero({
             )}
 
             {/* Submit button */}
-            <Button type="submit" className="min-h-10 shrink-0 pointer-coarse:min-h-11">
-              {t('employees.lookup.searchBtn')}
+            <Button type="submit" className="min-h-10 shrink-0 pointer-coarse:min-h-11 max-md:min-h-[44px] max-md:w-[44px] max-md:px-0">
+              <Search className="size-5 md:hidden" aria-hidden />
+              <span className="max-md:sr-only">{t('employees.lookup.searchBtn')}</span>
             </Button>
           </div>
 
