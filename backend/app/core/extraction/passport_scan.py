@@ -7,12 +7,15 @@ geometry, to accept a number.
 
 from __future__ import annotations
 
+import io
 import logging
 import math
 import re
+import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import islice
+from pathlib import Path
 from typing import cast
 
 from PIL import Image, ImageChops
@@ -40,6 +43,7 @@ PASSPORT_DPI = 300
 _MRZ_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<"
 _MRZ_CONFIG = f"--psm 6 -c tessedit_char_whitelist={_MRZ_WHITELIST}"
 _ROTATIONS = (0, 90, 180, 270)
+_OCRB_DIR = Path(__file__).resolve().parents[3] / "assets" / "ocrb"
 
 # Geometry runs on a bounded preview; Tesseract reads crops from the original.
 _PREVIEW_EDGE = 900
@@ -253,14 +257,49 @@ def _mrz_crops(image: Image.Image) -> Iterator[Image.Image]:
             return
 
 
+def _ocrb_pass(crop: Image.Image) -> str:
+    """Keep the specialist language local to this crop, not global TESSDATA_PREFIX."""
+    cmd = _resolve_tesseract_cmd()
+    if cmd is None:
+        raise OcrUnavailableError("Tesseract is not installed.")
+    # Pass an argv array: pytesseract preserves literal quotes around the
+    # tessdata path on Windows. Use pipes so no extra scan is saved to disk.
+    with OCR_GATE, io.BytesIO() as data:
+        crop.save(data, format="PNG")
+        result = subprocess.run(
+            [
+                cmd,
+                "stdin",
+                "stdout",
+                "--tessdata-dir",
+                str(_OCRB_DIR),
+                "-l",
+                "ocrb_int",
+                "--psm",
+                "6",
+            ],
+            input=data.getvalue(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=True,
+        )
+    return result.stdout.decode("utf-8", errors="replace")
+
+
 def _cropped_mrz_ocr(image: Image.Image) -> Iterator[str]:
     for crop in _mrz_crops(image):
-        try:
-            yield ocr_mrz_pass(crop)
-        except OcrUnavailableError:
-            raise
-        except Exception:
-            log.debug("cropped MRZ OCR failed")
+        with crop:
+            try:
+                yield _ocrb_pass(crop)
+            except (OSError, subprocess.SubprocessError):
+                log.debug("OCR-B unavailable; trying English")
+            try:
+                yield ocr_mrz_pass(crop)
+            except OcrUnavailableError:
+                raise
+            except Exception:
+                log.debug("cropped MRZ OCR failed")
 
 
 def validated_mrz_texts(image: Image.Image) -> Iterator[str]:

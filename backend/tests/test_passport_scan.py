@@ -1,3 +1,4 @@
+import subprocess
 from unittest.mock import Mock
 
 import pytest
@@ -69,7 +70,20 @@ def test_real_tesseract_reads_small_biodata_zone_alongside_cover(tilt, rotation)
     assert candidate.rotation == rotation
 
 
+def test_specialist_read_avoids_unnecessary_english_pass(monkeypatch):
+    monkeypatch.setattr(ps, "_ocrb_pass", lambda _: _VALID_TD3)
+    monkeypatch.setattr(ps, "ocr_mrz_pass", Mock(side_effect=AssertionError("unexpected fallback")))
+    assert next(ps.validated_mrz_texts(_mixed_scan(0))) == _VALID_TD3
+
+
+def test_unavailable_specialist_falls_back_to_english(monkeypatch):
+    monkeypatch.setattr(ps, "_ocrb_pass", Mock(side_effect=subprocess.TimeoutExpired("ocr", 10)))
+    monkeypatch.setattr(ps, "ocr_mrz_pass", lambda _: _VALID_TD3)
+    assert next(ps.validated_mrz_texts(_mixed_scan(0))) == _VALID_TD3
+
+
 def test_validated_mrz_texts_rejects_bad_checksum(monkeypatch):
+    monkeypatch.setattr(ps, "_ocrb_pass", lambda _: _BAD_TD3)
     ocr = Mock(return_value=_BAD_TD3)
     monkeypatch.setattr(ps, "ocr_mrz_pass", ocr)
 
