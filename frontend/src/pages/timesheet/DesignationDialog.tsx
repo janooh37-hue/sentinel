@@ -56,6 +56,7 @@ export interface DesignationDialogProps {
   sheet: TimesheetSheet
   /** The control that opens it; Radix returns focus here on close. */
   children: React.ReactNode
+  phone?: boolean
 }
 
 const FIELD =
@@ -67,10 +68,12 @@ function DesignationForm({
   designation,
   sheet,
   onDone,
+  phone,
 }: {
   designation: TimesheetDesignationRead | null
   sheet: TimesheetSheet
   onDone: () => void
+  phone: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
   const create = useCreateTimesheetDesignation({ quiet: true })
@@ -106,7 +109,7 @@ function DesignationForm({
   }
 
   return (
-    <DialogContent className="max-w-md" hideClose>
+    <DialogContent className={phone ? 'ts-phone-shared max-w-md overflow-y-auto overscroll-contain' : 'max-w-md'} hideClose>
       <DialogHeader>
         <DialogTitle>
           {designation ? t('timesheet.rosterEdit.renameTitle') : t('timesheet.rosterEdit.add')}
@@ -210,6 +213,7 @@ export function DesignationDialog({
   designation = null,
   sheet,
   children,
+  phone = false,
 }: DesignationDialogProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
   return (
@@ -219,6 +223,7 @@ export function DesignationDialog({
         <DesignationForm
           designation={designation}
           sheet={sheet}
+          phone={phone}
           onDone={() => setOpen(false)}
         />
       )}
