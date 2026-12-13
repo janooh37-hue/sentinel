@@ -47,7 +47,7 @@ export function PassportArt(): React.JSX.Element {
       className="relative flex h-[120px] w-[88px] flex-col items-center justify-center rounded-md p-2 shadow"
       style={{ background: 'linear-gradient(160deg, #20305a 0%, #16233f 100%)' }}
     >
-      <div className="text-[5.5px] font-semibold tracking-widest text-amber-300/90">جواز السفر</div>
+      <div className="text-[5.5px] font-semibold text-amber-300/90 md:tracking-widest">جواز السفر</div>
       {/* Gold globe */}
       <svg viewBox="0 0 48 48" className="my-1.5 h-12 w-12 text-amber-300/90" fill="none" stroke="currentColor" strokeWidth="1">
         <circle cx="24" cy="24" r="20" />

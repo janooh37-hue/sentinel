@@ -1,4 +1,4 @@
-import { createContext } from 'react'
+import { createContext, type ComponentProps } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -12,6 +12,7 @@ import { toast } from '@/lib/toast'
 
 import en from '@/locales/en.json'
 import type * as ApiModule from '@/lib/api'
+import type * as EmployeeHeaderModule from './EmployeeHeader'
 import type { JobStatusResponse } from '@/lib/api'
 import { api, ApiError } from '@/lib/api'
 import { ApplicationPage } from './ApplicationPage'
@@ -112,11 +113,17 @@ vi.mock('@/components/application/AttachmentsBlock', () => ({
     </button>
   ),
 }))
-vi.mock('./EmployeeHeader', () => ({
-  EmployeeHeader: ({ onSelect }: { onSelect: (id: string) => void }) => (
-    <button type="button" onClick={() => onSelect('G2')}>Switch employee</button>
-  ),
-}))
+const mobile = vi.hoisted(() => ({ value: false }))
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => mobile.value }))
+
+vi.mock('./EmployeeHeader', async (importOriginal) => {
+  const { EmployeeHeader } = await importOriginal<typeof EmployeeHeaderModule>()
+  return {
+    EmployeeHeader: (props: ComponentProps<typeof EmployeeHeader>) => props.onSelect ? (
+      <button type="button" onClick={() => props.onSelect?.('G2')}>Switch employee</button>
+    ) : <EmployeeHeader {...props} />,
+  }
+})
 vi.mock('@/lib/formDrafts', () => ({
   clearAllDrafts: vi.fn(),
   clearDraft: vi.fn(),
@@ -183,6 +190,7 @@ async function startPendingSave(user: UserEvent) {
 }
 
 beforeEach(async () => {
+  mobile.value = false
   await i18n.addResourceBundle('en', 'translation', en, true, true)
   await i18n.changeLanguage('en')
   jobStatusState.handlers.clear()
@@ -230,6 +238,26 @@ afterEach(() => {
 })
 
 describe('ApplicationPage generated handoff reset', () => {
+  it('keeps the employee identified while reviewing a generated form on the phone', async () => {
+    mobile.value = true
+    mockedApi.getEmployeeLookup.mockImplementation(async (id) => ({
+      id,
+      name_en: id === 'G1' ? 'Salim Rashid Al Nuaimi' : 'Salim Rashid Al Mazrouei',
+      name_ar: null,
+    } as never))
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('textbox', { name: 'Notes' })
+    await user.click(screen.getByRole('button', { name: 'Switch employee' }))
+    const preview = screen.getAllByRole('button', { name: 'Preview' }).find((b) => b.getAttribute('type') === 'submit')!
+    await user.click(preview)
+
+    expect(await screen.findByText('Salim Rashid Al Mazrouei')).toBeVisible()
+    expect(screen.getByText('G2')).toBeVisible()
+    expect(screen.queryByText('Salim Rashid Al Nuaimi')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
+  })
+
   it('returns from an unreachable preview without losing fields or submitting again', async () => {
     const user = userEvent.setup()
     renderPage()

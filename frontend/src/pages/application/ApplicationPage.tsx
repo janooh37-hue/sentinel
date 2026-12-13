@@ -93,6 +93,7 @@ import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { useIsMobile } from '@/lib/useIsMobile'
 
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 
@@ -1128,6 +1129,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   // Ctrl+N — clear and pick again from the gallery.
   useShortcutAction('newItem', openGallery)
 
+  const isMobile = useIsMobile()
+  const reviewEmployeeId = review?.employee_id
   const previewTabLabel = t('application.tabs.preview')
   const workspaceWidth = !selectedTemplate || activeTab !== 'fields' || inmateEntryMode !== 'create'
     ? 'max-w-[1320px]'
@@ -1492,7 +1495,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
             )}
             <section
               hidden={isInmateService && inmateEntryMode !== 'create'}
-              className="rounded-md border bg-surface px-3 py-3 sm:px-6 sm:py-5"
+              className="rounded-md border bg-surface px-3 py-3 sm:px-6 sm:py-5 max-md:min-w-0"
             >
               {/* Service tabs share the form's horizontally scrollable strip;
                   preview actions drop cleanly onto their own row on phones so
@@ -1658,6 +1661,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
               {activeTab === 'preview' && activeJobId && (
                 <div className="min-h-[400px]">
                   <h2 tabIndex={-1} ref={reviewHeading} className="sr-only">{previewTabLabel}</h2>
+                  {isMobile && !isAdminCategory && reviewEmployeeId && <EmployeeHeader selectedId={reviewEmployeeId} />}
                   {submitError && <p role="alert" className="mb-3 text-sm text-destructive-text">{submitError}</p>}
                   <div className={previewJobStatus === 'done' && !saveComplete ? 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]' : ''}>
                     <div className="min-w-0">

@@ -1,10 +1,14 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const granted = vi.hoisted(() => new Set<string>())
 const auth = vi.hoisted(() => ({ role: 'operator' }))
+const viewport = vi.hoisted(() => ({ mobile: false }))
+
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => viewport.mobile }))
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
@@ -78,19 +82,25 @@ vi.mock('@/pages/system/MigrationWizard', () => ({
 import { api } from '@/lib/api'
 import { SettingsPage } from './SettingsPage'
 
-function renderPage(): void {
+function renderPage(initialEntries = ['/settings']) {
+  const router = createMemoryRouter([
+    { path: '/settings', element: <SettingsPage /> },
+    { path: '/leaves', element: <h1>Leaves</h1> },
+  ], { initialEntries })
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <SettingsPage />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return router
 }
 
 beforeEach(() => {
   granted.clear()
   auth.role = 'operator'
+  viewport.mobile = false
 })
 
 describe('SettingsPage capability alignment', () => {
@@ -188,34 +198,144 @@ describe('SettingsPage capability alignment', () => {
     expect(await screen.findByText('designation-catalog')).toBeInTheDocument()
   })
 
-  it('uses a full-screen drill-down list with sticky Back bar on mobile', async () => {
-    const spy = vi.spyOn(window, 'matchMedia').mockImplementation(
-      (query) =>
-        ({
-          matches: query === '(max-width: 767px)',
-          media: query,
-          onchange: null,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-          addListener: vi.fn(),
-          removeListener: vi.fn(),
-          dispatchEvent: vi.fn(),
-        }) as unknown as MediaQueryList,
-    )
-    try {
-      renderPage()
-      // Initially shows the full-screen panel list without rendering the panel content.
-      expect(screen.queryByText('signing-signature')).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: /settings.signingSignature.title/ }))
-      // Drilled into the panel with a Back button; category list is hidden.
-      expect(await screen.findByText('signing-signature')).toBeInTheDocument()
-      expect(screen.queryByRole('navigation', { name: 'settings.navigation.categories' })).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: /ledger.outlook.back/ }))
-      // Returns to the full-screen list.
-      expect(screen.getByRole('navigation', { name: 'settings.navigation.categories' })).toBeInTheDocument()
-      expect(screen.queryByText('signing-signature')).not.toBeInTheDocument()
-    } finally {
-      spy.mockRestore()
-    }
+  it('uses mobile history and restores the Settings row and scroll position on Back', async () => {
+    viewport.mobile = true
+    const router = renderPage(['/leaves', '/settings'])
+    const signingRow = () => screen.getByRole('button', { name: /settings.signingSignature.title/ })
+    const indexScroller = () => screen.getByRole('searchbox').closest<HTMLElement>('.overflow-y-auto')!
+
+    expect(screen.queryByText('signing-signature')).not.toBeInTheDocument()
+    indexScroller().scrollTop = 125
+    fireEvent.click(signingRow())
+    expect(await screen.findByText('signing-signature')).toBeInTheDocument()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+
+    await act(() => router.navigate(-1))
+    expect(signingRow()).toHaveFocus()
+    expect(indexScroller().scrollTop).toBe(125)
+
+    await act(() => router.navigate(1))
+    expect(await screen.findByText('signing-signature')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'ledger.outlook.back' }))
+    expect(await screen.findByRole('searchbox')).toBeVisible()
+    expect(signingRow()).toHaveFocus()
+    expect(indexScroller().scrollTop).toBe(125)
+
+    await act(() => router.navigate(-1))
+    expect(screen.getByRole('heading', { name: 'Leaves' })).toBeVisible()
+  })
+
+  it('restores the latest mobile index search and scroll after Forward reopens an old panel', async () => {
+    viewport.mobile = true
+    const router = renderPage(['/leaves', '/settings'])
+    const search = () => screen.getByRole('searchbox')
+    const indexScroller = () => search().closest<HTMLElement>('.overflow-y-auto')!
+
+    fireEvent.change(search(), { target: { value: 'signing' } })
+    indexScroller().scrollTop = 125
+    fireEvent.click(screen.getByRole('button', { name: /settings.signingSignature.title/ }))
+    expect(await screen.findByText('signing-signature')).toBeVisible()
+
+    await act(() => router.navigate(-1))
+    expect(search()).toHaveValue('signing')
+    expect(indexScroller().scrollTop).toBe(125)
+
+    const indexKey = router.state.location.key
+    fireEvent.change(search(), { target: { value: 'account' } })
+    expect(router.state.location.key).toBe(indexKey)
+    indexScroller().scrollTop = 35
+
+    await act(() => router.navigate(1))
+    expect(screen.getByText('signing-signature')).toBeVisible()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+
+    await act(() => router.navigate(-1))
+    expect(search()).toHaveValue('account')
+    expect(indexScroller().scrollTop).toBe(35)
+    expect(screen.getByRole('button', { name: /settings.account.title/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /settings.signingSignature.title/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'settings.title' })).toHaveFocus()
+
+    await act(() => router.navigate(-1))
+    expect(screen.getByRole('heading', { name: 'Leaves' })).toBeVisible()
+  })
+
+  it('keeps filters and scroll separate for two mobile Settings entries', async () => {
+    viewport.mobile = true
+    const router = renderPage(['/settings?from=first'])
+    const search = () => screen.getByRole('searchbox')
+    const indexScroller = () => search().closest<HTMLElement>('.overflow-y-auto')!
+
+    fireEvent.change(search(), { target: { value: 'signing' } })
+    indexScroller().scrollTop = 125
+    fireEvent.click(screen.getByRole('button', { name: /settings.signingSignature.title/ }))
+    expect(await screen.findByText('signing-signature')).toBeVisible()
+
+    await act(() => router.navigate('/settings?from=second'))
+    expect(search()).toHaveValue('')
+    expect(indexScroller().scrollTop).toBe(0)
+    fireEvent.change(search(), { target: { value: 'account' } })
+    indexScroller().scrollTop = 35
+
+    await act(() => router.navigate(-1))
+    expect(screen.getByText('signing-signature')).toBeVisible()
+    await act(() => router.navigate(-1))
+    expect(search()).toHaveValue('signing')
+    expect(indexScroller().scrollTop).toBe(125)
+
+    await act(() => router.navigate(2))
+    expect(search()).toHaveValue('account')
+    expect(indexScroller().scrollTop).toBe(35)
+  })
+
+  it.each([
+    { edit: 'search and scroll', newSearch: 'account' },
+    { edit: 'scroll alone', newSearch: 'signing' },
+  ])('restores the latest mobile index after editing $edit and leaving Settings', async ({ newSearch }) => {
+    viewport.mobile = true
+    const router = renderPage(['/settings'])
+    const search = () => screen.getByRole('searchbox')
+    const indexScroller = () => search().closest<HTMLElement>('.overflow-y-auto')!
+
+    fireEvent.change(search(), { target: { value: 'signing' } })
+    indexScroller().scrollTop = 125
+    fireEvent.click(screen.getByRole('button', { name: /settings.signingSignature.title/ }))
+    expect(await screen.findByText('signing-signature')).toBeVisible()
+
+    await act(() => router.navigate(-1))
+    expect(search()).toHaveValue('signing')
+    expect(indexScroller().scrollTop).toBe(125)
+    if (newSearch !== 'signing') fireEvent.change(search(), { target: { value: newSearch } })
+    indexScroller().scrollTop = 35
+
+    await act(() => router.navigate(1))
+    expect(screen.getByText('signing-signature')).toBeVisible()
+    await act(() => router.navigate('/leaves'))
+    expect(screen.getByRole('heading', { name: 'Leaves' })).toBeVisible()
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('signing-signature')).toBeVisible()
+    await act(() => router.navigate(-1))
+
+    expect(search()).toHaveValue(newSearch)
+    expect(indexScroller().scrollTop).toBe(35)
+  })
+
+  it('returns direct mobile links to the Settings list instead of the previous page', async () => {
+    viewport.mobile = true
+    const router = renderPage(['/leaves', '/settings?panel=signing&from=help'])
+    expect(await screen.findByText('signing-signature')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'ledger.outlook.back' }))
+    expect(await screen.findByRole('searchbox')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'settings.title' })).toHaveFocus()
+    expect(router.state.location.search).toBe('?from=help')
+    await act(() => router.navigate(-1))
+    expect(screen.getByRole('heading', { name: 'Leaves' })).toBeVisible()
+  })
+
+  it('does not open a restricted Settings panel from its mobile URL', () => {
+    viewport.mobile = true
+    renderPage(['/settings?panel=advanced'])
+    expect(screen.getByRole('searchbox')).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'settings.advanced.title' })).not.toBeInTheDocument()
   })
 })

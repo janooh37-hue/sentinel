@@ -22,10 +22,9 @@ import { pickEmployeeName } from '@/lib/employeeName'
 
 import { EmployeePicker } from './EmployeePicker'
 
-interface EmployeeHeaderProps {
-  selectedId: string | null
-  onSelect: (id: string | null) => void
-}
+type EmployeeHeaderProps =
+  | { selectedId: string | null; onSelect: (id: string | null) => void }
+  | { selectedId: string; onSelect?: never }
 
 function initials(name: string): string {
   return name
@@ -48,15 +47,14 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
   })
 
   const handleSelect = (id: string | null): void => {
-    onSelect(id)
+    onSelect?.(id)
     if (id) setEditing(false)
   }
 
-  const showPicker = editing || !selectedId
   const detail = detailQuery.data
   const name = detail ? pickEmployeeName(detail, i18n.language) : ''
 
-  if (showPicker) {
+  if (onSelect && (editing || !selectedId)) {
     return (
       <div className="mb-5">
         <label className="mb-1.5 block text-sm font-medium text-foreground">
@@ -65,7 +63,7 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
         </label>
         <EmployeePicker selectedId={selectedId} onSelect={handleSelect} />
         {selectedId && (
-          <div className="mt-2 flex items-center justify-between gap-3 text-sm text-muted-foreground">
+          <div className="mt-2 flex items-center justify-between gap-3 text-sm text-muted-foreground max-md:flex-wrap">
             <span>{t('application.employeeChangeHint')}</span>
             <button type="button" onClick={() => setEditing(false)} className="min-h-11 font-medium text-primary-text hover:underline">
               {t('common.cancel')}
@@ -78,11 +76,11 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
 
   return (
     <div className="mb-5">
-      <label className="mb-1.5 block text-[0.75em] font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
+      <p className="mb-1.5 block text-[0.75em] font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
         {t('application.employeeHeader.title', { defaultValue: 'Employee' })}{' '}
-        <span className="text-accent">*</span>
-      </label>
-      <div className="flex items-center gap-3 rounded-lg border border-hairline px-3.5 py-2.5">
+        {onSelect && <span className="text-accent">*</span>}
+      </p>
+      <div className="flex items-center gap-3 rounded-lg border border-hairline px-3.5 py-2.5 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-start">
         <Avatar className="h-7 w-7 bg-primary/10 text-primary">
           {selectedId && detail?.has_photo && (
             <AvatarImage
@@ -95,28 +93,30 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[0.86em] font-semibold text-foreground">
-            {name || t(detailQuery.isError ? 'application.employeePicker.selectedLoadError' : 'common.loading')}
+          <span className="truncate text-[0.86em] font-semibold text-foreground max-md:whitespace-normal max-md:[overflow-wrap:anywhere]">
+            <bdi>{name || t(detailQuery.isError ? 'application.employeePicker.selectedLoadError' : 'common.loading')}</bdi>
           </span>
-          <span className="flex items-center gap-1.5 text-[0.75em] text-muted-foreground">
-            <bdi dir="ltr" className="font-mono">{selectedId}</bdi>
+          <span className="flex items-center gap-1.5 text-[0.75em] text-muted-foreground max-md:flex-col max-md:items-start max-md:gap-0.5">
+            <bdi dir="ltr" className="font-mono max-md:max-w-full max-md:[overflow-wrap:anywhere]">{selectedId}</bdi>
             {detail?.department && (
               <>
-                <span className="text-faint">·</span>
-                <span className="truncate">{detail.department}</span>
+                <span className="text-faint max-md:hidden">·</span>
+                <span className="truncate max-md:whitespace-normal max-md:[overflow-wrap:anywhere]">{detail.department}</span>
               </>
             )}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          aria-label={t('application.employeeHeader.change', { defaultValue: 'Change' })}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-md border bg-surface px-3 text-sm font-medium text-primary-text hover:bg-surface-tinted pointer-coarse:min-h-11"
-        >
-          <Pencil className="h-3 w-3" />
-          {t('application.employeeHeader.change', { defaultValue: 'Change' })}
-        </button>
+        {onSelect && (
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            aria-label={t('application.employeeHeader.change', { defaultValue: 'Change' })}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border bg-surface px-3 text-sm font-medium text-primary-text hover:bg-surface-tinted pointer-coarse:min-h-11 max-md:col-span-2 max-md:min-h-11 max-md:justify-self-start"
+          >
+            <Pencil className="h-3 w-3 shrink-0" aria-hidden />
+            {t('application.employeeHeader.change', { defaultValue: 'Change' })}
+          </button>
+        )}
       </div>
     </div>
   )

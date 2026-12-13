@@ -2992,6 +2992,15 @@ input[type="password"],
   :root { --mobile-dock-clearance: var(--mobile-dock-h); }
 }
 
+/* WebKit applies Latin tracking between joined Arabic glyphs. Scope the
+   correction to the phone UI, not printed documents or the desktop theme. */
+@media screen and (width < 48rem), screen and (max-width: 767px) {
+  :is(:lang(ar), [dir="rtl"]):not(:where(.statement-sheet *, .print-paper *, [dir="ltr"], body [dir="ltr"] *)) {
+    letter-spacing: normal;
+    text-transform: none;
+  }
+}
+
 button, a, [role="button"], [role="tab"] {
   -webkit-tap-highlight-color: transparent;
 }

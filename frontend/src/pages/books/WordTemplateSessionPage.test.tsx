@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import ar from '@/locales/ar.json'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { TemplateSessionRead } from '@/lib/api'
 import { WordTemplateSessionPage } from './WordTemplateSessionPage'
 
@@ -39,6 +39,13 @@ it('gates template Finish on a Word save, then installs it and returns to Record
   expect(await screen.findByText('books')).toBeVisible()
   expect(api.finishTemplateSession).toHaveBeenCalledWith(9)
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['word-templates'] })
+})
+it('lets the user return to records when a bookmarked template session has expired', async () => {
+  vi.spyOn(api, 'getTemplateSession').mockRejectedValue(new ApiError(404, 'TEMPLATE_SESSION_NOT_FOUND', 'stale session'))
+  setup()
+  expect(await screen.findByRole('alert')).toHaveTextContent(ar.books.word.templateSessionNotFound)
+  await userEvent.click(screen.getByRole('button', { name: ar.books.record.back }))
+  expect(await screen.findByText('books')).toBeVisible()
 })
 it('discards only after confirming the template-specific warning', async () => {
   const user = userEvent.setup()

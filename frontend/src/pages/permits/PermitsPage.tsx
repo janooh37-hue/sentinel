@@ -282,7 +282,14 @@ export function PermitsPage(): React.JSX.Element {
           <TabsContent value="security" className="mt-0">
             {isMobile ? (
               <>
-                {/* Mobile: single horizontal scrollable status strip + compact search/filter row so cards appear above the fold */}
+                <input
+                  className={`${fieldCls} mb-2.5 w-full min-w-0`}
+                  placeholder={t('permits.filters.search')}
+                  aria-label={t('permits.filters.search')}
+                  value={q}
+                  dir="auto"
+                  onChange={(e) => setQ(e.target.value || null)}
+                />
                 <PermitFilterBar
                   label={t('permits.statusFilters')}
                   tiles={statusTiles}
@@ -291,15 +298,7 @@ export function PermitsPage(): React.JSX.Element {
                   layout="strip"
                   className="mb-2.5"
                 />
-                <div className="mb-2.5 flex items-center gap-2">
-                  <input
-                    className={`${fieldCls} min-w-0 flex-1`}
-                    placeholder={t('permits.filters.search')}
-                    aria-label={t('permits.filters.search')}
-                    value={q}
-                    dir="auto"
-                    onChange={(e) => setQ(e.target.value || null)}
-                  />
+                <div className="mb-2.5 flex flex-wrap items-center gap-2">
                   <FilterSheet
                     title={t('leaves.filters.title')}
                     triggerLabel={t('leaves.filters.button')}
@@ -324,7 +323,7 @@ export function PermitsPage(): React.JSX.Element {
                           {t('permits.filters.state')}
                         </span>
                         <select
-                          className={`${fieldCls} w-full`}
+                          className={`${fieldCls} w-full min-w-0`}
                           value={state}
                           onChange={(e) => setState(e.target.value || null)}
                           aria-label={t('permits.filters.state')}
@@ -341,7 +340,7 @@ export function PermitsPage(): React.JSX.Element {
                           {t('permits.filters.zone')}
                         </span>
                         <select
-                          className={`${fieldCls} w-full`}
+                          className={`${fieldCls} w-full min-w-0`}
                           value={zone}
                           onChange={(e) => setZone(e.target.value || null)}
                           aria-label={t('permits.filters.zone')}
@@ -362,7 +361,7 @@ export function PermitsPage(): React.JSX.Element {
                           tiles={zoneTiles}
                           value={zone}
                           onSelect={setZone}
-                          className="grid-cols-3"
+                          className="grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))]"
                         />
                       </div>
                     </div>
@@ -377,19 +376,18 @@ export function PermitsPage(): React.JSX.Element {
                   >
                     <Printer className="h-4 w-4" aria-hidden />
                   </Button>
-                  {canCreate && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-11 shrink-0 px-3"
-                      aria-label={t('permits.new')}
-                      onClick={openNew}
-                    >
-                      <Plus className="h-4 w-4 sm:me-1.5" aria-hidden />
-                      <span className="sr-only sm:not-sr-only">{t('permits.new')}</span>
-                    </Button>
-                  )}
                 </div>
+                {canCreate && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="mb-2.5 h-auto min-h-11 max-w-full whitespace-normal py-2 leading-snug"
+                    onClick={openNew}
+                  >
+                    <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                    {t('permits.new')}
+                  </Button>
+                )}
               </>
             ) : (
               <>
@@ -722,14 +720,14 @@ function PermitCard({
       onClick={onOpen}
       {...prefetch}
       className={cn(
-        'flex min-h-11 w-full flex-col gap-2 rounded-xl border border-border bg-surface p-3.5 text-start transition-colors',
+        'flex min-h-11 w-full min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-3.5 text-start transition-colors',
         'hover:border-border-strong motion-reduce:transition-none',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
         highlighted && 'bg-accent-soft',
       )}
     >
-      <span className="flex items-center justify-between gap-2">
-        <span dir="ltr" className="font-mono text-xs">
+      <span className="flex flex-wrap items-center justify-between gap-2">
+        <span dir="ltr" className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]">
           {row.permit_no ?? `#${row.id}`}
           {row.has_document && (
             <Paperclip className="ms-1.5 inline h-3 w-3 align-middle text-muted-foreground" aria-label={t('permits.paper.attached')} />
@@ -737,7 +735,7 @@ function PermitCard({
         </span>
         <Badge tone={statusTone(row.derived_status)}>{t(`permits.status.${row.derived_status}`)}</Badge>
       </span>
-      <span className="truncate font-medium">
+      <span className="font-medium [overflow-wrap:anywhere]">
         <bdi>{row.company}</bdi>
       </span>
       <PermitAccessBadge accessAreas={row.access_areas} zones={row.zones} square />

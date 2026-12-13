@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -45,7 +45,7 @@ function openTools(): void {
 
 function enterEditMode(slotLabel: string): void {
   openTools()
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit dock' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit' }))
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('button', { name: slotLabel }))
 }
 
@@ -71,7 +71,7 @@ describe('BottomTabBar', () => {
     renderDock()
 
     const navigation = screen.getByRole('navigation', { name: 'Menu' })
-    for (const label of ['Dashboard', 'Employees', 'Services', 'Records']) {
+    for (const label of ['Home', 'Staff', 'Services', 'Records']) {
       expect(within(navigation).getByRole('link', { name: label })).toBeInTheDocument()
     }
     expect(within(navigation).getByRole('button', { name: 'More' })).toBeInTheDocument()
@@ -87,9 +87,9 @@ describe('BottomTabBar', () => {
 
     const navigation = screen.getByRole('navigation', { name: 'Menu' })
     expect(within(navigation).getAllByRole('link')).toHaveLength(1)
-    expect(within(navigation).getByRole('link', { name: 'Dashboard' })).toBeVisible()
+    expect(within(navigation).getByRole('link', { name: 'Home' })).toBeVisible()
     expect(within(navigation).getByRole('button', { name: 'More' })).toBeInTheDocument()
-    for (const denied of ['Employees', 'Services', 'Records']) {
+    for (const denied of ['Staff', 'Services', 'Records']) {
       expect(within(navigation).queryByRole('link', { name: denied })).not.toBeInTheDocument()
     }
   })
@@ -140,7 +140,7 @@ describe('BottomTabBar', () => {
     mockApprovalSummary.mockReturnValue({ can_view_sent: false, available_received_kinds: [] })
     renderDock()
 
-    enterEditMode('Dashboard')
+    enterEditMode('Home')
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).queryByRole('button', { name: 'Approvals' })).not.toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: 'Signed copies due' })).not.toBeInTheDocument()
@@ -156,7 +156,7 @@ describe('BottomTabBar', () => {
     mockApprovalSummary.mockReturnValue({ can_view_sent: false, available_received_kinds: ['reviewer'] })
     renderDock()
 
-    enterEditMode('Dashboard')
+    enterEditMode('Home')
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Approvals' })).toBeInTheDocument()
   })
 
@@ -205,7 +205,7 @@ describe('BottomTabBar', () => {
   it('places a waiting signal into the held slot and shows its live badge', () => {
     renderDock()
 
-    enterEditMode('Employees')
+    enterEditMode('Staff')
     const dialog = screen.getByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approvals' }))
 
@@ -218,13 +218,26 @@ describe('BottomTabBar', () => {
     expect(within(navigation).getByText('4')).toBeInTheDocument()
   })
 
-  it('closes customization when Done is tapped', () => {
+  it('resets the selected slot without taking over the other dock controls', () => {
+    localStorage.setItem(
+      NAV_SLOTS_STORAGE_KEY,
+      JSON.stringify({ v: 1, ids: ['sec:/', 'sig:approvals', 'sec:/services', 'sec:/books'] }),
+    )
     renderDock()
 
-    enterEditMode('Employees')
+    enterEditMode('Approvals')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset slot' }))
+    expect(within(screen.getByRole('navigation')).getByRole('button', { name: 'Staff', pressed: true })).toBeVisible()
+  })
+
+  it('closes customization and restores focus to More when Done is tapped', async () => {
+    renderDock()
+
+    enterEditMode('Staff')
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More' })).toHaveFocus())
   })
 })
 
@@ -244,8 +257,9 @@ it('locks main/PTR scrolling while More is open, allows dock edits, and restores
     openTools()
     expect(main.style.overflow).toBe('hidden')
     expect(scroller.style.overflow).toBe('hidden')
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit dock' }))
-    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Employees' }))
+    expect(main).toHaveAttribute('inert')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit' }))
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Staff' }))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     const header = screen.getByRole('dialog').querySelector('header')!
     fireEvent.touchStart(header, { touches: [{ identifier: 1, clientX: 100, clientY: 100 }] })
@@ -253,6 +267,7 @@ it('locks main/PTR scrolling while More is open, allows dock edits, and restores
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(main.style.overflow).toBe('auto')
     expect(scroller.style.overflow).toBe('scroll')
+    expect(main).not.toHaveAttribute('inert')
     expect(document.body.style.overflow).toBe(originalBodyOverflow)
   } finally { main.remove() }
 })
