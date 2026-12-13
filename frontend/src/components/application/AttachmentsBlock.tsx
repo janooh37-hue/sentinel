@@ -302,7 +302,7 @@ function SlotRow({
     <div
       data-testid={testId}
       className={[
-        'flex items-center gap-2.5 rounded-lg border bg-surface px-3 py-2.5',
+        'flex items-center gap-2.5 rounded-lg border bg-surface px-3 py-2.5 max-md:flex-wrap max-md:wrap-anywhere',
         filled ? 'border-solid border-border' : 'border-dashed border-border-strong',
       ].join(' ')}
     >
@@ -370,7 +370,7 @@ function SlotRow({
           <X className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
         </Button>
       ) : (
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5 max-md:basis-full max-md:flex-wrap max-md:[&>button]:h-auto max-md:[&>button]:min-h-[44px] max-md:[&>button]:min-w-[44px] max-md:[&>button]:max-w-full max-md:[&>button]:whitespace-normal">
           <input
             ref={inputRef}
             type="file"

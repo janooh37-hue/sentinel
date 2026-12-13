@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -28,6 +29,7 @@ vi.mock('@/lib/useCapabilities', () => ({
   }),
 }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => capabilityState.mobile }))
+vi.mock('@/lib/clipboard', () => ({ copyToClipboard: vi.fn() }))
 vi.mock('@/lib/applicationFormSchema', () => ({ buildZodSchema: () => z.object({}).passthrough() }))
 vi.mock('@/components/application/TemplateForm', () => ({
   TemplateForm: ({ isClassificationAllowed, schema, onClassificationChange, form }: {
@@ -74,6 +76,10 @@ import { FormProvider, useFormContext, type UseFormReturn } from 'react-hook-for
 import { ApplicationPage } from './ApplicationPage'
 import type { SessionUser } from '@/lib/api'
 import { AuthContext, type AuthContextValue } from '@/lib/authContext'
+import { copyToClipboard } from '@/lib/clipboard'
+import i18n from '@/lib/i18n'
+import { toast } from '@/lib/toast'
+import ar from '@/locales/ar.json'
 
 
 function TestFormValues() {
@@ -250,15 +256,68 @@ describe('ApplicationPage service permissions', () => {
     expect(screen.queryByText('General Book')).not.toBeInTheDocument()
   })
 
-  it.each([false, true])('shows the fleet reporter only the Report tile (mobile=%s)', (mobile) => {
-    capabilityState.mobile = mobile
+  it('shows the fleet reporter only the Report tile on desktop', () => {
     capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.General Book', 'books.service.Report', 'books.service.Vehicle Fines'])
     renderPage('/services', 'fleet_reporter')
-    const tiles = screen.getAllByRole('button')
-    expect(tiles).toHaveLength(1)
-    expect(tiles[0]).toHaveTextContent('Report')
-    expect(tiles[0]).toHaveProperty('disabled', mobile)
+    const report = screen.getByRole('button', { name: /^Report/ })
+    expect(report).toBeEnabled()
     expect(screen.queryByText('General Book')).not.toBeInTheDocument()
+  })
+
+  it('explains the PC requirement when copy is unavailable on the phone', () => {
+    capabilityState.mobile = true
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.Report'])
+    renderPage('/services', 'fleet_reporter')
+    expect(screen.getByRole('heading', { name: 'Report' })).toBeVisible()
+    expect(screen.getByText(/open Services on a PC with Microsoft Word/)).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('hands off only the authorized report URL on the phone, without query or fragment', async () => {
+    capabilityState.mobile = true
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.Report', 'books.service.General Book'])
+    const user = userEvent.setup()
+    const success = vi.spyOn(toast, 'success').mockImplementation(() => 'copied')
+    vi.mocked(copyToClipboard).mockResolvedValue(true)
+    try {
+      renderPage('/services/report?revise=5#private', 'fleet_reporter')
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Copy report link' }))
+      expect(copyToClipboard).toHaveBeenCalledWith(`${window.location.origin}/services/report`)
+      await waitFor(() => expect(success).toHaveBeenCalledWith('Report link copied.'))
+      expect(api.createWordBook).not.toHaveBeenCalled()
+    } finally {
+      success.mockRestore()
+    }
+  })
+
+  it('reports clipboard failure in Arabic and leaves the desktop instructions visible', async () => {
+    capabilityState.mobile = true
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.Report'])
+    const user = userEvent.setup()
+    const failure = vi.spyOn(toast, 'error').mockImplementation(() => 'failed')
+    vi.mocked(copyToClipboard).mockResolvedValue(false)
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage('ar')
+    try {
+      renderPage('/services', 'fleet_reporter')
+      await user.click(screen.getByRole('button', { name: ar.application.fleetReporter.copyReportLink }))
+      await waitFor(() => expect(failure).toHaveBeenCalledWith(ar.common.copyFailed))
+      expect(screen.getByText(ar.application.fleetReporter.desktopHandoff)).toBeVisible()
+    } finally {
+      failure.mockRestore()
+      cleanup()
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('does not offer a report handoff when report creation is denied', () => {
+    capabilityState.mobile = true
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.General Book'])
+    userEvent.setup()
+    renderPage('/services/report', 'fleet_reporter')
+    expect(screen.queryByRole('heading', { name: 'Report' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy report link' })).not.toBeInTheDocument()
   })
 
   it.each([false, true])('keeps the inmate violations and Report tiles unchanged (mobile=%s)', (mobile) => {

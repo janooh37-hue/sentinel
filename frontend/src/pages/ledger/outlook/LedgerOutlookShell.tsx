@@ -30,6 +30,7 @@ import { ArrowLeft, FolderOpen, SquarePen, Users, X } from 'lucide-react'
 
 import { api } from '@/lib/api'
 import type { LedgerEntryRead, LedgerListItem, LedgerSearchResponse } from '@/lib/api'
+import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -427,7 +428,10 @@ export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellP
       try {
         await api.deleteLedgerEntry(p.id)
       } finally {
-        await queryClient.invalidateQueries({ queryKey: ['ledger'] })
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['ledger'] }),
+          queryClient.invalidateQueries({ queryKey: ledgerUnreadCountKey }),
+        ])
       }
     },
     notify: ({ pending, onUndo }) => {

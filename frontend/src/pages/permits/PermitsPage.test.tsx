@@ -340,6 +340,22 @@ describe('PermitsPage', () => {
     expect(await screen.findByRole('dialog', { name: /PMT-0001/ })).toBeInTheDocument()
   })
 
+  it('keeps mobile search, filter count and creation usable together', async () => {
+    mobileState.value = true
+    const user = userEvent.setup()
+    const query = 'SYNTHETIC-COMPANY-REFERENCE-2026-1234567890'
+    renderPage(['/permits?zone=green'])
+    const search = screen.getByRole('textbox', { name: /search/i })
+    await user.type(search, query)
+    expect(search).toHaveFocus()
+    expect(search).toHaveValue(query)
+    expect(within(screen.getByRole('button', { name: /filters/i })).getByText('1')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: /new permit/i }))
+    expect(await screen.findByRole('button', { name: 'Mock issue' })).toBeVisible()
+    expect(screen.getByTestId('location')).toHaveTextContent(`q=${query}`)
+  })
+
   it('after issuing a permit, lands on its preview with the filters cleared, before the list has it', async () => {
     const user = userEvent.setup()
     const success = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-1')

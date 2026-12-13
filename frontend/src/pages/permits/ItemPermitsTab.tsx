@@ -180,6 +180,14 @@ export function ItemPermitsTab(): React.JSX.Element {
     <>
       {isMobile ? (
         <>
+          <input
+            className={`${searchCls} mb-2.5 w-full`}
+            placeholder={t('permits.items.search')}
+            aria-label={t('permits.items.search')}
+            value={q}
+            dir="auto"
+            onChange={(e) => setQ(e.target.value || null)}
+          />
           <PermitFilterBar
             label={t('permits.items.approvalFilters')}
             tiles={tiles}
@@ -189,15 +197,7 @@ export function ItemPermitsTab(): React.JSX.Element {
             className="mb-2.5"
           />
 
-          <div className="mb-2.5 flex items-center gap-2">
-            <input
-              className="h-11 min-w-0 flex-1 rounded-md border border-input bg-surface px-2.5 text-sm text-foreground transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none"
-              placeholder={t('permits.items.search')}
-              aria-label={t('permits.items.search')}
-              value={q}
-              dir="auto"
-              onChange={(e) => setQ(e.target.value || null)}
-            />
+          <div className="mb-2.5 flex flex-wrap items-center gap-2">
             <FilterSheet
               title={t('leaves.filters.title')}
               triggerLabel={t('leaves.filters.button')}
@@ -220,7 +220,7 @@ export function ItemPermitsTab(): React.JSX.Element {
                     aria-label={t('permits.filters.zone')}
                     value={zone ?? ''}
                     onChange={(event) => setZone(event.target.value || null)}
-                    className="h-11 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-foreground"
+                    className="h-11 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-foreground"
                   >
                     <option value="">{t('permits.filters.all')}</option>
                     {(['red', 'green', 'work_residence'] as const).map((option) => (
@@ -242,19 +242,18 @@ export function ItemPermitsTab(): React.JSX.Element {
                 </div>
               </div>
             </FilterSheet>
-            {canCreate && (
-              <Button
-                type="button"
-                size="sm"
-                className="h-11 shrink-0 px-3"
-                aria-label={t('permits.items.new')}
-                onClick={openNew}
-              >
-                <Plus className="h-4 w-4 sm:me-1.5" aria-hidden />
-                <span className="sr-only sm:not-sr-only">{t('permits.items.new')}</span>
-              </Button>
-            )}
           </div>
+          {canCreate && (
+            <Button
+              type="button"
+              size="sm"
+              className="mb-2.5 h-auto min-h-11 max-w-full whitespace-normal py-2 leading-snug"
+              onClick={openNew}
+            >
+              <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              {t('permits.items.new')}
+            </Button>
+          )}
         </>
       ) : (
         <>
@@ -588,7 +587,7 @@ function ItemPermitCard({
         {row.book_id && <ApprovalBadge row={row} />}
       </div>
       <div className="flex min-w-0 flex-col">
-        <span className="truncate text-sm font-medium">
+        <span className="text-sm font-medium [overflow-wrap:anywhere]">
           <bdi>{employeeName(row, i18n.language)}</bdi>
         </span>
         <span className="self-start font-mono text-xs text-muted-foreground" dir="ltr">
