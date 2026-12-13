@@ -13,6 +13,7 @@ import { MovementDetailDialog, MovementRow } from './components/MovementRow'
 import { StoreQueryState } from './StoreQueryState'
 import { StoreShell } from './StoreShell'
 import { storeKeys } from './storeUtils'
+import { useCompactStore } from './useCompactStore'
 
 const KINDS = ['all', 'in', 'out', 'disposed'] as const
 // Native date fields carry an intrinsic width in WebKit. Size the box, not
@@ -22,6 +23,7 @@ const DATE_FIELD = 'block h-auto min-h-11 min-w-0 appearance-none px-2 py-[8px] 
 export function StoreMovementsPage() {
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
+  const compact = useCompactStore()
   const [kind, setKind] = useState<(typeof KINDS)[number]>('all')
   const [search, setSearch] = useState('')
   const [from, setFrom] = useState('')
@@ -55,52 +57,71 @@ export function StoreMovementsPage() {
   const hasDates = Boolean(from || to)
   const filtered = kind !== 'all' || !!search.trim() || hasDates
   const emptyMessage = t(`assets.store.movements.${filtered ? 'empty' : 'trueEmpty'}`)
+  const dateLabel = compact
+    ? 'grid min-w-0 content-end gap-1 text-sm leading-tight [overflow-wrap:anywhere]'
+    : 'flex min-w-0 flex-col gap-1 text-sm'
   return <StoreShell title={t('assets.store.movements.title')} description={t('assets.store.movements.description')} actions={has('store.edit') ? (
-    <Link className={cn(buttonVariants(), 'h-auto min-h-[44px] whitespace-normal py-2 leading-tight')} to="/holdings/store?pick=1">
-      <ArrowUpFromLine aria-hidden className="size-4 shrink-0" />{t('assets.store.movements.handOut')}
+    <Link className={compact
+      ? cn(buttonVariants(), 'h-auto min-h-[44px] whitespace-normal py-2 leading-tight')
+      : buttonVariants({ className: 'min-h-11' })} to="/holdings/store?pick=1">
+      <ArrowUpFromLine aria-hidden className={compact ? 'size-4 shrink-0' : 'me-2 size-4'} />{t('assets.store.movements.handOut')}
     </Link>
   ) : undefined}>
-    <div className="@container">
-      <div className="store-movement-filters grid gap-2 @min-[37rem]:grid-cols-[minmax(0,1fr)_16rem]">
-        <div className="store-movement-kinds grid min-w-0 grid-cols-2 gap-1.5 @min-[18rem]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,1.05fr)] @min-[37rem]:flex">
-          {KINDS.map(value => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={kind === value}
-              onClick={() => setKind(value)}
-              className={cn(
-                'inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-[0.8125rem] leading-tight @min-[18rem]:@max-[22rem]:flex-col @min-[37rem]:gap-2 @min-[37rem]:px-3 @min-[37rem]:text-sm',
-                kind === value ? 'border-primary bg-primary/10 font-semibold text-primary-text' : 'border-border text-muted-foreground hover:bg-muted',
-              )}
-            >
-              <span className="min-w-0 text-balance [overflow-wrap:anywhere]">{t(`assets.store.movements.filter.${value}`)}</span>
-              <bdi dir="ltr" className="shrink-0 text-xs tabular-nums">{query.isSuccess ? counts[value] : '–'}</bdi>
-            </button>
-          ))}
+    <div className={compact ? '@container' : 'contents'}>
+      <div className={compact ? 'store-movement-filters grid gap-2 @min-[37rem]:grid-cols-[minmax(0,1fr)_16rem]' : 'contents'}>
+        <div className={compact ? 'contents' : 'flex flex-wrap items-center justify-between gap-3'}>
+          <div className={compact
+            ? 'store-movement-kinds grid min-w-0 grid-cols-2 gap-1.5 @min-[18rem]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,1.05fr)] @min-[37rem]:flex'
+            : 'flex flex-wrap gap-2'}>
+            {KINDS.map(value => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={kind === value}
+                onClick={() => setKind(value)}
+                className={cn(
+                  compact
+                    ? 'inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-[0.8125rem] leading-tight @min-[18rem]:@max-[22rem]:flex-col @min-[37rem]:gap-2 @min-[37rem]:px-3 @min-[37rem]:text-sm'
+                    : 'inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  kind === value ? 'border-primary bg-primary/10 font-semibold text-primary-text' : 'border-border text-muted-foreground hover:bg-muted',
+                )}
+              >
+                <span className={compact ? 'min-w-0 text-balance [overflow-wrap:anywhere]' : undefined}>{t(`assets.store.movements.filter.${value}`)}</span>
+                <bdi dir="ltr" className={cn('text-xs tabular-nums', compact && 'shrink-0')}>{query.isSuccess ? counts[value] : '–'}</bdi>
+              </button>
+            ))}
+          </div>
+          <label className={compact ? 'relative block min-w-0' : 'relative w-full sm:w-64'}>
+            <Search aria-hidden className={cn('pointer-events-none absolute start-3 size-4 text-muted-foreground', compact ? 'top-1/2 -translate-y-1/2' : 'top-3')} />
+            <span className="sr-only">{t('assets.store.movements.search')}</span>
+            <Input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t('assets.store.movements.search')} className="min-h-11 ps-9" />
+          </label>
         </div>
-        <label className="relative block min-w-0">
-          <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <span className="sr-only">{t('assets.store.movements.search')}</span>
-          <Input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t('assets.store.movements.search')} className="min-h-11 ps-9" />
-        </label>
 
-        <fieldset className="store-movement-dates col-span-full flex min-w-0 flex-col gap-1 @min-[33rem]:flex-row @min-[33rem]:items-end @min-[33rem]:gap-2">
-          <legend className="sr-only">{t('assets.store.movements.dateRange')}</legend>
-          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,calc(3.5rem+84px)),1fr))] gap-[8px] @min-[33rem]:w-80">
-            <label className="grid min-w-0 content-end gap-1 text-sm leading-tight [overflow-wrap:anywhere]">
+        <fieldset className={compact
+          ? 'store-movement-dates col-span-full flex min-w-0 flex-col gap-1 @min-[33rem]:flex-row @min-[33rem]:items-end @min-[33rem]:gap-2'
+          : 'mt-3 flex flex-wrap items-end gap-3'}>
+          <legend className={compact ? 'sr-only' : 'mb-2 text-sm font-medium'}>{t('assets.store.movements.dateRange')}</legend>
+          <div className={compact ? 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,calc(3.5rem+84px)),1fr))] gap-[8px] @min-[33rem]:w-80' : 'contents'}>
+            <label className={dateLabel}>
               {t('assets.store.movements.fromDate')}
-              <Input ref={fromInput} dir="ltr" type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)} className={cn(DATE_FIELD, from && 'border-primary')} />
+              <bdi dir="ltr" className={compact ? 'block min-w-0' : undefined}>
+                <Input ref={fromInput} dir={compact ? 'ltr' : undefined} type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)} className={compact ? cn(DATE_FIELD, from && 'border-primary') : 'min-h-11'} />
+              </bdi>
             </label>
-            <label className="grid min-w-0 content-end gap-1 text-sm leading-tight [overflow-wrap:anywhere]">
+            <label className={dateLabel}>
               {t('assets.store.movements.toDate')}
-              <Input dir="ltr" type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} className={cn(DATE_FIELD, to && 'border-primary')} />
+              <bdi dir="ltr" className={compact ? 'block min-w-0' : undefined}>
+                <Input dir={compact ? 'ltr' : undefined} type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} className={compact ? cn(DATE_FIELD, to && 'border-primary') : 'min-h-11'} />
+              </bdi>
             </label>
           </div>
-          {hasDates && (
-            <Button type="button" variant="ghost" className="h-auto min-h-[44px] self-start whitespace-normal py-2 text-primary-text underline @min-[33rem]:self-end" onClick={event => {
-              // The reset control disappears. Return keyboard focus without opening a touch picker.
-              if (event.detail === 0) fromInput.current?.focus({ preventScroll: true })
+          {(!compact || hasDates) && (
+            <Button type="button" variant="ghost" disabled={!hasDates} className={compact
+              ? 'h-auto min-h-[44px] self-start whitespace-normal py-2 text-primary-text underline @min-[33rem]:self-end'
+              : 'min-h-11'} onClick={event => {
+              // On phones the reset control disappears. Return keyboard focus without opening a touch picker.
+              if (compact && event.detail === 0) fromInput.current?.focus({ preventScroll: true })
               setFrom('')
               setTo('')
             }}>
@@ -112,7 +133,7 @@ export function StoreMovementsPage() {
     </div>
     <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{query.isSuccess && (resultCount ? <Trans i18nKey="assets.store.movements.recordCount" count={resultCount} components={{ count: <bdi dir="ltr" /> }} /> : emptyMessage)}</p>
     <StoreQueryState isPending={query.isPending} error={query.error} onRetry={() => { void query.refetch() }} isEmpty={groups.size === 0} emptyMessage={emptyMessage} emptyDescription={t(`assets.store.movements.${filtered ? 'filteredEmptyDescription' : 'trueEmptyDescription'}`)}>
-      {[...groups].map(([month, movements]) => <section key={month}><h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:tracking-normal"><bdi dir="ltr">{new Intl.DateTimeFormat(i18n.language, { month: 'long', year: 'numeric', numberingSystem: 'latn' }).format(new Date(`${month}-01T12:00:00`))}</bdi></h2><div className="overflow-hidden rounded-xl border border-border bg-card">{movements.map(movement => <MovementRow key={`${movement.kind}-${movement.id}`} movement={movement} onSelect={setSelected} />)}</div></section>)}
+      {[...groups].map(([month, movements]) => <section key={month}><h2 className={cn('mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:tracking-normal', !compact && 'mt-3')}><bdi dir="ltr">{new Intl.DateTimeFormat(i18n.language, { month: 'long', year: 'numeric', numberingSystem: compact ? 'latn' : undefined }).format(new Date(`${month}-01T12:00:00`))}</bdi></h2><div className="overflow-hidden rounded-xl border border-border bg-card">{movements.map(movement => <MovementRow key={`${movement.kind}-${movement.id}`} movement={movement} onSelect={setSelected} />)}</div></section>)}
     </StoreQueryState><MovementDetailDialog movement={selected} open={selected !== null} onOpenChange={open => { if (!open) setSelected(null) }} />
   </StoreShell>
 }

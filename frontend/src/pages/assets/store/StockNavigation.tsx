@@ -31,7 +31,7 @@ export function StockNavigation({ label, children, className }: { label: string;
   const { i18n } = useTranslation()
   useLayoutEffect(() => {
     reveal(nav.current?.querySelector('[aria-current="page"]') ?? null)
-  }, [pathname, search, i18n.language])
+  }, [pathname, search, i18n.language, className])
 
   return (
     <nav ref={nav} aria-label={label} onFocus={event => reveal(event.target)} onKeyDown={moveFocus}

@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router-dom'
 
 import { StockNavigation } from './StockNavigation'
+import { useCompactStore } from './useCompactStore'
 
 import { AssetsSectionTabs } from '../AssetsSectionTabs'
 import './StoreShell.css'
@@ -24,12 +25,12 @@ const STORE_TABS = [
   { to: '/holdings/store/disposals', key: 'disposals', end: false },
 ] as const
 
-export function StoreSubTabs(): React.JSX.Element {
+export function StoreSubTabs({ compact = false }: { compact?: boolean }): React.JSX.Element {
   const { t } = useTranslation()
   return (
     <StockNavigation
       label={t('assets.store.tabs.aria')}
-      className="store-sub-tabs min-w-0 overscroll-x-contain px-(--store-gutter) scroll-px-(--store-gutter) sm:px-(--store-gutter) max-md:gap-0 max-md:[&>a]:px-2.5 [&>a]:min-h-[44px] [&>a]:py-2 [&>a]:leading-tight"
+      className={compact ? 'store-sub-tabs min-w-0 overscroll-x-contain px-(--store-gutter) scroll-px-(--store-gutter) sm:px-(--store-gutter) max-md:gap-0 max-md:[&>a]:px-2.5 [&>a]:min-h-[44px] [&>a]:py-2 [&>a]:leading-tight' : undefined}
     >
       {STORE_TABS.map((tab) => (
         <NavLink key={tab.to} to={tab.to} end={tab.end}>
@@ -54,27 +55,37 @@ export function StoreShell({
   actions,
   children,
 }: StoreShellProps): React.JSX.Element {
+  const compact = useCompactStore()
   return (
-    <div className="store-shell flex min-w-0 flex-1 flex-col overflow-y-auto bg-background">
-      <section className="shrink-0 text-white md:pt-2 [&>nav]:px-(--store-gutter) sm:[&>nav]:px-(--store-gutter) md:[&>nav]:px-[max(2rem,var(--store-gutter))] [@media(pointer:coarse)_and_(max-height:500px)]:pt-0" style={{ background: 'var(--hero-grad)' }}>
+    <div className={`flex min-w-0 flex-1 flex-col bg-background ${compact ? 'store-shell overflow-y-auto' : 'overflow-auto'}`}>
+      <section
+        className={`shrink-0 text-white ${compact
+          ? '[&>nav]:px-(--store-gutter) sm:[&>nav]:px-(--store-gutter) md:[&>nav]:px-[max(2rem,var(--store-gutter))]'
+          : 'pt-1.5 md:pt-2'}`}
+        style={{ background: 'var(--hero-grad)' }}
+      >
         <AssetsSectionTabs />
       </section>
 
-      <StoreSubTabs />
+      <StoreSubTabs compact={compact} />
 
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-(--store-gutter) py-2 md:items-start md:gap-3 md:pt-4 [@media(pointer:coarse)_and_(max-height:500px)]:py-2">
+      <header className={`flex shrink-0 flex-wrap items-center justify-between gap-2 ${compact
+        ? 'px-(--store-gutter) py-2 md:items-start md:gap-3'
+        : 'px-3 pb-2 pt-2.5 sm:px-6 md:items-start md:gap-3 md:pt-4'}`}>
         <div className="min-w-0">
-          <h1 className="text-lg font-bold tracking-tight text-foreground [overflow-wrap:anywhere] rtl:tracking-normal md:text-[1.55em]">
+          <h1 className={`text-lg font-bold tracking-tight text-foreground rtl:tracking-normal md:text-[1.55em] ${compact ? '[overflow-wrap:anywhere]' : ''}`}>
             {title}
           </h1>
-          {description && (
-            <p className="mt-1 hidden text-[0.84em] text-muted-foreground md:block [@media(pointer:coarse)_and_(max-height:500px)]:hidden">{description}</p>
+          {description && !compact && (
+            <p className="mt-1 hidden text-[0.84em] text-muted-foreground md:block">{description}</p>
           )}
         </div>
         {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
       </header>
 
-      <div className="flex min-w-0 shrink-0 flex-col gap-3 px-(--store-gutter) pb-[max(2rem,var(--safe-bottom))] md:gap-4">{children}</div>
+      <div className={`flex shrink-0 flex-col gap-3 md:gap-4 ${compact
+        ? 'min-w-0 px-(--store-gutter) pb-[max(2rem,var(--safe-bottom))]'
+        : 'px-3 pb-8 sm:px-6'}`}>{children}</div>
     </div>
   )
 }
