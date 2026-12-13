@@ -1,7 +1,7 @@
 /**
  * Monthly time sheet — the A3 locked shell (UI spec §16).
  *
- * The page is an app shell, and the ONE thing that scrolls is the grid. Head,
+ * On desktop the page is an app shell, and the grid scrolls. Head,
  * toolbar, ribbon and notice line are fixed above it; the dock is fixed below
  * it. That shape exists for one reason: reaching the release actions must never
  * mean scrolling past 275 employees. Everything here follows from it —
@@ -26,7 +26,7 @@
  * all (a disabled control still answers Enter and Space — UI spec §14).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { CalendarClock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -47,6 +47,7 @@ import { cn } from '@/lib/utils'
 
 import { CodeRibbon } from './CodeRibbon'
 import { TimesheetDock } from './TimesheetDock'
+import { TimesheetPhone } from './TimesheetPhone'
 import { TimesheetGrid, TimesheetMasthead, type FillCell, type RosterEdit } from './TimesheetGrid'
 import { TimesheetNotice } from './TimesheetNotice'
 import { TimesheetGlance, type GlanceTab } from './TimesheetGlance'
@@ -115,7 +116,16 @@ const NO_ROWS: readonly TimesheetRow[] = []
  * The rail default is read at mount; after that the operator's own answer stands.
  */
 const NARROW = '(max-width: 1279px)'
-const PHONE = '(width < 48rem)'
+// Short, touch-primary landscape viewports also lack a workable grid.
+const PHONE_LAYOUT = '(width < 48rem), (orientation: landscape) and (max-height: 480px) and (pointer: coarse)'
+
+function subscribeToPhoneLayout(onChange: () => void): () => void {
+  const media = window.matchMedia(PHONE_LAYOUT)
+  media.addEventListener('change', onChange)
+  return () => media.removeEventListener('change', onChange)
+}
+
+const usesPhoneLayout = (): boolean => window.matchMedia(PHONE_LAYOUT).matches
 
 /**
  * The short structural pulse a filter match or a row jump lands with. Keyframed
@@ -133,9 +143,14 @@ export function TimesheetPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
   const canEdit = has('timesheet.edit')
+  // Phone editors own local drafts. Switch surfaces only after they close.
+  const [phoneEditing, setPhoneEditing] = useState(false)
+  const compact = useSyncExternalStore(subscribeToPhoneLayout, usesPhoneLayout, () => false)
+  const phone = compact || phoneEditing
 
   const [params, setParams] = useState<TimesheetParams>(() => ({ ...currentMonth(), sheet: 'main' }))
-  const [destination, setDestination] = useState<TimesheetParams | null>(null)
+  const [phoneDay, setPhoneDay] = useState(() => new Date().getDate())
+  const [destination, setDestination] = useState<{ params: TimesheetParams; day: number } | null>(null)
   const [ui, setUi] = useState<TimesheetUiState>({
     variant: 'attendance',
     brush: null,
@@ -225,7 +240,6 @@ export function TimesheetPage(): React.JSX.Element {
 
   const rows = grid.rows
   const [filter, setFilter] = useState<{ code: CodeSlug; index: number } | null>(null)
-  const bodyRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const dockRef = useRef<HTMLDivElement | null>(null)
   const filterCode = filter?.code ?? null
@@ -407,8 +421,9 @@ export function TimesheetPage(): React.JSX.Element {
     [catalog.data, crossRows, params.sheet, roster.draft, rows, ui.variant],
   )
 
-  function switchWorkbook(next: TimesheetParams): void {
+  function switchWorkbook(next: TimesheetParams, day: number): void {
     setParams(next)
+    setPhoneDay(day)
     setCorrections([])
     setRoster({ editing: false, draft: NO_DRAFT })
     setFilter(null)
@@ -416,15 +431,31 @@ export function TimesheetPage(): React.JSX.Element {
     setUi((prev) => ({ ...prev, panel: null, selected: null, brush: null, query: '' }))
   }
 
-  function requestWorkbook(next: TimesheetParams): void {
+  function requestWorkbook(next: TimesheetParams, day = phoneDay): void {
     if (rosterWrite.isPending) return
-    if (roster.draft.size > 0) setDestination(next)
-    else switchWorkbook(next)
+    if (roster.draft.size > 0) setDestination({ params: next, day })
+    else switchWorkbook(next, day)
   }
 
   function stepMonth(delta: -1 | 1): void {
     const next = new Date(params.year, params.month - 1 + delta, 1)
     requestWorkbook({ ...params, year: next.getFullYear(), month: next.getMonth() + 1 })
+  }
+
+  function selectDate(date: Date): void {
+    const year = date.getFullYear()
+    const month = date.getMonth() + 1
+    if (year === params.year && month === params.month) setPhoneDay(date.getDate())
+    else requestWorkbook({ ...params, year, month }, date.getDate())
+  }
+
+  function selectSheet(sheet: TimesheetSheet): void {
+    if (sheet !== params.sheet) requestWorkbook({ ...params, sheet })
+  }
+
+  function selectVariant(variant: TimesheetVariant): void {
+    setFilter(null)
+    setUi((prev) => ({ ...prev, variant, brush: null }))
   }
 
   const undo = useCallback(() => {
@@ -664,11 +695,6 @@ export function TimesheetPage(): React.JSX.Element {
   const onOpenChecks = useCallback(() => {
     setUi((prev) => ({ ...prev, panel: null }))
     setGlance({ tab: 'checks', collapsed: false })
-    // The phone can scroll its wrapped toolbar above the view. Bring the
-    // sheet body (and the newly expanded checks) up above the sticky dock.
-    if (window.matchMedia(PHONE).matches) {
-      bodyRef.current?.scrollIntoView({ block: 'start', inline: 'nearest' })
-    }
   }, [])
 
 
@@ -830,10 +856,10 @@ export function TimesheetPage(): React.JSX.Element {
       focusedFilterCode.current = null
       return
     }
-    if (focusedFilterCode.current === filterCode) return
+    if (phone || focusedFilterCode.current === filterCode) return
     focusedFilterCode.current = filterCode
     filterBarRef.current?.focus()
-  }, [filterCode])
+  }, [filterCode, phone])
 
   /**
    * ONE scroll owner on the page, and one cue at a time. The grid deliberately
@@ -861,7 +887,7 @@ export function TimesheetPage(): React.JSX.Element {
   }, [cue, currentFilterEmployeeId, ui.selected])
 
   useEffect(() => {
-    if (!scrollIntent) {
+    if (phone || !scrollIntent) {
       scrollTarget.current = null
       return
     }
@@ -891,7 +917,7 @@ export function TimesheetPage(): React.JSX.Element {
         behavior: reduced ? 'auto' : 'smooth',
       })
     }
-  }, [scrollIntent])
+  }, [phone, scrollIntent])
 
 
   /**
@@ -921,7 +947,7 @@ export function TimesheetPage(): React.JSX.Element {
   )
 
   const monthStamp = `${String(params.month).padStart(2, '0')} · ${params.year}`
-  const arabicMonth = new Intl.DateTimeFormat('ar', { month: 'long' }).format(
+  const arabicMonth = phone ? '' : new Intl.DateTimeFormat('ar', { month: 'long' }).format(
     new Date(params.year, params.month - 1, 1),
   )
   const hint = grid.closed
@@ -952,30 +978,97 @@ export function TimesheetPage(): React.JSX.Element {
     ? 'grid-cols-[minmax(0,1fr)_0px]'
     : glance.collapsed
       ? 'grid-cols-[minmax(0,1fr)_36px]'
-      : 'grid-cols-[minmax(0,1fr)_400px] max-md:grid-cols-[minmax(0,1fr)_min(400px,100%)]'
+      : 'grid-cols-[minmax(0,1fr)_400px]'
 
-  return (
-    <div
-      data-testid="timesheet-shell"
-      data-ts-density={ui.density}
-      className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background md:overflow-hidden"
-    >
-      {/* The Employees switcher, at the foot of the same navy band the other
-          three section pages carry. `shrink-0` because its sibling is a full
-          roster, and without it the band collapses to a few pixels. Compact by
-          design: this shell gets one screen, and the head below already names
-          the month, so the band holds nothing but the tabs.
-          `data-print-hide` because the paper is the sheet, not the screen — a
-          named `@page` turns any box left in flow beside it into a blank
-          sheet. */}
-      <section
-        data-print-hide
-        className="shrink-0 pt-3.5 text-white"
-        style={{ background: 'var(--hero-grad)' }}
-      >
-        <EmployeesSectionTabs attentionCount={attendance.attention} />
-      </section>
+  const tabs = (
+    <section data-print-hide className="shrink-0 pt-3.5 text-white" style={{ background: 'var(--hero-grad)' }}>
+      <EmployeesSectionTabs attentionCount={attendance.attention} />
+    </section>
+  )
+  const rosterEditor = workbook && roster.editing ? {
+    sheet: params.sheet,
+    staged: roster.draft.size,
+    pending: rosterWrite.isPending,
+    error: rosterError,
+    designations,
+    crossOffered: crossCandidates,
+    crossStaged: crossRows,
+    crossLoading: sibling.isPending,
+    crossFailed: sibling.isError,
+    onCrossRetry: sibling.refetch,
+    onStage: onAssignRoster,
+    onUnstage: onUnstageRoster,
+    onSave: onSaveRoster,
+    onCancel: onCancelRoster,
+  } : undefined
+  const checks = workbook ? {
+    blocking: grid.blocking,
+    warnings: grid.warnings,
+    joined: grid.joined,
+    leaving: grid.leaving,
+    removed: grid.removed,
+    rosterEmployeeIds,
+    year: params.year,
+    month: params.month,
+    closed: grid.closed,
+    postCount: grid.postCount,
+    rowCount: rows.length,
+    fixes,
+    canEdit,
+    onShowRow,
+    onAcknowledge,
+  } : undefined
+  const dock = workbook ? {
+    ref: dockRef,
+    grid: workbook,
+    rosterStaged: roster.draft.size > 0,
+    canEdit,
+    index: codeIndex,
+    filterDisabled: roster.editing,
+    ui,
+    onOpenPanel,
+    onFilterCode,
+    onSelect: onSelectRow,
+    onQuery,
+    onSetPostCount,
+    onDownload,
+    onEmployeeDownload,
+    onFillRedBlock,
+    onClose: onCloseMonth,
+    onReopen: onReopenMonth,
+  } : undefined
 
+  const surface = phone ? (
+    <TimesheetPhone
+      onEditingChange={setPhoneEditing}
+      tabs={tabs}
+      params={params}
+      variant={ui.variant}
+      day={phoneDay}
+      daysInMonth={workbook?.days_in_month ?? new Date(params.year, params.month, 0).getDate()}
+      rows={printedRows}
+      editable={editable}
+      unavailable={grid.isPending ? 'loading' : grid.isError ? 'error' : null}
+      dock={dock}
+      checks={checks}
+      roster={rosterEditor && { editor: rosterEditor, draft: roster.draft, rows: printedRows }}
+      canRoster={canRoster}
+      corrections={corrections.length}
+      filterCode={filterCode}
+      filteredEmployeeIds={filteredEmployeeIds}
+      onRetry={refetchGrid}
+      onDate={selectDate}
+      onSheet={selectSheet}
+      onVariant={selectVariant}
+      onEditRoster={onEditRoster}
+      onClearFilter={onClearFilter}
+      onSetCell={onSetCell}
+      onFill={onFill}
+      onUndo={undo}
+    />
+  ) : (
+    <>
+      {tabs}
       <div className="flex shrink-0 flex-col gap-2 px-4 pb-2 pt-3 md:px-6">
         <header className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
           <div className="min-w-0">
@@ -1051,13 +1144,8 @@ export function TimesheetPage(): React.JSX.Element {
           rowCount={workbook?.rows.length}
           daysInMonth={grid.daysInMonth}
           onStepMonth={stepMonth}
-          onSheetChange={(sheet) => {
-            if (sheet !== params.sheet) requestWorkbook({ ...params, sheet })
-          }}
-          onVariantChange={(variant) => {
-            setFilter(null)
-            setUi((prev) => ({ ...prev, variant, brush: null }))
-          }}
+          onSheetChange={selectSheet}
+          onVariantChange={selectVariant}
           onDensityChange={(density) => setUi((prev) => ({ ...prev, density }))}
         />
 
@@ -1120,11 +1208,9 @@ export function TimesheetPage(): React.JSX.Element {
           The tracks are the design's own numbers — 400px open, the 36px rail,
           and nothing at all while a bottom panel covers the grid — and
           `minmax(0, 1fr)` on the first is what stops the sheet's fixed
-          `inline-size` from blowing that track out. Desktop puts the grid and
-          checks into the remaining height; on phones the wrapped chrome can
-          use it all, so the body keeps a minimum and the shell can scroll. */}
+          `inline-size` from blowing that track out. The grid and checks use
+          the height remaining under the toolbar. */}
       <div
-        ref={bodyRef}
         data-testid="timesheet-body"
         className={cn('grid min-h-52 flex-1 grid-rows-[minmax(0,1fr)] px-4 md:min-h-0 md:px-6', sideTrack)}
       >
@@ -1141,24 +1227,7 @@ export function TimesheetPage(): React.JSX.Element {
               `shrink-0` — fixed furniture like the masthead, so entering the
               mode costs no scroll geometry and `timesheet-scroll` stays the one
               scroller on the page. */}
-          {workbook && roster.editing && (
-            <TimesheetRosterEditor
-              sheet={params.sheet}
-              staged={roster.draft.size}
-              pending={rosterWrite.isPending}
-              error={rosterError}
-              designations={designations}
-              crossOffered={crossCandidates}
-              crossStaged={crossRows}
-              crossLoading={sibling.isPending}
-              crossFailed={sibling.isError}
-              onCrossRetry={sibling.refetch}
-              onStage={onAssignRoster}
-              onUnstage={onUnstageRoster}
-              onSave={onSaveRoster}
-              onCancel={onCancelRoster}
-            />
-          )}
+          {rosterEditor && <TimesheetRosterEditor {...rosterEditor} />}
           {filter && currentFilterEmployeeId && filterMatches.length > 0 && (
             <TimesheetCodeFilterBar
               ref={filterBarRef}
@@ -1282,32 +1351,18 @@ export function TimesheetPage(): React.JSX.Element {
             card on purpose: it annotates the workbook rather than belonging to
             it, and it owns its own overflow so the sheet keeps the one
             scroller. */}
-        {workbook && <TimesheetGlance
+        {checks && <TimesheetGlance
+          {...checks}
           index={codeIndex}
           activeCode={filterCode}
-          blocking={grid.blocking}
-          warnings={grid.warnings}
-          joined={grid.joined}
-          leaving={grid.leaving}
-          removed={grid.removed}
-          rosterEmployeeIds={rosterEmployeeIds}
           tab={glance.tab}
           collapsed={glance.collapsed}
           dockOpen={dockOpen}
           filterDisabled={roster.editing}
-          year={params.year}
-          month={params.month}
           sheet={params.sheet}
-          closed={grid.closed}
-          postCount={grid.postCount}
-          rowCount={grid.rows.length}
-          fixes={fixes}
-          canEdit={canEdit}
           onTab={onGlanceTab}
           onCollapse={onGlanceCollapse}
           onFilterCode={onFilterCode}
-          onShowRow={onShowRow}
-          onAcknowledge={onAcknowledge}
         />}
       </div>
 
@@ -1315,27 +1370,21 @@ export function TimesheetPage(): React.JSX.Element {
           costs no layout shift and reaching a download costs no scrolling. Its
           four groups — contracted posts, codes, employee sheet, files and
           downloads — and its five panels are Task 9's `TimesheetDock`. */}
-      {workbook ? <TimesheetDock
-        ref={dockRef}
-        grid={workbook}
-        rosterStaged={roster.draft.size > 0}
-        canEdit={canEdit}
-        index={codeIndex}
-        filterDisabled={roster.editing}
-        ui={ui}
-        onOpenPanel={onOpenPanel}
-        onFilterCode={onFilterCode}
-        onSelect={onSelectRow}
-        onQuery={onQuery}
-        onSetPostCount={onSetPostCount}
-        onDownload={onDownload}
-        onEmployeeDownload={onEmployeeDownload}
-        onFillRedBlock={onFillRedBlock}
-        onClose={onCloseMonth}
-        onReopen={onReopenMonth}
-      /> : (
+      {dock ? <TimesheetDock {...dock} /> : (
         <div aria-hidden className="h-[54px] shrink-0 border-t border-border bg-surface" />
       )}
+    </>
+  )
+
+  return (
+    <div
+      data-testid="timesheet-shell"
+      data-ts-density={ui.density}
+      className={cn('flex min-h-0 flex-1 flex-col bg-background', phone
+        ? 'min-w-0 overflow-hidden'
+        : 'overflow-x-hidden overflow-y-auto md:overflow-hidden')}
+    >
+      {surface}
       <ConfirmDialog
         open={destination !== null}
         onOpenChange={(open) => { if (!open) setDestination(null) }}
@@ -1343,7 +1392,7 @@ export function TimesheetPage(): React.JSX.Element {
         description={t('timesheet.rosterEdit.discardDescription')}
         destructive
         confirmLabel={t('timesheet.rosterEdit.discard')}
-        onConfirm={() => { if (destination) switchWorkbook(destination) }}
+        onConfirm={() => { if (destination) switchWorkbook(destination.params, destination.day) }}
       />
     </div>
   )

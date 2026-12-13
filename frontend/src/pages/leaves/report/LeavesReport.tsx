@@ -5,13 +5,12 @@
  * or the printable report (ReportView).
  *
  * One state owner: the scope lives in `useLeaveReport`; this component adds
- * the table-presentation state (group / expandedId / profileEmployeeId) and
- * passes everything down — RegisterTable stays presentational.
+ * the table-presentation state (group / profileEmployeeId) and passes
+ * everything down — RegisterTable stays presentational.
  *
- * Deep-link: `openId` (from `?open=<id>`, wired by TabRecords) expands that
- * row and centers it once, then `onOpenConsumed` clears it upstream.
+ * The expanded row is shared with the phone drawer through `?open=<id>`.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -19,6 +18,7 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { FileText, List } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import type { LeaveListItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Skeleton, SkeletonRow } from '@/components/ui/skeleton'
 
@@ -41,15 +41,17 @@ const SCOPE_CHIP =
   'inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1 text-[0.75em] font-semibold text-primary transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none'
 
 interface LeavesReportProps {
-  /** Deep-link (`?open=<id>`): expand this row + scroll it into view once. */
-  openId?: number | null
-  /** Called once the deep-link has been consumed — clear it upstream. */
-  onOpenConsumed?: () => void
+  openId: number | null
+  onOpenChange: (id: number | null) => void
+  renderUnlistedRecord: (id: number) => React.JSX.Element
+  retainOpenDetail: boolean
 }
 
 export function LeavesReport({
-  openId = null,
-  onOpenConsumed,
+  openId,
+  onOpenChange,
+  renderUnlistedRecord,
+  retainOpenDetail,
 }: LeavesReportProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const location = useLocation()
@@ -65,10 +67,11 @@ export function LeavesReport({
   const { scope, setMonth, setEmployeeId, setKinds, setStatuses, setQ, sort, setSort } = report
 
   const [group, setGroup] = useState<GroupMode>('none')
-  const [expandedId, setExpandedId] = useState<number | null>(null)
+  const clickedRow = useRef<number | null>(null)
   const [profileEmployeeId, setProfileEmployeeId] = useState<string | null>(null)
   const [printing, setPrinting] = useState(false)
   const [view, setView] = useState<'register' | 'report'>('register')
+  const [lastDetail, setLastDetail] = useState<{ id: number; row: LeaveListItem | null } | null>(null)
   // Pre-activate the awaiting-return filter when navigating from the bell /
   // dashboard attention area (they pass `{ state: { awaitingReturn: true } }`).
   const [awaitingReturnOnly, setAwaitingReturnOnly] = useState(
@@ -78,23 +81,10 @@ export function LeavesReport({
   const locale = dateLocale(i18n.language)
   const currentMonthIndex = Number(report.today.slice(5, 7)) - 1
 
-  // Deep-link: expand + center the row once the data is in, then hand the
-  // token back so refresh/back-nav don't re-trigger it.
-  useEffect(() => {
-    if (openId === null || report.isPending || report.isError) return
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- URL-param hydration (the TabRecords pattern)
-    setExpandedId(openId)
-    const raf = requestAnimationFrame(() => {
-      document
-        .querySelector(`[data-leave-row-id="${openId}"]`)
-        ?.scrollIntoView({ block: 'center' })
-      // Consume INSIDE the frame callback: consuming synchronously would clear
-      // `openId` upstream, re-run this effect, and the cleanup would cancel
-      // this rAF before the scroll ever happened.
-      onOpenConsumed?.()
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [openId, report.isPending, report.isError, onOpenConsumed])
+  const handleExpand = (id: number | null): void => {
+    clickedRow.current = id
+    onOpenChange(id)
+  }
 
   // The sheet mounts on `beforeprint`, not in the button handler, so Ctrl+P and
   // the browser menu print it too, and a non-blocking `print()` can't unmount
@@ -146,7 +136,7 @@ export function LeavesReport({
   // UI-state only: collapsing the expansion keeps a deleted row from leaving
   // a stale `expandedId` behind, and RegisterTable's focus-return effect
   // hands focus back to the row's chevron after a decision.
-  const handleMutated = useCallback(() => setExpandedId(null), [setExpandedId])
+  const handleMutated = useCallback(() => onOpenChange(null), [onOpenChange])
 
   const clearScope = useCallback(() => {
     setMonth(null)
@@ -159,8 +149,8 @@ export function LeavesReport({
       const next = new URLSearchParams(previous)
       for (const key of ['status', 'on', 'end_from', 'end_to', 'from', 'to']) next.delete(key)
       return next
-    }, { replace: true })
-  }, [setMonth, setEmployeeId, setKinds, setStatuses, setQ, setSearchParams])
+    }, { replace: true, state: location.state })
+  }, [setMonth, setEmployeeId, setKinds, setStatuses, setQ, setSearchParams, location.state])
 
   // Awaiting-return filter is a computed display state, not a stored status, so
   // it cannot go through applyScope's statuses facet. Apply it as a post-filter
@@ -176,6 +166,47 @@ export function LeavesReport({
         : report.tableRows,
     [awaitingReturnOnly, report.tableRows, report.today],
   )
+
+  const selection = view === 'register' && !report.isPending && !report.isError ? openId : null
+  const previousDetail = lastDetail?.id === selection ? lastDetail : null
+  const selectedRow = selection === null ? undefined : visibleRows.find((row) => row.id === selection)
+  const inReport = selectedRow !== undefined || (selection !== null && report.all.some((row) => row.id === selection))
+  // A scoped result can omit an active inline row without the record being
+  // removed. Keep it in place until the edit ends, but not on access errors
+  // or when the record disappears from the unfiltered full register.
+  const retainedRow = retainOpenDetail && !selectedRow && (inReport || report.serverScoped)
+    ? previousDetail?.row ?? undefined
+    : undefined
+  const fallbackOpen = previousDetail?.row === null
+  const showDrawer = selection !== null && (
+    (retainOpenDetail && fallbackOpen) ||
+    (!inReport && !retainedRow && (report.isSettledSuccess || fallbackOpen))
+  )
+  const inlineRow = showDrawer ? undefined : selectedRow ?? retainedRow
+  if (selection !== null && (showDrawer || inlineRow)) {
+    const row = inlineRow ?? null
+    if (previousDetail?.row !== row) setLastDetail({ id: selection, row })
+  } else if (lastDetail !== null) {
+    setLastDetail(null)
+  }
+
+  const registerRows = useMemo(
+    () => retainedRow ? [...visibleRows, retainedRow] : visibleRows,
+    [visibleRows, retainedRow],
+  )
+  const expandedId = inlineRow?.id ?? null
+
+  // Center a shared/rotated selection when its actual row becomes available.
+  // Clicking an already visible row expands in place just as before.
+  useEffect(() => {
+    const fromRegister = clickedRow.current === expandedId
+    clickedRow.current = null
+    if (fromRegister || expandedId === null) return
+    const raf = requestAnimationFrame(() => {
+      document.querySelector(`[data-leave-row-id="${expandedId}"]`)?.scrollIntoView({ block: 'center' })
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [expandedId])
 
   const reportSeed: ReportSeed = {
     kinds: scope.kinds,
@@ -315,7 +346,7 @@ export function LeavesReport({
 
         {view === 'register' && (
           <RegisterTable
-            rows={visibleRows}
+            rows={registerRows}
             allRows={report.all}
             today={report.today}
             sort={sort}
@@ -328,7 +359,7 @@ export function LeavesReport({
             onQChange={setQ}
             onClearScope={clearScope}
             expandedId={expandedId}
-            onExpand={setExpandedId}
+            onExpand={handleExpand}
             profileEmployeeId={profileEmployeeId}
             onProfile={setProfileEmployeeId}
             onFilterEmployee={setEmployeeId}
@@ -337,6 +368,9 @@ export function LeavesReport({
         )}
       </div>
 
+      {/* Wait for a complete result before opening the fallback. Once it has
+          an active draft, keep it mounted even if that row enters the register. */}
+      {showDrawer && renderUnlistedRecord(selection)}
       {view === 'report' && <ReportView all={report.all} today={report.today} seed={reportSeed} />}
       {/* Ctrl+P from the register prints the report for its current filters. */}
       {view === 'register' && printing && (

@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, ApiError } from '@/lib/api'
 import type * as ApiModule from '@/lib/api'
@@ -10,8 +10,15 @@ import type { LeaveRead } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { TabRecords } from './TabRecords'
 
-const mobile = vi.hoisted(() => vi.fn(() => true))
-vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: mobile }))
+let compact: boolean
+beforeEach(() => {
+  compact = true
+  const matchMedia = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...matchMedia(query),
+    matches: compact && query === '(width < 48rem)',
+  }))
+})
 const granted = vi.hoisted(() => new Set(['leaves.view']))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => granted.has(cap), isLoading: false }),
@@ -60,7 +67,7 @@ function renderDrawer(submittedBy: string | null, status: LeaveRead['status'] = 
 }
 
 afterEach(async () => {
-  mobile.mockReturnValue(true)
+  vi.restoreAllMocks()
   vi.mocked(api.listLeaves).mockResolvedValue({ items: [], total: 0, limit: 500, offset: 0 })
   granted.delete('leaves.edit')
   granted.delete('leaves.delete')
@@ -72,7 +79,7 @@ describe('leave editor refresh', () => {
     ['mobile', 503], ['desktop', 503], ['mobile', 401], ['mobile', 403], ['mobile', 404], ['desktop', 403],
   ] as const)('protects a pending edit on %s when refresh returns %s', async (surface, status) => {
     const phone = surface === 'mobile'
-    mobile.mockReturnValue(phone)
+    compact = phone
     granted.add('leaves.edit')
     if (!phone) {
       vi.mocked(api.listLeaves).mockResolvedValue({

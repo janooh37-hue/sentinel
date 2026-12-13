@@ -1295,6 +1295,23 @@ test('Arabic phone lock ignores the saved stack layout and preserves an ordinary
   expect(backend.discardedBookIds).toEqual([])
 })
 
+for (const [from, to] of [[700, 1200], [1200, 700]] as const) {
+  test(`lock keeps the entered password when resizing from ${from} to ${to}`, async ({ page, backend }) => {
+    const locale = await prepareApp(page, backend, { viewport: { width: from, height: 850 } })
+    await page.clock.fastForward(IDLE_ADVANCE_MS)
+    const lock = lockDialog(page, locale)
+    const password = await typePassword(page)
+    await lock.getByRole('button', { name: 'Show password' }).click()
+    await page.setViewportSize({ width: to, height: 850 })
+    await expect(lock.locator('.phone-lock-screen')).toHaveCount(to < 768 ? 1 : 0)
+    await expect(password).toHaveValue(FIXTURE_PASSWORD)
+    await expect(password).toHaveAttribute('type', 'text')
+    await password.press('Enter')
+    await expect(lock).toBeHidden()
+    expect(backend.verifyRequests).toBe(1)
+  })
+}
+
 test.describe('phone lock with touch input', () => {
   test.use({ hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce' })
 
