@@ -247,9 +247,9 @@ passes nothing, and no placement class is an `md:` variant. Which bar renders is
   without a variant), is capped to the dynamic viewport and scrolls inside itself. No row can end up
   off-screen at 320px, landscape, or the largest Aa size.
 - **Touch targets:** on a coarse pointer every control in the panel is >= 44 x 44 CSS px: the lock-timer
-  steppers (`44px` columns), the lock-screen layout segments, the "Link this account" row and all full-width
-  rows. The timer and layout rows wrap their stepper under the label instead of overflowing at large text.
-  A mouse keeps the compact 28x30 / 36x30 widgets (pinned by the desktop assertion in `mobile-header.spec.ts`).
+  steppers (`44px` columns), the "Link this account" row and all full-width
+  rows. The timer stepper wraps under its label at large text.
+  A mouse keeps compact 28x30 timer controls.
 - `role="dialog"` + `aria-label="Account"`, `tabindex="-1"`. Focus moves into the dialog on open and returns
   to the avatar on Escape, an outside tap or an item (`usePopoverFocus` finds the trigger in the DOM, so it
   works when a tap — as in Safari — never focused the button); a tap that lands on another focusable control
@@ -349,41 +349,23 @@ as "nothing to show."
 - `gssg.locked` remains in `sessionStorage` so an in-app reload stays locked.
   Unlock and fresh login both refresh the activity deadline.
 
-**Frozen Desk visual language:**
+**Lock screen:**
 
 - A bold 24-hour clock uses the same aligned digits on Arabic and English
   screens, above the Gregorian and Umm al-Qura Hijri dates.
-- On phones an opaque landscape replaces the desktop layouts. It shows the
-  clock, local weather and account name, but no work summaries. Tap the
-  password field to open the keyboard. Turn the phone sideways to put the
-  clock beside the form.
-- Desktop keeps the centered unlock form over a blurred background. WebKit
-  and browsers without blur use an opaque backdrop to keep the page private.
-  Choose the desktop layout in the account menu.
-- All animation is gated by `prefers-reduced-motion: no-preference`.
-
-**Three per-account layouts:**
-
-1. **Command band** — clock above one horizontal operations rail, unlock
-   centered below.
-2. **Central stack** — the same hierarchy inside one large glass instrument
-   panel.
-3. **Briefing console** — clock and operational context share a compact
-   two-column console; unlock is centered beneath it, with the
-   approvals/inbox/expiry digest as a strip below the login.
-
-The layout choice is not made on the lock screen itself — it is a glyph
-segmented control (`LockLayoutControl`) grouped with the screen-lock timer in
-the account menu, persisted server-side on `User.lock_layout` (mirrors
-`idle_lock_seconds`) via `PATCH /auth/me/lock-layout`. The lock screen reads
-`SessionUser.lock_layout` once per mount; an unrecognized value falls back to
-Command band.
+- Phones show a desert horizon above the unlock form. Tap the password
+  field to open the keyboard. Turn the phone sideways to put the clock
+  beside the form.
+- Desktop has one panoramic mountain view, with weather and the clock
+  beside the unlock panel. Neither screen shows the page underneath.
 
 **Privacy-safe operational glance:**
 
-- Current and next shift details come from the viewer's authorized
-  `GET /workforce/dashboard/snapshot` scope, for aggregate readers with a
-  scope or employees with linked self access.
+- Both screens show the shift companies on duty now within the viewer's
+  workforce access. With self-only access, a linked employee sees only
+  their own company during its shift. Office hours, upcoming shifts and
+  individual start and end times are never shown. Without a current
+  company the row disappears.
 - Approvals, inbox, and expiry show aggregate counts only from already-cached
   React Query data. Names, subjects, record references, and notification
   details are never rendered on the lock screen.
@@ -401,7 +383,7 @@ Command band.
 - Root contract: `role="dialog"`, `aria-modal="true"`, localized `aria-label`,
   explicit `dir`, and password autofocus on desktop only.
 - Every icon-only control has an accessible name. Visible controls retain
-  keyboard focus rings; the layout switcher is a named `role="group"`.
+  keyboard focus rings.
 - English and Arabic keys are peers under `lockScreen`; no inline language
   ternaries or `defaultValue` fallbacks remain.
 
