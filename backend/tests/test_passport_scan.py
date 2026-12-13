@@ -1,8 +1,88 @@
+from unittest.mock import Mock
+
 import pytest
+from PIL import Image, ImageDraw, ImageFont
 
 from app.core.extraction import passport_scan as ps
-from app.core.extraction.ocr import OcrUnavailableError
-from app.core.extraction.types import DocType, ExtractedField, Extraction
+from app.core.extraction.ocr import OcrUnavailableError, tesseract_available
+from app.core.extraction.passport_mrz import extract_passport
+
+_VALID_TD3 = (
+    "P<AREEXAMPLEPASSPORTTESTDATA<<SYNTHETICNAME<\nE123456782ARE9001011M33010181234567891234564"
+)
+_BAD_TD3 = (
+    "P<AREEXAMPLE<<COVER<<<<<<<<<<<<<<<<<<<<<<<<<\nX7654321<5ARE9001011M3301018<<<<<<<<<<<<<<07"
+)
+
+
+@pytest.mark.parametrize(
+    "prefix", ["", f"COVER NOTES\n{_BAD_TD3}\nBIODATA\n"], ids=["single-pair", "cover-first"]
+)
+def test_extract_passport_checks_every_pair_even_with_a_fillerless_second_line(prefix):
+    extraction = extract_passport(prefix + _VALID_TD3)
+    assert extraction is not None
+    assert extraction.doc_type_confidence == pytest.approx(0.95)
+    number = extraction.field("passport_no")
+    assert number is not None and number.value == "E12345678"
+
+
+def _mixed_scan(tilt: int) -> Image.Image:
+    image = Image.new("L", (1480, 900), 217)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((32, 55, 735, 834), fill=255)
+    draw.rectangle((818, 340, 1450, 800), fill=249)
+    title = ImageFont.load_default(size=50)
+    label = ImageFont.load_default(size=24)
+    draw.text((86, 114), "TRANSMITTAL COVER", font=title, fill=0)
+    draw.text((86, 206), "Deliver to document control", font=label, fill=0)
+    draw.text((86, 695), "Batch reference EXAMPLE-2026-001", font=label, fill=0)
+    draw.text((86, 722), "Cover page only, retain with packet", font=label, fill=0)
+    draw.text((860, 371), "PASSPORT / SPECIMEN", font=label, fill=0)
+    draw.rectangle((865, 420, 1015, 648), fill=90)
+    draw.text((1040, 450), "Surname: TEST DATA", font=label, fill=0)
+    draw.text((1040, 482), "Name: SYNTHETIC", font=label, fill=0)
+
+    # Draw the synthetic zone using the font bundled with Pillow. Fixed pitch
+    # and baselines matter more than the host's installed document fonts.
+    mrz = ImageFont.load_default(size=20)
+    for baseline, line in zip((708, 732), _VALID_TD3.splitlines(), strict=True):
+        for j, char in enumerate(line):
+            draw.text((852 + (j + 0.5) * 13, baseline), char, font=mrz, fill=0, anchor="ms")
+
+    return image.rotate(tilt, Image.Resampling.BICUBIC, fillcolor=217) if tilt else image
+
+
+@pytest.mark.parametrize(
+    ("tilt", "rotation"), [(0, 0), (4, 90)], ids=["upright", "skewed-sideways"]
+)
+def test_real_tesseract_reads_small_biodata_zone_alongside_cover(tilt, rotation):
+    if not tesseract_available():
+        pytest.skip("requires Tesseract")
+
+    upright = _mixed_scan(tilt).convert("RGB")
+    assert next(ps.validated_mrz_texts(upright), None) == _VALID_TD3
+
+    scan = upright.transpose(Image.Transpose.ROTATE_90) if rotation else upright
+    candidate = ps.best_mrz([scan])
+    assert candidate is not None and candidate.valid
+    assert candidate.number == "E12345678"
+    assert candidate.rotation == rotation
+
+
+def test_validated_mrz_texts_rejects_bad_checksum(monkeypatch):
+    ocr = Mock(return_value=_BAD_TD3)
+    monkeypatch.setattr(ps, "ocr_mrz_pass", ocr)
+
+    assert list(ps.validated_mrz_texts(_mixed_scan(0))) == []
+    ocr.assert_called()
+
+
+def test_validated_mrz_texts_does_not_ocr_blank_page(monkeypatch):
+    ocr = Mock(side_effect=AssertionError("blank page must not reach OCR"))
+    monkeypatch.setattr(ps, "ocr_mrz_pass", ocr)
+
+    assert list(ps.validated_mrz_texts(Image.new("L", (1200, 900), 255))) == []
+    ocr.assert_not_called()
 
 
 class _FakeImg:
@@ -33,72 +113,66 @@ def test_ocr_mrz_pass_raises_when_tesseract_missing(monkeypatch):
         ps.ocr_mrz_pass(_FakeImg("x"))
 
 
-def _mrz_extraction(number: str, *, valid: bool) -> Extraction:
-    conf = 0.95 if valid else 0.55
-    return Extraction(
-        doc_type=DocType.PASSPORT,
-        doc_type_confidence=conf,
-        fields=[ExtractedField("passport_no", number, conf)],
-    )
-
-
-def _wire_scoring(monkeypatch, valid_tokens=None, structural_tokens=None):
-    """Make _orientations yield deterministic (deg, token) pairs, ocr_mrz_pass
-    echo the token, and extract_passport map tokens -> Extraction."""
-    valid_tokens = valid_tokens or set()
-    structural_tokens = structural_tokens or set()
-    monkeypatch.setattr(
-        ps, "_orientations", lambda page: [(deg, f"{page}:{deg}") for deg in (0, 90, 180, 270)]
-    )
-    monkeypatch.setattr(ps, "ocr_mrz_pass", lambda token: token)
-
-    def fake_extract(token: str):
-        if token in valid_tokens:
-            return _mrz_extraction("N1234567", valid=True)
-        if token in structural_tokens:
-            return _mrz_extraction("N7654321", valid=False)
-        return None
-
-    monkeypatch.setattr(ps, "extract_passport", fake_extract)
+def _stub_ocr(monkeypatch, read):
+    monkeypatch.setattr(ps, "_osd_rotation", lambda _: None)
+    monkeypatch.setattr(ps, "ocr_mrz_pass", read)
 
 
 def test_best_mrz_picks_biodata_page_over_cover(monkeypatch):
-    # cover page yields nothing; page 2 (index 1) has a valid MRZ upright.
-    _wire_scoring(monkeypatch, valid_tokens={"biodata:0"})
-    cand = ps.best_mrz(["cover", "biodata"])
-    assert cand is not None
-    assert cand.valid and cand.number == "N1234567"
-    assert cand.page_index == 1 and cand.rotation == 0
+    cover = Image.new("L", (16, 12), 255)
+    bio = Image.new("L", (16, 12), 128)
+    _stub_ocr(monkeypatch, lambda image: _VALID_TD3 if image.getpixel((0, 0)) == 128 else _BAD_TD3)
+
+    candidate = ps.best_mrz([cover, bio])
+
+    assert candidate is not None and candidate.valid
+    assert candidate.number == "E12345678"
+    assert candidate.page_index == 1 and candidate.rotation == 0
 
 
 def test_best_mrz_picks_correct_rotation(monkeypatch):
-    # only the 180°-rotated render of the single page yields a valid MRZ.
-    _wire_scoring(monkeypatch, valid_tokens={"page:180"})
-    cand = ps.best_mrz(["page"])
-    assert cand is not None and cand.valid and cand.rotation == 180
+    page = Image.new("L", (16, 12), 255)
+    page.putpixel((0, 0), 0)
+    _stub_ocr(
+        monkeypatch,
+        lambda image: (
+            _VALID_TD3 if image.getpixel((image.width - 1, image.height - 1)) == 0 else ""
+        ),
+    )
+
+    candidate = ps.best_mrz([page])
+    assert candidate is not None and candidate.valid and candidate.rotation == 180
+
+
+def test_best_mrz_keeps_whole_page_fallback_when_crop_checksum_fails(monkeypatch):
+    page = _mixed_scan(0)
+    _stub_ocr(monkeypatch, lambda image: _VALID_TD3 if image is page else _BAD_TD3)
+
+    candidate = ps.best_mrz([page])
+
+    assert candidate is not None and candidate.valid and candidate.number == "E12345678"
 
 
 def test_best_mrz_returns_structural_when_no_valid(monkeypatch):
-    _wire_scoring(monkeypatch, structural_tokens={"page:90"})
-    cand = ps.best_mrz(["page"])
-    assert cand is not None and not cand.valid
-    assert cand.confidence == pytest.approx(0.55) and cand.number == "N7654321"
+    _stub_ocr(monkeypatch, lambda _: _BAD_TD3)
+    candidate = ps.best_mrz([Image.new("L", (16, 12), 255)])
+
+    assert candidate is not None and not candidate.valid
+    assert candidate.confidence == pytest.approx(0.55) and candidate.number == "X7654321"
 
 
 def test_best_mrz_none_when_nothing_found(monkeypatch):
-    _wire_scoring(monkeypatch)
-    assert ps.best_mrz(["a", "b"]) is None
+    _stub_ocr(monkeypatch, lambda _: "")
+    assert ps.best_mrz([Image.new("L", (16, 12), 255)]) is None
 
 
 def test_best_mrz_reraises_ocr_unavailable(monkeypatch):
-    monkeypatch.setattr(ps, "_orientations", lambda page: [(0, page)])
-
     def boom(_):
         raise OcrUnavailableError("no tesseract")
 
-    monkeypatch.setattr(ps, "ocr_mrz_pass", boom)
+    _stub_ocr(monkeypatch, boom)
     with pytest.raises(OcrUnavailableError):
-        ps.best_mrz(["p"])
+        ps.best_mrz([Image.new("L", (16, 12), 255)])
 
 
 def test_best_printed_number_reraises_ocr_unavailable(monkeypatch):

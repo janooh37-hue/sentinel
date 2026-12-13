@@ -2,35 +2,55 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterator
+from itertools import chain
+from typing import TYPE_CHECKING
 
 from app.core.extraction.dates import parse_mrz_date
 from app.core.extraction.types import DocType, ExtractedField, Extraction
 
+if TYPE_CHECKING:
+    from mrz.checker.td3 import TD3CodeChecker
+
 log = logging.getLogger(__name__)
 _warned_missing_mrz = False
 
-# TD3 = two lines of exactly 44 chars from [A-Z0-9<]. Line 1 starts with P.
-_MRZ_CHARS = re.compile(r"^[A-Z0-9<]{30,44}$")
+# TD3 rows are exactly 44 characters. Keep shorter rows as layout hints for
+# classification, not as input to the checker.
+_TD3_COLUMNS = 44
+_MRZ_CHARS = re.compile(r"[A-Z0-9<]{30,44}")
+
+
+def _mrz_pairs(text: str) -> Iterator[tuple[str, str]]:
+    first: str | None = None
+    for raw in text.upper().splitlines():
+        line = raw.strip().replace(" ", "")
+        has_fill = "<" in line
+        if not _MRZ_CHARS.fullmatch(line) or (not has_fill and len(line) != _TD3_COLUMNS):
+            continue
+        if first is not None:
+            yield first, line
+        # Only the name row needs a filler/separator. The number row can be
+        # entirely occupied by real data and check digits.
+        first = line if line.startswith("P") and has_fill else None
 
 
 def find_mrz_lines(text: str) -> str | None:
-    """Return the 2-line TD3 MRZ block from noisy OCR text, or None."""
-    candidates = [
-        ln.strip().replace(" ", "")
-        for ln in text.upper().splitlines()
-        if _MRZ_CHARS.match(ln.strip().replace(" ", "")) and "<" in ln
-    ]
-    for i in range(len(candidates) - 1):
-        if candidates[i].startswith("P"):
-            return f"{candidates[i]}\n{candidates[i + 1]}"
-    return None
+    """Return the first structural MRZ hint for document classification."""
+    pair = next(_mrz_pairs(text), None)
+    return "\n".join(pair) if pair is not None else None
 
 
-def extract_passport(text: str) -> Extraction | None:
+def _checked_mrzs(text: str) -> Iterator[tuple[str, TD3CodeChecker]]:
     global _warned_missing_mrz
-    lines = find_mrz_lines(text)
-    if lines is None:
-        return None
+    candidates = (
+        f"{first}\n{second}"
+        for first, second in _mrz_pairs(text)
+        if len(first) == len(second) == _TD3_COLUMNS
+    )
+    first_candidate = next(candidates, None)
+    if first_candidate is None:
+        return
 
     try:
         from mrz.checker.td3 import TD3CodeChecker
@@ -41,15 +61,36 @@ def extract_passport(text: str) -> Extraction | None:
                 "Install mrz>=0.6.2 to enable passport number/expiry OCR."
             )
             _warned_missing_mrz = True
+        return
+
+    for lines in chain((first_candidate,), candidates):
+        try:
+            checker = TD3CodeChecker(lines)
+        except Exception:
+            continue
+        yield lines, checker
+
+
+def validated_td3_texts(text: str) -> Iterator[str]:
+    """Yield exact-length TD3 pairs that pass the existing checksums and field checks."""
+    for lines, checker in _checked_mrzs(text):
+        if checker:
+            yield lines
+
+
+def extract_passport(text: str) -> Extraction | None:
+    best: TD3CodeChecker | None = None
+    for _, checker in _checked_mrzs(text):
+        if checker:
+            best = checker
+            break
+        if best is None:
+            best = checker
+    if best is None:
         return None
 
-    try:
-        checker = TD3CodeChecker(lines)
-    except Exception:
-        return None
-    valid = bool(checker)
-    conf = 0.95 if valid else 0.55
-    f = checker.fields()
+    conf = 0.95 if best else 0.55
+    f = best.fields()
 
     expiry = parse_mrz_date(f.expiry_date)
     dob = parse_mrz_date(f.birth_date)

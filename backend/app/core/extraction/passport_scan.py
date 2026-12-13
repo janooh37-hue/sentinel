@@ -1,26 +1,21 @@
-"""Image-level passport MRZ extraction: rotation brute-force + per-page
-checksum scoring.
+"""Read a passport's MRZ across pages and rotations.
 
-Classical OCR of a passport fails on three fronts the office actually hits:
-non-upright pages, phone-photo/scan quality, and a cover page hiding the real
-bio-data page (page 2+ of a PDF/scan). This module rasterises each page,
-tries every 90° rotation, runs an MRZ-optimised Tesseract pass, and scores the
-result by the TD3 checksum — so the page and orientation that yield a valid MRZ
-are selected automatically. Fully offline; no new dependencies.
-
-Injectable seams for tests: ``ocr_mrz_pass``, ``extract_passport``,
-``extract_text``, ``_orientations`` are module-level names so tests can
-monkeypatch them without a real Tesseract.
+Find and OCR likely MRZ strips separately from surrounding cover sheets, labels
+and photos. Fall back to whole-page OCR and use the TD3 checksums, not crop
+geometry, to accept a number.
 """
 
 from __future__ import annotations
 
 import logging
+import math
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import islice
+from typing import cast
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from app.core.extraction.ocr import (
     OCR_GATE,
@@ -30,8 +25,9 @@ from app.core.extraction.ocr import (
     load_image,
     pdf_to_images,
 )
-from app.core.extraction.passport_mrz import extract_passport
+from app.core.extraction.passport_mrz import extract_passport, validated_td3_texts
 from app.core.extraction.passport_printed import extract_printed_passport_no
+from app.core.extraction.types import Extraction
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +40,17 @@ PASSPORT_DPI = 300
 _MRZ_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<"
 _MRZ_CONFIG = f"--psm 6 -c tessedit_char_whitelist={_MRZ_WHITELIST}"
 _ROTATIONS = (0, 90, 180, 270)
+
+# Geometry runs on a bounded preview; Tesseract reads crops from the original.
+_PREVIEW_EDGE = 900
+_MIN_STRIP_WIDTH = 104
+_MAX_STRIPS = 4
+_DESKEW_ANGLES = (0, -2, 2, -4, 4, -6, 6, -8, 8)
+_CELL_WIDTH = 4
+_EDGE_THRESHOLD = 20
+_EDGE_MASK = [0] * _EDGE_THRESHOLD + [255] * (256 - _EDGE_THRESHOLD)
+# Join nearby vertical ink edges across glyphs, but not spaced-out columns.
+_INK_RUN = re.compile(rb"\xff(?:\x00{0,2}\xff)*")
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,196 @@ def ocr_mrz_pass(image: Image.Image) -> str:
     pytesseract.pytesseract.tesseract_cmd = cmd
     with OCR_GATE:
         return pytesseract.image_to_string(image, lang="eng", config=_MRZ_CONFIG)  # type: ignore[no-any-return]
+
+
+@dataclass(slots=True)
+class _InkBand:
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+    @property
+    def width(self) -> int:
+        return self.right - self.left
+
+    @property
+    def height(self) -> int:
+        return self.bottom - self.top
+
+    @property
+    def center_y(self) -> float:
+        return (self.top + self.bottom) / 2
+
+
+def _ink_bands(edges: Image.Image) -> Iterator[_InkBand]:
+    mask = edges.reduce((_CELL_WIDTH, 1)).point(_EDGE_MASK)
+    stride, height = mask.size
+    width = edges.width
+    pixels = mask.tobytes()
+    active: list[_InkBand] = []
+    for y in range(height):
+        current: list[_InkBand] = []
+        offset = y * stride
+        for run in _INK_RUN.finditer(pixels, offset, offset + stride):
+            left = (run.start() - offset) * _CELL_WIDTH
+            right = min(width, (run.end() - offset) * _CELL_WIDTH)
+            if right - left < _MIN_STRIP_WIDTH:
+                continue
+            for i, band in enumerate(active):
+                overlap = min(right, band.right) - max(left, band.left)
+                if overlap >= 0.8 * max(right - left, band.width):
+                    active.pop(i)
+                    band.left = min(left, band.left)
+                    band.right = max(right, band.right)
+                    band.bottom = y + 1
+                    current.append(band)
+                    break
+            else:
+                current.append(_InkBand(left, y, right, y + 1))
+        for band in active:
+            if band.bottom == y:
+                # A glyph's crossbar can briefly break the horizontal ink run.
+                current.append(band)
+            elif 2 <= band.height <= band.width / 14:
+                yield band
+        active = current
+    for band in active:
+        if 2 <= band.height <= band.width / 14:
+            yield band
+
+
+@dataclass(frozen=True, slots=True)
+class _Strip:
+    x: float
+    y: float
+    width: float
+    height: float
+    cos: float
+    sin: float
+    score: float
+
+
+def _aligned_strips(edges: Image.Image, angle: int) -> Iterator[_Strip]:
+    aligned = edges.rotate(angle, Image.Resampling.BILINEAR) if angle else edges
+    bands = sorted(_ink_bands(aligned), key=lambda band: band.center_y)
+    cx, cy = edges.width / 2, edges.height / 2
+    radians = math.radians(angle)
+    cos, sin = math.cos(radians), math.sin(radians)
+
+    for i, upper in enumerate(bands):
+        # Both rows must look like aligned, equal-width lines of 44 glyphs.
+        pitch = upper.width / 44
+        upper_y = upper.center_y
+        for j in range(i + 1, len(bands)):
+            lower = bands[j]
+            step = (lower.center_y - upper_y) / pitch
+            if step > 4:
+                break
+            if step < 1 or lower.top < upper.bottom:
+                continue
+            mismatch = abs(upper.left - lower.left) + abs(upper.right - lower.right)
+            if mismatch > 4 * pitch:
+                continue
+            left, right = min(upper.left, lower.left), max(upper.right, lower.right)
+            x = (left + right) / 2 - cx
+            y = (upper.top + lower.bottom) / 2 - cy
+            score = (
+                (upper.height + lower.height) / (2 * pitch)
+                - mismatch / (4 * pitch)
+                - 0.15 * abs(step - 2)
+            )
+            # Map the center back into the unrotated preview. The crop will
+            # deskew just this rectangle, without rotating the full raster.
+            yield _Strip(
+                x=cx + cos * x - sin * y,
+                y=cy + sin * x + cos * y,
+                width=right - left + 3 * pitch,
+                height=lower.bottom - upper.top + 2 * pitch,
+                cos=cos,
+                sin=sin,
+                score=score,
+            )
+
+
+def _strip_image(image: Image.Image, preview: Image.Image, strip: _Strip) -> Image.Image:
+    sx, sy = image.width / preview.width, image.height / preview.height
+    # Aim for at least ~30 pixels per character cell, without OCRing a large page.
+    width = max(1400, min(1800, round(strip.width * sx)))
+    sample = strip.width / width
+    height = round(strip.height / sample)
+    a, b = strip.cos * sample, strip.sin * sample
+    x = strip.x - (a * width - b * height) / 2
+    y = strip.y - (b * width + a * height) / 2
+    return image.transform(
+        (width, height),
+        Image.Transform.AFFINE,
+        (a * sx, -b * sx, x * sx, b * sy, a * sy, y * sy),
+        Image.Resampling.BICUBIC,
+        fillcolor="white",
+    )
+
+
+def _mrz_crops(image: Image.Image) -> Iterator[Image.Image]:
+    scale = min(1.0, _PREVIEW_EDGE / max(image.size))
+    width, height = (max(1, round(axis * scale)) for axis in image.size)
+    if width < _MIN_STRIP_WIDTH:
+        return
+    preview = image if scale == 1 else image.resize((width, height), Image.Resampling.BOX)
+    if preview.mode != "L":
+        preview = preview.convert("L")
+    # Horizontal differences ignore wide solid regions such as a cover's
+    # shaded boxes; glyphs produce closely spaced vertical edges.
+    edges = ImageChops.difference(preview, ImageChops.offset(preview, 2))
+    _, peak = cast(tuple[int, int], edges.getextrema())  # L-mode has one channel.
+    if peak < _EDGE_THRESHOLD:
+        return
+    strips = sorted(
+        (strip for angle in _DESKEW_ANGLES for strip in _aligned_strips(edges, angle)),
+        key=lambda strip: strip.score,
+        reverse=True,
+    )
+    selected: list[_Strip] = []
+    for strip in strips:
+        # Neighboring angle estimates tend to find the same physical strip.
+        if any(
+            abs(strip.x - prior.x) + strip.width / 2 < 0.6 * prior.width
+            and abs(strip.y - prior.y) < min(strip.height, prior.height) / 2
+            for prior in selected
+        ):
+            continue
+        selected.append(strip)
+        yield _strip_image(image, preview, strip)
+        if len(selected) == _MAX_STRIPS:
+            return
+
+
+def _cropped_mrz_ocr(image: Image.Image) -> Iterator[str]:
+    for crop in _mrz_crops(image):
+        try:
+            yield ocr_mrz_pass(crop)
+        except OcrUnavailableError:
+            raise
+        except Exception:
+            log.debug("cropped MRZ OCR failed")
+
+
+def validated_mrz_texts(image: Image.Image) -> Iterator[str]:
+    """Yield checksum-valid TD3 pairs from localized strips of an oriented image.
+
+    Corrects small strip skew, but does not run OSD, try page rotations, or do
+    full-page OCR. No strip means no OCR.
+    """
+    for text in _cropped_mrz_ocr(image):
+        yield from validated_td3_texts(text)
+
+
+def _best_oriented_mrz(image: Image.Image) -> Extraction | None:
+    for text in _cropped_mrz_ocr(image):
+        candidate = extract_passport(text)
+        if candidate is not None and candidate.doc_type_confidence >= 0.9:
+            return candidate
+    return extract_passport(ocr_mrz_pass(image))
 
 
 def _osd_rotation(image: Image.Image) -> int | None:
@@ -130,13 +327,12 @@ def best_mrz(pages: list[Image.Image]) -> MrzCandidate | None:
     for idx, page in enumerate(pages):
         for rotation, img in _orientations(page):
             try:
-                text = ocr_mrz_pass(img)
+                extraction = _best_oriented_mrz(img)
             except OcrUnavailableError:
                 raise
             except Exception:
                 log.debug("mrz pass failed (page=%d rot=%d)", idx, rotation, exc_info=True)
                 continue
-            extraction = extract_passport(text)
             if extraction is None:
                 continue
             field = extraction.field("passport_no")
