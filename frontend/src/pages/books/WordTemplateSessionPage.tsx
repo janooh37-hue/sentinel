@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { WordSteps } from './WordSteps'
@@ -46,7 +46,8 @@ export function WordTemplateSessionPage(): React.JSX.Element {
     queryKey: ['word-template-session', id],
     queryFn: () => api.getTemplateSession(id),
     enabled: active,
-    refetchInterval: active ? 1000 : false,
+    refetchInterval: ({ state }) =>
+      !active || (state.error instanceof ApiError && state.error.code === 'TEMPLATE_SESSION_NOT_FOUND') ? false : 1000,
     retry: false,
   })
   const session = sessionQuery.data
@@ -58,7 +59,14 @@ export function WordTemplateSessionPage(): React.JSX.Element {
   } else if (lastPutAt && !saveHistory.times.includes(lastPutAt)) {
     setSaveHistory({ ...saveHistory, times: [...saveHistory.times, lastPutAt] })
   }
-  if (sessionQuery.error) return <p role="alert" className="p-3 text-destructive sm:p-6">{apiErrorMessage(sessionQuery.error)}</p>
+  if (sessionQuery.error) return (
+    <div className="space-y-3 p-3 sm:p-6">
+      <p role="alert" className="text-destructive-text">{apiErrorMessage(sessionQuery.error)}</p>
+      <Button variant="secondary" className="min-h-11" onClick={() => navigate('/books', { replace: true })}>
+        {t('books.record.back')}
+      </Button>
+    </div>
+  )
   if (!session) return <p className="p-3 text-muted-foreground sm:p-6">{t('common.loading')}</p>
   const busy = finishMutation.isPending || discardMutation.isPending
 
