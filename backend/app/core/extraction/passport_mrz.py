@@ -3,11 +3,13 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterator
+from functools import cache
 from itertools import chain
 from typing import TYPE_CHECKING
 
 from app.core.extraction.dates import parse_mrz_date
 from app.core.extraction.types import DocType, ExtractedField, Extraction
+from app.core.nationalities import nationality_by_code, resolve_country
 
 if TYPE_CHECKING:
     from mrz.checker.td3 import TD3CodeChecker
@@ -78,6 +80,41 @@ def validated_td3_texts(text: str) -> Iterator[str]:
             yield lines
 
 
+@cache
+def _country_labels() -> dict[str, str]:
+    """Resolve ICAO nationalities to the same labels as employee reports."""
+    from mrz.base.countries import english
+
+    # The MRZ library uses names such as "Arab Emirates" and "British"
+    # which are not employee aliases. Germany's ICAO code is D, not DEU.
+    codes = {
+        "ALA": "AX",
+        "ARE": "AE",
+        "BLM": "BL",
+        "CCK": "CC",
+        "D": "DE",
+        "DEU": "DE",
+        "FLK": "FK",
+        "GBR": "GB",
+        "LAO": "LA",
+        "MAF": "MF",
+        "REU": "RE",
+        "SXM": "SX",
+        "VAT": "VA",
+        "VGB": "VG",
+        "VIR": "VI",
+        "XXA": "XB",
+    }
+    labels = {}
+    for name, code in english.items():
+        if country := resolve_country(name):
+            labels[code] = country.label_en
+    for code, alpha2 in codes.items():
+        if country := nationality_by_code(alpha2):
+            labels[code] = country.label_en
+    return labels
+
+
 def extract_passport(text: str) -> Extraction | None:
     best: TD3CodeChecker | None = None
     for _, checker in _checked_mrzs(text):
@@ -102,8 +139,10 @@ def extract_passport(text: str) -> Extraction | None:
     fields = [
         ExtractedField("name_en", f"{given} {surname}".strip(), conf),
         ExtractedField("passport_no", doc_no, conf),
-        ExtractedField("nationality", f.nationality or "", conf),
     ]
+    # Omit unresolved codes rather than overwriting a known employee value.
+    if nationality := _country_labels().get(f.nationality):
+        fields.append(ExtractedField("nationality", nationality, conf))
     if dob:
         fields.append(ExtractedField("dob", dob.isoformat(), conf))
     if expiry:

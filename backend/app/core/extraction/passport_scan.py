@@ -223,17 +223,20 @@ def _strip_image(image: Image.Image, preview: Image.Image, strip: _Strip) -> Ima
     )
 
 
-def _mrz_crops(image: Image.Image) -> Iterator[Image.Image]:
-    scale = min(1.0, _PREVIEW_EDGE / max(image.size))
+def _strip_candidates(
+    image: Image.Image, edge: int, *, sideways: bool, generic: bool
+) -> Iterator[Image.Image]:
+    scale = min(1.0, edge / max(image.size))
     width, height = (max(1, round(axis * scale)) for axis in image.size)
-    if width < _MIN_STRIP_WIDTH:
+    if (height if sideways else width) < _MIN_STRIP_WIDTH:
         return
     preview = image if scale == 1 else image.resize((width, height), Image.Resampling.BOX)
     if preview.mode != "L":
         preview = preview.convert("L")
     # Horizontal differences ignore wide solid regions such as a cover's
     # shaded boxes; glyphs produce closely spaced vertical edges.
-    edges = ImageChops.difference(preview, ImageChops.offset(preview, 2))
+    oriented = preview.transpose(Image.Transpose.ROTATE_90) if sideways else preview
+    edges = ImageChops.difference(oriented, ImageChops.offset(oriented, 2))
     _, peak = cast(tuple[int, int], edges.getextrema())  # L-mode has one channel.
     if peak < _EDGE_THRESHOLD:
         return
@@ -244,6 +247,12 @@ def _mrz_crops(image: Image.Image) -> Iterator[Image.Image]:
     )
     selected: list[_Strip] = []
     for strip in strips:
+        # Generic scans include dense tables and forms. Avoid running the
+        # specialist on short labels or rows unlike a two-line TD3 zone.
+        if generic and (
+            strip.width < 0.3 * oriented.width or not 7 <= strip.width / strip.height <= 12
+        ):
+            continue
         # Neighboring angle estimates tend to find the same physical strip.
         if any(
             abs(strip.x - prior.x) + strip.width / 2 < 0.6 * prior.width
@@ -252,9 +261,30 @@ def _mrz_crops(image: Image.Image) -> Iterator[Image.Image]:
         ):
             continue
         selected.append(strip)
+        if sideways:
+            # Invert the preview's quarter turn; never rotate a full-size scan.
+            strip = _Strip(
+                width - strip.y,
+                strip.x,
+                strip.width,
+                strip.height,
+                -strip.sin,
+                strip.cos,
+                strip.score,
+            )
         yield _strip_image(image, preview, strip)
-        if len(selected) == _MAX_STRIPS:
-            return
+
+
+def _mrz_crops(
+    image: Image.Image, *, sideways: bool = False, generic: bool = False
+) -> Iterator[Image.Image]:
+    # Keep the vault's full search. For generic scans only try the strongest
+    # candidates on each axis. Coarser sampling joins widely spaced glyphs.
+    fine = _strip_candidates(image, _PREVIEW_EDGE, sideways=sideways, generic=generic)
+    yield from islice(fine, 2 if generic else _MAX_STRIPS)
+    if max(image.size) > _PREVIEW_EDGE // 2:
+        coarse = _strip_candidates(image, _PREVIEW_EDGE // 2, sideways=sideways, generic=generic)
+        yield from islice(coarse, 1)
 
 
 def _ocrb_pass(crop: Image.Image) -> str:
@@ -264,7 +294,7 @@ def _ocrb_pass(crop: Image.Image) -> str:
         raise OcrUnavailableError("Tesseract is not installed.")
     # Pass an argv array: pytesseract preserves literal quotes around the
     # tessdata path on Windows. Use pipes so no extra scan is saved to disk.
-    with OCR_GATE, io.BytesIO() as data:
+    with io.BytesIO() as data:
         crop.save(data, format="PNG")
         result = subprocess.run(
             [
@@ -291,7 +321,9 @@ def _cropped_mrz_ocr(image: Image.Image) -> Iterator[str]:
     for crop in _mrz_crops(image):
         with crop:
             try:
-                yield _ocrb_pass(crop)
+                with OCR_GATE:
+                    text = _ocrb_pass(crop)
+                yield text
             except (OSError, subprocess.SubprocessError):
                 log.debug("OCR-B unavailable; trying English")
             try:
@@ -300,6 +332,33 @@ def _cropped_mrz_ocr(image: Image.Image) -> Iterator[str]:
                 raise
             except Exception:
                 log.debug("cropped MRZ OCR failed")
+
+
+def read_passport_strips(image: Image.Image) -> set[str]:
+    """Supplement generic OCR while the document reader owns OCR_GATE.
+
+    Only OCR-B on localized strips. Never re-enter the shared semaphore or
+    run whole-page OCR again. Check both reading directions on each axis.
+    """
+    found: set[str] = set()
+    for sideways in (False, True):
+        for crop in _mrz_crops(image, sideways=sideways, generic=True):
+            with crop:
+                for reverse in (False, True):
+                    oriented = crop.transpose(Image.Transpose.ROTATE_180) if reverse else crop
+                    try:
+                        pairs = set(validated_td3_texts(_ocrb_pass(oriented)))
+                    except (OSError, subprocess.SubprocessError, OcrUnavailableError):
+                        return set()
+                    finally:
+                        if reverse:
+                            oriented.close()
+                    if pairs:
+                        found.update(pairs)
+                        if len(found) > 1:
+                            return found
+                        break
+    return found
 
 
 def validated_mrz_texts(image: Image.Image) -> Iterator[str]:

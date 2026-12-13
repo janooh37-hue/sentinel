@@ -1,3 +1,4 @@
+import io
 import subprocess
 from unittest.mock import Mock
 
@@ -7,6 +8,9 @@ from PIL import Image, ImageDraw, ImageFont
 from app.core.extraction import passport_scan as ps
 from app.core.extraction.ocr import OcrUnavailableError, tesseract_available
 from app.core.extraction.passport_mrz import extract_passport
+from app.core.nationalities import resolve_country
+from app.services.document_reader import read_document
+from app.services.extraction_service import run_pipeline
 
 _VALID_TD3 = (
     "P<AREEXAMPLEPASSPORTTESTDATA<<SYNTHETICNAME<\nE123456782ARE9001011M33010181234567891234564"
@@ -68,6 +72,56 @@ def test_real_tesseract_reads_small_biodata_zone_alongside_cover(tilt, rotation)
     assert candidate is not None and candidate.valid
     assert candidate.number == "E12345678"
     assert candidate.rotation == rotation
+
+
+@pytest.mark.parametrize("sideways", [False, True])
+def test_scan_to_fill_recovers_employee_fields_from_mixed_scan(sideways):
+    if not tesseract_available():
+        pytest.skip("requires Tesseract")
+    image = _mixed_scan(4 if sideways else 0)
+    if sideways:
+        image = image.transpose(Image.Transpose.ROTATE_90)
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    read = read_document(buf.getvalue())
+    result = run_pipeline(ocr_text=read.text, employees=[])
+    assert {f.key: f.value for f in result.extraction.fields} == {
+        "passport_no": "E12345678",
+        "name_en": "SYNTHETICNAME EXAMPLEPASSPORTTESTDATA",
+        "nationality": "United Arab Emirates",
+        "dob": "1990-01-01",
+        "expiry": "2033-01-01",
+    }
+
+
+@pytest.mark.parametrize(
+    ("nationality", "code", "label"),
+    [("D<<", "DE", "Germany"), ("NOR", "NO", "Norway"), ("NLD", "NL", "Netherlands")],
+)
+def test_passport_nationality_resolves_in_employee_reports(nationality, code, label):
+    # Nationality is not the issuing state and is not part of the TD3 checksum.
+    ex = extract_passport(_VALID_TD3.replace("ARE900101", nationality + "900101"))
+    field = ex.field("nationality")
+    assert field.value == label
+    assert resolve_country(field.value).code == code
+
+
+def test_shared_reader_ignores_invalid_and_conflicting_strips(monkeypatch):
+    from app.core.extraction import ocr
+
+    monkeypatch.setattr(ocr, "extract_text", lambda _: ocr.OcrResult("Cover", 0.6))
+    buf = io.BytesIO()
+    _mixed_scan(0).save(buf, format="PNG")
+    monkeypatch.setattr(ps, "_ocrb_pass", lambda _: _BAD_TD3)
+    assert read_document(buf.getvalue()).text == "Cover"
+
+    other = _VALID_TD3.replace("E123456782", "E223456785")[:-1] + "8"
+    readings = iter([_VALID_TD3, other])
+    monkeypatch.setattr(ps, "_ocrb_pass", lambda _: next(readings))
+    monkeypatch.setattr(
+        ps, "_mrz_crops", lambda *args, **kwargs: (Image.new("L", (100, 10)) for _ in range(2))
+    )
+    assert read_document(buf.getvalue()).text == "Cover"
 
 
 def test_specialist_read_avoids_unnecessary_english_pass(monkeypatch):
