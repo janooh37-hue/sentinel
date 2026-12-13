@@ -1,0 +1,44 @@
+.store-shell {
+  --store-gutter: max(0.75rem, var(--safe-left), var(--safe-right));
+}
+
+@media (width >= 40rem) {
+  .store-shell {
+    --store-gutter: max(1.5rem, var(--safe-left), var(--safe-right));
+  }
+}
+
+.store-sub-tabs {
+  /* Local covers hide the shadow at a resting edge. Physical edges are
+     intentional: the hint follows the reachable content in LTR and RTL. */
+  background:
+    linear-gradient(to right, var(--surface) 30%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 30%, transparent) right / 28px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--text) 22%, transparent), transparent) left / 14px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 22%, transparent), transparent) right / 14px 100% no-repeat scroll
+    var(--surface);
+}
+
+/* Arabic WebKit inserts RTL marks in the separators. Isolate each one
+   so a numeric date reads 31/10/2026 rather than 3110//2026. */
+.store-movement-dates input::-webkit-datetime-edit-text {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+@media (pointer: coarse) and (height <= 500px) {
+  @container (width >= 540px) {
+    .store-movement-filters {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      align-items: end;
+    }
+
+    .store-movement-kinds {
+      grid-column: 1 / -1;
+    }
+
+    .store-movement-dates {
+      grid-column: auto;
+    }
+  }
+}
