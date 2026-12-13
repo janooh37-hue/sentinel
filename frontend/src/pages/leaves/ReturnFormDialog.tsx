@@ -38,7 +38,7 @@ export interface ReturnFormDialogProps {
   open: boolean
   leave: ReturnableLeave
   onOpenChange: (open: boolean) => void
-  onFiled: () => void
+  onFiled?: () => void
 }
 
 interface ReturnFormValues {
@@ -101,7 +101,7 @@ export function ReturnFormDialog({
       void qc.invalidateQueries({ queryKey: ['leave-balance', leave.employee_id] })
       void qc.invalidateQueries({ queryKey: ['books'] })
       toast.success(t('leaves.return.filed'))
-      onFiled()
+      onFiled?.()
       onOpenChange(false)
     },
     onError: (err) => toast.error(apiErrorMessage(err)),

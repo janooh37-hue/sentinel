@@ -5,31 +5,26 @@
  * figure folio, insight line, register table. It owns its own fetch and
  * loading / empty / error states.
  *
- * Mobile (< md): unchanged — sticky search + FilterSheet (RecordsFilterBar
- * `variant="sheet"`) over a virtualized card list, with the LeaveDetailDrawer
- * for row taps and status transitions.
+ * Mobile (< md): a paged, virtualized list with a detail drawer. The full
+ * report is loaded on a phone only when the user opens the print view.
+ *
+ * While a detail has unsaved work, keep its current register and detail
+ * mounted. Resume following the viewport once that work is done.
  */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useVirtualizer } from '@tanstack/react-virtual'
-import { useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useUrlOverlay } from '@/lib/urlState'
-import { useIsMobile } from '@/lib/useIsMobile'
 import { useTranslation } from 'react-i18next'
-import { CalendarDays, X } from 'lucide-react'
+import { X } from 'lucide-react'
 
-import { api } from '@/lib/api'
-import type { LeaveListItem, LeaveRead, LeaveStatus } from '@/lib/api'
+import { api, type LeaveRead } from '@/lib/api'
 import { splitBilingual } from '@/lib/bilingualValue'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { NotifyEmployeeToggle } from '@/components/notify/NotifyEmployeeToggle'
 import { EmptyState } from '@/components/ui/empty-state'
-import { FilterSheet } from '@/components/ui/filter-sheet'
-import { Input } from '@/components/ui/input'
-import { SkeletonRow } from '@/components/ui/skeleton'
 import { actionsFor, canonStatus, displayState, lifecycleGroup } from './lifecycle'
 import { leaveApprovalEvent, useApprovalNotify } from './approvalNotify'
 import { LEAVE_DELETE_CAP, LEAVE_EDIT_CAP, useLeaveDecisionActions } from './useLeaveDecisionActions'
@@ -39,268 +34,42 @@ import { AmendLeaveDialog } from './AmendLeaveDialog'
 import { EditLeaveDialog } from './EditLeaveDialog'
 import { ReturnFormDialog } from './ReturnFormDialog'
 import { StatusBadge } from './StatusBadge'
-import { LeaveEmployeePicker } from './LeaveEmployeePicker'
+import { LeaveDetailDraftContext, useRetainLeaveDetail } from './leaveDetailDraft'
 import { leaveEmployeeName } from './leaveEmployeeName'
 import { useLeaveSnapshot } from './useLeaveSnapshot'
 import { LeaveRefreshNotice } from './LeaveRefreshNotice'
 import { LeavesReport } from './report/LeavesReport'
 import { dateLocale, fmtDayMonthYear } from './report/fmt'
 import { SendButton } from '@/components/notify/SendButton'
+import { MobileLeavePrintReport, MobileLeaveRecords } from './MobileLeaveRecords'
 
-// ─── types ──────────────────────────────────────────────────────────────────
+// Use Tailwind's md boundary for this tab, including the browser's default font
+// size in media queries. The app shell intentionally has its own px boundary.
+const COMPACT_QUERY = '(width < 48rem)'
 
-const ALL_STATUSES: LeaveStatus[] = ['Pending', 'Approved', 'Rejected', 'Cancelled', 'Completed']
-
-interface Filters {
-  employeeId: string | null
-  statuses: LeaveStatus[]
-  leaveType: string
-  fromDate: string
-  toDate: string
-  q: string
-}
-
-const DEFAULT_FILTERS: Filters = {
-  employeeId: null,
-  statuses: [],
-  leaveType: '',
-  fromDate: '',
-  toDate: '',
-  q: '',
-}
-
-// ─── RecordsFilterBar ────────────────────────────────────────────────────────
-
-function RecordsFilterBar({
-  filters,
-  onChange,
-  variant = 'bar',
-}: {
-  filters: Filters
-  onChange: (f: Filters) => void
-  /**
-   * `'bar'` (default) — the desktop surface pill. `'sheet'` — rendered inside
-   * the mobile FilterSheet: no pill chrome, stacked vertically, full-width /
-   * tap-sized controls.
-   */
-  variant?: 'bar' | 'sheet'
-}): React.JSX.Element {
-  const { t } = useTranslation()
-  const isSheet = variant === 'sheet'
-
-  function toggleStatus(s: LeaveStatus): void {
-    const next = filters.statuses.includes(s)
-      ? filters.statuses.filter((x) => x !== s)
-      : [...filters.statuses, s]
-    onChange({ ...filters, statuses: next })
-  }
-
-  const hasFilters =
-    !!filters.employeeId ||
-    filters.statuses.length > 0 ||
-    !!filters.leaveType ||
-    !!filters.fromDate ||
-    !!filters.toDate ||
-    !!filters.q
-
-  return (
-    <div
-      className={cn(
-        isSheet
-          ? 'flex flex-col gap-4'
-          : 'flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-3 py-2',
-      )}
-      data-testid="leaves-filter-bar"
-    >
-      {/* Employee picker */}
-      <div className={cn(isSheet && '[&_>*]:w-full')}>
-        <LeaveEmployeePicker
-          selectedId={filters.employeeId}
-          onSelect={(id) => onChange({ ...filters, employeeId: id })}
-        />
-      </div>
-
-      {/* Status multi-toggle chips */}
-      <div className="flex flex-wrap items-center gap-1.5" data-testid="status-filter">
-        {ALL_STATUSES.map((s) => {
-          const isActive = filters.statuses.includes(s)
-          return (
-            <button
-              key={s}
-              type="button"
-              onClick={() => toggleStatus(s)}
-              aria-pressed={isActive}
-              className={cn(
-                'inline-flex items-center rounded-full px-3 py-1 text-[0.78em] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background max-md:min-h-[36px] max-md:py-1.5',
-                isActive
-                  ? 'bg-primary-soft font-semibold text-primary'
-                  : 'bg-surface-tinted text-muted-foreground hover:bg-border hover:text-foreground',
-              )}
-            >
-              {t(`leaves.status.${s}`)}
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Date range — side-by-side in the sheet, inline on the bar */}
-      <div
-        className={cn(
-          isSheet ? 'grid grid-cols-2 items-center gap-2' : 'contents',
-        )}
-      >
-        <input
-          type="date"
-          aria-label={t('leaves.filters.from')}
-          value={filters.fromDate}
-          onChange={(e) => onChange({ ...filters, fromDate: e.target.value })}
-          className={cn(
-            'rounded-full border border-hairline bg-surface px-3 font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            isSheet ? 'h-11 w-full text-sm' : 'h-8 text-[0.78em]',
-          )}
-        />
-        {!isSheet && <span className="text-xs text-muted-foreground">—</span>}
-        <input
-          type="date"
-          aria-label={t('leaves.filters.to')}
-          value={filters.toDate}
-          onChange={(e) => onChange({ ...filters, toDate: e.target.value })}
-          className={cn(
-            'rounded-full border border-hairline bg-surface px-3 font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            isSheet ? 'h-11 w-full text-sm' : 'h-8 text-[0.78em]',
-          )}
-        />
-      </div>
-
-      {/* Text search — hidden in the sheet (the page keeps a sticky search field) */}
-      {!isSheet && (
-        <Input
-          placeholder={t('leaves.filters.search')}
-          value={filters.q}
-          onChange={(e) => onChange({ ...filters, q: e.target.value })}
-          className="h-8 w-[180px] rounded-full border-hairline bg-surface text-[0.85em]"
-        />
-      )}
-
-      {/* Clear */}
-      {hasFilters && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => onChange(DEFAULT_FILTERS)}
-          className={cn(
-            'gap-1 rounded-full text-[0.78em] text-muted-foreground',
-            isSheet ? 'h-11 w-full' : 'h-8',
-          )}
-        >
-          <X className="h-3.5 w-3.5" />
-          {t('leaves.filters.clear')}
-        </Button>
-      )}
-    </div>
-  )
-}
-
-// ─── MobileLeaveList (virtualized) ───────────────────────────────────────────
-
-// Cards are roughly ~136px (id/status row + name + type + dates). measureElement
-// reconciles wrapping.
-const MOBILE_CARD_ESTIMATE = 136
-
-function MobileLeaveList({
-  rows,
-  onRowClick,
-}: {
-  rows: LeaveListItem[]
-  onRowClick: (id: number) => void
-}): React.JSX.Element {
-  const parentRef = useRef<HTMLDivElement>(null)
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => MOBILE_CARD_ESTIMATE,
-    overscan: 6,
-  })
-
-  return (
-    <div ref={parentRef} className="h-full overflow-auto pb-24">
-      <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
-        {virtualizer.getVirtualItems().map((vi) => {
-          const row = rows[vi.index]
-          if (!row) return null
-          return (
-            <div
-              key={row.id}
-              ref={virtualizer.measureElement}
-              data-index={vi.index}
-              style={{
-                position: 'absolute',
-                top: 0,
-                insetInlineStart: 0,
-                width: '100%',
-                transform: `translateY(${vi.start}px)`,
-                paddingBottom: 8,
-              }}
-            >
-              <LeaveMobileCard row={row} onRowClick={onRowClick} />
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-// ─── LeaveMobileCard ─────────────────────────────────────────────────────────
-
-function LeaveMobileCard({
-  row,
-  onRowClick,
-}: {
-  row: LeaveListItem
-  onRowClick: (id: number) => void
-}): React.JSX.Element {
-  const { t, i18n } = useTranslation()
-  return (
-    <button
-      type="button"
-      onClick={() => onRowClick(row.id)}
-      className="flex w-full flex-col gap-2 rounded-2xl border border-hairline bg-surface p-3.5 text-start transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {/* top row: id + status */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[0.78em] text-muted-foreground">#{row.id}</span>
-        <StatusBadge status={row.status} leaveType={row.leave_type} endDate={row.end_date} hasCertificate={row.has_certificate} />
-      </div>
-
-      {/* employee name + id */}
-      <div className="flex min-w-0 flex-col">
-        <span className="truncate text-[0.85em] font-medium text-foreground">
-          {leaveEmployeeName(row, i18n.language)}
-        </span>
-        <span className="truncate font-mono text-[0.72em] text-muted-foreground">
-          {row.employee_id}
-        </span>
-      </div>
-
-      {/* leave type */}
-      <span className="text-[0.85em] text-foreground">
-        {t(`leaves.type.${row.leave_type}`, {
-          defaultValue: splitBilingual(row.leave_type, i18n.language),
-        })}
-      </span>
-
-      {/* dates + days */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[0.78em] text-muted-foreground">
-        <span>{row.start_date}</span>
-        <span>—</span>
-        <span>{row.end_date}</span>
-        <span className="ms-auto tabular-nums">
-          {row.days} {t('leaves.columns.days')}
-        </span>
-      </div>
-    </button>
-  )
+function useCompactLeaveRecords(): boolean {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.matchMedia(COMPACT_QUERY).matches)
+  useEffect(() => {
+    const media = window.matchMedia(COMPACT_QUERY)
+    // Print media can report the paper width. Keep the selected screen view
+    // mounted through the whole print job, including its sort and scope.
+    let printing = false
+    const update = () => {
+      if (!printing && !window.matchMedia('print').matches) setCompact(media.matches)
+    }
+    const before = () => { printing = true }
+    const after = () => { printing = false; update() }
+    media.addEventListener('change', update)
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    update()
+    return () => {
+      media.removeEventListener('change', update)
+      window.removeEventListener('beforeprint', before)
+      window.removeEventListener('afterprint', after)
+    }
+  }, [])
+  return compact
 }
 
 // ─── LeaveDetailDrawer ───────────────────────────────────────────────────────
@@ -308,21 +77,17 @@ function LeaveMobileCard({
 function LeaveDetailDrawer({
   leaveId,
   onClose,
-  onMutated,
 }: {
   leaveId: number
   onClose: () => void
-  onMutated: () => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const { has } = useCapabilities()
   const canEdit = has(LEAVE_EDIT_CAP)
+  const canDelete = has(LEAVE_DELETE_CAP)
   const notesId = useId()
-  const [notes, setNotes] = useState('')
-  // Approve-only notify switch, seeded from the approval event's default.
-  // Reject/cancel send no choice: the backend applies their event default.
-  const [seededId, setSeededId] = useState<number | null>(null)
+  const [draftNotes, setDraftNotes] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [returnOpen, setReturnOpen] = useState(false)
   const [amendOpen, setAmendOpen] = useState(false)
@@ -343,19 +108,13 @@ function LeaveDetailDrawer({
   const detailQuery = useLeaveSnapshot(['leave', leaveId], () => api.getLeave(leaveId))
   const leave = detailQuery.data
   const approvalNotify = useApprovalNotify(leave?.leave_type ?? '')
-
-  // Seed notes from the loaded leave once per leave id.
-  // Uses React's "setState-during-render" pattern (guarded by seededId) so a
-  // background refetch does not clobber a value the operator is actively typing.
-  if (leave?.id != null && leave.id !== seededId) {
-    setSeededId(leave.id)
-    setNotes(leave.notes ?? '')
-  }
+  const savedNotes = leave?.notes ?? ''
+  const notes = draftNotes ?? savedNotes
+  if (leave && draftNotes === savedNotes) setDraftNotes(null)
 
   const { updateMutation, deleteMutation } = useLeaveDecisionActions({
     leaveId,
     employeeId: leave?.employee_id ?? '',
-    onMutated,
     onDeleted: onClose,
   })
 
@@ -365,6 +124,15 @@ function LeaveDetailDrawer({
   const acts = canEdit && leave ? actionsFor(leave.leave_type, leave.status, leave.end_date, today, hasCertificate) : []
   const hasRequestActions =
     acts.includes('approve') || acts.includes('reject') || acts.includes('cancel')
+  useRetainLeaveDetail(!!leave && (
+    (hasRequestActions && notes !== savedNotes) ||
+    (acts.includes('approve') && approvalNotify.hasChoice) ||
+    (acts.includes('edit') && editOpen) ||
+    (acts.includes('amend') && amendOpen) ||
+    (acts.includes('return') && returnOpen) ||
+    (canDelete && confirmDelete) ||
+    updateMutation.isPending || deleteMutation.isPending
+  ))
   const sendEvent = leaveApprovalEvent(leave?.leave_type ?? '')
   const awaitingCert =
     leave != null &&
@@ -376,6 +144,7 @@ function LeaveDetailDrawer({
     {/* Overlay */}
     <div
       className="fixed inset-0 z-50 flex justify-end"
+      data-print-hide
       role="dialog"
       aria-modal="true"
       aria-label={t('leaves.columns.id') + ' ' + String(leaveId)}
@@ -466,7 +235,7 @@ function LeaveDetailDrawer({
                   id={notesId}
                   rows={3}
                   value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => setDraftNotes(e.target.value === savedNotes ? null : e.target.value)}
                   className="rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 {acts.includes('cancel') && (
@@ -582,13 +351,12 @@ function LeaveDetailDrawer({
                   canEdit={acts.includes('delay')}
                   hasCertificate={hasCertificate}
                   awaitingCert={awaitingCert}
-                  onMutated={onMutated}
                 />
               </div>
             )}
 
             {/* Delete */}
-            {has(LEAVE_DELETE_CAP) && <div className="mt-auto border-t border-hairline pt-4">
+            {canDelete && <div className="mt-auto border-t border-hairline pt-4">
               {confirmDelete ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="w-full text-sm font-medium text-foreground">
@@ -632,11 +400,10 @@ function LeaveDetailDrawer({
         open={returnOpen}
         leave={leave}
         onOpenChange={setReturnOpen}
-        onFiled={onMutated}
       />
     )}
     {leave && acts.includes('amend') && (
-      <AmendLeaveDialog open={amendOpen} leave={leave} onOpenChange={setAmendOpen} onAmended={onMutated} />
+      <AmendLeaveDialog open={amendOpen} leave={leave} onOpenChange={setAmendOpen} />
     )}
     {leave && acts.includes('edit') && (
       <EditLeaveDialog
@@ -646,8 +413,7 @@ function LeaveDetailDrawer({
         onEdited={() => {
           const updatedNotes = queryClient.getQueryData<LeaveRead>(['leave', leaveId])?.notes ?? ''
           // A date-only edit must not discard an unsaved decision reason.
-          if (updatedNotes !== (leave.notes ?? '')) setNotes(updatedNotes)
-          onMutated()
+          if (updatedNotes !== savedNotes) setDraftNotes(null)
         }}
       />
     )}
@@ -657,56 +423,48 @@ function LeaveDetailDrawer({
 
 // ─── TabRecords ──────────────────────────────────────────────────────────────
 export function TabRecords(): React.JSX.Element {
-  const { t } = useTranslation()
-  const qc = useQueryClient()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [params, setSearchParams] = useSearchParams()
+  const { state } = useLocation()
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const { value: detailValue, open: openDetail, close: closeDetail } = useUrlOverlay('open')
   const { value: actionValue, close: closeAction } = useUrlOverlay('action')
-  const filters: Filters = {
-    employeeId: searchParams.get('employee'),
-    statuses: (searchParams.get('status') ?? '')
-      .split(',')
-      .filter((status): status is LeaveStatus =>
-        ALL_STATUSES.includes(status as LeaveStatus),
-      ),
-    leaveType: searchParams.get('kind') ?? '',
-    fromDate: searchParams.get('from') ?? '',
-    toDate: searchParams.get('to') ?? '',
-    q: searchParams.get('q') ?? '',
-  }
-  const setFilters = useCallback((next: Filters) => {
-    setSearchParams((prev) => {
-      const params = new URLSearchParams(prev)
-      if (next === DEFAULT_FILTERS) {
-        for (const key of ['on', 'end_from', 'end_to']) params.delete(key)
-      }
-      const values: Record<string, string> = {
-        employee: next.employeeId ?? '',
-        status: next.statuses.join(','),
-        kind: next.leaveType,
-        from: next.fromDate,
-        to: next.toDate,
-        q: next.q,
-      }
-      for (const [key, value] of Object.entries(values)) {
-        if (value) params.set(key, value)
-        else params.delete(key)
-      }
-      return params
-    }, { replace: true })
-  }, [setSearchParams])
-  const selectedId = detailValue === null ? null : Number(detailValue)
-  const desktopOpenId = selectedId !== null && Number.isSafeInteger(selectedId) && selectedId > 0
-    ? selectedId
-    : null
-  const handleOpenConsumed = useCallback(() => {}, [])
-  // `open` expands the row in the desktop report and opens the detail sheet on mobile.
-  const isMobile = useIsMobile()
+  const { value: reportView, open: openReport, close: closeReport } = useUrlOverlay('view')
+  const compactViewport = useCompactLeaveRecords()
+
+  const requestedId = Number(detailValue)
+  const selectedId = Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : null
+  const [heldLayout, setHeldLayout] = useState<{ id: number | null; compact: boolean; drafts: number } | null>(null)
+  const compact = heldLayout?.id === selectedId ? heldLayout.compact : compactViewport
+  // Multiple controls in the same detail can be active (e.g. NS dates and
+  // delete confirmation). One control closing must not release the others.
+  const retain = useCallback(() => {
+    setHeldLayout((held) => held?.id === selectedId
+      ? { ...held, drafts: held.drafts + 1 }
+      : { id: selectedId, compact, drafts: 1 })
+    return () => setHeldLayout((held) => {
+      if (held?.id !== selectedId) return held
+      return held.drafts === 1 ? null : { ...held, drafts: held.drafts - 1 }
+    })
+  }, [selectedId, compact])
+  const draftLayout = useMemo(() => ({ compactViewport, retain }), [compactViewport, retain])
+
+  const selectRecord = useCallback((id: number | null) => {
+    if (id === null) closeDetail()
+    else if (detailValue === null) openDetail(String(id))
+    else {
+      // A deep link isn't a pushed overlay. Switching rows must not make
+      // closing the new row reopen the original one.
+      const next = new URLSearchParams(params)
+      next.set('open', String(id))
+      setSearchParams(next, { replace: true, state })
+    }
+  }, [closeDetail, detailValue, openDetail, params, setSearchParams, state])
+  const recordDrawer = (id: number): React.JSX.Element =>
+    <LeaveDetailDrawer key={id} leaveId={id} onClose={closeDetail} />
 
   useEffect(() => {
-    if (detailValue !== null && desktopOpenId === null) closeDetail()
-  }, [closeDetail, detailValue, desktopOpenId])
+    if (detailValue !== null && selectedId === null) closeDetail()
+  }, [closeDetail, detailValue, selectedId])
 
   useEffect(() => {
     if (actionValue === 'ns-new' && !capabilitiesLoading && !has('leaves.create')) {
@@ -714,136 +472,27 @@ export function TabRecords(): React.JSX.Element {
     }
   }, [actionValue, capabilitiesLoading, closeAction, has])
 
-  // Date overlap and ending windows are independent of the start-date filters.
-  const params = {
-    employee_id: filters.employeeId ?? undefined,
-    status: filters.statuses.length === 1 ? filters.statuses[0] : undefined,
-    leave_type: filters.leaveType || undefined,
-    from_date: filters.fromDate || undefined,
-    to_date: filters.toDate || undefined,
-    on_date: searchParams.get('on') || undefined,
-    end_from: searchParams.get('end_from') || undefined,
-    end_to: searchParams.get('end_to') || undefined,
-    q: filters.q.trim() || undefined,
-    limit: 200,
-  }
-
-  const listQuery = useQuery({
-    queryKey: ['leaves-list', params],
-    queryFn: async () => {
-      const first = await api.listLeaves(params)
-      const items = [...first.items]
-      let total = first.total
-      while (items.length < total) {
-        const next = await api.listLeaves({ ...params, offset: items.length })
-        if (next.items.length === 0) break
-        items.push(...next.items)
-        total = next.total
-      }
-      return { ...first, items, total }
-    },
-  })
-
-  // Multi-status selection still narrows client-side: the backend takes a
-  // single `status` value, so when 2+ chips are active we fetch unfiltered by
-  // status and filter the union here.
-  let rows: LeaveListItem[] = listQuery.data?.items ?? []
-  if (filters.statuses.length > 1) {
-    rows = rows.filter((r) => filters.statuses.includes(r.status as LeaveStatus))
-  }
-
-  const hasFilters =
-    !!filters.employeeId ||
-    filters.statuses.length > 0 ||
-    !!filters.leaveType ||
-    !!filters.fromDate ||
-    !!filters.toDate ||
-    !!filters.q.trim() ||
-    !!params.on_date || !!params.end_from || !!params.end_to
-
-  // Count of active filter controls behind the mobile Filters sheet (text
-  // search lives in the always-visible sticky field and is counted separately).
-  const activeFilterCount = [
-    !!filters.employeeId,
-    filters.statuses.length > 0,
-    !!filters.leaveType,
-    !!filters.fromDate || !!filters.toDate,
-    !!params.on_date || !!params.end_from || !!params.end_to,
-  ].filter(Boolean).length
-
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden px-4 pb-6 pt-3 md:gap-3 md:px-6 md:pt-4">
-      {/* Desktop — the Annual Report view (own fetch + loading/empty states).
-          `print:block`: paper narrower than `md` (dialog margins) must still
-          get the register's print sheet, never the phone list below. */}
-      <div className="max-md:hidden h-full overflow-auto print:block">
-        <LeavesReport openId={isMobile ? null : desktopOpenId} onOpenConsumed={handleOpenConsumed} />
-      </div>
-
-      {/* Mobile filter row — sticky search + Filters bottom-sheet trigger */}
-      <div className="md:hidden flex items-center gap-2" data-print-hide>
-        <Input
-          type="search"
-          aria-label={t('leaves.filters.search')}
-          placeholder={t('leaves.filters.search')}
-          value={filters.q}
-          onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-          className="h-11 min-w-0 flex-1 rounded-md border-input bg-surface text-base"
-        />
-        <FilterSheet
-          title={t('leaves.filters.title')}
-          triggerLabel={t('leaves.filters.button')}
-          activeCount={activeFilterCount}
-        >
-          <RecordsFilterBar filters={filters} onChange={setFilters} variant="sheet" />
-        </FilterSheet>
-      </div>
-
-      {/* Result count — folded into the list top edge to keep the list dominant. */}
-      <div className="md:hidden -mb-1 px-1" data-print-hide>
-        <span role="status" className="text-xs tabular-nums text-muted-foreground">
-          {listQuery.isPending && t('common.loading')}
-          {listQuery.isSuccess && <bdi dir="ltr">{rows.length} / {listQuery.data.total}</bdi>}
-        </span>
-        {(params.on_date || params.end_from || params.end_to) && <button type="button" className="ms-2 text-[0.72em] text-primary underline" onClick={() => setFilters(DEFAULT_FILTERS)}>{t('dashboard.widgets.workspace.clearFilters')}</button>}
-      </div>
-
-      {/* Mobile list pane — desktop loading/empty states live in LeavesReport */}
-      <div className="md:hidden flex-1 overflow-hidden" data-print-hide>
-        {listQuery.isPending ? (
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <SkeletonRow key={i} cols={7} />
-            ))}
-          </div>
-        ) : listQuery.isError ? (
-          <div role="alert" className="h-full overflow-auto rounded-md border border-hairline bg-surface px-4">
-            <EmptyState message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void listQuery.refetch()} />
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="flex h-full items-center justify-center rounded-2xl border border-hairline bg-surface">
-            <EmptyState
-              icon={CalendarDays}
-              message={hasFilters ? t('leaves.empty') : t('leaves.emptyUnfiltered')}
+      <LeaveDetailDraftContext.Provider value={draftLayout}>
+        {reportView === 'report' ? (
+          <MobileLeavePrintReport onBack={closeReport} />
+        ) : compact ? (
+          <>
+            <MobileLeaveRecords onRowClick={selectRecord} onShowReport={() => openReport('report', { open: null })} />
+            {selectedId !== null && recordDrawer(selectedId)}
+          </>
+        ) : (
+          <div className="h-full overflow-auto">
+            <LeavesReport
+              openId={selectedId}
+              onOpenChange={selectRecord}
+              renderUnlistedRecord={recordDrawer}
+              retainOpenDetail={heldLayout?.id === selectedId}
             />
           </div>
-        ) : (
-          <div className="h-full">
-            <MobileLeaveList rows={rows} onRowClick={(id) => openDetail(String(id))} />
-          </div>
         )}
-      </div>
-
-      {isMobile && desktopOpenId !== null && (
-        <LeaveDetailDrawer
-          key={desktopOpenId}
-          leaveId={desktopOpenId}
-          onClose={closeDetail}
-          onMutated={() => {
-            void qc.invalidateQueries({ queryKey: ['leaves-list'] })
-          }}
-        />
-      )}
+      </LeaveDetailDraftContext.Provider>
 
       <NationalServiceDialog
         open={actionValue === 'ns-new' && !capabilitiesLoading && has('leaves.create')}
