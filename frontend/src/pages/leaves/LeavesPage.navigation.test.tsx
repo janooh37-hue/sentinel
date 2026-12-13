@@ -76,8 +76,11 @@ function mockViewport() {
   }
 }
 
-function renderLeaves(initialEntry: string): void {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+function createClient(): QueryClient {
+  return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+}
+
+function renderLeaves(initialEntry: string, client = createClient()): QueryClient {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[initialEntry]}>
@@ -86,6 +89,14 @@ function renderLeaves(initialEntry: string): void {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
+}
+
+function deferred<T>() {
+  // The project's ES2023 lib does not yet expose Promise.withResolvers.
+  let resolve!: (value: T) => void
+  const response = new Promise<T>((done) => { resolve = done })
+  return { response, resolve }
 }
 
 let resize: (width: number, browserFont?: number) => void
@@ -96,8 +107,8 @@ beforeEach(() => {
   // The virtualizer reads the viewport's client height and each card's offset height.
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(150)
-  vi.mocked(api.listLeaves).mockResolvedValue({ items: [], total: 0, offset: 0, limit: 50 })
-  vi.mocked(api.getLeave).mockResolvedValue(detail)
+  vi.mocked(api.listLeaves).mockReset().mockResolvedValue({ items: [], total: 0, offset: 0, limit: 50 })
+  vi.mocked(api.getLeave).mockReset().mockResolvedValue(detail)
 })
 
 afterEach(() => {
@@ -182,6 +193,108 @@ describe.each([[390, 844], [844, 390]])('rotating leaves from %ipx to %ipx', (in
     const field = await screen.findByLabelText(date)
     expect(field).toBeVisible()
     expect(field).toHaveValue('2026-09-19')
+  })
+})
+
+describe('Desktop leave details during register refreshes', () => {
+  const emptyPage = { items: [], total: 0, limit: 500, offset: 0 }
+  const populatedPage = { ...emptyPage, items: [item], total: 1 }
+  const editorTitle = { name: i18n.t('leaves.edit.title') }
+  const drawerTitle = { name: 'ID 7' }
+  const startLabel = i18n.t('leaves.edit.startDate')
+
+  beforeEach(() => resize(844))
+
+  it('does not open a fallback from an empty cache while the report is still loading', async () => {
+    const register = deferred<typeof populatedPage>()
+    const record = deferred<ApiModule.LeaveRead>()
+    vi.mocked(api.listLeaves).mockReturnValueOnce(register.response)
+    vi.mocked(api.getLeave).mockReturnValueOnce(record.response)
+    const client = createClient()
+    client.setQueryData(['leaves-list', 'report-all', {}], [])
+    renderLeaves('/leaves?open=7', client)
+
+    await waitFor(() => expect(api.listLeaves).toHaveBeenCalledTimes(1))
+    await act(async () => record.resolve(detail))
+    expect(screen.queryByRole('dialog', drawerTitle)).not.toBeInTheDocument()
+
+    await act(async () => register.resolve(populatedPage))
+    expect(await screen.findByRole('button', { name: 'Show record details', expanded: true })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('waits for a successful report retry before opening a fallback', async () => {
+    vi.mocked(api.listLeaves).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(emptyPage)
+    const client = createClient()
+    client.setQueryData(['leaves-list', 'report-all', {}], [])
+    renderLeaves('/leaves?open=7', client)
+
+    expect(await screen.findByText(i18n.t('leaves.refreshFailed'))).toBeVisible()
+    expect(screen.queryByRole('dialog', drawerTitle)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
+    const drawer = within(await screen.findByRole('dialog', drawerTitle))
+    expect(await drawer.findByRole('button', { name: i18n.t('leaves.edit.action') })).toBeVisible()
+  })
+
+  it('keeps an open fallback editor when a later report response includes its row', async () => {
+    const register = deferred<typeof populatedPage>()
+    const record = deferred<ApiModule.LeaveRead>()
+    vi.mocked(api.listLeaves).mockResolvedValueOnce(emptyPage).mockReturnValueOnce(register.response)
+    vi.mocked(api.getLeave).mockReturnValueOnce(record.response)
+    const client = renderLeaves('/leaves?open=7')
+
+    const drawer = within(await screen.findByRole('dialog', drawerTitle))
+    await act(async () => record.resolve(detail))
+    fireEvent.click(await drawer.findByRole('button', { name: i18n.t('leaves.edit.action') }))
+    const editor = await screen.findByRole('dialog', editorTitle)
+    fireEvent.change(within(editor).getByLabelText(startLabel), { target: { value: '2026-09-03' } })
+
+    const refresh = client.refetchQueries({ queryKey: ['leaves-list', 'report-all'] })
+    await waitFor(() => expect(api.listLeaves).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      register.resolve(populatedPage)
+      await refresh
+    })
+    await within(screen.getByLabelText(i18n.t('leaves.title'), { selector: '[role="table"]' })).findByText(item.employee_name_en!)
+    expect(screen.queryByRole('dialog', editorTitle)).toBeVisible()
+    expect(within(editor).getByLabelText(startLabel)).toHaveValue('2026-09-03')
+
+    resize(390)
+    expect(within(editor).getByLabelText(startLabel)).toHaveValue('2026-09-03')
+    resize(844)
+    fireEvent.click(within(editor).getByRole('button', { name: i18n.t('common.cancel') }))
+    expect(await screen.findByRole('button', { name: 'Show record details', expanded: true })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps a dirty inline editor when a filtered report no longer includes its row', async () => {
+    const register = deferred<typeof populatedPage>()
+    const record = deferred<ApiModule.LeaveRead>()
+    vi.mocked(api.listLeaves).mockResolvedValueOnce(populatedPage).mockReturnValueOnce(register.response)
+    vi.mocked(api.getLeave).mockReturnValueOnce(record.response)
+    const client = renderLeaves('/leaves?on=2026-09-01&open=7')
+
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('leaves.edit.action') }))
+    await act(async () => record.resolve(detail))
+    const editor = await screen.findByRole('dialog', editorTitle)
+    fireEvent.change(within(editor).getByLabelText(startLabel), { target: { value: '2026-09-03' } })
+
+    vi.mocked(api.getLeave).mockResolvedValue({ ...detail, start_date: '2026-09-02' })
+    const otherRow = { ...item, id: 8, employee_id: 'G8', employee_name_en: 'Second Employee' }
+    const refresh = client.refetchQueries({ queryKey: ['leaves-list', 'report-all'] })
+    await act(async () => {
+      register.resolve({ ...populatedPage, items: [otherRow] })
+      await refresh
+    })
+    await screen.findByText(otherRow.employee_name_en)
+    expect(screen.queryByRole('dialog', editorTitle)).toBeVisible()
+    expect(within(editor).getByLabelText(startLabel)).toHaveValue('2026-09-03')
+
+    fireEvent.click(within(editor).getByRole('button', { name: i18n.t('common.cancel') }))
+    const drawer = within(await screen.findByRole('dialog', drawerTitle))
+    expect(await drawer.findByRole('button', { name: i18n.t('leaves.edit.action') })).toBeVisible()
+    fireEvent.click(drawer.getByRole('button', { name: i18n.t('common.close') }))
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/leaves\?on=2026-09-01$/)
   })
 })
 

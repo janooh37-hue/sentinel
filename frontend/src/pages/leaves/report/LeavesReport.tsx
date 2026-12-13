@@ -18,6 +18,7 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { FileText, List } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import type { LeaveListItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Skeleton, SkeletonRow } from '@/components/ui/skeleton'
 
@@ -43,12 +44,14 @@ interface LeavesReportProps {
   openId: number | null
   onOpenChange: (id: number | null) => void
   renderUnlistedRecord: (id: number) => React.JSX.Element
+  retainOpenDetail: boolean
 }
 
 export function LeavesReport({
   openId,
   onOpenChange,
   renderUnlistedRecord,
+  retainOpenDetail,
 }: LeavesReportProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const location = useLocation()
@@ -68,6 +71,7 @@ export function LeavesReport({
   const [profileEmployeeId, setProfileEmployeeId] = useState<string | null>(null)
   const [printing, setPrinting] = useState(false)
   const [view, setView] = useState<'register' | 'report'>('register')
+  const [lastDetail, setLastDetail] = useState<{ id: number; row: LeaveListItem | null } | null>(null)
   // Pre-activate the awaiting-return filter when navigating from the bell /
   // dashboard attention area (they pass `{ state: { awaitingReturn: true } }`).
   const [awaitingReturnOnly, setAwaitingReturnOnly] = useState(
@@ -76,18 +80,6 @@ export function LeavesReport({
 
   const locale = dateLocale(i18n.language)
   const currentMonthIndex = Number(report.today.slice(5, 7)) - 1
-
-  // Center a shared/rotated selection once the register is ready. Clicking
-  // an already visible row expands in place just as it did before.
-  useEffect(() => {
-    const fromRegister = clickedRow.current === openId
-    clickedRow.current = null
-    if (fromRegister || openId === null || report.isPending || report.isError || view !== 'register') return
-    const raf = requestAnimationFrame(() => {
-      document.querySelector(`[data-leave-row-id="${openId}"]`)?.scrollIntoView({ block: 'center' })
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [openId, report.isPending, report.isError, view])
 
   const handleExpand = (id: number | null): void => {
     clickedRow.current = id
@@ -174,6 +166,47 @@ export function LeavesReport({
         : report.tableRows,
     [awaitingReturnOnly, report.tableRows, report.today],
   )
+
+  const selection = view === 'register' && !report.isPending && !report.isError ? openId : null
+  const previousDetail = lastDetail?.id === selection ? lastDetail : null
+  const selectedRow = selection === null ? undefined : visibleRows.find((row) => row.id === selection)
+  const inReport = selectedRow !== undefined || (selection !== null && report.all.some((row) => row.id === selection))
+  // A scoped result can omit an active inline row without the record being
+  // removed. Keep it in place until the edit ends, but not on access errors
+  // or when the record disappears from the unfiltered full register.
+  const retainedRow = retainOpenDetail && !selectedRow && (inReport || report.serverScoped)
+    ? previousDetail?.row ?? undefined
+    : undefined
+  const fallbackOpen = previousDetail?.row === null
+  const showDrawer = selection !== null && (
+    (retainOpenDetail && fallbackOpen) ||
+    (!inReport && !retainedRow && (report.isSettledSuccess || fallbackOpen))
+  )
+  const inlineRow = showDrawer ? undefined : selectedRow ?? retainedRow
+  if (selection !== null && (showDrawer || inlineRow)) {
+    const row = inlineRow ?? null
+    if (previousDetail?.row !== row) setLastDetail({ id: selection, row })
+  } else if (lastDetail !== null) {
+    setLastDetail(null)
+  }
+
+  const registerRows = useMemo(
+    () => retainedRow ? [...visibleRows, retainedRow] : visibleRows,
+    [visibleRows, retainedRow],
+  )
+  const expandedId = inlineRow?.id ?? null
+
+  // Center a shared/rotated selection when its actual row becomes available.
+  // Clicking an already visible row expands in place just as before.
+  useEffect(() => {
+    const fromRegister = clickedRow.current === expandedId
+    clickedRow.current = null
+    if (fromRegister || expandedId === null) return
+    const raf = requestAnimationFrame(() => {
+      document.querySelector(`[data-leave-row-id="${expandedId}"]`)?.scrollIntoView({ block: 'center' })
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [expandedId])
 
   const reportSeed: ReportSeed = {
     kinds: scope.kinds,
@@ -313,7 +346,7 @@ export function LeavesReport({
 
         {view === 'register' && (
           <RegisterTable
-            rows={visibleRows}
+            rows={registerRows}
             allRows={report.all}
             today={report.today}
             sort={sort}
@@ -325,7 +358,7 @@ export function LeavesReport({
             onStatusesChange={setStatuses}
             onQChange={setQ}
             onClearScope={clearScope}
-            expandedId={openId}
+            expandedId={expandedId}
             onExpand={handleExpand}
             profileEmployeeId={profileEmployeeId}
             onProfile={setProfileEmployeeId}
@@ -335,9 +368,9 @@ export function LeavesReport({
         )}
       </div>
 
-      {/* The server window can exclude a linked record after a status change.
-          Keep its detail reachable even when the register has no row for it. */}
-      {view === 'register' && openId !== null && !report.all.some((row) => row.id === openId) && renderUnlistedRecord(openId)}
+      {/* Wait for a complete result before opening the fallback. Once it has
+          an active draft, keep it mounted even if that row enters the register. */}
+      {showDrawer && renderUnlistedRecord(selection)}
       {view === 'report' && <ReportView all={report.all} today={report.today} seed={reportSeed} />}
       {/* Ctrl+P from the register prints the report for its current filters. */}
       {view === 'register' && printing && (

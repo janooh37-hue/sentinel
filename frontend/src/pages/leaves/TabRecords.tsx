@@ -484,7 +484,12 @@ export function TabRecords(): React.JSX.Element {
           </>
         ) : (
           <div className="h-full overflow-auto">
-            <LeavesReport openId={selectedId} onOpenChange={selectRecord} renderUnlistedRecord={recordDrawer} />
+            <LeavesReport
+              openId={selectedId}
+              onOpenChange={selectRecord}
+              renderUnlistedRecord={recordDrawer}
+              retainOpenDetail={heldLayout?.id === selectedId}
+            />
           </div>
         )}
       </LeaveDetailDraftContext.Provider>
