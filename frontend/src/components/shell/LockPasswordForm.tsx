@@ -34,7 +34,7 @@ export function LockPasswordForm({
       aria-label={phone ? undefined : unlock}
     >
       {submitting && (
-        <Loader2 aria-hidden="true" className={phone ? 'motion-safe:animate-spin' : 'animate-spin'} />
+        <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />
       )}
       {phone ? unlock : !submitting && (
         <span aria-hidden="true">{i18n.language.startsWith('ar') ? '←' : '→'}</span>
@@ -63,7 +63,7 @@ export function LockPasswordForm({
       }}
     >
       {children}
-      <label className={phone ? 'phone-lock-label' : 'sr-only'} htmlFor="lock-pwd">
+      <label className={`${prefix}-label`} htmlFor="lock-pwd">
         {t('lockScreen.password')}
       </label>
       <div className={`${prefix}-field`}>
@@ -78,7 +78,6 @@ export function LockPasswordForm({
           autoCapitalize="none"
           spellCheck={false}
           enterKeyHint={phone ? 'go' : undefined}
-          placeholder={phone ? undefined : t('lockScreen.password')}
           aria-describedby={error ? 'lock-pwd-error' : undefined}
         />
         <button
