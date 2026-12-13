@@ -8,7 +8,8 @@ vi.mock('@/lib/authContext', () => ({
   useAuth: () => ({ user: { id: 999 } }),
 }))
 
-const permissionState = vi.hoisted(() => ({ canManageUsers: true }))
+const permissionState = vi.hoisted(() => ({ canManageUsers: true, mobile: false }))
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => permissionState.mobile }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
     has: (cap: string) => cap === 'users.manage' && permissionState.canManageUsers,
@@ -80,6 +81,7 @@ function renderPage(path = '/') {
 beforeEach(async () => {
   vi.clearAllMocks()
   permissionState.canManageUsers = true
+  permissionState.mobile = false
   vi.spyOn(api, 'listApprovers').mockResolvedValue([
     { id: 42, name: 'Reporter himself', name_ar: 'المُبلّغ نفسه', is_default: false },
     { id: 7, name: 'Approving Manager', name_ar: 'المدير المعتمد', is_default: false },
@@ -116,6 +118,26 @@ it('reveals the last tab on an Arabic permission-request deep link', async () =>
   const selected = screen.getByRole('tab', { selected: true })
   expect(selected).toHaveTextContent(i18n.t('access.permReq.tab'))
   expect(reveal.mock.contexts).toContain(selected)
+  expect(await screen.findByText(i18n.t('access.permReq.empty'))).toBeVisible()
+})
+
+it('reveals the mobile Arabic permissions tab without scrolling the page', async () => {
+  permissionState.mobile = true
+  await i18n.changeLanguage('ar')
+  vi.spyOn(api, 'listPermissionRequests').mockResolvedValue([])
+  const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.getAttribute('role') === 'tablist') return new DOMRect(0, 540, 288, 44)
+    if (this.getAttribute('aria-selected') === 'true') {
+      return new DOMRect(-36 - this.parentElement!.scrollLeft, 540, 100, 44)
+    }
+    return new DOMRect()
+  })
+
+  renderPage('/access-requests?tab=permission-requests')
+  expect(screen.getByRole('tab', { name: 'الصلاحيات', selected: true })).toBeVisible()
+  expect(screen.getByRole('tablist').scrollLeft).toBe(-36)
+  expect(scrollIntoView).not.toHaveBeenCalled()
   expect(await screen.findByText(i18n.t('access.permReq.empty'))).toBeVisible()
 })
 
