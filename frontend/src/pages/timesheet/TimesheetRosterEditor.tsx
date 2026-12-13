@@ -63,6 +63,7 @@ export interface TimesheetRosterEditorProps {
   onUnstage: (employeeId: string) => void
   onSave: () => void
   onCancel: () => void
+  phone?: boolean
 }
 
 /** The same pill the filter strip and the legend use, so a mode reads as one. */
@@ -139,20 +140,24 @@ export function DesignationRenameControl({
  * every action that removes its own control puts focus here instead.
  */
 function CrossWorkbookPicker({
+  arabic,
   designations,
   offered,
   staged,
   loading,
   failed,
+  disabled,
   onStage,
   onUnstage,
   onRetry,
 }: {
+  arabic: boolean
   designations: readonly TimesheetDesignationRead[]
   offered: readonly TimesheetRow[]
   staged: readonly TimesheetRow[]
   loading: boolean
   failed: boolean
+  disabled: boolean
   onStage: (employeeId: string, designationId: number) => void
   onUnstage: (employeeId: string) => void
   onRetry: () => void
@@ -168,7 +173,7 @@ function CrossWorkbookPicker({
 
   const stage = (event: React.FormEvent): void => {
     event.preventDefault()
-    if (man === null || chosen === null) return
+    if (disabled || man === null || chosen === null) return
     onStage(man.employee_id, chosen.id)
     // He is on this sheet now, so the list he came from no longer holds him.
     // The target stays: two men into one designation is a choice made once.
@@ -208,12 +213,13 @@ function CrossWorkbookPicker({
           {t('timesheet.rosterEdit.cross.empty')}
         </span>
       ) : (
-        <form onSubmit={stage} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <form data-ts-cross-assign onSubmit={stage} className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <label className={FIELD_LABEL} htmlFor="roster-cross-employee">
             {t('timesheet.rosterEdit.cross.employee')}
           </label>
           <select
             id="roster-cross-employee"
+            disabled={disabled}
             value={man === null ? '' : man.employee_id}
             onChange={(event) => setEmployee(event.target.value)}
             className={FIELD}
@@ -234,21 +240,20 @@ function CrossWorkbookPicker({
           </label>
           <select
             id="roster-cross-target"
+            disabled={disabled}
             value={chosen === null ? '' : String(chosen.id)}
             onChange={(event) => setTarget(event.target.value)}
             className={FIELD}
           >
             <option value="">{t('timesheet.rosterEdit.cross.choose')}</option>
             {designations.map((designation) => (
-              // The printed name, in the language it prints in — the band the
-              // row will land under says exactly this.
-              <option key={designation.id} value={designation.id} lang="en">
-                {designation.name_en}
+              <option key={designation.id} value={designation.id} lang={arabic ? 'ar' : 'en'}>
+                {arabic ? designation.name_ar : designation.name_en}
               </option>
             ))}
           </select>
 
-          <button type="submit" disabled={man === null || chosen === null} className={SUBMIT}>
+          <button type="submit" disabled={disabled || man === null || chosen === null} className={SUBMIT}>
             {t('timesheet.rosterEdit.cross.stage')}
           </button>
         </form>
@@ -271,6 +276,7 @@ function CrossWorkbookPicker({
               <button
                 type="button"
                 aria-label={t('timesheet.rosterEdit.cross.remove', { id: row.employee_id })}
+                disabled={disabled}
                 onClick={() => {
                   onUnstage(row.employee_id)
                   keepFocus()
@@ -302,8 +308,9 @@ export function TimesheetRosterEditor({
   onUnstage,
   onSave,
   onCancel,
+  phone = false,
 }: TimesheetRosterEditorProps): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   return (
     <div
       data-testid="roster-editor"
@@ -324,15 +331,15 @@ export function TimesheetRosterEditor({
         {t('timesheet.rosterEdit.staged', { count: staged })}
       </span>
 
-      <div className="ms-auto flex shrink-0 items-center gap-1.5">
-        <DesignationDialog sheet={sheet}>
-          <button type="button" className={CONTROL}>
+      <div data-ts-roster-actions className="ms-auto flex shrink-0 items-center gap-1.5">
+        <DesignationDialog sheet={sheet} phone={phone}>
+          <button type="button" className={CONTROL} disabled={phone && pending}>
             {t('timesheet.rosterEdit.add')}
           </button>
         </DesignationDialog>
         {/* Cancel first, Save last and set off from it: Save is the one that
             reaches the server, and it must not sit under a mis-aimed Cancel. */}
-        <button type="button" onClick={onCancel} className={CONTROL}>
+        <button type="button" onClick={onCancel} className={CONTROL} disabled={phone && pending}>
           {t('common.cancel')}
         </button>
         <button
@@ -349,11 +356,13 @@ export function TimesheetRosterEditor({
           the mode's own controls because it is the rarer gesture of the two,
           and above the refusal because a refused batch is the last word. */}
       <CrossWorkbookPicker
+        arabic={phone && i18n.language.startsWith('ar')}
         designations={designations}
         offered={crossOffered}
         staged={crossStaged}
         loading={crossLoading}
         failed={crossFailed}
+        disabled={phone && pending}
         onStage={onStage}
         onUnstage={onUnstage}
         onRetry={onCrossRetry}

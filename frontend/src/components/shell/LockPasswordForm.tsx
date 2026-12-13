@@ -1,12 +1,16 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export interface LockPasswordActions {
+  password: string
+  setPassword: (value: string) => void
+  showPassword: boolean
+  togglePassword: () => void
   error: string | null
   submitting: boolean
-  onSubmitPassword: (password: string) => Promise<void>
+  onSubmitPassword: () => Promise<void>
   onSignOut: () => void
   idleSeconds: number
 }
@@ -14,6 +18,10 @@ export interface LockPasswordActions {
 export function LockPasswordForm({
   children,
   phone = false,
+  password,
+  setPassword,
+  showPassword,
+  togglePassword,
   error,
   submitting,
   onSubmitPassword,
@@ -21,8 +29,6 @@ export function LockPasswordForm({
   idleSeconds,
 }: LockPasswordActions & { children: ReactNode; phone?: boolean }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const prefix = phone ? 'phone-lock' : 'lock'
   const unlock = t('lockScreen.unlock')
   const submit = (
@@ -59,7 +65,7 @@ export function LockPasswordForm({
       className={`${prefix}-unlock`}
       onSubmit={(event) => {
         event.preventDefault()
-        if (password && !submitting) void onSubmitPassword(password)
+        if (password && !submitting) void onSubmitPassword()
       }}
     >
       {children}
@@ -83,7 +89,7 @@ export function LockPasswordForm({
         <button
           className={`${prefix}-eye`}
           type="button"
-          onClick={() => setShowPassword((visible) => !visible)}
+          onClick={togglePassword}
           aria-label={t(showPassword ? 'lockScreen.hidePassword' : 'lockScreen.showPassword')}
         >
           {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}

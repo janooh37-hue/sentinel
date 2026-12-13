@@ -153,6 +153,9 @@ export function useLeaveReport() {
 
   return {
     isPending: listQuery.isPending, isError: listQuery.isError, year, today,
+    isSettledSuccess: listQuery.isSettledSuccess,
+    serverScoped: !!(urlFilters.status || urlFilters.on_date || urlFilters.end_from ||
+      urlFilters.end_to || urlFilters.from_date || urlFilters.to_date),
     refreshFailed: listQuery.refreshFailed, refetch: listQuery.refetch,
     all, scopedRows, tableRows,
     // NOTE: `figures` is a fresh wrapper object every render — consumers must
