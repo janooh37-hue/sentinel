@@ -124,6 +124,32 @@ def test_shared_reader_ignores_invalid_and_conflicting_strips(monkeypatch):
     assert read_document(buf.getvalue()).text == "Cover"
 
 
+@pytest.mark.parametrize("conflict", [False, True])
+def test_crop_timeout_preserves_valid_read_and_checks_remaining_strips(monkeypatch, conflict):
+    from app.core.extraction import ocr
+
+    monkeypatch.setattr(ocr, "extract_text", lambda _: ocr.OcrResult("Cover", 0.6))
+    other = _VALID_TD3.replace("E123456782", "E223456785")[:-1] + "8"
+    reads = [_VALID_TD3, subprocess.TimeoutExpired("ocr", 10)]
+    if conflict:
+        reads.append(other)
+    monkeypatch.setattr(ps, "_ocrb_pass", Mock(side_effect=reads))
+    monkeypatch.setattr(
+        ps,
+        "_mrz_crops",
+        lambda image, *, sideways, generic: (
+            Image.new("L", (100, 10)) for _ in range(0 if sideways else len(reads))
+        ),
+    )
+    buf = io.BytesIO()
+    _mixed_scan(0).save(buf, format="PNG")
+    result = read_document(buf.getvalue())
+    if conflict:
+        assert result.text == "Cover"
+    else:
+        assert extract_passport(result.text).field("passport_no").value == "E12345678"
+
+
 def test_specialist_read_avoids_unnecessary_english_pass(monkeypatch):
     monkeypatch.setattr(ps, "_ocrb_pass", lambda _: _VALID_TD3)
     monkeypatch.setattr(ps, "ocr_mrz_pass", Mock(side_effect=AssertionError("unexpected fallback")))

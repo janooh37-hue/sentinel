@@ -348,8 +348,11 @@ def read_passport_strips(image: Image.Image) -> set[str]:
                     oriented = crop.transpose(Image.Transpose.ROTATE_180) if reverse else crop
                     try:
                         pairs = set(validated_td3_texts(_ocrb_pass(oriented)))
-                    except (OSError, subprocess.SubprocessError, OcrUnavailableError):
-                        return set()
+                    except subprocess.SubprocessError:
+                        # A failed crop says nothing about other strips on this page.
+                        break
+                    except (OSError, OcrUnavailableError):
+                        return found
                     finally:
                         if reverse:
                             oriented.close()
