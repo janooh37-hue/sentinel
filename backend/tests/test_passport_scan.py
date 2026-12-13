@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
+from app.core.constants import nationality_en
 from app.core.extraction import passport_scan as ps
 from app.core.extraction.ocr import OcrUnavailableError, tesseract_available
 from app.core.extraction.passport_mrz import extract_passport
@@ -88,22 +89,28 @@ def test_scan_to_fill_recovers_employee_fields_from_mixed_scan(sideways):
     assert {f.key: f.value for f in result.extraction.fields} == {
         "passport_no": "E12345678",
         "name_en": "SYNTHETICNAME EXAMPLEPASSPORTTESTDATA",
-        "nationality": "United Arab Emirates",
+        "nationality": "الإمارات",
         "dob": "1990-01-01",
         "expiry": "2033-01-01",
     }
 
 
 @pytest.mark.parametrize(
-    ("nationality", "code", "label"),
-    [("D<<", "DE", "Germany"), ("NOR", "NO", "Norway"), ("NLD", "NL", "Netherlands")],
+    ("nationality", "code", "label", "english"),
+    [
+        ("D<<", "DE", "ألمانيا", "Germany"),
+        ("NOR", "NO", "النرويج", "Norway"),
+        ("NLD", "NL", "هولندا", "Netherlands"),
+        ("ARE", "AE", "الإمارات", "U.A.E"),
+    ],
 )
-def test_passport_nationality_resolves_in_employee_reports(nationality, code, label):
+def test_passport_nationality_resolves_in_employee_reports(nationality, code, label, english):
     # Nationality is not the issuing state and is not part of the TD3 checksum.
     ex = extract_passport(_VALID_TD3.replace("ARE900101", nationality + "900101"))
     field = ex.field("nationality")
     assert field.value == label
     assert resolve_country(field.value).code == code
+    assert nationality_en(field.value) == english
 
 
 def test_shared_reader_ignores_invalid_and_conflicting_strips(monkeypatch):

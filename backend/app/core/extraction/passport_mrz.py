@@ -108,10 +108,10 @@ def _country_labels() -> dict[str, str]:
     labels = {}
     for name, code in english.items():
         if country := resolve_country(name):
-            labels[code] = country.label_en
+            labels[code] = country.label_ar
     for code, alpha2 in codes.items():
         if country := nationality_by_code(alpha2):
-            labels[code] = country.label_en
+            labels[code] = country.label_ar
     return labels
 
 
