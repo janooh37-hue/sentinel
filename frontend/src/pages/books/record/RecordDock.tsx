@@ -1,7 +1,8 @@
 /**
- * RecordDock — the phone-only fixed bottom workflow bar, portaled to <body>.
+ * RecordDock — phone workflow bar. Keep it in the page's flex column so
+ * wrapped actions and disabled reasons reserve their actual height.
  *
- * DOM order is More · [secondary…] · PRIMARY (`flex-1`), so in RTL the primary
+ * DOM order is More · [secondary…] · PRIMARY, so in RTL the primary
  * sits at the inline-end, under the thumb. What it offers comes from
  * `view.nextStep` (the one "what is this record waiting for" answer):
  *   decide  → More · Return · Reject · Sign & approve
@@ -29,7 +30,6 @@ import {
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import { sendForApprovalLabelKey } from '@/components/books/book-detail-drawer-utils'
@@ -314,8 +314,8 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
     const className = cn(
       BUTTON,
       TONE[a.tone],
-      'gap-1 whitespace-nowrap',
-      a === primary ? 'flex-1 px-2' : 'shrink-0 px-[11px]',
+      'gap-1 px-2 py-1 whitespace-normal',
+      a === primary ? 'flex-[2_1_7em]' : 'flex-[1_1_5em]',
       hideForObserver && 'pointer-events-none opacity-0',
     )
     const hiddenProps = hideForObserver ? { 'aria-hidden': true as const, inert: true } : {}
@@ -368,15 +368,11 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
 
   return (
     <>
-      {createPortal(
-        <div
-          dir={isAr ? 'rtl' : 'ltr'}
-          data-print-hide
-          className={cn(
-            'fixed inset-x-0 bottom-[var(--mobile-dock-h)] z-40 border-t border-hairline bg-surface/95 px-3 pt-2 backdrop-blur md:hidden',
-            'pb-2',
-          )}
-        >
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        data-print-hide
+        className="sticky bottom-0 max-h-[40dvh] shrink-0 overflow-y-auto border-t border-hairline bg-surface px-3 py-2"
+      >
           {reasonKeys.map((key) => (
             <p
               key={key}
@@ -389,7 +385,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           {(nextStep.primary === 'rebuildVehicleLetter' || nextStep.secondary.includes('rebuildVehicleLetter')) && (
             <p className="mb-2 text-[0.76em] leading-snug text-muted-foreground">{t('books.fleetReporter.rebuildHint')}</p>
           )}
-          <div data-record-dock className={cn('flex items-stretch gap-1.5', wordSession && 'flex-wrap')}>
+          <div data-record-dock className={cn('items-stretch gap-1.5', decide && inline.length === 3 ? 'grid grid-cols-2' : 'flex flex-wrap')}>
             <button
               type="button"
               data-dock-more
@@ -399,7 +395,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
               className={cn(
                 BUTTON,
                 TONE.plain,
-                'w-[48px] shrink-0 flex-col gap-0.5 px-0 text-[0.66em]',
+                'min-w-12 shrink-0 flex-col gap-0.5 px-1 text-xs',
               )}
             >
               <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -422,9 +418,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
               inline.map(renderAction)
             )}
           </div>
-        </div>,
-        document.body,
-      )}
+      </div>
       <RecordMoreSheet
         book={book}
         caps={caps}

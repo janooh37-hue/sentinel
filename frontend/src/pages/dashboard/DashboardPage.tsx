@@ -242,7 +242,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
     isQuickActionAllowed(item.id, has),
   )
   const coverageOperationalDate = workforce.operationalDate ?? ''
-  const welcomeName = identity?.linked && ((isAr && identity.name_ar) || identity.name_en)
+  const welcomeName = !isMobile && identity?.linked && ((isAr && identity.name_ar) || identity.name_en)
   const today = siteToday()
   const date = new Date(`${today}T12:00:00`)
   const hijri = hijriToday()
@@ -400,12 +400,12 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
             }`}
           >
             <header className="mb-5 space-y-3 md:mb-7 md:space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                <h1 className="min-w-0 text-2xl font-semibold leading-tight tracking-tight text-foreground [overflow-wrap:anywhere] md:text-[1.75rem]">
+              <div className="flex items-start justify-between gap-3 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-y-1">
+                <div className="min-w-0 space-y-1 max-md:contents">
+                <h1 className="min-w-0 text-xl font-semibold leading-tight tracking-tight text-foreground md:text-[1.75rem] md:[overflow-wrap:anywhere]">
                   {welcomeName ? t('dashboard.welcomeBack', { name: bidi(welcomeName) }) : t('dashboard.welcomeBackGuest')}
                 </h1>
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm leading-relaxed text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm leading-relaxed text-muted-foreground max-md:col-span-full max-md:row-start-2">
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <time dateTime={today} className="font-medium text-foreground">{date.toLocaleDateString(isAr ? 'ar-AE' : 'en-GB', {
                       weekday: 'long', day: 'numeric', month: 'long', numberingSystem: 'latn',

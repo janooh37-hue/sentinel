@@ -108,10 +108,10 @@ export function PassportField({
 
       {/* Value / editable input */}
       {canEdit ? (
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-md:flex-wrap">
           <input
             id={`passport_no_${employeeId}`}
-            className="h-8 flex-1 rounded border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            className="h-8 flex-1 rounded border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring max-md:min-h-11 max-md:w-full max-md:min-w-0 max-md:basis-full"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onBlur={() => {
@@ -124,7 +124,7 @@ export function PassportField({
           {hasScan && (
             <button
               type="button"
-              className="h-8 rounded border border-input px-3 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-8 rounded border border-input px-3 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 max-md:h-auto max-md:min-h-11 max-md:py-1.5"
               onClick={() => void readFromScan()}
               disabled={busy}
             >
@@ -133,7 +133,7 @@ export function PassportField({
           )}
         </div>
       ) : (
-        <div className="text-[0.95em] text-foreground">
+        <div className="text-[0.95em] text-foreground max-md:wrap-anywhere">
           {value || <span className="text-faint">—</span>}
         </div>
       )}
@@ -148,8 +148,8 @@ export function PassportField({
           {suggestion.number ? (
             <>
               <span className="text-muted-foreground">{t('employees.passport.suggested')}:</span>
-              <span className="font-mono font-semibold">{suggestion.number}</span>
-              <div className="ms-auto flex gap-2">
+              <span className="font-mono font-semibold max-md:min-w-0 max-md:wrap-anywhere">{suggestion.number}</span>
+              <div className="ms-auto flex gap-2 max-md:flex-wrap max-md:[&>button]:min-h-11">
                 <button
                   type="button"
                   className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"

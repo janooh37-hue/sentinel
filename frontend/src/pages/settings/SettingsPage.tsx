@@ -1,8 +1,8 @@
 /** Settings: one searchable, capability-filtered index on desktop and phone. */
 
-import { useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { searchKey } from '@/lib/searchKey'
 import { useTranslation } from 'react-i18next'
@@ -748,6 +748,20 @@ interface SettingsCategory {
   panels: SettingsPanelItem[]
 }
 
+interface SettingsIndexDraft {
+  search: string
+  scrollTop: number
+}
+
+interface SettingsHistoryState {
+  settingsIndex?: SettingsIndexDraft & { key: string }
+  settingsReturnIndexKey?: string
+}
+
+// A POP can't update the history entry it left. Keep newer snapshots in
+// app memory, not in the Settings component that can unmount between visits.
+const settingsIndexDrafts = new WeakMap<QueryClient, Map<string, SettingsIndexDraft>>()
+
 export function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -755,12 +769,46 @@ export function SettingsPage(): React.JSX.Element {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
   const isMobile = useIsMobile()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const panelParam = isMobile ? new URLSearchParams(location.search).get('panel') : null
+  const historyState = location.state as SettingsHistoryState | null
+  const savedIndex = historyState?.settingsIndex
+  const returnIndexKey = historyState?.settingsReturnIndexKey
+  const indexKey = savedIndex?.key ?? location.key
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [activePanel, setActivePanel] = useState<SettingsPanelId>('account')
-  const [mobileDrilled, setMobileDrilled] = useState(false)
-  const [search, setSearch] = useState('')
-  const indexScroll = useRef(0)
+  const searchRef = useRef<HTMLInputElement>(null)
   const indexRef = useRef<HTMLElement>(null)
+  const indexHeadingRef = useRef<HTMLHeadingElement>(null)
+  const previousDetail = useRef<{ id: SettingsPanelId; indexKey: string | undefined }>(null)
+  const [activePanel, setActivePanel] = useState<SettingsPanelId>('account')
+  const [indexSearch, setIndexSearch] = useState<{ key: string; value: string } | null>(null)
+  const searchIndexKey = !isMobile && returnIndexKey ? returnIndexKey : indexKey
+  const draftKey = `${user?.id}:${searchIndexKey}`
+  const savedSearch = savedIndex?.search ?? ''
+  const savedScrollTop = savedIndex?.scrollTop ?? 0
+  const search = indexSearch?.key === draftKey
+    ? indexSearch.value
+    : settingsIndexDrafts.get(qc)?.get(draftKey)?.search ?? savedSearch
+  const mobileIndexRef = useCallback((list: HTMLDivElement | null) => {
+    scrollRef.current = list
+    if (!list) return
+    const input = searchRef.current
+    list.scrollTop = settingsIndexDrafts.get(qc)?.get(draftKey)?.scrollTop ?? savedScrollTop
+    return () => {
+      const search = input?.value ?? savedSearch
+      const scrollTop = list.scrollTop
+      const drafts = settingsIndexDrafts.get(qc)
+      if (search === savedSearch && scrollTop === savedScrollTop) {
+        drafts?.delete(draftKey)
+      } else if (drafts) {
+        drafts.set(draftKey, { search, scrollTop })
+      } else {
+        settingsIndexDrafts.set(qc, new Map([[draftKey, { search, scrollTop }]]))
+      }
+      scrollRef.current = null
+    }
+  }, [qc, draftKey, savedSearch, savedScrollTop])
 
   const { data: settings, isError, refetch } = useQuery({
     queryKey: ['settings'],
@@ -891,9 +939,42 @@ export function SettingsPage(): React.JSX.Element {
     },
   ] satisfies SettingsCategory[]).filter((category) => category.panels.length > 0)
 
-  const selectedPanelId = categories.some(({ panels }) => panels.some(({ id }) => id === activePanel))
-    ? activePanel
-    : 'account'
+  const requestedPanelId = isMobile ? panelParam : activePanel
+  const selectedPanel = categories.find(({ panels }) => panels.some(({ id }) => id === requestedPanelId))
+    ?.panels.find(({ id }) => id === requestedPanelId)
+  const mobilePanelId = isMobile ? selectedPanel?.id : undefined
+  const selectedPanelId = selectedPanel?.id ?? 'account'
+
+  useLayoutEffect(() => {
+    const previous = previousDetail.current
+    previousDetail.current = mobilePanelId ? { id: mobilePanelId, indexKey: returnIndexKey } : null
+    const list = scrollRef.current
+    if (!isMobile || mobilePanelId || !list || !previous) return
+    const row = previous.indexKey === indexKey
+      ? list.querySelector<HTMLButtonElement>(`[data-settings-panel="${previous.id}"]`)
+      : null
+    const target = row ?? indexHeadingRef.current
+    target?.focus({ preventScroll: true })
+  }, [isMobile, mobilePanelId, indexKey, returnIndexKey])
+
+  const panelLocation = (panelId?: SettingsPanelId) => {
+    const params = new URLSearchParams(location.search)
+    if (panelId) params.set('panel', panelId)
+    else params.delete('panel')
+    return { search: params.toString(), hash: location.hash }
+  }
+
+  const openMobilePanel = async (panelId: SettingsPanelId) => {
+    const scrollTop = scrollRef.current?.scrollTop ?? 0
+    if (savedSearch !== search || savedScrollTop !== scrollTop) {
+      await navigate(location, {
+        replace: true,
+        state: { ...historyState, settingsIndex: { key: indexKey, search, scrollTop } },
+      })
+    }
+    await navigate(panelLocation(panelId), { state: { settingsReturnIndexKey: indexKey } })
+  }
+
   const needle = searchKey(search)
   const matches = (text: string): boolean => searchKey(text).includes(needle)
   const visibleCategories = needle ? categories.map((category) => ({
@@ -953,22 +1034,18 @@ export function SettingsPage(): React.JSX.Element {
     }
   }
 
-  if (isMobile && mobileDrilled) {
+  if (mobilePanelId) {
     return (
-      <div key="detail" className="flex flex-1 flex-col overflow-y-auto bg-background">
+      <div key={mobilePanelId} className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
         <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-hairline bg-surface px-3 py-1">
           <button
             type="button"
             autoFocus
             onClick={() => {
-              setMobileDrilled(false)
-              requestAnimationFrame(() => {
-                if (!scrollRef.current) return
-                scrollRef.current.scrollTop = indexScroll.current
-                scrollRef.current.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus()
-              })
+              if (returnIndexKey) void navigate(-1)
+              else void navigate(panelLocation(), { replace: true, state: location.state })
             }}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium hover:bg-surface-tinted"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium hover:bg-surface-tinted"
           >
             <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />
             {t('ledger.outlook.back')}
@@ -983,9 +1060,13 @@ export function SettingsPage(): React.JSX.Element {
   }
 
   return (
-    <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+    <div
+      key={isMobile ? `index:${indexKey}` : undefined}
+      ref={isMobile ? mobileIndexRef : scrollRef}
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background"
+    >
       <div className="mx-auto w-full max-w-[1180px] px-4 pb-10 pt-4 lg:px-8 lg:pt-6">
-        <h1 className="mb-4 text-2xl font-semibold text-foreground">{t('settings.title')}</h1>
+        <h1 ref={indexHeadingRef} tabIndex={isMobile ? -1 : undefined} className="mb-4 text-2xl font-semibold text-foreground">{t('settings.title')}</h1>
         <div className="grid items-start gap-5 md:grid-cols-[15rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
           <nav
             ref={indexRef}
@@ -994,10 +1075,11 @@ export function SettingsPage(): React.JSX.Element {
           >
             <div className="sticky top-0 z-10 bg-background py-1">
               <Input
+                ref={searchRef}
                 type="search"
                 value={search}
                 onChange={(event) => {
-                  setSearch(event.target.value)
+                  setIndexSearch({ key: draftKey, value: event.target.value })
                   const container = isMobile ? scrollRef.current : indexRef.current
                   if (container) container.scrollTop = 0
                 }}
@@ -1020,14 +1102,14 @@ export function SettingsPage(): React.JSX.Element {
                       <button
                         key={panel.id}
                         type="button"
-                        aria-current={active ? 'page' : undefined}
+                        data-settings-panel={panel.id}
+                        aria-current={active && !isMobile ? 'page' : undefined}
                         onClick={() => {
-                          setActivePanel(panel.id)
                           if (isMobile) {
-                            indexScroll.current = scrollRef.current?.scrollTop ?? 0
-                            setMobileDrilled(true)
-                          } else if (scrollRef.current) {
-                            scrollRef.current.scrollTop = 0
+                            void openMobilePanel(panel.id)
+                          } else {
+                            setActivePanel(panel.id)
+                            if (scrollRef.current) scrollRef.current.scrollTop = 0
                           }
                         }}
                         className={`flex min-h-11 w-full items-center gap-2 px-3 py-3 text-start text-sm first:rounded-t-xl last:rounded-b-xl md:rounded-lg md:py-2 ${
