@@ -989,6 +989,13 @@ input[type="password"],
   outline: none;
 }
 
+/* The employee lookup also needs its phone layout on touch devices in landscape. */
+@custom-variant lookup-phone {
+  @media screen and (width < 768px), screen and (width < 1024px) and (pointer: coarse) {
+    @slot;
+  }
+}
+
 /* ─── AaSlider thumb (TopNav font-scale picker) ─── */
 .aa-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
