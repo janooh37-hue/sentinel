@@ -26,5 +26,6 @@ export function useApprovalNotify(leaveType: string) {
     checked: effectiveNotify(choice, defaultEnabled),
     onChange: setChoice,
     field: notifyEmployeeField(choice, defaultEnabled),
+    hasChoice: choice !== null,
   }
 }
