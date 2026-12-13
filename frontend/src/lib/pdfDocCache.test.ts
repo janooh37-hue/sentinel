@@ -7,8 +7,9 @@ vi.mock('pdfjs-dist', () => ({
   getDocument: getDocumentMock,
 }))
 
+import { getCachedPdfBlob } from './pdfBlobCache'
 import { purgePdfCaches } from './pdfCachePurge'
-import { clearPdfDocCache, invalidatePdfDocs, leasePdfUrl, PDF_DOC_CACHE_SIZE } from './pdfDocCache'
+import { clearPdfDocCache, invalidatePdfDocs, leasePdfUrl } from './pdfDocCache'
 
 // pdf.js 6 releases a document through its loading task (`doc.loadingTask.destroy()`).
 interface FakeDoc {
@@ -59,7 +60,6 @@ describe('pdfDocCache', () => {
   })
 
   it('destroys the least recently used idle document on eviction, never a leased one', async () => {
-    expect(PDF_DOC_CACHE_SIZE).toBe(3)
     const first = await leasePdfUrl('/1.pdf') // stays leased
     const second = await leasePdfUrl('/2.pdf')
     second.release()
@@ -140,19 +140,28 @@ describe('pdfDocCache', () => {
       again.release()
     })
 
-    it('lets a lease that is still loading finish, uncancelled', async () => {
+    it('lets a forgotten in-flight lease finish without restoring its share bytes', async () => {
       const pending = leasePdfUrl('/a.pdf')
       invalidatePdfDocs(() => true)
       const lease = await pending
       expect(docs).toHaveLength(1)
+      expect(getCachedPdfBlob('/a.pdf')).toBeUndefined()
       lease.release()
       expect(docs[0].loadingTask.destroy).toHaveBeenCalledTimes(1)
     })
 
-    it('is what purgePdfCaches runs', async () => {
-      const lease = await leasePdfUrl('/a.pdf')
+    it('purges share bytes alongside parsed documents', async () => {
+      const url = '/a.pdf?original=true&rev=2'
+      const lease = await leasePdfUrl(url)
       lease.release()
+      expect(getCachedPdfBlob('/a.pdf?original=true')).toBe(getCachedPdfBlob(url))
+      expect(getCachedPdfBlob(url)?.size).toBe(1)
+      expect(getCachedPdfBlob('/a.pdf')).toBeUndefined()
+      expect(getCachedPdfBlob('/a.pdf?original=true&rev=1')).toBeUndefined()
+
       purgePdfCaches()
+
+      expect(getCachedPdfBlob('/a.pdf?original=true')).toBeUndefined()
       expect(docs[0].loadingTask.destroy).toHaveBeenCalledTimes(1)
     })
   })

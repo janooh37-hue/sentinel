@@ -8,9 +8,10 @@ import { api, type StoreMovementRead } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { StoreMovementsPage } from './StoreMovementsPage'
 
-const state = vi.hoisted(() => ({ editable: true }))
+const state = vi.hoisted(() => ({ editable: true, compact: false }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => state.editable }) }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => false }))
+vi.mock('./useCompactStore', () => ({ useCompactStore: () => state.compact }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const LINE: StoreMovementRead['lines'][number] = { id: 1, item_id: 1, item_code: 'ST-0001', item_name_en: 'Tea', item_name_ar: 'شاي', counting_unit_en: 'Carton', counting_unit_ar: 'كرتون', contains_qty: null, contains_unit_en: null, contains_unit_ar: null, art_kind: null, art_color: null, batch_id: 1, expiry_date: null, expiry_month_only: false, quantity: 2, noted_quantity: null, difference_reason: null }
 const OUT: StoreMovementRead = { id: 1, kind: 'out', on: '2026-10-31', created_at: '2026-10-31T08:40:00Z', recorded_by_name: 'Officer One', recorded_by_name_ar: 'موظف', taken_by: 'Rashid', note: 'Reception', reason: null, note_file: null, lines: [LINE, { ...LINE, id: 2, batch_id: 2, quantity: 1 }] }
@@ -20,7 +21,7 @@ function renderPage() {
   render(<QueryClientProvider client={client}><I18nextProvider i18n={i18n}><MemoryRouter><StoreMovementsPage /></MemoryRouter></I18nextProvider></QueryClientProvider>)
   return client
 }
-beforeEach(async () => { vi.restoreAllMocks(); state.editable = true; await i18n.changeLanguage('en'); vi.spyOn(api, 'listStoreMovements').mockResolvedValue([OUT, IN]); vi.spyOn(api, 'deleteStoreHandover').mockResolvedValue(undefined) })
+beforeEach(async () => { vi.restoreAllMocks(); state.editable = true; state.compact = false; await i18n.changeLanguage('en'); vi.spyOn(api, 'listStoreMovements').mockResolvedValue([OUT, IN]); vi.spyOn(api, 'deleteStoreHandover').mockResolvedValue(undefined) })
 describe('Store movements', () => {
   it('groups rows by month and sums batch splits once per item', async () => {
     renderPage()
@@ -137,12 +138,12 @@ describe('Store movements', () => {
     vi.mocked(api.listStoreMovements).mockReturnValue(promise)
     renderPage()
     for (const label of ['All', 'Received', 'Handed out', 'Disposed']) {
-      expect(screen.getByRole('button', { name: `${label}–` })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: new RegExp(`^${label}\\s*–$`) })).toBeInTheDocument()
     }
     reject(new Error('Unavailable'))
     await screen.findByRole('alert')
     for (const label of ['All', 'Received', 'Handed out', 'Disposed']) {
-      expect(screen.getByRole('button', { name: `${label}–` })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: new RegExp(`^${label}\\s*–$`) })).toBeInTheDocument()
     }
   })
   it('announces the filtered record count politely', async () => {
@@ -155,17 +156,30 @@ describe('Store movements', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1 record')
     expect(within(screen.getByRole('status')).getByText('1')).toHaveAttribute('dir', 'ltr')
   })
-  it('sends labelled inclusive date bounds and clears both dates', async () => {
+  it.each([false, true])('sends inclusive date bounds and clears both dates (compact mode: %s)', async compact => {
+    state.compact = compact
     const user = userEvent.setup()
     renderPage()
     await screen.findByText('October 2026')
-    fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-10-01' } })
+    const fromDate = screen.getByLabelText('From date')
+    const toDate = screen.getByLabelText('To date')
+    const clear = () => screen.queryByRole('button', { name: 'Clear dates' })
+    if (compact) expect(clear()).not.toBeInTheDocument()
+    else expect(clear()).toBeDisabled()
+    fireEvent.change(fromDate, { target: { value: '2026-10-01' } })
     await waitFor(() => expect(api.listStoreMovements).toHaveBeenLastCalledWith({ from: '2026-10-01', to: undefined }))
-    fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2026-10-31' } })
+    fireEvent.change(toDate, { target: { value: '2026-10-31' } })
     await waitFor(() => expect(api.listStoreMovements).toHaveBeenLastCalledWith({ from: '2026-10-01', to: '2026-10-31' }))
-    expect(screen.getByLabelText('From date').closest('bdi')).toHaveAttribute('dir', 'ltr')
-    await user.click(screen.getByRole('button', { name: 'Clear dates' }))
-    await waitFor(() => expect(screen.getByLabelText('From date')).toHaveValue(''))
-    expect(screen.getByLabelText('To date')).toHaveValue('')
+    expect(fromDate.closest('bdi')).toHaveAttribute('dir', 'ltr')
+    screen.getByRole('button', { name: 'Clear dates' }).focus()
+    await user.keyboard('{Enter}')
+    expect(fromDate).toHaveValue('')
+    expect(toDate).toHaveValue('')
+    if (compact) {
+      expect(fromDate).toHaveFocus()
+      expect(clear()).not.toBeInTheDocument()
+    } else {
+      expect(clear()).toBeDisabled()
+    }
   })
 })

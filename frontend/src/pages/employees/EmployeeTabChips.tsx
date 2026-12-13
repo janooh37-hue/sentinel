@@ -6,6 +6,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { revealRailItem } from '@/components/employees/revealRailItem'
+
 export type Tab =
   | 'documents'
   | 'profile'
@@ -70,9 +72,7 @@ export function EmployeeTabChips({
 
   useLayoutEffect(() => {
     const bar = list.current
-    if (bar && bar.scrollWidth > bar.clientWidth) {
-      bar.querySelector('[tabindex="0"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-    }
+    revealRailItem(bar, bar?.querySelector('[tabindex="0"]'))
   }, [tabStop, i18n.language])
 
   function moveFocus(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -86,7 +86,7 @@ export function EmployeeTabChips({
       default: return
     }
     event.preventDefault()
-    list.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[(next + tabs.length) % tabs.length]?.focus()
+    list.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[(next + tabs.length) % tabs.length]?.focus({ preventScroll: true })
   }
 
   return (
