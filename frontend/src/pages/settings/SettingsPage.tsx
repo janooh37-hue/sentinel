@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { searchKey } from '@/lib/searchKey'
 import { useTranslation } from 'react-i18next'
@@ -748,10 +748,19 @@ interface SettingsCategory {
   panels: SettingsPanelItem[]
 }
 
+interface SettingsIndexDraft {
+  search: string
+  scrollTop: number
+}
+
 interface SettingsHistoryState {
-  settingsIndex?: { key: string; search: string; scrollTop: number }
+  settingsIndex?: SettingsIndexDraft & { key: string }
   settingsReturnIndexKey?: string
 }
+
+// A POP can't update the history entry it left. Keep newer snapshots in
+// app memory, not in the Settings component that can unmount between visits.
+const settingsIndexDrafts = new WeakMap<QueryClient, Map<string, SettingsIndexDraft>>()
 
 export function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation()
@@ -768,28 +777,38 @@ export function SettingsPage(): React.JSX.Element {
   const returnIndexKey = historyState?.settingsReturnIndexKey
   const indexKey = savedIndex?.key ?? location.key
   const scrollRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const indexRef = useRef<HTMLElement>(null)
   const indexHeadingRef = useRef<HTMLHeadingElement>(null)
   const previousDetail = useRef<{ id: SettingsPanelId; indexKey: string | undefined }>(null)
   const [activePanel, setActivePanel] = useState<SettingsPanelId>('account')
-  // History traversal can't write to the entry it just left. Keep live edits
-  // by index key, ahead of the snapshot saved when opening a panel.
-  const [indexSearch, setIndexSearch] = useState<Record<string, string>>(() => ({}))
-  const indexScroll = useRef<Map<string, number> | null>(null)
+  const [indexSearch, setIndexSearch] = useState<{ key: string; value: string } | null>(null)
   const searchIndexKey = !isMobile && returnIndexKey ? returnIndexKey : indexKey
-  const search = indexSearch[searchIndexKey] ?? savedIndex?.search ?? ''
-  const savedScrollTop = savedIndex?.scrollTop
+  const draftKey = `${user?.id}:${searchIndexKey}`
+  const savedSearch = savedIndex?.search ?? ''
+  const savedScrollTop = savedIndex?.scrollTop ?? 0
+  const search = indexSearch?.key === draftKey
+    ? indexSearch.value
+    : settingsIndexDrafts.get(qc)?.get(draftKey)?.search ?? savedSearch
   const mobileIndexRef = useCallback((list: HTMLDivElement | null) => {
     scrollRef.current = list
     if (!list) return
-    list.scrollTop = indexScroll.current?.get(indexKey) ?? savedScrollTop ?? 0
+    const input = searchRef.current
+    list.scrollTop = settingsIndexDrafts.get(qc)?.get(draftKey)?.scrollTop ?? savedScrollTop
     return () => {
-      // Capture the current position before the index leaves the DOM.
-      indexScroll.current ??= new Map()
-      indexScroll.current.set(indexKey, list.scrollTop)
+      const search = input?.value ?? savedSearch
+      const scrollTop = list.scrollTop
+      const drafts = settingsIndexDrafts.get(qc)
+      if (search === savedSearch && scrollTop === savedScrollTop) {
+        drafts?.delete(draftKey)
+      } else if (drafts) {
+        drafts.set(draftKey, { search, scrollTop })
+      } else {
+        settingsIndexDrafts.set(qc, new Map([[draftKey, { search, scrollTop }]]))
+      }
       scrollRef.current = null
     }
-  }, [indexKey, savedScrollTop])
+  }, [qc, draftKey, savedSearch, savedScrollTop])
 
   const { data: settings, isError, refetch } = useQuery({
     queryKey: ['settings'],
@@ -947,7 +966,7 @@ export function SettingsPage(): React.JSX.Element {
 
   const openMobilePanel = async (panelId: SettingsPanelId) => {
     const scrollTop = scrollRef.current?.scrollTop ?? 0
-    if (savedIndex?.search !== search || savedScrollTop !== scrollTop) {
+    if (savedSearch !== search || savedScrollTop !== scrollTop) {
       await navigate(location, {
         replace: true,
         state: { ...historyState, settingsIndex: { key: indexKey, search, scrollTop } },
@@ -1056,11 +1075,11 @@ export function SettingsPage(): React.JSX.Element {
           >
             <div className="sticky top-0 z-10 bg-background py-1">
               <Input
+                ref={searchRef}
                 type="search"
                 value={search}
                 onChange={(event) => {
-                  const value = event.target.value
-                  setIndexSearch((previous) => ({ ...previous, [searchIndexKey]: value }))
+                  setIndexSearch({ key: draftKey, value: event.target.value })
                   const container = isMobile ? scrollRef.current : indexRef.current
                   if (container) container.scrollTop = 0
                 }}

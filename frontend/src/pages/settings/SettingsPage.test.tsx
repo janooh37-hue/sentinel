@@ -288,24 +288,36 @@ describe('SettingsPage capability alignment', () => {
     expect(indexScroller().scrollTop).toBe(35)
   })
 
-  it('restores the saved mobile index after leaving Settings and returning through history', async () => {
+  it.each([
+    { edit: 'search and scroll', newSearch: 'account' },
+    { edit: 'scroll alone', newSearch: 'signing' },
+  ])('restores the latest mobile index after editing $edit and leaving Settings', async ({ newSearch }) => {
     viewport.mobile = true
     const router = renderPage(['/settings'])
-    const search = screen.getByRole('searchbox')
-    fireEvent.change(search, { target: { value: 'signing' } })
-    search.closest<HTMLElement>('.overflow-y-auto')!.scrollTop = 125
+    const search = () => screen.getByRole('searchbox')
+    const indexScroller = () => search().closest<HTMLElement>('.overflow-y-auto')!
+
+    fireEvent.change(search(), { target: { value: 'signing' } })
+    indexScroller().scrollTop = 125
     fireEvent.click(screen.getByRole('button', { name: /settings.signingSignature.title/ }))
     expect(await screen.findByText('signing-signature')).toBeVisible()
 
+    await act(() => router.navigate(-1))
+    expect(search()).toHaveValue('signing')
+    expect(indexScroller().scrollTop).toBe(125)
+    if (newSearch !== 'signing') fireEvent.change(search(), { target: { value: newSearch } })
+    indexScroller().scrollTop = 35
+
+    await act(() => router.navigate(1))
+    expect(screen.getByText('signing-signature')).toBeVisible()
     await act(() => router.navigate('/leaves'))
     expect(screen.getByRole('heading', { name: 'Leaves' })).toBeVisible()
     await act(() => router.navigate(-1))
     expect(await screen.findByText('signing-signature')).toBeVisible()
     await act(() => router.navigate(-1))
 
-    const restored = screen.getByRole('searchbox')
-    expect(restored).toHaveValue('signing')
-    expect(restored.closest<HTMLElement>('.overflow-y-auto')!.scrollTop).toBe(125)
+    expect(search()).toHaveValue(newSearch)
+    expect(indexScroller().scrollTop).toBe(35)
   })
 
   it('returns direct mobile links to the Settings list instead of the previous page', async () => {
