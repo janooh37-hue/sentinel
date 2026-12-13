@@ -30,7 +30,7 @@ interface Props {
   open: boolean
   leave: AmendableLeave
   onOpenChange: (open: boolean) => void
-  onAmended: () => void
+  onAmended?: () => void
 }
 
 export function AmendLeaveDialog({ open, leave, onOpenChange, onAmended }: Props): React.JSX.Element {
@@ -54,7 +54,7 @@ export function AmendLeaveDialog({ open, leave, onOpenChange, onAmended }: Props
     leaveId: leave.id,
     employeeId: leave.employee_id,
     onMutated: () => {
-      onAmended()
+      onAmended?.()
       onOpenChange(false)
     },
   })

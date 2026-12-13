@@ -41,7 +41,7 @@ export interface NsControlsProps {
   hasCertificate: boolean
   canEdit: boolean
   awaitingCert: boolean
-  onMutated: () => void
+  onMutated?: () => void
 }
 
 export function NsControls({
@@ -72,7 +72,7 @@ export function NsControls({
       void qc.invalidateQueries({ queryKey: ['leave', row.id] })
       void qc.invalidateQueries({ queryKey: ['leave-balance', row.employee_id] })
       toast.success(t('leaves.toast.datesChanged'))
-      onMutated()
+      onMutated?.()
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
@@ -86,7 +86,7 @@ export function NsControls({
       void qc.invalidateQueries({ queryKey: ['leave', row.id] })
       void qc.invalidateQueries({ queryKey: ['leave-balance', row.employee_id] })
       toast.success(t('leaves.toast.certificateUploaded'), { id: toastId })
-      onMutated()
+      onMutated?.()
     },
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
   })

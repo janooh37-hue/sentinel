@@ -1,11 +1,19 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type * as ApiModule from '@/lib/api'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api } from '@/lib/api'
+import { api, type LeaveListItem } from '@/lib/api'
+import { todayIso } from '@/lib/leaveDateMath'
 import { LeavesPage } from './LeavesPage'
+
+const item: LeaveListItem = {
+  id: 7, employee_id: 'G7', employee_name_en: 'Test Employee', leave_type: 'Annual Leave',
+  start_date: '2026-09-01', end_date: '2026-09-02', status: 'Pending', days: 2,
+  created_at: '2026-08-31T12:00:00', has_certificate: false,
+}
+const detail: ApiModule.LeaveRead = { ...item, request_date: null, doc_path: null, certificate_path: null }
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof ApiModule>()
@@ -13,11 +21,9 @@ vi.mock('@/lib/api', async (original) => {
     ...actual,
     api: {
       ...actual.api,
-      listLeaves: vi.fn().mockResolvedValue({ items: [], total: 0 }),
-      getLeave: vi.fn().mockResolvedValue({
-        id: 7, employee_id: 'G7', employee_name: 'Test Employee', leave_type: 'Annual Leave',
-        start_date: '2026-09-01', end_date: '2026-09-02', status: 'Pending', days: 2,
-      }),
+      listLeaves: vi.fn(),
+      getLeave: vi.fn(),
+      updateLeave: vi.fn(),
       leaveBalance: vi.fn().mockResolvedValue([]),
     },
   }
@@ -33,7 +39,6 @@ vi.mock('./NationalServiceDialog', () => ({
   NationalServiceDialog: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
     open ? <div role="dialog" aria-label="National Service"><button onClick={onClose}>Close service</button></div> : null,
 }))
-vi.mock('./report/LeavesReport', () => ({ LeavesReport: () => null }))
 vi.mock('@/components/templates/ServiceNotificationTab', () => ({
   ServiceNotificationTab: ({ service }: { service: string }) =>
     <div data-testid="notification-templates" data-service={service} />,
@@ -48,6 +53,28 @@ function LocationProbe(): React.JSX.Element {
   return <><output data-testid="location">{location.pathname}{location.search}</output><button onClick={() => navigate(-1)}>Back</button></>
 }
 
+function mockViewport() {
+  const media = new EventTarget()
+  let compact = true
+  const original = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query === '(width < 48rem)'
+      ? {
+          ...original(query),
+          get matches() { return compact },
+          addEventListener: media.addEventListener.bind(media),
+          removeEventListener: media.removeEventListener.bind(media),
+        }
+      : original(query),
+  )
+  return (width: number, browserFont = 16): void => {
+    const next = width < 48 * browserFont
+    if (compact === next) return
+    compact = next
+    act(() => { media.dispatchEvent(new Event('change')) })
+  }
+}
+
 function renderLeaves(initialEntry: string): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   render(
@@ -60,9 +87,21 @@ function renderLeaves(initialEntry: string): void {
   )
 }
 
+let resize: (width: number, browserFont?: number) => void
 beforeEach(() => {
   vi.clearAllMocks()
   caps.has = () => true
+  resize = mockViewport()
+  // The virtualizer reads the viewport's client height and each card's offset height.
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(150)
+  vi.mocked(api.listLeaves).mockResolvedValue({ items: [], total: 0, offset: 0, limit: 50 })
+  vi.mocked(api.getLeave).mockResolvedValue(detail)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('Leaves URL state', () => {
@@ -81,12 +120,12 @@ describe('Leaves URL state', () => {
     expect(screen.queryByText('0 / 0')).toBeNull()
     fireEvent.click(retry)
     expect(await screen.findByText('No leaves match these filters.')).toBeVisible()
-    expect(api.listLeaves).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'Approved', q: 'care' }))
+    expect(api.listLeaves).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'Approved', q: 'care' }), expect.any(AbortSignal))
   })
 
   it('keeps the requested filters when loaded from a URL', async () => {
     renderLeaves('/leaves?status=Approved&q=care')
-    await waitFor(() => expect(api.listLeaves).toHaveBeenCalledWith(expect.objectContaining({ status: 'Approved', q: 'care' })))
+    await waitFor(() => expect(api.listLeaves).toHaveBeenCalledWith(expect.objectContaining({ status: 'Approved', q: 'care' }), expect.any(AbortSignal)))
   })
 
   it.each([
@@ -94,13 +133,184 @@ describe('Leaves URL state', () => {
     ['end_from=2026-10-23&end_to=2026-10-30', { end_from: '2026-10-23', end_to: '2026-10-30' }],
   ])('passes the dashboard %s filter to the mobile list API', async (search, expected) => {
     renderLeaves(`/leaves?status=Approved&${search}`)
-    await waitFor(() => expect(api.listLeaves).toHaveBeenCalledWith(expect.objectContaining({ status: 'Approved', ...expected })))
+    await waitFor(() => expect(api.listLeaves).toHaveBeenCalledWith(expect.objectContaining({ status: 'Approved', ...expected }), expect.any(AbortSignal)))
   })
 
-  it('keeps the exact overlap scope on subsequent mobile result pages', async () => {
-    vi.mocked(api.listLeaves).mockResolvedValueOnce({ items: [{ id: 1, employee_id: 'G1', start_date: '2026-10-01', end_date: '2026-10-23', leave_type: 'Annual Leave', status: 'Approved', days: 23 }], total: 2 } as never)
+  it('loads only the active mobile page, then keeps the overlap scope on load more', async () => {
+    const first = Array.from({ length: 50 }, (_, index) => ({
+      ...item, id: index + 1, status: 'Approved' as const, end_date: '2026-10-23',
+    }))
+    vi.mocked(api.listLeaves).mockResolvedValueOnce({ items: first, total: 501, limit: 50, offset: 0 })
     renderLeaves('/leaves?status=Approved&on=2026-10-23')
-    await waitFor(() => expect(api.listLeaves).toHaveBeenCalledWith(expect.objectContaining({ status: 'Approved', on_date: '2026-10-23', offset: 1 })))
+    expect(await screen.findByText('50 / 501')).toBeVisible()
+    expect(screen.queryByRole('table', { hidden: true })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /Test Employee/ }).length).toBeLessThan(50)
+    expect(api.listLeaves).toHaveBeenCalledTimes(1)
+
+    const more = screen.getByRole('button', { name: 'Load more leaves' })
+    fireEvent.click(more)
+    await waitFor(() => expect(api.listLeaves).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'Approved', on_date: '2026-10-23', offset: 50 }), expect.any(AbortSignal),
+    ))
+  })
+
+  it('does not confuse a page without status matches with an empty union', async () => {
+    vi.mocked(api.listLeaves)
+      .mockResolvedValueOnce({ items: [{ ...item, status: 'Rejected' }], total: 3, limit: 50, offset: 0 })
+      .mockResolvedValueOnce({
+        items: [
+          { ...item, id: 8, employee_name_en: 'Pending Employee' },
+          { ...item, id: 9, employee_name_en: 'Approved Employee', status: 'Approved' },
+        ],
+        total: 3, limit: 50, offset: 1,
+      })
+    renderLeaves('/leaves?status=Pending,Approved')
+    const more = await screen.findByRole('button', { name: 'Load more leaves' })
+    expect(screen.queryByText('No leaves match these filters.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Test Employee/ })).not.toBeInTheDocument()
+    fireEvent.click(more)
+    expect(await screen.findByRole('button', { name: /Pending Employee/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /Approved Employee/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Test Employee/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more leaves' })).not.toBeInTheDocument()
+  })
+
+  it('commits one settled search and aborts the superseded request', async () => {
+    let previousSignal: AbortSignal | undefined
+    vi.mocked(api.listLeaves)
+      .mockImplementationOnce((_params, signal) => {
+        previousSignal = signal
+        // The ES2023 lib does not expose Promise.withResolvers.
+        return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }))
+      })
+      .mockResolvedValue({ items: [item], total: 1, limit: 50, offset: 0 })
+    renderLeaves('/leaves')
+    await waitFor(() => expect(previousSignal).toBeDefined())
+    const search = screen.getByRole('searchbox')
+    vi.useFakeTimers()
+    for (const q of ['t', 'te', 'tes', 'test']) {
+      fireEvent.change(search, { target: { value: q } })
+      await act(() => vi.advanceTimersByTimeAsync(100))
+    }
+    expect(api.listLeaves).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(201))
+    expect(api.listLeaves).toHaveBeenCalledTimes(2)
+    expect(api.listLeaves).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'test' }), expect.any(AbortSignal))
+    expect(previousSignal?.aborted).toBe(true)
+  })
+
+  it('keeps one selected record and a Back path across the rem breakpoint', async () => {
+    vi.mocked(api.listLeaves).mockResolvedValue({ items: [item], total: 1, limit: 50, offset: 0 })
+    resize(844, 20)
+    renderLeaves('/leaves')
+    fireEvent.click(await screen.findByRole('button', { name: /Test Employee/ }))
+    const drawer = await screen.findByRole('dialog', { name: 'ID 7' })
+    expect(await within(drawer).findByRole('button', { name: 'Approve' })).toBeVisible()
+    expect(screen.getByTestId('location')).toHaveTextContent('/leaves?open=7')
+    expect(api.listLeaves).toHaveBeenCalledTimes(1)
+
+    resize(844, 16)
+    const chevron = await screen.findByRole('button', { name: 'Show record details', expanded: true })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeVisible()
+    expect(screen.queryByRole('searchbox', { name: 'Search…' })).not.toBeInTheDocument()
+    expect(api.listLeaves).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(chevron).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(chevron)
+    resize(390, 16)
+    expect(await screen.findByRole('dialog', { name: 'ID 7' })).toBeVisible()
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'ID 7' })).getByRole('button', { name: 'Close' }))
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/leaves$/)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('collapses the second desktop row without reopening an original deep link', async () => {
+    resize(1440)
+    vi.mocked(api.listLeaves).mockResolvedValue({
+      items: [item, { ...item, id: 8 }], total: 2, limit: 500, offset: 0,
+    })
+    renderLeaves('/leaves?open=7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Show record details', expanded: false }))
+    expect(screen.getByTestId('location')).toHaveTextContent('open=8')
+    fireEvent.click(screen.getByRole('button', { name: 'Show record details', expanded: true }))
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/leaves$/)
+    expect(screen.queryByRole('button', { name: 'Show record details', expanded: true })).toBeNull()
+  })
+
+  it('retains a linked detail across rotation even outside the register filters', async () => {
+    renderLeaves('/leaves?status=Approved&open=7')
+    expect(await within(screen.getByRole('dialog', { name: 'ID 7' })).findByRole('button', { name: 'Approve' })).toBeVisible()
+
+    resize(844)
+    const drawer = within(await screen.findByRole('dialog', { name: 'ID 7' }))
+    expect(await drawer.findByRole('button', { name: 'Approve' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Show record details' })).not.toBeInTheDocument()
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Close' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/leaves?status=Approved')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('refreshes the mobile list after a decision without closing the detail', async () => {
+    const updated = { ...detail, status: 'Approved' as const }
+    vi.mocked(api.listLeaves).mockResolvedValueOnce({ items: [item], total: 1, limit: 50, offset: 0 })
+    vi.mocked(api.updateLeave).mockImplementation(async () => {
+      vi.mocked(api.getLeave).mockResolvedValue(updated)
+      vi.mocked(api.listLeaves).mockResolvedValue({ items: [{ ...item, status: updated.status }], total: 1, limit: 50, offset: 0 })
+      return updated
+    })
+    renderLeaves('/leaves?open=7')
+    const drawer = within(await screen.findByRole('dialog', { name: 'ID 7' }))
+    fireEvent.click(await drawer.findByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(drawer.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())
+    expect(screen.getByTestId('location')).toHaveTextContent('/leaves?open=7')
+    expect(api.listLeaves).toHaveBeenCalledTimes(2)
+  })
+
+  it('loads all report pages only after opening the phone print view', async () => {
+    const day = todayIso()
+    const printable = { ...item, start_date: day, end_date: day, days: 1, status: 'Approved' as const }
+    vi.mocked(api.listLeaves)
+      .mockResolvedValueOnce({ items: [printable], total: 2, limit: 50, offset: 0 })
+      .mockResolvedValueOnce({ items: [printable], total: 2, limit: 500, offset: 0 })
+      .mockResolvedValueOnce({
+        items: [{ ...printable, id: 8, employee_id: 'G8', employee_name_en: 'Second employee' }],
+        total: 2, limit: 500, offset: 1,
+      })
+    renderLeaves('/leaves?q=Test')
+    expect(await screen.findByText('1 / 2')).toBeVisible()
+    expect(api.listLeaves).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report' }))
+    expect(await screen.findByText('Second employee')).toBeVisible()
+    expect(vi.mocked(api.listLeaves).mock.calls[1][0]?.q).toBeUndefined()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    expect(api.listLeaves).toHaveBeenCalledTimes(3)
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(print).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Records' }))
+    expect(screen.getByRole('searchbox')).toBeVisible()
+  })
+
+  it('mounts the desktop print sheet on beforeprint without refetching the report', async () => {
+    resize(844)
+    const day = todayIso()
+    const printable = { ...item, start_date: day, end_date: day, days: 1, status: 'Approved' as const }
+    vi.mocked(api.listLeaves).mockResolvedValue({ items: [printable], total: 1, limit: 500, offset: 0 })
+    renderLeaves('/leaves')
+    expect(await screen.findByRole('button', { name: 'Show record details' })).toBeVisible()
+    expect(document.querySelector('.print-leave-report')).toBeNull()
+
+    act(() => window.dispatchEvent(new Event('beforeprint')))
+    resize(640)
+    expect(document.querySelector('.print-leave-report')).toHaveTextContent('Test Employee')
+    expect(api.listLeaves).toHaveBeenCalledTimes(1)
+    resize(844)
+    act(() => window.dispatchEvent(new Event('afterprint')))
+    expect(document.querySelector('.print-leave-report')).toBeNull()
   })
 
   it('keeps the requested tab when loaded from a URL', () => {
