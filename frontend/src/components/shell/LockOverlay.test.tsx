@@ -168,10 +168,6 @@ describe('LockOverlay', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
-    // Window.visualViewport is typed as non-optional (VisualViewport | null), so
-    // `delete` needs an untyped view; we only ever add it via defineProperty below.
-    const globalWindow = window as unknown as Record<string, unknown>
-    delete globalWindow.visualViewport
   })
 
   it('keeps fleet lock-screen queries inside the scoped route ceiling', () => {
@@ -210,21 +206,6 @@ describe('LockOverlay', () => {
       expect(document.querySelector('.lock-digest-item')).toBeInTheDocument()
     })
     expect(document.querySelector('.lock-digest-strip')).not.toBeInTheDocument()
-  })
-
-  it('raises the mobile unlock sheet above the on-screen keyboard', () => {
-    Object.defineProperty(window, 'visualViewport', {
-      configurable: true,
-      value: Object.assign(new EventTarget(), {
-        height: window.innerHeight - 300,
-        offsetTop: 0,
-      }),
-    })
-
-    renderOverlay()
-
-    const dialog = screen.getByRole('dialog')
-    expect(dialog.style.getPropertyValue('--lock-kb-inset')).toBe('300px')
   })
 
   it('shows only privacy-safe cached digest counts', async () => {
@@ -515,7 +496,7 @@ describe('LockOverlay', () => {
     expect(api.verifyAuthPassword).toHaveBeenCalledTimes(2)
   })
 
-  it('falls back to main content when the pre-lock focus target no longer exists', async () => {
+  it.each([true, false])('falls back to main when a focus target is unusable (removed: %s)', async (removed) => {
     const user = userEvent.setup()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const onUnlocked = vi.fn()
@@ -525,7 +506,7 @@ describe('LockOverlay', () => {
       </QueryClientProvider>,
     )
     const target = screen.getByRole('button', { name: 'Return target' })
-    target.focus()
+    if (removed) target.focus()
 
     view.rerender(
       <QueryClientProvider client={client}>
@@ -555,16 +536,42 @@ describe('LockOverlay', () => {
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
   })
 
-  it('uses the existing password verification flow and can sign out', async () => {
+  it('unlocks and signs out on a phone without exposing the desktop briefing or opening the keyboard', async () => {
+    const matchMedia = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query.startsWith('(max-width: 767px)'),
+    }))
+    mockUser.lock_layout = 'console'
+    mockUser.name_ar = 'مشغل الاختبار'
+    mockUser.position = 'Private job title'
+    await i18n.changeLanguage('ar')
     const user = userEvent.setup()
     const { onUnlocked, onSignOut } = renderOverlay()
 
-    await user.type(screen.getByLabelText('Password'), 'Secret123!')
-    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+    const dialog = screen.getByRole('dialog', { name: 'التطبيق مقفل' })
+    await waitFor(() => expect(dialog).toHaveFocus())
+    expect(screen.getByText('مشغل الاختبار')).toBeVisible()
+    expect(screen.queryByText('abdulla@example.test')).not.toBeInTheDocument()
+    expect(screen.queryByText('Private job title')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'ملخص شاشة القفل' })).not.toBeInTheDocument()
+    expect(api.getMyDocumentActivity).not.toHaveBeenCalled()
+    expect(api.getWorkforceSnapshot).not.toHaveBeenCalled()
+    expect(loadLockWeather).not.toHaveBeenCalled()
+
+    await user.tab()
+    const password = screen.getByLabelText('كلمة المرور')
+    expect(password).toHaveFocus()
+    await user.type(password, 'Secret123!')
+    await user.click(screen.getByRole('button', { name: 'إظهار كلمة المرور' }))
+    expect(password).toHaveAttribute('type', 'text')
+    await user.click(screen.getByRole('button', { name: 'إخفاء كلمة المرور' }))
+    expect(password).toHaveAttribute('type', 'password')
+    await user.click(screen.getByRole('button', { name: 'إلغاء القفل' }))
     await waitFor(() => expect(api.verifyAuthPassword).toHaveBeenCalledWith('Secret123!'))
     expect(onUnlocked).toHaveBeenCalledOnce()
 
-    await user.click(screen.getByRole('button', { name: 'Not you? Sign out' }))
+    await user.click(screen.getByRole('button', { name: 'لست أنت؟ تسجيل الخروج' }))
     expect(onSignOut).toHaveBeenCalledOnce()
   })
 })
