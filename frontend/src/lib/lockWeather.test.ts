@@ -9,6 +9,11 @@ function jsonResponse(value: unknown): Response {
   })
 }
 
+const forecast = {
+  current: { temperature_2m: 35, relative_humidity_2m: 50, weather_code: 2, is_day: 0 },
+  daily: { temperature_2m_max: [39], temperature_2m_min: [28] },
+}
+
 describe('loadLockWeather', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -92,6 +97,51 @@ describe('loadLockWeather', () => {
 
     await expect(loadLockWeather('en')).resolves.toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends only coarse device coordinates and prefers the localized city to the neighborhood', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(forecast))
+      .mockResolvedValueOnce(
+        jsonResponse({ latitude: 24.99, longitude: 55.01, city: 'أبوظبي', locality: 'الوثبة' }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(loadLockWeather('ar', undefined, { latitude: 24.23419, longitude: 54.67711 }))
+      .resolves.toMatchObject({ location: 'أبوظبي', temperatureC: 35 })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const [request, options] of fetchMock.mock.calls) {
+      const url = new URL(String(request))
+      expect(url.searchParams.get('latitude')).toBe('24.2')
+      expect(url.searchParams.get('longitude')).toBe('54.7')
+      expect(options).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' })
+    }
+    const placeUrl = new URL(String(fetchMock.mock.calls[1]?.[0]))
+    expect(placeUrl.searchParams.get('localityLanguage')).toBe('ar')
+  })
+
+  it('shows a device forecast without a name when the geocoder fails, without looking up the IP', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(forecast))
+      .mockRejectedValue(new TypeError('Geocoder unavailable'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(loadLockWeather('en', undefined, { latitude: 24.2, longitude: 54.7 }))
+      .resolves.toMatchObject({ location: '', temperatureC: 35 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(new URL(String(fetchMock.mock.calls[1]?.[0])).searchParams.get('latitude')).toBe('24.2')
+  })
+
+  it('does not request a place name for an unavailable device forecast', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(loadLockWeather('en', undefined, { latitude: 24.2, longitude: 54.7 })).resolves.toBeNull()
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(new URL(String(fetchMock.mock.calls[0]?.[0])).hostname).toBe('api.open-meteo.com')
   })
 })
 
