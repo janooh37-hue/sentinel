@@ -1,12 +1,11 @@
 import type { MouseEvent } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { toastFn, toastLoading, toastError, toastDismiss, getCachedPdfBlobMock } = vi.hoisted(() => ({
+const { toastFn, toastLoading, toastError, toastDismiss } = vi.hoisted(() => ({
   toastFn: vi.fn(),
   toastLoading: vi.fn(() => 'loading-id'),
   toastError: vi.fn(),
   toastDismiss: vi.fn(),
-  getCachedPdfBlobMock: vi.fn<(url: string) => Blob | undefined>(() => undefined),
 }))
 
 vi.mock('@/lib/toast', () => ({
@@ -17,11 +16,8 @@ vi.mock('@/lib/toast', () => ({
   }),
 }))
 
-vi.mock('@/lib/pdfDocCache', () => ({
-  getCachedPdfBlob: getCachedPdfBlobMock,
-}))
-
 import i18n from '@/lib/i18n'
+import { forgetPdfBlobs, rememberPdfBlob } from '@/lib/pdfBlobCache'
 import {
   downloadOrShareUrl,
   filenameFromContentDisposition,
@@ -75,8 +71,7 @@ describe('pwaFileTransfer', () => {
     toastLoading.mockClear()
     toastError.mockClear()
     toastDismiss.mockClear()
-    getCachedPdfBlobMock.mockReset()
-    getCachedPdfBlobMock.mockReturnValue(undefined)
+    forgetPdfBlobs(() => true)
     await i18n.changeLanguage('en')
   })
 
@@ -130,7 +125,7 @@ describe('pwaFileTransfer', () => {
   it('synchronously shares cached PDF bytes on iOS standalone PWA with files-only payload', async () => {
     setEnvironment({ ua: IPHONE_UA, standalone: true })
     const cachedBlob = new Blob(['%PDF-1.7'], { type: 'application/pdf' })
-    getCachedPdfBlobMock.mockReturnValue(cachedBlob)
+    rememberPdfBlob('/api/v1/books/1/versions/2/signed-document?rev=2', cachedBlob)
 
     const share = vi.fn().mockResolvedValue(undefined)
     const canShare = vi.fn().mockReturnValue(true)
@@ -273,7 +268,7 @@ describe('pwaFileTransfer', () => {
     const canShare = vi.fn().mockReturnValue(false)
     Object.defineProperty(navigator, 'share', { value: share, configurable: true })
     Object.defineProperty(navigator, 'canShare', { value: canShare, configurable: true })
-    getCachedPdfBlobMock.mockReturnValue(new Blob(['%PDF-1.7'], { type: 'application/pdf' }))
+    rememberPdfBlob('/api/v1/books/1/versions/2/signed-document', new Blob(['%PDF-1.7'], { type: 'application/pdf' }))
 
     downloadOrShareUrl('/api/v1/books/1/versions/2/signed-document', 'signed.pdf')
     expect(toastError).toHaveBeenCalledWith('Open in Safari or use HTTPS to save or share files')
