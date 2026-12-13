@@ -351,17 +351,15 @@ as "nothing to show."
 
 **Frozen Desk visual language:**
 
-- The actual application remains visible but unreadable beneath a dark
-  `--hero-grad` scrim and 14px backdrop blur.
-- A thin, tabular live clock is paired with Gregorian and Umm al-Qura Hijri
-  dates. Arabic uses the same hierarchy in RTL; shift ranges are isolated with
-  `<bdi dir="ltr">` so their chronological order never reverses.
-- The unlock surface is vertically centered on desktop in all three layouts
-  and becomes a frosted bottom sheet at `≤760px`, raised above the on-screen
-  keyboard via the Visual Viewport API. It contains the linked employee
-  photo/initial, localized welcome, pill password field, show/hide control,
-  circular submit control, idle note, inline API error, and localized
-  sign-out action.
+- A bold 24-hour clock uses the same aligned digits on Arabic and English
+  screens, above the Gregorian and Umm al-Qura Hijri dates.
+- On phones an opaque landscape replaces the desktop layouts. It shows the
+  clock, local weather and account name, but no work summaries. Tap the
+  password field to open the keyboard. Turn the phone sideways to put the
+  clock beside the form.
+- Desktop keeps the centered unlock form over a blurred background. WebKit
+  and browsers without blur use an opaque backdrop to keep the page private.
+  Choose the desktop layout in the account menu.
 - All animation is gated by `prefers-reduced-motion: no-preference`.
 
 **Three per-account layouts:**
@@ -389,17 +387,19 @@ Command band.
 - Approvals, inbox, and expiry show aggregate counts only from already-cached
   React Query data. Names, subjects, record references, and notification
   details are never rendered on the lock screen.
-- Weather uses the explicitly approved client-side flow: BigDataCloud performs
-  approximate IP geolocation, then Open-Meteo receives the returned coordinates
-  for current temperature, WMO condition, daily high/low, and humidity. Both
-  requests are keyless, cached for 30 minutes, localized, abortable, and fail
-  closed by omitting weather.
-  The Dashboard shares the lookup cache, not its own display preference.
+- Weather starts on for both the lock screen and Home. Under **Weather**
+  in the account menu, hide it or change the location for this account
+  in this browser. Existing opt-outs are kept. BigDataCloud estimates the
+  location from the browser's IP, not the server's. Updating from this device
+  requests location once and uses rounded coordinates for BigDataCloud's
+  place name and Open-Meteo's forecast. No permission prompt appears while
+  locked. Hiding weather or returning to network location clears the saved
+  coordinates.
 
 **Accessibility:**
 
 - Root contract: `role="dialog"`, `aria-modal="true"`, localized `aria-label`,
-  explicit `dir`, and password autofocus.
+  explicit `dir`, and password autofocus on desktop only.
 - Every icon-only control has an accessible name. Visible controls retain
   keyboard focus rings; the layout switcher is a named `role="group"`.
 - English and Arabic keys are peers under `lockScreen`; no inline language

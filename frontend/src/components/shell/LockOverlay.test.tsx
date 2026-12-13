@@ -145,7 +145,7 @@ function PageLockScenario({
 describe('LockOverlay', () => {
   beforeEach(async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse(SNAPSHOT.as_of))
-    mockUser = { email: 'abdulla@example.test', idle_lock_seconds: 30, lock_layout: 'band' }
+    mockUser = { id: 1, email: 'abdulla@example.test', idle_lock_seconds: 30, lock_layout: 'band' }
     await i18n.changeLanguage('en')
     vi.spyOn(api, 'getWorkforceAccess').mockResolvedValue({ workforce_access_tier: 'organization', scopes: [] })
     vi.spyOn(api, 'getWorkforceSnapshot').mockResolvedValue(SNAPSHOT)
@@ -189,7 +189,7 @@ describe('LockOverlay', () => {
 
   it('renders the console digest as a strip below the unlock form, and inline for band', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(['books', 'approval-summary', 0], { actionable_count: 3 })
+    client.setQueryData(['books', 'approval-summary', 1], { actionable_count: 3 })
     client.setQueryData(['ledger-unread-count'], { count: 2 })
     client.setQueryData(['expiry', 'summary'], { expired: 0, critical: 1, urgent: 1 })
 
@@ -210,7 +210,7 @@ describe('LockOverlay', () => {
 
   it('shows only privacy-safe cached digest counts', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(['books', 'approval-summary', 0], { actionable_count: 3 })
+    client.setQueryData(['books', 'approval-summary', 1], { actionable_count: 3 })
     client.setQueryData(['ledger-unread-count'], { count: 2 })
     client.setQueryData(['ledger', 'unread-recent'], {
       items: [{ id: 7, subject: 'Sensitive subject', counterparty: 'Private sender' }],
@@ -557,7 +557,8 @@ describe('LockOverlay', () => {
     expect(screen.queryByRole('region', { name: 'ملخص شاشة القفل' })).not.toBeInTheDocument()
     expect(api.getMyDocumentActivity).not.toHaveBeenCalled()
     expect(api.getWorkforceSnapshot).not.toHaveBeenCalled()
-    expect(loadLockWeather).not.toHaveBeenCalled()
+    expect(await screen.findByText('41°')).toBeVisible()
+    expect(screen.getByText('Al Wathba')).toBeVisible()
 
     await user.tab()
     const password = screen.getByLabelText('كلمة المرور')

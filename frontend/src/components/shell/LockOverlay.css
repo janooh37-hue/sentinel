@@ -30,13 +30,17 @@ body:has([data-lock-overlay='true']) :is([data-sileo-viewport], [data-toast-anno
     linear-gradient(rgb(13 40 69 / 15%), rgb(13 40 69 / 15%)),
     linear-gradient(180deg, rgb(4 15 29 / 35%), rgb(4 15 29 / 84%)),
     radial-gradient(circle at 50% 15%, rgb(70 125 176 / 38%), transparent 42%);
-  -webkit-backdrop-filter: blur(18px) saturate(0.82);
-  backdrop-filter: blur(18px) saturate(0.82);
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+/* WebKit can advertise both properties yet paint the page unblurred behind
+   the clock. Keep the opaque cover on those engines and when blur is absent. */
+@supports (backdrop-filter: blur(1px)) and (not (-webkit-backdrop-filter: blur(1px))) {
   .lock-overlay {
     background: transparent;
+  }
+
+  .lock-frost {
+    backdrop-filter: blur(18px) saturate(0.82);
   }
 }
 
@@ -57,16 +61,20 @@ body:has([data-lock-overlay='true']) :is([data-sileo-viewport], [data-toast-anno
   text-align: center;
 }
 
-.lock-overlay .lock-clock {
+.lock-overlay :is(.lock-clock, .phone-lock-clock) {
   display: block;
-  font-family: "Segoe UI Light", "Segoe UI Semilight", "Segoe UI", var(--font-sans);
-  font-size: clamp(88px, 8.2vw, 132px);
-  font-weight: 300;
+  font-family: var(--font-sans);
   font-synthesis: none;
-  font-feature-settings: normal;
-  line-height: 0.9;
-  letter-spacing: -0.02em;
+  font-feature-settings: "case";
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.lock-overlay .lock-clock {
+  font-size: clamp(88px, 8.2vw, 132px);
+  font-weight: 600;
+  line-height: 0.95;
 }
 
 .lock-dates {
@@ -416,6 +424,7 @@ body:has([data-lock-overlay='true']) :is([data-sileo-viewport], [data-toast-anno
 }
 
 .lock-overlay[data-layout="console"] .lock-time-block {
+  container-type: inline-size;
   align-self: center;
   justify-self: stretch;
   padding-inline-end: 42px;
@@ -424,7 +433,7 @@ body:has([data-lock-overlay='true']) :is([data-sileo-viewport], [data-toast-anno
 }
 
 .lock-overlay[data-layout="console"] .lock-clock {
-  font-size: 110px;
+  font-size: min(110px, 35cqi);
 }
 
 .lock-overlay[data-layout="console"] .lock-dates {

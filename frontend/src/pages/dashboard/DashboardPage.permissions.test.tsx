@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, type BookRead, type DashboardSummary } from '@/lib/api'
 import { DEFAULT_LAYOUT } from '@/lib/dashboardLayout'
+import type * as WeatherModule from '@/lib/lockWeather'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
 import ar from '@/locales/ar.json'
 import { DashboardPage } from './DashboardPage'
@@ -22,6 +23,12 @@ vi.mock('@/lib/useCapabilities', () => ({
 }))
 vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 1, scoped_role: sessionState.scoped_role } }) }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ identity: null }) }))
+vi.mock('@/lib/lockWeather', async (importOriginal) => ({
+  ...await importOriginal<typeof WeatherModule>(),
+  loadLockWeather: async () => ({
+    location: 'Fujairah', temperatureC: 27, highC: 31, lowC: 23, humidity: 50, weatherCode: 0, isDay: true,
+  }),
+}))
 vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: vi.fn(() => ({ data: undefined })) }))
 vi.mock('@/lib/api', () => ({
   api: {
@@ -269,6 +276,7 @@ describe('Scoped reporter home', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: i18n.t('dashboard.fleetReporter.title') })).toBeVisible()
     expect(screen.getByText(i18n.t('dashboard.fleetReporter.eyebrow'))).toBeVisible()
+    expect(await screen.findByText('27°')).toBeVisible()
     expect(screen.getByText(i18n.t('dashboard.fleetReporter.pendingHint'))).toBeVisible()
     expect(screen.getByRole('link', { name: i18n.t('dashboard.fleetReporter.newReport') })).toHaveAttribute('href', '/services')
     expect(screen.getByRole('link', { name: i18n.t('dashboard.inmateReporter.viewAll') })).toHaveAttribute('href', '/books?mine=1')
