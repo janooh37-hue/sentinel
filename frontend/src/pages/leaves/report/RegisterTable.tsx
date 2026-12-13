@@ -50,7 +50,7 @@ import {
 /** Compact tracks are only used when rotation keeps the desktop detail mounted. */
 const GRID =
   'grid grid-cols-[1.6fr_1.2fr_1.1fr_0.5fr_0.9fr_44px] items-center gap-4 px-4 ' +
-  'max-md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1fr)_2rem] max-md:gap-2 max-md:px-3'
+  'max-md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.3fr)_2rem] max-md:gap-2 max-md:px-3'
 
 const COLUMNS: { key: SortSpec['key']; labelKey: string; numeric?: boolean }[] = [
   { key: 'employee', labelKey: 'leaves.columns.employee' },
@@ -477,8 +477,9 @@ export function RegisterTable({
                             role="cell"
                             className={cn(
                               'flex min-w-0 flex-wrap items-center gap-1.5 py-1.5',
-                              'max-md:[&>span:first-child]:whitespace-normal max-md:[&>span:first-child]:px-1.5',
-                              'max-md:[&>span:first-child]:[overflow-wrap:anywhere]',
+                              'max-md:[&>span:first-child]:whitespace-normal max-md:[&>span:first-child]:px-1',
+                              'max-md:[&>span:first-child]:normal-case max-md:[&>span:first-child]:tracking-normal',
+                              'max-md:[&>span:first-child]:wrap-anywhere max-md:[&>span:first-child>span]:hidden',
                             )}
                           >
                             <StatusBadge status={row.status} leaveType={row.leave_type} endDate={row.end_date} hasCertificate={row.has_certificate} />
