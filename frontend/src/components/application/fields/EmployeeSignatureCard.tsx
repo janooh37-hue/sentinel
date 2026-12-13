@@ -156,8 +156,8 @@ export function EmployeeSignatureCard({
   const updatedAt = query.data?.updatedAt ?? null
 
   return (
-    <Card className="col-span-1 sm:col-span-2">
-      <CardHeader>
+    <Card className="col-span-1 sm:col-span-2 max-md:min-w-0">
+      <CardHeader className="max-md:flex-wrap">
         <CardTitle>{t('empSig.title')}</CardTitle>
         {showEmployeeControls &&
           !query.isLoading &&
@@ -236,7 +236,7 @@ export function EmployeeSignatureCard({
                 never translates, never mirrors. */}
             <div className="rounded-sm border border-border-strong bg-white shadow-sm">
               <table
-                className="w-full border-collapse font-serif text-xs"
+                className="w-full border-collapse font-serif text-xs max-md:table-fixed max-md:[overflow-wrap:anywhere]"
                 dir="ltr"
               >
                 <tbody>
@@ -255,7 +255,7 @@ export function EmployeeSignatureCard({
                           <img
                             src={shownSig}
                             alt={t('empSig.title')}
-                            className="max-h-10 max-w-[170px]"
+                            className="max-h-10 max-w-[170px] max-md:max-w-full max-md:object-contain"
                           />
                         </div>
                       ) : (

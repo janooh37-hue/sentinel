@@ -106,6 +106,18 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it.each(['activity', 'attendance'])('moves focus to the %s preview and back to its options', async (kind) => {
+  const user = userEvent.setup()
+  renderAt(`/employees/G3190/${kind}/print?lang=en`)
+  const preview = screen.getByRole('region', { name: 'Preview of the printed statement' })
+  const jump = screen.getByRole('button', { name: 'Go to preview' })
+
+  await user.click(jump)
+  expect(preview).toHaveFocus()
+  await user.click(within(preview).getByRole('button', { name: 'Back to print settings' }))
+  expect(jump).toHaveFocus()
+})
+
 describe('activity print setup', () => {
   it('prints employee number corrections with the original numbers, reason and actor', async () => {
     getActivityStatement.mockResolvedValue({
