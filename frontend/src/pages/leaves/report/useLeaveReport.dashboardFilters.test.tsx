@@ -26,6 +26,6 @@ it.each([
   const { result } = renderHook(() => useLeaveReport(), { wrapper: ({ children }) => <QueryClientProvider client={client}><MemoryRouter initialEntries={[`/leaves?status=Approved&${search}`]}>{children}</MemoryRouter></QueryClientProvider> })
   await waitFor(() => expect(result.current.isPending).toBe(false))
   expect(result.current.tableRows).toHaveLength(2)
-  expect(listLeaves).toHaveBeenNthCalledWith(1, expect.objectContaining({ status: 'Approved', ...expected, limit: 500 }))
-  expect(listLeaves).toHaveBeenNthCalledWith(2, expect.objectContaining({ status: 'Approved', ...expected, limit: 500, offset: 1 }))
+  expect(listLeaves).toHaveBeenNthCalledWith(1, expect.objectContaining({ status: 'Approved', ...expected, limit: 500 }), expect.any(AbortSignal))
+  expect(listLeaves).toHaveBeenNthCalledWith(2, expect.objectContaining({ status: 'Approved', ...expected, limit: 500, offset: 1 }), expect.any(AbortSignal))
 })

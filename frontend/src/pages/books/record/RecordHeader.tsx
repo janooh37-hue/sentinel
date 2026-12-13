@@ -600,7 +600,7 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
             />
           )}
         </div>
-        <h1 className="mt-0.5 text-[1em] font-bold leading-snug tracking-tight text-foreground">
+        <h1 className="mt-0.5 text-[1em] font-bold leading-snug text-foreground">
           <button
             type="button"
             aria-expanded={subjectOpen}
