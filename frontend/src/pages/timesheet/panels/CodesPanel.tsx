@@ -44,6 +44,7 @@ export function CodesPanel({ index, onFilterCode }: CodesPanelProps): React.JSX.
               key={spec.slug}
               type="button"
               data-testid={`code-row-${spec.slug}`}
+              data-ts-code-summary-row
               aria-label={`${t(spec.labelKey)} · ${t('timesheet.cells', { count: n })}`}
               disabled={!enabled}
               onClick={() => onFilterCode(spec.slug)}
