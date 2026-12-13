@@ -411,14 +411,25 @@ describe('TimesheetPage shell', () => {
 })
 
 describe('TimesheetPage phone workspace', () => {
+  let narrow: boolean
+  let mediaEvents: EventTarget
+  function widenWindow() {
+    narrow = false
+    act(() => { mediaEvents.dispatchEvent(new Event('change')) })
+  }
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 6, 1, 12))
+    narrow = true
+    mediaEvents = new EventTarget()
     const matchMedia = window.matchMedia
-    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => query.startsWith('(width < 48rem)') ? {
       ...matchMedia(query),
-      matches: query.startsWith('(width < 48rem)'),
-    }))
+      get matches() { return narrow },
+      addEventListener: mediaEvents.addEventListener.bind(mediaEvents),
+      removeEventListener: mediaEvents.removeEventListener.bind(mediaEvents),
+    } : matchMedia(query))
     getTimesheet.mockImplementation(async (period) => ({ ...FILTER_MONTH, ...period }))
   })
 
@@ -462,6 +473,40 @@ describe('TimesheetPage phone workspace', () => {
     expect(screen.getByRole('searchbox', { name: 'Find employee' })).toHaveValue('٧١٢٠')
     expect(screen.getByRole('button', { name: /OMAR HASSAN.*Show week/ })).toHaveFocus()
     expect(setTimesheetCell).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an unsaved absence note when widening until the user saves it', async () => {
+    const user = userEvent.setup()
+    setTimesheetCell.mockResolvedValue(FILTER_MONTH)
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /Edit MOHAMMED ASLAM/ }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit day' }))
+    await user.selectOptions(dialog.getByLabelText('Attendance code'), 'AB')
+    await user.type(dialog.getByLabelText(/note/i), 'Follow up')
+    widenWindow()
+    expect(screen.getByLabelText(/note/i)).toHaveValue('Follow up')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setTimesheetCell).toHaveBeenCalledWith(
+      { year: 2026, month: 7, sheet: 'main' },
+      { employee_id: 'G7014', day: 1, code: 'AB', note: 'Follow up' },
+    ))
+    expect(await screen.findByTestId('timesheet-scroll')).toBeVisible()
+  })
+
+  it('keeps the selected range on widening and switches to desktop after cancel', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /MOHAMMED ASLAM.*Show week/ }))
+    await user.click(screen.getByRole('button', { name: 'Edit date range' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit date range' }))
+    await user.selectOptions(dialog.getByLabelText('Start date'), '4')
+    await user.selectOptions(dialog.getByLabelText('End date'), '7')
+    widenWindow()
+    expect(screen.getByLabelText('Start date')).toHaveValue('4')
+    expect(screen.getByLabelText('End date')).toHaveValue('7')
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByTestId('timesheet-scroll')).toBeVisible()
+    expect(setTimesheetCell).not.toHaveBeenCalled()
   })
 
   it('fills only the explicit range for the employee, not dates outside the roster', async () => {

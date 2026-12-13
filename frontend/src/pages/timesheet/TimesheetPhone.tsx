@@ -22,6 +22,7 @@ type DockPanel = NonNullable<TimesheetDockProps['ui']['panel']>
 type Section = DockPanel | 'checks' | 'workbook' | 'roster'
 
 type Props = {
+  onDialogChange: (open: boolean) => void
   tabs: ReactNode
   params: TimesheetParams
   variant: TimesheetVariant
@@ -68,7 +69,7 @@ const NAV_BUTTON = 'h-auto min-h-[44px] min-w-0 flex-auto flex-wrap gap-1 whites
 export function TimesheetPhone({
   tabs, params, variant, day, daysInMonth, rows, editable, unavailable, dock, checks,
   roster, canRoster, corrections, filterCode, filteredEmployeeIds, onRetry, onDate, onSheet,
-  onVariant, onEditRoster, onClearFilter, onSetCell, onFill, onUndo,
+  onVariant, onEditRoster, onClearFilter, onSetCell, onFill, onUndo, onDialogChange,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const [query, setQuery] = useState('')
@@ -132,6 +133,9 @@ export function TimesheetPhone({
   }, [filteredEmployeeIds, query, rows])
 
   const editRow = editable && editor ? rows.find((row) => row.employee_id === editor.id) : undefined
+  const editing = editor && editRow && (editor.range || isDayEditable(editRow, editor.day))
+  const dialogOpen = datePicker || Boolean(editing)
+  useLayoutEffect(() => { onDialogChange(dialogOpen) }, [dialogOpen, onDialogChange])
   const codeLabels = useMemo(() => {
     const labels: Partial<Record<CodeSlug, string>> = {}
     for (const { slug, labelKey } of CODES) labels[slug] = t(labelKey)
@@ -444,7 +448,7 @@ export function TimesheetPhone({
       </nav>
 
       {datePicker && <PhoneDatePicker date={current} onDate={onDate} onClose={() => setDatePicker(false)} returnFocusRef={modalOpener} />}
-      {editor && editRow && (editor.range || isDayEditable(editRow, editor.day)) && (
+      {editing && (
         <PhoneCodeEditor row={editRow} day={editor.day} daysInMonth={daysInMonth} range={editor.range} formatDay={formatDay} onSetCell={onSetCell} onFill={onFill} onClose={() => setEditor(null)} returnFocusRef={modalOpener} />
       )}
     </>
