@@ -14,7 +14,7 @@
  * Round 2 — Fix E:
  *  - The saved signature on file is surfaced as a thumbnail preview but
  *    NEVER auto-bound to the form value. Operators opt in explicitly via
- *    Replace (to draw) or — future — a dedicated "Use saved" button.
+ *    Replace (to draw).
  *  - The paired inline checkbox is now an EMBED toggle (semantics inverted
  *    from the old "hand-sign" flag). Checked = embed the signature image;
  *    unchecked (default) = leave the cell blank for an ink signature.
@@ -31,6 +31,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '@/lib/api'
 import { SIGNATURE_PEN } from '@/components/signature/penConfig'
 import type { FieldProps } from '../types'
+
+const phoneActionCls =
+  'max-md:h-auto max-md:min-h-11 max-md:max-w-full max-md:whitespace-normal max-md:py-2 max-md:leading-snug'
 
 interface SignatureFieldProps extends FieldProps {
   /**
@@ -58,7 +61,7 @@ export function SignatureField({
   const label = isAr ? label_ar : label_en
   const embedLabel = isAr ? embedToggleLabelAr : embedToggleLabelEn
 
-  const { control, getValues } = useFormContext()
+  const { control } = useFormContext()
   const embedChecked = useWatch({
     control,
     name: embedToggleName ?? '__none__',
@@ -94,7 +97,7 @@ export function SignatureField({
       return
     }
     // Seed width synchronously so the canvas can mount on the same paint.
-    setWidth(Math.floor(node.getBoundingClientRect().width))
+    setWidth(node.clientWidth)
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width ?? 0
       setWidth(Math.floor(w))
@@ -102,15 +105,6 @@ export function SignatureField({
     ro.observe(node)
     observerRef.current = ro
   }, [])
-
-  // savedSig is intentionally not auto-bound. Round 2 — Fix E inverted the
-  // signature-embed default (operator now opts in explicitly), so we no
-  // longer copy the saved data URL into the form value on mount. A future
-  // "Use saved" button will set the field value explicitly — until then the
-  // saved-sig card surfaces it for visual confirmation only. `getValues` is
-  // kept in scope intentionally; the next iteration of this card will use
-  // it when wiring a "Use saved" affordance.
-  void getValues
 
   return (
     <Controller
@@ -133,15 +127,16 @@ export function SignatureField({
         const showSavedSigCard = !!savedSig && !replaceMode
 
         return (
-          <Card className="col-span-1 sm:col-span-2">
-            <CardHeader>
-              <CardTitle>{label}</CardTitle>
+          <Card className="col-span-1 sm:col-span-2 max-md:min-w-0">
+            <CardHeader className="max-md:flex-col max-md:items-stretch">
+              <CardTitle className="max-md:[overflow-wrap:anywhere]">{label}</CardTitle>
               {!showSavedSigCard && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 max-md:flex-wrap">
                   <Button
                     type="button"
                     variant="secondary"
                     size="sm"
+                    className={phoneActionCls}
                     onClick={clear}
                   >
                     {t('vault.signature.clear')}
@@ -149,6 +144,7 @@ export function SignatureField({
                   <Button
                     type="button"
                     size="sm"
+                    className={phoneActionCls}
                     onClick={capture}
                   >
                     {t('vault.signature.save')}
@@ -159,17 +155,16 @@ export function SignatureField({
             <CardContent>
               {showSavedSigCard ? (
                 <div
-                  ref={setWrapRef}
                   className="flex flex-col items-stretch gap-3 rounded-md border border-border bg-surface-raised p-3 sm:flex-row sm:items-center"
                   data-testid="saved-signature-card"
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 max-md:min-w-0 max-md:flex-wrap">
                     <img
                       src={savedSig}
                       alt={t('application.savedSignature.heading')}
-                      className="h-16 w-32 rounded border border-border bg-white object-contain"
+                      className="h-16 w-32 rounded border border-border bg-white object-contain max-md:max-w-full"
                     />
-                    <div className="flex flex-col">
+                    <div className="flex flex-col max-md:min-w-0 max-md:[overflow-wrap:anywhere]">
                       <span className="text-sm font-medium text-foreground">
                         {t('application.savedSignature.heading')}
                       </span>
@@ -183,7 +178,7 @@ export function SignatureField({
                       type="button"
                       variant="secondary"
                       size="sm"
-                      className="min-h-11 w-full sm:w-auto"
+                      className={`min-h-11 w-full sm:w-auto ${phoneActionCls}`}
                       onClick={() => {
                         // Drop any captured data URL, flip into draw mode.
                         field.onChange(undefined)
@@ -224,7 +219,7 @@ export function SignatureField({
                 </>
               )}
               {embedToggleName && (
-                <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-foreground">
+                <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-foreground max-md:flex-wrap max-md:justify-start">
                   <Controller
                     control={control}
                     name={embedToggleName}

@@ -5,7 +5,6 @@ vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: { workerSrc: '' },
   getDocument: (...args: unknown[]) => mockPdfGetDocument(...args),
 }))
-vi.mock('@/lib/pdf', () => ({ pdfWorkerUrl: '/mock-pdf-worker.mjs' }))
 
 import {
   clampCrop,
