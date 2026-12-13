@@ -182,7 +182,7 @@ export function BooksMobileList({
   const showSelectToggle = canBulk && !isPending && !isError && mobileRows.length > 0
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-[60dvh] flex-1 flex-col">
       {search || mine || showSelectToggle ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-2 sm:px-6">
           {search}
@@ -454,8 +454,8 @@ function BookMobileCard({
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {/* ref + approval action */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center font-mono text-[0.85em] font-semibold text-primary">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex min-w-0 items-center wrap-anywhere font-mono text-[0.85em] font-semibold text-primary">
             <InboxUnreadDot book={row} />
             {selectMode ? (
               <bdi dir="ltr">{row.ref_number}</bdi>
@@ -485,7 +485,7 @@ function BookMobileCard({
                   type="button"
                   onClick={onSubmit}
                   className={cn(
-                    'relative z-10 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[0.72em] font-medium transition-colors motion-reduce:transition-none',
+                    'relative z-10 inline-flex min-h-11 max-w-full items-center gap-1 rounded-full px-3 py-1.5 text-[0.78em] font-medium transition-colors motion-reduce:transition-none',
                     'border border-hairline text-muted-foreground hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     category?.requires_approval &&
                       'border-warning/50 text-warning hover:border-warning hover:text-warning',

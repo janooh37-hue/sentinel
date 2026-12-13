@@ -2,9 +2,8 @@
  * Shared live counts for customizable mobile-dock waiting signals.
  *
  * Sources intentionally mirror their existing surfaces: scan-back shares the
- * books awaiting-scan query, ledger unread shares NavBell's unread preview
- * query (whose response carries the authoritative total), and approvals uses
- * the assignment-aware worklist summary (#31) — never gated behind
+ * books awaiting-scan query, ledger unread shares the bell's mailbox count,
+ * and approvals uses the assignment-aware worklist summary (#31) — never gated behind
  * `books.approve`, since a review-only user's late feedback is just as
  * actionable as a signer's pending decision. Every source is optional: an
  * unavailable capability or failed request produces no signal.
@@ -14,6 +13,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
+import { useLedgerUnreadCount } from '@/lib/useLedgerUnreadCount'
 import { useInboxSummary } from '@/pages/books/useInboxCount'
 
 import type { WaitingSignalId } from './navCustomization'
@@ -44,12 +44,7 @@ export function useWaitingSignals(enabled: boolean): Partial<Record<WaitingSigna
     enabled: authenticated && canViewBooks && canEditBooks,
     staleTime: STALE_TIME,
   })
-  const ledgerUnreadQuery = useQuery({
-    queryKey: ['ledger', 'unread-recent'],
-    queryFn: () => api.getLedgerUnreadRecent(5),
-    enabled: authenticated && canViewLedger,
-    staleTime: STALE_TIME,
-  })
+  const ledgerUnreadQuery = useLedgerUnreadCount(authenticated && canViewLedger)
   const inboxQuery = useInboxSummary(authenticated && canViewBooks)
 
   const signals: Partial<Record<WaitingSignalId, number>> = {}
@@ -60,7 +55,7 @@ export function useWaitingSignals(enabled: boolean): Partial<Record<WaitingSigna
     signals.scanback = scanBackQuery.data.length
   }
   if (authenticated && canViewLedger && ledgerUnreadQuery.isSuccess && !ledgerUnreadQuery.isError) {
-    signals.ledgerUnread = ledgerUnreadQuery.data.total_unread
+    signals.ledgerUnread = ledgerUnreadQuery.data.count
   }
   if (inboxQuery.isSuccess && !inboxQuery.isError) {
     signals.inbox = inboxQuery.data.unread

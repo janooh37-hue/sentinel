@@ -178,17 +178,17 @@ function ApprovalRow({ item, tab, dfLocale, onOpen, onPreview }: RowProps): Reac
           <bdi dir="ltr">{item.ref_number}</bdi>
         </span>
         {item.priority === 'High' && (
-          <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[0.65em] font-semibold text-accent">
+          <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[0.65em] font-semibold text-accent max-md:text-xs max-md:text-destructive-text">
             {t('books.approval.high')}
           </span>
         )}
         {restricted && (
-          <span className="rounded-full bg-info-soft px-1.5 py-0.5 text-[0.65em] font-semibold text-info">
+          <span className="rounded-full bg-info-soft px-1.5 py-0.5 text-[0.65em] font-semibold text-info max-md:text-xs">
             {t('books.approvals.assignedRevision')}
           </span>
         )}
       </span>
-      <span className="row-start-4 flex flex-wrap items-center gap-1.5 lg:col-start-5 lg:row-start-1 lg:justify-end">
+      <span className="row-start-4 flex flex-wrap items-center gap-1.5 max-md:row-start-2 max-md:[&>span]:text-xs lg:col-start-5 lg:row-start-1 lg:justify-end">
         {tab === 'sent' && item.outcome_unseen && (
           <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[0.65em] font-semibold text-primary">
             <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
@@ -196,7 +196,7 @@ function ApprovalRow({ item, tab, dfLocale, onOpen, onPreview }: RowProps): Reac
           </span>
         )}
         {late && (
-          <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.65em] font-semibold text-warning">
+          <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.65em] font-semibold text-warning max-md:text-foreground">
             {t('books.approvals.lateAdvisory')}
           </span>
         )}
@@ -204,12 +204,12 @@ function ApprovalRow({ item, tab, dfLocale, onOpen, onPreview }: RowProps): Reac
       </span>
 
       {item.subject && (
-        <span className="row-start-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-foreground lg:col-start-2 lg:row-start-1">
+        <span className="row-start-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-foreground max-md:row-start-3 lg:col-start-2 lg:row-start-1">
           <bdi>{item.subject}</bdi>
         </span>
       )}
 
-      <span className="row-start-3 truncate text-xs text-muted-foreground lg:col-start-3 lg:row-start-1">
+      <span className="row-start-3 truncate text-xs text-muted-foreground max-md:row-start-4 max-md:whitespace-normal lg:col-start-3 lg:row-start-1">
         {counterpartyLabel}:{' '}
         <bdi className="text-foreground">{counterpartyName || '—'}</bdi>
       </span>
@@ -407,7 +407,7 @@ export function ApprovalsPage(): React.JSX.Element {
         <div
           role="tablist"
           aria-label={t('books.approvals.title')}
-          className="inline-flex rounded-md border border-hairline bg-surface p-0.5"
+          className="inline-flex max-w-full rounded-md border border-hairline bg-surface p-0.5 max-md:flex-wrap"
         >
           {(
             [
@@ -454,7 +454,7 @@ export function ApprovalsPage(): React.JSX.Element {
           <div
             role="tablist"
             aria-label={t('books.approvals.tabReceived')}
-            className="inline-flex rounded-md border border-hairline bg-surface p-0.5"
+            className="inline-flex max-w-full rounded-md border border-hairline bg-surface p-0.5 max-md:flex-wrap"
           >
             {(['sign', 'review'] as const).map((k) => (
               <button
@@ -487,7 +487,7 @@ export function ApprovalsPage(): React.JSX.Element {
           </div>
         )}
 
-        <div className="flex max-w-full items-center gap-1 overflow-x-auto py-1 sm:ms-auto">
+        <div className="flex max-w-full items-center gap-1 overflow-x-auto py-1 max-md:flex-wrap sm:ms-auto">
           {statusOptions.map((filter) => {
             const labelKey =
               filter === 'all'
@@ -527,7 +527,7 @@ export function ApprovalsPage(): React.JSX.Element {
       </div>
 
       {/* List */}
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto max-md:min-h-52">
         {logQuery.isPending ? (
           <div className="flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface">
             {Array.from({ length: 6 }).map((_, i) => (

@@ -729,7 +729,7 @@ function BooksRegister(): React.JSX.Element {
   }
 
   return (
-    <div className="flex h-full flex-1 flex-col overflow-hidden bg-background">
+    <div className={cn('flex h-full flex-1 flex-col bg-background', isDesktop ? 'overflow-hidden' : 'overflow-y-auto')}>
       {isDesktop ? (
         /* ───── Desktop: spine + register + pane ───── */
         <div
@@ -1021,19 +1021,19 @@ function BooksRegister(): React.JSX.Element {
         /* ───── Mobile: header + filter bar + card list ───── */
         <>
           <header className="px-3 pb-2 pt-3 sm:px-6 sm:pb-3 sm:pt-4">
-            <div className="flex items-center justify-between gap-2.5 sm:items-end sm:gap-4">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 sm:items-end sm:gap-4">
+              <div className="min-w-0 flex-[1_1_10em]">
                 <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:block">
                   {t('books.eyebrow', { defaultValue: t('employees.eyebrow') })}
                 </div>
-                <h1 className="truncate text-[1.25em] font-bold leading-tight tracking-tight text-foreground sm:mt-1 sm:text-[1.6em]">
+                <h1 className="text-[1.25em] font-bold leading-tight tracking-tight text-foreground sm:mt-1 sm:text-[1.6em]">
                   {t('books.title')}
                 </h1>
                 <div className="mt-0.5 text-[0.76em] text-muted-foreground sm:mt-1 sm:text-[0.84em]">
                   {bookHeaderText(headerStatus, t)}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
                 <RefreshButton />
                 {!isScopedRole && (
                   <button
