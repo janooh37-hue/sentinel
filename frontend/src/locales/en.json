@@ -218,6 +218,25 @@
     "account": "Account",
     "linkAccountCta": "Link this account to an employee",
     "lockApp": "Lock app",
+    "weather": {
+      "title": "Weather",
+      "enabled": "On",
+      "disabled": "Off",
+      "scope": "Dashboard and lock screen in this browser only.",
+      "show": "Show weather",
+      "hide": "Hide weather",
+      "enable": "Enable weather",
+      "locationNetwork": "Location: Estimated from your network",
+      "locationDevice": "Location: From this device",
+      "update": "Update from this device",
+      "useNetwork": "Use approximate network location",
+      "locating": "Getting this device’s location…",
+      "updated": "Device location updated.",
+      "denied": "Location access was denied. Check your browser settings and device permissions, then try again.",
+      "unavailable": "Couldn’t get this device’s location. Check your device’s location settings and try again.",
+      "unsupported": "Device location isn’t available here. Open the site over HTTPS in a browser that supports location.",
+      "disclosure": "<provider>BigDataCloud</provider> estimates your area from your IP address. Updating saves rounded coordinates here and shares them with both providers. <provider>Open-Meteo</provider> forecasts for your area. Hiding weather clears the saved location."
+    },
     "emailSettings": "Email settings",
     "notifications": "Notifications",
     "notificationsUnread": "Notifications, {{count}} unread",
@@ -6857,13 +6876,9 @@
         "unavailable": "Company schedule unavailable"
       },
       "weather": {
-        "show": "Show local weather on Dashboard",
-        "hide": "Hide local weather on Dashboard",
-        "enable": "Enable weather",
         "loading": "Checking weather…",
         "temperature": "<reading>{{value}}°</reading>C",
-        "unavailable": "Weather unavailable",
-        "disclosure": "BigDataCloud estimates your location from your IP address. Open-Meteo receives the approximate coordinates for the forecast. No GPS is used. This choice applies only to your Dashboard in this browser."
+        "unavailable": "Weather unavailable"
       }
     },
     "viewAll": "View all",

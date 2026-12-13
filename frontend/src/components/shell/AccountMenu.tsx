@@ -410,7 +410,7 @@ export function AccountMenu({
                 onChange={(layout) => lockLayoutMutation.mutate(layout)}
               />
             )}
-            {user && !scoped && <DashboardWeatherControl key={user.id} accountId={user.id} />}
+            {user && <DashboardWeatherControl key={user.id} accountId={user.id} />}
             {onOpenSettings && (
               <button
                 type="button"

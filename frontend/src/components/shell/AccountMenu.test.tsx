@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { toast } from '@/lib/toast'
@@ -189,6 +189,188 @@ describe('AccountMenu lock timer', () => {
       'Could not save the screen lock timer. Try again.',
     )
   })
+})
+
+describe('AccountMenu weather', () => {
+  const getCurrentPosition = vi.fn<Geolocation['getCurrentPosition']>()
+  const geolocationDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation')
+  const weather = () => screen.getByRole('button', { name: 'Weather' })
+  const update = () => screen.getByRole('button', { name: 'Update from this device' })
+  const networkButton = () => screen.getByRole('button', { name: 'Use approximate network location' })
+  const source = () => within(screen.getByRole('group', { name: 'Weather' })).getByRole('status')
+
+  function setGeolocation(value?: Pick<Geolocation, 'getCurrentPosition'>): void {
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value })
+  }
+
+  function resolveLocation(): void {
+    const [success] = getCurrentPosition.mock.calls[0]
+    const reading = {
+      latitude: 25.2384, longitude: 55.2724, accuracy: 25,
+      altitude: null, altitudeAccuracy: null, heading: null, speed: null,
+    }
+    const coords = { ...reading, toJSON: () => reading }
+    const position = { coords, timestamp: 1, toJSON: () => ({ coords: reading, timestamp: 1 }) }
+    act(() => success(position))
+  }
+
+  beforeEach(async () => {
+    localStorage.clear()
+    await i18n.changeLanguage('en')
+    vi.spyOn(api, 'authMe').mockResolvedValue(USER)
+    vi.spyOn(api, 'getEmailAccount').mockResolvedValue(null)
+    vi.spyOn(api, 'myCapabilities').mockResolvedValue([])
+    getCurrentPosition.mockReset()
+    setGeolocation({ getCurrentPosition })
+  })
+
+  afterEach(async () => {
+    if (geolocationDescriptor) Object.defineProperty(navigator, 'geolocation', geolocationDescriptor)
+    else Reflect.deleteProperty(navigator, 'geolocation')
+    vi.restoreAllMocks()
+    await i18n.changeLanguage('en')
+  })
+
+  it('offers weather to a scoped phone user in Arabic and supports the keyboard', async () => {
+    await i18n.changeLanguage('ar')
+    vi.mocked(api.authMe).mockResolvedValue({ ...USER, role: 'inmate_reporter', scoped_role: 'inmate_reporter' })
+    const user = userEvent.setup()
+    renderMenu(undefined, { phone: true })
+
+    await openMenu(user)
+    const trigger = screen.getByRole('button', { name: 'الطقس' })
+    expect(trigger).toHaveAccessibleDescription('مفعّل')
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    await user.tab()
+
+    expect(screen.getByRole('button', { name: 'إخفاء الطقس' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'تحديث الموقع من هذا الجهاز' })).toBeVisible()
+    expect(getCurrentPosition).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('lets the user cancel turning weather back on and does not ask for device location', async () => {
+    const user = userEvent.setup()
+    renderMenu()
+    await openMenu(user)
+    await user.click(weather())
+    await user.click(screen.getByRole('button', { name: 'Hide weather' }))
+
+    expect(weather()).toHaveAccessibleDescription('Off')
+    const show = screen.getByRole('button', { name: 'Show weather' })
+    await user.click(show)
+    expect(screen.getByText('BigDataCloud')).toBeVisible()
+    expect(screen.getByText('Open-Meteo')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(show).toHaveFocus()
+    expect(weather()).toHaveAccessibleDescription('Off')
+
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Enable weather' }))
+    expect(weather()).toHaveAccessibleDescription('On')
+    expect(screen.getByRole('button', { name: 'Hide weather' })).toHaveFocus()
+    expect(getCurrentPosition).not.toHaveBeenCalled()
+  })
+
+  it('keeps a device location across menu openings and lets the user switch to their network', async () => {
+    const user = userEvent.setup()
+    renderMenu()
+    await openMenu(user)
+    await user.click(weather())
+    expect(source()).toHaveTextContent(/estimated from your network/i)
+    expect(getCurrentPosition).not.toHaveBeenCalled()
+
+    await user.click(update())
+    expect(source()).toHaveTextContent(/getting this device/i)
+    await user.click(update())
+    expect(getCurrentPosition).toHaveBeenCalledOnce()
+    resolveLocation()
+    expect(source()).toHaveTextContent(/device location updated/i)
+
+    await user.keyboard('{Escape}')
+    await openMenu(user)
+    await user.click(weather())
+    expect(source()).toHaveTextContent(/location: from this device/i)
+
+    await user.click(networkButton())
+    expect(source()).toHaveTextContent(/estimated from your network/i)
+    expect(update()).toHaveFocus()
+  })
+
+  it('forgets the device location when weather is hidden', async () => {
+    const user = userEvent.setup()
+    renderMenu()
+    await openMenu(user)
+    await user.click(weather())
+    await user.click(update())
+    resolveLocation()
+    expect(networkButton()).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Hide weather' }))
+    await user.click(screen.getByRole('button', { name: 'Show weather' }))
+    await user.click(screen.getByRole('button', { name: 'Enable weather' }))
+    expect(source()).toHaveTextContent(/estimated from your network/i)
+  })
+
+  it.each(['denied', 'timeout', 'unsupported'] as const)('keeps the weather menu usable when device location is %s', async (failure) => {
+    if (failure === 'unsupported') setGeolocation()
+    const user = userEvent.setup()
+    renderMenu()
+    await openMenu(user)
+    await user.click(weather())
+    await user.click(update())
+
+    if (failure !== 'unsupported') {
+      const [, reject] = getCurrentPosition.mock.calls[0]
+      act(() => reject?.({
+        code: failure === 'denied' ? 1 : 3, message: failure, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3,
+      }))
+    }
+
+    const help = { denied: /browser settings/i, timeout: /try again/i, unsupported: /isn’t available here/i }
+    expect(source()).toHaveTextContent(help[failure])
+    expect(source()).toHaveTextContent(/estimated from your network/i)
+    expect(update()).toHaveAttribute('aria-disabled', 'false')
+  })
+
+  it.each(['submenu closed', 'account menu closed', 'weather disabled', 'network chosen', 'account changed'] as const)(
+    'ignores a late location result after: %s',
+    async (action) => {
+      const user = userEvent.setup()
+      const client = renderMenu()
+      await openMenu(user)
+      await user.click(weather())
+      await user.click(update())
+
+      if (action === 'submenu closed') await user.click(weather())
+      if (action === 'account menu closed') await user.keyboard('{Escape}')
+      if (action === 'weather disabled') await user.click(screen.getByRole('button', { name: 'Hide weather' }))
+      if (action === 'network chosen') await user.click(networkButton())
+      if (action === 'account changed') {
+        const other = { ...USER, id: 8, email: 'other@example.test' }
+        act(() => { client.setQueryData(AUTH_KEY, other) })
+        await screen.findByRole('button', { name: other.email })
+      }
+
+      resolveLocation()
+
+      if (action === 'account menu closed') await openMenu(user)
+      if (action === 'account changed') {
+        act(() => { client.setQueryData(AUTH_KEY, USER) })
+        await screen.findByRole('button', { name: USER.email })
+      }
+      if (action === 'submenu closed' || action === 'account menu closed' || action === 'account changed') {
+        await user.click(weather())
+      }
+      if (action === 'weather disabled') {
+        await user.click(screen.getByRole('button', { name: 'Show weather' }))
+        await user.click(screen.getByRole('button', { name: 'Enable weather' }))
+      }
+
+      expect(source()).toHaveTextContent(/estimated from your network/i)
+    },
+  )
 })
 
 describe('AccountMenu My records', () => {
