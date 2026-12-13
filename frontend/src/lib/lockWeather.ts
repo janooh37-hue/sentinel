@@ -1,3 +1,5 @@
+import { coarseWeatherCoordinates, type WeatherCoordinates } from './weatherLocation'
+
 export type WeatherCategory = 'clear' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm' | 'unknown'
 
 export interface LockWeather {
@@ -34,17 +36,36 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+async function fetchJson<T>(url: URL, signal?: AbortSignal): Promise<T | null> {
+  signal?.throwIfAborted()
   try {
-    const response = await fetch(url, {
+    const response = await fetch(url.toString(), {
       headers: { Accept: 'application/json' },
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
       signal,
     })
     if (!response.ok || !response.headers.get('content-type')?.includes('json')) return null
     return (await response.json()) as T
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error
     return null
   }
+}
+
+function fetchPlace(
+  locale: 'en' | 'ar',
+  signal?: AbortSignal,
+  coordinates?: WeatherCoordinates,
+): Promise<LocationResponse | null> {
+  const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client')
+  url.searchParams.set('localityLanguage', locale)
+  if (coordinates) {
+    url.searchParams.set('latitude', String(coordinates.latitude))
+    url.searchParams.set('longitude', String(coordinates.longitude))
+  }
+  return fetchJson<LocationResponse>(url, signal)
 }
 
 export function weatherCategory(code: number): WeatherCategory {
@@ -60,15 +81,17 @@ export function weatherCategory(code: number): WeatherCategory {
 export async function loadLockWeather(
   locale: 'en' | 'ar',
   signal?: AbortSignal,
+  coordinates: WeatherCoordinates | null = null,
 ): Promise<LockWeather | null> {
-  const locationUrl = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client')
-  locationUrl.searchParams.set('localityLanguage', locale)
-  const location = await fetchJson<LocationResponse>(locationUrl.toString(), signal)
-  if (!location) return null
+  const device = coordinates && coarseWeatherCoordinates(coordinates.latitude, coordinates.longitude)
+  if (coordinates && !device) return null
 
-  const latitude = finiteNumber(location.latitude)
-  const longitude = finiteNumber(location.longitude)
-  if (latitude === null || longitude === null) return null
+  const networkPlace = device ? null : await fetchPlace(locale, signal)
+  const latitude = device?.latitude ?? finiteNumber(networkPlace?.latitude)
+  const longitude = device?.longitude ?? finiteNumber(networkPlace?.longitude)
+  if (latitude === null || Math.abs(latitude) > 90 || longitude === null || Math.abs(longitude) > 180) {
+    return null
+  }
 
   const forecastUrl = new URL('https://api.open-meteo.com/v1/forecast')
   forecastUrl.searchParams.set('latitude', String(latitude))
@@ -81,7 +104,7 @@ export async function loadLockWeather(
   forecastUrl.searchParams.set('timezone', 'auto')
   forecastUrl.searchParams.set('forecast_days', '1')
 
-  const forecast = await fetchJson<ForecastResponse>(forecastUrl.toString(), signal)
+  const forecast = await fetchJson<ForecastResponse>(forecastUrl, signal)
   const current = forecast?.current
   const daily = forecast?.daily
   const high = Array.isArray(daily?.temperature_2m_max)
@@ -105,10 +128,12 @@ export async function loadLockWeather(
     return null
   }
 
-  const locality = typeof location.locality === 'string' ? location.locality.trim() : ''
-  const city = typeof location.city === 'string' ? location.city.trim() : ''
+  // A device lookup only needs a place label once there is a forecast to show.
+  const place = device ? await fetchPlace(locale, signal, device) : networkPlace
+  const locality = typeof place?.locality === 'string' ? place.locality.trim() : ''
+  const city = typeof place?.city === 'string' ? place.city.trim() : ''
   return {
-    location: locality || city,
+    location: device ? city || locality : locality || city,
     temperatureC: temperature,
     highC: high,
     lowC: low,
