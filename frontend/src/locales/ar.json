@@ -7020,7 +7020,10 @@
     },
     "nsCategory": "سجل",
     "fleetReporter": {
-      "reportDescription": "أنشئ تقريرًا في Word وأرسله إلى مديرك المباشر."
+      "reportDescription": "أنشئ تقريرًا في Word وأرسله إلى مديرك المباشر.",
+      "desktopHandoff": "لإنشاء تقرير، افتح الخدمات على جهاز كمبيوتر مثبّت عليه Microsoft Word، ثم اختر «تقرير».",
+      "copyReportLink": "نسخ رابط التقرير",
+      "reportLinkCopied": "تم نسخ رابط التقرير."
     },
     "inmateReporter": {
       "title": "المخالفات المسلكية للنزلاء",
