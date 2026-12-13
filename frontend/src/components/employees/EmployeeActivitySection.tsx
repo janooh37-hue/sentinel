@@ -180,7 +180,7 @@ export function EmployeeActivitySection({
               {!employee && <p className="mt-2 max-w-2xl text-sm text-muted-foreground lookup-phone:hidden">{t('employees.activity.subtitle')}</p>}
             </div>
             {!activityQuery.isPending && !activityQuery.isError && (
-              <p className={`min-w-0 text-sm font-medium text-muted-foreground lookup-phone:text-xs lookup-phone:tabular-nums lookup-phone:wrap-anywhere ${total === 0 ? 'lookup-phone:hidden' : ''}`}>
+              <p className={`min-w-0 text-sm font-medium text-muted-foreground lookup-phone:text-xs lookup-phone:wrap-anywhere ${total === 0 ? 'lookup-phone:hidden' : ''}`}>
                 <span className={`${employee ? 'hidden sm:inline' : ''} ${allItemsShown ? 'lookup-phone:inline' : 'lookup-phone:hidden'}`}>
                   {t('employees.activity.resultCount', { count: total })}<span className="lookup-phone:hidden">{' · '}</span>
                 </span>
