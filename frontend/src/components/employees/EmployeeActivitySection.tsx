@@ -408,10 +408,10 @@ function ActivityRow({
         </span>
       )}
       {!isAdded && (
-        <span className={`hidden shrink-0 font-mono text-xs tabular-nums text-muted-foreground sm:block lookup-phone:block ${
+        <span dir="auto" className={`hidden shrink-0 font-mono text-xs tabular-nums text-muted-foreground sm:block lookup-phone:block lookup-phone:[text-align:match-parent] ${
           showEmployeeColumn ? 'lookup-phone:col-span-2 lookup-phone:row-start-3' : 'lookup-phone:col-start-2 lookup-phone:row-start-1'
         }`}>
-          <bdi dir="auto">{item.reference}</bdi>
+          {item.reference}
         </span>
       )}
       <time
@@ -420,7 +420,7 @@ function ActivityRow({
           showEmployeeColumn ? 'lookup-phone:row-start-3' : 'lookup-phone:row-start-1'
         }`}
       >
-        <span className="sr-only">{dayFormatter.format(date)} · </span><bdi>{timeFormatter.format(date)}</bdi>
+        <span className="sr-only">{dayFormatter.format(date)} · </span>{timeFormatter.format(date)}
       </time>
       <span className="sr-only">{t(destinationKey)}</span>
     </Link>
