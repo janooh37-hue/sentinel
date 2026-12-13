@@ -1,0 +1,180 @@
+/* Light changes with the lock's clock. Only decorative, non-interactive
+   layers move; the solid base always hides the underlying workspace. */
+.lock-sky {
+  --blue: #105887;
+  --air: #91dcf7;
+  --sunset: #ffb276;
+  --zenith: color-mix(in srgb, #081328, #123c61 var(--day));
+  --sky: color-mix(in srgb, #142f54, var(--blue) var(--day));
+  --dusk: color-mix(in srgb, #364f81, var(--air) var(--day));
+  --far: color-mix(in srgb, #354e80, #5998ae var(--day));
+  --middle: color-mix(in srgb, #263969, #36778d var(--day));
+  --near: color-mix(in srgb, #17284b, #22506e var(--day));
+  --ridge-far: color-mix(in srgb, var(--far), #db8060 var(--gold));
+  --ridge: color-mix(in srgb, var(--middle), #aa5654 var(--gold));
+  --ridge-near: color-mix(in srgb, var(--near), #62405b var(--gold));
+  --ridge-shadow: color-mix(in srgb, #10213c, #26314b var(--gold));
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(
+    var(--rail) var(--safe-top), var(--zenith) 30%,
+    var(--sky) calc(100% - var(--horizon) * 1.15),
+    color-mix(in srgb, color-mix(in srgb, var(--sky), var(--dusk) 18%), #694e73 var(--gold)) calc(100% - var(--horizon) * 0.97),
+    color-mix(in srgb, var(--dusk), var(--sunset) var(--gold)) calc(100% - var(--horizon) * 0.59)
+  );
+}
+
+.lock-landscape {
+  --far: var(--ridge-far);
+  --middle: var(--ridge);
+  --near: var(--ridge-near);
+  --rock: var(--ridge-shadow);
+}
+
+.lock-sky[data-weather='cloudy'] {
+  --blue: #365d7b;
+  --air: #a5c4d9;
+}
+
+.lock-sky:is([data-weather='rain'], [data-weather='storm'], [data-weather='snow']) {
+  --blue: #314660;
+  --air: #8099ac;
+  --sunset: #998695;
+}
+
+.lock-sky[data-weather='dust'] {
+  --blue: #785144;
+  --air: #f5bb78;
+  --dusk: color-mix(in srgb, #70505a, var(--air) var(--day));
+  --far: color-mix(in srgb, #58405a, #be825b var(--day));
+  --middle: color-mix(in srgb, #39314c, #985c42 var(--day));
+}
+
+.lock-sky[data-weather='fog'] {
+  --blue: #3b5369;
+  --air: #c2dbe2;
+  --sunset: #dda999;
+}
+
+.lock-stars {
+  position: absolute;
+  inset: 0;
+  opacity: var(--night);
+  mask-image: linear-gradient(#0006, #0004 52%, #000 80%);
+  background:
+    radial-gradient(circle at 9% 31%, #ffffffb8 1px, transparent 1.6px) 0 0 / 173px 111px,
+    radial-gradient(circle at 64% 72%, #e0fdff99 0.8px, transparent 1.5px) 0 0 / 117px 151px,
+    radial-gradient(circle at 28% 19%, #f8ffe966 0.8px, transparent 1.5px) 0 0 / 67px 97px;
+}
+
+.lock-sky:not([data-weather='clear'], [data-weather='unknown']) .lock-stars {
+  opacity: 0;
+}
+
+.lock-skyline {
+  position: absolute;
+  inset: auto 0 0;
+  block-size: var(--horizon);
+}
+
+[dir='rtl'] .lock-skyline {
+  transform: scaleX(-1);
+}
+
+.lock-orbit {
+  position: absolute;
+  inset: 0;
+}
+
+.lock-sun,
+.lock-moon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  block-size: 47%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff2bc;
+  box-shadow: 0 0 5vmin #ffe68880, 0 0 12vmin #ffae5466;
+}
+
+.lock-moon {
+  block-size: 27%;
+  background: radial-gradient(circle at 32% 58%, #cedcec 9%, transparent 10%),
+    radial-gradient(circle at 57% 26%, #d7e4f2 12%, transparent 13%), #eefaff;
+  box-shadow: 0 0 5vmin #dffaff66;
+}
+
+.lock-clouds,
+.lock-mist {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -25%;
+  inline-size: 150%;
+  max-inline-size: none;
+  block-size: 57%;
+  fill: #e2f3ff;
+  opacity: calc(0.48 - 0.21 * var(--night));
+}
+
+.lock-mist {
+  inset-block-start: -14%;
+  block-size: 85%;
+  background: radial-gradient(ellipse 48% 34% at 30% 56%, currentColor, transparent),
+    radial-gradient(ellipse 48% 30% at 76% 62%, currentColor, transparent);
+  color: #deefff;
+  opacity: calc(0.7 - 0.38 * var(--night));
+}
+
+.lock-sky[data-weather='dust'] .lock-mist {
+  color: #ffc380;
+}
+
+.lock-precipitation {
+  position: absolute;
+  inset: -96px 0 0;
+  background:
+    radial-gradient(ellipse 0.8px 10px at 24% 35%, #cdeeff 55%, transparent) 0 0 / 37px 48px,
+    radial-gradient(ellipse 0.9px 13px at 72% 73%, #cdeeff 55%, transparent) 0 0 / 53px 96px,
+    radial-gradient(ellipse 0.9px 7px at 45% 89%, #cdeeff 55%, transparent) 0 0 / 29px 32px;
+  opacity: 0.19;
+  mask-image: linear-gradient(transparent 35%, #0004 65%, #000 88%);
+}
+
+.lock-sky[data-weather='snow'] .lock-precipitation {
+  background: radial-gradient(circle at 15% 20%, white 1.5px, transparent 2px) 0 0 / 48px 48px,
+    radial-gradient(circle at 79% 75%, white 1px, transparent 2px) 0 0 / 62px 96px;
+  opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lock-orbit {
+    transition: opacity var(--motion-base) linear, transform var(--motion-base) linear;
+  }
+
+  .lock-clouds,
+  .lock-mist {
+    animation: lock-drift 55s linear infinite alternate;
+  }
+
+  .lock-precipitation {
+    animation: lock-fall 0.8s linear infinite;
+  }
+
+  .lock-sky[data-weather='snow'] .lock-precipitation {
+    animation-duration: 5s;
+  }
+}
+
+@keyframes lock-drift {
+  from { transform: translateX(-13%); }
+  to { transform: translateX(13%); }
+}
+
+@keyframes lock-fall {
+  to { transform: translateY(96px); }
+}
