@@ -3,7 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { WeatherCondition, WeatherGlyph } from '@/components/WeatherCondition'
-import { WorkforceCrewNames } from '@/components/WorkforceCrewNames'
+import { Lock } from 'lucide-react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -12,7 +12,6 @@ import {
   type ApprovalSummaryResponse,
   type ExpirySummary,
   type UnreadCountResponse,
-  type WorkforceSnapshot,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { weatherCategory, type LockWeather } from '@/lib/lockWeather'
@@ -21,10 +20,11 @@ import { useIdentity } from '@/lib/useIdentity'
 import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { formatWeatherNumber, useLocalWeather } from '@/lib/useLocalWeather'
 import { scopedRoleOf } from '@/lib/scopedRole'
-import { DEFAULT_IDLE_LOCK_SECONDS, LOCK_LAYOUTS } from '@/lib/useLockState'
-import type { LockLayout } from '@/lib/useLockState'
-import { useWorkforceGlance } from '@/lib/workforceGlance'
+import { DEFAULT_IDLE_LOCK_SECONDS } from '@/lib/useLockState'
 
+import { BrandWordmark } from './BrandWordmark'
+import { LockCompany } from './LockCompany'
+import { LockLandscape } from './LockLandscape'
 import { LockPasswordForm, type LockPasswordActions } from './LockPasswordForm'
 import { PhoneLockScreen } from './PhoneLockScreen'
 import { usePhoneLockScreen } from './usePhoneLockScreen'
@@ -35,31 +35,6 @@ import './PhoneLockScreen.css'
 interface LockOverlayProps {
   onUnlocked: () => void
   onSignOut: () => void
-}
-
-function formatInstant(
-  value: string | null | undefined,
-  locale: string,
-  timeZone: string,
-): string | null {
-  if (!value) return null
-  return new Intl.DateTimeFormat(locale, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    numberingSystem: 'latn',
-    timeZone,
-  }).format(new Date(value))
-}
-
-function formatRange(
-  start: string | null | undefined,
-  end: string | null | undefined,
-  locale: string,
-  timeZone: string,
-): string | null {
-  if (!start || !end) return null
-  return `${formatInstant(start, locale, timeZone)} – ${formatInstant(end, locale, timeZone)}`
 }
 
 function TimeBlock({ now, isAr, phone = false }: {
@@ -119,125 +94,21 @@ function DigestList({
   )
 }
 
-function OperationsBlock({
-  snapshot,
-  currentShiftEnded,
-  weather,
-  digest,
-  isAr,
-}: {
-  snapshot: WorkforceSnapshot | null
-  currentShiftEnded: boolean
-  weather: LockWeather | null
-  digest: Array<{ key: 'approvals' | 'inbox' | 'expiry'; count: number }>
-  isAr: boolean
-}): React.JSX.Element | null {
+function DesktopWeather({ weather }: { weather: LockWeather }): React.JSX.Element {
   const { t } = useTranslation()
-  const locale = isAr ? 'ar-AE' : 'en-GB'
-  const timeZone = snapshot?.timezone ?? 'Asia/Dubai'
-  const category = weather ? weatherCategory(weather.weatherCode) : null
-  const currentCrews = snapshot?.current_shift.crews
-  const currentShiftCode = currentCrews?.length ? null : snapshot?.self?.shift_code?.trim()
-  const currentShiftLabel = currentShiftCode ? t(`attendance.shift.${currentShiftCode}`, currentShiftCode) : null
-  const currentRange = currentCrews?.length || currentShiftLabel ? null : formatRange(
-    snapshot?.self?.scheduled_start_at ?? snapshot?.current_shift.starts_at,
-    snapshot?.self?.scheduled_end_at ?? snapshot?.current_shift.ends_at,
-    locale,
-    timeZone,
-  )
-  const nextShift = snapshot?.next_shift
-  const nextCrews = nextShift?.crews
-  const nextShiftLabel = !nextCrews?.length && nextShift?.shift_code
-    ? nextShift.shift_code.split(',').map((code) => code.trim()).filter(Boolean)
-      .map((code) => t(`attendance.shift.${code}`, code)).join(' · ')
-    : null
-  const hasNextLabel = Boolean(nextCrews?.length || nextShiftLabel)
-  const nextRange = hasNextLabel ? null : formatRange(
-    nextShift?.starts_at, nextShift?.ends_at, locale, timeZone,
-  )
-  const nextStart = hasNextLabel ? formatInstant(nextShift?.starts_at, locale, timeZone) : null
-  const nextStartParts = nextStart
-    ? t('lockScreen.startsAt', { time: nextStart }).split(nextStart)
-    : null
-  const hasCurrentShift = !currentShiftEnded && Boolean(currentCrews?.length || currentShiftLabel || currentRange)
-  const hasNextShift = hasNextLabel || nextRange !== null
-  const hasShift = hasCurrentShift || hasNextShift
-  const sectionCount = Number(hasShift) + Number(digest.length > 0) + Number(weather !== null)
-  if (!hasShift && !weather && digest.length === 0) return null
-
+  const category = weatherCategory(weather.weatherCode)
   return (
-    <section
-      className="lock-operations"
-      aria-label={t('lockScreen.glanceTitle')}
-      data-sections={sectionCount}
-    >
-      {hasShift && (
-        <div className="lock-shifts">
-          {hasCurrentShift && (
-            <div className="lock-metric">
-              <span className="lock-eyebrow">{t('lockScreen.onDutyNow')}</span>
-              <strong>
-                {currentCrews?.length
-                  ? <WorkforceCrewNames crews={currentCrews} isAr={isAr} />
-                  : currentShiftLabel ? <bdi>{currentShiftLabel}</bdi>
-                    : <bdi dir="ltr">{currentRange}</bdi>}
-              </strong>
-              <small>{t('lockScreen.currentShift')}</small>
-            </div>
-          )}
-          {hasNextShift && (
-            <div className="lock-metric">
-              <span className="lock-eyebrow">{t('lockScreen.nextShift')}</span>
-              <strong>
-                {nextCrews?.length
-                  ? <WorkforceCrewNames crews={nextCrews} isAr={isAr} />
-                  : nextShiftLabel ? <bdi>{nextShiftLabel}</bdi>
-                    : <bdi dir="ltr">{nextRange}</bdi>}
-              </strong>
-              {nextStartParts && nextStart && (
-                <small>
-                  {nextStartParts[0]}
-                  <bdi dir="ltr">{nextStart}</bdi>
-                  {nextStartParts[1]}
-                </small>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      <DigestList digest={digest} />
-
-      {weather && category && (
-        <div className="lock-weather">
-          <span className="lock-eyebrow">{t('lockScreen.weather.title')}</span>
-          <div className="lock-weather-main">
-            <strong>
-              <bdi dir="ltr">{formatWeatherNumber(weather.temperatureC)}°</bdi>
-            </strong>
-            <WeatherGlyph category={category} isDay={weather.isDay} className="lock-weather-glyph" />
-          </div>
-          <span className="lock-weather-condition">
-            <WeatherCondition category={category} location={weather.location} />
-          </span>
-          <small className="lock-weather-stats">
-            <span>
-              {t('lockScreen.weather.high')}{' '}
-              <bdi dir="ltr">{formatWeatherNumber(weather.highC)}°</bdi>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {t('lockScreen.weather.low')}{' '}
-              <bdi dir="ltr">{formatWeatherNumber(weather.lowC)}°</bdi>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {t('lockScreen.weather.humidity')}{' '}
-              <bdi dir="ltr">{formatWeatherNumber(weather.humidity)}%</bdi>
-            </span>
-          </small>
-        </div>
-      )}
+    <section className="lock-weather" aria-label={t('lockScreen.weather.title')}>
+      <div className="lock-weather-main">
+        <WeatherGlyph category={category} isDay={weather.isDay} className="lock-weather-glyph" />
+        <strong><bdi dir="ltr">{formatWeatherNumber(weather.temperatureC)}°</bdi></strong>
+        <span><WeatherCondition category={category} location={weather.location} /></span>
+      </div>
+      <div className="lock-weather-stats">
+        <span>{t('lockScreen.weather.high')} <bdi dir="ltr">{formatWeatherNumber(weather.highC)}°</bdi></span>
+        <span>{t('lockScreen.weather.low')} <bdi dir="ltr">{formatWeatherNumber(weather.lowC)}°</bdi></span>
+        <span>{t('lockScreen.weather.humidity')} <bdi dir="ltr">{formatWeatherNumber(weather.humidity)}%</bdi></span>
+      </div>
     </section>
   )
 }
@@ -313,7 +184,6 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
   const overlayRef = useRef<HTMLDivElement>(null)
   const { user } = useAuth()
   const idleSeconds = user?.idle_lock_seconds ?? DEFAULT_IDLE_LOCK_SECONDS
-  const layout = LOCK_LAYOUTS.find((option) => option === user?.lock_layout) ?? 'band'
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 30_000)
@@ -352,7 +222,6 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
       className={phone ? 'lock-overlay lock-overlay--phone' : 'lock-overlay'}
       data-lock-overlay="true"
       dir={isAr ? 'rtl' : 'ltr'}
-      data-layout={phone ? undefined : layout}
       onOpenAutoFocus={(event) => {
         previousFocusRef.current =
           document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -380,33 +249,22 @@ function LockOverlayContent({ onUnlocked, onSignOut }: LockOverlayProps): React.
       ) : (
         <>
           <Dialog.Title className="sr-only">{t('lockScreen.title')}</Dialog.Title>
-          <DesktopLockScreen
-            now={now}
-            layout={layout}
-            {...unlock}
-          />
+          <DesktopLockScreen now={now} {...unlock} />
         </>
       )}
     </Dialog.Content>
   )
 }
 
-function DesktopLockScreen({ layout, now, ...unlock }: LockPasswordActions & {
-  layout: LockLayout
-  now: Date
-}): React.JSX.Element {
+function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const queryClient = useQueryClient()
   const { user } = useAuth()
-  const scopedRole = scopedRoleOf(user)
-  const fleet = scopedRole === 'fleet_reporter'
-  const { identity } = useIdentity()
-  const { has, isLoading: capabilitiesLoading } = useCapabilities()
+  const fleet = scopedRoleOf(user) === 'fleet_reporter'
+  const { has } = useCapabilities()
   const canViewLedger = has('ledger.view')
-  const { snapshot, currentShiftEnded } = useWorkforceGlance(
-    scopedRole !== null || capabilitiesLoading ? null : user, has,
-  )
+  const { identity } = useIdentity()
   const activityQuery = useQuery({
     queryKey: ['lock-screen', 'doc-activity'],
     queryFn: api.getMyDocumentActivity,
@@ -414,7 +272,7 @@ function DesktopLockScreen({ layout, now, ...unlock }: LockPasswordActions & {
     staleTime: 60_000,
     retry: false,
   })
-  const weatherQuery = useLocalWeather(isAr, user?.id)
+  const { data: weather } = useLocalWeather(isAr, user?.id)
 
   const email = user?.email
   const initials = (identity?.name_en?.[0] ?? email?.split('@')[0]?.[0] ?? '?').toUpperCase()
@@ -455,61 +313,32 @@ function DesktopLockScreen({ layout, now, ...unlock }: LockPasswordActions & {
                 ? 'lockScreen.cheer.afternoon'
                 : 'lockScreen.cheer.evening',
           )
-  const cheerMilestone = documentsToday !== undefined && documentsToday >= 5
-  const shiftStart = snapshot?.self?.scheduled_start_at
-  const shiftEnd = snapshot?.self?.scheduled_end_at
-  let shiftRemainingMinutes: number | null = null
-  if (shiftStart && shiftEnd) {
-    const startMs = new Date(shiftStart).getTime()
-    const endMs = new Date(shiftEnd).getTime()
-    const nowMs = now.getTime()
-    if (startMs <= nowMs && nowMs < endMs) {
-      shiftRemainingMinutes = Math.ceil((endMs - nowMs) / 60_000)
-    }
-  }
-  const shiftCountdown =
-    shiftRemainingMinutes === null
-      ? null
-      : shiftRemainingMinutes >= 60
-        ? t('lockScreen.cheer.shiftRemainingHours', {
-            hours: Math.floor(shiftRemainingMinutes / 60),
-            minutes: shiftRemainingMinutes % 60,
-          })
-        : t('lockScreen.cheer.shiftRemainingMinutes', { minutes: shiftRemainingMinutes })
 
   return (
-    <>
-      <div className="lock-frost" aria-hidden="true" />
+    <div className="lock-desktop" data-night={weather?.isDay === false || undefined}>
+      <LockLandscape />
       <div className="lock-shell">
-        <TimeBlock now={now} isAr={isAr} />
-
-        <LockPasswordForm {...unlock}>
-          <Avatar className="lock-avatar">
-            {identity?.photo_url && <AvatarImage src={identity.photo_url} alt="" />}
-            <AvatarFallback>{initials}</AvatarFallback>
-          </Avatar>
-          <p className="lock-name">{displayName}</p>
-          <p className="lock-welcome">{t('lockScreen.welcomeName', { name: displayName })}</p>
-          <p className={`lock-cheer${cheerMilestone ? ' lock-cheer--milestone' : ''}`}>
-            {cheerText}
-          </p>
-          {shiftCountdown && <p className="lock-cheer-shift">{shiftCountdown}</p>}
-        </LockPasswordForm>
-
-        <OperationsBlock
-          snapshot={snapshot ?? null}
-          currentShiftEnded={currentShiftEnded}
-          weather={weatherQuery.data ?? null}
-          digest={layout === 'console' ? [] : digest}
-          isAr={isAr}
-        />
-
-        {layout === 'console' && digest.length > 0 && (
-          <div className="lock-digest-strip">
-            <DigestList digest={digest} />
-          </div>
-        )}
+        <div className="lock-almanac">
+          <BrandWordmark tone="on-dark" className="lock-wordmark" />
+          <TimeBlock now={now} isAr={isAr} />
+          {weather && <DesktopWeather weather={weather} />}
+          <LockCompany />
+        </div>
+        <div className="lock-access">
+          <LockPasswordForm {...unlock}>
+            <div className="lock-status" aria-hidden="true">
+              <Lock size={16} />{t('lockScreen.title')}
+            </div>
+            <Avatar className="lock-avatar">
+              {identity?.photo_url && <AvatarImage src={identity.photo_url} alt="" />}
+              <AvatarFallback>{initials}</AvatarFallback>
+            </Avatar>
+            <bdi className="lock-name">{displayName}</bdi>
+            <p className="lock-cheer">{cheerText}</p>
+          </LockPasswordForm>
+          <DigestList digest={digest} />
+        </div>
       </div>
-    </>
+    </div>
   )
 }

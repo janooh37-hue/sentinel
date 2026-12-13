@@ -284,17 +284,12 @@
     "title": "التطبيق مقفل",
     "password": "كلمة المرور",
     "unlock": "إلغاء القفل",
-    "welcomeName": "مرحبًا بعودتك، {{name}}",
     "enterPassword": "أدخل كلمة المرور لإلغاء القفل",
     "idleNote": "القفل التلقائي بعد {{duration}} من عدم النشاط",
     "signOut": "لست أنت؟ تسجيل الخروج",
     "showPassword": "إظهار كلمة المرور",
     "hidePassword": "إخفاء كلمة المرور",
-    "glanceTitle": "ملخص شاشة القفل",
     "onDutyNow": "على رأس العمل الآن",
-    "currentShift": "وردية العمل الحالية",
-    "nextShift": "الوردية التالية",
-    "startsAt": "تبدأ عند {{time}}",
     "cheer": {
       "docsToday_zero": "لا مستندات منجزة اليوم بعد.",
       "docsToday_one": "مستند واحد منجز اليوم — يوم منتج.",
@@ -310,9 +305,7 @@
       "docsWeek_other": "{{count}} مستند منجز هذا الأسبوع.",
       "morning": "بداية نشيطة لصباح اليوم.",
       "afternoon": "بداية نشيطة لفترة الظهيرة.",
-      "evening": "ختام هادئ ليوم العمل.",
-      "shiftRemainingHours": "بقي على نهاية ورديتك {{hours}} س و{{minutes}} د — إنهاء قوي.",
-      "shiftRemainingMinutes": "بقي على نهاية ورديتك {{minutes}} د — إنهاء قوي."
+      "evening": "ختام هادئ ليوم العمل."
     },
     "whileAway": "أثناء غيابك",
     "detailsHidden": "تبقى التفاصيل مخفية حتى إلغاء القفل",
@@ -333,13 +326,6 @@
       "high": "العظمى",
       "low": "الصغرى",
       "humidity": "الرطوبة"
-    },
-    "layoutTitle": "تخطيط شاشة القفل",
-    "layoutSaveError": "لم يتم حفظ تخطيط شاشة القفل. حاول مرة أخرى.",
-    "layout": {
-      "band": "شريط القيادة",
-      "stack": "التخطيط المركزي",
-      "console": "لوحة الإحاطة"
     }
   },
   "lockTimer": {

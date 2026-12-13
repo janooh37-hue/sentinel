@@ -10,6 +10,7 @@ import { formatWeatherNumber, useLocalWeather } from '@/lib/useLocalWeather'
 import { useVisualViewportInset } from '@/lib/useVisualViewportInset'
 
 import { BrandWordmark } from './BrandWordmark'
+import { LockCompany } from './LockCompany'
 import { LockPasswordForm, type LockPasswordActions } from './LockPasswordForm'
 
 function keepControlInView(viewport: HTMLDivElement, control: HTMLElement): void {
@@ -67,6 +68,7 @@ export function PhoneLockScreen({ clock, ...unlock }: LockPasswordActions & {
                 <span><WeatherCondition category={category} location={weather.location} /></span>
               </div>
             )}
+            <LockCompany />
           </div>
           <div className="phone-lock-horizon" aria-hidden="true">
             <svg viewBox="0 0 400 130" preserveAspectRatio="none">
