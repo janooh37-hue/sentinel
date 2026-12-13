@@ -29,6 +29,8 @@ import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 
+import { revealRailItem } from './revealRailItem'
+
 interface Props {
   /** Rows needing a decision today; `null` or `0` renders no badge. */
   attentionCount?: number | null
@@ -52,12 +54,10 @@ export function EmployeesSectionTabs({ attentionCount = null }: Props): React.JS
   const { pathname } = useLocation()
   const navRef = useRef<HTMLElement>(null)
 
-  // The selected tab should be visible on a phone, even at the far end in RTL.
+  // Revealing a deep-linked tab must not move the directory search above it.
   useLayoutEffect(() => {
     const nav = navRef.current
-    if (nav && nav.scrollWidth > nav.clientWidth) {
-      nav.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-    }
+    revealRailItem(nav, nav?.querySelector('[aria-current="page"]'))
   }, [pathname, i18n.language])
 
   const prefetchCompanyStats = () => prefetchRouteForPath('/employees/company-stats')
@@ -65,11 +65,7 @@ export function EmployeesSectionTabs({ attentionCount = null }: Props): React.JS
   return (
     <nav
       ref={navRef}
-      onFocus={({ currentTarget, target }) => {
-        if (currentTarget.scrollWidth > currentTarget.clientWidth) {
-          target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-        }
-      }}
+      onFocus={({ currentTarget, target }) => revealRailItem(currentTarget, target)}
       aria-label={t('employees.sectionTabs.aria')}
       className="relative z-[3] mx-auto flex min-w-0 max-w-[1400px] items-end gap-1 overflow-x-auto px-4 [scrollbar-width:none] md:px-8"
     >

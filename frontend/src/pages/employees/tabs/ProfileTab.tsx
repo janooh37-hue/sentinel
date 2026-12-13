@@ -182,7 +182,7 @@ function InlineFieldEditor({ employeeId, field, onDone }: InlineFieldEditorProps
           if (e.key === 'Escape') onDone()
         }}
         dir={isDate || isMono ? 'ltr' : undefined}
-        className="h-9 min-w-0 flex-1 basis-36 rounded-md border bg-surface px-2 text-start text-sm text-foreground pointer-coarse:min-h-11 pointer-coarse:px-3 pointer-coarse:text-base"
+        className="h-9 min-w-0 flex-1 basis-36 rounded-md border bg-surface px-2 text-start text-sm text-foreground pointer-coarse:min-h-11 pointer-coarse:px-3 pointer-coarse:text-base max-md:w-full max-md:basis-full"
         aria-label={t(`employee.field.${field}`)}
       />
       <button
@@ -236,7 +236,7 @@ function FieldRow({
       data-field-row={field}
       className={cn(
         'grid items-baseline gap-x-3 gap-y-1 border-b border-hairline py-2.5 last:border-b-0',
-        isFixing ? 'grid-cols-1' : 'grid-cols-[minmax(0,36%)_minmax(0,1fr)]',
+        isFixing ? 'grid-cols-1' : 'grid-cols-[minmax(0,36%)_minmax(0,1fr)] max-md:grid-cols-1',
       )}
     >
       <div className="text-[0.82em] font-medium text-muted-foreground [overflow-wrap:anywhere]">
@@ -434,7 +434,7 @@ export function ProfileTab({
             <h2 className="text-base font-semibold">{t('employee.docs.upload.profileTitle')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{t('employee.docs.upload.destinationNote')}</p>
           </div>
-          <Button ref={uploadButton} type="button" className="min-h-11" onClick={() => setUploadOpen(true)}>
+          <Button ref={uploadButton} type="button" className="min-h-11 max-md:h-auto max-md:max-w-full max-md:py-2 max-md:leading-snug max-md:whitespace-normal" onClick={() => setUploadOpen(true)}>
             <Upload className="size-4" aria-hidden />
             {t('employee.docs.upload.button')}
           </Button>
@@ -448,7 +448,7 @@ export function ProfileTab({
           />
         </section>
       )}
-      <div className="grid items-start gap-4 md:grid-cols-2">
+      <div className="grid items-start gap-4 max-md:grid-cols-1 md:grid-cols-2">
         {/* Personal */}
         <SectionCard
           sectionKey="personal"

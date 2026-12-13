@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, Loader2 } from 'lucide-react'
-import * as pdfjsLib from 'pdfjs-dist'
-import { pdfWorkerUrl } from '@/lib/pdf'
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 interface ApprovedViolationPreviewProps {
   file: File
@@ -46,9 +42,12 @@ function PdfPage({ file }: { file: File }): React.JSX.Element {
 
     void (async () => {
       try {
-        const data = new Uint8Array(await file.arrayBuffer())
+        const [{ getDocument }, buffer] = await Promise.all([
+          import('@/lib/pdfRuntime'),
+          file.arrayBuffer(),
+        ])
         if (cancelled) return
-        const task = pdfjsLib.getDocument({ data, disableFontFace: true })
+        const task = getDocument({ data: new Uint8Array(buffer), disableFontFace: true })
         loadingTask = task
         const pdf = await task.promise
         const page = await pdf.getPage(1)

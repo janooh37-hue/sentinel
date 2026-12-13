@@ -28,6 +28,7 @@ interface Props {
   endDate: string | null | undefined
   /** Destination site — shown for a pending Transferred. */
   transferSite?: string | null | undefined
+  className?: string
 }
 
 
@@ -36,6 +37,7 @@ export function PendingDepartureBadge({
   pendingStatus,
   endDate,
   transferSite,
+  className,
 }: Props): React.JSX.Element | null {
   const { t } = useTranslation()
   if (!isWorkingStatus(status) || !pendingStatus || !endDate) return null
@@ -44,7 +46,7 @@ export function PendingDepartureBadge({
   const statusText =
     pendingStatus === 'Transferred' && transferSite ? `${label} · ${bidi(transferSite)}` : label
   return (
-    <Badge tone="warning" className="ms-2" title={t('employees.pendingDepartureTitle', { date })}>
+    <Badge tone="warning" className={`ms-2 ${className ?? ''}`} title={t('employees.pendingDepartureTitle', { date })}>
       {t('employees.pendingDeparture', {
         status: statusText,
         date,

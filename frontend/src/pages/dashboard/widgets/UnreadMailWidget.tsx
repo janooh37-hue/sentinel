@@ -6,6 +6,7 @@ import { WidgetEmpty, WidgetFrame } from '@/components/dashboard/WidgetFrame'
 import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { useFitCount } from '@/components/dashboard/useFitCount'
 import { api, apiErrorMessage } from '@/lib/api'
+import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { formatDmy } from '@/lib/formatDmy'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
@@ -29,6 +30,7 @@ export function UnreadMailWidget({ tier, rows }: WidgetProps): React.JSX.Element
       void qc.invalidateQueries({ queryKey: ['dashboard'] })
       void qc.invalidateQueries({ queryKey: ['email-account'] })
       void qc.invalidateQueries({ queryKey: ['ledger'] })
+      void qc.invalidateQueries({ queryKey: ledgerUnreadCountKey })
     },
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
   })
