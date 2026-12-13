@@ -15,6 +15,11 @@ import { approvalQueueUrl } from '@/lib/approvals'
 import { DashboardPage } from './DashboardPage'
 import { widgetRegistry } from './widgetRegistry'
 
+vi.mock('@/lib/lockWeather', async (importOriginal) => ({
+  ...await importOriginal<typeof weather>(),
+  loadLockWeather: vi.fn(),
+}))
+
 const state = vi.hoisted(() => ({
   user: { id: 1 } as { id: number; employee_id?: string } | null,
   denied: new Set<string>(),
@@ -123,6 +128,7 @@ const LOCAL_WEATHER = {
 describe('packed per-user dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(weather.loadLockWeather).mockResolvedValue(LOCAL_WEATHER)
     localStorage.clear()
     state.user = { id: 1 }
     state.denied.clear()
@@ -366,81 +372,50 @@ describe('packed per-user dashboard', () => {
     expect(screen.queryByText('First Company')).not.toBeInTheDocument()
   })
 
-  it('requests weather only after consent, remembers it per account, and supports opting out', async () => {
+  it('shows weather by default and keeps an opt-out across reloads only for its owner', async () => {
     state.denied.add('workforce.dashboard.view')
     state.denied.add('workforce.self.view')
-    const loadWeather = vi.spyOn(weather, 'loadLockWeather').mockResolvedValue(LOCAL_WEATHER)
-    try {
-      const first = renderPage(undefined, true)
-      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
-      expect(screen.getByText(/BigDataCloud.*IP address.*Open-Meteo/)).toBeVisible()
-      expect(loadWeather).not.toHaveBeenCalled()
-      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-      expect(loadWeather).not.toHaveBeenCalled()
-      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
-      await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
-      expect(await screen.findByText('28°')).toBeVisible()
-      expect(screen.getByText('Al Wathba')).toBeVisible()
-      first.unmount()
+    const first = renderPage(undefined, true)
+    expect(await screen.findByText('28°')).toBeVisible()
+    expect(screen.getByText('Al Wathba')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Weather' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hide weather' }))
+    expect(screen.queryByText('28°')).not.toBeInTheDocument()
+    first.unmount()
 
-      state.user = { id: 2 }
-      const second = renderPage(first.queryClient, true)
-      expect(screen.getByRole('button', { name: /Show local weather/ })).toBeVisible()
-      expect(screen.queryByText('28°')).not.toBeInTheDocument()
-      expect(loadWeather).toHaveBeenCalledTimes(1)
-      second.unmount()
+    const reloaded = renderPage(first.queryClient)
+    expect(screen.queryByText('28°')).not.toBeInTheDocument()
+    expect(weather.loadLockWeather).toHaveBeenCalledTimes(1)
+    reloaded.unmount()
 
-      state.user = { id: 1 }
-      const reloaded = renderPage(undefined, true)
-      expect(await screen.findByText('28°')).toBeVisible()
-      await userEvent.click(screen.getByRole('button', { name: /Hide local weather/ }))
-      expect(screen.queryByText('28°')).not.toBeInTheDocument()
-      reloaded.unmount()
-      renderPage()
-      expect(screen.queryByRole('button', { name: /local weather/ })).not.toBeInTheDocument()
-      expect(screen.queryByText('28°')).not.toBeInTheDocument()
-      expect(loadWeather).toHaveBeenCalledTimes(2)
-    } finally {
-      loadWeather.mockRestore()
-    }
+    state.user = { id: 2 }
+    vi.mocked(weather.loadLockWeather).mockResolvedValue({ ...LOCAL_WEATHER, location: 'Fujairah' })
+    renderPage(first.queryClient)
+    expect(screen.queryByText('Al Wathba')).not.toBeInTheDocument()
+    expect(await screen.findByText('Fujairah')).toBeVisible()
   })
 
-  it('cancels a pending weather lookup when Dashboard consent is withdrawn', async () => {
+  it('cancels a pending weather lookup when the user hides it', async () => {
     const aborted = vi.fn()
-    const loadWeather = vi.spyOn(weather, 'loadLockWeather').mockImplementation((_locale, signal) =>
+    vi.mocked(weather.loadLockWeather).mockImplementation((_locale, signal) =>
       new Promise((resolve) => signal?.addEventListener('abort', () => {
         aborted()
         resolve(null)
       }, { once: true })),
     )
-    try {
-      renderPage(undefined, true)
-      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
-      await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
-      await waitFor(() => expect(loadWeather).toHaveBeenCalledTimes(1))
-      await userEvent.click(screen.getByRole('button', { name: /Hide local weather/ }))
-
-      expect(aborted).toHaveBeenCalledTimes(1)
-      expect(screen.getByRole('button', { name: /Show local weather/ })).toHaveFocus()
-    } finally {
-      loadWeather.mockRestore()
-    }
+    renderPage(undefined, true)
+    await waitFor(() => expect(weather.loadLockWeather).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Weather' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hide weather' }))
+    expect(aborted).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves the on-duty companies usable when the opted-in weather providers are unavailable', async () => {
+  it('leaves on-duty companies usable when weather providers are unavailable', async () => {
     mockedApi.getWorkforceAccess.mockResolvedValue({ workforce_access_tier: 'organization', scopes: [] })
-    const loadWeather = vi.spyOn(weather, 'loadLockWeather').mockResolvedValue(null)
-    try {
-      renderPage(undefined, true)
-      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
-      await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
-
-      expect(await screen.findByText('Weather unavailable')).toBeVisible()
-      expect(await screen.findByText('First Company')).toBeVisible()
-      expect(screen.getByRole('button', { name: /Hide local weather/ })).toBeVisible()
-    } finally {
-      loadWeather.mockRestore()
-    }
+    vi.mocked(weather.loadLockWeather).mockResolvedValue(null)
+    renderPage()
+    expect(await screen.findByText('Weather unavailable')).toBeVisible()
+    expect(await screen.findByText('First Company')).toBeVisible()
   })
 
   it('removes unavailable entries before packing and from the add catalog', async () => {

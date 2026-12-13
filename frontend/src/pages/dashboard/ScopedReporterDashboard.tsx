@@ -11,6 +11,8 @@ import { api, type BookRead, type ScopedRoleName } from '@/lib/api'
 import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
 import { StateSeal } from '@/pages/books/StateSeal'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { useAuth } from '@/lib/authContext'
+import { DashboardWeather } from './DashboardHeroBadges'
 
 const PAGE_SIZE = 4
 
@@ -115,7 +117,8 @@ function ReportSection({ state, role }: { state: ReportState; role: ScopedRoleNa
 }
 
 export function ScopedReporterDashboard({ role }: { role: ScopedRoleName }): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const { user } = useAuth()
   const fleet = role === 'fleet_reporter'
   const { has } = useCapabilities()
   const canViewBooks = !fleet || has('books.view')
@@ -146,6 +149,7 @@ export function ScopedReporterDashboard({ role }: { role: ScopedRoleName }): Rea
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               <span className="font-medium">{t(`${copy}.eyebrow`)}</span> · {t(`${copy}.subtitle`)}
             </p>
+            <DashboardWeather accountId={user?.id} isAr={i18n.language.startsWith('ar')} />
           </div>
           <div className="flex flex-wrap gap-2">
             {canCreatePapers ? <Link
