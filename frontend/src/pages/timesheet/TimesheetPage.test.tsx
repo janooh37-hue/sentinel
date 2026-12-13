@@ -10,7 +10,7 @@
  * cannot have, and Task 7 owns the mutation.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { toast } from '@/lib/toast'
@@ -407,6 +407,166 @@ describe('TimesheetPage shell', () => {
     expect(screen.getAllByRole('button', { name: /previous month/i }).length).toBeGreaterThan(0)
     expect(screen.getByRole('group', { name: 'Roster' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Deliverable' })).toBeInTheDocument()
+  })
+})
+
+describe('TimesheetPage phone workspace', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 6, 1, 12))
+    const matchMedia = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query.startsWith('(width < 48rem)'),
+    }))
+    getTimesheet.mockImplementation(async (period) => ({ ...FILTER_MONTH, ...period }))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('edits the first employee from the day list and reaches the last employee and day by date and ID', async () => {
+    const user = userEvent.setup()
+    const first = FILTER_ROWS[0]
+    const changed = { ...first, codes: ['AB', ...first.codes.slice(1)], notes: { '1': 'Reviewed absence' } }
+    setTimesheetCell.mockResolvedValue({ ...FILTER_MONTH, rows: [changed, ...FILTER_ROWS.slice(1)] })
+    renderPage()
+    const list = await screen.findByRole('list', { name: 'Employees on the sheet' })
+    const opener = within(list).getByRole('button', { name: /Edit MOHAMMED ASLAM/ })
+    await user.click(opener)
+    const editor = await screen.findByRole('dialog', { name: 'Edit day' })
+    await user.selectOptions(within(editor).getByLabelText('Attendance code'), 'AB')
+    await user.type(within(editor).getByLabelText(/note/i), 'Reviewed absence')
+    await user.click(within(editor).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setTimesheetCell).toHaveBeenCalledWith(
+      { year: 2026, month: 7, sheet: 'main' },
+      { employee_id: first.employee_id, day: 1, code: 'AB', note: 'Reviewed absence' },
+    ))
+    await waitFor(() => expect(opener).toHaveFocus())
+
+    await user.click(screen.getByRole('button', { name: /choose date/i }))
+    const picker = await screen.findByRole('dialog', { name: 'Choose date' })
+    fireEvent.change(within(picker).getByLabelText('Date'), { target: { value: '2026-07-31' } })
+    await user.click(within(picker).getByRole('button', { name: 'Show date' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Find employee' }), '٧١٢٠')
+    expect(within(list).queryByRole('button', { name: /MOHAMMED ASLAM/ })).not.toBeInTheDocument()
+    const weekOpener = within(list).getByRole('button', { name: /OMAR HASSAN.*Show week/ })
+    await user.click(weekOpener)
+    expect(screen.getByRole('heading', { name: 'OMAR HASSAN' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Edit OMAR HASSAN.*Jul 31/ }))
+    const lastDay = await screen.findByRole('dialog', { name: 'Edit day' })
+    await user.click(within(lastDay).getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Back to day' }))
+    expect(screen.getByRole('searchbox', { name: 'Find employee' })).toHaveValue('٧١٢٠')
+    expect(screen.getByRole('button', { name: /OMAR HASSAN.*Show week/ })).toHaveFocus()
+    expect(setTimesheetCell).toHaveBeenCalledTimes(1)
+  })
+
+  it('fills only the explicit range for the employee, not dates outside the roster', async () => {
+    const user = userEvent.setup()
+    const joiner = {
+      ...ROW,
+      joined_day: 26,
+      left_day: 29,
+      codes: ROW.codes.map((_, index) => index < 25 ? 'NG' : index > 28 ? '-' : 'P'),
+    }
+    const month = { ...FILTER_MONTH, rows: [joiner] }
+    getTimesheet.mockResolvedValue(month)
+    setTimesheetCell.mockResolvedValue(month)
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /AHMED BILAL NOOR.*Show week/ }))
+    expect(screen.queryByRole('button', { name: /Edit AHMED BILAL NOOR/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Edit date range' }))
+    const editor = await screen.findByRole('dialog', { name: 'Edit date range' })
+    const start = within(editor).getByLabelText('Start date')
+    const end = within(editor).getByLabelText('End date')
+    expect(within(start).queryByRole('option', { name: /Jul 25/ })).not.toBeInTheDocument()
+    expect(within(end).queryByRole('option', { name: /Jul 30/ })).not.toBeInTheDocument()
+    await user.selectOptions(start, '27')
+    await user.selectOptions(end, '29')
+    await user.selectOptions(within(editor).getByLabelText('Attendance code'), 'SL ')
+    await user.click(within(editor).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setTimesheetCell).toHaveBeenCalledTimes(3))
+    expect(setTimesheetCell.mock.calls.map(([, payload]) => [payload.employee_id, payload.day, payload.code]))
+      .toEqual([27, 28, 29].map((day) => [joiner.employee_id, day, 'SL ']))
+  })
+
+  it('routes a blocking check to the right employee without unlocking normal export', async () => {
+    const user = userEvent.setup()
+    getTimesheet.mockResolvedValue(CHECK_MONTH)
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /^Checks/ }))
+    const issue = await screen.findByTestId('check-issue-G7091-no_designation-0')
+    await user.click(within(issue).getByRole('button', { name: 'Show row' }))
+    expect(screen.getByRole('heading', { name: 'SURESH DAS' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+    expect(screen.getByRole('button', { name: /download attendance sheet/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /download client statistics/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download anyway' })).toBeEnabled()
+    expect(api.fetchTimesheetExport).not.toHaveBeenCalled()
+  })
+
+  it('keeps the employee extract available without exposing correction or workbook export to a viewer', async () => {
+    const user = userEvent.setup()
+    mockCapabilities.mockReturnValue({
+      capabilities: new Set(['timesheet.view']),
+      isLoading: false,
+      has: (cap) => cap === 'timesheet.view',
+    })
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /OMAR HASSAN.*Show week/ }))
+    expect(screen.queryByRole('button', { name: /Edit OMAR HASSAN|Edit date range|^Export$/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Employee sheet' }))
+    expect(screen.getByRole('button', { name: /extract.*2 months/i })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /red block/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps the phone employee action target in sync with the picker after selecting a different week', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Workbook' }))
+    await user.click(await screen.findByRole('button', { name: 'Employee sheet' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Find employee' }), '٧١٢٠')
+    expect(screen.getByRole('combobox', { name: 'Results' })).toHaveValue('G7120')
+    await user.click(screen.getByRole('button', { name: 'Show week' }))
+    await user.click(screen.getByRole('button', { name: 'Back to day' }))
+    await user.click(screen.getByRole('button', { name: /MOHAMMED ASLAM.*Show week/ }))
+    await user.click(screen.getByRole('button', { name: 'Back to day' }))
+    await user.click(screen.getByRole('button', { name: 'Workbook' }))
+    await user.click(screen.getByRole('button', { name: 'Employee sheet' }))
+    expect(screen.getByRole('combobox', { name: 'Results' })).toHaveValue('G7014')
+    expect(screen.getByRole('link', { name: 'G7014' })).toBeVisible()
+  })
+
+  it('stages a selected roster move and blocks release until the draft is saved', async () => {
+    const user = userEvent.setup()
+    const rosterWrite = vi.mocked(api.setTimesheetRoster)
+    rosterWrite.mockRejectedValue(new ApiError(422, 'DESIGNATION_INACTIVE', 'Target no longer active.'))
+    getTimesheet.mockImplementation(async (period) => ({
+      ...EMPTY_MONTH, ...period, rows: period.sheet === 'main' ? [{ ...ROW, designation_id: 1 }] : [],
+    }))
+    listDesignations.mockResolvedValue([
+      DESIGNATION, { ...DESIGNATION, id: 2, name_en: 'SUPERVISOR', name_ar: 'مشرف', rank_order: 2 },
+    ])
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Workbook' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit roster' }))
+    const move = screen.getByRole('region', { name: 'Move within this workbook' })
+    await user.selectOptions(within(move).getByLabelText('Employee to move'), ROW.employee_id)
+    await user.selectOptions(within(move).getByLabelText('Move to designation'), '2')
+    await user.click(within(move).getByRole('button', { name: 'Stage move' }))
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+    expect(screen.queryByRole('button', { name: /download attendance sheet/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Workbook' }))
+    await user.click(screen.getByRole('button', { name: 'Return to roster edits' }))
+    await user.click(screen.getByRole('button', { name: 'Save roster' }))
+    await waitFor(() => expect(rosterWrite).toHaveBeenCalledWith({
+      year: 2026, month: 7, assignments: [{ employee_id: ROW.employee_id, designation_id: 2 }],
+    }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save roster' })).toBeEnabled()
   })
 })
 
@@ -1216,27 +1376,19 @@ describe('TimesheetPage side glance', () => {
     expect(within(options[0]).getByText(label)).toBeInTheDocument()
   })
 
-  it('brings phone checks above the dock and focuses the selected employee preview in Arabic', async () => {
+  it('opens the affected employee week from phone checks and focuses the Arabic nationality action', async () => {
     const restore = media(/max-width|width < 48rem/)
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
     vi.mocked(api.listEmployeeNationalities).mockResolvedValue(COUNTRIES)
     getTimesheet.mockResolvedValue(NATIONALITY_MONTH)
     try {
       await i18n.changeLanguage('ar')
       const user = userEvent.setup()
       renderPage()
-      const row = await screen.findByTestId('timesheet-row')
-      await user.click(screen.getByRole('button', { name: /يجب إصلاحه قبل التنزيل/ }))
-      expect(scroll.mock.contexts).toContain(screen.getByTestId('timesheet-body'))
-      expect(scroll).toHaveBeenCalledWith({ block: 'start', inline: 'nearest' })
-      const glance = within(screen.getByTestId('timesheet-glance'))
-      expect(glance.getByRole('button', { name: 'تحديد الجنسية' })).toBeInTheDocument()
-      await user.click(glance.getByText(/الجنسية غير معروفة/))
-
-      const panel = screen.getByRole('region', { name: 'كشف موظف' })
-      const trigger = within(panel).getByRole('button', { name: 'تحديد الجنسية' })
-      expect(row).toHaveAttribute('data-selected', '1')
-      expect(trigger).toHaveFocus()
+      await user.click(await screen.findByRole('button', { name: /^الفحوصات/ }))
+      await user.click(await screen.findByText(/الجنسية غير معروفة/))
+      const heading = screen.getByRole('heading', { name: ROW.name_en })
+      const trigger = screen.getByRole('button', { name: 'تحديد الجنسية' })
+      await waitFor(() => expect(trigger).toHaveFocus())
       await user.keyboard('{Enter}')
       const dialog = screen.getByRole('dialog', { name: 'تحديد الجنسية' })
       expect(dialog).toHaveAttribute('dir', 'rtl')
@@ -1245,9 +1397,8 @@ describe('TimesheetPage side glance', () => {
       expect(within(option).getByText('Jordan')).toHaveAttribute('lang', 'en')
       await user.keyboard('{Escape}')
       expect(trigger).toHaveFocus()
-      expect(panel).toBeInTheDocument()
+      expect(heading).toBeInTheDocument()
     } finally {
-      scroll.mockRestore()
       restore()
       await act(async () => { await i18n.changeLanguage('en') })
     }
