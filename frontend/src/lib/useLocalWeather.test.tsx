@@ -1,12 +1,13 @@
 import { once } from 'node:events'
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setDashboardWeatherEnabled } from './dashboardWeatherPreference'
-import { useLocalWeather } from './useLocalWeather'
+import type { LockWeather } from './lockWeather'
+import { useLocalWeather, useLockDust } from './useLocalWeather'
 import { setWeatherLocation } from './weatherLocation'
 
 const accountId = 73
@@ -27,6 +28,11 @@ function place(city: string): Response {
   return Response.json({ latitude: 24.4, longitude: 54.6, city })
 }
 
+function useLockReading() {
+  const { data: weather } = useLocalWeather(false, accountId, true)
+  return { weather, dust: useLockDust(weather) }
+}
+
 beforeEach(() => {
   client = new QueryClient()
   setDashboardWeatherEnabled(accountId, true)
@@ -35,6 +41,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   client.clear()
+  focusManager.setFocused(undefined)
+  onlineManager.setOnline(true)
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
 })
@@ -172,5 +182,132 @@ describe('useLocalWeather', () => {
     })
     expect(signal?.aborted).toBe(true)
     expect(fetchMock).toHaveBeenCalledOnce()
+  })
+})
+
+describe('lock weather', () => {
+  it('loads weather before dust, shares a coarse dust reading, and hides both on opt-out', async () => {
+    const dustReady = new EventTarget()
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ latitude: 24.419, longitude: 54.644, city: 'Abu Dhabi' }))
+      .mockResolvedValueOnce(forecast(30))
+      .mockImplementationOnce(async () => {
+        await once(dustReady, 'reading')
+        return Response.json({ current: { dust: 128.7 } })
+      })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const first = renderHook(useLockReading, { wrapper: WeatherProvider })
+    const second = renderHook(useLockReading, { wrapper: WeatherProvider })
+    await waitFor(() => {
+      expect(first.result.current.weather?.temperatureC).toBe(30)
+      expect(second.result.current.weather?.temperatureC).toBe(30)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    })
+    expect(first.result.current.dust).toBe(false)
+    const [request, options] = fetchMock.mock.calls[2] ?? []
+    const url = new URL(String(request))
+    expect(url.origin + url.pathname).toBe('https://air-quality-api.open-meteo.com/v1/air-quality')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ latitude: '24.4', longitude: '54.6', current: 'dust' })
+    expect(options).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' })
+
+    dustReady.dispatchEvent(new Event('reading'))
+    await waitFor(() => {
+      expect(first.result.current.dust).toBe(true)
+      expect(second.result.current.dust).toBe(true)
+    })
+
+    act(() => setDashboardWeatherEnabled(accountId, false))
+    expect(first.result.current).toEqual({ weather: undefined, dust: false })
+    expect(second.result.current).toEqual({ weather: undefined, dust: false })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('skips dust with no forecast, no coordinates, or no connection and aborts on disconnect', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const fetchMock = vi.fn<typeof fetch>(async (_request, options) => {
+      if (!options?.signal) throw new Error('Expected a cancellable request')
+      await once(options.signal, 'abort')
+      return Response.json({ current: { dust: 128.7 } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const initialProps: { weather: LockWeather | null } = { weather: null }
+    const { result, rerender } = renderHook(({ weather }) => useLockDust(weather), {
+      initialProps, wrapper: WeatherProvider,
+    })
+    const weather: LockWeather = {
+      location: 'Abu Dhabi', temperatureC: 30, highC: 35, lowC: 24, humidity: 50, weatherCode: 0, isDay: true,
+    }
+    const located = { ...weather, coordinates: { latitude: 24.4, longitude: 54.6 } }
+    rerender({ weather: located })
+    expect(result.current).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    rerender({ weather: null })
+    act(() => {
+      online.mockReturnValue(true)
+      window.dispatchEvent(new Event('online'))
+    })
+    rerender({ weather })
+    expect(result.current).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    rerender({ weather: located })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal
+    expect(signal?.aborted).toBe(false)
+    act(() => {
+      online.mockReturnValue(false)
+      window.dispatchEvent(new Event('offline'))
+    })
+    expect(signal?.aborted).toBe(true)
+    expect(result.current).toBe(false)
+  })
+
+  it('refreshes both readings only for the foreground lock and clears haze on a dust failure', async () => {
+    vi.useFakeTimers()
+    focusManager.setFocused(true)
+    const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    const interval = 30 * 60_000 + 50
+    let temperature = 30
+    let dust: number | null = 8
+    const fetchMock = vi.fn<typeof fetch>(async (request) => {
+      switch (new URL(String(request)).hostname) {
+        case 'api.bigdatacloud.net': return place('Abu Dhabi')
+        case 'air-quality-api.open-meteo.com':
+          return dust === null ? new Response(null, { status: 503 }) : Response.json({ current: { dust } })
+        default: return forecast(temperature)
+      }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderHook(() => useLocalWeather(false, accountId), { wrapper: WeatherProvider })
+    await tick(interval)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    const lock = renderHook(useLockReading, { wrapper: WeatherProvider })
+    await tick(50)
+    expect(lock.result.current.weather?.temperatureC).toBe(30)
+    expect(lock.result.current.dust).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(5)
+
+    temperature = 33
+    dust = 128.7
+    await tick(interval)
+    expect(lock.result.current.weather?.temperatureC).toBe(33)
+    expect(lock.result.current.dust).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(8)
+
+    temperature = 34
+    dust = null
+    await tick(interval)
+    expect(lock.result.current.weather?.temperatureC).toBe(34)
+    expect(lock.result.current.dust).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(11)
+
+    focusManager.setFocused(false)
+    await tick(interval)
+    expect(fetchMock).toHaveBeenCalledTimes(11)
   })
 })

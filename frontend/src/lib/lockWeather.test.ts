@@ -27,6 +27,7 @@ describe('loadLockWeather', () => {
       )
       .mockResolvedValueOnce(
         jsonResponse({
+          utc_offset_seconds: 14_400,
           current: {
             temperature_2m: 41.2,
             relative_humidity_2m: 42,
@@ -36,6 +37,8 @@ describe('loadLockWeather', () => {
           daily: {
             temperature_2m_max: [43.1],
             temperature_2m_min: [31.2],
+            sunrise: [1_797_130_565],
+            sunset: [1_797_168_909],
           },
         }),
       )
@@ -49,6 +52,9 @@ describe('loadLockWeather', () => {
       humidity: 42,
       weatherCode: 0,
       isDay: true,
+      sunriseMs: 1_797_130_565_000,
+      sunsetMs: 1_797_168_909_000,
+      coordinates: { latitude: 24.2, longitude: 54.7 },
     })
 
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -61,8 +67,11 @@ describe('loadLockWeather', () => {
     expect(weatherUrl.searchParams.get('latitude')).toBe('24.21')
     expect(weatherUrl.searchParams.get('longitude')).toBe('54.69')
     expect(weatherUrl.searchParams.get('timezone')).toBe('auto')
+    expect(weatherUrl.searchParams.get('timeformat')).toBe('unixtime')
     expect(weatherUrl.searchParams.get('current')).toContain('weather_code')
-    expect(weatherUrl.searchParams.get('daily')).toContain('temperature_2m_max')
+    expect(weatherUrl.searchParams.get('daily')?.split(',')).toEqual(
+      expect.arrayContaining(['temperature_2m_max', 'sunrise', 'sunset']),
+    )
   })
 
   it('requests a localized place name without changing the weather coordinates', async () => {
@@ -89,6 +98,8 @@ describe('loadLockWeather', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('localityLanguage=ar')
     expect(result?.location).toBe('الوثبة')
     expect(result?.isDay).toBe(false)
+    expect(result).not.toHaveProperty('sunriseMs')
+    expect(result).not.toHaveProperty('sunsetMs')
   })
 
   it('fails closed when the location response has no usable coordinates', async () => {
