@@ -369,11 +369,12 @@ class SyntheticApi {
     const url = new URL(request.url())
 
     if (url.hostname === 'api.bigdatacloud.net') {
+      const city = url.searchParams.get('localityLanguage') === 'ar' ? 'أبوظبي' : 'Abu Dhabi'
       await this.fulfillJson(route, {
         latitude: 24.4539,
         longitude: 54.3773,
-        city: 'Abu Dhabi',
-        locality: 'Abu Dhabi',
+        city,
+        locality: city,
       })
       return
     }
@@ -1265,6 +1266,8 @@ test('Arabic phone lock ignores the saved stack layout and preserves an ordinary
   await expectLockUsable(page)
   await expect(lock.locator('time')).toBeInViewport({ ratio: 1 })
   await expect(lock.locator('time')).toHaveText(/^\d{2}:\d{2}$/)
+  await expect(lock.getByText('32°')).toBeVisible()
+  await expect(lock.getByText('أبوظبي')).toBeVisible()
   await expect(lock.getByText('مشغل الاختبار')).toBeVisible()
   await expect(lock.getByText(backend.user.email)).toHaveCount(0)
   await expect(lock.getByRole('region', { name: 'ملخص شاشة القفل' })).toHaveCount(0)

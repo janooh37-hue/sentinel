@@ -67,13 +67,8 @@ function TimeBlock({ now, isAr, phone = false }: {
   phone?: boolean
 }): React.JSX.Element {
   const locale = isAr ? 'ar-AE' : 'en-GB'
-  const numberingSystem = phone ? 'latn' : undefined
-  const time = new Intl.DateTimeFormat(locale, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    numberingSystem,
-  }).format(now)
+  const numberingSystem = 'latn'
+  const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
   const date = new Intl.DateTimeFormat(locale, {
     weekday: 'long',
     day: 'numeric',
@@ -91,7 +86,7 @@ function TimeBlock({ now, isAr, phone = false }: {
       <time
         className={phone ? 'phone-lock-clock' : 'lock-clock'}
         dateTime={now.toISOString()}
-        dir={phone ? 'ltr' : undefined}
+        dir="ltr"
       >
         {time}
       </time>
@@ -410,7 +405,7 @@ function DesktopLockScreen({ layout, now, ...unlock }: LockPasswordActions & {
     staleTime: 60_000,
     retry: false,
   })
-  const weatherQuery = useLocalWeather(isAr)
+  const weatherQuery = useLocalWeather(isAr, user?.id)
 
   const email = user?.email
   const initials = (identity?.name_en?.[0] ?? email?.split('@')[0]?.[0] ?? '?').toUpperCase()
