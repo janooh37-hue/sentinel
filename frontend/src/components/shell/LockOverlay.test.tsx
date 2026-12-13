@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, api, type WorkforceSnapshot } from '@/lib/api'
+import { ApiError, api, type WorkforceAccess, type WorkforceSnapshot } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { loadLockWeather } from '@/lib/lockWeather'
 import type * as LockWeatherModule from '@/lib/lockWeather'
+import { workforceAccessOptions, workforceSnapshotOptions } from '@/lib/workforceGlance'
 import {
   DialogContent,
   DialogRoot,
@@ -17,7 +18,9 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
 import { LockOverlay } from './LockOverlay'
 
-let mockUser: Record<string, unknown> = {}
+const USER = { id: 1, email: 'abdulla@example.test', idle_lock_seconds: 30 }
+let mockUser: Record<string, unknown> | null
+let workforceCapability: 'workforce.dashboard.view' | 'workforce.self.view' | null
 vi.mock('@/lib/authContext', () => ({
   useAuth: () => ({ user: mockUser }),
 }))
@@ -33,13 +36,17 @@ vi.mock('@/lib/useIdentity', () => ({
 }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
-    has: (capability: string) => capability === 'ledger.view' || capability.startsWith('workforce.'),
+    has: (capability: string) => capability === 'ledger.view' || capability === workforceCapability,
+    isLoading: false,
   }),
 }))
 vi.mock('@/lib/lockWeather', async (importOriginal) => {
   const actual = await importOriginal<typeof LockWeatherModule>()
   return { ...actual, loadLockWeather: vi.fn() }
 })
+
+const WORKFORCE_ACCESS = { workforce_access_tier: 'organization', scopes: [] } satisfies WorkforceAccess
+const OFFICE_CREW = { code: 'office', name_en: 'Administrative staff', name_ar: 'موظفو الإدارة' }
 
 const SNAPSHOT = {
   as_of: '2026-08-28T10:00:00Z',
@@ -51,7 +58,11 @@ const SNAPSHOT = {
   current_shift: {
     starts_at: '2026-08-28T06:00:00Z',
     ends_at: '2026-08-28T14:00:00Z',
-    crews: [{ code: 'crew_1', name_en: 'First Company', name_ar: 'السرية الأولى' }],
+    crews: [
+      { code: 'crew_1', name_en: 'First Company', name_ar: 'السرية الأولى' },
+      OFFICE_CREW,
+      { code: 'crew_3', name_en: 'Third Company', name_ar: 'السرية الثالثة' },
+    ],
     scheduled: 8,
     excused: 0,
     evaluated_count: 8,
@@ -79,7 +90,39 @@ const SNAPSHOT = {
   aggregate: { active_employees: 8, on_site: 8 },
 } satisfies WorkforceSnapshot
 
-function renderOverlay(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function createClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } })
+}
+
+function seedDigest(client: QueryClient) {
+  client.setQueryData(['books', 'approval-summary', USER.id], { actionable_count: 3 })
+  client.setQueryData(['ledger-unread-count'], { count: 2 })
+  client.setQueryData(['ledger', 'unread-recent'], {
+    items: [{ id: 7, subject: 'Sensitive subject', counterparty: 'Private sender' }],
+    total_unread: 48,
+  })
+  client.setQueryData(['expiry', 'summary'], { expired: 0, critical: 1, urgent: 1 })
+}
+
+function clientWithWorkforce(snapshot: WorkforceSnapshot) {
+  const client = createClient()
+  client.setQueryData(workforceAccessOptions().queryKey, WORKFORCE_ACCESS)
+  client.setQueryData(workforceSnapshotOptions().queryKey, {
+    scope: JSON.stringify(WORKFORCE_ACCESS),
+    snapshot,
+  })
+  return client
+}
+
+function mockPhoneViewport() {
+  const matchMedia = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...matchMedia(query),
+    matches: query.startsWith('(max-width: 767px)'),
+  }))
+}
+
+function renderOverlay(client = createClient()) {
   const onUnlocked = vi.fn()
   const onSignOut = vi.fn()
   render(
@@ -144,10 +187,12 @@ function PageLockScenario({
 
 describe('LockOverlay', () => {
   beforeEach(async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(SNAPSHOT.as_of))
-    mockUser = { email: 'abdulla@example.test', idle_lock_seconds: 30, lock_layout: 'band' }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(SNAPSHOT.as_of))
+    mockUser = USER
+    workforceCapability = 'workforce.dashboard.view'
     await i18n.changeLanguage('en')
-    vi.spyOn(api, 'getWorkforceAccess').mockResolvedValue({ workforce_access_tier: 'organization', scopes: [] })
+    vi.spyOn(api, 'getWorkforceAccess').mockResolvedValue(WORKFORCE_ACCESS)
     vi.spyOn(api, 'getWorkforceSnapshot').mockResolvedValue(SNAPSHOT)
     vi.spyOn(api, 'getMyDocumentActivity').mockResolvedValue({
       documents_today: 6,
@@ -168,83 +213,35 @@ describe('LockOverlay', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
-    // Window.visualViewport is typed as non-optional (VisualViewport | null), so
-    // `delete` needs an untyped view; we only ever add it via defineProperty below.
-    const globalWindow = window as unknown as Record<string, unknown>
-    delete globalWindow.visualViewport
   })
 
   it('keeps fleet lock-screen queries inside the scoped route ceiling', () => {
-    mockUser.scoped_role = 'fleet_reporter'
+    mockUser = { ...USER, scoped_role: 'fleet_reporter' }
     renderOverlay()
+
     expect(screen.getByLabelText('Password')).toBeVisible()
+    expect(screen.queryByText('On duty now')).not.toBeInTheDocument()
     expect(api.getMyDocumentActivity).not.toHaveBeenCalled()
+    expect(api.getWorkforceAccess).not.toHaveBeenCalled()
     expect(api.getWorkforceSnapshot).not.toHaveBeenCalled()
   })
 
-  it('applies the account lock layout and shows no switcher', () => {
-    mockUser.lock_layout = 'console'
-    renderOverlay()
-
-    const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveAttribute('data-layout', 'console')
-    expect(screen.queryByRole('group', { name: 'Lock screen layout' })).not.toBeInTheDocument()
-  })
-
-  it('renders the console digest as a strip below the unlock form, and inline for band', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(['books', 'approval-summary', 0], { actionable_count: 3 })
-    client.setQueryData(['ledger-unread-count'], { count: 2 })
-    client.setQueryData(['expiry', 'summary'], { expired: 0, critical: 1, urgent: 1 })
-
-    mockUser.lock_layout = 'console'
-    renderOverlay(client)
-    await waitFor(() => {
-      expect(document.querySelector('.lock-digest-strip .lock-digest-item')).toBeInTheDocument()
-    })
-    cleanup()
-
-    mockUser.lock_layout = 'band'
-    renderOverlay(client)
-    await waitFor(() => {
-      expect(document.querySelector('.lock-digest-item')).toBeInTheDocument()
-    })
-    expect(document.querySelector('.lock-digest-strip')).not.toBeInTheDocument()
-  })
-
-  it('raises the mobile unlock sheet above the on-screen keyboard', () => {
-    Object.defineProperty(window, 'visualViewport', {
-      configurable: true,
-      value: Object.assign(new EventTarget(), {
-        height: window.innerHeight - 300,
-        offsetTop: 0,
-      }),
-    })
-
-    renderOverlay()
-
-    const dialog = screen.getByRole('dialog')
-    expect(dialog.style.getPropertyValue('--lock-kb-inset')).toBe('300px')
-  })
-
-  it('shows only privacy-safe cached digest counts', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(['books', 'approval-summary', 0], { actionable_count: 3 })
-    client.setQueryData(['ledger-unread-count'], { count: 2 })
-    client.setQueryData(['ledger', 'unread-recent'], {
-      items: [{ id: 7, subject: 'Sensitive subject', counterparty: 'Private sender' }],
-      total_unread: 48,
-    })
-    client.setQueryData(['expiry', 'summary'], { expired: 0, critical: 1, urgent: 1 })
-
+  it('shows only privacy-safe cached counts in a single desktop digest', () => {
+    const client = createClient()
+    seedDigest(client)
     renderOverlay(client)
 
-    expect(await screen.findAllByText('3')).not.toHaveLength(0)
-    expect(screen.getAllByText('2')).not.toHaveLength(0)
-    expect(screen.getAllByText('1')).not.toHaveLength(0)
-    expect(screen.queryByText('48')).not.toBeInTheDocument()
-    expect(screen.queryByText('Sensitive subject')).not.toBeInTheDocument()
-    expect(screen.queryByText('Private sender')).not.toBeInTheDocument()
+    const lock = screen.getByRole('dialog')
+    const digest = within(lock).getByLabelText('While you were away')
+    expect(digest).toHaveClass('lock-digest')
+    for (const [label, count] of Object.entries({ Approvals: 3, Inbox: 2, Expiry: 1 })) {
+      const item = within(digest).getByText(label, { exact: true }).parentElement
+      expect(item).toBeVisible()
+      expect(item).toHaveTextContent(new RegExp(`^${count}\\s*${label}$`))
+    }
+    expect(within(lock).queryByText('48')).not.toBeInTheDocument()
+    expect(within(lock).queryByText('Sensitive subject')).not.toBeInTheDocument()
+    expect(within(lock).queryByText('Private sender')).not.toBeInTheDocument()
   })
 
   it('shows the signed-in users configured inactivity duration', () => {
@@ -255,78 +252,119 @@ describe('LockOverlay', () => {
     ).toBeInTheDocument()
   })
 
-  it('keeps shift time ranges chronological inside Arabic RTL', async () => {
+  it('preserves desktop weather readings, document activity, and the RTL unlock arrow', async () => {
     await i18n.changeLanguage('ar')
     renderOverlay()
 
+    const lock = screen.getByRole('dialog', { name: 'التطبيق مقفل' })
     await waitFor(() => {
-      expect(document.querySelector('.lock-shifts small bdi')).toHaveAttribute('dir', 'ltr')
-      expect(document.querySelector('.lock-shifts .lock-eyebrow')).toHaveTextContent(
-        'على رأس العمل الآن',
-      )
-      expect(document.querySelector('.lock-submit')).toHaveTextContent('←')
-      expect(document.querySelector('.lock-cheer')).toHaveTextContent(
-        '6 مستندات منجزة اليوم — يوم منتج.',
-      )
-      expect(document.querySelector('.lock-weather-main strong')).toHaveTextContent('41°')
-      expect(document.querySelectorAll('.lock-weather bdi[dir="ltr"]')).toHaveLength(4)
-      expect(document.querySelector('.lock-shifts')).toHaveTextContent('السرية الأولى')
-      expect(document.querySelector('.lock-shifts')).toHaveTextContent('السرية الثانية')
-      expect(document.querySelector('.lock-shifts')).not.toHaveTextContent('الصباحية')
-      expect(document.querySelector('.lock-shifts')).not.toHaveTextContent('الظهيرة')
+      expect(lock.querySelector('.lock-cheer')).toHaveTextContent(/6 مستندات/)
+      expect(lock.querySelector('.lock-weather-main strong')).toHaveTextContent('41°')
+      expect(lock.querySelector('.lock-weather-stats')).toHaveTextContent(/43°.*31°.*42%/)
     })
+    expect(lock.querySelectorAll('.lock-weather bdi[dir="ltr"]')).toHaveLength(4)
+    expect(within(lock).getByRole('button', { name: 'إلغاء القفل' })).toHaveTextContent('←')
   })
 
-  it('shows workforce crew names instead of time-of-day shift names', async () => {
+  it('shows only current shift companies in a department-scoped desktop glance', async () => {
+    vi.mocked(api.getWorkforceAccess).mockResolvedValue({
+      workforce_access_tier: 'scoped',
+      scopes: [{ scope_kind: 'department', department: 'Operations' }],
+    })
     renderOverlay()
 
-    await waitFor(() => {
-      expect(document.querySelector('.lock-shifts')).toHaveTextContent('First Company')
-      expect(document.querySelector('.lock-shifts')).toHaveTextContent('Second Company')
-      expect(document.querySelector('.lock-shifts')).not.toHaveTextContent('Morning')
-      expect(document.querySelector('.lock-shifts')).not.toHaveTextContent('Noon')
-    })
+    expect(await screen.findByText('First Company')).toBeVisible()
+    expect(screen.getByText('Third Company')).toBeVisible()
+    expect(screen.getByText('On duty now', { exact: true })).toBeVisible()
+    expect(screen.queryByText(OFFICE_CREW.name_en)).not.toBeInTheDocument()
+    expect(screen.queryByText('Second Company')).not.toBeInTheDocument()
+    expect(screen.queryByText('Next shift', { exact: true })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog').querySelector('.lock-shifts')).not.toBeInTheDocument()
   })
 
-  it('shows the authorized next company for a department-scoped reader', async () => {
-    vi.mocked(api.getWorkforceAccess).mockResolvedValue({ workforce_access_tier: 'scoped', scopes: [] })
-    renderOverlay()
-
-    expect(await screen.findByText('Second Company')).toBeVisible()
-    expect(screen.getByText('18:00')).toBeVisible()
-    expect(screen.queryByText('Noon')).not.toBeInTheDocument()
-  })
-
-  it('falls back to the translated shift name when no crew is on duty', async () => {
-    vi.spyOn(api, 'getWorkforceSnapshot').mockResolvedValue({
+  it.each([
+    ['only office staff', {
+      ...SNAPSHOT,
+      current_shift: { ...SNAPSHOT.current_shift, crews: [OFFICE_CREW] },
+      self: { ...SNAPSHOT.self, shift_code: 'office_day' },
+    }],
+    ['no crews', {
       ...SNAPSHOT,
       current_shift: { ...SNAPSHOT.current_shift, crews: [] },
-      next_shift: { ...SNAPSHOT.next_shift, crews: [] },
-    })
-    renderOverlay()
+      self: null,
+    }],
+  ] satisfies [string, WorkforceSnapshot][])('shows no duty fallback when the current shift has %s', (_, snapshot) => {
+    renderOverlay(clientWithWorkforce(snapshot))
 
-    await waitFor(() => {
-      expect(document.querySelector('.lock-shifts')).toHaveTextContent('Morning')
-      expect(document.querySelector('.lock-shifts')).toHaveTextContent('Noon')
-      expect(document.querySelector('.lock-shifts')).not.toHaveTextContent('First Company')
-      expect(document.querySelector('.lock-shifts')).not.toHaveTextContent('noon')
-    })
+    expect(screen.queryByText('On duty now')).not.toBeInTheDocument()
+    expect(screen.queryByText(OFFICE_CREW.name_en)).not.toBeInTheDocument()
+    expect(screen.queryByText('Office', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('10:00 – 18:00', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('Second Company')).not.toBeInTheDocument()
   })
 
-  it('falls back to the translated Arabic shift name when no crew is on duty', async () => {
-    await i18n.changeLanguage('ar')
-    vi.spyOn(api, 'getWorkforceSnapshot').mockResolvedValue({
-      ...SNAPSHOT,
-      current_shift: { ...SNAPSHOT.current_shift, crews: [] },
-      next_shift: { ...SNAPSHOT.next_shift, crews: [] },
-    })
-    renderOverlay()
+  it('removes company names at the exclusive shift end without waiting for a refresh', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(Date.parse(SNAPSHOT.current_shift.ends_at) - 1)
+    mockPhoneViewport()
+    renderOverlay(clientWithWorkforce(SNAPSHOT))
 
-    await waitFor(() => {
-      expect(document.querySelector('.lock-shifts')).toHaveTextContent('الصباحية')
-      expect(document.querySelector('.lock-shifts')).toHaveTextContent('الظهيرة')
-      expect(document.querySelector('.lock-shifts')).not.toHaveTextContent('السرية الأولى')
+    expect(screen.getByText('First Company')).toBeVisible()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
     })
+
+    expect(screen.queryByText('On duty now')).not.toBeInTheDocument()
+    expect(screen.queryByText('First Company')).not.toBeInTheDocument()
+    expect(screen.queryByText('Third Company')).not.toBeInTheDocument()
+    expect(screen.queryByText('Second Company')).not.toBeInTheDocument()
+  })
+
+  it('drops stale company names after the workforce refresh fails', async () => {
+    const { client } = renderOverlay()
+    expect(await screen.findByText('First Company')).toBeVisible()
+
+    vi.mocked(api.getWorkforceSnapshot).mockRejectedValue(new ApiError(503, 'WORKFORCE_UNAVAILABLE', 'Try again later'))
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: workforceSnapshotOptions().queryKey })
+    })
+
+    await waitFor(() => expect(screen.queryByText('First Company')).not.toBeInTheDocument())
+    expect(screen.queryByText('On duty now')).not.toBeInTheDocument()
+  })
+
+  it('withdraws cached phone company names when workforce scope is denied', async () => {
+    mockPhoneViewport()
+    const { client } = renderOverlay()
+    expect(await screen.findByText('First Company')).toBeVisible()
+
+    vi.mocked(api.getWorkforceAccess).mockResolvedValue({ workforce_access_tier: 'none', scopes: [] })
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: workforceAccessOptions().queryKey })
+    })
+
+    await waitFor(() => expect(screen.queryByText('First Company')).not.toBeInTheDocument())
+    expect(screen.queryByText('On duty now')).not.toBeInTheDocument()
+    expect(api.getWorkforceSnapshot).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { description: 'an anonymous viewer', user: null, capability: 'workforce.dashboard.view' },
+    { description: 'a signed-in viewer without access', user: USER, capability: null },
+  ] as const)('does not fetch or show cached workforce data for $description on phone', async ({ user, capability }) => {
+    mockPhoneViewport()
+    mockUser = user
+    workforceCapability = capability
+    const client = clientWithWorkforce(SNAPSHOT)
+    await client.invalidateQueries({ refetchType: 'none' })
+    renderOverlay(client)
+
+    expect(screen.getByLabelText('Password')).toBeVisible()
+    expect(screen.queryByText('On duty now')).not.toBeInTheDocument()
+    expect(screen.queryByText('First Company')).not.toBeInTheDocument()
+    expect(api.getWorkforceAccess).not.toHaveBeenCalled()
+    expect(api.getWorkforceSnapshot).not.toHaveBeenCalled()
   })
 
   it('owns focus above nested Radix dialogs and preserves them through Escape and unlock', async () => {
@@ -515,7 +553,7 @@ describe('LockOverlay', () => {
     expect(api.verifyAuthPassword).toHaveBeenCalledTimes(2)
   })
 
-  it('falls back to main content when the pre-lock focus target no longer exists', async () => {
+  it.each([true, false])('falls back to main when a focus target is unusable (removed: %s)', async (removed) => {
     const user = userEvent.setup()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const onUnlocked = vi.fn()
@@ -525,7 +563,7 @@ describe('LockOverlay', () => {
       </QueryClientProvider>,
     )
     const target = screen.getByRole('button', { name: 'Return target' })
-    target.focus()
+    if (removed) target.focus()
 
     view.rerender(
       <QueryClientProvider client={client}>
@@ -555,16 +593,57 @@ describe('LockOverlay', () => {
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
   })
 
-  it('uses the existing password verification flow and can sign out', async () => {
+  it('shows authorized Arabic phone companies and allows unlock and sign-out without opening the keyboard', async () => {
+    mockPhoneViewport()
+    mockUser = {
+      ...USER,
+      name_ar: 'مشغل الاختبار',
+      position: 'Private job title',
+      employee_id: SNAPSHOT.self.employee_id,
+    }
+    workforceCapability = 'workforce.self.view'
+    vi.mocked(api.getWorkforceAccess).mockResolvedValue({ workforce_access_tier: 'self', scopes: [] })
+    vi.mocked(api.getWorkforceSnapshot).mockResolvedValue({
+      ...SNAPSHOT,
+      aggregate: null,
+      current_shift: { ...SNAPSHOT.current_shift, starts_at: null, ends_at: null },
+    })
+    const client = createClient()
+    seedDigest(client)
+    await i18n.changeLanguage('ar')
     const user = userEvent.setup()
-    const { onUnlocked, onSignOut } = renderOverlay()
+    const { onUnlocked, onSignOut } = renderOverlay(client)
 
-    await user.type(screen.getByLabelText('Password'), 'Secret123!')
-    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+    const dialog = screen.getByRole('dialog', { name: 'التطبيق مقفل' })
+    await waitFor(() => expect(dialog).toHaveFocus())
+    expect(screen.getByText('مشغل الاختبار')).toBeVisible()
+    expect(screen.queryByText('abdulla@example.test')).not.toBeInTheDocument()
+    expect(screen.queryByText('Private job title')).not.toBeInTheDocument()
+    expect(await screen.findByText('السرية الأولى')).toBeVisible()
+    expect(screen.getByText('السرية الثالثة')).toBeVisible()
+    expect(screen.getByText('على رأس العمل الآن', { exact: true })).toBeVisible()
+    expect(screen.queryByText('First Company')).not.toBeInTheDocument()
+    expect(screen.queryByText('السرية الثانية')).not.toBeInTheDocument()
+    expect(screen.queryByText(OFFICE_CREW.name_ar)).not.toBeInTheDocument()
+    expect(screen.queryByText('الموافقات', { exact: true })).not.toBeInTheDocument()
+    expect(dialog.querySelector('.lock-digest')).not.toBeInTheDocument()
+    expect(api.getMyDocumentActivity).not.toHaveBeenCalled()
+    expect(await screen.findByText('41°')).toBeVisible()
+    expect(screen.getByText('Al Wathba')).toBeVisible()
+
+    await user.tab()
+    const password = screen.getByLabelText('كلمة المرور')
+    expect(password).toHaveFocus()
+    await user.type(password, 'Secret123!')
+    await user.click(screen.getByRole('button', { name: 'إظهار كلمة المرور' }))
+    expect(password).toHaveAttribute('type', 'text')
+    await user.click(screen.getByRole('button', { name: 'إخفاء كلمة المرور' }))
+    expect(password).toHaveAttribute('type', 'password')
+    await user.click(screen.getByRole('button', { name: 'إلغاء القفل' }))
     await waitFor(() => expect(api.verifyAuthPassword).toHaveBeenCalledWith('Secret123!'))
     expect(onUnlocked).toHaveBeenCalledOnce()
 
-    await user.click(screen.getByRole('button', { name: 'Not you? Sign out' }))
+    await user.click(screen.getByRole('button', { name: 'لست أنت؟ تسجيل الخروج' }))
     expect(onSignOut).toHaveBeenCalledOnce()
   })
 })

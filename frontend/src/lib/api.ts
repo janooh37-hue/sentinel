@@ -17,7 +17,6 @@ import i18n from 'i18next'
 
 import type { components, paths } from './api.types'
 import type { ExtractedFieldOut } from './extraction'
-import type { LockLayout } from './useLockState'
 // Employee-file statements (Activity statement view, Activity / Attendance prints).
 export type ActivityStatement = components['schemas']['ActivityStatementRead']
 export type ActivityStatementItem = components['schemas']['ActivityStatementItemRead']
@@ -3276,10 +3275,6 @@ export const api = {
   updateLockTimer: (idleLockSeconds: number) =>
     request<SessionUser>('PATCH', '/auth/me/lock-timer', {
       idle_lock_seconds: idleLockSeconds,
-    }),
-  updateLockLayout: (lockLayout: LockLayout) =>
-    request<SessionUser>('PATCH', '/auth/me/lock-layout', {
-      lock_layout: lockLayout,
     }),
   listAuthUsers: () => request<AdminUserRead[]>('GET', '/auth/users'),
   /** Admin-issued account. Response carries a one-time temporary password —

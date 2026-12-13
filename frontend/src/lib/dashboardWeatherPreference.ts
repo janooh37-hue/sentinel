@@ -21,7 +21,8 @@ export function useDashboardWeatherEnabled(account?: number): boolean {
     if (account === undefined) return false
     const fallback = volatile.get(account)
     if (fallback !== undefined) return fallback
-    try { return localStorage.getItem(key(account)) === 'true' } catch { return false }
+    // Home and both lock layouts share the existing per-account opt-out.
+    try { return localStorage.getItem(key(account)) !== 'false' } catch { return true }
   })
 }
 

@@ -247,9 +247,9 @@ passes nothing, and no placement class is an `md:` variant. Which bar renders is
   without a variant), is capped to the dynamic viewport and scrolls inside itself. No row can end up
   off-screen at 320px, landscape, or the largest Aa size.
 - **Touch targets:** on a coarse pointer every control in the panel is >= 44 x 44 CSS px: the lock-timer
-  steppers (`44px` columns), the lock-screen layout segments, the "Link this account" row and all full-width
-  rows. The timer and layout rows wrap their stepper under the label instead of overflowing at large text.
-  A mouse keeps the compact 28x30 / 36x30 widgets (pinned by the desktop assertion in `mobile-header.spec.ts`).
+  steppers (`44px` columns), the "Link this account" row and all full-width
+  rows. The timer stepper wraps under its label at large text.
+  A mouse keeps compact 28x30 timer controls.
 - `role="dialog"` + `aria-label="Account"`, `tabindex="-1"`. Focus moves into the dialog on open and returns
   to the avatar on Escape, an outside tap or an item (`usePopoverFocus` finds the trigger in the DOM, so it
   works when a tap — as in Safari — never focused the button); a tap that lands on another focusable control
@@ -349,59 +349,41 @@ as "nothing to show."
 - `gssg.locked` remains in `sessionStorage` so an in-app reload stays locked.
   Unlock and fresh login both refresh the activity deadline.
 
-**Frozen Desk visual language:**
+**Lock screen:**
 
-- The actual application remains visible but unreadable beneath a dark
-  `--hero-grad` scrim and 14px backdrop blur.
-- A thin, tabular live clock is paired with Gregorian and Umm al-Qura Hijri
-  dates. Arabic uses the same hierarchy in RTL; shift ranges are isolated with
-  `<bdi dir="ltr">` so their chronological order never reverses.
-- The unlock surface is vertically centered on desktop in all three layouts
-  and becomes a frosted bottom sheet at `≤760px`, raised above the on-screen
-  keyboard via the Visual Viewport API. It contains the linked employee
-  photo/initial, localized welcome, pill password field, show/hide control,
-  circular submit control, idle note, inline API error, and localized
-  sign-out action.
-- All animation is gated by `prefers-reduced-motion: no-preference`.
-
-**Three per-account layouts:**
-
-1. **Command band** — clock above one horizontal operations rail, unlock
-   centered below.
-2. **Central stack** — the same hierarchy inside one large glass instrument
-   panel.
-3. **Briefing console** — clock and operational context share a compact
-   two-column console; unlock is centered beneath it, with the
-   approvals/inbox/expiry digest as a strip below the login.
-
-The layout choice is not made on the lock screen itself — it is a glyph
-segmented control (`LockLayoutControl`) grouped with the screen-lock timer in
-the account menu, persisted server-side on `User.lock_layout` (mirrors
-`idle_lock_seconds`) via `PATCH /auth/me/lock-layout`. The lock screen reads
-`SessionUser.lock_layout` once per mount; an unrecognized value falls back to
-Command band.
+- A bold 24-hour clock uses the same aligned digits on Arabic and English
+  screens, above the Gregorian and Umm al-Qura Hijri dates.
+- Phones show a desert horizon above the unlock form. Tap the password
+  field to open the keyboard. Turn the phone sideways to put the clock
+  beside the form.
+- Desktop has one panoramic mountain view, with weather and the clock
+  beside the unlock panel. Neither screen shows the page underneath.
 
 **Privacy-safe operational glance:**
 
-- Current and next shift details come from the viewer's authorized
-  `GET /workforce/dashboard/snapshot` scope, for aggregate readers with a
-  scope or employees with linked self access.
+- Both screens show the shift companies on duty now within the viewer's
+  workforce access. With self-only access, a linked employee sees only
+  their own company during its shift. Office hours, upcoming shifts and
+  individual start and end times are never shown. Without a current
+  company the row disappears.
 - Approvals, inbox, and expiry show aggregate counts only from already-cached
   React Query data. Names, subjects, record references, and notification
   details are never rendered on the lock screen.
-- Weather uses the explicitly approved client-side flow: BigDataCloud performs
-  approximate IP geolocation, then Open-Meteo receives the returned coordinates
-  for current temperature, WMO condition, daily high/low, and humidity. Both
-  requests are keyless, cached for 30 minutes, localized, abortable, and fail
-  closed by omitting weather.
-  The Dashboard shares the lookup cache, not its own display preference.
+- Weather starts on for both the lock screen and Home. Under **Weather**
+  in the account menu, hide it or change the location for this account
+  in this browser. Existing opt-outs are kept. BigDataCloud estimates the
+  location from the browser's IP, not the server's. Updating from this device
+  requests location once and uses rounded coordinates for BigDataCloud's
+  place name and Open-Meteo's forecast. No permission prompt appears while
+  locked. Hiding weather or returning to network location clears the saved
+  coordinates.
 
 **Accessibility:**
 
 - Root contract: `role="dialog"`, `aria-modal="true"`, localized `aria-label`,
-  explicit `dir`, and password autofocus.
+  explicit `dir`, and password autofocus on desktop only.
 - Every icon-only control has an accessible name. Visible controls retain
-  keyboard focus rings; the layout switcher is a named `role="group"`.
+  keyboard focus rings.
 - English and Arabic keys are peers under `lockScreen`; no inline language
   ternaries or `defaultValue` fallbacks remain.
 

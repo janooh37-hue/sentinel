@@ -1,6 +1,8 @@
 import type { Locator, Page, Route, TestInfo } from '@playwright/test'
 import { expect, test as base } from '@playwright/test'
 
+import type { WorkforceSnapshot } from '../src/lib/api'
+
 const FIXED_NOW = new Date('2026-09-12T08:00:00.000Z')
 const IDLE_ADVANCE_MS = 35_000
 const POLL_ADVANCE_MS = 1_100
@@ -9,6 +11,36 @@ const CLASSIFICATION_CODE = '15/1'
 const DESKTOP = { width: 1_280, height: 900 }
 const WIDE_DESKTOP = { width: 1_440, height: 900 }
 const NARROW = { width: 390, height: 844 }
+
+const WORKFORCE = {
+  as_of: FIXED_NOW.toISOString(),
+  operational_date: '2026-09-12',
+  timezone: 'Asia/Dubai',
+  evaluation_health: { pending_count: 0, error_count: 0 },
+  current_shift: {
+    starts_at: '2026-09-12T06:00:00Z',
+    ends_at: '2026-09-12T14:00:00Z',
+    crews: [
+      { code: 'crew_1', name_en: 'First Company', name_ar: 'السرية الأولى' },
+      { code: 'office', name_en: 'Administrative staff', name_ar: 'موظفو الإدارة' },
+    ],
+    scheduled: 8,
+    excused: 0,
+    evaluated_count: 8,
+    pending_or_error_excluded_count: 0,
+    working: 8,
+  },
+  next_shift: {
+    starts_at: '2026-09-12T14:00:00Z',
+    ends_at: '2026-09-12T22:00:00Z',
+    crews: [{ code: 'crew_2', name_en: 'Second Company', name_ar: 'السرية الثانية' }],
+    scheduled: 5,
+  },
+  leave_today: { annual: 0, sick: 0, national_service: 0, other: 0 },
+  mapping_completeness: {},
+  schedule_completeness: {},
+  aggregate: { active_employees: 13, on_site: 8 },
+} satisfies WorkforceSnapshot
 
 // Required-field labels append a literal "*" (no space) to the accessible
 // name via <span>*</span> inside the same <Label> — see TextField.tsx /
@@ -47,7 +79,7 @@ const COPY = {
 } as const
 
 type Locale = keyof typeof COPY
-type LockLayout = 'band' | 'stack' | 'console'
+type SavedLockLayout = 'band' | 'stack' | 'console'
 type VerifyOutcome =
   | 'success'
   | 'wrong-password'
@@ -166,9 +198,11 @@ class SyntheticApi {
     is_manager: false,
     has_signature: false,
     idle_lock_seconds: 30,
-    lock_layout: 'band' as LockLayout,
+    lock_layout: 'band' as SavedLockLayout,
   }
 
+  appearance: { theme: 'light' | 'dark'; font_scale: number } = { theme: 'light', font_scale: 16 }
+  workforceAllowed = false
   readonly unhandledRequests: string[] = []
   readonly createdBookIds: number[] = []
   readonly createdSubjects: string[] = []
@@ -178,6 +212,7 @@ class SyntheticApi {
   verifyRequests = 0
   getBookRequests = 0
   saveStatusRequests = 0
+  documentActivityRequests = 0
 
   private readonly books = new Map<number, SyntheticBook>()
   private nextBookId = 101
@@ -200,10 +235,6 @@ class SyntheticApi {
 
   async install(page: Page): Promise<void> {
     await page.route('**/*', async (route) => this.handleRoute(route))
-  }
-
-  setLayout(layout: LockLayout): void {
-    this.user.lock_layout = layout
   }
 
   queueVerification(...outcomes: VerifyOutcome[]): void {
@@ -368,11 +399,12 @@ class SyntheticApi {
     const url = new URL(request.url())
 
     if (url.hostname === 'api.bigdatacloud.net') {
+      const city = url.searchParams.get('localityLanguage') === 'ar' ? 'أبوظبي' : 'Abu Dhabi'
       await this.fulfillJson(route, {
         latitude: 24.4539,
         longitude: 54.3773,
-        city: 'Abu Dhabi',
-        locality: 'Abu Dhabi',
+        city,
+        locality: city,
       })
       return
     }
@@ -420,6 +452,7 @@ class SyntheticApi {
         'documents.generate',
         'books.view',
         'books.service.General Book',
+        ...(this.workforceAllowed ? ['workforce.dashboard.view'] : []),
       ])
       return
     }
@@ -472,9 +505,8 @@ class SyntheticApi {
         stamp_style: 'Header Text (Ref: XX-0000)',
         default_manager_id: null,
         manager_hand_sign_default: false,
-        theme: 'light',
+        ...this.appearance,
         language: 'en',
-        font_scale: 1,
         sig_personnel_path: null,
         sig_admin_path: null,
         legacy_signature_path: null,
@@ -488,11 +520,34 @@ class SyntheticApi {
       return
     }
     if (method === 'GET' && path === '/documents/activity/me') {
+      this.documentActivityRequests += 1
       await this.fulfillJson(route, { documents_today: 0, documents_week: 0 })
+      return
+    }
+    if (method === 'GET' && path === '/workforce/access/me' && this.workforceAllowed) {
+      await this.fulfillJson(route, { workforce_access_tier: 'organization', scopes: [] })
+      return
+    }
+    if (method === 'GET' && path === '/workforce/dashboard/snapshot' && this.workforceAllowed) {
+      await this.fulfillJson(route, WORKFORCE)
       return
     }
     if (method === 'GET' && path === '/email/account') {
       await this.fulfillJson(route, null)
+      return
+    }
+    if (method === 'GET' && path === '/email/draft-templates') {
+      await this.fulfillJson(route, { overrides: {}, tokens: {} })
+      return
+    }
+    if (method === 'GET' && path === '/notify/templates') {
+      await this.fulfillJson(route, [])
+      return
+    }
+    if (method === 'GET' && path === '/books/inbox/summary') {
+      await this.fulfillJson(route, {
+        unread: 0, received: 0, sent: 0, archived: 0, by_purpose: { info: 0, action: 0, reply: 0 },
+      })
       return
     }
     if (method === 'GET' && path === '/notifications/decisions') {
@@ -756,13 +811,13 @@ async function prepareApp(
   backend: SyntheticApi,
   options: {
     locale?: Locale
-    layout?: LockLayout
+    savedLayout?: SavedLockLayout
     path?: string
     viewport?: { width: number; height: number }
   } = {},
 ): Promise<Locale> {
   const locale = options.locale ?? 'en'
-  backend.setLayout(options.layout ?? 'band')
+  backend.user.lock_layout = options.savedLayout ?? 'band'
   await page.setViewportSize(options.viewport ?? DESKTOP)
   await page.clock.install({ time: FIXED_NOW })
   await page.addInitScript((language: Locale) => {
@@ -815,12 +870,20 @@ async function expectHandoff(page: Page, locale: Locale, ref: string): Promise<L
   return dialog
 }
 
-async function idleLock(page: Page, locale: Locale, layout: LockLayout): Promise<Locator> {
+async function expectDesktopLock(lock: Locator): Promise<void> {
+  await expect(lock).not.toHaveAttribute('data-layout')
+  await expect(lock.locator('#lock-pwd')).toBeFocused()
+}
+
+async function idleLock(page: Page, locale: Locale, device: 'desktop' | 'phone' = 'desktop'): Promise<Locator> {
   await page.clock.fastForward(IDLE_ADVANCE_MS)
   const lock = lockDialog(page, locale)
   await expect(lock).toBeVisible()
-  await expect(lock).toHaveAttribute('data-layout', layout)
-  await expect(page.locator('#lock-pwd')).toBeFocused()
+  if (device === 'phone') {
+    await expect(lock).toBeFocused()
+  } else {
+    await expectDesktopLock(lock)
+  }
   return lock
 }
 
@@ -890,8 +953,8 @@ async function expectLockUsable(page: Page): Promise<void> {
     const viewportHeight = window.innerHeight
     const controls = [
       element.querySelector<HTMLInputElement>('#lock-pwd'),
-      element.querySelector<HTMLButtonElement>('.lock-submit'),
-      element.querySelector<HTMLButtonElement>('.lock-signout'),
+      element.querySelector<HTMLButtonElement>('button[type="submit"]'),
+      element.querySelector<HTMLButtonElement>('.lock-signout, .phone-lock-signout'),
     ]
     return {
       horizontalOverflow: element.scrollWidth - element.clientWidth,
@@ -943,15 +1006,15 @@ test('main reported path: password input works above an existing Word handoff an
   page,
   backend,
 }, testInfo) => {
-  const locale = await prepareApp(page, backend, { locale: 'en', layout: 'band' })
+  const locale = await prepareApp(page, backend, { locale: 'en', savedLayout: 'band' })
   const book = await createHandoff(page, backend, locale, 'Main retained handoff')
   const waiting = handoffDialog(page, locale)
   await expect(waiting.getByRole('button', { name: COPY.en.finish, exact: true })).toBeDisabled()
   await setHeapMarker(page)
 
-  await idleLock(page, locale, 'band')
+  await idleLock(page, locale)
   await expectLockUsable(page)
-  await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-band')
+  await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-desktop')
 
   const hiddenDiscard = page.locator('button').filter({ hasText: COPY.en.discard }).first()
   await expectClickBlocked(hiddenDiscard)
@@ -982,19 +1045,19 @@ test('main reported path: password input works above an existing Word handoff an
   await attachPasswordSafeScreenshot(page, testInfo, 'unlocked-en-finished-handoff')
 })
 
-test('save while locked and repeated console-layout cycles keep one session and one Finish', async ({
+test('save while locked and repeated desktop lock cycles keep one session and one Finish', async ({
   page,
   backend,
 }) => {
   const locale = await prepareApp(page, backend, {
     locale: 'en',
-    layout: 'console',
+    savedLayout: 'console',
     viewport: WIDE_DESKTOP,
   })
   const book = await createHandoff(page, backend, locale, 'Save while locked')
   const firstPollCount = backend.saveStatusRequests
 
-  await idleLock(page, locale, 'console')
+  await idleLock(page, locale)
   await expectLockUsable(page)
   backend.markSaved(book.id)
   await page.clock.fastForward(POLL_ADVANCE_MS)
@@ -1004,7 +1067,7 @@ test('save while locked and repeated console-layout cycles keep one session and 
 
   const handoff = await expectHandoff(page, locale, book.ref_number)
   await expect(handoff.getByText(COPY.en.saved)).toBeVisible()
-  await idleLock(page, locale, 'console')
+  await idleLock(page, locale)
   await unlockWithKeyboard(page, locale)
   await page.clock.fastForward(1_000)
   await expect(lockDialog(page, locale)).toBeHidden()
@@ -1025,7 +1088,7 @@ test('incorrect password and a settled network error stay locked, allow editable
 }) => {
   const locale = await prepareApp(page, backend)
   const book = await createHandoff(page, backend, locale, 'Retry retained handoff')
-  await idleLock(page, locale, 'band')
+  await idleLock(page, locale)
   backend.queueVerification('wrong-password', 'network-error')
 
   await typePassword(page, 'wrong-fixture-password')
@@ -1069,7 +1132,7 @@ test('nested discard confirmation survives Escape, focus traversal, and applicat
   page,
   backend,
 }) => {
-  const locale = await prepareApp(page, backend)
+  const locale = await prepareApp(page, backend, { savedLayout: 'stack' })
   const book = await createHandoff(page, backend, locale, 'Nested confirmation retained')
   const handoff = handoffDialog(page, locale)
   await handoff.getByRole('button', { name: COPY.en.discard, exact: true }).click()
@@ -1078,7 +1141,7 @@ test('nested discard confirmation survives Escape, focus traversal, and applicat
   const confirmationText = 'The book will be voided; its number stays in the register. Continue?'
   await expect(confirmation).toContainText(confirmationText)
 
-  await idleLock(page, locale, 'band')
+  await idleLock(page, locale)
   const rawConfirmation = page.locator('[role="dialog"]').filter({ hasText: confirmationText })
   await expect(rawConfirmation).toHaveCount(1)
 
@@ -1137,7 +1200,7 @@ test('Finish completing while locked retains the finished view without a duplica
   await finish.click()
   await expect.poll(() => backend.finishedBookIds).toEqual([book.id])
   await expect(finish).toBeDisabled()
-  await idleLock(page, locale, 'band')
+  await idleLock(page, locale)
 
   releaseFinish()
   await expect.poll(() => backend.isFinished(book.id)).toBe(true)
@@ -1173,7 +1236,7 @@ test('late create response replaces the prior token only after unlock and does n
   await subject.fill('Replacement token arrives while locked')
   await page.getByRole('button', { name: COPY.en.create, exact: true }).click()
   await expect.poll(() => backend.createdSubjects.length).toBe(2)
-  await idleLock(page, locale, 'band')
+  await idleLock(page, locale)
 
   releaseCreate()
   await expect.poll(() => backend.createdBookIds.length).toBe(2)
@@ -1215,7 +1278,7 @@ test('late Records reopen response stays behind the lock and presents once after
     .getByRole('menuitem', { name: 'Edit in Word (creates a new version)', exact: true })
     .click()
   await expect.poll(() => backend.reopenedBookIds).toEqual([existing.id])
-  await idleLock(page, locale, 'band')
+  await idleLock(page, locale)
 
   releaseReopen()
   await expect.poll(() => backend.getBookRequests).toBeGreaterThan(0)
@@ -1231,21 +1294,30 @@ test('late Records reopen response stays behind the lock and presents once after
   expect(backend.createdBookIds).toEqual([])
 })
 
-test('Arabic narrow stack layout works with no background dialog and preserves an ordinary dialog on the next cycle', async ({
+test('Arabic phone shows authorized companies and preserves an ordinary dialog on the next cycle', async ({
   page,
   backend,
 }, testInfo) => {
+  backend.workforceAllowed = true
   const locale = await prepareApp(page, backend, {
     locale: 'ar',
-    layout: 'stack',
+    savedLayout: 'stack',
     viewport: NARROW,
   })
   await fillGeneralBook(page, locale, 'اختبار واجهة عربية ضيقة')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  await idleLock(page, locale, 'stack')
+  const lock = await idleLock(page, locale, 'phone')
   await expectLockUsable(page)
-  await attachPasswordSafeScreenshot(page, testInfo, 'locked-ar-narrow-stack')
+  await expect(lock.locator('time')).toBeInViewport({ ratio: 1 })
+  await expect(lock.locator('time')).toHaveText(/^\d{2}:\d{2}$/)
+  await expect(lock.getByText('32°')).toBeVisible()
+  await expect(lock.getByText('أبوظبي')).toBeVisible()
+  await expect(lock.getByText('على رأس العمل الآن', { exact: true })).toBeVisible()
+  await expect(lock.getByText('السرية الأولى', { exact: true })).toBeVisible()
+  await expect(lock.getByText('مشغل الاختبار')).toBeVisible()
+  await expect(lock.getByText(backend.user.email)).toHaveCount(0)
+  await attachPasswordSafeScreenshot(page, testInfo, 'locked-ar-phone')
   await unlockWithKeyboard(page, locale)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expectFocusInside(page, '#main-content')
@@ -1257,14 +1329,131 @@ test('Arabic narrow stack layout works with no background dialog and preserves a
     exact: true,
   })
   await expect(ordinaryDialog).toBeVisible()
-  await idleLock(page, locale, 'stack')
+  await idleLock(page, locale, 'phone')
   await page.keyboard.press('Escape')
   await expect(lockDialog(page, locale)).toBeVisible()
   await unlockWithKeyboard(page, locale)
   await expect(ordinaryDialog).toBeVisible()
   await expectFocusInside(page, '[role="dialog"]')
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  expect(backend.documentActivityRequests).toBe(0)
   expect(backend.createdBookIds).toEqual([])
   expect(backend.finishedBookIds).toEqual([])
   expect(backend.discardedBookIds).toEqual([])
+})
+
+for (const [from, to] of [[700, 1200], [1200, 700]] as const) {
+  test(`lock keeps the entered password when resizing from ${from} to ${to}`, async ({ page, backend }) => {
+    const locale = await prepareApp(page, backend, { viewport: { width: from, height: 850 } })
+    await page.clock.fastForward(IDLE_ADVANCE_MS)
+    const lock = lockDialog(page, locale)
+    const password = await typePassword(page)
+    await lock.getByRole('button', { name: 'Show password' }).click()
+    await page.setViewportSize({ width: to, height: 850 })
+    await expect(lock.locator('.phone-lock-screen')).toHaveCount(to < 768 ? 1 : 0)
+    await expect(password).toHaveValue(FIXTURE_PASSWORD)
+    await expect(password).toHaveAttribute('type', 'text')
+    await password.press('Enter')
+    await expect(lock).toBeHidden()
+    expect(backend.verifyRequests).toBe(1)
+  })
+}
+
+test.describe('phone lock with touch input', () => {
+  test.use({ hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce' })
+
+  test('short phone keyboard leaves password and secondary actions reachable', async ({
+    page,
+    backend,
+  }, testInfo) => {
+    backend.appearance = { theme: 'dark', font_scale: 24 }
+    backend.workforceAllowed = true
+    const locale = await prepareApp(page, backend, {
+      savedLayout: 'console',
+      viewport: { width: 844, height: 390 },
+    })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('html')).toHaveAttribute('data-font-scale', '24')
+    const viewport = await page.evaluateHandle(() => {
+      document.documentElement.style.setProperty('--safe-left', '48px')
+      document.documentElement.style.setProperty('--safe-bottom', '21px')
+      const visual = Object.assign(new EventTarget(), {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        offsetTop: 0,
+        offsetLeft: 0,
+        scale: 1,
+      })
+      Object.defineProperty(window, 'visualViewport', { value: visual, configurable: true })
+      return visual
+    })
+
+    await page.getByRole('button', { name: backend.user.email, exact: true }).tap()
+    const menu = page.getByRole('dialog', { name: 'Account', exact: true })
+    await expect(menu.getByRole('button', { name: 'Shorter lock timer' })).toBeVisible()
+    await menu.getByRole('button', { name: 'Lock app' }).tap()
+    const lock = lockDialog(page, locale)
+    const signOut = lock.getByRole('button', { name: 'Not you? Sign out', exact: true })
+    await expect(lock).toBeFocused()
+    await expect(lock.locator('time')).toBeInViewport({ ratio: 1 })
+    await expect(lock.getByText('32°', { exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(lock.getByText('First Company', { exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(signOut).toBeInViewport({ ratio: 1 })
+    await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-phone-landscape')
+
+    const password = lock.getByLabel('Password', { exact: true })
+    await password.tap()
+    // Emulate the iOS layout viewport staying tall while the visible part pans
+    // and shrinks. The focus and scroll actions below use the browser itself.
+    await viewport.evaluate((visual) => {
+      visual.height = 172
+      visual.offsetTop = 20
+      visual.dispatchEvent(new Event('resize'))
+      visual.dispatchEvent(new Event('scroll'))
+    })
+    await expect(password).toBeInViewport({ ratio: 1 })
+    await password.fill(FIXTURE_PASSWORD)
+    const reveal = lock.getByRole('button', { name: 'Show password', exact: true })
+    await page.keyboard.press('Tab')
+    await expect(reveal).toBeFocused()
+    await expect(reveal).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Tab')
+    await expect(lock.getByRole('button', { name: 'Unlock', exact: true })).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Tab')
+    await expect(signOut).toBeFocused()
+    await expect(signOut).toBeInViewport({ ratio: 1 })
+    await password.fill('')
+    await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-phone-keyboard')
+
+    await page.setViewportSize({ width: 320, height: 700 })
+    await expect.poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]))
+      .toEqual([320, 700])
+    await viewport.evaluate((visual) => {
+      document.documentElement.style.removeProperty('--safe-left')
+      visual.width = window.innerWidth
+      visual.height = window.innerHeight
+      visual.offsetTop = 0
+      visual.dispatchEvent(new Event('resize'))
+    })
+    await expect(password).toBeFocused()
+    await expect(password).toBeInViewport({ ratio: 1 })
+    await lock.locator('time').scrollIntoViewIfNeeded()
+    await expect(lock.locator('time')).toBeInViewport({ ratio: 1 })
+    await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-phone-large-type')
+
+    await password.fill(FIXTURE_PASSWORD)
+    await password.press('Enter')
+    await expect(lock).toBeHidden()
+    expect(backend.verifyRequests).toBe(1)
+    await viewport.dispose()
+
+    await page.setViewportSize(DESKTOP)
+    await page.getByRole('button', { name: backend.user.email, exact: true }).tap()
+    const lockApp = menu.getByRole('button', { name: 'Lock app', exact: true })
+    await expect(lockApp).toBeVisible()
+    await expect(menu.getByRole('button', { name: /^(Command band|Central stack|Briefing console)$/ })).toHaveCount(0)
+    await lockApp.tap()
+    await expectDesktopLock(lock)
+    await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-desktop-after-phone')
+  })
 })

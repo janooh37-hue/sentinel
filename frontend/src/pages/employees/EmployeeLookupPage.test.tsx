@@ -258,6 +258,21 @@ describe('EmployeeLookupPage', () => {
     expect(all).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('changes a deep-linked activity type from the compact control without losing the selected employee', async () => {
+    const user = userEvent.setup()
+    setup('/employees?employee=G3190&kind=leave')
+    const type = await screen.findByRole('combobox', { name: activity.typeLabel })
+    expect(type).toHaveDisplayValue(activity.leave)
+
+    await user.selectOptions(type, 'employee_added')
+    expect(await screen.findByRole('link', { name: /Added.*G3190/ })).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent('/employees?employee=G3190&kind=employee_added')
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(type).toHaveDisplayValue(activity.leave)
+    expect(screen.getByRole('link', { name: activity.openProfile })).toHaveAttribute('href', '/employees/G3190')
+  })
+
   it.each(['bogus', 'all'])('treats kind=%s as the omitted default', async (kind) => {
     setup(`/employees?kind=${kind}`)
     expect(screen.getByRole('button', { name: activity.all })).toHaveAttribute('aria-pressed', 'true')
