@@ -358,6 +358,11 @@ as "nothing to show."
   beside the form.
 - Desktop has one panoramic mountain view, with weather and the clock
   beside the unlock panel. Neither screen shows the page underneath.
+- Both skies follow local sunrise and sunset. The sun crosses by day and
+  an illustrated moon crosses by night. With weather off or no forecast,
+  the sky follows the device clock using 06:00 and 18:00. Clouds, rain,
+  snow, fog and dust reflect local conditions. Reduced motion stops drift
+  and precipitation movement without hiding the current conditions.
 
 **Privacy-safe operational glance:**
 
@@ -374,9 +379,11 @@ as "nothing to show."
   in this browser. Existing opt-outs are kept. BigDataCloud estimates the
   location from the browser's IP, not the server's. Updating from this device
   requests location once and uses rounded coordinates for BigDataCloud's
-  place name and Open-Meteo's forecast. No permission prompt appears while
-  locked. Hiding weather or returning to network location clears the saved
-  coordinates.
+  place name and Open-Meteo's forecast. In clear or cloudy conditions the
+  lock screen also checks Open-Meteo's dust estimate at rounded coordinates.
+  Weather refreshes every 30 minutes while the lock screen is visible.
+  No permission prompt appears while locked. Hiding weather or returning
+  to network location clears the saved coordinates.
 
 **Accessibility:**
 

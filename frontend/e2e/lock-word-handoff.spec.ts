@@ -408,6 +408,10 @@ class SyntheticApi {
       })
       return
     }
+    if (url.hostname === 'air-quality-api.open-meteo.com') {
+      await this.fulfillJson(route, { current: { dust: 12 } })
+      return
+    }
     if (url.hostname === 'api.open-meteo.com') {
       await this.fulfillJson(route, {
         current: {

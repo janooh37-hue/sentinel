@@ -242,7 +242,7 @@
       "denied": "Location access was denied. Check your browser settings and device permissions, then try again.",
       "unavailable": "Couldn’t get this device’s location. Check your device’s location settings and try again.",
       "unsupported": "Device location isn’t available here. Open the site over HTTPS in a browser that supports location.",
-      "disclosure": "<provider>BigDataCloud</provider> estimates your area from your IP address. Updating saves rounded coordinates here and shares them with both providers. <provider>Open-Meteo</provider> forecasts for your area. Hiding weather clears the saved location."
+      "disclosure": "<provider>BigDataCloud</provider> estimates your area from your IP address. <provider>Open-Meteo</provider> provides your local forecast. Updating saves rounded coordinates in this browser and shares them with these two services. Dust data comes from <provider>CAMS</provider>. Hiding weather clears the saved location."
     },
     "emailSettings": "Email settings",
     "notifications": "Notifications",
@@ -290,6 +290,7 @@
       "clear": "Clear",
       "cloudy": "Partly cloudy",
       "fog": "Fog",
+      "dust": "Dust haze",
       "rain": "Rain",
       "snow": "Snow",
       "storm": "Thunderstorms",
