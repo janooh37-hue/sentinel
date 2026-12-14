@@ -747,7 +747,7 @@ function DeviceDay({ day, unrostered }: { day: EmployeeAttendanceHistoryDay; unr
         <h3 className="text-[0.85em] font-bold"><bdi dir="ltr">{day.operational_date}</bdi></h3>
         <strong className="text-sm">{t('attendance.tab.fromDevice')}</strong>
         {unrostered && <span className="text-xs text-muted-foreground">{t('attendance.tab.seenOnly')}</span>}
-        <span className="ms-auto text-sm tabular-nums">{t('attendance.tab.punchCount')}: {day.punch_count}</span>
+        <span className="ms-auto text-sm">{t('attendance.tab.punchCount')}: <bdi dir="ltr" className="tabular-nums">{day.punch_count}</bdi></span>
       </header>
       <p className="px-4 pt-2 text-xs text-muted-foreground">{t('attendance.tab.deviceHint')}</p>
       <ol className="divide-y divide-hairline px-4 py-1 text-sm" aria-label={t('attendance.tab.fromDevice')}>
@@ -789,10 +789,11 @@ function DayTimeline({ day, now, correctionTarget }: {
   const { minutes, live } = workedTime(day, now)
   const start = parseInstant(day.scheduled_start_at)
   const end = parseInstant(day.scheduled_end_at)
-  const grace = graceFor(day)
-  const graceEnd = start === null ? null : start + grace * 60_000
-  // The server's absence deadline: no-punch absence is called at shift end.
-  const absenceAt = parseInstant(day.absence_due_at)
+  const optional = holiday !== null || day.reason_code === 'PUNCH_ON_DAY_OFF' || isExcused(state)
+  const grace = optional ? null : graceFor(day)
+  const graceEnd = start === null || grace === null ? null : start + grace * 60_000
+  // No arrival deadline on a day the employee was not required to work.
+  const absenceAt = optional ? null : parseInstant(day.absence_due_at)
   const pastGrace = minutesPastGrace(day)
   // Axis: 45 minutes before the start to 45 after the end, so an early arrival
   // and a late exit both land on it.
@@ -810,9 +811,11 @@ function DayTimeline({ day, now, correctionTarget }: {
         <span className="font-mono text-[0.75em] text-muted-foreground">
           {t('attendance.tab.schedule')} <bdi dir="ltr">{siteTime(day.scheduled_start_at)} – {siteTime(day.scheduled_end_at)}</bdi>
         </span>
-        <span className="ms-auto text-[0.72em] text-muted-foreground">
-          {t('attendance.tab.grace', { minutes: grace })}
-        </span>
+        {grace !== null && (
+          <span className="ms-auto text-[0.72em] text-muted-foreground">
+            {t('attendance.tab.grace', { minutes: grace })}
+          </span>
+        )}
         {correctionTarget && <CorrectAttendanceButton target={correctionTarget} variant="text" />}
       </header>
 
@@ -832,15 +835,17 @@ function DayTimeline({ day, now, correctionTarget }: {
             className="absolute top-1.5 h-3 rounded-full bg-primary-soft"
             style={{ insetInlineStart: `${pct(start)}%`, width: `${pct(end) - pct(start)}%` }}
           />
-          <i
-            data-testid="attendance-day-grace"
-            className="absolute top-1.5 h-3"
-            style={{
-              insetInlineStart: `${pct(start)}%`,
-              width: `${pct(graceEnd ?? start) - pct(start)}%`,
-              background: 'repeating-linear-gradient(45deg, var(--success-soft) 0 4px, transparent 4px 8px)',
-            }}
-          />
+          {graceEnd !== null && (
+            <i
+              data-testid="attendance-day-grace"
+              className="absolute top-1.5 h-3"
+              style={{
+                insetInlineStart: `${pct(start)}%`,
+                width: `${pct(graceEnd) - pct(start)}%`,
+                background: 'repeating-linear-gradient(45deg, var(--success-soft) 0 4px, transparent 4px 8px)',
+              }}
+            />
+          )}
           {absenceAt !== null && (
             <i
               data-testid="attendance-day-absence"

@@ -9316,7 +9316,6 @@
       "schedule": "Schedule",
       "previousMonth": "Previous month",
       "nextMonth": "Next month",
-      "devices": "Device",
       "unenrolled": "Not enrolled on any attendance device.",
       "wholeRecord": "Whole record",
       "wholeRecordHint": "Days the device saw, by month",

@@ -877,6 +877,8 @@ describe('AttendanceTab', () => {
     const [worked, corrected] = screen.getAllByTestId('attendance-day-timeline')
     expect(worked).toHaveTextContent(i18n.t('attendance.state.verified'))
     expect(worked).toHaveTextContent(i18n.t('leaves.type.Sick Leave'))
+    expect(within(worked).queryByTestId('attendance-day-grace')).not.toBeInTheDocument()
+    expect(within(worked).queryByTestId('attendance-day-absence')).not.toBeInTheDocument()
     expect(worked).toHaveTextContent('08:14')
     expect(within(corrected).getByText(i18n.t('attendance.tab.in')).nextElementSibling).toHaveTextContent('—')
   })
