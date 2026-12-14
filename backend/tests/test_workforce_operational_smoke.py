@@ -7,7 +7,7 @@ allocation -> evaluation revisions -> corrections -> scope enforcement.
 Every acceptance point from the plan's "Local operational smoke" is covered:
 map a fake person, assign a crew anchor, import deterministic punches, observe
 current/self shift, late minutes, absence only after the threshold, stale
-no-punch -> unknown, later Sick approval -> excused revision, corrections that
+no-punch -> unknown, later Sick approval -> penalty-free attendance, corrections that
 retain source facts, and supervisor scope denial.
 """
 
@@ -348,8 +348,8 @@ def test_stale_punch_freshness_suppresses_the_dashboard_judgment(seeded, db_sess
     assert snapshot["current_shift"]["working"] is None
 
 
-def test_later_sick_approval_appends_an_excused_revision_preserving_raw_punches(seeded, db_session):
-    """A retroactive Sick approval supersedes the judgment without deleting evidence."""
+def test_later_sick_approval_keeps_attendance_and_removes_lateness(seeded, db_session):
+    """A retroactive Sick approval changes the judgment, not the clock-in."""
     employee = seeded["employee"]
     now = SHIFT_START + timedelta(hours=2)
     _import(db_session, people=[person("bio-smoke-1", employee_code=employee.id)], now=now)
@@ -360,7 +360,7 @@ def test_later_sick_approval_appends_an_excused_revision_preserving_raw_punches(
             punch(
                 "evt-in-2",
                 external_person_id="bio-smoke-1",
-                occurred_at=SHIFT_START + timedelta(minutes=3),
+                occurred_at=SHIFT_START + timedelta(minutes=40),
                 direction="in",
             )
         ],
@@ -391,9 +391,13 @@ def test_later_sick_approval_appends_an_excused_revision_preserving_raw_punches(
         .order_by(AttendanceEvaluation.revision)
     ).all()
     assert len(revisions) >= 2, "a changed source must append a revision, never rewrite one"
-    assert revisions[-1].presence_state == "excused_leave"
-    # The raw punch survives the excusing revision.
-    assert db_session.scalars(select(AttendancePunch)).all() != []
+    before, after = revisions[-2:]
+    assert before.late_minutes == 40 - GRACE_MINUTES
+    assert (after.presence_state, after.reason_code) == ("on_duty", "PUNCH_ON_DAY_OFF")
+    assert after.first_in_at == before.first_in_at == SHIFT_START + timedelta(minutes=40)
+    assert after.late_minutes is None
+    assert after.punch_sources[0].punch_id == before.punch_sources[0].punch_id
+    assert after.leave_sources[0].leave.leave_type == "Sick leave"
 
 
 def test_supervisor_scope_denies_an_employee_outside_the_assigned_unit(seeded, db_session):

@@ -146,16 +146,17 @@ effective start wins, followed by a stable newest-policy tie-break.
 _Avoid_: Current policy, latest policy
 
 **Lifecycle-live leave**:
-A non-deleted leave covering the operational date, with inclusive start and end
-dates, whose kind-specific state is live: Approved Sick leave, Approved Annual
-leave, or Pending or Completed National Service. Other request kinds are not
-treated as Annual leave merely because they share a lifecycle group.
+A non-deleted leave whose dates and status cover the operational date for
+its kind. Approved and Completed Annual leave cover the approved dates up
+to and including the end date, but never the day of return or later.
 _Avoid_: Approved leave, active leave
 
 **Excusing leave**:
 A Lifecycle-live leave that removes the attendance expectation for an Attendance
-case. The current excusing kinds are Sick leave, Annual leave, and National
-Service.
+case. Examples include Annual leave, Approved Sick leave and Pending or
+Completed National Service. A clock-in during any Excusing leave counts as
+Present for that shift without cancelling the leave or changing its dates.
+An exit alone is not a clock-in.
 _Avoid_: Superseding leave, any leave
 
 **Superseding leave**:

@@ -408,6 +408,30 @@ def test_deleted_sick_leave_is_absent_from_dashboard_leave_composition(
     assert response.json()["leave_today"]["sick"] == 0
 
 
+def test_snapshot_counts_completed_annual_only_until_resumption(workforce_api_db: Session) -> None:
+    from app.db.models import Leave
+
+    admin = _create_user(workforce_api_db, email="early-return@test.ae", role="admin")
+    for offset in (0, 1):
+        employee = _add_employee(workforce_api_db, f"G-RETURN-{offset}", name="Annual leave")
+        workforce_api_db.add(
+            Leave(
+                employee_id=employee.id,
+                leave_type="Annual Leave",
+                start_date=TODAY - timedelta(days=1),
+                end_date=TODAY + timedelta(days=1),
+                return_date=TODAY + timedelta(days=offset),
+                days=3,
+                status="Completed",
+            )
+        )
+    workforce_api_db.commit()
+    with _client_for(workforce_api_db, admin) as client:
+        response = client.get("/api/v1/workforce/dashboard/snapshot")
+    assert response.status_code == 200, response.text
+    assert response.json()["leave_today"]["annual"] == 1
+
+
 def test_approved_unknown_request_leave_does_not_enter_dashboard_annual_bucket(
     workforce_api_db: Session,
 ) -> None:
@@ -1854,6 +1878,48 @@ def test_snapshot_on_site_requires_effective_arrival(
     assert value["aggregate"]["on_site"] == (
         2 if arrival_offset is not None and arrival_offset <= 0 else 1
     )
+
+
+@pytest.mark.parametrize(
+    ("leave_type", "status", "bucket"),
+    [
+        ("Annual Leave", "Approved", "annual"),
+        ("Sick Leave", "Approved", "sick"),
+        ("National Service", "Pending", "national_service"),
+        ("Duty Leave", "Approved", "other"),
+        ("Administrative Leave", "Approved", "other"),
+    ],
+)
+def test_clock_in_during_leave_counts_as_work_without_changing_leave_record(
+    workforce_api_db: Session, leave_type: str, status: str, bucket: str
+) -> None:
+    from app.db.models import Leave
+
+    admin = _create_user(workforce_api_db, email="leave-clock-in@test.ae", role="admin")
+    _seed_coverage_cases(workforce_api_db, admin, trusted_source=True)
+    employee_id = "G-COVERAGE-A"
+    workforce_api_db.add(
+        Leave(
+            employee_id=employee_id,
+            leave_type=leave_type,
+            start_date=TODAY,
+            end_date=TODAY,
+            status=status,
+            days=1,
+        )
+    )
+    workforce_api_db.commit()
+    value = workforce_dashboard_service.get_workforce_snapshot(
+        workforce_api_db,
+        scope=organization_scope(),
+        self_employee_id=employee_id,
+        include_aggregate=True,
+        now=NOW.replace(tzinfo=UTC),
+    ).value
+    assert value["current_shift"]["excused"] == 0
+    assert value["current_shift"]["working"] == 2
+    assert value["aggregate"]["on_site"] == 2
+    assert value["leave_today"][bucket] == 1
 
 
 @pytest.mark.parametrize("leave_offset", [0, -1], ids=["leave-today", "leave-yesterday"])

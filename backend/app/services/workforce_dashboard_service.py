@@ -133,13 +133,10 @@ def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_life
         )
     )
     for row in rows:
-        kind = leave_lifecycle.excusing_kind(
-            row.leave_type,
-            row.status,
-            deleted=row.deleted_at is not None,
-        )
-        if kind is None:
+        span = workforce_leave.excusing_span(row)
+        if span is None or not span.covers(operational_date):
             continue
+        kind = span.kind
         previous = result.get(row.employee_id)
         if previous is None or priority[kind] > priority[previous]:
             result[row.employee_id] = kind
@@ -347,9 +344,24 @@ def _case_metrics(
         case.id for case in cases if case.id not in latest
     }
     scheduled = len(cases)
-    excused_case_ids = {
-        case.id for case in cases if case.employee_id in live_leave_by_date[case.operational_date]
-    }
+    excused_case_ids: set[int] = set()
+    for case in cases:
+        if case.employee_id not in live_leave_by_date[case.operational_date]:
+            continue
+        if (evaluation := latest.get(case.id)) is not None:
+            effective = attendance_correction_service.overlay(
+                {
+                    "presence_state": evaluation.presence_state,
+                    "first_in_at": evaluation.first_in_at,
+                },
+                adjustments.get(case.id),
+            )
+            if (
+                effective["presence_state"] in {"on_duty", "completed"}
+                and effective["first_in_at"] is not None
+            ):
+                continue
+        excused_case_ids.add(case.id)
     excused = len(excused_case_ids)
     expected = scheduled - excused
     suppressed = not _attendance_is_trustworthy(sync_health)

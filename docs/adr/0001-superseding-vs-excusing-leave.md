@@ -16,11 +16,23 @@ do; the legacy `Unknown` marker follows Annual leave in this timesheet path.
 Covered `Absence` rows are removed, and leave date bounds are inclusive.
 
 The workforce path asks whether an employee's attendance expectation is excused
-for an operational date. It excludes deleted rows and recognizes Approved Sick
-leave, Approved Annual leave, and Pending or Completed National Service. An
-approved unknown request-group type is not Annual leave. It attaches all matching
-leave sources to the automatic verdict and uses National Service, Sick leave,
-then Annual leave as the reason priority when overlaps occur.
+for an operational date. It excludes deleted rows. Filing Duty Resumption closes
+Annual leave without erasing the days already taken: both Approved and Completed
+Annual leave count through the approved end date, excluding the return date
+and later dates. A late return never extends the approved period. An unknown
+request type is not Annual leave. All matching leave sources support the
+automatic verdict; National Service, Sick leave and Annual leave take priority,
+in that order, followed by Duty leave and then other approved full-day leave:
+Compassionate, Administrative, Hajj, Emergency, Others and the legacy Maternity
+and Unpaid leave types. Leave Permit, Passport Release and Duty Resumption
+do not excuse attendance.
+
+A clock-in during any excusing leave counts as Present for that shift. The
+register retains the primary leave label and the actual hours, without a
+lateness, early departure or missing checkout penalty. Without an arrival
+the shift remains excused, even if an exit was recorded. A manual correction
+still takes precedence. This changes attendance only, not the leave paper,
+balance, or superseding of absence dates.
 
 These statements describe verified application behavior. The repository does
 not contain an approved HR or payroll rationale for why Leave Permit participates

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core import leave_lifecycle
@@ -73,19 +73,37 @@ LEAVE_KIND_BY_REASON: dict[str, leave_lifecycle.LeaveKind] = {
 }
 
 
-def _excusing_reason(leave: Leave) -> str | None:
-    """Return the workforce excuse reason for one lifecycle-live leave row.
+@dataclass(frozen=True, slots=True)
+class ExcusingSpan:
+    """Inclusive attendance coverage; the original leave paper stays unchanged."""
 
-    This is intentionally not a status-only rule: lifecycle owns which state is
-    live for each leave kind, and which kinds excuse attendance at all (Leave
-    Permit, Passport Release and Duty Resumption never do).
-    """
+    kind: leave_lifecycle.LeaveKind
+    start_date: date
+    end_date: date
+
+    def covers(self, day: date) -> bool:
+        return self.start_date <= day <= self.end_date
+
+
+def excusing_span(leave: Leave) -> ExcusingSpan | None:
+    """A return can shorten annual leave, never extend it into a late return."""
     kind = leave_lifecycle.excusing_kind(
         leave.leave_type,
         leave.status,
         deleted=leave.deleted_at is not None,
     )
-    return REASON_BY_LEAVE_KIND[kind] if kind is not None else None
+    if kind is None:
+        return None
+    end = leave.end_date
+    if (
+        kind == "annual"
+        and leave.return_date is not None
+        and leave_lifecycle.canonical_status(leave.status) == "Completed"
+    ):
+        if leave.return_date <= leave.start_date:
+            return None
+        end = min(end, leave.return_date - timedelta(days=1))
+    return ExcusingSpan(kind, leave.start_date, end)
 
 
 def _operational_date(starts_at: datetime, ends_at: datetime) -> date:
@@ -124,8 +142,11 @@ def resolve_excusing_leave(
         )
         .order_by(Leave.id)
     ).all()
-    live_rows = [(leave, _excusing_reason(leave)) for leave in rows]
-    excusing_rows = [(leave, reason) for leave, reason in live_rows if reason is not None]
+    excusing_rows = [
+        (leave, REASON_BY_LEAVE_KIND[span.kind])
+        for leave in rows
+        if (span := excusing_span(leave)) is not None and span.covers(operational_date)
+    ]
     if not excusing_rows:
         return None
 
@@ -170,19 +191,16 @@ def summarize_lifecycle_live_leave(
         )
         .order_by(Leave.employee_id, Leave.start_date, Leave.end_date, Leave.id)
     ).all()
-    live_rows = [leave for leave in rows if _excusing_reason(leave) is not None]
-    live_headcount = len(
-        {
-            leave.employee_id
-            for leave in live_rows
-            if leave.start_date <= local_date <= leave.end_date
-        }
-    )
-
+    live_employees: set[str] = set()
     intervals_by_employee: dict[str, list[tuple[date, date]]] = defaultdict(list)
-    for leave in live_rows:
+    for leave in rows:
+        span = excusing_span(leave)
+        if span is None or span.end_date < period_start:
+            continue
+        if span.covers(local_date):
+            live_employees.add(leave.employee_id)
         intervals_by_employee[leave.employee_id].append(
-            (max(leave.start_date, period_start), min(leave.end_date, period_end))
+            (max(span.start_date, period_start), min(span.end_date, period_end))
         )
 
     employee_days = 0
@@ -197,7 +215,7 @@ def summarize_lifecycle_live_leave(
         employee_days += (end - start).days + 1
 
     return LifecycleLiveLeaveSummary(
-        live_headcount=live_headcount,
+        live_headcount=len(live_employees),
         employee_days=employee_days,
     )
 
@@ -211,17 +229,10 @@ def affected_reevaluation_windows(
     amend collapses old and new ranges into one inclusive interval; a rare employee
     reassignment yields one deterministic window per employee instead.
     """
-    affected = [
-        leave
-        for leave in (before, after)
-        if leave is not None and _excusing_reason(leave) is not None
-    ]
-    if not affected:
-        return ()
-
     dates_by_employee: dict[str, list[tuple[date, date]]] = defaultdict(list)
-    for leave in affected:
-        dates_by_employee[leave.employee_id].append((leave.start_date, leave.end_date))
+    for leave in (before, after):
+        if leave is not None and (span := excusing_span(leave)) is not None:
+            dates_by_employee[leave.employee_id].append((span.start_date, span.end_date))
 
     return tuple(
         ReevaluationWindow(
@@ -249,11 +260,12 @@ def enqueue_unreflected_leave_excusals(
     keep a stale verdict.  This finds exactly those cases: evaluated, dated in
     ``[since, until]`` (and starting at or after ``evaluation_start_at``, the
     evaluator's own cutoff), and covered by an excusing leave the latest
-    evaluation does not cite.  The evaluator cites every covering excusing
-    leave, so a rerun after the queue drains enqueues nothing.  A case never
+    evaluation does not cite. Also revisit older excused decisions that
+    already cite both leave and punches, once per case. A case never
     evaluated is left to its normal first evaluation.  Flushes, never commits;
     returns the number of cases queued.
     """
+    from app.services.attendance_evaluation_service import ALGORITHM_VERSION
     from app.services.attendance_queue_service import enqueue_evaluation
 
     if until < since:
@@ -265,10 +277,11 @@ def enqueue_unreflected_leave_excusals(
         Leave.start_date <= until,
         Leave.end_date >= since,
     )
-    excusing: dict[str, list[Leave]] = defaultdict(list)
+    excusing: dict[str, list[tuple[int, ExcusingSpan]]] = defaultdict(list)
     for leave in db.scalars(leave_query):
-        if _excusing_reason(leave) is not None:
-            excusing[leave.employee_id].append(leave)
+        span = excusing_span(leave)
+        if span is not None and span.end_date >= since:
+            excusing[leave.employee_id].append((leave.id, span))
     if not excusing:
         return 0
 
@@ -310,7 +323,17 @@ def enqueue_unreflected_leave_excusals(
         (AttendanceEvaluation.attendance_case_id == latest_revision.c.attendance_case_id)
         & (AttendanceEvaluation.revision == latest_revision.c.revision),
     )
-    latest_by_case = dict(db.execute(latest_evaluations).tuples().all())
+    legacy_excusal_with_punches = and_(
+        AttendanceEvaluation.presence_state == "excused_leave",
+        AttendanceEvaluation.algorithm_version != ALGORITHM_VERSION,
+        AttendanceEvaluation.punch_sources.any(),
+    )
+    latest_by_case = {
+        case_id: (evaluation_id, retry)
+        for case_id, evaluation_id, retry in db.execute(
+            latest_evaluations.add_columns(legacy_excusal_with_punches)
+        ).tuples()
+    }
     cited: dict[int, set[int]] = defaultdict(set)
     for evaluation_id, leave_id in db.execute(
         select(
@@ -326,15 +349,16 @@ def enqueue_unreflected_leave_excusals(
 
     queued = 0
     for case in cases:
-        latest_id = latest_by_case.get(case.id)
-        if latest_id is None:
+        latest = latest_by_case.get(case.id)
+        if latest is None:
             continue
+        latest_id, retry = latest
         covering = {
-            leave.id
-            for leave in excusing.get(case.employee_id, ())
-            if leave.start_date <= case.operational_date <= leave.end_date
+            leave_id
+            for leave_id, span in excusing.get(case.employee_id, ())
+            if span.covers(case.operational_date)
         }
-        if not covering or covering <= cited[latest_id]:
+        if not covering or (not retry and covering <= cited[latest_id]):
             continue
         day_start = datetime.combine(case.operational_date, time.min, tzinfo=_DUBAI)
         enqueue_evaluation(
@@ -355,10 +379,12 @@ __all__ = [
     "LEAVE_KIND_BY_REASON",
     "REASON_BY_LEAVE_KIND",
     "ExcusingLeaveResolution",
+    "ExcusingSpan",
     "LifecycleLiveLeaveSummary",
     "ReevaluationWindow",
     "affected_reevaluation_windows",
     "enqueue_unreflected_leave_excusals",
+    "excusing_span",
     "resolve_excusing_leave",
     "summarize_lifecycle_live_leave",
 ]

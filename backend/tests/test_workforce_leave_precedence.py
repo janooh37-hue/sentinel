@@ -112,6 +112,39 @@ def test_approved_annual_and_born_approved_sick_excuse_but_approved_permit_does_
     assert _resolve(db_session, permit_employee.id, operational_date) is None
 
 
+@pytest.mark.parametrize(
+    ("return_day", "days"), [(None, 3), (7, 0), (8, 1), (9, 2), (10, 3), (12, 3)]
+)
+def test_completed_annual_counts_only_approved_days_before_return(db_session, return_day, days):
+    employee = _employee(db_session, "G-RETURN")
+    start = date(2026, 12, 7)
+    leave = _leave(
+        db_session,
+        employee_id=employee.id,
+        leave_type="Annual - إجازة سنوية",
+        start_date=start,
+        end_date=start + timedelta(days=2),
+        status="Completed",
+    )
+    leave.return_date = start.replace(day=return_day) if return_day else None
+    db_session.flush()
+
+    assert [
+        offset
+        for offset in range(-1, 6)
+        if _resolve(db_session, employee.id, start + timedelta(days=offset))
+    ] == list(range(days))
+    summary = summarize_lifecycle_live_leave(
+        db_session,
+        employee_ids=(employee.id,),
+        local_date=start + timedelta(days=1),
+        period_start=start,
+        period_end=start + timedelta(days=5),
+    )
+    assert summary.employee_days == days
+    assert summary.live_headcount == int(days >= 2)
+
+
 def test_pending_national_service_excuses_but_cancelled_national_service_and_pending_annual_do_not(
     db_session,
 ):
@@ -311,6 +344,8 @@ def test_leave_amendment_reevaluates_the_union_of_old_and_new_operational_dates(
         ("Compassionate Leave", "LEAVE_OTHER"),
         ("Emergency Leave", "LEAVE_OTHER"),
         ("Hajj Leave", "LEAVE_OTHER"),
+        ("Maternity Leave", "LEAVE_OTHER"),
+        ("Unpaid Leave", "LEAVE_OTHER"),
         ("Others", "LEAVE_OTHER"),
         ("Administrative Leave", "LEAVE_OTHER"),
     ],
