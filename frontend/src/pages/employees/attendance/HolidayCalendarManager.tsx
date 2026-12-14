@@ -151,7 +151,16 @@ function CalendarDialog({ currentYear }: { currentYear: number }) {
           </div>
         ) : !data ? <p role="status" className="py-4">{t('common.loading')}</p> : (
           <>
-            <p className="text-muted-foreground">{t('attendance.holidays.rules')} {t('attendance.holidays.verification')}</p>
+            <p className="text-muted-foreground">
+              {t('attendance.holidays.rules')} {t('attendance.holidays.verification')}{' '}
+              <a
+                className="text-primary-text underline underline-offset-2"
+                href={`https://hijri.szgmc.gov.ae/${ar ? '' : 'en/'}knowledge-products?type=2`}
+                target="_blank" rel="noopener noreferrer"
+              >
+                {t('attendance.holidays.almanac')}
+              </a>
+            </p>
             <HolidayAnnouncements key={year} news={data.announcements} />
             {write.isSuccess && <p role="status" className="pt-2 font-medium text-success">{t('attendance.holidays.saved')}</p>}
             {!data.entries.length && <p className="py-6 text-center">{t('attendance.holidays.empty')}</p>}
@@ -186,7 +195,7 @@ function HolidayRow({ entry, date, start }: {
   const edit = t(review ? 'attendance.holidays.review' : 'common.edit')
   const restore = t('attendance.holidays.restore')
   return (
-    <li className="grid min-w-0 items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto]">
+    <li className="grid min-w-0 items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:rtl:grid-cols-[10rem_minmax(0,1fr)_auto]">
       <time dateTime={day} className="font-semibold tabular-nums">{date}</time>
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2">

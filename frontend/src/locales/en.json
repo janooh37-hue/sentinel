@@ -8922,13 +8922,14 @@
       "year": "Calendar year",
       "nextYear": "Next year",
       "rules": "Fixed UAE holidays apply automatically to Official Hours. Confirm lunar dates, including 30 Ramadan if it occurs, before they affect attendance.",
-      "verification": "Use announcements to check dates. You can save without an announcement.",
+      "verification": "You can save dates without waiting for an announcement.",
+      "almanac": "UAE Hijri calendar",
       "source": {
         "official": "Official",
         "statutory": "Fixed by law",
         "manual": "Confirmed manually",
         "estimated": "Estimate · not applied",
-        "conditional": "Conditional · not applied",
+        "conditional": "30 Ramadan · conditional · not applied",
         "removed": "Removed · not applied"
       },
       "empty": "No holidays listed for this year.",
