@@ -147,6 +147,21 @@ beforeEach(() => {
 })
 
 describe('AttendanceTab', () => {
+  it('keeps a public holiday out of punctuality and absence even after the shift ends', async () => {
+    getEmployeeAttendance.mockResolvedValue({
+      days: [day(), day({
+        operational_date: '2026-08-18', shift_code: 'office_day', presence_state: 'off',
+        reason_code: 'OFFICE_PUBLIC_HOLIDAY', punch_count: 0, punches: [], absence_verifiable: true,
+      })],
+    })
+    renderTab()
+    const cell = await screen.findByRole('button', { name: /2026-08-18.*Public holiday/ })
+    expect(cell).toHaveAttribute('data-outcome', 'off')
+    expect(screen.getByTestId('attendance-kpi-punctuality')).toHaveTextContent('1/1')
+    expect(screen.getByTestId('attendance-kpi-absent')).toHaveTextContent('0')
+    await userEvent.click(cell)
+    expect(screen.queryByTestId('attendance-day-absence')).not.toBeInTheDocument()
+  })
   it('uses the corrected In and Out without changing raw punches', async () => {
     getEmployeeAttendance.mockResolvedValue({
       employee_id: 'G-9001', from_date: '2026-08-01', to_date: '2026-08-31',

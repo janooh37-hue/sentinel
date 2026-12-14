@@ -40,6 +40,7 @@ import {
   inAt,
   isAttendanceShift,
   isExcused,
+  isOfficeHoliday,
   isOnSiteNow,
   isUnpaired,
   minutesPastGrace,
@@ -303,6 +304,7 @@ function AttendanceTabContent({
     let lateMinutes = 0
     let worked = 0
     for (const day of days) {
+      if (isOfficeHoliday(day)) continue
       const outcome = rowState(day, { now })
       if (isExcused(outcome) || outcome === 'pending') continue
       judged += 1
@@ -533,9 +535,11 @@ function AttendanceTabContent({
                 const iso = `${bounds.from.slice(0, 8)}${String(dayNumber).padStart(2, '0')}`
                 const entries = byDate.get(iso) ?? []
                 const seen = sightings.get(iso)
-                const judged = worstOutcome(entries, judgedAt)
+                const holiday = entries.some(isOfficeHoliday)
+                const duties = holiday ? entries.filter((day) => !isOfficeHoliday(day)) : entries
+                const judged = worstOutcome(duties, judgedAt)
                 const outcome: DayOutcome = judged ?? (seen ? 'seen' : 'off')
-                const details = entries.map((day) => {
+                const details = duties.map((day) => {
                   const state = rowState(day, { now: judgedAt })
                   const departure = outAt(day)
                   const onSite = isOnSiteNow(day, { now: judgedAt })
@@ -555,7 +559,7 @@ function AttendanceTabContent({
                   ).join(' · ')
                   : seen
                     ? `${t('attendance.tab.seenOnly')} · ${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)} · ${t('attendance.tab.lastSeen')} ${siteTime(seen.last_seen_at)} · ${t('attendance.hours.total')} —`
-                    : t('attendance.state.off')
+                    : holiday ? '' : t('attendance.state.off')
                 return (
                   <button
                     key={iso}
@@ -563,7 +567,7 @@ function AttendanceTabContent({
                     data-testid="attendance-month-cell"
                     data-outcome={outcome}
                     aria-pressed={selected === iso}
-                    aria-label={`${iso} · ${description}`}
+                    aria-label={[iso, holiday && t('attendance.review.reasons.office_public_holiday'), description].filter(Boolean).join(' · ')}
                     disabled={entries.length === 0 && seen === undefined}
                     onClick={() => setSelected(iso)}
                     className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center rounded-xl border p-1 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:block md:min-h-[90px] md:p-2 ${CELL[outcome]} ${
@@ -578,6 +582,11 @@ function AttendanceTabContent({
                         <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-info md:hidden" />
                       )}
                     </span>
+                    {holiday && (
+                      <span className="mt-1 block w-full text-center text-[0.65em] font-semibold text-primary wrap-anywhere md:text-start">
+                        {t('attendance.review.reasons.office_public_holiday')}
+                      </span>
+                    )}
                     <span className="hidden md:block">
                       {details.map(({ day, label, firstIn, finalOut, early, total, live }) => (
                         <span key={day.case_id ?? day.shift_code} className="mt-1 block text-[0.68em]">
@@ -596,7 +605,7 @@ function AttendanceTabContent({
                           </span>
                         </span>
                       ))}
-                      {details.length === 0 && (
+                      {details.length === 0 && (!holiday || seen) && (
                         <span className="mt-1 block text-[0.68em] font-semibold">
                           {seen ? (
                             <>
@@ -651,7 +660,7 @@ function AttendanceTabContent({
         </p>
       )}
 
-      {!selectedDays && selectedSighting && <SeenOnlyDay day={selectedSighting} />}
+      {(!selectedDays || selectedDays.every(isOfficeHoliday)) && selectedSighting && <SeenOnlyDay day={selectedSighting} />}
     </div>
   )
 }
@@ -751,6 +760,15 @@ function DayTimeline({ day, now, correctionTarget }: {
   correctionTarget: CorrectionTarget | null
 }): React.JSX.Element {
   const { t } = useTranslation()
+  if (isOfficeHoliday(day)) {
+    return (
+      <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3 text-sm">
+        <bdi dir="ltr">{day.operational_date}</bdi>
+        <strong>{t('attendance.review.reasons.office_public_holiday')}</strong>
+        {correctionTarget && <CorrectAttendanceButton target={correctionTarget} variant="text" />}
+      </section>
+    )
+  }
   const state = rowState(day, { now })
   // Evaluated and corrected times are authoritative. Raw evidence can include
   // an out-only punch (or a punch belonging to another shift).

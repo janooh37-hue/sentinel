@@ -66,6 +66,7 @@ const GLYPH: Record<PaperState, ReactNode> = {
     </>
   ),
   pending: <circle cx="6" cy="6" r="4.6" strokeDasharray="1.6 1.6" />,
+  holiday: <path d="M6 1 7.5 4.3 11 4.7 8.4 7.1 9.1 10.6 6 8.8 2.9 10.6 3.6 7.1 1 4.7 4.5 4.3Z" />,
   rest: <path d="M3 6h6" />,
   withheld: (
     <>
@@ -111,7 +112,9 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
   const exceptions = exceptionCases(days)
   const letter = (code: string | null): string =>
     code ? t(`statementPrint.paper.shiftLetter.${code}`, { defaultValue: code.slice(0, 1).toUpperCase() }) : ''
-  const stateLabel = (state: PaperState): string => t(`statementPrint.paper.state.${state}`)
+  const stateLabel = (state: PaperState): string => state === 'holiday'
+    ? t('attendance.review.reasons.office_public_holiday')
+    : t(`statementPrint.paper.state.${state}`)
   const verdict = (c: PaperCase | null): ReactNode => (
     <>
       <Glyph state={c?.state ?? 'rest'} />
@@ -228,7 +231,7 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
                   </div>
                 )
               }
-              return <CalendarCell key={date} day={day} dn={dn} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
+              return <CalendarCell key={date} day={day} dn={dn} label={stateLabel(day.state)} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
             })}
           </div>
         </section>,
@@ -238,10 +241,13 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
 
   if (settings.calendar || settings.daily) {
     const codes = [...shiftWindows.keys()]
+    const legend = [...LEGEND_STATES]
+    if (days.some((day) => day.cases.some((c) => c.state === 'holiday'))) legend.push('holiday')
+    if (leaveHidden) legend.push('withheld')
     blocks.push(
       <section className="st-leg" key="legend">
         <h3>{t('statementPrint.paper.legend')}</h3>
-        {(leaveHidden ? [...LEGEND_STATES, 'withheld' as const] : LEGEND_STATES).map((state) => (
+        {legend.map((state) => (
           <div key={state}>
             <Glyph state={state} />
             {stateLabel(state)}
@@ -398,11 +404,13 @@ function Pair({ k, v }: { k: string; v: ReactNode }): React.JSX.Element {
 function CalendarCell({
   day,
   dn,
+  label,
   letter,
   punches,
   liveLabel,
 }: {
   liveLabel: string
+  label: string
   day: PaperDay
   dn: ReactNode
   letter: (code: string | null) => string
@@ -417,7 +425,7 @@ function CalendarCell({
     <div className={`c s-${s}`} data-testid="calendar-day" data-state={s}>
       {dn}
       <span className="sh">{letters.length > 0 ? letters.join(' ') : ''}</span>
-      <span className="gx">
+      <span className="gx" role="img" aria-label={label}>
         <Glyph state={s} />
       </span>
       {punches && first && (

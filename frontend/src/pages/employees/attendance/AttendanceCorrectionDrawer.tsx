@@ -301,8 +301,10 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                     items={[
                       [t('attendance.review.assignment'), `${display(attendanceCase.duty_unit_snapshot)} / ${display(attendanceCase.duty_post_snapshot)}`],
                       [t('attendance.review.department'), attendanceCase.department_snapshot],
-                      [t('attendance.review.crew'), attendanceCase.crew_name_snapshot ?? attendanceCase.crew_code_snapshot],
-                      [t('attendance.review.shift'), attendanceCase.shift_code_snapshot],
+                      [t('attendance.review.crew'), attendanceCase.crew_code_snapshot === 'office' && attendanceCase.crew_name_snapshot === 'Official Hours'
+                        ? t('attendance.shift.office_day')
+                        : attendanceCase.crew_name_snapshot ?? attendanceCase.crew_code_snapshot],
+                      [t('attendance.review.shift'), t(`attendance.shift.${attendanceCase.shift_code_snapshot}`, { defaultValue: attendanceCase.shift_code_snapshot })],
                       [t('attendance.review.scheduledWindow'), `${attendanceCase.scheduled_start_at} — ${attendanceCase.scheduled_end_at}`],
                       [t('attendance.review.effectiveResult'), codeLabel('presence', attendanceCase.effective?.presence_state as string | undefined)],
                       [t('attendance.review.reason'), codeLabel('reasons', attendanceCase.effective?.reason_code as string | undefined)],

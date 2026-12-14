@@ -10053,6 +10053,7 @@
         "late": "متأخر"
       },
       "reasons": {
+        "office_public_holiday": "عطلة رسمية",
         "punch_out_recorded": "تم تسجيل الخروج",
         "no_in_after_threshold": "لم يُسجّل دخول حتى نهاية الوردية",
         "scheduled_before_absence_boundary": "بانتظار نهاية الوردية",

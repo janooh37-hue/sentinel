@@ -163,7 +163,7 @@ def _validate_window(starts_at: datetime, ends_at: datetime | None, *, label: st
         raise ValueError(f"{label} effective window must be half-open and non-empty")
 
 
-def _is_shift_boundary(db: Session, value: datetime, timezone: str = "Asia/Dubai") -> bool:
+def is_shift_boundary(db: Session, value: datetime, timezone: str = "Asia/Dubai") -> bool:
     local = _utc_aware(value).astimezone(ZoneInfo(timezone))
     if local.second or local.microsecond:
         return False
@@ -310,8 +310,8 @@ def _validate_schedule_alignment(
     effective_from: datetime,
     effective_to: datetime | None,
 ) -> None:
-    if not _is_shift_boundary(db, effective_from, pattern.timezone) or (
-        effective_to is not None and not _is_shift_boundary(db, effective_to, pattern.timezone)
+    if not is_shift_boundary(db, effective_from, pattern.timezone) or (
+        effective_to is not None and not is_shift_boundary(db, effective_to, pattern.timezone)
     ):
         raise ValueError("schedule effective boundaries must be Dubai shift boundaries")
     offset_zero_steps = [
@@ -742,9 +742,7 @@ def create_crew_membership(
     starts = _utc_naive(effective_from)
     ends = _utc_naive(effective_to) if effective_to is not None else None
     _validate_window(starts, ends, label="membership")
-    if not _is_shift_boundary(db, starts) or (
-        ends is not None and not _is_shift_boundary(db, ends)
-    ):
+    if not is_shift_boundary(db, starts) or (ends is not None and not is_shift_boundary(db, ends)):
         raise ValueError("membership changes must use Dubai shift boundaries")
     existing = list(
         db.scalars(select(WorkCrewMembership).where(WorkCrewMembership.employee_id == employee_id))
@@ -809,7 +807,7 @@ def end_crew_membership(
     employee_in_scope(db, scope=scope, employee_id=membership.employee_id)
     require_if_match(if_match, row_etag(membership))
     boundary = _utc_naive(effective_to)
-    if boundary <= membership.effective_from or not _is_shift_boundary(db, boundary):
+    if boundary <= membership.effective_from or not is_shift_boundary(db, boundary):
         raise ValueError("membership end must be a later Dubai shift boundary")
     if membership.effective_to is not None and boundary > membership.effective_to:
         raise ValueError("membership is already closed earlier")
@@ -1521,6 +1519,14 @@ def resolve_assignment(db: Session, *, employee_id: str, at: datetime) -> Assign
     if phase is None:
         return AssignmentResolution("off", None, "CREW_SCHEDULE_OFF")
     starts_at, ends_at, shift = phase
+    from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday
+    from app.services.workforce_seed_service import SHIFT_OFFICE
+
+    if shift.code == SHIFT_OFFICE:
+        day = _utc_aware(starts_at).astimezone(ZoneInfo(pattern.timezone)).date()
+        crew = db.get(WorkCrew, membership.crew_id)
+        if crew is not None and is_office_holiday(day, shift.code, crew.code):
+            return AssignmentResolution("off", None, HOLIDAY_REASON)
     occurrence = db.scalar(
         select(WorkShiftOccurrence).where(
             WorkShiftOccurrence.crew_id == membership.crew_id,
@@ -1548,6 +1554,7 @@ __all__ = [
     "crew_schedule_collection_etag",
     "end_crew_membership",
     "generate_occurrences",
+    "is_shift_boundary",
     "reconcile_duty_crew_membership",
     "replace_crew_schedule",
     "resolve_assignment",

@@ -70,6 +70,7 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
+from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday
 from app.services.workforce_access_service import (
     allows_hierarchy,
     employee_in_scope,
@@ -97,7 +98,7 @@ class _RegisterCase(NamedTuple):
     presence_state: str | None
     reason_code: str | None
     recorded_absence_verifiable: bool | None
-    crew_code_snapshot: str | None = None
+    crew_code_snapshot: str | None
     first_in_at: datetime | None = None
     final_out_at: datetime | None = None
     early_exit_minutes: int | None = None
@@ -107,6 +108,32 @@ class _RegisterCase(NamedTuple):
 type EffectiveAttendanceRow = tuple[_RegisterCase, JudgedRow, dict[str, Any] | None]
 type _CaseWindow = AttendanceCase | _RegisterCase
 type _RegisterPunchEvidence = tuple[list[datetime], dict[int, int], dict[int, str] | None]
+
+
+def _holiday_rest(case: _CaseWindow, status: str | None) -> bool:
+    """Apply the current calendar even to cases created before a closure was known."""
+    return (
+        case.shift_occurrence_id is not None
+        and is_office_holiday(
+            case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
+        )
+        and status in (None, "scheduled", "absent", "unknown", "off")
+    )
+
+
+def holiday_without_duty(
+    case: AttendanceCase,
+    evaluation: AttendanceEvaluation | None,
+    adjustment: AttendanceAdjustment | None,
+) -> bool:
+    return (
+        adjustment is None
+        and _holiday_rest(case, evaluation.presence_state if evaluation else None)
+        and (
+            evaluation is None
+            or (evaluation.first_in_at is None and evaluation.final_out_at is None)
+        )
+    )
 
 
 def _latest_evaluations(db: Session, case_ids: list[int]) -> dict[int, AttendanceEvaluation]:
@@ -274,7 +301,7 @@ def list_exceptions(
             policy=policies[case.id],
             source=sources.get(case.employee_id),
         )
-        if effective is None:
+        if effective is None or (adjustment is None and effective["reason_code"] == HOLIDAY_REASON):
             continue
         if presence and effective["presence_state"] != presence:
             continue
@@ -381,7 +408,7 @@ def _absence_sources(
             for case in cases
             if case.id not in adjustments
             and (evaluation := latest.get(case.id)) is not None
-            and evaluation.presence_state == "absent"
+            and (evaluation.presence_state == "absent" or evaluation.reason_code == HOLIDAY_REASON)
             and not freshness_covers_end(case.scheduled_end_at, evaluation.sync_fresh_through)
         },
     )
@@ -732,6 +759,7 @@ def _compact_register_cases(
         state,
         reason,
         recorded_absence_verifiable,
+        crew,
     ) in _sqlite_register_rows(db, query):
         # Most people on a shift share the same exact captured times.
         key = day, begins, ends
@@ -756,6 +784,7 @@ def _compact_register_cases(
             state,
             reason,
             recorded_absence_verifiable,
+            crew,
         )
         if by_slot is not None:
             by_slot[key].append(case)
@@ -816,9 +845,13 @@ def _register_cases(
             AttendanceEvaluation.presence_state,
             AttendanceEvaluation.reason_code,
             and_(
-                AttendanceEvaluation.presence_state == "absent",
+                or_(
+                    AttendanceEvaluation.presence_state == "absent",
+                    AttendanceEvaluation.reason_code == HOLIDAY_REASON,
+                ),
                 AttendanceEvaluation.sync_fresh_through >= AttendanceCase.scheduled_end_at,
             ),
+            AttendanceCase.crew_code_snapshot,
         )
         .select_from(AttendanceCase)
         .outerjoin(AttendanceEvaluation, AttendanceEvaluation.id == latest_id)
@@ -839,7 +872,6 @@ def _register_cases(
     if include_day_fields:
         query = (
             query.add_columns(
-                AttendanceCase.crew_code_snapshot,
                 AttendanceEvaluation.first_in_at,
                 AttendanceEvaluation.final_out_at,
                 AttendanceEvaluation.early_exit_minutes,
@@ -1091,6 +1123,18 @@ def _project_register(
         count = 0
         if window is not None and (punches := evidence.get(case.employee_id)) is not None:
             first_at, last_at, arrival, count = _register_punch_bounds(case.id, punches, window)
+        if not corrected:
+            if (
+                count == 0
+                and _holiday_rest(case, status)
+                and first_in is None
+                and final_out is None
+            ):
+                # Like a weekend, not a scheduled duty in the register or either statistics period.
+                continue
+            if reason == HOLIDAY_REASON:
+                # A later punch or a withdrawn closure supersedes a stored day off.
+                status, reason = (None, None) if count else ("absent", "NO_IN_AFTER_THRESHOLD")
         person = people.get(case.employee_id)
         # Preserve a proven historical absence if the current provider mapping
         # has changed. A legacy revision whose source stopped early is not proof.
@@ -1474,9 +1518,16 @@ def employee_attendance_range(
         evaluation = latest.get(case.id)
         verifiable = _absence_verifiable(case, absence_due, fresh_through) or (
             evaluation is not None
-            and evaluation.presence_state == "absent"
+            and (evaluation.presence_state == "absent" or evaluation.reason_code == HOLIDAY_REASON)
             and freshness_covers_end(case.scheduled_end_at, evaluation.sync_fresh_through)
         )
+        case_punch_rows = punch_rows.get(case.id, [])
+        arrival, count = _arrival_evidence(case, case_punch_rows)
+        if count == 0 and holiday_without_duty(case, evaluation, adjustment):
+            status, reason = "off", HOLIDAY_REASON
+            absence_due, verifiable = None, False
+        elif not corrected and reason == HOLIDAY_REASON:
+            status, reason = (None, None) if count else ("absent", "NO_IN_AFTER_THRESHOLD")
         if verifiable:
             absence_due = case.scheduled_end_at
         if not corrected and status == "absent":
@@ -1485,8 +1536,6 @@ def employee_attendance_range(
             )
             if override is not None:
                 status, reason = override
-        case_punch_rows = punch_rows.get(case.id, [])
-        arrival, count = _arrival_evidence(case, case_punch_rows)
         punches = [
             {"occurred_at": punch.occurred_at, "device_name": punch.device_name}
             for punch, _assignment_case_id in case_punch_rows
@@ -1523,7 +1572,9 @@ def employee_attendance_range(
                 "grace_minutes": policy.grace_minutes if policy is not None else None,
                 "absence_due_at": absence_due,
                 "absence_verifiable": verifiable,
-                "judgment_due_at": _judgment_due_at(case, policy),
+                "judgment_due_at": None
+                if not corrected and reason == HOLIDAY_REASON
+                else _judgment_due_at(case, policy),
                 "punches": punches,
             }
         )
@@ -1572,6 +1623,18 @@ def effective_evaluation_values(
     policy: WorkAttendancePolicy | None,
     source: PunchSource | None,
 ) -> dict[str, Any] | None:
+    if holiday_without_duty(case, evaluation, adjustment):
+        return {
+            **(_evaluation_read(evaluation) if evaluation else {}),
+            "presence_state": "off",
+            "reason_code": HOLIDAY_REASON,
+            "first_in_at": None,
+            "latest_in_at": None,
+            "final_out_at": None,
+            "late_minutes": None,
+            "early_exit_minutes": None,
+            "missing_checkout": False,
+        }
     if evaluation is None:
         return None
     effective = attendance_correction_service.overlay(_evaluation_read(evaluation), adjustment)
@@ -1581,7 +1644,9 @@ def effective_evaluation_values(
         # A full correction starts from these values. Like the register, it takes a raw
         # offset, not the already-discounted minutes in the automatic audit revision.
         effective["late_minutes"] = arrival_minutes(case.scheduled_start_at, evaluation.first_in_at)
-    if evaluation.presence_state == "absent":
+    if evaluation.reason_code == HOLIDAY_REASON:
+        effective.update(presence_state="absent", reason_code="NO_IN_AFTER_THRESHOLD")
+    if effective["presence_state"] == "absent":
         override = automatic_absence_override(
             case.scheduled_end_at,
             now=now,
@@ -1733,7 +1798,9 @@ def get_attendance_case_snapshot(
     policy = attendance_policy.policy_for_case(db, case)
     source = (
         verified_punch_sources(db, {case.employee_id}).get(case.employee_id)
-        if latest and latest.presence_state == "absent" and active is None
+        if latest
+        and (latest.presence_state == "absent" or latest.reason_code == HOLIDAY_REASON)
+        and active is None
         else None
     )
     effective = effective_evaluation_values(
@@ -2071,7 +2138,7 @@ def preview_crew_schedule(
         scope,
         message="Organization workforce scope is required for crew and anchor changes.",
     )
-    crew_detail(db, crew_id=crew_id)
+    crew, _ = crew_detail(db, crew_id=crew_id)
 
     anchor = _as_utc_naive(anchor_at)
     starts = _as_utc_naive(effective_from)
@@ -2104,13 +2171,7 @@ def preview_crew_schedule(
         )
         return {"crew_id": crew_id, "occurrences": [], "conflicts": conflicts}
 
-    local_start = _as_utc_aware(starts).astimezone(ZoneInfo(pattern.timezone))
-    if (
-        local_start.hour not in {4, 12, 20}
-        or local_start.minute != 0
-        or local_start.second != 0
-        or local_start.microsecond != 0
-    ):
+    if not workforce_schedule_service.is_shift_boundary(db, starts, pattern.timezone):
         conflicts.append(
             _preview_conflict(
                 "WORKFORCE_SCHEDULE_BOUNDARY_INVALID",
@@ -2214,6 +2275,8 @@ def preview_crew_schedule(
             local_occurrence_start = _as_utc_aware(occurrence_start).astimezone(
                 ZoneInfo(pattern.timezone)
             )
+            if is_office_holiday(local_occurrence_start.date(), definition.code, crew.code):
+                continue
             occurrences.append(
                 {
                     "crew_id": crew_id,

@@ -19,6 +19,11 @@ import { ENDED_SERVICE, UNASSIGNED } from '@/lib/dutyUnits'
 
 export type AttendanceRow = AttendanceDayRow
 
+/** Holiday cases retain a punch window but are not duties or leave. */
+export function isOfficeHoliday(day: Pick<AttendanceRow, 'presence_state' | 'reason_code' | 'corrected'>): boolean {
+  return !day.corrected && day.presence_state === 'off' && day.reason_code === 'OFFICE_PUBLIC_HOLIDAY'
+}
+
 /** A missing punch is a gap in the record, not an arrival verdict. */
 export type RowState =
   | 'verified'

@@ -20,6 +20,15 @@ function day(overrides: Partial<EmployeeAttendanceDay> = {}): EmployeeAttendance
   }
 }
 
+it('prints a public holiday without counting it as a duty, exception or leave', () => {
+  const days = paperDays([
+    day({ presence_state: 'off', reason_code: 'OFFICE_PUBLIC_HOLIDAY', leave_kind: null, shift_code: 'office_day' }),
+  ], '2026-11-17', '2026-11-17', NOW, false)
+  expect(days[0].state).toBe('holiday')
+  expect(attendanceStats(days)).toMatchObject({ scheduled: 0, absent: 0, leaveDays: 0, restDays: 1, punctuality: null })
+  expect(exceptionCases(days)).toEqual([])
+})
+
 describe('National Service on attendance paper', () => {
   it('counts National Service and other leave as excused days, not scheduled or absent shifts', () => {
     const days = paperDays([

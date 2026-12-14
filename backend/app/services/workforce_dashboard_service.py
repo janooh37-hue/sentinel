@@ -55,6 +55,7 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
+from app.services.office_holidays import is_office_holiday
 from app.services.workforce_scope_service import normalize_scope_value, scope_allows
 from app.services.workforce_seed_service import OFFICE_CREW_CODE
 
@@ -335,6 +336,13 @@ def _case_metrics(
         if adjustments is not None
         else attendance_correction_service.active_corrections(db, (case.id for case in cases))
     )
+    cases = [
+        case
+        for case in cases
+        if not workforce_read_service.holiday_without_duty(
+            case, latest.get(case.id), adjustments.get(case.id)
+        )
+    ]
     excluded_case_ids = _queued_case_ids(db, cases) | {
         case.id for case in cases if case.id not in latest
     }
@@ -727,18 +735,29 @@ def _next_shift(
         memberships_by_crew[membership.crew_id].append(membership)
     if not memberships_by_crew:
         return empty
-    occurrences = list(
-        db.scalars(
-            select(WorkShiftOccurrence)
-            .where(WorkShiftOccurrence.starts_at > as_of_naive)
-            .order_by(WorkShiftOccurrence.starts_at, WorkShiftOccurrence.id)
-            .limit(256)
+    upcoming = db.execute(
+        select(WorkShiftOccurrence, WorkShiftDefinition.code, WorkCrew.code)
+        .join(
+            WorkShiftDefinition, WorkShiftDefinition.id == WorkShiftOccurrence.shift_definition_id
         )
+        .join(WorkCrew, WorkCrew.id == WorkShiftOccurrence.crew_id)
+        .where(
+            WorkShiftOccurrence.starts_at > as_of_naive,
+            WorkShiftOccurrence.crew_id.in_(memberships_by_crew),
+        )
+        .order_by(WorkShiftOccurrence.starts_at, WorkShiftOccurrence.id)
+        .limit(256)
     )
-    for start_at, simultaneous in groupby(occurrences, key=lambda row: row.starts_at):
+    occurrences = (
+        (row, shift)
+        for row, shift, crew in upcoming
+        if not is_office_holiday(row.operational_date, shift, crew)
+    )
+    for start_at, simultaneous in groupby(occurrences, key=lambda item: item[0].starts_at):
         group: list[WorkShiftOccurrence] = []
         scheduled_ids: set[str] = set()
-        for occurrence in simultaneous:
+        shift_codes: set[str] = set()
+        for occurrence, shift in simultaneous:
             in_scope = False
             for membership in memberships_by_crew.get(occurrence.crew_id, ()):
                 if _membership_covers(membership, occurrence):
@@ -746,6 +765,7 @@ def _next_shift(
                     in_scope = True
             if in_scope:
                 group.append(occurrence)
+                shift_codes.add(shift)
         if not group:
             continue
 
@@ -753,17 +773,10 @@ def _next_shift(
             db,
             operational_date=group[0].operational_date,
         )
-        shift_codes = sorted(
-            db.scalars(
-                select(WorkShiftDefinition.code).where(
-                    WorkShiftDefinition.id.in_({row.shift_definition_id for row in group})
-                )
-            )
-        )
         return {
             "starts_at": start_at,
             "ends_at": max(row.ends_at for row in group),
-            "shift_code": ", ".join(shift_codes) or None,
+            "shift_code": ", ".join(sorted(shift_codes)) or None,
             "crews": _crew_entries(db, group),
             "scheduled": len(scheduled_ids),
             "expected": sum(employee_id not in leave_by_employee for employee_id in scheduled_ids),
@@ -876,7 +889,7 @@ def get_workforce_snapshot(
         latest=latest,
         adjustments=adjustments,
     )
-    if cases:
+    if metrics["scheduled"]:
         value["current_shift"].update(
             metrics,
             starts_at=min(case.scheduled_start_at for case in cases),

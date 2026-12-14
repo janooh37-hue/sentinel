@@ -9231,6 +9231,7 @@
         "late": "Late"
       },
       "reasons": {
+        "office_public_holiday": "Public holiday",
         "punch_out_recorded": "Exit recorded",
         "no_in_after_threshold": "No arrival by shift end",
         "scheduled_before_absence_boundary": "Waiting for shift end",

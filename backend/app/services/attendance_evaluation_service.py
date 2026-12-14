@@ -45,6 +45,7 @@ from app.db.workforce_models import (
 )
 from app.schemas.employee import WORKING_STATUSES
 from app.services import attendance_policy, attendance_profile_service
+from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
 
 # v6 also scores a confirmed early departure before the checkout window closes.
@@ -249,6 +250,17 @@ def _derive_result(
     # evaluation.  Punches remain linked as immutable context for the revision.
     if leave_reason is not None:
         result.update(presence_state="excused_leave", reason_code=leave_reason)
+        return result
+    # Keep the case as a punch allocation window even on an office closure.
+    # Explicit duty overrides, actual work and leave retain their own evidence.
+    if (
+        not punches
+        and case.shift_occurrence_id is not None
+        and is_office_holiday(
+            case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
+        )
+    ):
+        result.update(presence_state="off", reason_code=HOLIDAY_REASON)
         return result
     if case.employee_status_snapshot.lower() not in _WORKING_EMPLOYEE_STATUSES:
         result.update(presence_state="unknown", reason_code="EMPLOYMENT_STATUS_UNKNOWN")
