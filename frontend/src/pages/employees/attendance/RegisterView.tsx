@@ -175,6 +175,7 @@ export function RegisterView({
                         onSite,
                         hasOut: departure !== null,
                         leaveLabel: row.leave_label,
+                        reasonCode: row.reason_code,
                         holiday: holidayLabel(t, i18n.language, row.holiday_name),
                         corrected: row.corrected,
                       })

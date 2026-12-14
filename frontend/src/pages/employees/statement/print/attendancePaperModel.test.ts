@@ -50,6 +50,18 @@ describe('National Service on attendance paper', () => {
     expect(attendanceStats(days)).toMatchObject({ scheduled: 1, onTime: 1, absent: 0, punctuality: 100 })
   })
 
+  it('counts work during National Service as present, with or without leave access', () => {
+    for (const allowed of [true, false]) {
+      const days = paperDays([day({
+        presence_state: 'completed', leave_kind: null, leave_label: 'National Service',
+        reason_code: 'PUNCH_ON_DAY_OFF', punch_count: 2,
+        first_in_at: '2026-11-17T08:00:00+04:00', final_out_at: '2026-11-17T16:00:00+04:00',
+      })], '2026-11-17', '2026-11-17', NOW, allowed)
+      expect(days[0].cases[0].workedLeave).toBe(allowed ? 'National Service' : null)
+      expect(attendanceStats(days)).toMatchObject({ onTime: 1, scheduled: 1, leaveDays: 0, workedMinutes: 480 })
+    }
+  })
+
   it('lists confirmed early departures without counting them as late arrivals', () => {
     const days = paperDays([day({
       presence_state: 'completed', leave_kind: null, punch_count: 2,

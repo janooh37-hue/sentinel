@@ -712,13 +712,16 @@ class EmployeeAttendanceRangeRead(BaseModel):
     holiday_announcements: list[HolidayAnnouncementRead] = Field(default_factory=list)
 
 
-class EmployeeAttendanceHistoryDayRead(ORMBase):
-    """One local calendar day of provider punches, with no verdict attached.
+class EmployeeHistoryPunchRead(ORMBase):
+    """One device transaction. Never infer a direction from its position."""
 
-    ``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:
-    this build reports no punch direction, and days before the roster existed
-    have no shift to judge them against.
-    """
+    occurred_at: datetime
+    direction: Literal["in", "out", "unknown"]
+    device_name: str | None = None
+
+
+class EmployeeAttendanceHistoryDayRead(ORMBase):
+    """Calendar sightings, not a check-in pair. Detail includes every transaction."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -727,20 +730,17 @@ class EmployeeAttendanceHistoryDayRead(ORMBase):
     last_seen_at: datetime
     punch_count: int = Field(ge=1)
     devices: list[str] = Field(default_factory=list)
+    punches: list[EmployeeHistoryPunchRead] | None = None
 
 
 class EmployeeAttendanceHistoryRead(BaseModel):
-    """Provider-held punch history, read on request and never stored here.
-
-    ``linked`` is false when the employee has no verified provider identity, in
-    which case there is nothing to ask the provider for. ``truncated`` says the
-    bounded read stopped before the range was exhausted.
-    """
+    """Verified device evidence. Partial reads retain all available transactions."""
 
     model_config = ConfigDict(extra="forbid")
 
     employee_id: str
-    provider_code: str
+    provider_code: str | None
+    provider_unavailable: bool = False
     external_employee_code: str | None = None
     from_date: date
     to_date: date

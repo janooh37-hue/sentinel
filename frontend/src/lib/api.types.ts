@@ -8322,12 +8322,7 @@ export interface paths {
         };
         /**
          * Get Employee Attendance History
-         * @description One employee's punch history, read from the provider on request.
-         *
-         *     The provider owns years the roster does not cover, so this answers "when was
-         *     this person seen" without importing anything and without pretending the days
-         *     before the schedule existed can be judged. Same two doors as
-         *     ``get_employee_attendance``, plus the caller's resolved scope.
+         * @description Calendar sightings, optionally including each scan. No shift verdicts.
          */
         get: operations["get_employee_attendance_history_api_v1_workforce_employees__employee_id__attendance_history_get"];
         put?: never;
@@ -14200,11 +14195,7 @@ export interface components {
         };
         /**
          * EmployeeAttendanceHistoryDayRead
-         * @description One local calendar day of provider punches, with no verdict attached.
-         *
-         *     ``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:
-         *     this build reports no punch direction, and days before the roster existed
-         *     have no shift to judge them against.
+         * @description Calendar sightings, not a check-in pair. Detail includes every transaction.
          */
         EmployeeAttendanceHistoryDayRead: {
             /**
@@ -14226,20 +14217,23 @@ export interface components {
             punch_count: number;
             /** Devices */
             devices?: string[];
+            /** Punches */
+            punches?: components["schemas"]["EmployeeHistoryPunchRead"][] | null;
         };
         /**
          * EmployeeAttendanceHistoryRead
-         * @description Provider-held punch history, read on request and never stored here.
-         *
-         *     ``linked`` is false when the employee has no verified provider identity, in
-         *     which case there is nothing to ask the provider for. ``truncated`` says the
-         *     bounded read stopped before the range was exhausted.
+         * @description Verified device evidence. Partial reads retain all available transactions.
          */
         EmployeeAttendanceHistoryRead: {
             /** Employee Id */
             employee_id: string;
             /** Provider Code */
-            provider_code: string;
+            provider_code: string | null;
+            /**
+             * Provider Unavailable
+             * @default false
+             */
+            provider_unavailable: boolean;
             /** External Employee Code */
             external_employee_code?: string | null;
             /**
@@ -14396,6 +14390,24 @@ export interface components {
             /** Missing Fields */
             missing_fields: string[];
             completeness: components["schemas"]["CompletenessRead"];
+        };
+        /**
+         * EmployeeHistoryPunchRead
+         * @description One device transaction. Never infer a direction from its position.
+         */
+        EmployeeHistoryPunchRead: {
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out" | "unknown";
+            /** Device Name */
+            device_name?: string | null;
         };
         /** EmployeeIdChangeImpactRead */
         EmployeeIdChangeImpactRead: {
@@ -41729,6 +41741,7 @@ export interface operations {
             query: {
                 from_date: string;
                 to_date: string;
+                detail?: boolean;
             };
             header?: never;
             path: {

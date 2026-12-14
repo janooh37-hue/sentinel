@@ -814,7 +814,7 @@ function RosterRow({
       </td>
       <td className={`${cell(10)} ${TONE[state]} ${needsDecision(state) ? 'font-bold' : ''}`}>
         {attendanceStatusLabel(t, state, {
-          leaveLabel: row.leave_label, corrected: row.corrected, holiday: holidayLabel(t, i18n.language, row.holiday_name),
+          leaveLabel: row.leave_label, reasonCode: row.reason_code, corrected: row.corrected, holiday: holidayLabel(t, i18n.language, row.holiday_name),
         })}
       </td>
     </tr>
@@ -835,8 +835,8 @@ function PersonRow({
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
   const past = minutesPastGrace(row, input)
   const holiday = holidayLabel(t, i18n.language, row.holiday_name)
-  const verdict = isExcused(state)
-    ? attendanceStatusLabel(t, state, { leaveLabel: row.leave_label, corrected: row.corrected })
+  const verdict = isExcused(state) || (row.reason_code === 'PUNCH_ON_DAY_OFF' && row.leave_label)
+    ? attendanceStatusLabel(t, state, { leaveLabel: row.leave_label, reasonCode: row.reason_code, corrected: row.corrected })
     : `${t(`attendance.print.verdict.${state}`)}${state === 'late' && past > 0 ? ` +${past}` : ''}${row.corrected ? ` · ${t('attendance.state.corrected')}` : ''}`
   return (
     <div

@@ -49,6 +49,7 @@ export interface PaperCase {
   shiftCode: string | null
   state: PaperState
   holidayName: EmployeeAttendanceDay['holiday_name']
+  workedLeave: string | null
   /** Effective bounds, not the raw scan list. */
   first_in_at: string | null
   final_out_at: string | null
@@ -114,6 +115,8 @@ function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boo
     shiftCode: day.shift_code ?? null,
     state: holiday ? 'holiday' : off ? 'rest' : withheld ? 'withheld' : state,
     holidayName: day.holiday_name,
+    workedLeave: canViewLeaveFacts && !hidden && day.reason_code === 'PUNCH_ON_DAY_OFF'
+      ? day.leave_label ?? null : null,
     first_in_at: first,
     final_out_at: last,
     ...workedTime({ first_in_at: first, final_out_at: last, scheduled_end_at: day.scheduled_end_at }, now),
