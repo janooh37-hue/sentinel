@@ -38,9 +38,9 @@ async function shot(page: Page, name: string): Promise<void> {
 async function selectFixtureMonth(page: Page): Promise<void> {
   const now = new Date()
   const monthDelta = (2026 - now.getUTCFullYear()) * 12 + (7 - now.getUTCMonth())
-  const direction = monthDelta < 0 ? '‹' : '›'
+  const direction = monthDelta < 0 ? /^(Previous month|الشهر السابق)$/ : /^(Next month|الشهر التالي)$/
   for (let step = 0; step < Math.abs(monthDelta); step += 1) {
-    await page.getByRole('button', { name: direction, exact: true }).click()
+    await page.getByRole('button', { name: direction }).click()
   }
 }
 
