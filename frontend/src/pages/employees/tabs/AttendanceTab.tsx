@@ -491,9 +491,9 @@ function AttendanceTabContent({
               <span aria-hidden="true" className="inline-block rtl:rotate-180">›</span>
             </button>
           </div>
+          {query.data && <OfficeHolidayCalendar month={query.data} />}
         </header>
 
-        {query.data && <OfficeHolidayCalendar month={query.data} />}
         {query.isPending ? (
           <p role="status" className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
             {t('common.loading', 'Loading…')}

@@ -14,9 +14,9 @@ export function OfficeHolidayCalendar({ month }: { month: EmployeeAttendanceRang
     day: 'numeric', month: 'short', numberingSystem: 'latn', timeZone: 'UTC',
   })
   return (
-    <div className="border-b border-hairline px-4 text-[0.82em] wrap-anywhere">
+    <div className="min-w-0 basis-full border-t border-hairline text-[0.82em] wrap-anywhere">
       {dates.length > 0 && (
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pt-2.5">
           <strong>{t('attendance.tab.officeHolidays')}</strong>
           {dates.map(([iso, name]) => (
             <span key={iso}>
