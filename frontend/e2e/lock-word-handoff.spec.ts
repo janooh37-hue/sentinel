@@ -190,7 +190,7 @@ class SyntheticApi {
     name_ar: 'مشغل الاختبار',
     position: 'Document Controller',
     department: 'Records',
-    photo_url: null,
+    photo_url: null as string | null,
     role: 'operator' as const,
     scoped_role: null as 'fleet_reporter' | null,
     status: 'active' as const,
@@ -1303,6 +1303,11 @@ test('Arabic phone shows authorized companies and preserves an ordinary dialog o
   backend,
 }, testInfo) => {
   backend.workforceAllowed = true
+  backend.user.photo_url = '/fixture-portrait.svg'
+  await page.route('**/fixture-portrait.svg', (route) => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="100"><rect width="80" height="100" fill="teal"/><circle cx="40" cy="40" r="20" fill="white"/></svg>',
+  }))
   const locale = await prepareApp(page, backend, {
     locale: 'ar',
     savedLayout: 'stack',
@@ -1320,6 +1325,10 @@ test('Arabic phone shows authorized companies and preserves an ordinary dialog o
   await expect(lock.getByText('على رأس العمل الآن', { exact: true })).toBeVisible()
   await expect(lock.getByText('السرية الأولى', { exact: true })).toBeVisible()
   await expect(lock.getByText('مشغل الاختبار')).toBeVisible()
+  const portrait = lock.locator('.phone-lock-account img')
+  await expect(portrait).toHaveAttribute('src', backend.user.photo_url)
+  await expect(portrait).toBeInViewport({ ratio: 1 })
+  await expect(portrait).toHaveJSProperty('naturalWidth', 80)
   await expect(lock.getByText(backend.user.email)).toHaveCount(0)
   await attachPasswordSafeScreenshot(page, testInfo, 'locked-ar-phone')
   await unlockWithKeyboard(page, locale)
@@ -1402,6 +1411,7 @@ test.describe('phone lock with touch input', () => {
     await expect(lock.locator('time')).toBeInViewport({ ratio: 1 })
     await expect(lock.getByText('32°', { exact: true })).toBeInViewport({ ratio: 1 })
     await expect(lock.getByText('First Company', { exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(lock.locator('.phone-lock-account svg')).toBeVisible()
     await expect(signOut).toBeInViewport({ ratio: 1 })
     await attachPasswordSafeScreenshot(page, testInfo, 'locked-en-phone-landscape')
 

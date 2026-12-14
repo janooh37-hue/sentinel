@@ -4,6 +4,7 @@ import { Lock, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { WeatherCondition, WeatherGlyph } from '@/components/WeatherCondition'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useAuth } from '@/lib/authContext'
 import { formatWeatherNumber } from '@/lib/useLocalWeather'
 import { useVisualViewportInset } from '@/lib/useVisualViewportInset'
@@ -33,7 +34,7 @@ export function PhoneLockScreen({ clock, now, ...unlock }: LockPasswordActions &
   const isAr = i18n.language.startsWith('ar')
   const sky = useLockSky(now, isAr, user?.id)
   const { weather, category } = sky
-  // The lock needs an account cue, not the mailbox address, photo, or job details.
+  // Keep the mailbox address and job details off the phone lock screen.
   const name = (isAr ? user?.name_ar : user?.name_en) || user?.name_en || user?.name_ar
   const account = name || user?.email.split('@', 1)[0] || t('appBar.account')
 
@@ -85,9 +86,12 @@ export function PhoneLockScreen({ clock, now, ...unlock }: LockPasswordActions &
         <div className="phone-lock-access">
           <LockPasswordForm phone {...unlock}>
             <div className="phone-lock-account">
-              <span className="phone-lock-account-icon" aria-hidden="true">
-                <UserRound size={21} strokeWidth={1.7} />
-              </span>
+              <Avatar className="phone-lock-account-icon h-auto" aria-hidden="true">
+                {user?.photo_url && <AvatarImage src={user.photo_url} alt="" />}
+                <AvatarFallback>
+                  <UserRound size={21} strokeWidth={1.7} />
+                </AvatarFallback>
+              </Avatar>
               <bdi>{account}</bdi>
             </div>
           </LockPasswordForm>
