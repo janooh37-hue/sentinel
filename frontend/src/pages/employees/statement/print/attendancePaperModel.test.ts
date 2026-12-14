@@ -20,6 +20,15 @@ function day(overrides: Partial<EmployeeAttendanceDay> = {}): EmployeeAttendance
   }
 }
 
+it('prints a public holiday without counting it as a duty, exception or leave', () => {
+  const days = paperDays([
+    day({ presence_state: 'off', reason_code: 'OFFICE_PUBLIC_HOLIDAY', leave_kind: null, shift_code: 'office_day' }),
+  ], '2026-11-17', '2026-11-17', NOW, false)
+  expect(days[0].state).toBe('holiday')
+  expect(attendanceStats(days)).toMatchObject({ scheduled: 0, absent: 0, leaveDays: 0, restDays: 1, punctuality: null })
+  expect(exceptionCases(days)).toEqual([])
+})
+
 describe('National Service on attendance paper', () => {
   it('counts National Service and other leave as excused days, not scheduled or absent shifts', () => {
     const days = paperDays([
@@ -39,6 +48,18 @@ describe('National Service on attendance paper', () => {
     ], '2026-11-17', '2026-11-17', NOW, true)
     expect(days[0].state).toBe('verified')
     expect(attendanceStats(days)).toMatchObject({ scheduled: 1, onTime: 1, absent: 0, punctuality: 100 })
+  })
+
+  it('counts work during National Service as present, with or without leave access', () => {
+    for (const allowed of [true, false]) {
+      const days = paperDays([day({
+        presence_state: 'completed', leave_kind: null, leave_label: 'National Service',
+        reason_code: 'PUNCH_ON_DAY_OFF', punch_count: 2,
+        first_in_at: '2026-11-17T08:00:00+04:00', final_out_at: '2026-11-17T16:00:00+04:00',
+      })], '2026-11-17', '2026-11-17', NOW, allowed)
+      expect(days[0].cases[0].workedLeave).toBe(allowed ? 'National Service' : null)
+      expect(attendanceStats(days)).toMatchObject({ onTime: 1, scheduled: 1, leaveDays: 0, workedMinutes: 480 })
+    }
   })
 
   it('lists confirmed early departures without counting them as late arrivals', () => {

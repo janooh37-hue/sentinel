@@ -36478,6 +36478,150 @@
         }
       }
     },
+    "/api/v1/workforce/office-holidays/{year}": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Get Office Holidays",
+        "operationId": "get_office_holidays_api_v1_workforce_office_holidays__year__get",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2099,
+              "minimum": 2025,
+              "title": "Year"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeHolidayCalendarRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Update Office Holidays",
+        "operationId": "update_office_holidays_api_v1_workforce_office_holidays__year__put",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2099,
+              "minimum": 2025,
+              "title": "Year"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfficeHolidayCalendarWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeHolidayCalendarRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workforce/access/me": {
       "get": {
         "tags": [
@@ -37357,7 +37501,7 @@
           "workforce"
         ],
         "summary": "Get Employee Attendance History",
-        "description": "One employee's punch history, read from the provider on request.\n\nThe provider owns years the roster does not cover, so this answers \"when was\nthis person seen\" without importing anything and without pretending the days\nbefore the schedule existed can be judged. Same two doors as\n``get_employee_attendance``, plus the caller's resolved scope.",
+        "description": "Calendar sightings, optionally including each scan. No shift verdicts.",
         "operationId": "get_employee_attendance_history_api_v1_workforce_employees__employee_id__attendance_history_get",
         "parameters": [
           {
@@ -37387,6 +37531,16 @@
               "type": "string",
               "format": "date",
               "title": "To Date"
+            }
+          },
+          {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Detail"
             }
           },
           {
@@ -48457,6 +48611,16 @@
             "type": "string",
             "title": "Shift Code Snapshot"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "organization_snapshot_state": {
             "type": "string",
             "title": "Organization Snapshot State"
@@ -48591,6 +48755,16 @@
               }
             ],
             "title": "Shift Code"
+          },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "presence_state": {
             "anyOf": [
@@ -49018,6 +49192,16 @@
               }
             ],
             "title": "Shift Code"
+          },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "presence_state": {
             "anyOf": [
@@ -57547,6 +57731,16 @@
             ],
             "title": "Shift Code"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scheduled_start_at": {
             "anyOf": [
               {
@@ -57821,6 +58015,20 @@
             },
             "type": "array",
             "title": "Devices"
+          },
+          "punches": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeeHistoryPunchRead"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Punches"
           }
         },
         "additionalProperties": false,
@@ -57832,7 +58040,7 @@
           "punch_count"
         ],
         "title": "EmployeeAttendanceHistoryDayRead",
-        "description": "One local calendar day of provider punches, with no verdict attached.\n\n``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:\nthis build reports no punch direction, and days before the roster existed\nhave no shift to judge them against."
+        "description": "Calendar sightings, not a check-in pair. Detail includes every transaction."
       },
       "EmployeeAttendanceHistoryRead": {
         "properties": {
@@ -57841,8 +58049,20 @@
             "title": "Employee Id"
           },
           "provider_code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Provider Code"
+          },
+          "provider_unavailable": {
+            "type": "boolean",
+            "title": "Provider Unavailable",
+            "default": false
           },
           "external_employee_code": {
             "anyOf": [
@@ -57892,7 +58112,7 @@
           "truncated"
         ],
         "title": "EmployeeAttendanceHistoryRead",
-        "description": "Provider-held punch history, read on request and never stored here.\n\n``linked`` is false when the employee has no verified provider identity, in\nwhich case there is nothing to ask the provider for. ``truncated`` says the\nbounded read stopped before the range was exhausted."
+        "description": "Verified device evidence. Partial reads retain all available transactions."
       },
       "EmployeeAttendancePunchRead": {
         "properties": {
@@ -57950,6 +58170,23 @@
             },
             "type": "array",
             "title": "Habits"
+          },
+          "office_holidays": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OfficeHolidayName"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "title": "Office Holidays"
+          },
+          "holiday_announcements": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayAnnouncementRead"
+            },
+            "type": "array",
+            "title": "Holiday Announcements"
           }
         },
         "additionalProperties": false,
@@ -58374,6 +58611,42 @@
           "completeness"
         ],
         "title": "EmployeeDetailRead"
+      },
+      "EmployeeHistoryPunchRead": {
+        "properties": {
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out",
+              "unknown"
+            ],
+            "title": "Direction"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurred_at",
+          "direction"
+        ],
+        "title": "EmployeeHistoryPunchRead",
+        "description": "One device transaction. Never infer a direction from its position."
       },
       "EmployeeIdChangeImpactRead": {
         "properties": {
@@ -60906,6 +61179,61 @@
           "state"
         ],
         "title": "HealthStreamRead"
+      },
+      "HolidayAnnouncementRead": {
+        "properties": {
+          "published": {
+            "type": "string",
+            "format": "date",
+            "title": "Published"
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^[a-z0-9]+-[^/?#\\\\]+$",
+            "title": "Slug"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "slug_ar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "pattern": "^[a-z0-9]+-[^/?#\\\\]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug Ar"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "published",
+          "slug",
+          "title"
+        ],
+        "title": "HolidayAnnouncementRead",
+        "description": "Public WAM articles. Only the app chooses the link origin."
       },
       "IdentityRead": {
         "properties": {
@@ -65627,6 +65955,137 @@
         "type": "object",
         "title": "OdometerUpsert"
       },
+      "OfficeHolidayCalendarRead": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/OfficeHolidayEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "announcements": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayAnnouncementRead"
+            },
+            "type": "array",
+            "title": "Announcements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "entries",
+          "announcements"
+        ],
+        "title": "OfficeHolidayCalendarRead"
+      },
+      "OfficeHolidayCalendarWrite": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/OfficeHolidayChange"
+            },
+            "type": "array",
+            "maxItems": 366,
+            "minItems": 1,
+            "title": "Changes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "title": "OfficeHolidayCalendarWrite"
+      },
+      "OfficeHolidayChange": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reset": {
+            "type": "boolean",
+            "title": "Reset",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "day",
+          "name"
+        ],
+        "title": "OfficeHolidayChange"
+      },
+      "OfficeHolidayEntry": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OfficeHolidayName"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "official",
+              "statutory",
+              "manual",
+              "estimated",
+              "conditional",
+              "removed"
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "name",
+          "source"
+        ],
+        "title": "OfficeHolidayEntry"
+      },
+      "OfficeHolidayName": {
+        "properties": {
+          "en": {
+            "type": "string",
+            "minLength": 1,
+            "title": "En"
+          },
+          "ar": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ar"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "en",
+          "ar"
+        ],
+        "title": "OfficeHolidayName"
+      },
       "OrgNode": {
         "properties": {
           "id": {
@@ -68634,6 +69093,16 @@
             ],
             "title": "Shift Code"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "presence_state": {
             "anyOf": [
               {
@@ -69142,6 +69611,16 @@
               }
             ],
             "title": "Shift Code"
+          },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "presence_state": {
             "anyOf": [

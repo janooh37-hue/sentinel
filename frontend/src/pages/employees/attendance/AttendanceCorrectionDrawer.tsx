@@ -13,6 +13,7 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 
 import { durationText, workedTotal } from './attendanceModel'
+import { attendanceReasonLabel, holidayLabel } from './attendanceStatusLabel'
 import {
   buildAdjustmentPayload,
   evidenceTime,
@@ -121,7 +122,7 @@ function Facts({ items }: { items: ReadonlyArray<readonly [string, unknown]> }):
       {items.map(([label, value]) => (
         <div key={label}>
           <dt className="text-[0.82em] text-faint">{label}</dt>
-          <dd className="mt-0.5 font-medium text-foreground">{display(value)}</dd>
+          <dd className="mt-0.5 wrap-anywhere font-medium text-foreground">{display(value)}</dd>
         </div>
       ))}
     </dl>
@@ -150,6 +151,7 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
   })
   const attendanceCase = caseQuery.data?.data
   const effective = effectiveFromCase(attendanceCase)
+  const holiday = holidayLabel(t, i18n.language, attendanceCase?.holiday_name)
   const total = evidenceTime(attendanceCase, caseQuery.dataUpdatedAt)
   const canCorrect = hasCapability('workforce.attendance.correct')
   const etag = caseQuery.data?.etag ?? ''
@@ -301,11 +303,16 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                     items={[
                       [t('attendance.review.assignment'), `${display(attendanceCase.duty_unit_snapshot)} / ${display(attendanceCase.duty_post_snapshot)}`],
                       [t('attendance.review.department'), attendanceCase.department_snapshot],
-                      [t('attendance.review.crew'), attendanceCase.crew_name_snapshot ?? attendanceCase.crew_code_snapshot],
-                      [t('attendance.review.shift'), attendanceCase.shift_code_snapshot],
+                      [t('attendance.review.crew'), attendanceCase.crew_code_snapshot === 'office' && attendanceCase.crew_name_snapshot === 'Official Hours'
+                        ? t('attendance.review.officialHours')
+                        : attendanceCase.crew_name_snapshot ?? attendanceCase.crew_code_snapshot],
+                      [t('attendance.review.shift'), t(`attendance.shift.${attendanceCase.shift_code_snapshot}`, { defaultValue: attendanceCase.shift_code_snapshot })],
                       [t('attendance.review.scheduledWindow'), `${attendanceCase.scheduled_start_at} — ${attendanceCase.scheduled_end_at}`],
                       [t('attendance.review.effectiveResult'), codeLabel('presence', attendanceCase.effective?.presence_state as string | undefined)],
-                      [t('attendance.review.reason'), codeLabel('reasons', attendanceCase.effective?.reason_code as string | undefined)],
+                      [t('attendance.review.reason'), attendanceReasonLabel(
+                        codeLabel('reasons', attendanceCase.effective?.reason_code as string | undefined),
+                        attendanceCase.effective?.reason_code, holiday,
+                      )],
                       [t('attendance.review.firstIn'), attendanceCase.effective?.first_in_at],
                       [t('attendance.review.latestIn'), attendanceCase.effective?.latest_in_at],
                       [t('attendance.review.finalOut'), attendanceCase.effective?.final_out_at],

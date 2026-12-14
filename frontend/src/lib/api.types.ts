@@ -8140,6 +8140,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workforce/office-holidays/{year}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Office Holidays */
+        get: operations["get_office_holidays_api_v1_workforce_office_holidays__year__get"];
+        /** Update Office Holidays */
+        put: operations["update_office_holidays_api_v1_workforce_office_holidays__year__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workforce/access/me": {
         parameters: {
             query?: never;
@@ -8322,12 +8340,7 @@ export interface paths {
         };
         /**
          * Get Employee Attendance History
-         * @description One employee's punch history, read from the provider on request.
-         *
-         *     The provider owns years the roster does not cover, so this answers "when was
-         *     this person seen" without importing anything and without pretending the days
-         *     before the schedule existed can be judged. Same two doors as
-         *     ``get_employee_attendance``, plus the caller's resolved scope.
+         * @description Calendar sightings, optionally including each scan. No shift verdicts.
          */
         get: operations["get_employee_attendance_history_api_v1_workforce_employees__employee_id__attendance_history_get"];
         put?: never;
@@ -11145,6 +11158,7 @@ export interface components {
             crew_name_snapshot?: string | null;
             /** Shift Code Snapshot */
             shift_code_snapshot: string;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Organization Snapshot State */
             organization_snapshot_state: string;
             /** Punches */
@@ -11178,6 +11192,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -11277,6 +11292,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -14129,6 +14145,7 @@ export interface components {
             case_id?: number | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Scheduled Start At */
             scheduled_start_at?: string | null;
             /** Scheduled End At */
@@ -14196,11 +14213,7 @@ export interface components {
         };
         /**
          * EmployeeAttendanceHistoryDayRead
-         * @description One local calendar day of provider punches, with no verdict attached.
-         *
-         *     ``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:
-         *     this build reports no punch direction, and days before the roster existed
-         *     have no shift to judge them against.
+         * @description Calendar sightings, not a check-in pair. Detail includes every transaction.
          */
         EmployeeAttendanceHistoryDayRead: {
             /**
@@ -14222,20 +14235,23 @@ export interface components {
             punch_count: number;
             /** Devices */
             devices?: string[];
+            /** Punches */
+            punches?: components["schemas"]["EmployeeHistoryPunchRead"][] | null;
         };
         /**
          * EmployeeAttendanceHistoryRead
-         * @description Provider-held punch history, read on request and never stored here.
-         *
-         *     ``linked`` is false when the employee has no verified provider identity, in
-         *     which case there is nothing to ask the provider for. ``truncated`` says the
-         *     bounded read stopped before the range was exhausted.
+         * @description Verified device evidence. Partial reads retain all available transactions.
          */
         EmployeeAttendanceHistoryRead: {
             /** Employee Id */
             employee_id: string;
             /** Provider Code */
-            provider_code: string;
+            provider_code: string | null;
+            /**
+             * Provider Unavailable
+             * @default false
+             */
+            provider_unavailable: boolean;
             /** External Employee Code */
             external_employee_code?: string | null;
             /**
@@ -14292,6 +14308,12 @@ export interface components {
             days: components["schemas"]["EmployeeAttendanceDayRead"][];
             /** Habits */
             habits?: components["schemas"]["EmployeeAttendanceHabitRead"][];
+            /** Office Holidays */
+            office_holidays?: {
+                [key: string]: components["schemas"]["OfficeHolidayName"];
+            };
+            /** Holiday Announcements */
+            holiday_announcements?: components["schemas"]["HolidayAnnouncementRead"][];
         };
         /** EmployeeCandidate */
         EmployeeCandidate: {
@@ -14386,6 +14408,24 @@ export interface components {
             /** Missing Fields */
             missing_fields: string[];
             completeness: components["schemas"]["CompletenessRead"];
+        };
+        /**
+         * EmployeeHistoryPunchRead
+         * @description One device transaction. Never infer a direction from its position.
+         */
+        EmployeeHistoryPunchRead: {
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out" | "unknown";
+            /** Device Name */
+            device_name?: string | null;
         };
         /** EmployeeIdChangeImpactRead */
         EmployeeIdChangeImpactRead: {
@@ -15130,6 +15170,25 @@ export interface components {
             last_success_at?: string | null;
             /** Last Error Code */
             last_error_code?: string | null;
+        };
+        /**
+         * HolidayAnnouncementRead
+         * @description Public WAM articles. Only the app chooses the link origin.
+         */
+        HolidayAnnouncementRead: {
+            /**
+             * Published
+             * Format: date
+             */
+            published: string;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Slug Ar */
+            slug_ar?: string | null;
+            /** Title Ar */
+            title_ar?: string | null;
         };
         /**
          * IdentityRead
@@ -16722,6 +16781,55 @@ export interface components {
             /** Opening Km */
             opening_km?: number | null;
         };
+        /** OfficeHolidayCalendarRead */
+        OfficeHolidayCalendarRead: {
+            /** Year */
+            year: number;
+            /** Entries */
+            entries: components["schemas"]["OfficeHolidayEntry"][];
+            /** Announcements */
+            announcements: components["schemas"]["HolidayAnnouncementRead"][];
+        };
+        /** OfficeHolidayCalendarWrite */
+        OfficeHolidayCalendarWrite: {
+            /** Changes */
+            changes: components["schemas"]["OfficeHolidayChange"][];
+        };
+        /** OfficeHolidayChange */
+        OfficeHolidayChange: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            name: components["schemas"]["OfficeHolidayName"] | null;
+            /**
+             * Reset
+             * @default false
+             */
+            reset: boolean;
+        };
+        /** OfficeHolidayEntry */
+        OfficeHolidayEntry: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            name: components["schemas"]["OfficeHolidayName"];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "official" | "statutory" | "manual" | "estimated" | "conditional" | "removed";
+        };
+        /** OfficeHolidayName */
+        OfficeHolidayName: {
+            /** En */
+            en: string;
+            /** Ar */
+            ar: string;
+        };
         /** OrgNode */
         OrgNode: {
             /** Id */
@@ -17698,6 +17806,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -17843,6 +17952,7 @@ export interface components {
             employee_id: string;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -41332,6 +41442,78 @@ export interface operations {
             };
         };
     };
+    get_office_holidays_api_v1_workforce_office_holidays__year__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                year: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeHolidayCalendarRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_office_holidays_api_v1_workforce_office_holidays__year__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                year: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficeHolidayCalendarWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeHolidayCalendarRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_my_workforce_access_api_v1_workforce_access_me_get: {
         parameters: {
             query?: never;
@@ -41691,6 +41873,7 @@ export interface operations {
             query: {
                 from_date: string;
                 to_date: string;
+                detail?: boolean;
             };
             header?: never;
             path: {

@@ -35,7 +35,7 @@ import {
   workedTime,
 } from './attendanceModel'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
-import { attendanceStatusLabel } from './attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 
 interface Props {
   rows: readonly AttendanceRow[]
@@ -175,6 +175,8 @@ export function RegisterView({
                         onSite,
                         hasOut: departure !== null,
                         leaveLabel: row.leave_label,
+                        reasonCode: row.reason_code,
+                        holiday: holidayLabel(t, i18n.language, row.holiday_name),
                         corrected: row.corrected,
                       })
                       return (
@@ -197,7 +199,7 @@ export function RegisterView({
                                 <span className="block [overflow-wrap:anywhere]">{name}</span>
                                 <bdi dir="ltr" className="font-mono text-[0.86em] text-muted-foreground">{row.employee_id}</bdi>
                               </button>
-                              <span className="block text-[0.9em] text-foreground">{label}</span>
+                              <span className="block wrap-anywhere text-[0.9em] text-foreground">{label}</span>
                             </div>
                             <dl className="mt-1 grid grid-cols-3 gap-x-2 text-xs min-[641px]:mt-0 min-[641px]:w-[17rem] min-[641px]:shrink-0">
                               <div>

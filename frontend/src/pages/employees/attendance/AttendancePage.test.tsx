@@ -18,7 +18,8 @@ import i18n from 'i18next'
 import { createMemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listAttendanceDay, listAttendanceExceptions, getAttendanceCase, hasCapability } = vi.hoisted(() => ({
+const { listAttendanceDay, listAttendanceExceptions, getAttendanceCase, getWorkforceAccess, hasCapability } = vi.hoisted(() => ({
+  getWorkforceAccess: vi.fn(),
   listAttendanceDay: vi.fn(),
   listAttendanceExceptions: vi.fn(),
   getAttendanceCase: vi.fn(),
@@ -27,7 +28,7 @@ const { listAttendanceDay, listAttendanceExceptions, getAttendanceCase, hasCapab
 
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof import('@/lib/api')>()
-  return { ...real, api: { ...real.api, listAttendanceDay, listAttendanceExceptions, getAttendanceCase } }
+  return { ...real, api: { ...real.api, listAttendanceDay, listAttendanceExceptions, getAttendanceCase, getWorkforceAccess } }
 })
 
 vi.mock('@/lib/useCapabilities', () => ({
@@ -163,6 +164,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-08-19T12:00:00Z'))
   vi.clearAllMocks()
   hasCapability.mockReturnValue(true)
+  getWorkforceAccess.mockResolvedValue({ workforce_access_tier: 'scoped', scopes: [] })
   listAttendanceDay.mockResolvedValue({ items: DAY_ROWS, next_cursor: null })
   listAttendanceExceptions.mockResolvedValue({
     items: [
@@ -800,6 +802,27 @@ describe('AttendancePage', () => {
     }
   })
 
+  it('hides holiday management and skips its scope check without policy management', async () => {
+    hasCapability.mockImplementation((cap) => cap !== 'workforce.policy.manage')
+    getWorkforceAccess.mockResolvedValue({ workforce_access_tier: 'organization', scopes: [] })
+    renderPage()
+    await screen.findByRole('searchbox')
+    expect(screen.queryByRole('button', { name: 'Holiday calendar' })).not.toBeInTheDocument()
+    expect(getWorkforceAccess).not.toHaveBeenCalled()
+  })
+
+  it('only exposes the holiday calendar after organization access resolves', async () => {
+    let grant!: () => void
+    getWorkforceAccess.mockReturnValue(new Promise((resolve) => {
+      grant = () => resolve({ workforce_access_tier: 'organization', scopes: [] })
+    }))
+    renderPage()
+    await waitFor(() => expect(getWorkforceAccess).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Holiday calendar' })).not.toBeInTheDocument()
+    grant()
+    expect(await screen.findByRole('button', { name: 'Holiday calendar' })).toBeVisible()
+  })
+
   it.each(['workforce.people.view', 'workforce.attendance.review'])(
     'does not render the roster or request day data without %s',
     async (denied) => {
@@ -811,6 +834,7 @@ describe('AttendancePage', () => {
       expect(screen.queryByRole('heading', { name: /Attendance/i })).not.toBeInTheDocument()
       expect(listAttendanceDay).not.toHaveBeenCalled()
       expect(listAttendanceExceptions).not.toHaveBeenCalled()
+      expect(getWorkforceAccess).not.toHaveBeenCalled()
     },
   )
 

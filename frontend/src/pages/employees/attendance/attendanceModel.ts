@@ -19,6 +19,11 @@ import { ENDED_SERVICE, UNASSIGNED } from '@/lib/dutyUnits'
 
 export type AttendanceRow = AttendanceDayRow
 
+/** Only the automatic day off skips judgment. A holiday name alone is not a verdict. */
+export function isHolidayRest(day: Pick<AttendanceRow, 'presence_state' | 'reason_code' | 'corrected'>): boolean {
+  return !day.corrected && day.presence_state === 'off' && day.reason_code === 'OFFICE_PUBLIC_HOLIDAY'
+}
+
 /** A missing punch is a gap in the record, not an arrival verdict. */
 export type RowState =
   | 'verified'
@@ -171,7 +176,8 @@ export interface PunchedDay {
  * Without one, the evaluated first in, else the first punch.
  */
 export function inAt(row: PunchedDay): string | null {
-  if (row.corrected || row.reason_code === 'PUNCH_OUT_ONLY_INFERRED' || row.reason_code === 'PUNCH_SEQUENCE_INVALID') {
+  // A punch on a day off may be an exit only. Its raw timestamp is not an In.
+  if (row.corrected || row.reason_code === 'PUNCH_ON_DAY_OFF' || row.reason_code === 'PUNCH_OUT_ONLY_INFERRED' || row.reason_code === 'PUNCH_SEQUENCE_INVALID') {
     return row.first_in_at ?? null
   }
   return row.first_in_at ?? row.first_punch_at ?? null

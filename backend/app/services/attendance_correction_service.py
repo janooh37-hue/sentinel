@@ -18,6 +18,7 @@ from app.db.workforce_models import (
     AttendanceEvaluation,
 )
 from app.services.attendance_roster_query import attendance_case_duty
+from app.services.office_holidays import HOLIDAY_REASON
 from app.services.workforce_access_service import forbid_outside_scope
 from app.services.workforce_etag import etag_for, require_if_match
 from app.services.workforce_scope_service import WorkforceScope
@@ -124,6 +125,8 @@ def overlay(
     values = dict(automatic)
     if correction is None:
         return values
+    if values.get("reason_code") == HOLIDAY_REASON:
+        values["reason_code"] = "ATTENDANCE_ADJUSTMENT_CHANGED"
     values.update(
         {
             "presence_state": correction.replacement_presence_state,

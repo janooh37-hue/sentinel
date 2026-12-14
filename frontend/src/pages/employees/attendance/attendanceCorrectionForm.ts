@@ -124,10 +124,10 @@ export function buildAdjustmentPayload(
   }
 }
 
-/** Refresh every projection of effective attendance after an audited correction. */
+/** A calendar change can affect many cases; a correction affects just one. */
 export async function invalidateAttendanceQueries(queryClient: QueryClient, caseId: number | null): Promise<void> {
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['attendance-case', caseId] }),
+    queryClient.invalidateQueries({ queryKey: caseId === null ? ['attendance-case'] : ['attendance-case', caseId] }),
     queryClient.invalidateQueries({ queryKey: ['attendance-exceptions'] }),
     queryClient.invalidateQueries({ queryKey: ['attendance-day'] }),
     queryClient.invalidateQueries({ queryKey: ['employee-attendance'] }),

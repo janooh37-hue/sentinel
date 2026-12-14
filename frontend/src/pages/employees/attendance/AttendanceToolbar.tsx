@@ -13,10 +13,12 @@ import { useTranslation } from 'react-i18next'
 
 import { FilterSheet } from '@/components/ui/filter-sheet'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 
 import type { PrintLayout } from './AttendancePrintSheet'
+import { HolidayCalendarManager } from './HolidayCalendarManager'
 import type { AttendanceRow } from './attendanceModel'
 import { shiftCounts, shiftIsoDate } from './attendanceModel'
 
@@ -90,6 +92,7 @@ export function AttendanceToolbar({
 }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
+  const { has } = useCapabilities()
   const companyId = useId()
   const counts = useMemo(() => shiftCounts(shiftCountRows, { now }), [shiftCountRows, now])
   const shifts = useMemo(() => orderedShifts(dayRows), [dayRows])
@@ -361,6 +364,7 @@ export function AttendanceToolbar({
             {printOptions}
           </>
         )}
+        {has('workforce.policy.manage') && <HolidayCalendarManager currentYear={Number(today.slice(0, 4))} />}
       </div>
 
       <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-7 md:overflow-visible md:pb-0">

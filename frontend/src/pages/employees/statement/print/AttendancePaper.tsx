@@ -10,6 +10,7 @@
 import type { ReactNode } from 'react'
 
 import { durationText, siteTime, workedTotal } from '@/pages/employees/attendance/attendanceModel'
+import { holidayLabel, leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 
 import { formatStatementDate, formatStatementMonth, statementLocale } from '../statementModel'
 import {
@@ -66,6 +67,7 @@ const GLYPH: Record<PaperState, ReactNode> = {
     </>
   ),
   pending: <circle cx="6" cy="6" r="4.6" strokeDasharray="1.6 1.6" />,
+  holiday: <path d="M6 1 7.5 4.3 11 4.7 8.4 7.1 9.1 10.6 6 8.8 2.9 10.6 3.6 7.1 1 4.7 4.5 4.3Z" />,
   rest: <path d="M3 6h6" />,
   withheld: (
     <>
@@ -111,14 +113,22 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
   const exceptions = exceptionCases(days)
   const letter = (code: string | null): string =>
     code ? t(`statementPrint.paper.shiftLetter.${code}`, { defaultValue: code.slice(0, 1).toUpperCase() }) : ''
-  const stateLabel = (state: PaperState): string => t(`statementPrint.paper.state.${state}`)
-  const verdict = (c: PaperCase | null): ReactNode => (
-    <>
-      <Glyph state={c?.state ?? 'rest'} />
-      {stateLabel(c?.state ?? 'rest')}
-      {c && c.earlyMinutes > 0 && <span className="st-sub">{t('attendance.hours.early', { minutes: c.earlyMinutes })}</span>}
-    </>
-  )
+  const stateLabel = (state: PaperState): string => state === 'holiday'
+    ? t('attendance.review.reasons.office_public_holiday')
+    : t(`statementPrint.paper.state.${state}`)
+  const verdict = (c: PaperCase | null): ReactNode => {
+    const state = c?.state ?? 'rest'
+    const holiday = holidayLabel(t, lang, c?.holidayName)
+    return (
+      <>
+        <Glyph state={state} />
+        {state === 'holiday' && holiday ? holiday : stateLabel(state)}
+        {c?.workedLeave && <span className="st-sub">{leaveSubtypeLabel(t, c.workedLeave)}</span>}
+        {state !== 'holiday' && holiday && <span className="st-sub">{holiday}</span>}
+        {c && c.earlyMinutes > 0 && <span className="st-sub">{t('attendance.hours.early', { minutes: c.earlyMinutes })}</span>}
+      </>
+    )
+  }
   const times = (c: PaperCase | null): ReactNode[] => [
     <Mono key="in">{siteTime(c?.first_in_at)}</Mono>,
     <Mono key="out">{siteTime(c?.final_out_at)}{c?.lastNextDay ? ' +1' : ''}</Mono>,
@@ -228,7 +238,12 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
                   </div>
                 )
               }
-              return <CalendarCell key={date} day={day} dn={dn} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
+              const holiday = holidayLabel(t, lang, day.cases.find((c) => c.holidayName)?.holidayName)
+              const worked = new Set(day.cases.flatMap((c) => c.workedLeave
+                ? [[stateLabel(c.state), leaveSubtypeLabel(t, c.workedLeave)].filter(Boolean).join(' · ')]
+                : []))
+              const context = [...worked, holiday].filter(Boolean).join(' · ')
+              return <CalendarCell key={date} day={day} dn={dn} context={context} label={stateLabel(day.state)} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
             })}
           </div>
         </section>,
@@ -238,10 +253,13 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
 
   if (settings.calendar || settings.daily) {
     const codes = [...shiftWindows.keys()]
+    const legend = [...LEGEND_STATES]
+    if (days.some((day) => day.cases.some((c) => c.state === 'holiday'))) legend.push('holiday')
+    if (leaveHidden) legend.push('withheld')
     blocks.push(
       <section className="st-leg" key="legend">
         <h3>{t('statementPrint.paper.legend')}</h3>
-        {(leaveHidden ? [...LEGEND_STATES, 'withheld' as const] : LEGEND_STATES).map((state) => (
+        {legend.map((state) => (
           <div key={state}>
             <Glyph state={state} />
             {stateLabel(state)}
@@ -398,11 +416,15 @@ function Pair({ k, v }: { k: string; v: ReactNode }): React.JSX.Element {
 function CalendarCell({
   day,
   dn,
+  context,
+  label,
   letter,
   punches,
   liveLabel,
 }: {
   liveLabel: string
+  context: string
+  label: string
   day: PaperDay
   dn: ReactNode
   letter: (code: string | null) => string
@@ -417,7 +439,7 @@ function CalendarCell({
     <div className={`c s-${s}`} data-testid="calendar-day" data-state={s}>
       {dn}
       <span className="sh">{letters.length > 0 ? letters.join(' ') : ''}</span>
-      <span className="gx">
+      <span className="gx" role="img" aria-label={label}>
         <Glyph state={s} />
       </span>
       {punches && first && (
@@ -428,6 +450,7 @@ function CalendarCell({
             : <strong>{durationText(workedTotal(day.cases))}</strong>}
         </span>
       )}
+      {context && <span className="st-holiday">{context}</span>}
     </div>
   )
 }

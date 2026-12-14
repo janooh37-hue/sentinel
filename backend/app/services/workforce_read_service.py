@@ -16,10 +16,12 @@ from sqlalchemy import ColumnElement, Select, and_, null, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.errors import NotFoundError, ValidationFailedError
+from app.config import OfficeHolidayName
 from app.core import clock, leave_lifecycle
 from app.core.attendance_verdict import (
     DEFAULT_GRACE_MINUTES,
     NON_ATTENDANCE_SHIFT_CODES,
+    PUNCH_ON_DAY_OFF,
     JudgedRow,
     arrival_minutes,
     arrival_offset_minutes,
@@ -57,6 +59,7 @@ from app.services import (
     attendance_correction_service,
     attendance_policy,
     attendance_profile_service,
+    holiday_announcements,
     workforce_admin_service,
     workforce_leave,
     workforce_schedule_service,
@@ -69,6 +72,12 @@ from app.services.attendance_roster_query import (
     attendance_case_duty,
     attendance_roster_rows,
     eligible_attendance_cases,
+)
+from app.services.office_holidays import (
+    HOLIDAY_REASON,
+    confirmed_office_holidays,
+    is_office_holiday,
+    office_holiday_name,
 )
 from app.services.workforce_access_service import (
     allows_hierarchy,
@@ -97,7 +106,7 @@ class _RegisterCase(NamedTuple):
     presence_state: str | None
     reason_code: str | None
     recorded_absence_verifiable: bool | None
-    crew_code_snapshot: str | None = None
+    crew_code_snapshot: str | None
     first_in_at: datetime | None = None
     final_out_at: datetime | None = None
     early_exit_minutes: int | None = None
@@ -107,6 +116,54 @@ class _RegisterCase(NamedTuple):
 type EffectiveAttendanceRow = tuple[_RegisterCase, JudgedRow, dict[str, Any] | None]
 type _CaseWindow = AttendanceCase | _RegisterCase
 type _RegisterPunchEvidence = tuple[list[datetime], dict[int, int], dict[int, str] | None]
+
+
+def case_holiday_name(db: Session, case: _CaseWindow) -> OfficeHolidayName | None:
+    """Calendar context is independent of the case's work, leave or correction."""
+    if case.shift_occurrence_id is None:
+        return None
+    return office_holiday_name(
+        db, case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
+    )
+
+
+def _holiday_rest(db: Session, case: _CaseWindow, status: str | None) -> bool:
+    """Apply the current calendar even to cases created before a closure was known."""
+    return (
+        status in (None, "scheduled", "absent", "unknown", "off")
+        and case_holiday_name(db, case) is not None
+    )
+
+
+def _worked_holiday(
+    name: OfficeHolidayName | None,
+    status: str | None,
+    reason: str | None,
+    arrival: datetime | None,
+) -> bool:
+    """Preserve the hours, not the normal shift's timekeeping penalties."""
+    return (
+        name is not None
+        and arrival is not None
+        and status != "excused_leave"
+        and reason not in ("PUNCH_OUT_ONLY_INFERRED", "PUNCH_SEQUENCE_INVALID")
+    )
+
+
+def holiday_without_duty(
+    db: Session,
+    case: AttendanceCase,
+    evaluation: AttendanceEvaluation | None,
+    adjustment: AttendanceAdjustment | None,
+) -> bool:
+    return (
+        adjustment is None
+        and _holiday_rest(db, case, evaluation.presence_state if evaluation else None)
+        and (
+            evaluation is None
+            or (evaluation.first_in_at is None and evaluation.final_out_at is None)
+        )
+    )
 
 
 def _latest_evaluations(db: Session, case_ids: list[int]) -> dict[int, AttendanceEvaluation]:
@@ -131,8 +188,8 @@ def _case_leave_fields(
 ) -> dict[int, tuple[leave_lifecycle.LeaveKind | None, str | None]]:
     """Read primary leave labels in one query, classified by the effective reason.
 
-    A replacement reason cannot borrow the automatic verdict's primary label
-    unless it retains that verdict's winning leave kind.
+    A clock-in retains the primary label as context, not an excused verdict.
+    A replacement reason cannot borrow the automatic verdict's label.
     """
     if not evaluations:
         return {}
@@ -154,7 +211,11 @@ def _case_leave_fields(
         values = effective.get(case_id)
         reason = values["reason_code"] if values else None
         kind = workforce_leave.LEAVE_KIND_BY_REASON.get(reason) if reason else None
-        label = labels.get(evaluation.id) if kind and reason == evaluation.reason_code else None
+        label = (
+            labels.get(evaluation.id)
+            if (kind or reason == PUNCH_ON_DAY_OFF) and reason == evaluation.reason_code
+            else None
+        )
         result[case_id] = kind, label
     return result
 
@@ -186,7 +247,10 @@ def _employees_for_cases(db: Session, cases: Sequence[_CaseWindow]) -> dict[str,
 
 
 def _person_fields(
-    case: _CaseWindow, employees: dict[str, Employee], duty: AttendanceDuty | None = None
+    db: Session,
+    case: _CaseWindow,
+    employees: dict[str, Employee],
+    duty: AttendanceDuty | None = None,
 ) -> dict[str, Any]:
     employee = employees.get(case.employee_id)
     return {
@@ -198,6 +262,7 @@ def _person_fields(
         "duty_post": duty.post if duty is not None else case.duty_post_snapshot,
         "crew_code": case.crew_code_snapshot,
         "shift_code": case.shift_code_snapshot,
+        "holiday_name": case_holiday_name(db, case),
         "scheduled_start_at": case.scheduled_start_at,
         "scheduled_end_at": case.scheduled_end_at,
     }
@@ -223,6 +288,7 @@ def list_roster(
     now = clock.utcnow()
     for case, duty in rows:
         effective = effective_evaluation_values(
+            db,
             latest.get(case.id),
             adjustments.get(case.id),
             case=case,
@@ -232,7 +298,7 @@ def list_roster(
         )
         result.append(
             {
-                **_person_fields(case, employees, duty),
+                **_person_fields(db, case, employees, duty),
                 "presence_state": effective["presence_state"] if effective else None,
                 "reason_code": effective["reason_code"] if effective else None,
             }
@@ -267,6 +333,7 @@ def list_exceptions(
     for case, duty in rows:
         adjustment = adjustments.get(case.id)
         effective = effective_evaluation_values(
+            db,
             latest.get(case.id),
             adjustment,
             case=case,
@@ -274,7 +341,7 @@ def list_exceptions(
             policy=policies[case.id],
             source=sources.get(case.employee_id),
         )
-        if effective is None:
+        if effective is None or (adjustment is None and effective["reason_code"] == HOLIDAY_REASON):
             continue
         if presence and effective["presence_state"] != presence:
             continue
@@ -303,7 +370,7 @@ def list_exceptions(
             continue
         result.append(
             {
-                **_person_fields(case, employees, duty),
+                **_person_fields(db, case, employees, duty),
                 "case_id": case.id,
                 "presence_state": effective["presence_state"],
                 "reason_code": effective["reason_code"],
@@ -381,7 +448,7 @@ def _absence_sources(
             for case in cases
             if case.id not in adjustments
             and (evaluation := latest.get(case.id)) is not None
-            and evaluation.presence_state == "absent"
+            and (evaluation.presence_state == "absent" or evaluation.reason_code == HOLIDAY_REASON)
             and not freshness_covers_end(case.scheduled_end_at, evaluation.sync_fresh_through)
         },
     )
@@ -732,6 +799,7 @@ def _compact_register_cases(
         state,
         reason,
         recorded_absence_verifiable,
+        crew,
     ) in _sqlite_register_rows(db, query):
         # Most people on a shift share the same exact captured times.
         key = day, begins, ends
@@ -756,6 +824,7 @@ def _compact_register_cases(
             state,
             reason,
             recorded_absence_verifiable,
+            crew,
         )
         if by_slot is not None:
             by_slot[key].append(case)
@@ -816,9 +885,13 @@ def _register_cases(
             AttendanceEvaluation.presence_state,
             AttendanceEvaluation.reason_code,
             and_(
-                AttendanceEvaluation.presence_state == "absent",
+                or_(
+                    AttendanceEvaluation.presence_state == "absent",
+                    AttendanceEvaluation.reason_code == HOLIDAY_REASON,
+                ),
                 AttendanceEvaluation.sync_fresh_through >= AttendanceCase.scheduled_end_at,
             ),
+            AttendanceCase.crew_code_snapshot,
         )
         .select_from(AttendanceCase)
         .outerjoin(AttendanceEvaluation, AttendanceEvaluation.id == latest_id)
@@ -839,7 +912,6 @@ def _register_cases(
     if include_day_fields:
         query = (
             query.add_columns(
-                AttendanceCase.crew_code_snapshot,
                 AttendanceEvaluation.first_in_at,
                 AttendanceEvaluation.final_out_at,
                 AttendanceEvaluation.early_exit_minutes,
@@ -962,8 +1034,8 @@ class _RegisterTiming:
     absence_due: datetime | None
     judgment_due: datetime | None
     grace: int | None
-    judgments: dict[tuple[str | None, int, int | None, str | None, bool, bool], JudgedRow] = field(
-        default_factory=dict
+    judgments: dict[tuple[str | None, int, int | None, str | None, bool, bool, bool], JudgedRow] = (
+        field(default_factory=dict)
     )
 
 
@@ -1081,6 +1153,7 @@ def _project_register(
         evidence = {}
 
     now = clock.utcnow() if include_day_fields else None
+    holiday_timing = _RegisterTiming(None, None, None, None, None)
     for case, timing in zip(cases, timings, strict=True):
         adjustment = adjustments.get(case.id)
         corrected = adjustment is not None and case.evaluation_id is not None
@@ -1091,6 +1164,23 @@ def _project_register(
         count = 0
         if window is not None and (punches := evidence.get(case.employee_id)) is not None:
             first_at, last_at, arrival, count = _register_punch_bounds(case.id, punches, window)
+        if not corrected:
+            if (
+                count == 0
+                and _holiday_rest(db, case, status)
+                and first_in is None
+                and final_out is None
+            ):
+                # Like a weekend, not a scheduled duty in the register or either statistics period.
+                continue
+            if reason == HOLIDAY_REASON:
+                # A later punch or a withdrawn closure supersedes a stored day off.
+                status, reason = (None, None) if count else ("absent", "NO_IN_AFTER_THRESHOLD")
+            if _worked_holiday(case_holiday_name(db, case), status, reason, first_in or arrival):
+                # Keep matching against the original window, but judge the
+                # punches without an arrival deadline or required checkout.
+                timing = holiday_timing
+                arrival = None
         person = people.get(case.employee_id)
         # Preserve a proven historical absence if the current provider mapping
         # has changed. A legacy revision whose source stopped early is not proof.
@@ -1120,7 +1210,8 @@ def _project_register(
             )
 
         kind = workforce_leave.LEAVE_KIND_BY_REASON.get(reason) if reason else None
-        key = status, count, late, kind, verifiable, corrected
+        worked_day_off = reason == PUNCH_ON_DAY_OFF and not corrected
+        key = status, count, late, kind, verifiable, corrected, worked_day_off
         judgment = timing.judgments.get(key)
         if judgment is None:
             judgment = timing.judgments[key] = JudgedRow(
@@ -1129,7 +1220,7 @@ def _project_register(
                 late,
                 timing.grace,
                 absence_due,
-                timing.judgment_due,
+                None if worked_day_off else timing.judgment_due,
                 status == "excused_leave",
                 kind,
                 verifiable,
@@ -1156,6 +1247,8 @@ def _project_register(
                     (
                         adjustment.replacement_early_exit_minutes
                         if adjustment is not None
+                        else 0
+                        if timing is holiday_timing
                         else case.early_exit_minutes
                     ),
                     corrected=corrected,
@@ -1164,7 +1257,9 @@ def _project_register(
                 "leave_kind": kind,
                 "leave_label": (
                     leave_lifecycle.leave_label(case.primary_leave_type)
-                    if kind and reason == case.reason_code and case.primary_leave_type is not None
+                    if (kind or reason == PUNCH_ON_DAY_OFF)
+                    and reason == case.reason_code
+                    and case.primary_leave_type is not None
                     else None
                 ),
                 "first_in_at": first_in,
@@ -1174,7 +1269,7 @@ def _project_register(
                 "punch_count": count,
                 "late_minutes": late,
                 "on_leave": judgment.on_leave,
-                "judgment_due_at": timing.judgment_due,
+                "judgment_due_at": judgment.judgment_due_at,
                 "grace_minutes": timing.grace,
                 "absence_due_at": absence_due,
                 "absence_verifiable": verifiable,
@@ -1279,7 +1374,7 @@ def list_attendance_day(
     result: list[dict[str, Any]] = []
     for case, _, day_fields in rows:
         assert day_fields is not None
-        result.append({**_person_fields(case, employees), **day_fields})
+        result.append({**_person_fields(db, case, employees), **day_fields})
     return result
 
 
@@ -1474,9 +1569,22 @@ def employee_attendance_range(
         evaluation = latest.get(case.id)
         verifiable = _absence_verifiable(case, absence_due, fresh_through) or (
             evaluation is not None
-            and evaluation.presence_state == "absent"
+            and (evaluation.presence_state == "absent" or evaluation.reason_code == HOLIDAY_REASON)
             and freshness_covers_end(case.scheduled_end_at, evaluation.sync_fresh_through)
         )
+        case_punch_rows = punch_rows.get(case.id, [])
+        arrival, count = _arrival_evidence(case, case_punch_rows)
+        holiday = case_holiday_name(db, case)
+        first_in = effective["first_in_at"] if effective else None
+        if count == 0 and holiday_without_duty(db, case, evaluation, adjustment):
+            status, reason = "off", HOLIDAY_REASON
+        elif not corrected and reason == HOLIDAY_REASON:
+            status, reason = (None, None) if count else ("absent", "NO_IN_AFTER_THRESHOLD")
+        worked_holiday = not corrected and _worked_holiday(
+            holiday, status, reason, first_in or arrival
+        )
+        if worked_holiday or (not corrected and reason == HOLIDAY_REASON):
+            policy, arrival, absence_due, verifiable = None, None, None, False
         if verifiable:
             absence_due = case.scheduled_end_at
         if not corrected and status == "absent":
@@ -1485,8 +1593,6 @@ def employee_attendance_range(
             )
             if override is not None:
                 status, reason = override
-        case_punch_rows = punch_rows.get(case.id, [])
-        arrival, count = _arrival_evidence(case, case_punch_rows)
         punches = [
             {"occurred_at": punch.occurred_at, "device_name": punch.device_name}
             for punch, _assignment_case_id in case_punch_rows
@@ -1497,19 +1603,20 @@ def employee_attendance_range(
                 "operational_date": case.operational_date,
                 "case_id": case.id,
                 "shift_code": case.shift_code_snapshot,
+                "holiday_name": holiday,
                 "scheduled_start_at": case.scheduled_start_at,
                 "scheduled_end_at": case.scheduled_end_at,
                 "presence_state": status,
                 "reason_code": reason,
                 "leave_kind": leave_kind,
                 "leave_label": leave_label,
-                "first_in_at": effective["first_in_at"] if effective else None,
+                "first_in_at": first_in,
                 "final_out_at": final_out,
                 "early_exit_minutes": _effective_early_exit(
                     case,
                     policy,
                     final_out,
-                    effective["early_exit_minutes"] if effective else None,
+                    0 if worked_holiday else effective["early_exit_minutes"] if effective else None,
                     corrected=corrected,
                     presence_state=status,
                 ),
@@ -1523,7 +1630,9 @@ def employee_attendance_range(
                 "grace_minutes": policy.grace_minutes if policy is not None else None,
                 "absence_due_at": absence_due,
                 "absence_verifiable": verifiable,
-                "judgment_due_at": _judgment_due_at(case, policy),
+                "judgment_due_at": None
+                if not corrected and reason == PUNCH_ON_DAY_OFF
+                else _judgment_due_at(case, policy),
                 "punches": punches,
             }
         )
@@ -1544,6 +1653,8 @@ def employee_attendance_range(
         "to_date": to_date,
         "days": days,
         "habits": habits,
+        "office_holidays": confirmed_office_holidays(db, from_date, to_date),
+        "holiday_announcements": holiday_announcements.for_period(from_date, to_date),
     }
 
 
@@ -1564,6 +1675,7 @@ def _evaluation_read(row: AttendanceEvaluation) -> dict[str, Any]:
 
 
 def effective_evaluation_values(
+    db: Session,
     evaluation: AttendanceEvaluation | None,
     adjustment: AttendanceAdjustment | None,
     *,
@@ -1572,16 +1684,38 @@ def effective_evaluation_values(
     policy: WorkAttendancePolicy | None,
     source: PunchSource | None,
 ) -> dict[str, Any] | None:
+    if holiday_without_duty(db, case, evaluation, adjustment):
+        return {
+            **(_evaluation_read(evaluation) if evaluation else {}),
+            "presence_state": "off",
+            "reason_code": HOLIDAY_REASON,
+            "first_in_at": None,
+            "latest_in_at": None,
+            "final_out_at": None,
+            "late_minutes": None,
+            "early_exit_minutes": None,
+            "missing_checkout": False,
+        }
     if evaluation is None:
         return None
     effective = attendance_correction_service.overlay(_evaluation_read(evaluation), adjustment)
     if adjustment is not None:
         return effective
+    if _worked_holiday(
+        case_holiday_name(db, case),
+        evaluation.presence_state,
+        evaluation.reason_code,
+        evaluation.first_in_at,
+    ):
+        effective.update(late_minutes=None, early_exit_minutes=0, missing_checkout=False)
+        return effective
     if evaluation.first_in_at is not None and evaluation.late_minutes is not None:
         # A full correction starts from these values. Like the register, it takes a raw
         # offset, not the already-discounted minutes in the automatic audit revision.
         effective["late_minutes"] = arrival_minutes(case.scheduled_start_at, evaluation.first_in_at)
-    if evaluation.presence_state == "absent":
+    if evaluation.reason_code == HOLIDAY_REASON:
+        effective.update(presence_state="absent", reason_code="NO_IN_AFTER_THRESHOLD")
+    if effective["presence_state"] == "absent":
         override = automatic_absence_override(
             case.scheduled_end_at,
             now=now,
@@ -1733,11 +1867,13 @@ def get_attendance_case_snapshot(
     policy = attendance_policy.policy_for_case(db, case)
     source = (
         verified_punch_sources(db, {case.employee_id}).get(case.employee_id)
-        if latest and latest.presence_state == "absent" and active is None
+        if latest
+        and (latest.presence_state == "absent" or latest.reason_code == HOLIDAY_REASON)
+        and active is None
         else None
     )
     effective = effective_evaluation_values(
-        latest, active, case=case, now=clock.utcnow(), policy=policy, source=source
+        db, latest, active, case=case, now=clock.utcnow(), policy=policy, source=source
     )
     employee = _employee_row(db, case.employee_id)
     body = {
@@ -1755,6 +1891,7 @@ def get_attendance_case_snapshot(
         "crew_code_snapshot": case.crew_code_snapshot,
         "crew_name_snapshot": case.crew_name_snapshot,
         "shift_code_snapshot": case.shift_code_snapshot,
+        "holiday_name": case_holiday_name(db, case),
         "organization_snapshot_state": case.organization_snapshot_state,
         "punches": _case_punches(db, case),
         "effective": effective,
@@ -2071,7 +2208,7 @@ def preview_crew_schedule(
         scope,
         message="Organization workforce scope is required for crew and anchor changes.",
     )
-    crew_detail(db, crew_id=crew_id)
+    crew, _ = crew_detail(db, crew_id=crew_id)
 
     anchor = _as_utc_naive(anchor_at)
     starts = _as_utc_naive(effective_from)
@@ -2104,13 +2241,7 @@ def preview_crew_schedule(
         )
         return {"crew_id": crew_id, "occurrences": [], "conflicts": conflicts}
 
-    local_start = _as_utc_aware(starts).astimezone(ZoneInfo(pattern.timezone))
-    if (
-        local_start.hour not in {4, 12, 20}
-        or local_start.minute != 0
-        or local_start.second != 0
-        or local_start.microsecond != 0
-    ):
+    if not workforce_schedule_service.is_shift_boundary(db, starts, pattern.timezone):
         conflicts.append(
             _preview_conflict(
                 "WORKFORCE_SCHEDULE_BOUNDARY_INVALID",
@@ -2214,6 +2345,8 @@ def preview_crew_schedule(
             local_occurrence_start = _as_utc_aware(occurrence_start).astimezone(
                 ZoneInfo(pattern.timezone)
             )
+            if is_office_holiday(db, local_occurrence_start.date(), definition.code, crew.code):
+                continue
             occurrences.append(
                 {
                     "crew_id": crew_id,

@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.config import OfficeHolidayName
 from app.core.leave_lifecycle import LeaveKind
 from app.schemas._base import ORMBase
 
@@ -226,6 +227,7 @@ class SelfShiftRead(ORMBase):
 
     employee_id: str
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     presence_state: PresenceState | None = None
     reason_code: str | None = None
     scheduled_start_at: datetime | None = None
@@ -366,6 +368,7 @@ class RosterRowRead(ORMBase):
     duty_post: str | None = None
     crew_code: str | None = None
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     presence_state: PresenceState | None = None
     reason_code: str | None = None
     scheduled_start_at: datetime | None = None
@@ -645,6 +648,7 @@ class EmployeeAttendanceDayRead(ORMBase):
     operational_date: date
     case_id: int | None = None
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     scheduled_start_at: datetime | None = None
     scheduled_end_at: datetime | None = None
     presence_state: PresenceState | None = None
@@ -686,6 +690,58 @@ class EmployeeAttendanceHabitRead(BaseModel):
     suggested_shift_code: str | None = None
 
 
+class HolidayAnnouncementRead(BaseModel):
+    """Public WAM articles. Only the app chooses the link origin."""
+
+    published: date
+    slug: str = Field(pattern=r"^[a-z0-9]+-[^/?#\\]+$", max_length=300)
+    title: str = Field(min_length=1, max_length=500)
+    slug_ar: str | None = Field(default=None, pattern=r"^[a-z0-9]+-[^/?#\\]+$", max_length=300)
+    title_ar: str | None = Field(default=None, min_length=1, max_length=500)
+
+
+class OfficeHolidayChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    day: date
+    name: OfficeHolidayName | None
+    reset: StrictBool = False
+
+    @field_validator("day", mode="before")
+    @classmethod
+    def calendar_day(cls, value: object) -> date:
+        if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Expected a YYYY-MM-DD calendar date")
+        return date.fromisoformat(value)
+
+    @model_validator(mode="after")
+    def valid_change(self) -> OfficeHolidayChange:
+        if self.name is not None:
+            if self.reset:
+                raise ValueError("A reset cannot supply a replacement name")
+            if max(len(self.name.en), len(self.name.ar)) > 100:
+                raise ValueError("Holiday names must not exceed 100 characters")
+        return self
+
+
+class OfficeHolidayCalendarWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    changes: list[OfficeHolidayChange] = Field(min_length=1, max_length=366)
+
+
+class OfficeHolidayEntry(BaseModel):
+    day: date
+    name: OfficeHolidayName
+    source: Literal["official", "statutory", "manual", "estimated", "conditional", "removed"]
+
+
+class OfficeHolidayCalendarRead(BaseModel):
+    year: int
+    entries: list[OfficeHolidayEntry]
+    announcements: list[HolidayAnnouncementRead]
+
+
 class EmployeeAttendanceRangeRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -694,15 +750,20 @@ class EmployeeAttendanceRangeRead(BaseModel):
     to_date: date
     days: list[EmployeeAttendanceDayRead]
     habits: list[EmployeeAttendanceHabitRead] = Field(default_factory=list)
+    office_holidays: dict[date, OfficeHolidayName] = Field(default_factory=dict)
+    holiday_announcements: list[HolidayAnnouncementRead] = Field(default_factory=list)
+
+
+class EmployeeHistoryPunchRead(ORMBase):
+    """One device transaction. Never infer a direction from its position."""
+
+    occurred_at: datetime
+    direction: Literal["in", "out", "unknown"]
+    device_name: str | None = None
 
 
 class EmployeeAttendanceHistoryDayRead(ORMBase):
-    """One local calendar day of provider punches, with no verdict attached.
-
-    ``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:
-    this build reports no punch direction, and days before the roster existed
-    have no shift to judge them against.
-    """
+    """Calendar sightings, not a check-in pair. Detail includes every transaction."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -711,20 +772,17 @@ class EmployeeAttendanceHistoryDayRead(ORMBase):
     last_seen_at: datetime
     punch_count: int = Field(ge=1)
     devices: list[str] = Field(default_factory=list)
+    punches: list[EmployeeHistoryPunchRead] | None = None
 
 
 class EmployeeAttendanceHistoryRead(BaseModel):
-    """Provider-held punch history, read on request and never stored here.
-
-    ``linked`` is false when the employee has no verified provider identity, in
-    which case there is nothing to ask the provider for. ``truncated`` says the
-    bounded read stopped before the range was exhausted.
-    """
+    """Verified device evidence. Partial reads retain all available transactions."""
 
     model_config = ConfigDict(extra="forbid")
 
     employee_id: str
-    provider_code: str
+    provider_code: str | None
+    provider_unavailable: bool = False
     external_employee_code: str | None = None
     from_date: date
     to_date: date
@@ -812,6 +870,7 @@ class AttendanceCaseRead(ORMBase):
     crew_code_snapshot: str | None = None
     crew_name_snapshot: str | None = None
     shift_code_snapshot: str
+    holiday_name: OfficeHolidayName | None = None
     organization_snapshot_state: str
     punches: list[AttendanceCasePunchRead] = Field(default_factory=list)
     effective: dict[str, object] | None = None

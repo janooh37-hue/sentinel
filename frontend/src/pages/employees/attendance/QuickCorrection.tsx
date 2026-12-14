@@ -20,6 +20,7 @@ import { ATTENDANCE_CORRECT_CAP } from '@/lib/workforceAttendance'
 import type { CorrectionDismissalGuard, CorrectionTarget } from './attendanceCorrectionContext'
 import { evidenceTime, invalidateAttendanceQueries, toLocalInput, utcDate } from './attendanceCorrectionForm'
 import { durationText, shiftIsoDate } from './attendanceModel'
+import { holidayLabel } from './attendanceStatusLabel'
 import {
   QUICK_CORRECTION_LEAVE_KINDS,
   QUICK_CORRECTION_REASONS,
@@ -321,6 +322,9 @@ function QuickCorrectionPanel({ target, anchor, onClose, onViewEvidence, onDismi
                     <p className="font-medium">{t('attendance.quickCorrection.currentResult')}{': '}
                       {t(`attendance.review.presence.${currentPresence}`, { defaultValue: t('attendance.review.presence.unknown') })}
                     </p>
+                    {attendanceCase.holiday_name && (
+                      <p className="wrap-anywhere">{holidayLabel(t, i18n.language, attendanceCase.holiday_name)}</p>
+                    )}
                     <p className="mt-1 text-xs text-muted-foreground">{t(activeAdjustmentId === null ? 'attendance.quickCorrection.automatic' : 'attendance.quickCorrection.corrected')}</p>
                     <dl className="mt-2 grid grid-cols-2 gap-3">
                       {(['first_in_at', 'final_out_at'] as const).map((field) => {

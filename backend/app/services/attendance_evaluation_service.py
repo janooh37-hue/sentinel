@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from app.core import leave_lifecycle
 from app.core.attendance_verdict import (
     AWAITING_SHIFT_END,
     NON_ATTENDANCE_SHIFT_CODES,
+    PUNCH_ON_DAY_OFF,
     arrival_minutes,
     early_checkout_minutes,
     freshness_covers_end,
@@ -45,10 +46,11 @@ from app.db.workforce_models import (
 )
 from app.schemas.employee import WORKING_STATUSES
 from app.services import attendance_policy, attendance_profile_service
+from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
 
-# v6 also scores a confirmed early departure before the checkout window closes.
-ALGORITHM_VERSION = "workforce-attendance-v6"
+# v8 recognises actual attendance during every kind of excusing leave.
+ALGORITHM_VERSION = "workforce-attendance-v8"
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.lower() for s in WORKING_STATUSES)
 
 
@@ -195,6 +197,7 @@ def _decision_fingerprint(
 
 
 def _derive_result(
+    db: Session,
     *,
     case: AttendanceCase,
     policy: WorkAttendancePolicy | None,
@@ -249,6 +252,17 @@ def _derive_result(
     # evaluation.  Punches remain linked as immutable context for the revision.
     if leave_reason is not None:
         result.update(presence_state="excused_leave", reason_code=leave_reason)
+        return result
+    # Keep the case as a punch allocation window even on an office closure.
+    # Explicit duty overrides, actual work and leave retain their own evidence.
+    if (
+        not punches
+        and case.shift_occurrence_id is not None
+        and is_office_holiday(
+            db, case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
+        )
+    ):
+        result.update(presence_state="off", reason_code=HOLIDAY_REASON)
         return result
     if case.employee_status_snapshot.lower() not in _WORKING_EMPLOYEE_STATUSES:
         result.update(presence_state="unknown", reason_code="EMPLOYMENT_STATUS_UNKNOWN")
@@ -415,17 +429,45 @@ def evaluate_case(
         policy=policy,
         profile=profile,
     )
+    # Use the ordinary matching, direction and checkout rules. An Out alone
+    # cannot establish that somebody clocked in during leave.
+    leave_with_punches = leave_reason is not None and bool(punches)
     result = _derive_result(
+        db,
         case=case,
         policy=policy,
         mapping=mapping,
         mapping_reason=mapping_reason,
         fresh_through=fresh,
         evaluated_at=_as_utc(evaluated_at),
-        leave_reason=leave_reason,
+        leave_reason=None if leave_with_punches else leave_reason,
         punches=punches,
         profile=profile,
     )
+    if leave_with_punches:
+        # No timekeeping penalties on a day the employee wasn't required to work.
+        result.update(late_minutes=None, early_exit_minutes=0, missing_checkout=False)
+        # A single directionless scan near departure is not proof of an In,
+        # even while the normal evaluator is waiting for the window to close.
+        if (
+            len(punches) == 1
+            and punches[0].direction == "unknown"
+            and result["first_in_at"] is not None
+            and attendance_profile_service.infer_direction(
+                case=case, punch_at=punches[0].occurred_at, profile=profile
+            )
+            == "out"
+        ):
+            result.update(first_in_at=None, latest_in_at=None)
+        if result["first_in_at"] is None:
+            result.update(presence_state="excused_leave", reason_code=leave_reason)
+        else:
+            finished = result["final_out_at"] is not None or _as_utc(evaluated_at) >= _as_utc(
+                case.scheduled_end_at
+            )
+            result.update(
+                presence_state="completed" if finished else "on_duty", reason_code=PUNCH_ON_DAY_OFF
+            )
     fingerprint = _decision_fingerprint(
         case=case,
         policy=policy,
@@ -437,21 +479,23 @@ def evaluate_case(
         result=result,
         algorithm_version=algorithm_version,
     )
-    existing = db.scalar(
-        select(AttendanceEvaluation).where(
-            AttendanceEvaluation.attendance_case_id == case.id,
-            AttendanceEvaluation.input_fingerprint == fingerprint,
-        )
+    # Only the latest decision is effective. Leave → absent → leave must append
+    # a new revision even if its evidence exactly matches the first decision.
+    latest_query = (
+        select(AttendanceEvaluation)
+        .where(AttendanceEvaluation.attendance_case_id == case.id)
+        .order_by(AttendanceEvaluation.revision.desc())
+        .limit(1)
     )
-    if existing is not None:
-        return existing
 
     def append_revision(revision: int) -> AttendanceEvaluation:
         evaluation = AttendanceEvaluation(
             attendance_case_id=case.id,
             revision=revision,
             algorithm_version=algorithm_version,
-            input_fingerprint=fingerprint,
+            # The database requires unique fingerprints per case. Keep the
+            # digest readable alongside legacy unsuffixed digests.
+            input_fingerprint=f"{fingerprint}:{revision}",
             evaluated_at=_as_db_utc(evaluated_at),
             **result,
         )
@@ -477,24 +521,20 @@ def evaluate_case(
             db.flush()
         return evaluation
 
+    latest = db.scalar(latest_query)
     for attempt in range(2):
-        current_revision = db.scalar(
-            select(func.max(AttendanceEvaluation.revision)).where(
-                AttendanceEvaluation.attendance_case_id == case.id
-            )
-        )
+        if latest is not None and latest.input_fingerprint.partition(":")[0] == fingerprint:
+            return latest
+        revision = latest.revision + 1 if latest is not None else 1
         try:
-            return append_revision((current_revision or 0) + 1)
+            return append_revision(revision)
         except IntegrityError:
-            existing = db.scalar(
-                select(AttendanceEvaluation).where(
-                    AttendanceEvaluation.attendance_case_id == case.id,
-                    AttendanceEvaluation.input_fingerprint == fingerprint,
-                )
-            )
-            if existing is not None:
-                return existing
+            latest = db.scalar(latest_query)
+            if latest is None or latest.revision < revision:
+                raise
             if attempt:
+                if latest.input_fingerprint.partition(":")[0] == fingerprint:
+                    return latest
                 raise
     raise AssertionError("unreachable")
 

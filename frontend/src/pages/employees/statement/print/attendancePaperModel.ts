@@ -7,6 +7,7 @@
 import type { EmployeeAttendanceDay } from '@/lib/api'
 import {
   isExcused,
+  isHolidayRest,
   workedTime,
   workedTotal,
   minutesPastGrace,
@@ -20,7 +21,7 @@ import {
  * off. `withheld` is a leave or absence verdict this reader may not see: it is
  * neither a rest day nor a worked one.
  */
-export type PaperState = RowState | 'rest' | 'withheld'
+export type PaperState = RowState | 'holiday' | 'rest' | 'withheld'
 
 /** Worst first: one day can hold two shifts, and trouble wins the cell. */
 const WORST_FIRST: readonly PaperState[] = [
@@ -32,6 +33,7 @@ const WORST_FIRST: readonly PaperState[] = [
   'pending',
   'leave',
   'national_service',
+  'holiday',
   'rest',
 ]
 
@@ -46,6 +48,8 @@ export interface PaperCase {
   date: string
   shiftCode: string | null
   state: PaperState
+  holidayName: EmployeeAttendanceDay['holiday_name']
+  workedLeave: string | null
   /** Effective bounds, not the raw scan list. */
   first_in_at: string | null
   final_out_at: string | null
@@ -95,19 +99,24 @@ export function addDays(iso: string, days: number): string {
 }
 
 function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boolean): PaperCase | null {
-  if (day.presence_state === 'off') return null
+  const off = day.presence_state === 'off'
+  const holiday = isHolidayRest(day)
+  if (off && !holiday && !day.holiday_name) return null
   const state = rowState(day, { now })
   // Same privacy rule as the tab: without leave access, leave and absence
   // verdicts are not this reader's to see. The day stays a day, marked withheld.
   const withheld = !canViewLeaveFacts && (isExcused(state) || state === 'absent')
-  const hidden = withheld || isExcused(state) || state === 'absent'
+  const hidden = off || withheld || isExcused(state) || state === 'absent'
   const first = hidden ? null : day.first_in_at ?? null
   const last = hidden ? null : day.final_out_at ?? null
   const end = parseInstant(last)
   return {
     date: day.operational_date,
     shiftCode: day.shift_code ?? null,
-    state: withheld ? 'withheld' : state,
+    state: holiday ? 'holiday' : off ? 'rest' : withheld ? 'withheld' : state,
+    holidayName: day.holiday_name,
+    workedLeave: canViewLeaveFacts && !hidden && day.reason_code === 'PUNCH_ON_DAY_OFF'
+      ? day.leave_label ?? null : null,
     first_in_at: first,
     final_out_at: last,
     ...workedTime({ first_in_at: first, final_out_at: last, scheduled_end_at: day.scheduled_end_at }, now),
@@ -160,10 +169,10 @@ export function attendanceStats(days: readonly PaperDay[]): AttendanceStats {
     punctuality: null,
   }
   for (const day of days) {
-    if (day.state === 'rest') stats.restDays += 1
+    if (day.state === 'rest' || day.state === 'holiday') stats.restDays += 1
     if (day.state === 'leave' || day.state === 'national_service') stats.leaveDays += 1
     for (const c of day.cases) {
-      if (c.state === 'leave' || c.state === 'national_service') continue
+      if (c.state === 'rest' || c.state === 'holiday' || c.state === 'leave' || c.state === 'national_service') continue
       if (c.state === 'withheld') {
         stats.withheld += 1
         continue

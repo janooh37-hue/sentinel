@@ -51,7 +51,7 @@ import {
   writeAttendanceFilter,
 } from './attendanceModel'
 import { attendancePrintFilename } from './printFilename'
-import { attendanceStatusLabel } from './attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 
 export type PrintLayout = 'sheet' | 'roster' | 'shift'
 
@@ -813,7 +813,9 @@ function RosterRow({
         {past > 0 ? `+${past}` : '—'}
       </td>
       <td className={`${cell(10)} ${TONE[state]} ${needsDecision(state) ? 'font-bold' : ''}`}>
-        {attendanceStatusLabel(t, state, { leaveLabel: row.leave_label, corrected: row.corrected })}
+        {attendanceStatusLabel(t, state, {
+          leaveLabel: row.leave_label, reasonCode: row.reason_code, corrected: row.corrected, holiday: holidayLabel(t, i18n.language, row.holiday_name),
+        })}
       </td>
     </tr>
   )
@@ -832,8 +834,9 @@ function PersonRow({
   const state = rowState(row, input)
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
   const past = minutesPastGrace(row, input)
-  const verdict = isExcused(state)
-    ? attendanceStatusLabel(t, state, { leaveLabel: row.leave_label, corrected: row.corrected })
+  const holiday = holidayLabel(t, i18n.language, row.holiday_name)
+  const verdict = isExcused(state) || (row.reason_code === 'PUNCH_ON_DAY_OFF' && row.leave_label)
+    ? attendanceStatusLabel(t, state, { leaveLabel: row.leave_label, reasonCode: row.reason_code, corrected: row.corrected })
     : `${t(`attendance.print.verdict.${state}`)}${state === 'late' && past > 0 ? ` +${past}` : ''}${row.corrected ? ` · ${t('attendance.state.corrected')}` : ''}`
   return (
     <div
@@ -847,7 +850,7 @@ function PersonRow({
         <bdi dir="ltr" className="shrink-0 font-mono text-[7.6pt] tabular-nums text-muted-foreground">{row.employee_id}</bdi>
       </div>
       <div className={`flex flex-wrap items-baseline justify-between gap-x-1 text-[7pt] ${compact ? 'max-w-[74%]' : ''}`}>
-        <span className={`${TONE[state]} ${needsDecision(state) ? 'font-bold' : ''}`}>{verdict}</span>
+        <span className={`wrap-anywhere ${TONE[state]} ${needsDecision(state) ? 'font-bold' : ''}`}>{verdict}{holiday && ` · ${holiday}`}</span>
         <dl className="flex flex-wrap gap-x-1">
           <PrintTimeField label={t('attendance.print.colIn')}>
             <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(inAt(row))}</bdi>

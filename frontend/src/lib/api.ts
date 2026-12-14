@@ -40,6 +40,9 @@ export type CompletenessSummaryOut = components['schemas']['CompletenessSummaryO
 export type AttendanceDayRow = components['schemas']['AttendanceDayRowRead']
 export type AttendanceDayPage = components['schemas']['CursorPage_AttendanceDayRowRead_']
 export type EmployeeAttendanceRange = components['schemas']['EmployeeAttendanceRangeRead']
+export type OfficeHolidayCalendarRead = components['schemas']['OfficeHolidayCalendarRead']
+export type OfficeHolidayCalendarWrite = components['schemas']['OfficeHolidayCalendarWrite']
+export type OfficeHolidayEntry = components['schemas']['OfficeHolidayEntry']
 export type EmployeeAttendanceDay = components['schemas']['EmployeeAttendanceDayRead']
 export type CompanyStats = components['schemas']['CompanyStatsRead']
 export type CompanyStatsRow = components['schemas']['CompanyStatsRow']
@@ -1654,6 +1657,15 @@ export const api = {
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance${qs({ ...params })}`,
     ),
+  getOfficeHolidayCalendar: (year: number) =>
+    requestVersioned<OfficeHolidayCalendarRead>('GET', `/workforce/office-holidays/${year}`),
+  updateOfficeHolidayCalendar: async (year: number, etag: string, payload: OfficeHolidayCalendarWrite) =>
+    requestVersioned<OfficeHolidayCalendarRead>(
+      'PUT',
+      `/workforce/office-holidays/${year}`,
+      payload,
+      requireEtag(etag),
+    ),
   getWorkforceIntegrationStatus: () =>
     request<WorkforceIntegrationStatus>('GET', '/workforce/integration/status'),
   getWorkforceAccess: () => request<WorkforceAccess>('GET', '/workforce/access/me'),
@@ -1672,7 +1684,7 @@ export const api = {
     request<MyDocumentActivity>('GET', '/documents/activity/me'),
   getWorkforceCoverage: (params: WorkforceCoverageParams) =>
     request<WorkforceCoveragePage>('GET', `/workforce/dashboard/coverage${qs({ ...params })}`),
-  getEmployeeAttendanceHistory: (employeeId: string, params: EmployeeAttendanceParams) =>
+  getEmployeeAttendanceHistory: (employeeId: string, params: EmployeeAttendanceParams & { detail?: boolean }) =>
     request<EmployeeAttendanceHistory>(
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance/history${qs({ ...params })}`,

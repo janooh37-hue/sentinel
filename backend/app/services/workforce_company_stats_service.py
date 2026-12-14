@@ -42,6 +42,7 @@ from app.services.attendance_roster_query import (
     ATTENDANCE_UNIT,
     eligible_attendance_cases,
 )
+from app.services.workforce_leave import excusing_span
 from app.services.workforce_read_service import (
     iter_effective_attendance_rows,
     iter_effective_attendance_totals_rows,
@@ -650,9 +651,10 @@ def _leaves_and_enrolment(
                         permits.append((leave.id, unit, is_current))
             continue
 
-        kind = leave_lifecycle.excusing_kind(leave.leave_type, leave.status, deleted=False)
-        if kind is None:
+        span = excusing_span(leave)
+        if span is None:
             continue
+        kind = span.kind
         if (
             kind == "national_service"
             and leave.start_date <= today <= leave.end_date
@@ -674,7 +676,7 @@ def _leaves_and_enrolment(
                         "progress": (today - leave.start_date).days / duration,
                     }
         spans = _visible_spans(
-            person, events, scope, max(previous_start, leave.start_date), min(end, leave.end_date)
+            person, events, scope, max(previous_start, span.start_date), min(end, span.end_date)
         )
         _summarize_leave(
             current,

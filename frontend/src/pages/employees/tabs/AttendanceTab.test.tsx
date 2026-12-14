@@ -147,6 +147,64 @@ beforeEach(() => {
 })
 
 describe('AttendanceTab', () => {
+  it('shows a weekend closure without creating a duty, and opens the Arabic source for a bulletin', async () => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage('ar')
+    getEmployeeAttendance.mockResolvedValue({
+      days: [],
+      office_holidays: { '2026-08-28': { en: 'Site closure', ar: 'إغلاق الموقع' } },
+      holiday_announcements: [{
+        published: '2026-08-07',
+        slug: 'abc-holiday',
+        slug_ar: 'def-عطلة',
+        title: 'An announcement',
+        title_ar: 'إعلان عن عطلة',
+      }],
+    })
+    renderTab()
+    expect(await screen.findByText(/إغلاق الموقع/)).toBeVisible()
+    expect(screen.getByText(ar.attendance.tab.noSchedule)).toBeVisible()
+    await userEvent.click(screen.getByText(ar.attendance.tab.holidayNews))
+    const link = screen.getByRole('link', { name: /إعلان عن عطلة/ })
+    expect(link).toHaveAttribute('href', `https://www.wam.ae/ar/article/${encodeURIComponent('def-عطلة')}`)
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'))
+  })
+
+  it('keeps a public holiday out of punctuality and absence even after the shift ends', async () => {
+    getEmployeeAttendance.mockResolvedValue({
+      days: [day(), day({
+        operational_date: '2026-08-18', shift_code: 'office_day', presence_state: 'off',
+        reason_code: 'OFFICE_PUBLIC_HOLIDAY', punch_count: 0, punches: [], absence_verifiable: true,
+        holiday_name: { en: 'Site closure', ar: 'إغلاق الموقع' },
+      })],
+    })
+    renderTab()
+    const cell = await screen.findByRole('button', { name: /2026-08-18.*Public holiday · Site closure/ })
+    expect(cell).toHaveAttribute('data-outcome', 'off')
+    expect(screen.getByTestId('attendance-kpi-punctuality')).toHaveTextContent('1/1')
+    expect(screen.getByTestId('attendance-kpi-absent')).toHaveTextContent('0')
+    await userEvent.click(cell)
+    expect(screen.queryByTestId('attendance-day-absence')).not.toBeInTheDocument()
+  })
+
+  it('shows the named holiday alongside worked time in the calendar and selected day', async () => {
+    getEmployeeAttendance.mockResolvedValue({
+      days: [day({
+        shift_code: 'office_day', first_in_at: '2026-08-19T01:00:00', final_out_at: '2026-08-19T09:00:00',
+        holiday_name: { en: 'Site closure', ar: 'إغلاق الموقع' },
+      })],
+    })
+    renderTab()
+    const cell = await screen.findByRole('button', { name: /2026-08-19.*Public holiday · Site closure.*Present/ })
+    expect(cell).toHaveAttribute('data-outcome', 'verified')
+    expect(cell).toHaveTextContent('08:00')
+    await userEvent.click(cell)
+    const timeline = screen.getByTestId('attendance-day-timeline')
+    expect(timeline).toHaveTextContent('Public holiday · Site closure')
+    expect(timeline).toHaveTextContent('08:00')
+    expect(screen.getByTestId('attendance-kpi-punctuality')).toHaveTextContent('1/1')
+  })
+
   it('uses the corrected In and Out without changing raw punches', async () => {
     getEmployeeAttendance.mockResolvedValue({
       employee_id: 'G-9001', from_date: '2026-08-01', to_date: '2026-08-31',
@@ -637,6 +695,11 @@ describe('AttendanceTab', () => {
           last_seen_at: '2026-01-05T11:12:00Z',
           punch_count: 3,
           devices: ['Main Gate'],
+          punches: [
+            { occurred_at: '2026-01-05T02:34:00Z', device_name: 'Main Gate', direction: 'unknown' },
+            { occurred_at: '2026-01-05T05:00:00Z', device_name: 'Staff Gate', direction: 'unknown' },
+            { occurred_at: '2026-01-05T11:12:00Z', device_name: 'Main Gate', direction: 'out' },
+          ],
         },
       ],
     })
@@ -660,6 +723,8 @@ describe('AttendanceTab', () => {
     expect(panel).toHaveTextContent('06:34')
     expect(panel).toHaveTextContent('15:12')
     expect(panel).toHaveTextContent('Main Gate')
+    expect(panel).toHaveTextContent('09:00:00')
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(3)
     // Sightings are evidence, not a verified pair or completed hours.
     expect(screen.queryByTestId('attendance-day-timeline')).not.toBeInTheDocument()
     expect(screen.getByText('Daily total').nextElementSibling).toHaveTextContent('—')
@@ -705,7 +770,7 @@ describe('AttendanceTab', () => {
   })
 
   it('bands the whole device record by month, and each band selects its month', async () => {
-    const yearStart = `${new Date().getUTCFullYear()}-01-01`
+    const yearStart = '2026-01-01'
     // The provider holds months the roster never covered. Those months are the
     // whole point of the band: they are what gets checked against the device.
     getEmployeeAttendanceHistory.mockImplementation(
@@ -808,6 +873,54 @@ describe('AttendanceTab', () => {
     const note = await screen.findByTestId('attendance-unattributed')
     expect(note).toHaveTextContent('4 punches')
     expect(note).toHaveTextContent('2 counted')
+  })
+
+  it.each(['en', 'ar'])('shows the calendar log only once across overlapping duties and a correction (%s)', async (lang) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage(lang)
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      day({ reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'Sick Leave', final_out_at: '2026-08-19T09:06:00Z' }),
+      day({ case_id: 102, corrected: true, presence_state: 'absent', first_in_at: null }),
+    ] })
+    getEmployeeAttendanceHistory.mockImplementation(async (_, params) => ({
+      linked: true, provider_unavailable: true, truncated: false,
+      days: params.detail ? [{ ...sighting('2026-08-19'), punch_count: 3, punches: [
+        { occurred_at: '2026-08-19T00:52:12Z', device_name: 'Gate', direction: 'in' },
+        { occurred_at: '2026-08-19T00:52:12Z', device_name: 'Gate', direction: 'unknown' },
+        { occurred_at: '2026-08-19T15:30:01Z', device_name: 'Remote', direction: 'out' },
+      ] }] : [],
+    }))
+    renderTab()
+    await userEvent.click((await screen.findAllByTestId('attendance-month-cell'))[18])
+    const device = await screen.findByTestId('attendance-device-day')
+    expect(within(device).getAllByText('04:52:12')).toHaveLength(2)
+    expect(within(device).getByText('19:30:01')).toHaveAttribute('dir', 'ltr')
+    expect(device).toHaveTextContent(i18n.t('attendance.tab.out'))
+    expect(screen.getByText(i18n.t('attendance.tab.deviceUnavailable'))).toBeVisible()
+    const [worked, corrected] = screen.getAllByTestId('attendance-day-timeline')
+    expect(worked).toHaveTextContent(i18n.t('attendance.state.verified'))
+    expect(worked).toHaveTextContent(i18n.t('leaves.type.Sick Leave'))
+    expect(within(worked).queryByTestId('attendance-day-grace')).not.toBeInTheDocument()
+    expect(within(worked).queryByTestId('attendance-day-absence')).not.toBeInTheDocument()
+    expect(worked).toHaveTextContent('08:14')
+    expect(within(corrected).getByText(i18n.t('attendance.tab.in')).nextElementSibling).toHaveTextContent('—')
+  })
+
+  it('keeps individual scans visible on a holiday and warns about a limited provider read', async () => {
+    getEmployeeAttendance.mockResolvedValue({ days: [day({
+      presence_state: 'off', reason_code: 'OFFICE_PUBLIC_HOLIDAY', shift_code: 'office_day',
+      punch_count: 0, punches: [], first_in_at: null,
+    })] })
+    getEmployeeAttendanceHistory.mockResolvedValue({ linked: true, truncated: true, days: [{
+      ...sighting('2026-08-19'), punch_count: 1,
+      punches: [{ occurred_at: '2026-08-19T03:01:01Z', device_name: 'Gate', direction: 'out' }],
+    }] })
+    renderTab()
+    await userEvent.click((await screen.findAllByTestId('attendance-month-cell'))[18])
+    expect(await screen.findByTestId('attendance-device-day')).toHaveTextContent('07:01:01')
+    expect(screen.getByText(i18n.t('attendance.tab.deviceTruncated'))).toBeVisible()
+    expect(screen.getByText('Daily total').nextElementSibling).toHaveTextContent('—')
+    expect(screen.queryByText('Not rostered')).not.toBeInTheDocument()
   })
 
   it('never fetches without the capabilities', async () => {

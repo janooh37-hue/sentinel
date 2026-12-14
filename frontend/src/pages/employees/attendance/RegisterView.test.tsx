@@ -42,6 +42,46 @@ beforeEach(() => hasCapability.mockReturnValue(true))
 afterEach(async () => { await i18n.changeLanguage('en') })
 
 describe('RegisterView', () => {
+  it('keeps a named holiday alongside a corrected verdict in Arabic', async () => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage('ar')
+    renderRegister([row({
+      shift_code: 'office_day', corrected: true, first_in_at: '2026-11-18T03:00:00Z',
+      holiday_name: { en: 'Site closure', ar: 'إغلاق الموقع' },
+    })])
+    const post = screen.getByTestId('attendance-register-post')
+    expect(post).toHaveTextContent(ar.attendance.state.verified)
+    expect(post).toHaveTextContent(ar.attendance.state.corrected)
+    expect(post).toHaveTextContent('عطلة رسمية · إغلاق الموقع')
+    expect(post).not.toHaveTextContent('Site closure')
+  })
+
+  it.each(['Annual Leave', 'Sick Leave', 'National Service', 'Administrative Leave', 'Hajj Leave',
+    'Compassionate Leave', 'Emergency Leave', 'Duty Leave', 'Others', 'Maternity Leave', 'Unpaid Leave'])(
+    'keeps a worked %s in the present count with its hours', (leave_label) => {
+      renderRegister([row({
+        reason_code: 'PUNCH_ON_DAY_OFF', leave_label, leave_kind: null, punch_count: 2,
+        first_in_at: '2026-11-18T03:00:00Z', final_out_at: '2026-11-18T07:30:00Z',
+      })])
+      const post = screen.getByTestId('attendance-register-post')
+      expect(post).toHaveTextContent('1/1')
+      expect(post).toHaveTextContent(`Present · Left · ${i18n.t(`leaves.type.${leave_label}`)}`)
+      expect(post).toHaveTextContent('07:00')
+      expect(post).toHaveTextContent('11:30')
+      expect(post).toHaveTextContent('04:30')
+    },
+  )
+
+  it('does not turn an exit-only day-off scan into a worked interval', () => {
+    renderRegister([row({
+      reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'Annual Leave', first_in_at: null,
+      final_out_at: '2026-11-18T02:58:00Z',
+    })])
+    expect(screen.getByText('In').parentElement).toHaveTextContent('—')
+    expect(screen.getByText('Out').parentElement).toHaveTextContent('06:58')
+    expect(screen.getByText('Total').parentElement).toHaveTextContent('—')
+  })
+
   it('shows the corrected In and marks the corrected day', () => {
     const { container } = renderRegister([row({ corrected: true, first_in_at: '2026-11-18T02:50:00Z' })])
     const post = screen.getByTestId('attendance-register-post')

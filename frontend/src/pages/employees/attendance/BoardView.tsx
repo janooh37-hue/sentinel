@@ -26,7 +26,7 @@ import {
   workedTime,
 } from './attendanceModel'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
-import { attendanceStatusLabel } from './attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 
 interface Props {
   rows: readonly AttendanceRow[]
@@ -103,6 +103,8 @@ export function BoardView({ rows, operationalDate, now, graceMinutes, onOpenEmpl
                           onSite,
                           hasOut: departure !== null,
                           leaveLabel: row.leave_label,
+                          reasonCode: row.reason_code,
+                          holiday: holidayLabel(t, i18n.language, row.holiday_name),
                           corrected: row.corrected,
                         })
                         const details = t('attendance.board.personDetails', {
@@ -131,7 +133,7 @@ export function BoardView({ rows, operationalDate, now, graceMinutes, onOpenEmpl
                               </span>
                               <span className="mt-1 flex flex-wrap gap-x-1.5 text-[0.68em] text-muted-foreground">
                                 <bdi dir="ltr" className="font-mono">{row.employee_id}</bdi>
-                                <span>{label}</span>
+                                <span className="wrap-anywhere">{label}</span>
                               </span>
                               <span className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-xs text-foreground">
                                 <span className="whitespace-nowrap">

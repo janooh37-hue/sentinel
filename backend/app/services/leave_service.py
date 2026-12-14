@@ -877,6 +877,7 @@ def _workforce_leave_snapshot(row: Leave) -> Leave:
         leave_type=row.leave_type,
         start_date=row.start_date,
         end_date=row.end_date,
+        return_date=row.return_date,
         status=row.status,
         days=row.days,
         deleted_at=row.deleted_at,
