@@ -23,6 +23,10 @@ and later dates. A late return never extends the approved period. An unknown
 request type is not Annual leave. All matching leave sources support the
 automatic verdict; National Service, Sick leave and Annual leave take priority,
 in that order, over other excusing kinds.
+When Annual leave is the winning kind, a clock-in still counts as Present.
+The shift retains its actual hours without lateness or early departure penalties.
+An exit alone does not establish an arrival. This changes attendance only, not
+the leave paper, balance, or superseding of absence dates.
 
 These statements describe verified application behavior. The repository does
 not contain an approved HR or payroll rationale for why Leave Permit participates

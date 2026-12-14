@@ -382,11 +382,14 @@ def test_unchanged_fingerprint_returns_existing_revision_and_changed_source_appe
 
 
 @pytest.mark.parametrize(
-    ("leave_type", "reason_code"),
-    [("Annual Leave", "LEAVE_ANNUAL"), ("Duty Leave", "LEAVE_DUTY")],
+    ("leave_type", "state", "reason_code"),
+    [
+        ("Annual Leave", "on_duty", "PUNCH_ON_DAY_OFF"),
+        ("Duty Leave", "excused_leave", "LEAVE_DUTY"),
+    ],
 )
-def test_approved_leave_wins_precedence_and_stores_canonical_source_links(
-    db_session, leave_type, reason_code
+def test_arrival_during_approved_leave_keeps_both_canonical_source_links(
+    db_session, leave_type, state, reason_code
 ):
     case = _seed_case(db_session)
     punch = _punch(
@@ -407,13 +410,30 @@ def test_approved_leave_wins_precedence_and_stores_canonical_source_links(
     db_session.add(leave)
     db_session.flush()
 
-    evaluated = evaluate_case(db_session, case.id, evaluated_at=UTC_NOW)
-    assert evaluated.presence_state == "excused_leave"
+    evaluated = evaluate_case(db_session, case.id, evaluated_at=SHIFT_START + timedelta(hours=1))
+    assert evaluated.presence_state == state
     assert evaluated.reason_code == reason_code
     assert [(link.punch_id, link.ordinal) for link in evaluated.punch_sources] == [(punch.id, 1)]
     assert [(link.leave_id, link.is_primary) for link in evaluated.leave_sources] == [
         (leave.id, True)
     ]
+
+
+def test_lone_directionless_departure_is_not_an_annual_leave_clock_in(db_session):
+    case = _seed_case(db_session)
+    db_session.add(
+        Leave(
+            employee_id=case.employee_id,
+            leave_type="Annual Leave",
+            start_date=case.operational_date,
+            end_date=case.operational_date,
+            days=1,
+            status="Approved",
+        )
+    )
+    _punch(db_session, case, event_id="closing", at=SHIFT_END, direction="unknown")
+    result = evaluate_case(db_session, case.id, evaluated_at=SHIFT_END)
+    assert result.presence_state == "excused_leave" and result.first_in_at is None
 
 
 def test_overlapping_annual_and_duty_leave_keep_annual_as_primary_source(db_session):

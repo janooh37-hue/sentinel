@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core import leave_lifecycle
@@ -260,11 +260,12 @@ def enqueue_unreflected_leave_excusals(
     keep a stale verdict.  This finds exactly those cases: evaluated, dated in
     ``[since, until]`` (and starting at or after ``evaluation_start_at``, the
     evaluator's own cutoff), and covered by an excusing leave the latest
-    evaluation does not cite.  The evaluator cites every covering excusing
-    leave, so a rerun after the queue drains enqueues nothing.  A case never
+    evaluation does not cite. Also revisit pre-v7 annual decisions that
+    already cite both leave and punches, once per case. A case never
     evaluated is left to its normal first evaluation.  Flushes, never commits;
     returns the number of cases queued.
     """
+    from app.services.attendance_evaluation_service import ALGORITHM_VERSION
     from app.services.attendance_queue_service import enqueue_evaluation
 
     if until < since:
@@ -322,7 +323,17 @@ def enqueue_unreflected_leave_excusals(
         (AttendanceEvaluation.attendance_case_id == latest_revision.c.attendance_case_id)
         & (AttendanceEvaluation.revision == latest_revision.c.revision),
     )
-    latest_by_case = dict(db.execute(latest_evaluations).tuples().all())
+    legacy_annual_with_punches = and_(
+        AttendanceEvaluation.reason_code == "LEAVE_ANNUAL",
+        AttendanceEvaluation.algorithm_version != ALGORITHM_VERSION,
+        AttendanceEvaluation.punch_sources.any(),
+    )
+    latest_by_case = {
+        case_id: (evaluation_id, retry)
+        for case_id, evaluation_id, retry in db.execute(
+            latest_evaluations.add_columns(legacy_annual_with_punches)
+        ).tuples()
+    }
     cited: dict[int, set[int]] = defaultdict(set)
     for evaluation_id, leave_id in db.execute(
         select(
@@ -338,15 +349,16 @@ def enqueue_unreflected_leave_excusals(
 
     queued = 0
     for case in cases:
-        latest_id = latest_by_case.get(case.id)
-        if latest_id is None:
+        latest = latest_by_case.get(case.id)
+        if latest is None:
             continue
+        latest_id, retry = latest
         covering = {
             leave_id
             for leave_id, span in excusing.get(case.employee_id, ())
             if span.covers(case.operational_date)
         }
-        if not covering or covering <= cited[latest_id]:
+        if not covering or (not retry and covering <= cited[latest_id]):
             continue
         day_start = datetime.combine(case.operational_date, time.min, tzinfo=_DUBAI)
         enqueue_evaluation(

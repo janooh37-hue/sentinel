@@ -336,9 +336,25 @@ def _case_metrics(
         case.id for case in cases if case.id not in latest
     }
     scheduled = len(cases)
-    excused_case_ids = {
-        case.id for case in cases if case.employee_id in live_leave_by_date[case.operational_date]
-    }
+    excused_case_ids: set[int] = set()
+    for case in cases:
+        kind = live_leave_by_date[case.operational_date].get(case.employee_id)
+        if kind is None:
+            continue
+        if kind == "annual" and (evaluation := latest.get(case.id)) is not None:
+            effective = attendance_correction_service.overlay(
+                {
+                    "presence_state": evaluation.presence_state,
+                    "first_in_at": evaluation.first_in_at,
+                },
+                adjustments.get(case.id),
+            )
+            if (
+                effective["presence_state"] in {"on_duty", "completed"}
+                and effective["first_in_at"] is not None
+            ):
+                continue
+        excused_case_ids.add(case.id)
     excused = len(excused_case_ids)
     expected = scheduled - excused
     suppressed = not _attendance_is_trustworthy(sync_health)

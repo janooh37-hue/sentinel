@@ -21,6 +21,7 @@ from app.core import leave_lifecycle
 from app.core.attendance_verdict import (
     AWAITING_SHIFT_END,
     NON_ATTENDANCE_SHIFT_CODES,
+    PUNCH_ON_DAY_OFF,
     arrival_minutes,
     early_checkout_minutes,
     freshness_covers_end,
@@ -47,8 +48,8 @@ from app.schemas.employee import WORKING_STATUSES
 from app.services import attendance_policy, attendance_profile_service
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
 
-# v6 also scores a confirmed early departure before the checkout window closes.
-ALGORITHM_VERSION = "workforce-attendance-v6"
+# v7 recognises actual attendance during annual leave.
+ALGORITHM_VERSION = "workforce-attendance-v7"
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.lower() for s in WORKING_STATUSES)
 
 
@@ -415,6 +416,9 @@ def evaluate_case(
         policy=policy,
         profile=profile,
     )
+    # Use the ordinary matching, direction and checkout rules. An Out alone
+    # cannot establish that somebody clocked in during annual leave.
+    annual_punches = leave_reason == "LEAVE_ANNUAL" and bool(punches)
     result = _derive_result(
         case=case,
         policy=policy,
@@ -422,10 +426,34 @@ def evaluate_case(
         mapping_reason=mapping_reason,
         fresh_through=fresh,
         evaluated_at=_as_utc(evaluated_at),
-        leave_reason=leave_reason,
+        leave_reason=None if annual_punches else leave_reason,
         punches=punches,
         profile=profile,
     )
+    if annual_punches:
+        # No timekeeping penalties on a day the employee wasn't required to work.
+        result.update(late_minutes=None, early_exit_minutes=0, missing_checkout=False)
+        # A single directionless scan near departure is not proof of an In,
+        # even while the normal evaluator is waiting for the window to close.
+        if (
+            len(punches) == 1
+            and punches[0].direction == "unknown"
+            and result["first_in_at"] is not None
+            and attendance_profile_service.infer_direction(
+                case=case, punch_at=punches[0].occurred_at, profile=profile
+            )
+            == "out"
+        ):
+            result.update(first_in_at=None, latest_in_at=None)
+        if result["first_in_at"] is None:
+            result.update(presence_state="excused_leave", reason_code=leave_reason)
+        else:
+            finished = result["final_out_at"] is not None or _as_utc(evaluated_at) >= _as_utc(
+                case.scheduled_end_at
+            )
+            result.update(
+                presence_state="completed" if finished else "on_duty", reason_code=PUNCH_ON_DAY_OFF
+            )
     fingerprint = _decision_fingerprint(
         case=case,
         policy=policy,

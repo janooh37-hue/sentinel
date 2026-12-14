@@ -31,7 +31,13 @@ from app.services import (
 from app.services.attendance_evaluation_service import evaluate_case
 from app.services.workforce_access_service import organization_scope
 from app.services.workforce_leave import enqueue_unreflected_leave_excusals
-from tests.test_attendance_evaluation_service import UTC_NOW, _seed_case
+from tests.test_attendance_evaluation_service import (
+    SHIFT_END,
+    SHIFT_START,
+    UTC_NOW,
+    _punch,
+    _seed_case,
+)
 
 CASE_DATE = date(2026, 8, 17)
 
@@ -170,6 +176,70 @@ def test_completed_annual_repair_restores_a_previous_verdict_once(db_session, co
         assert row["corrected"] is corrected
         if not corrected:
             assert row["leave_kind"] == "annual"
+
+
+@pytest.mark.parametrize("status", ["Approved", "Completed"])
+@pytest.mark.parametrize("directions", [("in",), ("unknown", "unknown"), ("out",), ("unknown",)])
+def test_annual_repair_requires_an_arrival_and_keeps_actual_hours(db_session, status, directions):
+    case = _seed_case(db_session)
+    now = SHIFT_END + timedelta(hours=2)
+    arrival = SHIFT_START + timedelta(hours=1)
+    departure = SHIFT_END - timedelta(minutes=20)
+    for index, direction in enumerate(directions):
+        _punch(
+            db_session,
+            case,
+            event_id=str(index),
+            direction=direction,
+            at=arrival if direction == "in" or (len(directions) == 2 and index == 0) else departure,
+        )
+    # The old annual rule behaved like duty leave even with a linked arrival.
+    leave = _leave(db_session, case, "Duty Leave")
+    previous = evaluate_case(
+        db_session, case.id, evaluated_at=now, algorithm_version="workforce-attendance-v6"
+    )
+    leave.leave_type = "Annual Leave"
+    leave.status = status
+    previous.reason_code = "LEAVE_ANNUAL"
+    db_session.flush()
+    # Reload the stored UTC instants as the scheduler and HTTP requests do.
+    db_session.expire_all()
+    assert (
+        enqueue_unreflected_leave_excusals(db_session, since=CASE_DATE, until=CASE_DATE, now=now)
+        == 1
+    )
+    assert attendance_queue_service.drain_evaluation_queue(db_session, now=now).completed == 1
+    latest = _latest(db_session, case.id)
+    assert [link.leave_id for link in latest.leave_sources] == [leave.id]
+    assert (
+        enqueue_unreflected_leave_excusals(db_session, since=CASE_DATE, until=CASE_DATE, now=now)
+        == 0
+    )
+    scope = organization_scope()
+    register = workforce_read_service.list_attendance_day(
+        db_session, scope=scope, operational_date=CASE_DATE
+    )
+    month = workforce_read_service.employee_attendance_range(
+        db_session,
+        scope=scope,
+        employee_id=case.employee_id,
+        from_date=CASE_DATE,
+        to_date=CASE_DATE,
+    )
+    for row in (register[0], month["days"][0]):
+        if directions in (("out",), ("unknown",)):
+            assert row["presence_state"] == "excused_leave"
+            assert row["leave_kind"] == "annual"
+            assert row["first_in_at"] is None
+        else:
+            assert row["presence_state"] == "completed"
+            assert row["leave_kind"] is None and row["leave_label"] is None
+            assert row["first_in_at"] == arrival.replace(tzinfo=None)
+            assert row["final_out_at"] == (
+                departure.replace(tzinfo=None) if len(directions) == 2 else None
+            )
+            assert row["judgment_due_at"] is None
+            assert row["late_minutes"] is None and not row["early_exit_minutes"]
 
 
 @pytest.mark.parametrize("return_offset", [0, 1, 2, 4])

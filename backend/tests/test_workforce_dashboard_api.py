@@ -1880,6 +1880,38 @@ def test_snapshot_on_site_requires_effective_arrival(
     )
 
 
+def test_clock_in_during_annual_leave_counts_as_work_without_changing_leave_record(
+    workforce_api_db: Session,
+) -> None:
+    from app.db.models import Leave
+
+    admin = _create_user(workforce_api_db, email="annual-clock-in@test.ae", role="admin")
+    _seed_coverage_cases(workforce_api_db, admin, trusted_source=True)
+    employee_id = "G-COVERAGE-A"
+    workforce_api_db.add(
+        Leave(
+            employee_id=employee_id,
+            leave_type="Annual Leave",
+            start_date=TODAY,
+            end_date=TODAY,
+            status="Approved",
+            days=1,
+        )
+    )
+    workforce_api_db.commit()
+    value = workforce_dashboard_service.get_workforce_snapshot(
+        workforce_api_db,
+        scope=organization_scope(),
+        self_employee_id=employee_id,
+        include_aggregate=True,
+        now=NOW.replace(tzinfo=UTC),
+    ).value
+    assert value["current_shift"]["excused"] == 0
+    assert value["current_shift"]["working"] == 2
+    assert value["aggregate"]["on_site"] == 2
+    assert value["leave_today"]["annual"] == 1
+
+
 @pytest.mark.parametrize("leave_offset", [0, -1], ids=["leave-today", "leave-yesterday"])
 @pytest.mark.parametrize("today_case", [False, True], ids=["overnight-only", "mixed-case-dates"])
 def test_snapshot_current_shift_resolves_leave_on_each_case_date(

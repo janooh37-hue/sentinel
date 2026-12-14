@@ -20,6 +20,7 @@ from app.core import clock, leave_lifecycle
 from app.core.attendance_verdict import (
     DEFAULT_GRACE_MINUTES,
     NON_ATTENDANCE_SHIFT_CODES,
+    PUNCH_ON_DAY_OFF,
     JudgedRow,
     arrival_minutes,
     arrival_offset_minutes,
@@ -962,8 +963,8 @@ class _RegisterTiming:
     absence_due: datetime | None
     judgment_due: datetime | None
     grace: int | None
-    judgments: dict[tuple[str | None, int, int | None, str | None, bool, bool], JudgedRow] = field(
-        default_factory=dict
+    judgments: dict[tuple[str | None, int, int | None, str | None, bool, bool, bool], JudgedRow] = (
+        field(default_factory=dict)
     )
 
 
@@ -1120,7 +1121,8 @@ def _project_register(
             )
 
         kind = workforce_leave.LEAVE_KIND_BY_REASON.get(reason) if reason else None
-        key = status, count, late, kind, verifiable, corrected
+        worked_day_off = reason == PUNCH_ON_DAY_OFF and not corrected
+        key = status, count, late, kind, verifiable, corrected, worked_day_off
         judgment = timing.judgments.get(key)
         if judgment is None:
             judgment = timing.judgments[key] = JudgedRow(
@@ -1129,7 +1131,7 @@ def _project_register(
                 late,
                 timing.grace,
                 absence_due,
-                timing.judgment_due,
+                None if worked_day_off else timing.judgment_due,
                 status == "excused_leave",
                 kind,
                 verifiable,
@@ -1174,7 +1176,7 @@ def _project_register(
                 "punch_count": count,
                 "late_minutes": late,
                 "on_leave": judgment.on_leave,
-                "judgment_due_at": timing.judgment_due,
+                "judgment_due_at": judgment.judgment_due_at,
                 "grace_minutes": timing.grace,
                 "absence_due_at": absence_due,
                 "absence_verifiable": verifiable,
@@ -1523,7 +1525,9 @@ def employee_attendance_range(
                 "grace_minutes": policy.grace_minutes if policy is not None else None,
                 "absence_due_at": absence_due,
                 "absence_verifiable": verifiable,
-                "judgment_due_at": _judgment_due_at(case, policy),
+                "judgment_due_at": None
+                if not corrected and reason == PUNCH_ON_DAY_OFF
+                else _judgment_due_at(case, policy),
                 "punches": punches,
             }
         )
