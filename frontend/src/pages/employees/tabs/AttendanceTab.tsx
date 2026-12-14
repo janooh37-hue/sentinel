@@ -32,6 +32,7 @@ import {
 } from '@/pages/employees/attendance/AttendanceCorrectionEntry'
 import type { CorrectionTarget } from '@/pages/employees/attendance/attendanceCorrectionContext'
 import { AttendanceLegend } from '@/pages/employees/attendance/AttendanceLegend'
+import { OfficeHolidayCalendar } from '@/pages/employees/attendance/OfficeHolidayCalendar'
 import { AttendanceStatusDot } from '@/pages/employees/attendance/AttendanceStatusDot'
 import { attendanceStatusLabel, holidayLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import {
@@ -492,6 +493,7 @@ function AttendanceTabContent({
           </div>
         </header>
 
+        {query.data && <OfficeHolidayCalendar month={query.data} />}
         {query.isPending ? (
           <p role="status" className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
             {t('common.loading', 'Loading…')}

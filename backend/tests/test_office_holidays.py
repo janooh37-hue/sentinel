@@ -63,6 +63,10 @@ def test_existing_office_absences_repaired_without_rewriting_evidence(api_db, mo
         params={"from_date": MON.isoformat(), "to_date": THU.isoformat()},
     )
     assert month.status_code == 200, month.text
+    assert month.json()["office_holidays"] == {
+        "2026-12-02": NATIONAL_DAY,
+        "2026-12-03": NATIONAL_DAY,
+    }
     days = month.json()["days"]
     assert [d["presence_state"] for d in days] == ["absent", "absent", "off", "off"]
     assert [d["holiday_name"] for d in days] == [None, None, NATIONAL_DAY, NATIONAL_DAY]
@@ -277,6 +281,9 @@ def test_announced_holidays_only_cover_the_confirmed_office_dates(month, start, 
 @pytest.mark.parametrize(
     ("month", "days", "en", "ar"),
     [
+        (1, [1], "New Year's Day", "رأس السنة الميلادية"),
+        (6, [15], "Hijri New Year", "رأس السنة الهجرية"),
+        (8, [28], "Prophet Muhammad's Birthday", "المولد النبوي الشريف"),
         (3, range(19, 23), "Eid Al Fitr", "عيد الفطر"),
         (5, [26], "Arafat Day", "يوم عرفة"),
         (5, range(27, 30), "Eid Al Adha", "عيد الأضحى"),
@@ -290,6 +297,11 @@ def test_named_office_calendar(month, days, en, ar):
         assert name is not None and (name.en, name.ar) == (en, ar)
         assert office_holidays.office_holiday_name(observed, "office_day", "crew_1") is None
         assert office_holidays.office_holiday_name(observed, "morning", "office") is None
+
+
+def test_observed_dates_include_weekends_without_moving_them_or_creating_a_federal_day():
+    holidays = office_holidays.confirmed_office_holidays(date(2026, 6, 1), date(2027, 1, 10))
+    assert sorted(holidays) == [date(2026, 6, 15), date(2026, 8, 28), WED, THU, date(2027, 1, 1)]
 
 
 def test_confirmed_extra_dates_are_exact_and_reversible(db_session, monkeypatch):

@@ -57990,6 +57990,23 @@
             },
             "type": "array",
             "title": "Habits"
+          },
+          "office_holidays": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OfficeHolidayName"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "title": "Office Holidays"
+          },
+          "holiday_announcements": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayAnnouncementRead"
+            },
+            "type": "array",
+            "title": "Holiday Announcements"
           }
         },
         "additionalProperties": false,
@@ -60946,6 +60963,61 @@
           "state"
         ],
         "title": "HealthStreamRead"
+      },
+      "HolidayAnnouncementRead": {
+        "properties": {
+          "published": {
+            "type": "string",
+            "format": "date",
+            "title": "Published"
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^[a-z0-9]+-[^/?#\\\\]+$",
+            "title": "Slug"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "slug_ar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "pattern": "^[a-z0-9]+-[^/?#\\\\]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug Ar"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "published",
+          "slug",
+          "title"
+        ],
+        "title": "HolidayAnnouncementRead",
+        "description": "Public WAM articles. Only the app chooses the link origin."
       },
       "IdentityRead": {
         "properties": {

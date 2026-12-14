@@ -14296,6 +14296,12 @@ export interface components {
             days: components["schemas"]["EmployeeAttendanceDayRead"][];
             /** Habits */
             habits?: components["schemas"]["EmployeeAttendanceHabitRead"][];
+            /** Office Holidays */
+            office_holidays?: {
+                [key: string]: components["schemas"]["OfficeHolidayName"];
+            };
+            /** Holiday Announcements */
+            holiday_announcements?: components["schemas"]["HolidayAnnouncementRead"][];
         };
         /** EmployeeCandidate */
         EmployeeCandidate: {
@@ -15134,6 +15140,25 @@ export interface components {
             last_success_at?: string | null;
             /** Last Error Code */
             last_error_code?: string | null;
+        };
+        /**
+         * HolidayAnnouncementRead
+         * @description Public WAM articles. Only the app chooses the link origin.
+         */
+        HolidayAnnouncementRead: {
+            /**
+             * Published
+             * Format: date
+             */
+            published: string;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Slug Ar */
+            slug_ar?: string | null;
+            /** Title Ar */
+            title_ar?: string | null;
         };
         /**
          * IdentityRead

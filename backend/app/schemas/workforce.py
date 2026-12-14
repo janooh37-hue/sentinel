@@ -690,6 +690,16 @@ class EmployeeAttendanceHabitRead(BaseModel):
     suggested_shift_code: str | None = None
 
 
+class HolidayAnnouncementRead(BaseModel):
+    """Public WAM articles. Only the app chooses the link origin."""
+
+    published: date
+    slug: str = Field(pattern=r"^[a-z0-9]+-[^/?#\\]+$", max_length=300)
+    title: str = Field(min_length=1, max_length=500)
+    slug_ar: str | None = Field(default=None, pattern=r"^[a-z0-9]+-[^/?#\\]+$", max_length=300)
+    title_ar: str | None = Field(default=None, min_length=1, max_length=500)
+
+
 class EmployeeAttendanceRangeRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -698,6 +708,8 @@ class EmployeeAttendanceRangeRead(BaseModel):
     to_date: date
     days: list[EmployeeAttendanceDayRead]
     habits: list[EmployeeAttendanceHabitRead] = Field(default_factory=list)
+    office_holidays: dict[date, OfficeHolidayName] = Field(default_factory=dict)
+    holiday_announcements: list[HolidayAnnouncementRead] = Field(default_factory=list)
 
 
 class EmployeeAttendanceHistoryDayRead(ORMBase):

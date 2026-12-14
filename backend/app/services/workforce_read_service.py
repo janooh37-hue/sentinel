@@ -58,6 +58,7 @@ from app.services import (
     attendance_correction_service,
     attendance_policy,
     attendance_profile_service,
+    holiday_announcements,
     workforce_admin_service,
     workforce_leave,
     workforce_schedule_service,
@@ -71,7 +72,12 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
-from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday, office_holiday_name
+from app.services.office_holidays import (
+    HOLIDAY_REASON,
+    confirmed_office_holidays,
+    is_office_holiday,
+    office_holiday_name,
+)
 from app.services.workforce_access_service import (
     allows_hierarchy,
     employee_in_scope,
@@ -1631,6 +1637,8 @@ def employee_attendance_range(
         "to_date": to_date,
         "days": days,
         "habits": habits,
+        "office_holidays": confirmed_office_holidays(from_date, to_date),
+        "holiday_announcements": holiday_announcements.for_period(from_date, to_date),
     }
 
 

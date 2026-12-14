@@ -147,6 +147,29 @@ beforeEach(() => {
 })
 
 describe('AttendanceTab', () => {
+  it('shows a weekend closure without creating a duty, and opens the Arabic source for a bulletin', async () => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage('ar')
+    getEmployeeAttendance.mockResolvedValue({
+      days: [],
+      office_holidays: { '2026-08-28': { en: 'Site closure', ar: 'إغلاق الموقع' } },
+      holiday_announcements: [{
+        published: '2026-08-07',
+        slug: 'abc-holiday',
+        slug_ar: 'def-عطلة',
+        title: 'An announcement',
+        title_ar: 'إعلان عن عطلة',
+      }],
+    })
+    renderTab()
+    expect(await screen.findByText(/إغلاق الموقع/)).toBeVisible()
+    expect(screen.getByText(ar.attendance.tab.noSchedule)).toBeVisible()
+    await userEvent.click(screen.getByText(ar.attendance.tab.holidayNews))
+    const link = screen.getByRole('link', { name: /إعلان عن عطلة/ })
+    expect(link).toHaveAttribute('href', `https://www.wam.ae/ar/article/${encodeURIComponent('def-عطلة')}`)
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'))
+  })
+
   it('keeps a public holiday out of punctuality and absence even after the shift ends', async () => {
     getEmployeeAttendance.mockResolvedValue({
       days: [day(), day({

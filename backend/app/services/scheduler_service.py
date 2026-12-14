@@ -49,6 +49,7 @@ from app.services import (
     digest_service,
     email_service,
     employee_service,
+    holiday_announcements,
     notification_service,
     notify_dispatch,
     openwa_client,
@@ -1087,6 +1088,14 @@ def start() -> None:
                 replace_existing=True,
             )
             log.info("scheduler: workforce leave excusal reconciliation once at start")
+            if not get_settings().dev_mode:
+                _scheduler.add_job(
+                    holiday_announcements.refresh_scheduled,
+                    trigger=IntervalTrigger(hours=12),
+                    next_run_time=datetime.now(UTC),
+                    id="workforce-uae-holiday-news",
+                    replace_existing=True,
+                )
             _scheduler.add_job(
                 _run_scan_drain,
                 trigger=IntervalTrigger(minutes=_SCAN_DRAIN_INTERVAL_MINUTES),
