@@ -1525,7 +1525,7 @@ def resolve_assignment(db: Session, *, employee_id: str, at: datetime) -> Assign
     if shift.code == SHIFT_OFFICE:
         day = _utc_aware(starts_at).astimezone(ZoneInfo(pattern.timezone)).date()
         crew = db.get(WorkCrew, membership.crew_id)
-        if crew is not None and is_office_holiday(day, shift.code, crew.code):
+        if crew is not None and is_office_holiday(db, day, shift.code, crew.code):
             return AssignmentResolution("off", None, HOLIDAY_REASON)
     occurrence = db.scalar(
         select(WorkShiftOccurrence).where(

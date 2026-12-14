@@ -22,6 +22,7 @@ from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationErr
 from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
 from app.schemas.workforce import HolidayAnnouncementRead
+from app.services import uae_almanac
 
 log = logging.getLogger(__name__)
 _ORIGIN = "https://www.wam.ae"
@@ -158,4 +159,5 @@ def refresh(client: httpx.Client, today: date) -> None:
 
 def refresh_scheduled() -> None:
     with httpx.Client(timeout=10) as client:
+        uae_almanac.refresh(client)
         refresh(client, organization_today())

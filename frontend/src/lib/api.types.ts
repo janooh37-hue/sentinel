@@ -8140,6 +8140,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workforce/office-holidays/{year}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Office Holidays */
+        get: operations["get_office_holidays_api_v1_workforce_office_holidays__year__get"];
+        /** Update Office Holidays */
+        put: operations["update_office_holidays_api_v1_workforce_office_holidays__year__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workforce/access/me": {
         parameters: {
             query?: never;
@@ -16762,6 +16780,48 @@ export interface components {
             closing_km?: number | null;
             /** Opening Km */
             opening_km?: number | null;
+        };
+        /** OfficeHolidayCalendarRead */
+        OfficeHolidayCalendarRead: {
+            /** Year */
+            year: number;
+            /** Entries */
+            entries: components["schemas"]["OfficeHolidayEntry"][];
+            /** Announcements */
+            announcements: components["schemas"]["HolidayAnnouncementRead"][];
+        };
+        /** OfficeHolidayCalendarWrite */
+        OfficeHolidayCalendarWrite: {
+            /** Changes */
+            changes: components["schemas"]["OfficeHolidayChange"][];
+        };
+        /** OfficeHolidayChange */
+        OfficeHolidayChange: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            name: components["schemas"]["OfficeHolidayName"] | null;
+            /**
+             * Reset
+             * @default false
+             */
+            reset: boolean;
+        };
+        /** OfficeHolidayEntry */
+        OfficeHolidayEntry: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            name: components["schemas"]["OfficeHolidayName"];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "official" | "statutory" | "manual" | "estimated" | "conditional" | "removed";
         };
         /** OfficeHolidayName */
         OfficeHolidayName: {
@@ -41369,6 +41429,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CursorPage_CoverageRowRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_office_holidays_api_v1_workforce_office_holidays__year__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                year: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeHolidayCalendarRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_office_holidays_api_v1_workforce_office_holidays__year__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                year: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficeHolidayCalendarWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeHolidayCalendarRead"];
                 };
             };
             /** @description Validation Error */

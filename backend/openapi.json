@@ -36478,6 +36478,150 @@
         }
       }
     },
+    "/api/v1/workforce/office-holidays/{year}": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Get Office Holidays",
+        "operationId": "get_office_holidays_api_v1_workforce_office_holidays__year__get",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2099,
+              "minimum": 2025,
+              "title": "Year"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeHolidayCalendarRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Update Office Holidays",
+        "operationId": "update_office_holidays_api_v1_workforce_office_holidays__year__put",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2099,
+              "minimum": 2025,
+              "title": "Year"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfficeHolidayCalendarWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeHolidayCalendarRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workforce/access/me": {
       "get": {
         "tags": [
@@ -65810,6 +65954,116 @@
         },
         "type": "object",
         "title": "OdometerUpsert"
+      },
+      "OfficeHolidayCalendarRead": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/OfficeHolidayEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "announcements": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayAnnouncementRead"
+            },
+            "type": "array",
+            "title": "Announcements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "entries",
+          "announcements"
+        ],
+        "title": "OfficeHolidayCalendarRead"
+      },
+      "OfficeHolidayCalendarWrite": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/OfficeHolidayChange"
+            },
+            "type": "array",
+            "maxItems": 366,
+            "minItems": 1,
+            "title": "Changes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "title": "OfficeHolidayCalendarWrite"
+      },
+      "OfficeHolidayChange": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reset": {
+            "type": "boolean",
+            "title": "Reset",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "day",
+          "name"
+        ],
+        "title": "OfficeHolidayChange"
+      },
+      "OfficeHolidayEntry": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OfficeHolidayName"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "official",
+              "statutory",
+              "manual",
+              "estimated",
+              "conditional",
+              "removed"
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "name",
+          "source"
+        ],
+        "title": "OfficeHolidayEntry"
       },
       "OfficeHolidayName": {
         "properties": {

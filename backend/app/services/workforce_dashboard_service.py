@@ -337,7 +337,7 @@ def _case_metrics(
         case
         for case in cases
         if not workforce_read_service.holiday_without_duty(
-            case, latest.get(case.id), adjustments.get(case.id)
+            db, case, latest.get(case.id), adjustments.get(case.id)
         )
     ]
     excluded_case_ids = _queued_case_ids(db, cases) | {
@@ -517,11 +517,11 @@ def _self_block(
     policy = attendance_policy.policy_for_case(db, case)
     source = workforce_read_service.verified_punch_sources(db, {employee_id}).get(employee_id)
     effective = workforce_read_service.effective_evaluation_values(
-        latest, adjustment, case=case, now=as_of_naive, policy=policy, source=source
+        db, latest, adjustment, case=case, now=as_of_naive, policy=policy, source=source
     )
     first_at, last_at = _self_punch_bounds(db, case, policy, source)
     early = effective["early_exit_minutes"] if effective else None
-    holiday = workforce_read_service.case_holiday_name(case)
+    holiday = workforce_read_service.case_holiday_name(db, case)
     if effective and (adjustment is not None or holiday is not None):
         late = effective["late_minutes"]
     else:
@@ -765,7 +765,7 @@ def _next_shift(
     occurrences = (
         (row, shift)
         for row, shift, crew in upcoming
-        if not is_office_holiday(row.operational_date, shift, crew)
+        if not is_office_holiday(db, row.operational_date, shift, crew)
     )
     for start_at, simultaneous in groupby(occurrences, key=lambda item: item[0].starts_at):
         group: list[WorkShiftOccurrence] = []

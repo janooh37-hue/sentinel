@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, TypeVar
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, Query, Response, status
+from fastapi import APIRouter, Depends, Header, Path, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_capability
@@ -46,6 +46,8 @@ from app.schemas.workforce import (
     EmployeeAttendanceRangeRead,
     EvaluationQueueRead,
     IntegrationStatusRead,
+    OfficeHolidayCalendarRead,
+    OfficeHolidayCalendarWrite,
     ProviderPersonMappingWrite,
     ProviderPersonRead,
     RosterRowRead,
@@ -70,6 +72,7 @@ from app.services import (
     attendance_correction_service,
     attendance_history_service,
     attendance_sync_service,
+    office_holidays,
     perm_service,
     scheduler_service,
     settings_service,
@@ -301,6 +304,39 @@ def get_dashboard_coverage(
         cursor=cursor,
     )
     return {"items": items, "next_cursor": next_cursor}
+
+
+@router.get("/office-holidays/{year}", response_model=OfficeHolidayCalendarRead)
+def get_office_holidays(
+    year: Annotated[int, Path(ge=2025, le=2099)],
+    response: Response,
+    user: Annotated[User, Depends(require_capability("workforce.policy.manage"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> OfficeHolidayCalendarRead:
+    workforce_access_service.require_organization(
+        _scope(db, user), message="Organization scope is required to manage office holidays."
+    )
+    calendar = office_holidays.calendar_for_year(db, year)
+    _set_etag(response, office_holidays.calendar_etag(calendar))
+    return calendar
+
+
+@router.put("/office-holidays/{year}", response_model=OfficeHolidayCalendarRead)
+def update_office_holidays(
+    year: Annotated[int, Path(ge=2025, le=2099)],
+    body: OfficeHolidayCalendarWrite,
+    response: Response,
+    user: Annotated[User, Depends(require_capability("workforce.policy.manage"))],
+    db: Annotated[Session, Depends(get_db)],
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+) -> OfficeHolidayCalendarRead:
+    workforce_access_service.require_organization(
+        _scope(db, user), message="Organization scope is required to manage office holidays."
+    )
+    workforce_schedule_service.acquire_schedule_write_lock(db)
+    calendar = office_holidays.update_calendar(db, year, body, if_match, actor=user.email)
+    _set_etag(response, office_holidays.calendar_etag(calendar))
+    return calendar
 
 
 @router.get("/access/me", response_model=WorkforceAccessRead)

@@ -972,10 +972,10 @@ def test_a_correction_snapshot_replaces_lateness_like_the_case_detail(api_db: Se
     api_db.commit()
 
     automatic = workforce_read_service.effective_evaluation_values(
-        evaluation, None, case=case, now=clock.utcnow(), policy=None, source=None
+        api_db, evaluation, None, case=case, now=clock.utcnow(), policy=None, source=None
     )
     detail = workforce_read_service.effective_evaluation_values(
-        evaluation, correction, case=case, now=clock.utcnow(), policy=None, source=None
+        api_db, evaluation, correction, case=case, now=clock.utcnow(), policy=None, source=None
     )
     assert automatic is not None and automatic["late_minutes"] == 45
     assert detail is not None and detail["late_minutes"] is None

@@ -197,6 +197,7 @@ def _decision_fingerprint(
 
 
 def _derive_result(
+    db: Session,
     *,
     case: AttendanceCase,
     policy: WorkAttendancePolicy | None,
@@ -258,7 +259,7 @@ def _derive_result(
         not punches
         and case.shift_occurrence_id is not None
         and is_office_holiday(
-            case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
+            db, case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
         )
     ):
         result.update(presence_state="off", reason_code=HOLIDAY_REASON)
@@ -432,6 +433,7 @@ def evaluate_case(
     # cannot establish that somebody clocked in during leave.
     leave_with_punches = leave_reason is not None and bool(punches)
     result = _derive_result(
+        db,
         case=case,
         policy=policy,
         mapping=mapping,

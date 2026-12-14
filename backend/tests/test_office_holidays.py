@@ -266,16 +266,16 @@ def test_holiday_keeps_late_imports_approved_leave_and_manual_absence(api_db):
 
 
 @pytest.mark.parametrize(("month", "start", "end"), [(3, 19, 22), (5, 26, 29), (12, 2, 3)])
-def test_announced_holidays_only_cover_the_confirmed_office_dates(month, start, end):
+def test_announced_holidays_only_cover_the_confirmed_office_dates(db_session, month, start, end):
     for day in range(start - 1, end + 2):
         observed = date(2026, month, day)
-        assert office_holidays.is_office_holiday(observed, "office_day", "office") == (
+        assert office_holidays.is_office_holiday(db_session, observed, "office_day", "office") == (
             start <= day <= end
         )
-        assert not office_holidays.is_office_holiday(observed, "morning", "crew_1")
-        assert not office_holidays.is_office_holiday(
-            observed.replace(year=2027), "office_day", "office"
-        )
+        assert not office_holidays.is_office_holiday(db_session, observed, "morning", "crew_1")
+        assert office_holidays.is_office_holiday(
+            db_session, observed.replace(year=2027), "office_day", "office"
+        ) == (month == 12 and start <= day <= end)
 
 
 @pytest.mark.parametrize(
@@ -290,17 +290,24 @@ def test_announced_holidays_only_cover_the_confirmed_office_dates(month, start, 
         (12, [2, 3], "National Day", "اليوم الوطني"),
     ],
 )
-def test_named_office_calendar(month, days, en, ar):
+def test_named_office_calendar(db_session, month, days, en, ar):
     for day in days:
         observed = date(2026, month, day)
-        name = office_holidays.office_holiday_name(observed, "office_day", "office")
+        name = office_holidays.office_holiday_name(db_session, observed, "office_day", "office")
         assert name is not None and (name.en, name.ar) == (en, ar)
-        assert office_holidays.office_holiday_name(observed, "office_day", "crew_1") is None
-        assert office_holidays.office_holiday_name(observed, "morning", "office") is None
+        assert (
+            office_holidays.office_holiday_name(db_session, observed, "office_day", "crew_1")
+            is None
+        )
+        assert (
+            office_holidays.office_holiday_name(db_session, observed, "morning", "office") is None
+        )
 
 
-def test_observed_dates_include_weekends_without_moving_them_or_creating_a_federal_day():
-    holidays = office_holidays.confirmed_office_holidays(date(2026, 6, 1), date(2027, 1, 10))
+def test_observed_dates_include_weekends_without_moving_them_or_creating_a_federal_day(db_session):
+    holidays = office_holidays.confirmed_office_holidays(
+        db_session, date(2026, 6, 1), date(2027, 1, 10)
+    )
     assert sorted(holidays) == [date(2026, 6, 15), date(2026, 8, 28), WED, THU, date(2027, 1, 1)]
 
 
@@ -325,11 +332,15 @@ def test_confirmed_extra_dates_are_exact_and_reversible(db_session, monkeypatch)
         to_date=day,
     )
     assert month["days"][0]["holiday_name"].model_dump() == names
-    assert office_holidays.is_office_holiday(date(2027, 1, 12), "office_day", "office")
-    assert not office_holidays.is_office_holiday(date(2028, 1, 11), "office_day", "office")
-    assert not office_holidays.is_office_holiday(date(2027, 12, 1), "office_day", "office")
-    assert office_holidays.is_office_holiday(WED, "office_day", "office")
-    assert not office_holidays.is_office_holiday(TUE, "office_day", "office")
+    assert office_holidays.is_office_holiday(db_session, date(2027, 1, 12), "office_day", "office")
+    assert not office_holidays.is_office_holiday(
+        db_session, date(2028, 1, 11), "office_day", "office"
+    )
+    assert not office_holidays.is_office_holiday(
+        db_session, date(2027, 12, 1), "office_day", "office"
+    )
+    assert office_holidays.is_office_holiday(db_session, WED, "office_day", "office")
+    assert not office_holidays.is_office_holiday(db_session, TUE, "office_day", "office")
     monkeypatch.setenv("GSSG_EXTRA_OFFICE_HOLIDAYS", "{}")
     monkeypatch.setattr(clock, "utcnow", lambda: utc_naive(local(day, time(20))))
     row = reads.list_attendance_day(db_session, scope=organization_scope(), operational_date=day)[0]

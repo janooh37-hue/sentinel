@@ -67,7 +67,9 @@ def serve(request):
     )
 
 
-def test_archive_recovers_missed_publication_in_both_languages_without_changing_verdicts():
+def test_archive_recovers_missed_publication_in_both_languages_without_changing_verdicts(
+    db_session,
+):
     with httpx.Client(transport=httpx.MockTransport(serve)) as client:
         wam.refresh(client, NOW)
         wam.refresh(client, NOW)
@@ -75,8 +77,8 @@ def test_archive_recovers_missed_publication_in_both_languages_without_changing_
     [notice] = wam.for_period(date(2026, 12, 1), date(2026, 12, 31))
     assert (notice.published, notice.slug, notice.title) == (date(2026, 11, 13), SLUG, TITLE)
     assert (notice.slug_ar, notice.title_ar) == (ARABIC, TITLE_AR)
-    assert office_holiday_name(notice.published, "office_day", "office") is None
-    assert office_holiday_name(date(2026, 12, 4), "office_day", "office") is None
+    assert office_holiday_name(db_session, notice.published, "office_day", "office") is None
+    assert office_holiday_name(db_session, date(2026, 12, 4), "office_day", "office") is None
     assert wam.for_period(date(2027, 1, 1), date(2027, 1, 31)) == []
 
 

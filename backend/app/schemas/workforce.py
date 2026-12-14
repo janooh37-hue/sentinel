@@ -700,6 +700,48 @@ class HolidayAnnouncementRead(BaseModel):
     title_ar: str | None = Field(default=None, min_length=1, max_length=500)
 
 
+class OfficeHolidayChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    day: date
+    name: OfficeHolidayName | None
+    reset: StrictBool = False
+
+    @field_validator("day", mode="before")
+    @classmethod
+    def calendar_day(cls, value: object) -> date:
+        if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Expected a YYYY-MM-DD calendar date")
+        return date.fromisoformat(value)
+
+    @model_validator(mode="after")
+    def valid_change(self) -> OfficeHolidayChange:
+        if self.name is not None:
+            if self.reset:
+                raise ValueError("A reset cannot supply a replacement name")
+            if max(len(self.name.en), len(self.name.ar)) > 100:
+                raise ValueError("Holiday names must not exceed 100 characters")
+        return self
+
+
+class OfficeHolidayCalendarWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    changes: list[OfficeHolidayChange] = Field(min_length=1, max_length=366)
+
+
+class OfficeHolidayEntry(BaseModel):
+    day: date
+    name: OfficeHolidayName
+    source: Literal["official", "statutory", "manual", "estimated", "conditional", "removed"]
+
+
+class OfficeHolidayCalendarRead(BaseModel):
+    year: int
+    entries: list[OfficeHolidayEntry]
+    announcements: list[HolidayAnnouncementRead]
+
+
 class EmployeeAttendanceRangeRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

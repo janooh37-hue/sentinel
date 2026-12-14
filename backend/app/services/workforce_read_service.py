@@ -118,20 +118,20 @@ type _CaseWindow = AttendanceCase | _RegisterCase
 type _RegisterPunchEvidence = tuple[list[datetime], dict[int, int], dict[int, str] | None]
 
 
-def case_holiday_name(case: _CaseWindow) -> OfficeHolidayName | None:
+def case_holiday_name(db: Session, case: _CaseWindow) -> OfficeHolidayName | None:
     """Calendar context is independent of the case's work, leave or correction."""
     if case.shift_occurrence_id is None:
         return None
     return office_holiday_name(
-        case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
+        db, case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
     )
 
 
-def _holiday_rest(case: _CaseWindow, status: str | None) -> bool:
+def _holiday_rest(db: Session, case: _CaseWindow, status: str | None) -> bool:
     """Apply the current calendar even to cases created before a closure was known."""
     return (
         status in (None, "scheduled", "absent", "unknown", "off")
-        and case_holiday_name(case) is not None
+        and case_holiday_name(db, case) is not None
     )
 
 
@@ -151,13 +151,14 @@ def _worked_holiday(
 
 
 def holiday_without_duty(
+    db: Session,
     case: AttendanceCase,
     evaluation: AttendanceEvaluation | None,
     adjustment: AttendanceAdjustment | None,
 ) -> bool:
     return (
         adjustment is None
-        and _holiday_rest(case, evaluation.presence_state if evaluation else None)
+        and _holiday_rest(db, case, evaluation.presence_state if evaluation else None)
         and (
             evaluation is None
             or (evaluation.first_in_at is None and evaluation.final_out_at is None)
@@ -246,7 +247,10 @@ def _employees_for_cases(db: Session, cases: Sequence[_CaseWindow]) -> dict[str,
 
 
 def _person_fields(
-    case: _CaseWindow, employees: dict[str, Employee], duty: AttendanceDuty | None = None
+    db: Session,
+    case: _CaseWindow,
+    employees: dict[str, Employee],
+    duty: AttendanceDuty | None = None,
 ) -> dict[str, Any]:
     employee = employees.get(case.employee_id)
     return {
@@ -258,7 +262,7 @@ def _person_fields(
         "duty_post": duty.post if duty is not None else case.duty_post_snapshot,
         "crew_code": case.crew_code_snapshot,
         "shift_code": case.shift_code_snapshot,
-        "holiday_name": case_holiday_name(case),
+        "holiday_name": case_holiday_name(db, case),
         "scheduled_start_at": case.scheduled_start_at,
         "scheduled_end_at": case.scheduled_end_at,
     }
@@ -284,6 +288,7 @@ def list_roster(
     now = clock.utcnow()
     for case, duty in rows:
         effective = effective_evaluation_values(
+            db,
             latest.get(case.id),
             adjustments.get(case.id),
             case=case,
@@ -293,7 +298,7 @@ def list_roster(
         )
         result.append(
             {
-                **_person_fields(case, employees, duty),
+                **_person_fields(db, case, employees, duty),
                 "presence_state": effective["presence_state"] if effective else None,
                 "reason_code": effective["reason_code"] if effective else None,
             }
@@ -328,6 +333,7 @@ def list_exceptions(
     for case, duty in rows:
         adjustment = adjustments.get(case.id)
         effective = effective_evaluation_values(
+            db,
             latest.get(case.id),
             adjustment,
             case=case,
@@ -364,7 +370,7 @@ def list_exceptions(
             continue
         result.append(
             {
-                **_person_fields(case, employees, duty),
+                **_person_fields(db, case, employees, duty),
                 "case_id": case.id,
                 "presence_state": effective["presence_state"],
                 "reason_code": effective["reason_code"],
@@ -1161,7 +1167,7 @@ def _project_register(
         if not corrected:
             if (
                 count == 0
-                and _holiday_rest(case, status)
+                and _holiday_rest(db, case, status)
                 and first_in is None
                 and final_out is None
             ):
@@ -1170,7 +1176,7 @@ def _project_register(
             if reason == HOLIDAY_REASON:
                 # A later punch or a withdrawn closure supersedes a stored day off.
                 status, reason = (None, None) if count else ("absent", "NO_IN_AFTER_THRESHOLD")
-            if _worked_holiday(case_holiday_name(case), status, reason, first_in or arrival):
+            if _worked_holiday(case_holiday_name(db, case), status, reason, first_in or arrival):
                 # Keep matching against the original window, but judge the
                 # punches without an arrival deadline or required checkout.
                 timing = holiday_timing
@@ -1368,7 +1374,7 @@ def list_attendance_day(
     result: list[dict[str, Any]] = []
     for case, _, day_fields in rows:
         assert day_fields is not None
-        result.append({**_person_fields(case, employees), **day_fields})
+        result.append({**_person_fields(db, case, employees), **day_fields})
     return result
 
 
@@ -1568,9 +1574,9 @@ def employee_attendance_range(
         )
         case_punch_rows = punch_rows.get(case.id, [])
         arrival, count = _arrival_evidence(case, case_punch_rows)
-        holiday = case_holiday_name(case)
+        holiday = case_holiday_name(db, case)
         first_in = effective["first_in_at"] if effective else None
-        if count == 0 and holiday_without_duty(case, evaluation, adjustment):
+        if count == 0 and holiday_without_duty(db, case, evaluation, adjustment):
             status, reason = "off", HOLIDAY_REASON
         elif not corrected and reason == HOLIDAY_REASON:
             status, reason = (None, None) if count else ("absent", "NO_IN_AFTER_THRESHOLD")
@@ -1647,7 +1653,7 @@ def employee_attendance_range(
         "to_date": to_date,
         "days": days,
         "habits": habits,
-        "office_holidays": confirmed_office_holidays(from_date, to_date),
+        "office_holidays": confirmed_office_holidays(db, from_date, to_date),
         "holiday_announcements": holiday_announcements.for_period(from_date, to_date),
     }
 
@@ -1669,6 +1675,7 @@ def _evaluation_read(row: AttendanceEvaluation) -> dict[str, Any]:
 
 
 def effective_evaluation_values(
+    db: Session,
     evaluation: AttendanceEvaluation | None,
     adjustment: AttendanceAdjustment | None,
     *,
@@ -1677,7 +1684,7 @@ def effective_evaluation_values(
     policy: WorkAttendancePolicy | None,
     source: PunchSource | None,
 ) -> dict[str, Any] | None:
-    if holiday_without_duty(case, evaluation, adjustment):
+    if holiday_without_duty(db, case, evaluation, adjustment):
         return {
             **(_evaluation_read(evaluation) if evaluation else {}),
             "presence_state": "off",
@@ -1695,7 +1702,7 @@ def effective_evaluation_values(
     if adjustment is not None:
         return effective
     if _worked_holiday(
-        case_holiday_name(case),
+        case_holiday_name(db, case),
         evaluation.presence_state,
         evaluation.reason_code,
         evaluation.first_in_at,
@@ -1866,7 +1873,7 @@ def get_attendance_case_snapshot(
         else None
     )
     effective = effective_evaluation_values(
-        latest, active, case=case, now=clock.utcnow(), policy=policy, source=source
+        db, latest, active, case=case, now=clock.utcnow(), policy=policy, source=source
     )
     employee = _employee_row(db, case.employee_id)
     body = {
@@ -1884,7 +1891,7 @@ def get_attendance_case_snapshot(
         "crew_code_snapshot": case.crew_code_snapshot,
         "crew_name_snapshot": case.crew_name_snapshot,
         "shift_code_snapshot": case.shift_code_snapshot,
-        "holiday_name": case_holiday_name(case),
+        "holiday_name": case_holiday_name(db, case),
         "organization_snapshot_state": case.organization_snapshot_state,
         "punches": _case_punches(db, case),
         "effective": effective,
@@ -2338,7 +2345,7 @@ def preview_crew_schedule(
             local_occurrence_start = _as_utc_aware(occurrence_start).astimezone(
                 ZoneInfo(pattern.timezone)
             )
-            if is_office_holiday(local_occurrence_start.date(), definition.code, crew.code):
+            if is_office_holiday(db, local_occurrence_start.date(), definition.code, crew.code):
                 continue
             occurrences.append(
                 {
