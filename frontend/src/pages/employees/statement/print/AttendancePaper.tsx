@@ -10,7 +10,7 @@
 import type { ReactNode } from 'react'
 
 import { durationText, siteTime, workedTotal } from '@/pages/employees/attendance/attendanceModel'
-import { holidayLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
+import { holidayLabel, leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 
 import { formatStatementDate, formatStatementMonth, statementLocale } from '../statementModel'
 import {
@@ -123,6 +123,7 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
       <>
         <Glyph state={state} />
         {state === 'holiday' && holiday ? holiday : stateLabel(state)}
+        {c?.workedLeave && <span className="st-sub">{leaveSubtypeLabel(t, c.workedLeave)}</span>}
         {state !== 'holiday' && holiday && <span className="st-sub">{holiday}</span>}
         {c && c.earlyMinutes > 0 && <span className="st-sub">{t('attendance.hours.early', { minutes: c.earlyMinutes })}</span>}
       </>
@@ -238,7 +239,11 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
                 )
               }
               const holiday = holidayLabel(t, lang, day.cases.find((c) => c.holidayName)?.holidayName)
-              return <CalendarCell key={date} day={day} dn={dn} holiday={holiday} label={stateLabel(day.state)} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
+              const worked = new Set(day.cases.flatMap((c) => c.workedLeave
+                ? [[stateLabel(c.state), leaveSubtypeLabel(t, c.workedLeave)].filter(Boolean).join(' · ')]
+                : []))
+              const context = [...worked, holiday].filter(Boolean).join(' · ')
+              return <CalendarCell key={date} day={day} dn={dn} context={context} label={stateLabel(day.state)} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
             })}
           </div>
         </section>,
@@ -411,14 +416,14 @@ function Pair({ k, v }: { k: string; v: ReactNode }): React.JSX.Element {
 function CalendarCell({
   day,
   dn,
-  holiday,
+  context,
   label,
   letter,
   punches,
   liveLabel,
 }: {
   liveLabel: string
-  holiday: string | null
+  context: string
   label: string
   day: PaperDay
   dn: ReactNode
@@ -445,7 +450,7 @@ function CalendarCell({
             : <strong>{durationText(workedTotal(day.cases))}</strong>}
         </span>
       )}
-      {holiday && <span className="st-holiday">{holiday}</span>}
+      {context && <span className="st-holiday">{context}</span>}
     </div>
   )
 }

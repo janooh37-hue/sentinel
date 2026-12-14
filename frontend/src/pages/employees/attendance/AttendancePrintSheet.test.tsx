@@ -382,12 +382,15 @@ describe('AttendancePrintSheet', () => {
         rows: [
           row({ employee_id: 'G9101', name_en: 'Hamad Saif', on_leave: true, presence_state: 'excused_leave', leave_kind: 'national_service', punch_count: 0, first_punch_at: null, last_punch_at: null }),
           row({ employee_id: 'G9102', name_en: 'Ali Obaid', on_leave: true, presence_state: 'excused_leave', leave_kind: 'other', leave_label: 'Hajj Leave', punch_count: 0, first_punch_at: null, last_punch_at: null }),
+          row({ employee_id: 'G9103', name_en: 'Salem Ali', reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'Sick', first_in_at: MORNING_START, final_out_at: MORNING_END }),
         ],
       })
       const person = (name: string): HTMLElement =>
         screen.getByText(name).closest(layout === 'roster' ? 'tr' : '[data-testid="attendance-print-person"]') as HTMLElement
       expect(person('Hamad Saif')).toHaveTextContent('National Service')
       expect(person('Ali Obaid')).toHaveTextContent('On leave · Hajj Leave')
+      expect(person('Salem Ali')).toHaveTextContent('Present · Sick Leave')
+      expect(person('Salem Ali')).toHaveTextContent('08:00')
       // One label on the row and one on the print-safe legend.
       expect(screen.getAllByText('National Service')).toHaveLength(2)
     },

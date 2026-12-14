@@ -37357,7 +37357,7 @@
           "workforce"
         ],
         "summary": "Get Employee Attendance History",
-        "description": "One employee's punch history, read from the provider on request.\n\nThe provider owns years the roster does not cover, so this answers \"when was\nthis person seen\" without importing anything and without pretending the days\nbefore the schedule existed can be judged. Same two doors as\n``get_employee_attendance``, plus the caller's resolved scope.",
+        "description": "Calendar sightings, optionally including each scan. No shift verdicts.",
         "operationId": "get_employee_attendance_history_api_v1_workforce_employees__employee_id__attendance_history_get",
         "parameters": [
           {
@@ -37387,6 +37387,16 @@
               "type": "string",
               "format": "date",
               "title": "To Date"
+            }
+          },
+          {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Detail"
             }
           },
           {
@@ -57861,6 +57871,20 @@
             },
             "type": "array",
             "title": "Devices"
+          },
+          "punches": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeeHistoryPunchRead"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Punches"
           }
         },
         "additionalProperties": false,
@@ -57872,7 +57896,7 @@
           "punch_count"
         ],
         "title": "EmployeeAttendanceHistoryDayRead",
-        "description": "One local calendar day of provider punches, with no verdict attached.\n\n``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:\nthis build reports no punch direction, and days before the roster existed\nhave no shift to judge them against."
+        "description": "Calendar sightings, not a check-in pair. Detail includes every transaction."
       },
       "EmployeeAttendanceHistoryRead": {
         "properties": {
@@ -57881,8 +57905,20 @@
             "title": "Employee Id"
           },
           "provider_code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Provider Code"
+          },
+          "provider_unavailable": {
+            "type": "boolean",
+            "title": "Provider Unavailable",
+            "default": false
           },
           "external_employee_code": {
             "anyOf": [
@@ -57932,7 +57968,7 @@
           "truncated"
         ],
         "title": "EmployeeAttendanceHistoryRead",
-        "description": "Provider-held punch history, read on request and never stored here.\n\n``linked`` is false when the employee has no verified provider identity, in\nwhich case there is nothing to ask the provider for. ``truncated`` says the\nbounded read stopped before the range was exhausted."
+        "description": "Verified device evidence. Partial reads retain all available transactions."
       },
       "EmployeeAttendancePunchRead": {
         "properties": {
@@ -58414,6 +58450,42 @@
           "completeness"
         ],
         "title": "EmployeeDetailRead"
+      },
+      "EmployeeHistoryPunchRead": {
+        "properties": {
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out",
+              "unknown"
+            ],
+            "title": "Direction"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurred_at",
+          "direction"
+        ],
+        "title": "EmployeeHistoryPunchRead",
+        "description": "One device transaction. Never infer a direction from its position."
       },
       "EmployeeIdChangeImpactRead": {
         "properties": {

@@ -180,7 +180,7 @@ function TimelineRow({
   const totalText = durationText(total.minutes)
   const liveLabel = total.live ? t('attendance.hours.live') : null
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
-  const label = attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: row.leave_label })
+  const label = attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: row.leave_label, reasonCode: row.reason_code })
   // Keep the correction marker after the verdict, before calendar context.
   const status = [
     label,

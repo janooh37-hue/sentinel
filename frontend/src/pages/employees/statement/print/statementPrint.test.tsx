@@ -291,6 +291,27 @@ describe('activity print setup', () => {
 
 describe('attendance print setup', () => {
   it.each([
+    ['en', 'National Service', true],
+    ['ar', 'الخدمة الوطنية', true],
+    ['ar', 'الخدمة الوطنية', false],
+  ] as const)('prints worked leave only with access (%s, %s, %s)', async (lang, label, allowed) => {
+    if (!allowed) denied.add('leaves.view')
+    getEmployeeAttendance.mockResolvedValue({ days: [{
+      operational_date: '2026-05-27', shift_code: 'office_day', presence_state: 'completed',
+      reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'National Service', leave_kind: null,
+      punch_count: 2, first_in_at: '2026-05-27T03:00:00Z', final_out_at: '2026-05-27T11:00:00Z',
+    }] })
+    renderAt(`/employees/G3190/attendance/print?mode=month&y=2026&m=5&lang=${lang}&daily=1&dailyEx=0&punches=1`)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    for (const selector of ['[data-state="verified"]', '[data-section="daily"]']) {
+      const block = sheet().querySelector(selector)
+      expect(block).toHaveTextContent('08:00')
+      if (allowed) expect(block).toHaveTextContent(label)
+      else expect(block).not.toHaveTextContent(label)
+    }
+  })
+
+  it.each([
     ['en', 'Public holiday · Arafat Day', 'Public holiday · Eid Al Adha'],
     ['ar', 'عطلة رسمية · يوم عرفة', 'عطلة رسمية · عيد الأضحى'],
   ])('prints the holiday and the worked verdict in the paper language (%s)', async (lang, rest, worked) => {

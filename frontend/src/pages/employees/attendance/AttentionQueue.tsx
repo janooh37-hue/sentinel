@@ -109,7 +109,7 @@ export function AttentionQueue({
             const total = day ? workedTime(day, now) : null
             const holiday = holidayLabel(t, i18n.language, item.holiday_name)
             const label = state && day
-              ? attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, corrected: day.corrected, holiday })
+              ? attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, reasonCode: day.reason_code, corrected: day.corrected, holiday })
               : holiday
             const detail = exception
               ? exception.missing_checkout

@@ -1672,7 +1672,7 @@ export const api = {
     request<MyDocumentActivity>('GET', '/documents/activity/me'),
   getWorkforceCoverage: (params: WorkforceCoverageParams) =>
     request<WorkforceCoveragePage>('GET', `/workforce/dashboard/coverage${qs({ ...params })}`),
-  getEmployeeAttendanceHistory: (employeeId: string, params: EmployeeAttendanceParams) =>
+  getEmployeeAttendanceHistory: (employeeId: string, params: EmployeeAttendanceParams & { detail?: boolean }) =>
     request<EmployeeAttendanceHistory>(
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance/history${qs({ ...params })}`,

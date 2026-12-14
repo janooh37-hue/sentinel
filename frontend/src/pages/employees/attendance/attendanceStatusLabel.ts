@@ -27,8 +27,9 @@ export interface StatusLabelFacts {
   onSite?: boolean
   /** A departure is recorded (`outAt(row) !== null`). */
   hasOut?: boolean
-  /** English half of the excusing leave type, from the API's `leave_label`. */
+  /** The leave subtype is context, not an excuse, on a worked day off. */
   leaveLabel?: string | null
+  reasonCode?: string | null
   /** An active human correction overlays the day; the label says so in words. */
   corrected?: boolean
   holiday?: string | null
@@ -36,12 +37,17 @@ export interface StatusLabelFacts {
 
 /** Leave subtype in the reader's language, or null when no translation exists. */
 export function leaveSubtypeLabel(t: TFunction, leaveLabel: string): string | null {
-  return t(`leaves.type.${leaveLabel}`, { defaultValue: '' }) || null
+  // Legacy requests can store the bare word (e.g. "Sick" rather than "Sick Leave").
+  const name = leaveLabel.trim().toLowerCase().replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+  return t([`leaves.type.${name}`, `leaves.type.${name} Leave`], { defaultValue: '' }) || null
 }
 
 export function attendanceStatusLabel(t: TFunction, state: RowState, facts: StatusLabelFacts = {}): string {
   const verdict = verdictLabel(t, state, facts)
-  const status = facts.corrected ? `${verdict} · ${t('attendance.state.corrected')}` : verdict
+  const subtype = facts.reasonCode === 'PUNCH_ON_DAY_OFF' && facts.leaveLabel
+    ? leaveSubtypeLabel(t, facts.leaveLabel) : null
+  const worked = subtype ? `${verdict} · ${subtype}` : verdict
+  const status = facts.corrected ? `${worked} · ${t('attendance.state.corrected')}` : worked
   return facts.holiday ? `${status} · ${facts.holiday}` : status
 }
 
