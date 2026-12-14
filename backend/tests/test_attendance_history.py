@@ -284,6 +284,23 @@ def test_an_inverted_or_over_wide_range_is_refused(api_db) -> None:
     assert too_wide.json()["error"]["code"] == "WORKFORCE_HISTORY_RANGE_INVALID"
 
 
+def test_detail_accepts_a_full_month_but_longer_ranges_are_summary_only(api_db) -> None:
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
+    provider = DeterministicAttendanceProvider()
+    client = _api(api_db, fixture.admin, provider)
+    url = f"/api/v1/workforce/employees/{fixture.employees[0].id}/attendance/history"
+    dates = {"from_date": "2026-08-01", "to_date": "2026-09-01"}
+
+    rejected = client.get(url, params={**dates, "detail": True})
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "WORKFORCE_HISTORY_RANGE_INVALID"
+    assert not provider.person_punch_calls
+
+    assert client.get(url, params=dates).status_code == 200
+    month = client.get(url, params={**dates, "to_date": "2026-08-31", "detail": True})
+    assert month.status_code == 200
+
+
 def test_history_authorization_precedes_range_validation_and_provider_calls(api_db) -> None:
     fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
     target = fixture.employees[0]

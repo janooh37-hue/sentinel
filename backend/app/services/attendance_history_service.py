@@ -32,6 +32,7 @@ from app.services.workforce_scope_service import WorkforceScope
 
 MAX_SUMMARY_PAGES = 40
 MAX_RANGE_DAYS = 400
+_MAX_DETAIL_DAYS = 31
 # A slow or broken provider must not occupy the request thread indefinitely.
 # A healthy selected month, however, must not lose scans to a small page size.
 _DETAIL_READ_SECONDS = 30
@@ -145,10 +146,11 @@ def employee_punch_history(
         raise ValidationFailedError(
             "WORKFORCE_HISTORY_RANGE_INVALID", "to_date must not precede from_date."
         )
-    if (to_date - from_date).days + 1 > MAX_RANGE_DAYS:
+    max_days = _MAX_DETAIL_DAYS if detail else MAX_RANGE_DAYS
+    if (to_date - from_date).days + 1 > max_days:
         raise ValidationFailedError(
             "WORKFORCE_HISTORY_RANGE_INVALID",
-            f"Range must not exceed {MAX_RANGE_DAYS} days.",
+            f"Range must not exceed {max_days} days.",
         )
     mapping = db.scalar(
         select(AttendanceProviderPerson).where(
