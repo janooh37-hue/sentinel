@@ -1,9 +1,11 @@
 """Official-hours closures, using the site's real rotation and attendance projections."""
 
+import json
 from datetime import date, time
 
 import pytest
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 from sqlalchemy import select
 
 from app.config import Settings
@@ -31,6 +33,7 @@ TUE = date(2026, 12, 1)
 WED = date(2026, 12, 2)
 THU = date(2026, 12, 3)
 NOW = local(date(2026, 12, 4), time(12))
+NATIONAL_DAY = {"en": "National Day", "ar": "اليوم الوطني"}
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +46,7 @@ def fixed_calendar(monkeypatch):
 
 def test_existing_office_absences_repaired_without_rewriting_evidence(api_db, monkeypatch):
     with monkeypatch.context() as before_announcement:
-        before_announcement.setattr(office_holidays, "_CONFIRMED_HOLIDAYS", frozenset())
+        before_announcement.setattr(office_holidays, "_CONFIRMED_HOLIDAYS", {})
         fixture = build_attendance_day(
             api_db, operational_date=THU, unit=OFFICE, posts=[("Desk", 1)]
         )
@@ -62,6 +65,7 @@ def test_existing_office_absences_repaired_without_rewriting_evidence(api_db, mo
     assert month.status_code == 200, month.text
     days = month.json()["days"]
     assert [d["presence_state"] for d in days] == ["absent", "absent", "off", "off"]
+    assert [d["holiday_name"] for d in days] == [None, None, NATIONAL_DAY, NATIONAL_DAY]
     for day, row in zip((WED, THU), days[2:], strict=True):
         assert row["reason_code"] == "OFFICE_PUBLIC_HOLIDAY"
         assert row["absence_due_at"] is None and not row["absence_verifiable"]
@@ -128,6 +132,7 @@ def test_office_preview_assignment_and_dashboard_skip_both_closures(db_session):
         now=local(WED, time(9)),
     ).value
     assert snapshot["self"]["presence_state"] == "off"
+    assert snapshot["self"]["holiday_name"].model_dump() == NATIONAL_DAY
     assert snapshot["current_shift"]["scheduled"] == 0
     assert snapshot["next_shift"]["starts_at"] == utc_naive(local(date(2026, 12, 7), time(7)))
 
@@ -141,22 +146,21 @@ def test_guard_rotation_still_requires_attendance(db_session, day):
     assert rows and len(rows) == len(fixture.cases)
     assert rows[0]["presence_state"] == "absent"
     assert all(row["reason_code"] != "OFFICE_PUBLIC_HOLIDAY" for row in rows)
+    assert all(row["holiday_name"] is None for row in rows)
 
 
-def test_holiday_keeps_late_imports_approved_leave_and_manual_absence(db_session):
-    fixture = build_attendance_day(
-        db_session, operational_date=WED, unit=OFFICE, posts=[("Desk", 3)]
-    )
+def test_holiday_keeps_late_imports_approved_leave_and_manual_absence(api_db):
+    fixture = build_attendance_day(api_db, operational_date=WED, unit=OFFICE, posts=[("Desk", 3)])
     worked, excused, corrected = fixture.cases
     scope = organization_scope()
-    assert evaluate_case(db_session, worked.id, evaluated_at=NOW).presence_state == "off"
+    assert evaluate_case(api_db, worked.id, evaluated_at=NOW).presence_state == "off"
     for at in (time(7), time(15)):
         add_punch(
-            db_session,
+            api_db,
             provider_person=fixture.provider_people[worked.employee_id],
             occurred_at=local(WED, at),
         )
-    db_session.add(
+    api_db.add(
         Leave(
             employee_id=excused.employee_id,
             leave_type="Sick Leave",
@@ -165,19 +169,17 @@ def test_holiday_keeps_late_imports_approved_leave_and_manual_absence(db_session
             end_date=WED,
         )
     )
-    db_session.flush()
-    assert (
-        reads.list_attendance_day(db_session, scope=scope, operational_date=WED)[0]["punch_count"]
-        == 2
-    )
-    assert evaluate_case(db_session, worked.id, evaluated_at=NOW).presence_state == "completed"
-    assert evaluate_case(db_session, excused.id, evaluated_at=NOW).presence_state == "excused_leave"
+    api_db.flush()
+    pending = reads.list_attendance_day(api_db, scope=scope, operational_date=WED)[0]
+    assert pending["punch_count"] == 2 and pending["holiday_name"].model_dump() == NATIONAL_DAY
+    assert evaluate_case(api_db, worked.id, evaluated_at=NOW).presence_state == "completed"
+    assert evaluate_case(api_db, excused.id, evaluated_at=NOW).presence_state == "excused_leave"
     attendance_correction_service.correct(
-        db_session,
+        api_db,
         scope=scope,
         case_id=corrected.id,
         actor=fixture.admin,
-        if_match=attendance_correction_service.case_etag(db_session, corrected.id),
+        if_match=attendance_correction_service.case_etag(api_db, corrected.id),
         snapshot={
             "replacement_presence_state": "absent",
             "replacement_first_in_at": None,
@@ -189,17 +191,32 @@ def test_holiday_keeps_late_imports_approved_leave_and_manual_absence(db_session
             "reason": "Confirmed individual assignment",
         },
     )
-    rows = {
-        row["case_id"]: row
-        for row in reads.list_attendance_day(db_session, scope=scope, operational_date=WED)
-    }
+    api_db.commit()
+    client = _client(api_db, fixture.admin)
+    register = client.get("/api/v1/workforce/attendance/day", params={"operational_date": WED})
+    assert register.status_code == 200, register.text
+    rows = {row["case_id"]: row for row in register.json()["items"]}
+    for case in (worked, excused, corrected):
+        row = rows[case.id]
+        assert row["holiday_name"] == NATIONAL_DAY
+        month = client.get(
+            f"/api/v1/workforce/employees/{case.employee_id}/attendance",
+            params={"from_date": WED, "to_date": WED},
+        )
+        assert month.status_code == 200, month.text
+        day = month.json()["days"][0]
+        for key in ("holiday_name", "presence_state", "corrected", "first_in_at", "final_out_at"):
+            assert day[key] == row[key]
+        detail = client.get(f"/api/v1/workforce/attendance/cases/{case.id}")
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["holiday_name"] == NATIONAL_DAY
+    assert rows[worked.id]["first_in_at"] and rows[worked.id]["final_out_at"]
     assert rows[worked.id]["presence_state"] == "completed" and rows[worked.id]["punch_count"] == 2
     assert rows[excused.id]["leave_kind"] == "sick"
     assert rows[corrected.id]["corrected"] and rows[corrected.id]["presence_state"] == "absent"
     assert rows[corrected.id]["reason_code"] != "OFFICE_PUBLIC_HOLIDAY"
     assert [
-        row["case_id"]
-        for row in reads.list_exceptions(db_session, scope=scope, operational_date=WED)
+        row["case_id"] for row in reads.list_exceptions(api_db, scope=scope, operational_date=WED)
     ] == [corrected.id]
 
 
@@ -216,28 +233,82 @@ def test_announced_holidays_only_cover_the_confirmed_office_dates(month, start, 
         )
 
 
+@pytest.mark.parametrize(
+    ("month", "days", "en", "ar"),
+    [
+        (3, range(19, 23), "Eid Al Fitr", "عيد الفطر"),
+        (5, [26], "Arafat Day", "يوم عرفة"),
+        (5, range(27, 30), "Eid Al Adha", "عيد الأضحى"),
+        (12, [2, 3], "National Day", "اليوم الوطني"),
+    ],
+)
+def test_named_office_calendar(month, days, en, ar):
+    for day in days:
+        observed = date(2026, month, day)
+        name = office_holidays.office_holiday_name(observed, "office_day", "office")
+        assert name is not None and (name.en, name.ar) == (en, ar)
+        assert office_holidays.office_holiday_name(observed, "office_day", "crew_1") is None
+        assert office_holidays.office_holiday_name(observed, "morning", "office") is None
+
+
 def test_confirmed_extra_dates_are_exact_and_reversible(db_session, monkeypatch):
     # Synthetic closure, not a prediction of any religious holiday.
     day = date(2027, 1, 11)
-    monkeypatch.setenv("GSSG_EXTRA_OFFICE_HOLIDAYS", '["2027-01-11","2027-01-12"]')
+    names = {"en": "Site closure", "ar": "إغلاق الموقع"}
+    monkeypatch.setenv(
+        "GSSG_EXTRA_OFFICE_HOLIDAYS",
+        json.dumps({"2027-01-11": names, "2027-01-12": names}, ensure_ascii=False),
+    )
     fixture = build_attendance_day(
         db_session, operational_date=day, unit=OFFICE, posts=[("Desk", 1)]
     )
     case = fixture.cases[0]
     assert evaluate_case(db_session, case.id, evaluated_at=NOW).presence_state == "off"
+    month = reads.employee_attendance_range(
+        db_session,
+        scope=organization_scope(),
+        employee_id=case.employee_id,
+        from_date=day,
+        to_date=day,
+    )
+    assert month["days"][0]["holiday_name"].model_dump() == names
     assert office_holidays.is_office_holiday(date(2027, 1, 12), "office_day", "office")
     assert not office_holidays.is_office_holiday(date(2028, 1, 11), "office_day", "office")
     assert not office_holidays.is_office_holiday(date(2027, 12, 1), "office_day", "office")
     assert office_holidays.is_office_holiday(WED, "office_day", "office")
     assert not office_holidays.is_office_holiday(TUE, "office_day", "office")
-    monkeypatch.setenv("GSSG_EXTRA_OFFICE_HOLIDAYS", "[]")
+    monkeypatch.setenv("GSSG_EXTRA_OFFICE_HOLIDAYS", "{}")
     monkeypatch.setattr(clock, "utcnow", lambda: utc_naive(local(day, time(20))))
     row = reads.list_attendance_day(db_session, scope=organization_scope(), operational_date=day)[0]
     assert row["presence_state"] == "absent" and row["absence_verifiable"]
+    assert row["holiday_name"] is None
 
 
-@pytest.mark.parametrize("raw", ['["2027-02-29"]', '["01/02/2027"]', "[20270101]"])
-def test_invalid_holiday_dates_are_rejected(monkeypatch, raw):
-    monkeypatch.setenv("GSSG_EXTRA_OFFICE_HOLIDAYS", raw)
+@pytest.mark.parametrize(
+    "value",
+    [
+        ["2027-01-11"],
+        {"2027-02-29": NATIONAL_DAY},
+        {"20270111": NATIONAL_DAY},
+        {"2027-01-11T00:00:00": NATIONAL_DAY},
+        {"01/02/2027": NATIONAL_DAY},
+        {"2027-01-11": "Closure"},
+        {"2027-01-11": None},
+        {"2027-01-11": {"en": "Closure"}},
+        {"2027-01-11": {"ar": "إغلاق"}},
+        {"2027-01-11": {**NATIONAL_DAY, "ar": "   "}},
+        {"2027-01-11": {**NATIONAL_DAY, "en": ""}},
+        {"2027-01-11": {**NATIONAL_DAY, "ar": 1}},
+        {"2027-01-11": {**NATIONAL_DAY, "other": "unknown"}},
+    ],
+)
+def test_invalid_holiday_entries_are_rejected(monkeypatch, value):
+    monkeypatch.setenv("GSSG_EXTRA_OFFICE_HOLIDAYS", json.dumps(value, ensure_ascii=False))
     with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_malformed_holiday_json_is_rejected(monkeypatch):
+    monkeypatch.setenv("GSSG_EXTRA_OFFICE_HOLIDAYS", '{"2027-01-11":')
+    with pytest.raises(SettingsError):
         Settings(_env_file=None)

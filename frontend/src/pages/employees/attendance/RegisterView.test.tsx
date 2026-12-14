@@ -42,6 +42,20 @@ beforeEach(() => hasCapability.mockReturnValue(true))
 afterEach(async () => { await i18n.changeLanguage('en') })
 
 describe('RegisterView', () => {
+  it('keeps a named holiday alongside a corrected verdict in Arabic', async () => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage('ar')
+    renderRegister([row({
+      shift_code: 'office_day', corrected: true, first_in_at: '2026-11-18T03:00:00Z',
+      holiday_name: { en: 'Site closure', ar: 'إغلاق الموقع' },
+    })])
+    const post = screen.getByTestId('attendance-register-post')
+    expect(post).toHaveTextContent(ar.attendance.state.verified)
+    expect(post).toHaveTextContent(ar.attendance.state.corrected)
+    expect(post).toHaveTextContent('عطلة رسمية · إغلاق الموقع')
+    expect(post).not.toHaveTextContent('Site closure')
+  })
+
   it('shows the corrected In and marks the corrected day', () => {
     const { container } = renderRegister([row({ corrected: true, first_in_at: '2026-11-18T02:50:00Z' })])
     const post = screen.getByTestId('attendance-register-post')

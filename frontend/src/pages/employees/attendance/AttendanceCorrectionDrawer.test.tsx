@@ -121,6 +121,20 @@ afterEach(async () => {
 })
 
 describe('AttendanceCorrectionDrawer', () => {
+  it('keeps the Official Hours crew distinct from the Office shift on a worked holiday', async () => {
+    getAttendanceCase.mockResolvedValue({
+      data: {
+        ...CASE, crew_code_snapshot: 'office', crew_name_snapshot: 'Official Hours', shift_code_snapshot: 'office_day',
+        holiday_name: { en: 'Site closure', ar: 'إغلاق الموقع' },
+      },
+      etag: 'case-v1',
+    })
+    renderDrawer()
+    expect((await screen.findByText('Captured crew')).parentElement).toHaveTextContent('Official Hours')
+    expect(screen.getByText('Captured shift').parentElement).toHaveTextContent('Office')
+    expect(screen.getByText(/Public holiday · Site closure/)).toBeInTheDocument()
+  })
+
   it('shows the selected case as separated source, automatic, and human evidence', async () => {
     getAttendanceCase.mockResolvedValue({ data: CASE, etag: 'case-v1' })
     renderDrawer()

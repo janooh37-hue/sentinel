@@ -8,7 +8,19 @@
 
 import type { TFunction } from 'i18next'
 
-import type { RowState } from './attendanceModel'
+import type { AttendanceRow, RowState } from './attendanceModel'
+
+/** The paper language may differ from the interface language. */
+export function holidayLabel(t: TFunction, language: string, name: AttendanceRow['holiday_name']): string | null {
+  if (!name) return null
+  return `${t('attendance.review.reasons.office_public_holiday')} · ${language.startsWith('ar') ? name.ar : name.en}`
+}
+
+/** Don't repeat the holiday prefix when it is itself the reason for the day off. */
+export function attendanceReasonLabel(reason: string, code: unknown, holiday: string | null): string {
+  if (!holiday) return reason
+  return code === 'OFFICE_PUBLIC_HOLIDAY' ? holiday : `${reason} · ${holiday}`
+}
 
 export interface StatusLabelFacts {
   /** On site right now (`isOnSiteNow`). */
@@ -19,6 +31,7 @@ export interface StatusLabelFacts {
   leaveLabel?: string | null
   /** An active human correction overlays the day; the label says so in words. */
   corrected?: boolean
+  holiday?: string | null
 }
 
 /** Leave subtype in the reader's language, or null when no translation exists. */
@@ -28,7 +41,8 @@ export function leaveSubtypeLabel(t: TFunction, leaveLabel: string): string | nu
 
 export function attendanceStatusLabel(t: TFunction, state: RowState, facts: StatusLabelFacts = {}): string {
   const verdict = verdictLabel(t, state, facts)
-  return facts.corrected ? `${verdict} · ${t('attendance.state.corrected')}` : verdict
+  const status = facts.corrected ? `${verdict} · ${t('attendance.state.corrected')}` : verdict
+  return facts.holiday ? `${status} · ${facts.holiday}` : status
 }
 
 function verdictLabel(t: TFunction, state: RowState, facts: StatusLabelFacts): string {

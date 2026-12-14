@@ -7,7 +7,7 @@
 import type { EmployeeAttendanceDay } from '@/lib/api'
 import {
   isExcused,
-  isOfficeHoliday,
+  isHolidayRest,
   workedTime,
   workedTotal,
   minutesPastGrace,
@@ -48,6 +48,7 @@ export interface PaperCase {
   date: string
   shiftCode: string | null
   state: PaperState
+  holidayName: EmployeeAttendanceDay['holiday_name']
   /** Effective bounds, not the raw scan list. */
   first_in_at: string | null
   final_out_at: string | null
@@ -97,20 +98,22 @@ export function addDays(iso: string, days: number): string {
 }
 
 function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boolean): PaperCase | null {
-  const holiday = isOfficeHoliday(day)
-  if (day.presence_state === 'off' && !holiday) return null
+  const off = day.presence_state === 'off'
+  const holiday = isHolidayRest(day)
+  if (off && !holiday && !day.holiday_name) return null
   const state = rowState(day, { now })
   // Same privacy rule as the tab: without leave access, leave and absence
   // verdicts are not this reader's to see. The day stays a day, marked withheld.
   const withheld = !canViewLeaveFacts && (isExcused(state) || state === 'absent')
-  const hidden = withheld || isExcused(state) || state === 'absent'
+  const hidden = off || withheld || isExcused(state) || state === 'absent'
   const first = hidden ? null : day.first_in_at ?? null
   const last = hidden ? null : day.final_out_at ?? null
   const end = parseInstant(last)
   return {
     date: day.operational_date,
     shiftCode: day.shift_code ?? null,
-    state: holiday ? 'holiday' : withheld ? 'withheld' : state,
+    state: holiday ? 'holiday' : off ? 'rest' : withheld ? 'withheld' : state,
+    holidayName: day.holiday_name,
     first_in_at: first,
     final_out_at: last,
     ...workedTime({ first_in_at: first, final_out_at: last, scheduled_end_at: day.scheduled_end_at }, now),
@@ -166,7 +169,7 @@ export function attendanceStats(days: readonly PaperDay[]): AttendanceStats {
     if (day.state === 'rest' || day.state === 'holiday') stats.restDays += 1
     if (day.state === 'leave' || day.state === 'national_service') stats.leaveDays += 1
     for (const c of day.cases) {
-      if (c.state === 'holiday' || c.state === 'leave' || c.state === 'national_service') continue
+      if (c.state === 'rest' || c.state === 'holiday' || c.state === 'leave' || c.state === 'national_service') continue
       if (c.state === 'withheld') {
         stats.withheld += 1
         continue

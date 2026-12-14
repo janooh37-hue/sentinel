@@ -20,7 +20,7 @@ import {
   siteTime,
   workedTime,
 } from './attendanceModel'
-import { attendanceStatusLabel } from './attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 
 interface Props {
   rows: readonly AttendanceRow[]
@@ -107,9 +107,10 @@ export function AttentionQueue({
             const early = day?.early_exit_minutes ?? 0
             const earlyLabel = departure && early > 0 ? t('attendance.hours.early', { minutes: early }) : null
             const total = day ? workedTime(day, now) : null
+            const holiday = holidayLabel(t, i18n.language, item.holiday_name)
             const label = state && day
-              ? attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, corrected: day.corrected })
-              : null
+              ? attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, corrected: day.corrected, holiday })
+              : holiday
             const detail = exception
               ? exception.missing_checkout
                 ? t('attendance.review.reasons.missing_checkout')

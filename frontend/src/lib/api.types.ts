@@ -11145,6 +11145,7 @@ export interface components {
             crew_name_snapshot?: string | null;
             /** Shift Code Snapshot */
             shift_code_snapshot: string;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Organization Snapshot State */
             organization_snapshot_state: string;
             /** Punches */
@@ -11178,6 +11179,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -11277,6 +11279,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -14129,6 +14132,7 @@ export interface components {
             case_id?: number | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Scheduled Start At */
             scheduled_start_at?: string | null;
             /** Scheduled End At */
@@ -16722,6 +16726,13 @@ export interface components {
             /** Opening Km */
             opening_km?: number | null;
         };
+        /** OfficeHolidayName */
+        OfficeHolidayName: {
+            /** En */
+            en: string;
+            /** Ar */
+            ar: string;
+        };
         /** OrgNode */
         OrgNode: {
             /** Id */
@@ -17698,6 +17709,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -17843,6 +17855,7 @@ export interface components {
             employee_id: string;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */

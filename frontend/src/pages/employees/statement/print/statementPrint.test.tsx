@@ -291,6 +291,34 @@ describe('activity print setup', () => {
 
 describe('attendance print setup', () => {
   it.each([
+    ['en', 'Public holiday · Arafat Day', 'Public holiday · Eid Al Adha'],
+    ['ar', 'عطلة رسمية · يوم عرفة', 'عطلة رسمية · عيد الأضحى'],
+  ])('prints the holiday and the worked verdict in the paper language (%s)', async (lang, rest, worked) => {
+    getEmployeeAttendance.mockResolvedValue({
+      employee_id: 'G3190', from_date: '2026-05-01', to_date: '2026-05-31',
+      days: [
+        {
+          operational_date: '2026-05-26', shift_code: 'office_day', presence_state: 'off',
+          reason_code: 'OFFICE_PUBLIC_HOLIDAY', holiday_name: { en: 'Arafat Day', ar: 'يوم عرفة' }, punch_count: 0,
+        },
+        {
+          operational_date: '2026-05-27', shift_code: 'office_day', presence_state: 'completed',
+          holiday_name: { en: 'Eid Al Adha', ar: 'عيد الأضحى' }, punch_count: 2,
+          first_in_at: '2026-05-27T03:00:00Z', final_out_at: '2026-05-27T11:00:00Z',
+        },
+      ],
+    })
+    renderAt(`/employees/G3190/attendance/print?mode=month&y=2026&m=5&lang=${lang}&daily=1&dailyEx=0&punches=1`)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-state="holiday"]')).toHaveTextContent(rest)
+    const duty = sheet().querySelector('[data-state="verified"]')
+    expect(duty).toHaveTextContent(worked)
+    expect(duty).toHaveTextContent('08:00')
+    expect(sheet().querySelector('[data-section="daily"]')).toHaveTextContent(rest)
+    expect(sheet().querySelector('[data-section="daily"]')).toHaveTextContent(worked)
+  })
+
+  it.each([
     ['en', 'National Service'],
     ['ar', 'الخدمة الوطنية'],
   ])('prints a named National Service day and legend in %s', async (lang, label) => {

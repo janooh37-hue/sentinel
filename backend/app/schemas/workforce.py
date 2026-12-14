@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.config import OfficeHolidayName
 from app.core.leave_lifecycle import LeaveKind
 from app.schemas._base import ORMBase
 
@@ -226,6 +227,7 @@ class SelfShiftRead(ORMBase):
 
     employee_id: str
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     presence_state: PresenceState | None = None
     reason_code: str | None = None
     scheduled_start_at: datetime | None = None
@@ -366,6 +368,7 @@ class RosterRowRead(ORMBase):
     duty_post: str | None = None
     crew_code: str | None = None
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     presence_state: PresenceState | None = None
     reason_code: str | None = None
     scheduled_start_at: datetime | None = None
@@ -645,6 +648,7 @@ class EmployeeAttendanceDayRead(ORMBase):
     operational_date: date
     case_id: int | None = None
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     scheduled_start_at: datetime | None = None
     scheduled_end_at: datetime | None = None
     presence_state: PresenceState | None = None
@@ -812,6 +816,7 @@ class AttendanceCaseRead(ORMBase):
     crew_code_snapshot: str | None = None
     crew_name_snapshot: str | None = None
     shift_code_snapshot: str
+    holiday_name: OfficeHolidayName | None = None
     organization_snapshot_state: str
     punches: list[AttendanceCasePunchRead] = Field(default_factory=list)
     effective: dict[str, object] | None = None

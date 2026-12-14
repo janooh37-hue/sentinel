@@ -16,6 +16,7 @@ from sqlalchemy import ColumnElement, Select, and_, null, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.errors import NotFoundError, ValidationFailedError
+from app.config import OfficeHolidayName
 from app.core import clock, leave_lifecycle
 from app.core.attendance_verdict import (
     DEFAULT_GRACE_MINUTES,
@@ -70,7 +71,7 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
-from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday
+from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday, office_holiday_name
 from app.services.workforce_access_service import (
     allows_hierarchy,
     employee_in_scope,
@@ -110,14 +111,20 @@ type _CaseWindow = AttendanceCase | _RegisterCase
 type _RegisterPunchEvidence = tuple[list[datetime], dict[int, int], dict[int, str] | None]
 
 
+def case_holiday_name(case: _CaseWindow) -> OfficeHolidayName | None:
+    """Calendar context is independent of the case's work, leave or correction."""
+    if case.shift_occurrence_id is None:
+        return None
+    return office_holiday_name(
+        case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
+    )
+
+
 def _holiday_rest(case: _CaseWindow, status: str | None) -> bool:
     """Apply the current calendar even to cases created before a closure was known."""
     return (
-        case.shift_occurrence_id is not None
-        and is_office_holiday(
-            case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
-        )
-        and status in (None, "scheduled", "absent", "unknown", "off")
+        status in (None, "scheduled", "absent", "unknown", "off")
+        and case_holiday_name(case) is not None
     )
 
 
@@ -225,6 +232,7 @@ def _person_fields(
         "duty_post": duty.post if duty is not None else case.duty_post_snapshot,
         "crew_code": case.crew_code_snapshot,
         "shift_code": case.shift_code_snapshot,
+        "holiday_name": case_holiday_name(case),
         "scheduled_start_at": case.scheduled_start_at,
         "scheduled_end_at": case.scheduled_end_at,
     }
@@ -1546,6 +1554,7 @@ def employee_attendance_range(
                 "operational_date": case.operational_date,
                 "case_id": case.id,
                 "shift_code": case.shift_code_snapshot,
+                "holiday_name": case_holiday_name(case),
                 "scheduled_start_at": case.scheduled_start_at,
                 "scheduled_end_at": case.scheduled_end_at,
                 "presence_state": status,
@@ -1822,6 +1831,7 @@ def get_attendance_case_snapshot(
         "crew_code_snapshot": case.crew_code_snapshot,
         "crew_name_snapshot": case.crew_name_snapshot,
         "shift_code_snapshot": case.shift_code_snapshot,
+        "holiday_name": case_holiday_name(case),
         "organization_snapshot_state": case.organization_snapshot_state,
         "punches": _case_punches(db, case),
         "effective": effective,

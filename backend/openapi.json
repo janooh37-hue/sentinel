@@ -48457,6 +48457,16 @@
             "type": "string",
             "title": "Shift Code Snapshot"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "organization_snapshot_state": {
             "type": "string",
             "title": "Organization Snapshot State"
@@ -48591,6 +48601,16 @@
               }
             ],
             "title": "Shift Code"
+          },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "presence_state": {
             "anyOf": [
@@ -49018,6 +49038,16 @@
               }
             ],
             "title": "Shift Code"
+          },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "presence_state": {
             "anyOf": [
@@ -57547,6 +57577,16 @@
             ],
             "title": "Shift Code"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scheduled_start_at": {
             "anyOf": [
               {
@@ -65627,6 +65667,27 @@
         "type": "object",
         "title": "OdometerUpsert"
       },
+      "OfficeHolidayName": {
+        "properties": {
+          "en": {
+            "type": "string",
+            "minLength": 1,
+            "title": "En"
+          },
+          "ar": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ar"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "en",
+          "ar"
+        ],
+        "title": "OfficeHolidayName"
+      },
       "OrgNode": {
         "properties": {
           "id": {
@@ -68634,6 +68695,16 @@
             ],
             "title": "Shift Code"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "presence_state": {
             "anyOf": [
               {
@@ -69142,6 +69213,16 @@
               }
             ],
             "title": "Shift Code"
+          },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "presence_state": {
             "anyOf": [

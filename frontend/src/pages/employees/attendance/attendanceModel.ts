@@ -19,8 +19,8 @@ import { ENDED_SERVICE, UNASSIGNED } from '@/lib/dutyUnits'
 
 export type AttendanceRow = AttendanceDayRow
 
-/** Holiday cases retain a punch window but are not duties or leave. */
-export function isOfficeHoliday(day: Pick<AttendanceRow, 'presence_state' | 'reason_code' | 'corrected'>): boolean {
+/** Only the automatic day off skips judgment. A holiday name alone is not a verdict. */
+export function isHolidayRest(day: Pick<AttendanceRow, 'presence_state' | 'reason_code' | 'corrected'>): boolean {
   return !day.corrected && day.presence_state === 'off' && day.reason_code === 'OFFICE_PUBLIC_HOLIDAY'
 }
 

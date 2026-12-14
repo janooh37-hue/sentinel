@@ -27,7 +27,7 @@ import {
   splitByShift,
   workedTime,
 } from './attendanceModel'
-import { attendanceStatusLabel } from './attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 
 interface Props {
   rows: readonly AttendanceRow[]
@@ -181,11 +181,12 @@ function TimelineRow({
   const liveLabel = total.live ? t('attendance.hours.live') : null
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
   const label = attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: row.leave_label })
-  // The correction marker reads last, after "On site", as on every other surface.
+  // Keep the correction marker after the verdict, before calendar context.
   const status = [
     label,
     onSite && state !== 'verified' ? t('attendance.state.onSite') : null,
     row.corrected ? t('attendance.state.corrected') : null,
+    holidayLabel(t, i18n.language, row.holiday_name),
   ].filter(Boolean).join(' · ')
   const first = parseInstant(arrival)
   const last = parseInstant(departure) ?? (onSite ? input.now.getTime() : first)
@@ -249,7 +250,7 @@ function TimelineRow({
               <i className="absolute inset-y-2 w-[3px] bg-foreground" style={{ insetInlineStart: `${position(axis, first)}%` }} />
               {departure && <i className="absolute inset-y-2 w-[3px] bg-foreground" style={{ insetInlineStart: `${position(axis, last)}%` }} />}
             </>
-          ) : <span className="relative px-2 text-[0.72em] leading-7 text-muted-foreground">{status}</span>}
+          ) : <span className="relative px-2 text-[0.72em] leading-7 text-muted-foreground">{label}</span>}
           {axis && input.now.getTime() >= axis.from && input.now.getTime() <= axis.to && (
             <i className="absolute inset-y-0 w-px bg-primary" style={{ insetInlineStart: `${position(axis, input.now.getTime())}%` }} />
           )}
@@ -269,7 +270,7 @@ function TimelineRow({
             <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{totalText}</bdi>
             {liveLabel && <span className="text-muted-foreground">{' '}{liveLabel}</span>}
           </span>
-          <span className="block">{status}</span>
+          <span className="block wrap-anywhere">{status}</span>
         </span>
       </button>
       <CorrectAttendanceButton

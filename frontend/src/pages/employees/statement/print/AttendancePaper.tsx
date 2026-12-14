@@ -10,6 +10,7 @@
 import type { ReactNode } from 'react'
 
 import { durationText, siteTime, workedTotal } from '@/pages/employees/attendance/attendanceModel'
+import { holidayLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 
 import { formatStatementDate, formatStatementMonth, statementLocale } from '../statementModel'
 import {
@@ -115,13 +116,18 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
   const stateLabel = (state: PaperState): string => state === 'holiday'
     ? t('attendance.review.reasons.office_public_holiday')
     : t(`statementPrint.paper.state.${state}`)
-  const verdict = (c: PaperCase | null): ReactNode => (
-    <>
-      <Glyph state={c?.state ?? 'rest'} />
-      {stateLabel(c?.state ?? 'rest')}
-      {c && c.earlyMinutes > 0 && <span className="st-sub">{t('attendance.hours.early', { minutes: c.earlyMinutes })}</span>}
-    </>
-  )
+  const verdict = (c: PaperCase | null): ReactNode => {
+    const state = c?.state ?? 'rest'
+    const holiday = holidayLabel(t, lang, c?.holidayName)
+    return (
+      <>
+        <Glyph state={state} />
+        {state === 'holiday' && holiday ? holiday : stateLabel(state)}
+        {state !== 'holiday' && holiday && <span className="st-sub">{holiday}</span>}
+        {c && c.earlyMinutes > 0 && <span className="st-sub">{t('attendance.hours.early', { minutes: c.earlyMinutes })}</span>}
+      </>
+    )
+  }
   const times = (c: PaperCase | null): ReactNode[] => [
     <Mono key="in">{siteTime(c?.first_in_at)}</Mono>,
     <Mono key="out">{siteTime(c?.final_out_at)}{c?.lastNextDay ? ' +1' : ''}</Mono>,
@@ -231,7 +237,8 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
                   </div>
                 )
               }
-              return <CalendarCell key={date} day={day} dn={dn} label={stateLabel(day.state)} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
+              const holiday = holidayLabel(t, lang, day.cases.find((c) => c.holidayName)?.holidayName)
+              return <CalendarCell key={date} day={day} dn={dn} holiday={holiday} label={stateLabel(day.state)} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
             })}
           </div>
         </section>,
@@ -404,12 +411,14 @@ function Pair({ k, v }: { k: string; v: ReactNode }): React.JSX.Element {
 function CalendarCell({
   day,
   dn,
+  holiday,
   label,
   letter,
   punches,
   liveLabel,
 }: {
   liveLabel: string
+  holiday: string | null
   label: string
   day: PaperDay
   dn: ReactNode
@@ -436,6 +445,7 @@ function CalendarCell({
             : <strong>{durationText(workedTotal(day.cases))}</strong>}
         </span>
       )}
+      {holiday && <span className="st-holiday">{holiday}</span>}
     </div>
   )
 }

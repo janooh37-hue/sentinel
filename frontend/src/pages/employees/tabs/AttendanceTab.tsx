@@ -33,14 +33,14 @@ import {
 import type { CorrectionTarget } from '@/pages/employees/attendance/attendanceCorrectionContext'
 import { AttendanceLegend } from '@/pages/employees/attendance/AttendanceLegend'
 import { AttendanceStatusDot } from '@/pages/employees/attendance/AttendanceStatusDot'
-import { attendanceStatusLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import {
   durationText,
   graceFor,
   inAt,
   isAttendanceShift,
   isExcused,
-  isOfficeHoliday,
+  isHolidayRest,
   isOnSiteNow,
   isUnpaired,
   minutesPastGrace,
@@ -304,7 +304,7 @@ function AttendanceTabContent({
     let lateMinutes = 0
     let worked = 0
     for (const day of days) {
-      if (isOfficeHoliday(day)) continue
+      if (isHolidayRest(day)) continue
       const outcome = rowState(day, { now })
       if (isExcused(outcome) || outcome === 'pending') continue
       judged += 1
@@ -535,8 +535,10 @@ function AttendanceTabContent({
                 const iso = `${bounds.from.slice(0, 8)}${String(dayNumber).padStart(2, '0')}`
                 const entries = byDate.get(iso) ?? []
                 const seen = sightings.get(iso)
-                const holiday = entries.some(isOfficeHoliday)
-                const duties = holiday ? entries.filter((day) => !isOfficeHoliday(day)) : entries
+                const rest = entries.some(isHolidayRest)
+                const holiday = holidayLabel(t, language, entries.find((day) => day.holiday_name)?.holiday_name)
+                  ?? (rest ? t('attendance.review.reasons.office_public_holiday') : null)
+                const duties = rest ? entries.filter((day) => !isHolidayRest(day)) : entries
                 const judged = worstOutcome(duties, judgedAt)
                 const outcome: DayOutcome = judged ?? (seen ? 'seen' : 'off')
                 const details = duties.map((day) => {
@@ -567,7 +569,7 @@ function AttendanceTabContent({
                     data-testid="attendance-month-cell"
                     data-outcome={outcome}
                     aria-pressed={selected === iso}
-                    aria-label={[iso, holiday && t('attendance.review.reasons.office_public_holiday'), description].filter(Boolean).join(' · ')}
+                    aria-label={[iso, holiday, description].filter(Boolean).join(' · ')}
                     disabled={entries.length === 0 && seen === undefined}
                     onClick={() => setSelected(iso)}
                     className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center rounded-xl border p-1 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:block md:min-h-[90px] md:p-2 ${CELL[outcome]} ${
@@ -583,8 +585,8 @@ function AttendanceTabContent({
                       )}
                     </span>
                     {holiday && (
-                      <span className="mt-1 block w-full text-center text-[0.65em] font-semibold text-primary wrap-anywhere md:text-start">
-                        {t('attendance.review.reasons.office_public_holiday')}
+                      <span className="mt-1 block w-[calc(100%+0.5rem)] text-center text-[0.625em] leading-tight font-semibold text-balance text-primary wrap-anywhere md:w-full md:text-start md:text-[0.65em]">
+                        {holiday}
                       </span>
                     )}
                     <span className="hidden md:block">
@@ -660,7 +662,7 @@ function AttendanceTabContent({
         </p>
       )}
 
-      {(!selectedDays || selectedDays.every(isOfficeHoliday)) && selectedSighting && <SeenOnlyDay day={selectedSighting} />}
+      {(!selectedDays || selectedDays.every(isHolidayRest)) && selectedSighting && <SeenOnlyDay day={selectedSighting} />}
     </div>
   )
 }
@@ -759,12 +761,13 @@ function DayTimeline({ day, now, correctionTarget }: {
   now: Date
   correctionTarget: CorrectionTarget | null
 }): React.JSX.Element {
-  const { t } = useTranslation()
-  if (isOfficeHoliday(day)) {
+  const { t, i18n } = useTranslation()
+  const holiday = holidayLabel(t, i18n.language, day.holiday_name)
+  if (isHolidayRest(day)) {
     return (
       <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3 text-sm">
         <bdi dir="ltr">{day.operational_date}</bdi>
-        <strong>{t('attendance.review.reasons.office_public_holiday')}</strong>
+        <strong className="wrap-anywhere">{holiday ?? t('attendance.review.reasons.office_public_holiday')}</strong>
         {correctionTarget && <CorrectAttendanceButton target={correctionTarget} variant="text" />}
       </section>
     )
@@ -774,7 +777,7 @@ function DayTimeline({ day, now, correctionTarget }: {
   // an out-only punch (or a punch belonging to another shift).
   const departure = outAt(day)
   const onSite = isOnSiteNow(day, { now })
-  const label = attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, corrected: day.corrected })
+  const label = attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, corrected: day.corrected, holiday })
   const { minutes, live } = workedTime(day, now)
   const start = parseInstant(day.scheduled_start_at)
   const end = parseInstant(day.scheduled_end_at)
@@ -807,7 +810,7 @@ function DayTimeline({ day, now, correctionTarget }: {
 
       <div className="flex items-center gap-2 px-4 pt-3 text-[0.8em] font-semibold">
         <AttendanceStatusDot state={state} onSite={onSite} corrected={day.corrected} />
-        <span>{label}</span>
+        <span className="wrap-anywhere">{label}</span>
       </div>
       <dl className="grid grid-cols-3 gap-3 px-4 py-3">
         <TimeReading label={t('attendance.tab.in')} value={siteTime(inAt(day))} />

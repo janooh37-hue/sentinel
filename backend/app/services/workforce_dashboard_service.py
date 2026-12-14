@@ -524,6 +524,7 @@ def _self_block(
     return {
         "employee_id": employee_id,
         "shift_code": case.shift_code_snapshot or None,
+        "holiday_name": workforce_read_service.case_holiday_name(case),
         "presence_state": effective["presence_state"] if effective else None,
         "reason_code": effective["reason_code"] if effective else None,
         "scheduled_start_at": case.scheduled_start_at,

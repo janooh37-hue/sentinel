@@ -152,16 +152,36 @@ describe('AttendanceTab', () => {
       days: [day(), day({
         operational_date: '2026-08-18', shift_code: 'office_day', presence_state: 'off',
         reason_code: 'OFFICE_PUBLIC_HOLIDAY', punch_count: 0, punches: [], absence_verifiable: true,
+        holiday_name: { en: 'Site closure', ar: 'إغلاق الموقع' },
       })],
     })
     renderTab()
-    const cell = await screen.findByRole('button', { name: /2026-08-18.*Public holiday/ })
+    const cell = await screen.findByRole('button', { name: /2026-08-18.*Public holiday · Site closure/ })
     expect(cell).toHaveAttribute('data-outcome', 'off')
     expect(screen.getByTestId('attendance-kpi-punctuality')).toHaveTextContent('1/1')
     expect(screen.getByTestId('attendance-kpi-absent')).toHaveTextContent('0')
     await userEvent.click(cell)
     expect(screen.queryByTestId('attendance-day-absence')).not.toBeInTheDocument()
   })
+
+  it('shows the named holiday alongside worked time in the calendar and selected day', async () => {
+    getEmployeeAttendance.mockResolvedValue({
+      days: [day({
+        shift_code: 'office_day', first_in_at: '2026-08-19T01:00:00', final_out_at: '2026-08-19T09:00:00',
+        holiday_name: { en: 'Site closure', ar: 'إغلاق الموقع' },
+      })],
+    })
+    renderTab()
+    const cell = await screen.findByRole('button', { name: /2026-08-19.*Public holiday · Site closure.*Present/ })
+    expect(cell).toHaveAttribute('data-outcome', 'verified')
+    expect(cell).toHaveTextContent('08:00')
+    await userEvent.click(cell)
+    const timeline = screen.getByTestId('attendance-day-timeline')
+    expect(timeline).toHaveTextContent('Public holiday · Site closure')
+    expect(timeline).toHaveTextContent('08:00')
+    expect(screen.getByTestId('attendance-kpi-punctuality')).toHaveTextContent('1/1')
+  })
+
   it('uses the corrected In and Out without changing raw punches', async () => {
     getEmployeeAttendance.mockResolvedValue({
       employee_id: 'G-9001', from_date: '2026-08-01', to_date: '2026-08-31',

@@ -2645,7 +2645,7 @@ input[type="password"],
   display: grid;
   grid-template-columns: 1fr auto;
   grid-template-rows: auto 1fr;
-  height: 15mm;
+  min-height: 15mm;
   padding: 0.9mm 1.2mm;
   border-inline-end: 0.2mm solid #c9c9c5;
   border-bottom: 0.2mm solid #c9c9c5;
@@ -2674,6 +2674,12 @@ input[type="password"],
 .statement-sheet .st-cal .c.s-unpaired {
   outline: 0.25mm dashed #151515;
   outline-offset: -0.3mm;
+}
+.statement-sheet .st-cal .st-holiday {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  font-weight: 600;
 }
 .statement-sheet .st-cal .dn {
   font-size: 9pt;
