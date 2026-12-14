@@ -149,6 +149,47 @@ def test_guard_rotation_still_requires_attendance(db_session, day):
     assert all(row["holiday_name"] is None for row in rows)
 
 
+@pytest.mark.parametrize("times", [[time(8, 40)], [time(8, 40), time(13, 30)]])
+def test_previously_scored_holiday_work_keeps_hours_without_penalties(
+    db_session, monkeypatch, times
+):
+    with monkeypatch.context() as before_announcement:
+        before_announcement.setattr(office_holidays, "_CONFIRMED_HOLIDAYS", {})
+        fixture = build_attendance_day(
+            db_session,
+            operational_date=THU,
+            unit=OFFICE,
+            posts=[("Desk", 1)],
+            punches={None: times},
+        )
+        [case] = fixture.cases
+        previous = evaluate_case(db_session, case.id, evaluated_at=NOW)
+        assert previous.late_minutes and (previous.missing_checkout or previous.early_exit_minutes)
+    scope = organization_scope()
+    [row] = reads.list_attendance_day(db_session, scope=scope, operational_date=THU)
+    [day] = reads.employee_attendance_range(
+        db_session, scope=scope, employee_id=case.employee_id, from_date=THU, to_date=THU
+    )["days"]
+    for entry in (row, day):
+        assert entry["presence_state"] == "completed"
+        assert entry["holiday_name"].model_dump() == NATIONAL_DAY
+        assert entry["first_in_at"] == utc_naive(local(THU, times[0]))
+        assert entry["final_out_at"] == (
+            utc_naive(local(THU, times[1])) if len(times) == 2 else None
+        )
+        assert entry["late_minutes"] is None and not entry["early_exit_minutes"]
+        assert entry["judgment_due_at"] is None
+    assert not reads.list_exceptions(db_session, scope=scope, operational_date=THU)
+    detail = reads.get_attendance_case(db_session, scope=scope, case_id=case.id)
+    assert not detail["effective"]["missing_checkout"]
+    assert detail["evaluations"][0]["late_minutes"] == previous.late_minutes
+    totals = company_attendance_stats(
+        db_session, scope=scope, from_date=THU, to_date=THU, duty_unit=None, limit=None, now=NOW
+    )["summary"]["current"]
+    assert totals["duties_due"] == 1 and totals["late"]["count"] == 0
+    assert totals["single_punch"] == 0
+
+
 def test_holiday_keeps_late_imports_approved_leave_and_manual_absence(api_db):
     fixture = build_attendance_day(api_db, operational_date=WED, unit=OFFICE, posts=[("Desk", 3)])
     worked, excused, corrected = fixture.cases

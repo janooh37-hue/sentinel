@@ -509,7 +509,8 @@ def _self_block(
     )
     first_at, last_at = _self_punch_bounds(db, case, policy, source)
     early = effective["early_exit_minutes"] if effective else None
-    if effective and adjustment is not None:
+    holiday = workforce_read_service.case_holiday_name(case)
+    if effective and (adjustment is not None or holiday is not None):
         late = effective["late_minutes"]
     else:
         late = arrival_offset_minutes(
@@ -524,7 +525,7 @@ def _self_block(
     return {
         "employee_id": employee_id,
         "shift_code": case.shift_code_snapshot or None,
-        "holiday_name": workforce_read_service.case_holiday_name(case),
+        "holiday_name": holiday,
         "presence_state": effective["presence_state"] if effective else None,
         "reason_code": effective["reason_code"] if effective else None,
         "scheduled_start_at": case.scheduled_start_at,
