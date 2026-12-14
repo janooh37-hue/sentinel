@@ -541,6 +541,23 @@ def test_range_matches_the_registers_profile_boundary_and_cross_case_assignments
     assert totals["absence"]["days"] == 0
 
 
+def test_completed_annual_days_stop_before_early_return(api_db: Session, admin_client: TestClient):
+    employee = _employee(api_db, "G-RETURN")
+    employee.duty_unit = "Alpha"
+    leave = _leave(
+        api_db,
+        employee_id=employee.id,
+        leave_type="Annual Leave",
+        start_date=START,
+        end_date=END,
+        status="Completed",
+    )
+    leave.return_date = END
+    api_db.commit()
+
+    assert _stats(admin_client)["summary"]["current"]["leaves"]["annual"] == {"days": 2, "count": 1}
+
+
 def test_leave_tiles_clip_both_edges_and_split_calendar_days_at_transfer(
     api_db: Session, admin_client: TestClient
 ) -> None:

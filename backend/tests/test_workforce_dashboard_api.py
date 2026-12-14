@@ -408,6 +408,30 @@ def test_deleted_sick_leave_is_absent_from_dashboard_leave_composition(
     assert response.json()["leave_today"]["sick"] == 0
 
 
+def test_snapshot_counts_completed_annual_only_until_resumption(workforce_api_db: Session) -> None:
+    from app.db.models import Leave
+
+    admin = _create_user(workforce_api_db, email="early-return@test.ae", role="admin")
+    for offset in (0, 1):
+        employee = _add_employee(workforce_api_db, f"G-RETURN-{offset}", name="Annual leave")
+        workforce_api_db.add(
+            Leave(
+                employee_id=employee.id,
+                leave_type="Annual Leave",
+                start_date=TODAY - timedelta(days=1),
+                end_date=TODAY + timedelta(days=1),
+                return_date=TODAY + timedelta(days=offset),
+                days=3,
+                status="Completed",
+            )
+        )
+    workforce_api_db.commit()
+    with _client_for(workforce_api_db, admin) as client:
+        response = client.get("/api/v1/workforce/dashboard/snapshot")
+    assert response.status_code == 200, response.text
+    assert response.json()["leave_today"]["annual"] == 1
+
+
 def test_approved_unknown_request_leave_does_not_enter_dashboard_annual_bucket(
     workforce_api_db: Session,
 ) -> None:

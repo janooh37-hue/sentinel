@@ -7,7 +7,8 @@ gives each kind its own lifecycle:
                     no post-creation upload endpoint — accepts_certificate is
                     False). Born Approved, no actions.
 - request:          Annual & the rare kinds. Born Pending; Pending → Approved/
-                    Rejected/Cancelled; Approved → Cancelled. Rejected/Cancelled terminal.
+                    Rejected/Cancelled; Approved → Cancelled, or Completed on
+                    Duty Resumption for Annual Leave.
 - record:           Administrative Leave, Leave Permit, Passport Release, Duty
                     Resumption. Born Approved outside form generation, no Leaves
                     actions. Generated Leave Permit / Administrative Leave rows
@@ -155,8 +156,8 @@ _OTHER_EXCUSING = frozenset(
 def excusing_kind(leave_type: str, status: str, *, deleted: bool) -> LeaveKind | None:
     """Classify a leave row that excuses workforce attendance, or None.
 
-    National Service counts while Pending (scheduled) or Completed; every
-    other excusing kind counts only once Approved.
+    Annual leave keeps its historical coverage after Duty Resumption.
+    National Service counts while Pending (scheduled) or Completed.
     """
     if deleted:
         return None
@@ -164,13 +165,13 @@ def excusing_kind(leave_type: str, status: str, *, deleted: bool) -> LeaveKind |
     current_status = canonical_status(status)
     if group == "national_service":
         return "national_service" if current_status in {"Pending", "Completed"} else None
+    english = english_part(leave_type).lower()
+    if english in _ANNUAL:
+        return "annual" if current_status in {"Approved", "Completed"} else None
     if current_status != "Approved":
         return None
     if group == "sick":
         return "sick"
-    english = english_part(leave_type).lower()
-    if english in _ANNUAL:
-        return "annual"
     if english in _DUTY:
         return "duty"
     if english in _OTHER_EXCUSING:

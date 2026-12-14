@@ -132,13 +132,10 @@ def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_life
         )
     )
     for row in rows:
-        kind = leave_lifecycle.excusing_kind(
-            row.leave_type,
-            row.status,
-            deleted=row.deleted_at is not None,
-        )
-        if kind is None:
+        span = workforce_leave.excusing_span(row)
+        if span is None or not span.covers(operational_date):
             continue
+        kind = span.kind
         previous = result.get(row.employee_id)
         if previous is None or priority[kind] > priority[previous]:
             result[row.employee_id] = kind

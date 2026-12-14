@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -437,21 +437,23 @@ def evaluate_case(
         result=result,
         algorithm_version=algorithm_version,
     )
-    existing = db.scalar(
-        select(AttendanceEvaluation).where(
-            AttendanceEvaluation.attendance_case_id == case.id,
-            AttendanceEvaluation.input_fingerprint == fingerprint,
-        )
+    # Only the latest decision is effective. Leave → absent → leave must append
+    # a new revision even if its evidence exactly matches the first decision.
+    latest_query = (
+        select(AttendanceEvaluation)
+        .where(AttendanceEvaluation.attendance_case_id == case.id)
+        .order_by(AttendanceEvaluation.revision.desc())
+        .limit(1)
     )
-    if existing is not None:
-        return existing
 
     def append_revision(revision: int) -> AttendanceEvaluation:
         evaluation = AttendanceEvaluation(
             attendance_case_id=case.id,
             revision=revision,
             algorithm_version=algorithm_version,
-            input_fingerprint=fingerprint,
+            # The database requires unique fingerprints per case. Keep the
+            # digest readable alongside legacy unsuffixed digests.
+            input_fingerprint=f"{fingerprint}:{revision}",
             evaluated_at=_as_db_utc(evaluated_at),
             **result,
         )
@@ -477,24 +479,20 @@ def evaluate_case(
             db.flush()
         return evaluation
 
+    latest = db.scalar(latest_query)
     for attempt in range(2):
-        current_revision = db.scalar(
-            select(func.max(AttendanceEvaluation.revision)).where(
-                AttendanceEvaluation.attendance_case_id == case.id
-            )
-        )
+        if latest is not None and latest.input_fingerprint.partition(":")[0] == fingerprint:
+            return latest
+        revision = latest.revision + 1 if latest is not None else 1
         try:
-            return append_revision((current_revision or 0) + 1)
+            return append_revision(revision)
         except IntegrityError:
-            existing = db.scalar(
-                select(AttendanceEvaluation).where(
-                    AttendanceEvaluation.attendance_case_id == case.id,
-                    AttendanceEvaluation.input_fingerprint == fingerprint,
-                )
-            )
-            if existing is not None:
-                return existing
+            latest = db.scalar(latest_query)
+            if latest is None or latest.revision < revision:
+                raise
             if attempt:
+                if latest.input_fingerprint.partition(":")[0] == fingerprint:
+                    return latest
                 raise
     raise AssertionError("unreachable")
 
