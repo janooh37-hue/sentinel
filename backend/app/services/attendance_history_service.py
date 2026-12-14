@@ -10,6 +10,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
+from time import monotonic
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
@@ -29,8 +30,11 @@ from app.services.attendance_roster_query import AttendanceDuty, attendance_rost
 from app.services.workforce_access_service import employee_in_scope
 from app.services.workforce_scope_service import WorkforceScope
 
-MAX_PAGES = 40
+MAX_SUMMARY_PAGES = 40
 MAX_RANGE_DAYS = 400
+# A slow or broken provider must not occupy the request thread indefinitely.
+# A healthy selected month, however, must not lose scans to a small page size.
+_DETAIL_READ_SECONDS = 30
 
 
 class _Event(NamedTuple):
@@ -211,7 +215,10 @@ def employee_punch_history(
         payload["provider_unavailable"] = True
     else:
         cursor: str | None = None
-        for _page in range(MAX_PAGES):
+        seen_cursors: set[str | None] = set()
+        deadline = monotonic() + _DETAIL_READ_SECONDS
+        while cursor not in seen_cursors:
+            seen_cursors.add(cursor)
             try:
                 page = provider.list_person_punches(
                     external_employee_code=code, since=since, until=until, cursor=cursor
@@ -243,6 +250,11 @@ def employee_punch_history(
             payload["truncated"] = not page.exhausted
             if page.exhausted or cursor is None:
                 break
+            if detail:
+                if monotonic() >= deadline:
+                    break
+            elif len(seen_cursors) >= MAX_SUMMARY_PAGES:
+                break
 
     by_day: dict[date, list[_Event]] = defaultdict(list)
     for event in events.values():
@@ -265,4 +277,4 @@ def employee_punch_history(
     return payload
 
 
-__all__ = ["MAX_PAGES", "MAX_RANGE_DAYS", "employee_punch_history"]
+__all__ = ["MAX_RANGE_DAYS", "MAX_SUMMARY_PAGES", "employee_punch_history"]

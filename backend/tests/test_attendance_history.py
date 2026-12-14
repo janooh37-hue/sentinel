@@ -193,7 +193,7 @@ def test_a_read_that_hits_the_page_cap_reports_itself_truncated(db_session) -> N
         people=[person(emp, employee_code=mapping.external_employee_code)],
         punches=[
             punch(f"e{index}", external_person_id=emp, occurred_at=start + timedelta(minutes=index))
-            for index in range(attendance_history_service.MAX_PAGES + 5)
+            for index in range(attendance_history_service.MAX_SUMMARY_PAGES + 5)
         ],
         page_size=1,
     )
@@ -201,8 +201,23 @@ def test_a_read_that_hits_the_page_cap_reports_itself_truncated(db_session) -> N
     payload = _history(db_session, employee.id, provider)
 
     assert payload["truncated"] is True
-    assert len(provider.person_punch_calls) == attendance_history_service.MAX_PAGES
-    assert payload["days"][0]["punch_count"] == attendance_history_service.MAX_PAGES
+    assert len(provider.person_punch_calls) == attendance_history_service.MAX_SUMMARY_PAGES
+    assert payload["days"][0]["punch_count"] == attendance_history_service.MAX_SUMMARY_PAGES
+
+    detail = attendance_history_service.employee_punch_history(
+        db_session,
+        scope=organization_scope(),
+        employee_id=employee.id,
+        from_date=DAY,
+        to_date=DAY,
+        provider=provider,
+        zone=DUBAI,
+        detail=True,
+    )
+    assert not detail["truncated"]
+    assert [scan["occurred_at"] for scan in detail["days"][0]["punches"]] == [
+        event.occurred_at for event in provider.punches
+    ]
 
 
 def _api(db, user, provider: object | None = None):
