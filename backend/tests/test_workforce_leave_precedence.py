@@ -344,6 +344,8 @@ def test_leave_amendment_reevaluates_the_union_of_old_and_new_operational_dates(
         ("Compassionate Leave", "LEAVE_OTHER"),
         ("Emergency Leave", "LEAVE_OTHER"),
         ("Hajj Leave", "LEAVE_OTHER"),
+        ("Maternity Leave", "LEAVE_OTHER"),
+        ("Unpaid Leave", "LEAVE_OTHER"),
         ("Others", "LEAVE_OTHER"),
         ("Administrative Leave", "LEAVE_OTHER"),
     ],

@@ -382,21 +382,31 @@ def test_unchanged_fingerprint_returns_existing_revision_and_changed_source_appe
 
 
 @pytest.mark.parametrize(
-    ("leave_type", "state", "reason_code"),
+    ("leave_type", "status"),
     [
-        ("Annual Leave", "on_duty", "PUNCH_ON_DAY_OFF"),
-        ("Duty Leave", "excused_leave", "LEAVE_DUTY"),
+        ("Annual Leave", "Approved"),
+        ("Sick Leave", "Approved"),
+        ("National Service", "Pending"),
+        ("National Service", "Completed"),
+        ("Duty Leave", "Approved"),
+        ("Compassionate Leave", "Approved"),
+        ("Administrative Leave", "Approved"),
+        ("Hajj Leave", "Approved"),
+        ("Emergency Leave", "Approved"),
+        ("Others", "Approved"),
+        ("Maternity Leave", "Approved"),
+        ("Unpaid Leave", "Approved"),
     ],
 )
-def test_arrival_during_approved_leave_keeps_both_canonical_source_links(
-    db_session, leave_type, state, reason_code
+def test_arrival_during_excusing_leave_keeps_both_canonical_source_links(
+    db_session, leave_type, status
 ):
     case = _seed_case(db_session)
     punch = _punch(
         db_session,
         case,
         event_id="source-in",
-        at=SHIFT_START + timedelta(minutes=1),
+        at=SHIFT_START + timedelta(minutes=51),
         direction="in",
     )
     leave = Leave(
@@ -405,26 +415,28 @@ def test_arrival_during_approved_leave_keeps_both_canonical_source_links(
         start_date=date(2026, 8, 17),
         end_date=date(2026, 8, 17),
         days=1,
-        status="Approved",
+        status=status,
     )
     db_session.add(leave)
     db_session.flush()
 
     evaluated = evaluate_case(db_session, case.id, evaluated_at=SHIFT_START + timedelta(hours=1))
-    assert evaluated.presence_state == state
-    assert evaluated.reason_code == reason_code
+    assert (evaluated.presence_state, evaluated.reason_code) == ("on_duty", "PUNCH_ON_DAY_OFF")
+    assert evaluated.first_in_at == punch.occurred_at.replace(tzinfo=None)
+    assert evaluated.late_minutes is None
     assert [(link.punch_id, link.ordinal) for link in evaluated.punch_sources] == [(punch.id, 1)]
     assert [(link.leave_id, link.is_primary) for link in evaluated.leave_sources] == [
         (leave.id, True)
     ]
 
 
-def test_lone_directionless_departure_is_not_an_annual_leave_clock_in(db_session):
+@pytest.mark.parametrize("leave_type", ["Annual Leave", "Sick Leave"])
+def test_lone_directionless_departure_is_not_a_leave_clock_in(db_session, leave_type):
     case = _seed_case(db_session)
     db_session.add(
         Leave(
             employee_id=case.employee_id,
-            leave_type="Annual Leave",
+            leave_type=leave_type,
             start_date=case.operational_date,
             end_date=case.operational_date,
             days=1,
@@ -461,14 +473,15 @@ def test_overlapping_annual_and_duty_leave_keep_annual_as_primary_source(db_sess
     }
 
 
-def test_approved_leave_permit_does_not_change_attendance_verdict(db_session):
+@pytest.mark.parametrize("leave_type", ["Leave Permit", "Passport Release", "Duty Resumption"])
+def test_non_excusing_record_does_not_change_attendance_verdict(db_session, leave_type):
     case = _seed_case(db_session)
     baseline = evaluate_case(db_session, case.id, evaluated_at=UTC_NOW)
     assert baseline.presence_state == "absent"
     db_session.add(
         Leave(
             employee_id=case.employee_id,
-            leave_type="Leave Permit",
+            leave_type=leave_type,
             start_date=case.operational_date,
             end_date=case.operational_date,
             days=1,
@@ -484,6 +497,10 @@ def test_approved_leave_permit_does_not_change_attendance_verdict(db_session):
         baseline.reason_code,
     )
     assert evaluated.leave_sources == []
+    _punch(db_session, case, event_id="late", at=SHIFT_START + timedelta(hours=1), direction="in")
+    worked = evaluate_case(db_session, case.id, evaluated_at=SHIFT_END + timedelta(hours=1))
+    assert worked.late_minutes == 50 and worked.missing_checkout
+    assert worked.leave_sources == []
 
 
 def test_adjustments_have_one_effective_leaf_reject_stale_versions_and_preserve_raw_evidence(

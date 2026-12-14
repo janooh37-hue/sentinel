@@ -10062,7 +10062,7 @@
         "sync_stale": "بيانات المزامنة قديمة",
         "policy_missing": "سياسة الحضور مفقودة",
         "punch_sequence_invalid": "تسلسل البصمات غير صالح",
-        "punch_on_day_off": "تم تسجيل دخول أثناء الإجازة السنوية",
+        "punch_on_day_off": "تم تسجيل الحضور أثناء الإجازة",
         "late_arrival": "تأخر الوصول",
         "missing_checkout": "خروج مفقود",
         "early_exit": "خروج مبكر",

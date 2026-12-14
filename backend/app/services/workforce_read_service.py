@@ -132,8 +132,8 @@ def _case_leave_fields(
 ) -> dict[int, tuple[leave_lifecycle.LeaveKind | None, str | None]]:
     """Read primary leave labels in one query, classified by the effective reason.
 
-    A replacement reason cannot borrow the automatic verdict's primary label
-    unless it retains that verdict's winning leave kind.
+    A clock-in retains the primary label as context, not an excused verdict.
+    A replacement reason cannot borrow the automatic verdict's label.
     """
     if not evaluations:
         return {}
@@ -155,7 +155,11 @@ def _case_leave_fields(
         values = effective.get(case_id)
         reason = values["reason_code"] if values else None
         kind = workforce_leave.LEAVE_KIND_BY_REASON.get(reason) if reason else None
-        label = labels.get(evaluation.id) if kind and reason == evaluation.reason_code else None
+        label = (
+            labels.get(evaluation.id)
+            if (kind or reason == PUNCH_ON_DAY_OFF) and reason == evaluation.reason_code
+            else None
+        )
         result[case_id] = kind, label
     return result
 
@@ -1166,7 +1170,9 @@ def _project_register(
                 "leave_kind": kind,
                 "leave_label": (
                     leave_lifecycle.leave_label(case.primary_leave_type)
-                    if kind and reason == case.reason_code and case.primary_leave_type is not None
+                    if (kind or reason == PUNCH_ON_DAY_OFF)
+                    and reason == case.reason_code
+                    and case.primary_leave_type is not None
                     else None
                 ),
                 "first_in_at": first_in,

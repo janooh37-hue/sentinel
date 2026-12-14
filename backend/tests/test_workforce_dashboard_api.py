@@ -1880,21 +1880,31 @@ def test_snapshot_on_site_requires_effective_arrival(
     )
 
 
-def test_clock_in_during_annual_leave_counts_as_work_without_changing_leave_record(
-    workforce_api_db: Session,
+@pytest.mark.parametrize(
+    ("leave_type", "status", "bucket"),
+    [
+        ("Annual Leave", "Approved", "annual"),
+        ("Sick Leave", "Approved", "sick"),
+        ("National Service", "Pending", "national_service"),
+        ("Duty Leave", "Approved", "other"),
+        ("Administrative Leave", "Approved", "other"),
+    ],
+)
+def test_clock_in_during_leave_counts_as_work_without_changing_leave_record(
+    workforce_api_db: Session, leave_type: str, status: str, bucket: str
 ) -> None:
     from app.db.models import Leave
 
-    admin = _create_user(workforce_api_db, email="annual-clock-in@test.ae", role="admin")
+    admin = _create_user(workforce_api_db, email="leave-clock-in@test.ae", role="admin")
     _seed_coverage_cases(workforce_api_db, admin, trusted_source=True)
     employee_id = "G-COVERAGE-A"
     workforce_api_db.add(
         Leave(
             employee_id=employee_id,
-            leave_type="Annual Leave",
+            leave_type=leave_type,
             start_date=TODAY,
             end_date=TODAY,
-            status="Approved",
+            status=status,
             days=1,
         )
     )
@@ -1909,7 +1919,7 @@ def test_clock_in_during_annual_leave_counts_as_work_without_changing_leave_reco
     assert value["current_shift"]["excused"] == 0
     assert value["current_shift"]["working"] == 2
     assert value["aggregate"]["on_site"] == 2
-    assert value["leave_today"]["annual"] == 1
+    assert value["leave_today"][bucket] == 1
 
 
 @pytest.mark.parametrize("leave_offset", [0, -1], ids=["leave-today", "leave-yesterday"])

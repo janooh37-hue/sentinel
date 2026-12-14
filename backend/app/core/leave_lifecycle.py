@@ -147,6 +147,9 @@ _OTHER_EXCUSING = frozenset(
         "emergency",
         "hajj leave",
         "hajj",
+        # Named full-day records from the legacy leave register.
+        "maternity leave",
+        "unpaid leave",
         "others",
         "administrative leave",
     }

@@ -260,7 +260,7 @@ def enqueue_unreflected_leave_excusals(
     keep a stale verdict.  This finds exactly those cases: evaluated, dated in
     ``[since, until]`` (and starting at or after ``evaluation_start_at``, the
     evaluator's own cutoff), and covered by an excusing leave the latest
-    evaluation does not cite. Also revisit pre-v7 annual decisions that
+    evaluation does not cite. Also revisit older excused decisions that
     already cite both leave and punches, once per case. A case never
     evaluated is left to its normal first evaluation.  Flushes, never commits;
     returns the number of cases queued.
@@ -323,15 +323,15 @@ def enqueue_unreflected_leave_excusals(
         (AttendanceEvaluation.attendance_case_id == latest_revision.c.attendance_case_id)
         & (AttendanceEvaluation.revision == latest_revision.c.revision),
     )
-    legacy_annual_with_punches = and_(
-        AttendanceEvaluation.reason_code == "LEAVE_ANNUAL",
+    legacy_excusal_with_punches = and_(
+        AttendanceEvaluation.presence_state == "excused_leave",
         AttendanceEvaluation.algorithm_version != ALGORITHM_VERSION,
         AttendanceEvaluation.punch_sources.any(),
     )
     latest_by_case = {
         case_id: (evaluation_id, retry)
         for case_id, evaluation_id, retry in db.execute(
-            latest_evaluations.add_columns(legacy_annual_with_punches)
+            latest_evaluations.add_columns(legacy_excusal_with_punches)
         ).tuples()
     }
     cited: dict[int, set[int]] = defaultdict(set)

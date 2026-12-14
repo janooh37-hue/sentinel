@@ -342,6 +342,76 @@ def test_employee_days_expose_correction_aware_in_and_out(api_db, correction) ->
     )
 
 
+@pytest.mark.parametrize("corrected", [False, True])
+def test_worked_leave_shows_primary_label_and_respects_corrections_in_day_and_month(
+    api_db, corrected
+) -> None:
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
+    employee = fixture.employees[0]
+    case = next(case for case in fixture.cases if case.shift_code_snapshot == "morning")
+    if corrected:
+        attendance_correction_service.correct(
+            api_db,
+            scope=resolve_workforce_scope(api_db, fixture.admin),
+            case_id=case.id,
+            snapshot={
+                "replacement_presence_state": "absent",
+                "replacement_first_in_at": None,
+                "replacement_latest_in_at": None,
+                "replacement_final_out_at": None,
+                "replacement_late_minutes": None,
+                "replacement_early_exit_minutes": None,
+                "replacement_missing_checkout": False,
+                "reason": "Supervisor verified absence",
+            },
+            if_match=attendance_correction_service.case_etag(api_db, case.id),
+            actor=fixture.admin,
+        )
+    for label in ("Annual Leave", "Sick Leave - إجازة مرضية"):
+        api_db.add(
+            Leave(
+                employee_id=employee.id,
+                leave_type=label,
+                status="Approved",
+                start_date=DAY,
+                end_date=DAY,
+            )
+        )
+    add_punch(
+        api_db,
+        provider_person=fixture.provider_people[employee.id],
+        occurred_at=local(DAY, time(6)),
+    )
+    api_db.flush()
+    result = attendance_evaluation_service.evaluate_case(
+        api_db, case.id, evaluated_at=local(DAY, time(18))
+    )
+    assert {source.leave.leave_type for source in result.leave_sources} == {
+        "Annual Leave",
+        "Sick Leave - إجازة مرضية",
+    }
+    api_db.commit()
+
+    client = _client(api_db, fixture.admin)
+    register = client.get(
+        "/api/v1/workforce/attendance/day", params={"operational_date": DAY.isoformat()}
+    )
+    month = client.get(
+        f"/api/v1/workforce/employees/{employee.id}/attendance",
+        params={"from_date": DAY.isoformat(), "to_date": DAY.isoformat()},
+    )
+    assert register.status_code == month.status_code == 200
+    for rows in (register.json()["items"], month.json()["days"]):
+        row = next(row for row in rows if row["case_id"] == case.id)
+        assert row["corrected"] is corrected
+        assert row["presence_state"] == ("absent" if corrected else "completed")
+        assert row["first_in_at"] == (None if corrected else "2026-08-19T02:00:00Z")
+        assert row["punch_count"] == 1
+        assert row["reason_code"] == "PUNCH_ON_DAY_OFF"
+        assert row["leave_label"] == "Sick Leave" and row["leave_kind"] is None
+        assert not row.get("on_leave")
+
+
 @pytest.mark.parametrize("direction", ["out", "unknown"])
 def test_exit_only_is_not_timed_as_a_late_arrival_in_day_or_month(api_db, direction) -> None:
     fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])

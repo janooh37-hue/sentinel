@@ -71,6 +71,9 @@ def arrival_offset_minutes(
     scheduled_start_at: datetime, arrival_at: datetime | None, reason: str | None
 ) -> int | None:
     """Arrival offset from shift start. The displayed late minutes exclude grace."""
+    # A lone directionless departure can still be the first raw scan on leave.
+    if reason and reason.startswith("LEAVE_"):
+        return None
     if arrival_at is None or reason in (
         "PUNCH_OUT_ONLY_INFERRED",
         "PUNCH_SEQUENCE_INVALID",

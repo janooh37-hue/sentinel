@@ -48,8 +48,8 @@ from app.schemas.employee import WORKING_STATUSES
 from app.services import attendance_policy, attendance_profile_service
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
 
-# v7 recognises actual attendance during annual leave.
-ALGORITHM_VERSION = "workforce-attendance-v7"
+# v8 recognises actual attendance during every kind of excusing leave.
+ALGORITHM_VERSION = "workforce-attendance-v8"
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.lower() for s in WORKING_STATUSES)
 
 
@@ -417,8 +417,8 @@ def evaluate_case(
         profile=profile,
     )
     # Use the ordinary matching, direction and checkout rules. An Out alone
-    # cannot establish that somebody clocked in during annual leave.
-    annual_punches = leave_reason == "LEAVE_ANNUAL" and bool(punches)
+    # cannot establish that somebody clocked in during leave.
+    leave_with_punches = leave_reason is not None and bool(punches)
     result = _derive_result(
         case=case,
         policy=policy,
@@ -426,11 +426,11 @@ def evaluate_case(
         mapping_reason=mapping_reason,
         fresh_through=fresh,
         evaluated_at=_as_utc(evaluated_at),
-        leave_reason=None if annual_punches else leave_reason,
+        leave_reason=None if leave_with_punches else leave_reason,
         punches=punches,
         profile=profile,
     )
-    if annual_punches:
+    if leave_with_punches:
         # No timekeeping penalties on a day the employee wasn't required to work.
         result.update(late_minutes=None, early_exit_minutes=0, missing_checkout=False)
         # A single directionless scan near departure is not proof of an In,

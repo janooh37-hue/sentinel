@@ -338,10 +338,9 @@ def _case_metrics(
     scheduled = len(cases)
     excused_case_ids: set[int] = set()
     for case in cases:
-        kind = live_leave_by_date[case.operational_date].get(case.employee_id)
-        if kind is None:
+        if case.employee_id not in live_leave_by_date[case.operational_date]:
             continue
-        if kind == "annual" and (evaluation := latest.get(case.id)) is not None:
+        if (evaluation := latest.get(case.id)) is not None:
             effective = attendance_correction_service.overlay(
                 {
                     "presence_state": evaluation.presence_state,

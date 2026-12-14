@@ -154,9 +154,9 @@ _Avoid_: Approved leave, active leave
 **Excusing leave**:
 A Lifecycle-live leave that removes the attendance expectation for an Attendance
 case. Examples include Annual leave, Approved Sick leave and Pending or
-Completed National Service.
-A clock-in during Annual leave counts as Present for that shift. It does not
-cancel the leave record or change the dates covered by it.
+Completed National Service. A clock-in during any Excusing leave counts as
+Present for that shift without cancelling the leave or changing its dates.
+An exit alone is not a clock-in.
 _Avoid_: Superseding leave, any leave
 
 **Superseding leave**:

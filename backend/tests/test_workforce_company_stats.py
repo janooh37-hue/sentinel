@@ -370,6 +370,31 @@ def test_rate_excludes_both_kinds_of_excused_duties(
     assert totals["absence_rate"] == 50.0
 
 
+def test_worked_leave_counts_as_present_but_preserves_leave_totals(
+    api_db: Session, admin_client: TestClient
+) -> None:
+    current = _seed_case(api_db)
+    previous = _case(api_db, current, current.employee_id, START - timedelta(days=1), "Gate 1")
+    _leave_span(api_db, current.employee_id, "Sick Leave", previous.operational_date, START)
+    for case in (previous, current):
+        _punch(
+            api_db,
+            case,
+            event_id=f"in-{case.id}",
+            at=case.scheduled_start_at + timedelta(hours=1),
+            direction="in",
+        )
+        evaluate_case(api_db, case.id, evaluated_at=local(END, time(23)))
+    api_db.commit()
+
+    summary = _stats(admin_client, end=START)["summary"]
+    for totals in (summary["current"], summary["previous"]):
+        assert totals["duties_due"] == 1 and totals["duties_excused"] == 0
+        assert totals["absence"]["days"] == totals["duties_pending"] == 0
+        assert totals["single_punch"] == totals["late"]["count"] == 0
+        assert totals["leaves"]["sick"] == {"days": 1, "count": 1}
+
+
 def test_register_evidence_latest_correction_and_ranking_top_sort_union(
     api_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
