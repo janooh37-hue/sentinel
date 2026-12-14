@@ -376,7 +376,7 @@ describe('AttendanceTab', () => {
     renderTab()
     const cells = await screen.findAllByTestId('attendance-month-cell')
     expect(cells[18]).toHaveAccessibleName(/2026-08-19.*In 04:52.*Out 13:06.*Total 08:14/)
-    expect(within(cells[18]).getByText('13:06')).toBeInTheDocument()
+    expect(within(cells[18]).getByText('08:14')).toBeInTheDocument()
     await userEvent.click(cells[18])
     const detail = await screen.findByTestId('attendance-day-timeline')
     expect(within(detail).getByText('Out').nextElementSibling).toHaveTextContent('13:06')
@@ -447,6 +447,8 @@ describe('AttendanceTab', () => {
     renderTab()
     const cells = await screen.findAllByTestId('attendance-month-cell')
     expect(cells[18]).toHaveAccessibleName(/In 21:45.*Out 02:15.*Total 04:30.*In 01:45.*Out 03:45.*Total 02:00/)
+    expect(within(cells[18]).getByText('06:00')).toBeInTheDocument()
+    expect(cells[18]).not.toHaveTextContent(/04:30|02:00/)
     expect(screen.getByText('Monthly total').nextElementSibling).toHaveTextContent('07:15')
     await userEvent.click(cells[18])
     const details = screen.getAllByTestId('attendance-day-timeline')
@@ -522,6 +524,8 @@ describe('AttendanceTab', () => {
     renderTab()
     const cells = await screen.findAllByTestId('attendance-month-cell')
     expect(cells[18]).toHaveAccessibleName(/Total 01:45.*In 06:59.*Out —.*Total 00:02.*Live/)
+    expect(within(cells[18]).getByText('01:45')).toBeInTheDocument()
+    expect(cells[18]).not.toHaveTextContent('00:02')
     expect(cells[18]).toHaveAttribute('data-outcome', 'verified')
     await userEvent.click(cells[18])
     const active = within(screen.getAllByTestId('attendance-day-timeline')[1])
@@ -802,7 +806,7 @@ describe('AttendanceTab', () => {
     expect(months[0]).toHaveTextContent('2')
     expect(months[1]).toHaveTextContent('1')
 
-    await userEvent.click(screen.getByText('‹'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('attendance.tab.previousMonth') }))
 
     await waitFor(() =>
       expect(within(band).getAllByRole('button')).toHaveLength(3),
