@@ -26,32 +26,47 @@ export function OfficeHolidayCalendar({ month }: { month: EmployeeAttendanceRang
           ))}
         </div>
       )}
-      {news.length > 0 && (
-        <details>
-          <summary className="cursor-pointer py-2 font-semibold text-primary hover:underline max-md:min-h-11">
-            {t('attendance.tab.holidayNews')}
-          </summary>
-          <p className="text-muted-foreground">{t('attendance.tab.holidaySource')}</p>
-          <ul className="divide-y divide-hairline pb-1">
-            {news.map((item) => {
-              const arabic = ar && item.slug_ar && item.title_ar
-              const slug = arabic ? item.slug_ar : item.slug
-              return (
-                <li key={item.slug}>
-                  <a
-                    className="block py-2 text-primary underline underline-offset-2 max-md:min-h-11"
-                    href={`https://www.wam.ae/${arabic ? 'ar' : 'en'}/article/${encodeURIComponent(slug ?? item.slug)}`}
-                    target="_blank" rel="noopener noreferrer"
-                  >
-                    <time dateTime={item.published}>{format.format(new Date(item.published))}</time>
-                    {' · '}{ar ? item.title_ar ?? t('attendance.tab.holidayOriginal') : item.title}
-                  </a>
-                </li>
-              )
-            })}
-          </ul>
-        </details>
-      )}
+      <HolidayAnnouncements news={news} />
     </div>
+  )
+}
+
+export function HolidayAnnouncements({ news }: { news: NonNullable<EmployeeAttendanceRange['holiday_announcements']> }) {
+  const { t, i18n } = useTranslation()
+  if (!news.length) return null
+
+  const ar = i18n.language.startsWith('ar')
+  const format = new Intl.DateTimeFormat(i18n.language, {
+    day: 'numeric', month: 'short', year: 'numeric', numberingSystem: 'latn', timeZone: 'UTC',
+  })
+  return (
+    <details className="wrap-anywhere">
+      <summary className="cursor-pointer py-2 font-semibold text-primary-text hover:underline max-md:min-h-11">
+        {t('attendance.tab.holidayNews')}
+      </summary>
+      <p className="text-muted-foreground">{t('attendance.tab.holidaySource')}</p>
+      <ul className="divide-y divide-hairline pb-1">
+        {news.map((item) => {
+          const arabicSlug = ar && item.slug_ar
+          const slug = arabicSlug || item.slug
+          const title = ar
+            ? item.title_ar || t(arabicSlug ? 'attendance.tab.holidayArabic' : 'attendance.tab.holidayOriginal')
+            : item.title
+          return (
+            <li key={item.slug}>
+              <a
+                className="block py-2 text-primary-text underline underline-offset-2 max-md:min-h-11"
+                href={`https://www.wam.ae/${arabicSlug ? 'ar' : 'en'}/article/${encodeURIComponent(slug)}`}
+                hrefLang={arabicSlug ? 'ar' : 'en'}
+                target="_blank" rel="noopener noreferrer"
+              >
+                <time dateTime={item.published}>{format.format(new Date(item.published))}</time>
+                {' · '}{title}
+              </a>
+            </li>
+          )
+        })}
+      </ul>
+    </details>
   )
 }
