@@ -22,6 +22,7 @@ import payrollIcon from '@/assets/service-icons/groups/payroll.webp'
 export const NATIONAL_SERVICE_ID = '@national-service'
 export const DUTY_LOCATIONS_ID = '@duty-locations'
 export const EMPLOYEE_ABSENCE_ID = '@absence'
+export const FRIDAY_DUTY_ID = '@friday-duty'
 export const INMATE_IMPORT_SIGNED_ID = '@inmate-import-signed'
 export const INMATE_MONTHLY_STATS_ID = '@inmate-monthly-statistics'
 
@@ -59,6 +60,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
       'Leave Encashment Form',
       EMPLOYEE_ABSENCE_ID,
       NATIONAL_SERVICE_ID,
+      FRIDAY_DUTY_ID,
     ],
   },
   {

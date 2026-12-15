@@ -242,6 +242,11 @@ export function leasePdfBase64(
   return leasePdfDoc(`base64:${sourceKey}`, () => Promise.resolve(base64ToBytes(base64)), signal)
 }
 
+/** Lease PDF bytes from a binary response without base64 conversion or an object URL. */
+export function leasePdfBlob(sourceKey: string, blob: Blob, signal?: AbortSignal): Promise<PdfDocLease> {
+  return leasePdfDoc(`blob:${sourceKey}`, async () => new Uint8Array(await blob.arrayBuffer()), signal)
+}
+
 /** Test seam: destroy and forget every entry. */
 export function clearPdfDocCache(): void {
   for (const e of [...entries.values()]) drop(e)

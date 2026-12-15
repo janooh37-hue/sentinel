@@ -34,7 +34,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft, CalendarDays, type LucideIcon } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { searchKey } from '@/lib/searchKey'
 
@@ -93,6 +93,7 @@ import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { FRIDAY_DUTY_MANAGE_CAP, fridayDutyHref } from '@/lib/fridayDutyAccess'
 import { useIsMobile } from '@/lib/useIsMobile'
 
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
@@ -109,6 +110,7 @@ import { serviceHref } from '@/lib/quickActions'
 import {
   DUTY_LOCATIONS_ID,
   EMPLOYEE_ABSENCE_ID,
+  FRIDAY_DUTY_ID,
   INMATE_IMPORT_SIGNED_ID,
   INMATE_MONTHLY_STATS_ID,
   NATIONAL_SERVICE_ID,
@@ -133,8 +135,9 @@ interface GalleryTile {
   /** Lower-cased on match; template tiles match either language and the id. */
   searchText: string
   category: string
-  emoji: string
+  emoji?: string
   artwork?: ServiceArtworkId
+  Icon?: LucideIcon
   basketCount?: number
   hasCode?: boolean
   onSelect: () => void
@@ -154,6 +157,7 @@ const taskTerms: Record<string, string> = {
   'UAE ID Release List': 'emirates identity بطاقة الهوية الإماراتية',
   [EMPLOYEE_ABSENCE_ID]: 'absent absence no show غياب موظف',
   [NATIONAL_SERVICE_ID]: 'national service خدمة وطنية',
+  [FRIDAY_DUTY_ID]: 'friday duty weekly office roster rotation schedule دوام الجمعة جدول دوام المكتب التناوب',
   [DUTY_LOCATIONS_ID]: 'post transfer duty location نقل تغيير موقع العمل',
   [INMATE_IMPORT_SIGNED_ID]: 'upload import approved signed paper violation scan رفع إدراج مخالفة موقعة معتمدة',
   [INMATE_MONTHLY_STATS_ID]: 'monthly statistics register violations report سجل إحصائيات شهري مخالفات',
@@ -237,6 +241,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
+  const canUseDocumentCatalog = has('documents.generate') && has('books.view')
   const operator = useContext(AuthContext)?.user
   const scoped = scopedRoleOf(operator) !== null
 
@@ -362,11 +367,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const templatesQuery = useQuery({
     queryKey: ['templates'],
     queryFn: () => api.listTemplates(),
+    enabled: canUseDocumentCatalog,
     staleTime: Infinity,
   })
   const allTemplates: TemplateMeta[] = useMemo(
-    () => templatesQuery.data?.items ?? [],
-    [templatesQuery.data],
+    () => (canUseDocumentCatalog ? templatesQuery.data?.items : undefined) ?? [],
+    [canUseDocumentCatalog, templatesQuery.data],
   )
   const templates = useMemo(
     () =>
@@ -426,7 +432,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const settingsQuery = useQuery({
     queryKey: ['settings'],
     queryFn: api.getSettings,
-    enabled: !scoped,
+    enabled: !scoped && !!selectedTemplate,
     staleTime: 5 * 60 * 1000,
   })
 
@@ -446,10 +452,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     )
     schema.needs_manager = false
   }
-  const messageTemplates = useMessageTemplates()
-  const draftVariants = useDraftVariants()
+  const messageTemplates = useMessageTemplates(selectedTemplate !== null)
   // Template tabs exist only for users who may edit them (see the permissions skill).
   const canManageTemplates = has(TEMPLATES_CAP)
+  const draftVariants = useDraftVariants(canManageTemplates && selectedTemplate !== null)
   const hasNotificationTab = canManageTemplates && selectedTemplate !== null && (
     messageTemplates.data?.some((template) => template.services.includes(selectedTemplate)) ||
     selectedMeta?.notifies_employee === true
@@ -1164,6 +1170,16 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const nsTitle = t('leaves.type.National Service')
   const dlTitle = t('dutyLocations.tile.name')
   const absTitle = t('absences.tile.name')
+  if (has(FRIDAY_DUTY_MANAGE_CAP)) {
+    tileMap.set(FRIDAY_DUTY_ID, {
+      id: FRIDAY_DUTY_ID,
+      name: t('fridayDuty.title'),
+      searchText: '',
+      category: t('application.serviceGroups.leave'),
+      Icon: CalendarDays,
+      onSelect: () => navigate(fridayDutyHref()),
+    })
+  }
   if (has('leaves.view') && has('leaves.create')) {
     tileMap.set(NATIONAL_SERVICE_ID, {
       id: NATIONAL_SERVICE_ID,
@@ -1294,14 +1310,13 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                 />
               </label>
             </header>
-            {templatesQuery.isError ? (
-              <LoadError retry={() => void templatesQuery.refetch()} />
-            ) : templatesQuery.isLoading || capabilitiesLoading ? (
+            {canUseDocumentCatalog && templatesQuery.isError && <LoadError retry={() => void templatesQuery.refetch()} />}
+            {capabilitiesLoading || templatesQuery.isLoading ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {Array.from({ length: 9 }, (_, i) => <Skeleton key={i} className="h-14" />)}
               </div>
             ) : tileMap.size === 0 ? (
-              <p className="py-10 text-center text-muted-foreground">{t('application.noServices')}</p>
+              templatesQuery.isError && canUseDocumentCatalog ? null : <p className="py-10 text-center text-muted-foreground">{t('application.noServices')}</p>
             ) : results ? (
               <>
                 {activeGroup && !searching && (
@@ -1838,7 +1853,7 @@ function ServiceGroupSection({ label, count, expanded, onToggle, children }: {
   )
 }
 
-function ServiceCell({ name, emoji, artwork, basketCount, hasCode, onSelect }: GalleryTile): React.JSX.Element {
+function ServiceCell({ name, emoji, artwork, Icon, basketCount, hasCode, onSelect }: GalleryTile): React.JSX.Element {
   return (
     <button
       type="button"
@@ -1846,7 +1861,7 @@ function ServiceCell({ name, emoji, artwork, basketCount, hasCode, onSelect }: G
       className="group flex min-h-14 w-full items-center gap-3 border-t px-1.5 py-2 text-start text-sm text-foreground transition-colors hover:bg-surface-tinted focus-visible:bg-primary-soft"
     >
       <span className="grid size-8 shrink-0 place-items-center text-xl" aria-hidden>
-        {artwork ? <ServiceArtwork artwork={artwork} size="row" /> : emoji}
+        {artwork ? <ServiceArtwork artwork={artwork} size="row" /> : Icon ? <Icon className="size-5" /> : emoji}
       </span>
       <span className="min-w-0 flex-1 break-words font-medium leading-snug rtl:leading-relaxed">{name}</span>
       {!!basketCount && <BasketMarker count={basketCount} />}

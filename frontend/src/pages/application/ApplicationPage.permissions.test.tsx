@@ -132,6 +132,7 @@ function renderPage(entry = '/services', scopedRole: 'inmate_reporter' | 'fleet_
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/services/:slug?" element={<ApplicationPage />} />
+          <Route path="/friday-duty" element={<div>Friday roster destination</div>} />
         </Routes>
       </MemoryRouter>
       </AuthContext.Provider>
@@ -192,12 +193,20 @@ describe('ApplicationPage service permissions', () => {
     expect(screen.queryByText('Demo companion')).not.toBeInTheDocument()
   })
 
+  it('opens Friday Duty from Leave & Attendance with only the roster capability', async () => {
+    capabilityState.allowed = new Set(['friday_duty.manage'])
+    renderPage('/services?group=leave')
+    fireEvent.click(screen.getByRole('button', { name: 'Friday Duty' }))
+    expect(await screen.findByText('Friday roster destination')).toBeVisible()
+    expect(api.listTemplates).not.toHaveBeenCalled()
+  })
+
   it('hides synthetic tiles whose destination capability is missing', async () => {
     capabilityState.allowed = new Set(['documents.generate', 'books.view'])
     renderPage()
 
     expect(await screen.findByText('No services are available for this account.')).toBeVisible()
-    for (const label of ['National Service', 'Duty Locations & Transfers', 'Employee Absence']) {
+    for (const label of ['National Service', 'Duty Locations & Transfers', 'Employee Absence', 'Friday Duty']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
   })
