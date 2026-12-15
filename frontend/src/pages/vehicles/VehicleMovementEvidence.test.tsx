@@ -107,6 +107,20 @@ const OPEN_MOVEMENT: VehicleMovementRead = {
   vehicle_archived: false,
 }
 
+const VEHICLE_DETAIL_OUT: VehicleRead = {
+  ...VEHICLE_OUT,
+  contract_note_ar: null,
+  contract_note_en: null,
+  fines: [],
+  renewals: [],
+  accidents: [],
+  maintenance: [],
+  photos: [],
+  license_files: [],
+  certificates: [],
+  movements: [OPEN_MOVEMENT],
+}
+
 const PHOTO_1: VehicleFileRead = {
   id: 901,
   kind: 'damage',
@@ -257,6 +271,37 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
     expect(uploadSpy).not.toHaveBeenCalled()
   })
 
+  it('keeps a deep-linked checkout draft visible when another operator takes the vehicle', async () => {
+    const user = userEvent.setup()
+    const vehicle = VEHICLE_DETAIL_OUT
+    vi.spyOn(api, 'getVehicle')
+      .mockResolvedValueOnce({ ...vehicle, availability_status: 'available', active_movement_id: null, movements: [] })
+      .mockResolvedValue(vehicle)
+    vi.spyOn(api, 'checkoutVehicle').mockRejectedValue(
+      new ApiError(409, 'VEHICLE_ALREADY_CHECKED_OUT', 'Already out'),
+    )
+    const { Wrapper } = makeWrapper('/vehicles/101?action=checkout')
+    render(
+      <Wrapper>
+        <Routes>
+          <Route path="/vehicles/:id" element={<VehicleDetailPage />} />
+        </Routes>
+      </Wrapper>,
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.type(dialog.getByRole('combobox'), 'Ahmed')
+    await user.click(await screen.findByRole('option', { name: /Ahmed Ali/i }))
+    await user.click(dialog.getByRole('radio', { name: /^Full$/i }))
+    await user.type(dialog.getByLabelText(/Check-out note/i), 'Spare key')
+    await user.click(dialog.getByRole('button', { name: /Record check-out/i }))
+
+    expect(await screen.findByText(/^Record return$/i)).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeVisible()
+    expect(dialog.getByRole('alert')).toHaveTextContent(/already checked out/i)
+    expect(dialog.getByLabelText(/Check-out note/i)).toHaveValue('Spare key')
+    expect(dialog.getByRole('button', { name: /Record check-out/i })).toBeDisabled()
+  })
+
   it('keeps a deep-linked return open after fleet refresh and retries only failed photos without replaying return', async () => {
     const user = userEvent.setup()
     const returnedDamaged: VehicleMovementRead = {
@@ -264,12 +309,7 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
       id: 11,
       damage_photos: [],
     }
-    const vehicle: VehicleRead = {
-      ...VEHICLE_OUT,
-      contract_note_ar: null, contract_note_en: null,
-      fines: [], renewals: [], accidents: [], maintenance: [], photos: [], license_files: [], certificates: [],
-      movements: [OPEN_MOVEMENT],
-    }
+    const vehicle = VEHICLE_DETAIL_OUT
     const getVehicle = vi.spyOn(api, 'getVehicle').mockResolvedValue(vehicle)
     const returnSpy = vi.spyOn(api, 'returnVehicleMovement').mockImplementation(async () => {
       getVehicle.mockResolvedValue({

@@ -181,8 +181,11 @@ export function VehicleDetailPage(): React.JSX.Element {
   const [detailMovement, setDetailMovement] = useState<VehicleMovementRead | null>(null)
   const [accidentDraftMovement, setAccidentDraftMovement] =
     useState<VehicleMovementRead | null>(null)
-  const [lockedCheckout, setLockedCheckout] = useState(false)
-  const [returnTarget, setReturnTarget] = useState<{ vehicleId: number; movementId: number } | null>(null)
+  const [handover, setHandover] = useState<
+    | { action: 'checkout'; vehicleId: number }
+    | { action: 'return'; vehicleId: number; movementId: number }
+    | null
+  >(null)
   const rawAccidentParam = searchParams.get('accident')
   const highlightedAccidentId =
     rawAccidentParam && /^\d+$/.test(rawAccidentParam) ? Number(rawAccidentParam) : null
@@ -414,18 +417,29 @@ export function VehicleDetailPage(): React.JSX.Element {
   const movements = vehicle?.movements ?? []
   const activeMovement = movements.find((item) => item.status === 'out') ?? null
   const activeMovementId = activeMovement?.id ?? vehicle?.active_movement_id ?? null
-  // A return can also open from a shared URL. Pin its trip for the lifetime of
-  // the overlay: saving refreshes the vehicle before photo retries are done.
-  const effectiveReturnId = returnTarget?.vehicleId === vehicleId ? returnTarget.movementId : null
-  if (action === 'return' && canMutate && vehicle && activeMovementId != null && effectiveReturnId == null) {
-    setReturnTarget({ vehicleId: vehicle.id, movementId: activeMovementId })
-  } else if (returnTarget && (action !== 'return' || effectiveReturnId == null)) {
-    setReturnTarget(null)
+  // Resolve the handover once, whether opened by URL or by button. A fleet
+  // refresh must not discard a checkout conflict or a return's photo retries.
+  const session = handover?.action === action && handover.vehicleId === vehicleId ? handover : null
+  if (!session) {
+    if (canMutate && vehicle && action === 'checkout' && activeMovementId == null) {
+      setHandover({ action, vehicleId: vehicle.id })
+    } else if (canMutate && vehicle && action === 'return' && activeMovementId != null) {
+      setHandover({ action, vehicleId: vehicle.id, movementId: activeMovementId })
+    } else if (handover) {
+      setHandover(null)
+    }
+  }
+  const effectiveReturnId = session?.action === 'return' ? session.movementId : null
+  // Back changes the history entry before React unmounts the old dialog.
+  // A late save must not pop the new entry as well.
+  const handoverEntry = window.history.state?.key
+  function handleHandoverOpenChange(open: boolean) {
+    if (!open && window.history.state?.key === handoverEntry) actionOverlay.close()
   }
   function openReturn(movementId: number) {
     if (!vehicle) return
     startTransition(() => {
-      setReturnTarget({ vehicleId: vehicle.id, movementId })
+      setHandover({ action: 'return', vehicleId: vehicle.id, movementId })
       actionOverlay.open('return')
     })
   }
@@ -448,8 +462,7 @@ export function VehicleDetailPage(): React.JSX.Element {
     if (
       !validAction ||
       !canMutate ||
-      (action === 'checkout' && !lockedCheckout && activeMovementId != null) ||
-      (action === 'return' && effectiveReturnId == null) ||
+      ((action === 'checkout' || action === 'return') && !session) ||
       (action === 'payment' && !actionFine) ||
       (action === 'fine' && linkedFineId != null && !actionFine) ||
       (action === 'maintenance' && linkedRequestId != null && requestsQuery.isSuccess && !maintenanceRequest) ||
@@ -461,13 +474,11 @@ export function VehicleDetailPage(): React.JSX.Element {
     action,
     actionFine,
     actionOverlay.close,
-    activeMovementId,
     canMutate,
     capabilityLoading,
-    effectiveReturnId,
     linkedFineId,
     linkedRequestId,
-    lockedCheckout,
+    session,
     maintenanceRequest,
     requestsQuery.isSuccess,
     summaryQuery.isSuccess,
@@ -551,7 +562,6 @@ export function VehicleDetailPage(): React.JSX.Element {
                       openReturn(activeMovementId)
                       return
                     }
-                    if (request.action === 'checkout') setLockedCheckout(true)
                     actionOverlay.open(request.action)
                   }}
                   className={cn(
@@ -719,19 +729,14 @@ export function VehicleDetailPage(): React.JSX.Element {
       {/* URL-backed non-destructive forms; destructive confirmations stay local. */}
       {vehicle && canMutate && (
         <>
-          {action === 'checkout' && (lockedCheckout || activeMovementId == null) && (
+          {session?.action === 'checkout' && (
             <CheckOutDialog
               open
               key={`checkout-${vehicle.id}`}
               vehicle={vehicle}
               siteLabel={siteLabel !== EMPTY_VALUE ? siteLabel : null}
               liveAvailabilityStatus={vehicle.availability_status ?? 'available'}
-              onOpenChange={(open) => {
-                if (!open) {
-                  setLockedCheckout(false)
-                  actionOverlay.close()
-                }
-              }}
+              onOpenChange={handleHandoverOpenChange}
             />
           )}
           {action === 'return' && effectiveReturnId != null && (
@@ -742,9 +747,7 @@ export function VehicleDetailPage(): React.JSX.Element {
               movement={activeMovement?.id === effectiveReturnId ? activeMovement : null}
               vehicle={vehicle}
               onStartAccidentReport={handleStartAccidentFromMovement}
-              onOpenChange={(open) => {
-                if (!open) actionOverlay.close()
-              }}
+              onOpenChange={handleHandoverOpenChange}
             />
           )}
           {action === 'renew' && (
