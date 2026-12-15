@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from math import floor
@@ -73,6 +73,7 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
+from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
 from app.services.office_holidays import (
     HOLIDAY_REASON,
     confirmed_office_holidays,
@@ -86,6 +87,7 @@ from app.services.workforce_access_service import (
 )
 from app.services.workforce_etag import etag_for, row_etag
 from app.services.workforce_scope_service import WorkforceScope, scope_allows
+from app.services.workforce_seed_service import SHIFT_OFFICE
 
 
 class _RegisterCase(NamedTuple):
@@ -516,18 +518,57 @@ def _policy_candidates(
 
 
 def _policy_on(
-    policies: Sequence[WorkAttendancePolicy], day: date, shift_id: int | None
+    policies: Sequence[WorkAttendancePolicy],
+    day: date,
+    shift_id: int | None,
+    fallback_shift_id: int | None = None,
 ) -> WorkAttendancePolicy | None:
-    return next(
-        (
-            policy
-            for policy in policies
-            if policy.effective_from <= day
-            and (policy.effective_to is None or day < policy.effective_to)
-            and (policy.shift_definition_id is None or policy.shift_definition_id == shift_id)
-        ),
-        None,
-    )
+    fallback = None
+    for policy in policies:
+        if policy.effective_from > day or (
+            policy.effective_to is not None and day >= policy.effective_to
+        ):
+            continue
+        # Candidates are ordered specific before global.
+        if policy.shift_definition_id is None:
+            return fallback if fallback is not None else policy
+        if policy.shift_definition_id == shift_id:
+            return policy
+        if fallback is None and policy.shift_definition_id == fallback_shift_id:
+            fallback = policy
+    return fallback
+
+
+def _case_policy_lookup(
+    db: Session, cases: Sequence[_CaseWindow], earliest: date, latest: date
+) -> Callable[[_CaseWindow], WorkAttendancePolicy | None]:
+    occurrence_shifts = _occurrence_shift_ids(db, cases)
+    shift_ids = set(occurrence_shifts.values())
+    friday_shift = office_shift = None
+    if any(case.shift_code_snapshot == SHIFT_FRIDAY_DUTY for case in cases):
+        for code, shift_id in db.execute(
+            select(WorkShiftDefinition.code, WorkShiftDefinition.id).where(
+                WorkShiftDefinition.code.in_((SHIFT_FRIDAY_DUTY, SHIFT_OFFICE))
+            )
+        ):
+            shift_ids.add(shift_id)
+            if code == SHIFT_FRIDAY_DUTY:
+                friday_shift = shift_id
+            else:
+                office_shift = shift_id
+    policies = _policy_candidates(db, earliest=earliest, latest=latest, shift_ids=shift_ids)
+
+    def for_case(case: _CaseWindow) -> WorkAttendancePolicy | None:
+        if case.shift_code_snapshot == SHIFT_FRIDAY_DUTY:
+            return _policy_on(policies, case.operational_date, friday_shift, office_shift)
+        shift_id = (
+            occurrence_shifts.get(case.shift_occurrence_id)
+            if case.shift_occurrence_id is not None
+            else None
+        )
+        return _policy_on(policies, case.operational_date, shift_id)
+
+    return for_case
 
 
 def _policies_for_cases(
@@ -535,23 +576,13 @@ def _policies_for_cases(
 ) -> dict[int, WorkAttendancePolicy | None]:
     if not cases:
         return {}
-    shift_ids = _occurrence_shift_ids(db, cases)
-    policies = _policy_candidates(
+    policy_for = _case_policy_lookup(
         db,
-        earliest=min(case.operational_date for case in cases),
-        latest=max(case.operational_date for case in cases),
-        shift_ids=set(shift_ids.values()),
+        cases,
+        min(case.operational_date for case in cases),
+        max(case.operational_date for case in cases),
     )
-    return {
-        case.id: _policy_on(
-            policies,
-            case.operational_date,
-            shift_ids.get(case.shift_occurrence_id)
-            if case.shift_occurrence_id is not None
-            else None,
-        )
-        for case in cases
-    }
+    return {case.id: policy_for(case) for case in cases}
 
 
 def _profiles_for_cases(
@@ -1042,26 +1073,21 @@ class _RegisterTiming:
 def _register_timings(
     db: Session, cases: list[_RegisterCase], start: date, end: date
 ) -> tuple[list[_RegisterTiming], list[tuple[datetime, datetime]]]:
-    shift_ids = _occurrence_shift_ids(db, cases)
-    policies = _policy_candidates(db, earliest=start, latest=end, shift_ids=set(shift_ids.values()))
-    by_slot: dict[tuple[int | None, date, datetime, datetime], _RegisterTiming] = {}
+    policy_for = _case_policy_lookup(db, cases, start, end)
+    by_slot: dict[tuple[int | None, str, date, datetime, datetime], _RegisterTiming] = {}
     by_case: list[_RegisterTiming] = []
     windows: list[tuple[datetime, datetime]] = []
     for case in cases:
         slot = (
             case.shift_occurrence_id,
+            case.shift_code_snapshot,
             case.operational_date,
             case.scheduled_start_at,
             case.scheduled_end_at,
         )
         timing = by_slot.get(slot)
         if timing is None:
-            shift_id = (
-                shift_ids.get(case.shift_occurrence_id)
-                if case.shift_occurrence_id is not None
-                else None
-            )
-            policy = _policy_on(policies, case.operational_date, shift_id)
+            policy = policy_for(case)
             window = (
                 _punch_window(case, policy, profile=None, previous_case_end=None)
                 if policy is not None

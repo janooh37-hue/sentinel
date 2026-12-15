@@ -53,6 +53,8 @@ _ORGANIZATION_SCHEDULE_MESSAGE = (
     "Organization workforce scope is required for crew and anchor changes."
 )
 
+FRIDAY_ROSTER_CORRELATION_PREFIX = "friday-duty:"
+
 
 def _shift_boundary_times(db: Session) -> frozenset[time]:
     """Valid roster boundaries are exactly the configured shift start times.
@@ -1274,6 +1276,7 @@ def cancel_shift_override(
     current_user: User | None = None,
     actor_user_id: int | None = None,
     now: datetime | None = None,
+    friday_roster_revision: bool = False,
 ) -> WorkShiftOverride:
     """Audit-cancel an override; never remove a historical row."""
 
@@ -1282,6 +1285,13 @@ def cancel_shift_override(
         raise NotFoundError("WORKFORCE_OVERRIDE_NOT_FOUND", "Shift override was not found.")
     employee_in_scope(db, scope=scope, employee_id=override.employee_id)
     require_if_match(if_match, row_etag(override))
+    if not friday_roster_revision and (override.correlation_id or "").startswith(
+        FRIDAY_ROSTER_CORRELATION_PREFIX
+    ):
+        raise ConflictError(
+            "FRIDAY_ATTENDANCE_CONFLICT",
+            "Revise the issued Friday roster to change this shift.",
+        )
     if override.cancelled_at is not None:
         raise ValueError("shift override is already cancelled")
     cancelled = _utc_naive(now) if now is not None else _now()
