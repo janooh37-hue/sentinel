@@ -408,6 +408,30 @@ def test_deleted_sick_leave_is_absent_from_dashboard_leave_composition(
     assert response.json()["leave_today"]["sick"] == 0
 
 
+def test_snapshot_counts_completed_annual_only_until_resumption(workforce_api_db: Session) -> None:
+    from app.db.models import Leave
+
+    admin = _create_user(workforce_api_db, email="early-return@test.ae", role="admin")
+    for offset in (0, 1):
+        employee = _add_employee(workforce_api_db, f"G-RETURN-{offset}", name="Annual leave")
+        workforce_api_db.add(
+            Leave(
+                employee_id=employee.id,
+                leave_type="Annual Leave",
+                start_date=TODAY - timedelta(days=1),
+                end_date=TODAY + timedelta(days=1),
+                return_date=TODAY + timedelta(days=offset),
+                days=3,
+                status="Completed",
+            )
+        )
+    workforce_api_db.commit()
+    with _client_for(workforce_api_db, admin) as client:
+        response = client.get("/api/v1/workforce/dashboard/snapshot")
+    assert response.status_code == 200, response.text
+    assert response.json()["leave_today"]["annual"] == 1
+
+
 def test_approved_unknown_request_leave_does_not_enter_dashboard_annual_bucket(
     workforce_api_db: Session,
 ) -> None:
@@ -891,7 +915,9 @@ def test_snapshot_reports_bilingual_crews_for_current_and_next_shift(
     workforce_api_db.add(bravo_schedule)
     workforce_api_db.flush()
 
-    bravo_employee = _add_employee(workforce_api_db, "G-COVERAGE-C", name="Coverage C")
+    bravo_employee = _add_employee(
+        workforce_api_db, "G-COVERAGE-C", name="Coverage C", duty_unit="السرية الثانية"
+    )
     workforce_api_db.add(
         WorkCrewMembership(
             crew_id=bravo.id,
@@ -1223,6 +1249,9 @@ def test_snapshot_self_exposes_punch_bounds_and_effective_final_out(
         first_at + timedelta(minutes=2) if corrected else NOW - timedelta(hours=2)
     )
     assert block["corrected"] is corrected
+    assert block["grace_minutes"] == 15
+    expected_early = int((case.scheduled_end_at - final_out).total_seconds() // 60) - 15
+    assert block["early_exit_minutes"] == (0 if corrected else expected_early)
     assert block["leave_kind"] is None
 
 
@@ -1467,7 +1496,7 @@ def test_snapshot_on_site_counts_distinct_scoped_people_with_effective_presence(
         ("G-FUTURE", "on_duty", timedelta(hours=10)),
     ]:
         if workforce_api_db.get(Employee, employee_id) is None:
-            _add_employee(workforce_api_db, employee_id, name=employee_id)
+            _add_employee(workforce_api_db, employee_id, name=employee_id, duty_unit="North Gate")
         extra_case = AttendanceCase(
             employee_id=employee_id,
             shift_occurrence_id=case.shift_occurrence_id,
@@ -1475,6 +1504,7 @@ def test_snapshot_on_site_counts_distinct_scoped_people_with_effective_presence(
             shift_code_snapshot=case.shift_code_snapshot,
             organization_snapshot_state="captured",
             department_snapshot="Operations",
+            duty_unit_snapshot="North Gate",
             scheduled_start_at=case.scheduled_start_at + offset,
             scheduled_end_at=case.scheduled_end_at + offset,
             operational_date=TODAY,
@@ -1850,6 +1880,48 @@ def test_snapshot_on_site_requires_effective_arrival(
     )
 
 
+@pytest.mark.parametrize(
+    ("leave_type", "status", "bucket"),
+    [
+        ("Annual Leave", "Approved", "annual"),
+        ("Sick Leave", "Approved", "sick"),
+        ("National Service", "Pending", "national_service"),
+        ("Duty Leave", "Approved", "other"),
+        ("Administrative Leave", "Approved", "other"),
+    ],
+)
+def test_clock_in_during_leave_counts_as_work_without_changing_leave_record(
+    workforce_api_db: Session, leave_type: str, status: str, bucket: str
+) -> None:
+    from app.db.models import Leave
+
+    admin = _create_user(workforce_api_db, email="leave-clock-in@test.ae", role="admin")
+    _seed_coverage_cases(workforce_api_db, admin, trusted_source=True)
+    employee_id = "G-COVERAGE-A"
+    workforce_api_db.add(
+        Leave(
+            employee_id=employee_id,
+            leave_type=leave_type,
+            start_date=TODAY,
+            end_date=TODAY,
+            status=status,
+            days=1,
+        )
+    )
+    workforce_api_db.commit()
+    value = workforce_dashboard_service.get_workforce_snapshot(
+        workforce_api_db,
+        scope=organization_scope(),
+        self_employee_id=employee_id,
+        include_aggregate=True,
+        now=NOW.replace(tzinfo=UTC),
+    ).value
+    assert value["current_shift"]["excused"] == 0
+    assert value["current_shift"]["working"] == 2
+    assert value["aggregate"]["on_site"] == 2
+    assert value["leave_today"][bucket] == 1
+
+
 @pytest.mark.parametrize("leave_offset", [0, -1], ids=["leave-today", "leave-yesterday"])
 @pytest.mark.parametrize("today_case", [False, True], ids=["overnight-only", "mixed-case-dates"])
 def test_snapshot_current_shift_resolves_leave_on_each_case_date(
@@ -1965,3 +2037,97 @@ def test_snapshot_treats_missing_evaluations_as_pending_cases(
     assert value["current_shift"]["pending_or_error_excluded_count"] == excluded
     assert value["current_shift"]["working"] == 2 - excluded
     assert value["aggregate"]["on_site"] == (None if excluded else 2)
+
+
+def test_snapshot_completeness_counts_scoped_mappings_and_active_schedules_only(
+    workforce_api_db: Session,
+) -> None:
+    from app.db.workforce_models import (
+        AttendanceProviderPerson,
+        UserWorkforceScope,
+        WorkCrew,
+        WorkCrewMembership,
+    )
+
+    admin = _create_user(workforce_api_db, email="completeness-admin@test.ae", role="admin")
+    manager = _create_user(workforce_api_db, email="completeness-manager@test.ae", role="manager")
+    workforce_api_db.add(
+        UserWorkforceScope(
+            user_id=manager.id,
+            scope_kind="department",
+            department="Operations",
+            created_by_user_id=admin.id,
+        )
+    )
+    active = _add_employee(
+        workforce_api_db, "G-ACTIVE", name="Active insider", duty_unit="North Gate"
+    )
+    _add_employee(
+        workforce_api_db, "G-UNSCHEDULED", name="Unscheduled insider", duty_unit="North Gate"
+    )
+    _add_employee(workforce_api_db, "G-LEFT", name="Unscheduled leaver", status="Resigned")
+    inactive = _add_employee(
+        workforce_api_db, "G-RESIGNED", name="Resigned insider", status="Resigned"
+    )
+    outsider = _add_employee(
+        workforce_api_db, "G-OUTSIDE", name="Finance outsider", department="Finance"
+    )
+    crew = WorkCrew(code="COMPLETENESS", name_en="Completeness", name_ar="الاكتمال")
+    workforce_api_db.add(crew)
+    workforce_api_db.flush()
+    for employee in (active, inactive, outsider):
+        workforce_api_db.add(
+            WorkCrewMembership(
+                crew_id=crew.id,
+                employee_id=employee.id,
+                effective_from=NOW - timedelta(days=5),
+                created_by_user_id=admin.id,
+                updated_by_user_id=admin.id,
+            )
+        )
+    for number, (employee_id, state) in enumerate(
+        [
+            (inactive.id, "verified"),
+            (active.id, "unmapped"),
+            (active.id, "conflict"),
+            (active.id, "conflict"),
+            (outsider.id, "verified"),
+            (None, "unmapped"),
+        ]
+    ):
+        workforce_api_db.add(
+            AttendanceProviderPerson(
+                provider="synthetic",
+                external_person_id=f"P-{number}",
+                employee_id=employee_id,
+                mapping_state=state,
+                verified_by_user_id=admin.id if state == "verified" else None,
+                verified_at=NOW if state == "verified" else None,
+            )
+        )
+    workforce_api_db.commit()
+    scope = resolve_workforce_scope(workforce_api_db, manager)
+
+    # The caller's own record sits outside the aggregate scope and must not widen it.
+    aggregate = workforce_dashboard_service.get_workforce_snapshot(
+        workforce_api_db,
+        scope=scope,
+        self_employee_id=outsider.id,
+        include_aggregate=True,
+        now=NOW.replace(tzinfo=UTC),
+    ).value
+    self_only = workforce_dashboard_service.get_workforce_snapshot(
+        workforce_api_db,
+        scope=scope,
+        self_employee_id=active.id,
+        include_aggregate=False,
+        now=NOW.replace(tzinfo=UTC),
+    ).value
+
+    assert aggregate["mapping_completeness"] == {"verified": 1, "unmapped": 1, "conflict": 2}
+    assert aggregate["schedule_completeness"] == {"scheduled": 1, "unscheduled": 1}
+    assert aggregate["aggregate"]["active_employees"] == 2
+    assert aggregate["self"]["employee_id"] == outsider.id
+    assert "aggregate" not in self_only
+    assert self_only["mapping_completeness"] == {"verified": 0, "unmapped": 0, "conflict": 0}
+    assert self_only["schedule_completeness"] == {"scheduled": 0, "unscheduled": 0}

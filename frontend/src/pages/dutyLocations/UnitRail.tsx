@@ -8,7 +8,7 @@
  * off by a rule on wide screens.
  */
 
-import { Fragment } from 'react'
+import { Fragment, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/utils'
@@ -38,11 +38,19 @@ export function UnitRail({
   unassignedCount,
   onSelect,
 }: UnitRailProps): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const activeChip = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const chip = activeChip.current
+    const rail = chip?.parentElement
+    if (chip && rail && rail.scrollWidth > rail.clientWidth) {
+      chip.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [activeKey, i18n.language])
 
   return (
-    <nav className="min-w-0 border-b border-hairline bg-surface-raised p-2.5 md:border-b-0 md:border-e">
-      <h2 className="mx-2 mb-2.5 mt-1.5 text-[0.69em] font-bold uppercase tracking-[0.12em] text-faint rtl:normal-case rtl:tracking-normal">
+    <nav aria-label={t('dutyLocations.rail.units')} className="min-w-0 border-b border-hairline bg-surface-raised p-2.5 md:border-b-0 md:border-e">
+      <h2 className="mx-2 mb-2 mt-1 text-xs font-semibold text-muted-foreground">
         {t('dutyLocations.rail.units')}
       </h2>
 
@@ -62,9 +70,10 @@ export function UnitRail({
               )}
               <button
                 type="button"
+                ref={active ? activeChip : undefined}
                 onClick={() => onSelect(u.key)}
                 className={cn(
-                  'flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-start text-sm transition-colors md:min-h-0 md:w-full md:shrink md:py-2.5',
+                  'flex min-h-11 max-w-full shrink-0 scroll-mx-1 items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-start text-sm transition-colors md:min-h-0 md:w-full md:shrink',
                   active
                     ? 'bg-primary text-primary-foreground'
                     : 'text-foreground hover:bg-surface-tinted',
@@ -72,7 +81,7 @@ export function UnitRail({
                 )}
                 aria-pressed={active}
               >
-                <span className="flex-1 truncate font-semibold" dir="auto">
+                <span className="min-w-0 flex-auto truncate font-semibold" dir="auto">
                   {u.label}
                 </span>
                 <span

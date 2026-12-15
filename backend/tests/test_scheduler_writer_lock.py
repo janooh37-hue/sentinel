@@ -42,12 +42,17 @@ def test_occurrence_job_releases_writer_between_employees(monkeypatch, tmp_path)
     monkeypatch.setattr(
         scheduler_service,
         "_load_workforce_configuration",
-        lambda session: SimpleNamespace(evaluation_start_at=None),
+        lambda session: SimpleNamespace(evaluation_start_at=None, attendance_retention_days=365),
     )
     monkeypatch.setattr(
         scheduler_service.attendance_evaluation_service,
         "materialize_scheduled_cases",
         lambda *args, **kwargs: [],
+    )
+    monkeypatch.setattr(
+        scheduler_service.friday_attendance,
+        "materialize_started_fridays",
+        lambda *args, **kwargs: (),
     )
 
     waiting = Event()

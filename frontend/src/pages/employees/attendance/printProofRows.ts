@@ -36,7 +36,6 @@ interface ShiftPlan {
   /** UTC-naive, exactly as the API publishes them. Asia/Dubai is UTC+4. */
   start: string
   end: string
-  absenceDue: string
   judgmentDue: string
   posts: ReadonlyArray<readonly [string, number]>
 }
@@ -47,7 +46,6 @@ const PLAN: readonly ShiftPlan[] = [
     unit: 'السرية الرابعة',
     start: '2026-08-20T09:00:00',
     end: '2026-08-20T17:00:00',
-    absenceDue: '2026-08-20T10:00:00',
     judgmentDue: '2026-08-20T19:00:00',
     posts: [
       ['ليوان', 24],
@@ -64,7 +62,6 @@ const PLAN: readonly ShiftPlan[] = [
     unit: 'السرية الثالثة',
     start: '2026-08-20T17:00:00',
     end: '2026-08-21T01:00:00',
-    absenceDue: '2026-08-20T18:00:00',
     judgmentDue: '2026-08-21T03:00:00',
     posts: [
       ['ليوان', 23],
@@ -108,7 +105,9 @@ function build(): AttendanceRow[] {
         // of the layout goes unexercised.
         let lateMinutes = 0
         let firstPunch: string | null = shiftIso(plan.start, -Math.floor(next() * 20) - 2)
-        let lastPunch: string | null = shiftIso(plan.end, Math.floor(next() * 12))
+        const checkoutOffset = Math.floor(next() * 12)
+        const earlyExit = roll >= 0.58 && roll < 0.65 ? 25 : null
+        let lastPunch: string | null = shiftIso(plan.end, earlyExit === null ? checkoutOffset : -earlyExit)
         let punchCount = 2
         let onLeave = false
         if (roll > 0.72 && roll <= 0.82) {
@@ -132,6 +131,8 @@ function build(): AttendanceRow[] {
         }
 
         rows.push({
+          case_id: gnumber,
+          corrected: false,
           employee_id: `G${gnumber++}`,
           name_en: `${FIRST[name]} ${LAST[family]}`,
           name_ar: `${FIRST_AR[name]} ${LAST_AR[family]}`,
@@ -145,14 +146,18 @@ function build(): AttendanceRow[] {
           scheduled_start_at: plan.start,
           scheduled_end_at: plan.end,
           first_punch_at: firstPunch,
+          first_in_at: firstPunch,
           last_punch_at: lastPunch,
+          final_out_at: lastPunch,
+          early_exit_minutes: earlyExit,
           punch_count: punchCount,
           late_minutes: lateMinutes,
           grace_minutes: 30,
-          absence_due_at: plan.absenceDue,
+          absence_due_at: plan.end,
+          absence_verifiable: true,
           judgment_due_at: plan.judgmentDue,
           on_leave: onLeave,
-        } as AttendanceRow)
+        })
       }
     }
   }

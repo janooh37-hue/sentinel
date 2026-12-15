@@ -5,9 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.api.deps import get_current_user
+from app.api.errors import AppError
 from app.config import get_settings
 from app.db.models import (
     Book,
@@ -23,6 +24,7 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.main import create_app
+from app.services import book_service, document_service
 from tests.conftest import make_user
 
 
@@ -241,3 +243,121 @@ def test_document_metadata_uses_exact_owning_revision_on_every_employee_route(re
             assert all(row["target_id"] == book.id for row in body["items"])
     finally:
         assert _state(records) == before
+
+
+def _owned(records, book, number, document):
+    version = BookVersion(
+        book_id=book.id,
+        version_no=number,
+        template_id="Leave Application Form",
+        document_id=document.id,
+        status="approved",
+        fields={},
+        created_by_user_id=records.admin.id,
+    )
+    records.db.add(version)
+    records.db.flush()
+    return version
+
+
+def _book(records, ref, confidentiality):
+    book = Book(
+        category_id="HR",
+        ref_number=ref,
+        subject=ref,
+        employee_id=records.employee.id,
+        created_by_user_id=records.admin.id,
+        confidentiality=confidentiality,
+        approval_state="approved",
+    )
+    records.db.add(book)
+    records.db.flush()
+    return book
+
+
+def _documents(records, submission, *roles):
+    documents = [
+        Document(
+            employee_id=records.employee.id,
+            template_id="Leave Application Form",
+            ref_number=submission,
+            submission_id=submission,
+            role=role,
+        )
+        for role in roles
+    ]
+    records.db.add_all(documents)
+    records.db.flush()
+    return documents
+
+
+def test_listing_resolves_each_owner_like_the_single_document_gate(records, monkeypatch):
+    general = _book(records, "HR-GENERAL", "general")
+    secret = _book(records, "HR-SECRET", "secret")
+    primary, inherits = _documents(records, "owned", "primary", "companion")
+    owned = _owned(records, general, 1, primary)
+    # A companion's own revision outranks its submission primary's owner.
+    other_primary, direct = _documents(records, "direct", "primary", "companion")
+    _owned(records, general, 2, other_primary)
+    direct_owner = _owned(records, secret, 1, direct)
+    # Nothing makes book_versions.document_id unique: the lowest revision wins.
+    (ambiguous,) = _documents(records, "ambiguous", "primary")
+    first_claim = _owned(records, secret, 2, ambiguous)
+    _owned(records, general, 3, ambiguous)
+    standalone, orphan = _documents(records, "standalone", "primary", "companion")
+    records.db.commit()
+    listed = [direct, primary, inherits, ambiguous, primary, standalone, orphan]
+
+    def readable(user):
+        return [
+            (document.id, version.id if version else None)
+            for document, version in document_service.readable_documents(
+                records.db, iter(listed), user=user
+            )
+        ]
+
+    owners = [
+        (direct.id, direct_owner.id),
+        (primary.id, owned.id),
+        (inherits.id, owned.id),
+        (ambiguous.id, first_claim.id),
+        (primary.id, owned.id),
+        (standalone.id, None),
+        (orphan.id, None),
+    ]
+    assert readable(None) == owners
+    assert readable(records.admin) == owners
+    # Inheriting the general primary's owner, or the later claim, would leak both.
+    refused = {direct.id, ambiguous.id}
+    assert readable(records.reader) == [row for row in owners if row[0] not in refused]
+
+    def unexpected(*_args, **_kwargs):
+        raise AppError("CONFLICT", "unexpected", http_status=409)
+
+    monkeypatch.setattr(book_service, "resolve_book_read_access", unexpected)
+    with pytest.raises(AppError):
+        document_service.readable_documents(records.db, [primary], user=records.reader)
+
+
+def test_listing_owner_reads_stay_constant_past_the_bind_chunk(records):
+    book = _book(records, "HR-MANY", "general")
+    expected = []
+    for number in range(1, 906):
+        primary, companion = _documents(records, f"many-{number}", "primary", "companion")
+        version = _owned(records, book, number, primary)
+        expected += [(primary.id, version.id), (companion.id, version.id)]
+    records.db.commit()
+    rows = records.db.scalars(select(Document).where(Document.ref_number.like("many-%"))).all()
+    statements = []
+    engine = records.db.get_bind()
+
+    def count(_conn, _cursor, statement, *_):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        result = document_service.readable_documents(records.db, rows, user=None)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert sorted((document.id, version.id) for document, version in result) == sorted(expected)
+    assert len(statements) <= 10

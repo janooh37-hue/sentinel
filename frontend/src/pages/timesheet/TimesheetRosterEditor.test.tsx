@@ -431,6 +431,36 @@ describe('staging a move', () => {
 })
 
 describe('saving the draft', () => {
+  it.each(['Drivers', 'Next month', 'Previous month'])('protects staged moves before switching to %s', async (target) => {
+    renderPage()
+    await screen.findByText('GUARD G7160')
+    await enterRosterMode()
+    dragTo(grip('G7160'), band(DUTY.id))
+    await screen.findByText('1 move staged')
+    expect(screen.queryByRole('button', { name: /^files/i })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'All staff' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const change = screen.getByRole('button', { name: target })
+    await userEvent.click(change)
+    const dialog = await screen.findByRole('dialog', { name: i18n.t('timesheet.rosterEdit.discardTitle') })
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    expect(cancel).toHaveFocus()
+    await userEvent.click(cancel)
+    expect(screen.getByText('1 move staged')).toBeVisible()
+    expect(printed()).toEqual(['G6001', 'G7160', 'G7014'])
+    await userEvent.click(change)
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard moves' }))
+    expect(screen.queryByText('1 move staged')).not.toBeInTheDocument()
+    expect(setTimesheetRoster).not.toHaveBeenCalled()
+    if (target === 'Drivers') {
+      expect(change).toHaveAttribute('aria-pressed', 'true')
+    } else {
+      const { year, month } = getTimesheet.mock.calls[0][0]
+      const next = new Date(year, month - 1 + (target === 'Next month' ? 1 : -1), 1)
+      expect(getTimesheet).toHaveBeenLastCalledWith({ sheet: 'main', year: next.getFullYear(), month: next.getMonth() + 1 })
+    }
+  })
+
   it('sends the changed assignments once, for the month on screen', async () => {
     renderPage()
     await screen.findByText('GUARD G7160')

@@ -1,4 +1,4 @@
-import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, Moon, Sun } from 'lucide-react'
+import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, Moon, Sun, Wind } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { WeatherCategory } from '@/lib/lockWeather'
@@ -6,6 +6,7 @@ import type { WeatherCategory } from '@/lib/lockWeather'
 const glyphs = {
   cloudy: Cloud,
   fog: CloudFog,
+  dust: Wind,
   rain: CloudRain,
   snow: CloudSnow,
   storm: CloudLightning,
@@ -13,7 +14,7 @@ const glyphs = {
 }
 
 export function WeatherGlyph({ category, isDay, className }: {
-  category: WeatherCategory
+  category: WeatherCategory | 'dust'
   isDay: boolean
   className: string
 }): React.JSX.Element {
@@ -22,7 +23,7 @@ export function WeatherGlyph({ category, isDay, className }: {
 }
 
 export function WeatherCondition({ category, location }: {
-  category: WeatherCategory
+  category: WeatherCategory | 'dust'
   location: string
 }): React.JSX.Element {
   const { t } = useTranslation()

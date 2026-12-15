@@ -7,7 +7,6 @@ import type { StoreDeliveryScan, StoreScanLine } from '@/lib/api'
 
 const { getDocument } = vi.hoisted(() => ({ getDocument: vi.fn() }))
 vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, getDocument }))
-vi.mock('@/lib/pdf', () => ({ pdfWorkerUrl: '/local-pdf-worker.mjs' }))
 vi.mock('react-i18next', async (importOriginal) => {
   const original = await importOriginal<typeof ReactI18next>()
   return { ...original, useTranslation: () => ({ t: (key: string) => key }) }

@@ -15,6 +15,7 @@ import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { Button } from '@/components/ui/button'
 
 import { addDays } from './report/fmt'
+import { useRetainLeaveDetail } from './leaveDetailDraft'
 
 const MICRO_LABEL =
   'text-[0.68em] font-semibold uppercase tracking-[0.1em] text-muted-foreground rtl:tracking-normal'
@@ -39,27 +40,30 @@ function spanDays(start: string, end: string): number {
 export interface NsControlsProps {
   row: NsLeaveRow
   hasCertificate: boolean
+  canEdit: boolean
   awaitingCert: boolean
-  onMutated: () => void
+  onMutated?: () => void
 }
 
 export function NsControls({
   row,
   hasCertificate,
+  canEdit,
   awaitingCert,
   onMutated,
 }: NsControlsProps): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
+  const defaultExtendEnd = addDays(row.end_date, 7)
   const [delayStart, setDelayStart] = useState(row.start_date)
-  const [extendEnd, setExtendEnd] = useState(() => addDays(row.end_date, 7))
+  const [extendEnd, setExtendEnd] = useState(defaultExtendEnd)
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- resync inputs when parent refetches new dates
     setDelayStart(row.start_date)
-    setExtendEnd(addDays(row.end_date, 7))
-  }, [row.start_date, row.end_date])
+    setExtendEnd(defaultExtendEnd)
+  }, [row.start_date, defaultExtendEnd])
 
   const datesMutation = useMutation({
     mutationFn: ({ start_date, end_date }: { start_date: string; end_date: string }) =>
@@ -70,7 +74,7 @@ export function NsControls({
       void qc.invalidateQueries({ queryKey: ['leave', row.id] })
       void qc.invalidateQueries({ queryKey: ['leave-balance', row.employee_id] })
       toast.success(t('leaves.toast.datesChanged'))
-      onMutated()
+      onMutated?.()
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
@@ -84,7 +88,7 @@ export function NsControls({
       void qc.invalidateQueries({ queryKey: ['leave', row.id] })
       void qc.invalidateQueries({ queryKey: ['leave-balance', row.employee_id] })
       toast.success(t('leaves.toast.certificateUploaded'), { id: toastId })
-      onMutated()
+      onMutated?.()
     },
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
   })
@@ -111,6 +115,13 @@ export function NsControls({
 
   const extendEndIsValid = extendEnd > row.end_date
   const anyPending = datesMutation.isPending || certUploadMutation.isPending
+  useRetainLeaveDetail(canEdit && (delayStart !== row.start_date || extendEnd !== defaultExtendEnd || anyPending))
+  const viewCertificate = hasCertificate ? (
+    <Button size="sm" variant="secondary" onClick={handleViewCert}>
+      {t('leaves.report.viewCertificate')}
+    </Button>
+  ) : null
+  if (!canEdit) return <>{viewCertificate}</>
 
   return (
     <div className="flex flex-col gap-3">
@@ -149,7 +160,7 @@ export function NsControls({
             onClick={() =>
               datesMutation.mutate({
                 start_date: row.start_date,
-                end_date: addDays(row.end_date, 7),
+                end_date: defaultExtendEnd,
               })
             }
             disabled={anyPending}
@@ -191,16 +202,7 @@ export function NsControls({
           </p>
         )}
         <div className="flex items-center gap-2">
-          {hasCertificate ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={handleViewCert}
-              className="rounded-full"
-            >
-              {t('leaves.report.viewCertificate')}
-            </Button>
-          ) : null}
+          {viewCertificate}
           <Button
             size="sm"
             variant={hasCertificate ? 'ghost' : 'secondary'}

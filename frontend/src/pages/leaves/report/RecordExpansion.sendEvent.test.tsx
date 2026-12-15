@@ -11,6 +11,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { RecordExpansion } from './RecordExpansion'
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'employees.notify' }),
+}))
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@/lib/api')>()

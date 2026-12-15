@@ -170,7 +170,7 @@ export function RecordMoreSheet({
     canManageSignedPaper,
     signedPdfUrl: current?.signed_pdf_url,
     canReroute: nextStep.overflow.includes('reroute') || nextStep.secondary.includes('reroute'),
-    canScanSigned: nextStep.overflow.includes('scanSigned'),
+    canScanSigned: caps.showFileSigned && nextStep.primary !== 'scanSigned',
     scanBusy: view.scanBusy,
     showSendForApproval,
     sendForApprovalAlreadyShown,

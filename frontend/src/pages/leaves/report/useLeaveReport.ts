@@ -13,7 +13,7 @@
  *   employee — it is the controller and must stay clickable for every month.
  */
 import { useCallback, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useLeaveSnapshot } from '../useLeaveSnapshot'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '@/lib/api'
@@ -32,17 +32,24 @@ import type { KindId } from './kinds'
 const EMPTY_ROWS: LeaveListItem[] = []
 const PAGE_SIZE = 500 // backend LIST_MAX_LIMIT
 
-async function fetchAllLeaves(params: Parameters<typeof api.listLeaves>[0]): Promise<LeaveListItem[]> {
-  const first = await api.listLeaves({ ...params, limit: PAGE_SIZE })
+type ReportFilters = Parameters<typeof api.listLeaves>[0]
+
+async function fetchAllLeaves(params: ReportFilters, signal: AbortSignal): Promise<LeaveListItem[]> {
+  const first = await api.listLeaves({ ...params, limit: PAGE_SIZE }, signal)
+  if (first.items.length === 0 || first.items.length >= first.total) return first.items
   const items = [...first.items]
   let total = first.total
   while (items.length < total) {
-    const next = await api.listLeaves({ ...params, limit: PAGE_SIZE, offset: items.length })
+    const next = await api.listLeaves({ ...params, limit: PAGE_SIZE, offset: items.length }, signal)
     if (next.items.length === 0) break // total drifted mid-pagination; stop rather than spin
     items.push(...next.items)
     total = next.total
   }
   return items
+}
+
+export function useLeaveReportRows(params: ReportFilters) {
+  return useLeaveSnapshot(['leaves-list', 'report-all', params], ({ signal }) => fetchAllLeaves(params, signal))
 }
 
 export function useLeaveReport() {
@@ -51,7 +58,7 @@ export function useLeaveReport() {
   const year = Number(today.slice(0, 4))
   const [searchParams] = useSearchParams()
   const requestedStatus = searchParams.get('status')
-  const urlFilters: Parameters<typeof api.listLeaves>[0] = {
+  const urlFilters: ReportFilters = {
     status: requestedStatus === 'Approved' ? requestedStatus : undefined,
     on_date: searchParams.get('on') || undefined,
     end_from: searchParams.get('end_from') || undefined,
@@ -59,10 +66,7 @@ export function useLeaveReport() {
     from_date: searchParams.get('from') || undefined,
     to_date: searchParams.get('to') || undefined,
   }
-  const listQuery = useQuery({
-    queryKey: ['leaves-list', 'report-all', urlFilters],
-    queryFn: () => fetchAllLeaves(urlFilters),
-  })
+  const listQuery = useLeaveReportRows(urlFilters)
   const all: LeaveListItem[] = listQuery.data ?? EMPTY_ROWS
 
   const [month, setMonth] = useState<MonthRef | null>(null)
@@ -149,6 +153,10 @@ export function useLeaveReport() {
 
   return {
     isPending: listQuery.isPending, isError: listQuery.isError, year, today,
+    isSettledSuccess: listQuery.isSettledSuccess,
+    serverScoped: !!(urlFilters.status || urlFilters.on_date || urlFilters.end_from ||
+      urlFilters.end_to || urlFilters.from_date || urlFilters.to_date),
+    refreshFailed: listQuery.refreshFailed, refetch: listQuery.refetch,
     all, scopedRows, tableRows,
     // NOTE: `figures` is a fresh wrapper object every render — consumers must
     // destructure the inner memoized arrays (kinds/months/outcomes/insights),

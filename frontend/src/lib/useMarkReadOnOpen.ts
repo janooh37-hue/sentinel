@@ -1,7 +1,7 @@
 /**
  * useMarkReadOnOpen — fire-and-forget mark-read when opening an unread email
- * owned by the signed-in user, including in All mail. Invalidates unread-recent + the
- * list view so the badge and any "unread" row styling refresh. Guarded so we
+ * owned by the signed-in user, including in All mail. Invalidates the unread
+ * badge and list view so counts and any "unread" row styling refresh. Guarded so we
  * don't double-POST on re-renders of the same entry.
  *
  * Scope = `incoming` OR `internal`: intra-office mail (every party on the
@@ -20,6 +20,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { LedgerEntryRead } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 
 export function useMarkReadOnOpen(entry: LedgerEntryRead | undefined): void {
   const qc = useQueryClient()
@@ -38,7 +39,7 @@ export function useMarkReadOnOpen(entry: LedgerEntryRead | undefined): void {
     let active = true
     void api.markLedgerEntryRead(entry.id).then(() => {
       if (!active) return
-      void qc.invalidateQueries({ queryKey: ['ledger', 'unread-recent'] })
+      void qc.invalidateQueries({ queryKey: ledgerUnreadCountKey })
       void qc.invalidateQueries({ queryKey: ['ledger-entry', entry.id] })
       void qc.invalidateQueries({ queryKey: ['ledger'] })
     })

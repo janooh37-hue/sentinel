@@ -28,7 +28,6 @@ import { toast } from '@/lib/toast'
 
 import { api } from '@/lib/api'
 import { LockTimerControl } from '@/components/shell/LockTimerControl'
-import { LockLayoutControl } from '@/components/shell/LockLayoutControl'
 import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
 import type { SessionUser } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -38,7 +37,7 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useMyRecordsCount } from '@/pages/books/useMyRecordsCount'
 import { DEFAULT_IDLE_LOCK_SECONDS } from '@/lib/useLockState'
-import type { LockLayout, LockTimerSeconds } from '@/lib/useLockState'
+import type { LockTimerSeconds } from '@/lib/useLockState'
 import { headerPopoverStyle } from '@/components/shell/headerPopover'
 import { usePopoverFocus } from '@/components/shell/usePopoverFocus'
 
@@ -154,35 +153,6 @@ export function AccountMenu({
         )
       }
       toast.error(t('lockTimer.saveError'))
-    },
-  })
-
-  const lockLayoutMutation = useMutation({
-    mutationFn: (layout: LockLayout) => api.updateLockLayout(layout),
-    // Same rationale as lockTimerMutation: cancel any in-flight `/auth/me`
-    // refetch so it can't overwrite the just-picked layout with a stale one.
-    onMutate: async (layout) => {
-      await queryClient.cancelQueries({ queryKey: AUTH_KEY })
-      const previous = queryClient.getQueryData<SessionUser | null>(AUTH_KEY)
-      if (previous) {
-        queryClient.setQueryData<SessionUser>(AUTH_KEY, {
-          ...previous,
-          lock_layout: layout,
-        })
-      }
-      return { previous }
-    },
-    onSuccess: (nextUser) => queryClient.setQueryData(AUTH_KEY, nextUser),
-    onError: (_err, layout, context) => {
-      const previous = context?.previous
-      if (previous) {
-        queryClient.setQueryData<SessionUser | null>(AUTH_KEY, (current) =>
-          current?.id === previous.id && current.lock_layout === layout
-            ? { ...current, lock_layout: previous.lock_layout }
-            : current,
-        )
-      }
-      toast.error(t('lockScreen.layoutSaveError'))
     },
   })
 
@@ -401,12 +371,7 @@ export function AccountMenu({
               disabled={!user || lockTimerMutation.isPending}
               onChange={(seconds) => lockTimerMutation.mutate(seconds)}
             />
-            <LockLayoutControl
-              value={user?.lock_layout ?? 'band'}
-              disabled={!user || lockLayoutMutation.isPending}
-              onChange={(layout) => lockLayoutMutation.mutate(layout)}
-            />
-            {user && !scoped && <DashboardWeatherControl key={user.id} accountId={user.id} />}
+            {user && <DashboardWeatherControl key={user.id} accountId={user.id} />}
             {onOpenSettings && (
               <button
                 type="button"

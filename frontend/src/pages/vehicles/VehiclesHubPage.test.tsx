@@ -533,6 +533,40 @@ describe('VehiclesHubPage', () => {
     expect(screen.getByRole('button', { name: 'Copy table' })).toBeDisabled()
   })
 
+  it.each([false, true])('keeps vehicle actions reachable on the phone (archived=%s)', async (archived) => {
+    mobileViewport.value = true
+    const user = userEvent.setup()
+    const vehicle = {
+      ...VEHICLES[0],
+      plate_label: '12345678901234567890 \\ 98765432109876543210',
+      archived_at: archived ? '2026-09-07T00:00:00' : null,
+    }
+    vi.mocked(api.listVehicles).mockResolvedValue([vehicle])
+    renderPage(`/vehicles?state=${archived ? 'archived' : 'active'}`)
+
+    const card = (await within(liveView()).findByText(vehicle.plate_label)).closest('article')
+    if (!card) throw new Error('Mobile vehicle card not found')
+    const actions = within(card)
+    expect(actions.getByRole('link', { name: /^Open/ })).toHaveAttribute('href', '/vehicles/101')
+    if (archived) expect(actions.queryByRole('button', { name: /^Renew/ })).not.toBeInTheDocument()
+    else expect(actions.getByRole('button', { name: /^Renew/ })).toBeEnabled()
+
+    await user.click(actions.getByRole('button', { name: /More actions/ }))
+    const menu = within(await screen.findByRole('menu'))
+    if (archived) {
+      expect(menu.queryByRole('menuitem', { name: 'Edit vehicle' })).not.toBeInTheDocument()
+      expect(menu.queryByRole('menuitem', { name: 'Archive vehicle' })).not.toBeInTheDocument()
+    } else {
+      expect(menu.getByRole('menuitem', { name: 'Edit vehicle' })).toHaveAttribute('href', '/vehicles/edit/101')
+      expect(menu.queryByRole('menuitem', { name: 'Restore vehicle' })).not.toBeInTheDocument()
+    }
+    const action = archived ? 'Restore vehicle' : 'Archive vehicle'
+    await user.click(menu.getByRole('menuitem', { name: action }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: action }))
+    await waitFor(() => expect(archived ? api.restoreVehicle : api.archiveVehicle).toHaveBeenCalledWith(101))
+  })
+
   it('switches the ledger to archived vehicles and offers Restore instead of Archive', async () => {
     const user = userEvent.setup()
     vi.mocked(api.listVehicles).mockImplementation(async (params = {}) => {

@@ -129,6 +129,8 @@ export const loadDutyLocationsPage = () =>
   import('@/pages/dutyLocations/DutyLocationsPage').then((m) => ({
     default: m.DutyLocationsPage,
   }))
+export const loadFridayDutyPage = () =>
+  import('@/pages/fridayDuty/FridayDutyPage').then((m) => ({ default: m.FridayDutyPage }))
 export const loadScanInboxPage = () =>
   import('@/pages/scanInbox/ScanInboxPage').then((m) => ({ default: m.ScanInboxPage }))
 export const loadSendToGroupPage = () =>

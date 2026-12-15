@@ -32,6 +32,7 @@ import { Button } from '@/components/ui/button'
 // Generic labelled switch — same control the notify surfaces use.
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { todayISO } from './permitUtils'
+import { permitEditNotice, reportPermitEdit } from './permitEdit'
 import { EMIRATES } from './emirates'
 
 type Validity = { value: number; unit: 'day' | 'week' | 'month' | 'year' }
@@ -50,7 +51,8 @@ const EMPTY_ACCESS_AREAS: FormAccessAreas = {
   work_residence: false,
 }
 const inputCls =
-  'h-9 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'h-9 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-w-0 max-md:max-w-full'
+const footerButtonCls = 'max-md:h-auto max-md:min-h-11 max-md:max-w-full max-md:whitespace-normal max-md:py-2 max-md:leading-snug'
 
 interface Props {
   open: boolean
@@ -254,7 +256,11 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
       void qc.invalidateQueries({ queryKey: ['permits-list'] })
       void qc.invalidateQueries({ queryKey: ['permits-summary'] })
       // Create: the page owns the "issued" toast (it knows the new permit_no).
-      if (isEdit) toast.success(t('common.savedToast'))
+      if (permit) {
+        void qc.invalidateQueries({ queryKey: ['permit', data.id] })
+        void qc.invalidateQueries({ queryKey: ['books', 'permit'] })
+        reportPermitEdit(t, permit, data)
+      }
       onSaved(data)
       onOpenChange(false)
     },
@@ -309,12 +315,12 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{t('permits.form.help')}</DialogDescription>
+        <DialogHeader className="pe-12">
+          <DialogTitle className="text-base">{title}</DialogTitle>
+          {!permit && <DialogDescription>{t('permits.form.help')}</DialogDescription>}
         </DialogHeader>
 
-        <div className="flex flex-col gap-3 overflow-y-auto px-4 py-4 text-sm">
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4 text-sm max-md:min-w-0 max-md:px-3">
           {/* Company */}
           <label className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">{t('permits.form.company')}</span>
@@ -330,14 +336,14 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
           {/* Structured access areas */}
           <div className="flex flex-col gap-2">
             <div>
-              <span className="text-xs text-muted-foreground">{t('permits.form.accessAreas')}</span>
+              <span className="font-semibold">{t('permits.form.accessAreas')}</span>
               <p className="text-xs text-muted-foreground">{t('permits.form.accessAreasHelp')}</p>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(['al_wathba_1', 'al_wathba_2'] as const).map((location) => (
-                <div key={location} className="rounded-lg border border-border p-3">
-                  <p className="mb-2 text-sm font-medium">{t(`permits.location.${location}`)}</p>
-                  <div className="grid grid-cols-2 gap-2">
+                <div key={location} className="min-w-0">
+                  <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t(`permits.location.${location}`)}</p>
+                  <div className="grid grid-cols-2 gap-2 max-md:grid-cols-[repeat(auto-fit,minmax(min(100%,11em),1fr))]">
                     {LOCATION_ZONES.map((zone) => {
                       const selected = accessAreas[location].includes(zone)
                       return (
@@ -346,21 +352,23 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
                           type="button"
                           aria-pressed={selected}
                           onClick={() => toggleLocationZone(location, zone)}
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-sm font-medium text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-start text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-w-0 max-md:justify-start md:min-h-9 ${
                             selected
                               ? 'border-primary bg-primary-soft text-primary'
                               : 'border-border text-muted-foreground hover:bg-surface-tinted'
                           }`}
                         >
                           <span
-                            className={`h-2.5 w-2.5 rounded-full ${zone === 'green' ? 'bg-success' : 'bg-destructive'}`}
+                            className={`h-2.5 w-2.5 rounded-full max-md:shrink-0 ${zone === 'green' ? 'bg-success' : 'bg-destructive'}`}
                             aria-hidden
                           />
-                          {t('permits.access.pair', {
-                            location: t(`permits.location.${location}`),
-                            zone: t(`permits.zone.${zone}`),
-                          })}
-                          {selected && <Check className="ms-auto h-3.5 w-3.5" aria-hidden />}
+                          <span className="max-md:min-w-0 max-md:[overflow-wrap:anywhere]">
+                            {t('permits.access.pair', {
+                              location: t(`permits.location.${location}`),
+                              zone: t(`permits.zone.${zone}`),
+                            })}
+                          </span>
+                          {selected && <Check className="ms-auto h-3.5 w-3.5 max-md:shrink-0" aria-hidden />}
                         </button>
                       )
                     })}
@@ -372,13 +380,13 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
               type="button"
               aria-pressed={accessAreas.work_residence}
               onClick={() => setWorkResidence(!accessAreas.work_residence)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 py-2 text-start text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-9 ${
                 accessAreas.work_residence
                   ? 'border-primary bg-primary-soft text-primary'
                   : 'border-border text-muted-foreground hover:bg-surface-tinted'
               }`}
             >
-              <span className="h-2.5 w-2.5 rounded-full bg-info" aria-hidden />
+              <span className="h-2.5 w-2.5 rounded-full bg-info max-md:shrink-0" aria-hidden />
               {t('permits.zone.work_residence')}
               {accessAreas.work_residence && <Check className="ms-auto h-3.5 w-3.5" aria-hidden />}
             </button>
@@ -397,7 +405,8 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
             <span className="text-xs text-muted-foreground">{t('permits.form.startDate')}</span>
             <input
               type="date"
-              className={`${inputCls} font-mono`}
+              dir="ltr"
+              className={`${inputCls} tabular-nums max-md:h-11 max-md:w-full max-md:px-2`}
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
             />
@@ -405,7 +414,7 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
 
           {/* Validity */}
           <fieldset className="flex min-w-0 flex-col gap-2">
-            <legend className="text-xs text-muted-foreground">{t('permits.form.permitValidity')}</legend>
+            <legend className="mb-1.5 font-semibold">{t('permits.form.permitValidity')}</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
               {PRESETS.map((preset) => (
                 <button
@@ -527,7 +536,7 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
           {/* People — create only (at least one required) */}
           {!isEdit && (
             <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between max-md:flex-wrap max-md:gap-x-2">
                 <span className="text-xs font-medium text-foreground">
                   {t('permits.form.peopleRequired')}
                 </span>
@@ -623,8 +632,8 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
 
           {/* Vehicles — create only */}
           {!isEdit && (
-            <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-2 rounded-lg border border-border p-3 max-md:p-2">
+              <div className="flex items-center justify-between max-md:flex-wrap max-md:gap-x-2">
                 <span className="text-xs font-medium text-muted-foreground">
                   {t('permits.form.vehicles')}
                 </span>
@@ -681,9 +690,7 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
                         <Trash2 className="h-4 w-4" aria-hidden />
                       </button>
                     </div>
-                    {/* Row 2: new fields — colour, type, plate category, traffic no, reg expiry.
-                        Wrap (2/3 cols) instead of forcing 5 across so nothing gets clipped
-                        by the dialog's overflow-hidden. */}
+                    {/* Registration expiry gets a full row on phones for the native date control. */}
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       <input
                         className={inputCls}
@@ -711,12 +718,12 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
                         value={row.traffic_no ?? ''}
                         onChange={(e) => patchVehicle(row.key, { traffic_no: e.target.value })}
                       />
-                      <label className="flex flex-col gap-1">
+                      <label className="flex flex-col gap-1 max-md:col-span-full max-md:min-w-0">
                         <span className="text-xs text-muted-foreground">{t('permits.vehicle.regExpiry')}</span>
                         <input
                           type="date"
                           aria-label={t('permits.vehicle.regExpiry')}
-                          className={`${inputCls} font-mono`}
+                          className={`${inputCls} font-mono max-md:h-11 max-md:w-full max-md:px-2 max-md:font-sans max-md:tabular-nums max-md:[direction:ltr]`}
                           value={row.reg_expiry ?? ''}
                           onChange={(e) => patchVehicle(row.key, { reg_expiry: e.target.value })}
                         />
@@ -778,12 +785,18 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
+          {permit && (
+            <DialogDescription className="me-auto basis-full text-sm leading-snug text-foreground sm:flex-1 max-md:min-w-0 max-md:[overflow-wrap:anywhere]">
+              {permitEditNotice(t, permit)}
+            </DialogDescription>
+          )}
+          <Button type="button" variant="ghost" className={footerButtonCls} onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
           <Button
             type="button"
+            className={footerButtonCls}
             disabled={!canSave || mutation.isPending}
             onClick={() => mutation.mutate()}
           >

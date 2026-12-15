@@ -21,7 +21,8 @@
  * General Book adapter joins them into the `{{ cc }}` token.
  */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useState } from 'react'
+import { usePickerList } from './usePickerList'
 import { Controller, useFormContext } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -46,16 +47,8 @@ export function MultiRecipientPickerField({
   const isAr = i18n.language.startsWith('ar')
   const label = isAr ? label_ar : label_en
 
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
+  const { query, open, setQuery, listboxId, option, input } = usePickerList()
   const [managerOpen, setManagerOpen] = useState(false)
-  const listboxId = useId()
-  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Clear any pending blur-close timeout on unmount (avoid setState-after-unmount).
-  useEffect(() => () => {
-    if (blurTimer.current) clearTimeout(blurTimer.current)
-  }, [])
 
   const {
     control,
@@ -160,16 +153,8 @@ export function MultiRecipientPickerField({
                     className="flex h-9 w-full rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
                     placeholder={t('application.cc.searchPlaceholder')}
                     value={query}
-                    onFocus={() => setOpen(true)}
-                    onBlur={() => {
-                      // Delay so an onMouseDown selection registers before the
-                      // dropdown unmounts.
-                      blurTimer.current = setTimeout(() => setOpen(false), 200)
-                    }}
-                    onChange={(e) => {
-                      setQuery(e.target.value)
-                      if (!open) setOpen(true)
-                    }}
+                    ref={field.ref}
+                    {...input}
                   />
                   {open && (
                     <div
@@ -193,15 +178,11 @@ export function MultiRecipientPickerField({
                               type="button"
                               role="option"
                               aria-selected={false}
-                              className="flex w-full flex-col px-3 py-1.5 text-start text-sm hover:bg-muted focus-visible:bg-muted"
-                              onMouseDown={(e) => {
-                                // Prevent the input's onBlur from firing first.
-                                e.preventDefault()
+                              {...option(String(r.id))}
+                              className="flex min-h-11 w-full flex-col justify-center px-3 py-1.5 text-start text-sm hover:bg-surface-tinted data-[active=true]:bg-primary-soft"
+                              onClick={() => {
                                 addName(r.name)
                                 setQuery('')
-                                // Keep the dropdown open — the explicit ask is
-                                // chained click-to-add. The blur handler is
-                                // bypassed by preventDefault above.
                               }}
                             >
                               <span>{displayName(r)}</span>
@@ -218,9 +199,9 @@ export function MultiRecipientPickerField({
                               type="button"
                               role="option"
                               aria-selected={false}
-                              className="flex w-full items-center gap-1.5 px-3 py-1.5 text-start text-sm text-primary hover:bg-muted focus-visible:bg-muted"
-                              onMouseDown={async (e) => {
-                                e.preventDefault()
+                              {...option('add')}
+                              className="flex min-h-11 w-full items-center gap-1.5 px-3 py-1.5 text-start text-sm text-primary-text hover:bg-surface-tinted data-[active=true]:bg-primary-soft"
+                              onClick={async () => {
                                 const trimmed = query.trim()
                                 setQuery('')
                                 try {

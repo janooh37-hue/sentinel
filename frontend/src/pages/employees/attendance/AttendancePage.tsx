@@ -15,9 +15,10 @@ import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
+import { Button } from '@/components/ui/button'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { api } from '@/lib/api'
-import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
+import { unitOptions } from '@/lib/dutyUnits'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
@@ -39,6 +40,8 @@ import type { AttendanceFilter, AttendanceRow } from './attendanceModel'
 import {
   applyAttendanceFilter,
   EMPTY_FILTER,
+  isAttendanceAssignment,
+  isAttendanceShift,
   isFilterActive,
   isWindowOpen,
   matchesCompany,
@@ -52,7 +55,7 @@ import {
 } from './attendanceModel'
 
 const VIEWS: readonly AttendanceView[] = ['register', 'board', 'timeline']
-const SHIFT_KEYS: readonly string[] = ['morning', 'noon', 'night', 'office_day']
+const SHIFT_KEYS: readonly string[] = ['morning', 'noon', 'night', 'office_day', 'friday_duty']
 const STRIP_DAYS = 7
 
 function isView(value: string | null): value is AttendanceView {
@@ -74,7 +77,8 @@ function AttendancePageBody(): React.JSX.Element | null {
 
   const today = siteToday()
   const operationalDate = params.get('date') ?? today
-  const shiftCode = params.get('shift')
+  const shift = params.get('shift')
+  const shiftCode = isAttendanceShift(shift) ? shift : null
   const view: AttendanceView = isView(params.get('view')) ? (params.get('view') as AttendanceView) : 'register'
   const filter = useMemo(() => parseAttendanceFilter(params, { isToday: operationalDate === today }), [params, operationalDate, today])
   const company = parseCompany(params)
@@ -136,8 +140,10 @@ function AttendancePageBody(): React.JSX.Element | null {
   // Drop unsupported URL values, including today's on-site bucket on a past day.
   useEffect(() => {
     const canonical = writeAttendanceFilter(params, filter)
+    if (!shiftCode) canonical.delete('shift')
+    if (!company) canonical.delete('company')
     if (canonical.toString() !== params.toString()) setParams(canonical, { replace: true })
-  }, [filter, params, setParams])
+  }, [company, filter, params, setParams, shiftCode])
 
   // Provenance for the register's source line: how far the mirror is trusted.
   // Gated by its own capability, and a failure here must never hide the register.
@@ -149,20 +155,26 @@ function AttendancePageBody(): React.JSX.Element | null {
     retry: false,
   })
 
+  // Yesterday may still be on duty after midnight. Refresh the evidence and
+  // the shared elapsed-time clock together, only while the page is visible.
+  const refresh = operationalDate >= shiftIsoDate(today, -1) ? 60_000 : false
   const dayQuery = useQuery({
     queryKey: ['attendance-day', operationalDate] as const,
     queryFn: () => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }),
     enabled: canReview,
     staleTime: 30_000,
+    refetchInterval: refresh,
   })
 
   const exceptionsQuery = useQuery({
     queryKey: ['attendance-exceptions', operationalDate, shiftCode] as const,
     queryFn: () => api.listAttendanceExceptions({ operational_date: operationalDate, limit: 500 }),
+    refetchInterval: refresh,
     enabled: canReview,
   })
 
-  const allRows = useMemo<AttendanceRow[]>(() => dayQuery.data?.items ?? [], [dayQuery.data])
+  const allRows = useMemo<AttendanceRow[]>(() => dayQuery.data?.items.filter(isAttendanceAssignment) ?? [], [dayQuery.data])
+  const exceptions = useMemo(() => exceptionsQuery.data?.items.filter(isAttendanceAssignment), [exceptionsQuery.data])
   // Judge against the instant the payload was produced: counts and rows must
   // never disagree about whether a window had opened.
   // `dataUpdatedAt` is 0 until the first payload arrives, and the page renders
@@ -172,7 +184,7 @@ function AttendancePageBody(): React.JSX.Element | null {
 
   const companies = useMemo(() => {
     const options = unitOptions(allRows)
-    if (company && company !== UNASSIGNED && !options.includes(company)) options.push(company)
+    if (company && !options.includes(company)) options.push(company)
     return options
   }, [allRows, company])
 
@@ -208,9 +220,7 @@ function AttendancePageBody(): React.JSX.Element | null {
   const searchEmptiedScope = scopedRows.length === 0 && needle.length > 0 &&
     (shiftCode ? companyRows.some(matchesShift) : companyRows.length > 0)
 
-  const attention = exceptionsQuery.isSuccess
-    ? exceptionsQuery.data.items.length
-    : allRows.filter((row) => needsDecision(rowState(row, { now }))).length
+  const attention = exceptions?.length ?? allRows.filter((row) => needsDecision(rowState(row, { now }))).length
 
   const dayStrip = useMemo<DayStripEntry[]>(() => {
     const entries: DayStripEntry[] = []
@@ -259,7 +269,7 @@ function AttendancePageBody(): React.JSX.Element | null {
       if (event.key === 'ArrowLeft') onDateChange(shiftIsoDate(operationalDate, -1))
       else if (event.key === 'ArrowRight') {
         if (operationalDate < today) onDateChange(shiftIsoDate(operationalDate, 1))
-      } else if (['1', '2', '3', '4'].includes(event.key)) {
+      } else if (['1', '2', '3', '4', '5'].includes(event.key)) {
         const code = SHIFT_KEYS[Number(event.key) - 1]
         setParam('shift', shiftCode === code ? null : code)
       } else if (event.key === '/') {
@@ -284,9 +294,12 @@ function AttendancePageBody(): React.JSX.Element | null {
     }
     if (dayQuery.isError) {
       return (
-        <p role="alert" className="mt-6 rounded-2xl border border-accent-soft bg-accent-soft p-4 text-[0.85em] text-accent">
-          {t('attendance.loadFailed')}
-        </p>
+        <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-surface p-4 text-sm">
+          <p>{t('attendance.loadFailed')}</p>
+          <Button variant="secondary" size="sm" onClick={() => void dayQuery.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </div>
       )
     }
     if (filteredRows.length === 0) {
@@ -395,7 +408,7 @@ function AttendancePageBody(): React.JSX.Element | null {
           onCompanyChange={(next) => setParam('company', next)}
           onViewChange={(next) => setParam('view', next === 'register' ? null : next)}
           onSearchChange={setSearch}
-          onPrint={requestPrint}
+          onPrint={dayQuery.isSuccess ? requestPrint : undefined}
         />
 
         {dayQuery.isSuccess && (
@@ -454,15 +467,18 @@ function AttendancePageBody(): React.JSX.Element | null {
           </div>
           <div className="mt-3 lg:mt-3">
             {exceptionsQuery.isError && (
-              <p role="alert" className="mb-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-[0.75em] text-warning">
-                {t('attendance.review.exceptionsFailed')}
-              </p>
+              <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
+                <p className="min-w-32 flex-1">{t('attendance.review.exceptionsFailed')}</p>
+                <Button variant="secondary" size="sm" onClick={() => void exceptionsQuery.refetch()}>
+                  {t('common.retry')}
+                </Button>
+              </div>
             )}
             <AttentionQueue
               id={attentionTargetId}
               labelledBy={dayQuery.isSuccess ? attentionAnchorId : undefined}
               rows={allRows}
-              exceptionRows={exceptionsQuery.isSuccess ? exceptionsQuery.data.items : undefined}
+              exceptionRows={exceptions}
               now={now}
               operationalDate={operationalDate}
               onOpenEmployee={openEmployee}
@@ -473,17 +489,19 @@ function AttendancePageBody(): React.JSX.Element | null {
       </div>
 
       {/* Paper uses the same rows and declares both attendance and scope filters. */}
-      <AttendancePrintSheet
-        layout={printLayout}
-        rows={filteredRows}
-        now={now}
-        operationalDate={operationalDate}
-        shiftCode={shiftCode}
-        search={search}
-        filter={filter}
-        company={company}
-        totalRows={allRows.length}
-      />
+      {dayQuery.isSuccess && (
+        <AttendancePrintSheet
+          layout={printLayout}
+          rows={filteredRows}
+          now={now}
+          operationalDate={operationalDate}
+          shiftCode={shiftCode}
+          search={search}
+          filter={filter}
+          company={company}
+          totalRows={allRows.length}
+        />
+      )}
     </div>
   )
 }

@@ -3,8 +3,8 @@
 The document-extraction features — passport MRZ, sick-leave parsing, scan-inbox
 auto-triage, and ref detection on scan-backs — rely on the **Tesseract OCR
 engine**. The Python wrappers (`pytesseract`, `PyMuPDF`) ship in the venv via
-`requirements.txt`, but the Tesseract **binary and its language data are OS
-packages** that must be installed on the host separately.
+`requirements.txt`, but install the Tesseract **binary and standard language
+packs** on the host separately.
 
 If Tesseract is missing, the OCR endpoints return a clean **503** ("OCR
 unavailable") rather than crashing, and the scan-inbox drain leaves rows in
@@ -19,6 +19,15 @@ text layer, and any QR/Aztec-stamped GSSG form, still work without OCR.
 2. **Both** the `eng` and `ara` language packs. The code requests
    `lang="ara+eng"`; if either pack is missing, the run fails — surfaced as a
    503 (a missing pack is translated to `OcrUnavailableError`, not a 500).
+
+Passport scans also use the bundled `backend/assets/ocrb/ocrb_int.traineddata`
+for the two machine-readable lines. Keep it with the application. It needs no
+system-wide language installation or network access. If the model is unavailable,
+the scanner falls back to English. UAE ID and other OCR use the standard packs.
+
+The unmodified [OCR-B integer model](https://github.com/Shreeshrii/tessdata_ocrb/tree/0daabbebc043922effa111711a5804467bf961d4)
+is distributed under Apache 2.0 (see `backend/assets/ocrb/LICENSE`).
+SHA-256: `814f0d862538249d4122db8d41807b08fd7c31181455df7f596a2ed5ce4434ee`.
 
 ## Install on Windows
 

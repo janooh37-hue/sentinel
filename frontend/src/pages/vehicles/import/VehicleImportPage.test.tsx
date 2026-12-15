@@ -146,6 +146,34 @@ beforeEach(async () => {
 })
 
 describe('VehicleImportPage', () => {
+  it('keeps the staged review on cancel and resets only after explicit discard', async () => {
+    const user = userEvent.setup()
+    const { container } = renderWizard()
+    await user.upload(
+      container.querySelector('input[type="file"]') as HTMLInputElement,
+      new File(['xlsx'], 'fleet.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    )
+    const site = await screen.findByLabelText(/Site for.*Vehicles/)
+    await user.selectOptions(site, '7')
+    await user.click(screen.getByRole('button', { name: i18n.t('vehicles.import.previewChanges') }))
+    const selected = await screen.findByRole('checkbox', { name: /Select workbook row.*2.*for import/ })
+    await user.click(selected)
+    const reset = screen.getByRole('button', { name: i18n.t('vehicles.import.chooseAnotherFile') })
+    await user.click(reset)
+    const cancel = screen.getByRole('button', { name: i18n.t('common.cancel') })
+    expect(cancel).toHaveFocus()
+    await user.click(cancel)
+    expect(site).toHaveValue('7')
+    expect(selected).not.toBeChecked()
+    await user.click(screen.getByRole('link', { name: i18n.t('vehicles.import.backToVehicles') }))
+    await user.keyboard('{Escape}')
+    expect(screen.getByLabelText(/Site for.*Vehicles/)).toHaveValue('7')
+    await user.click(reset)
+    await user.click(screen.getByRole('button', { name: i18n.t('vehicles.discard') }))
+    expect(screen.getByText(i18n.t('vehicles.import.uploadTitle'))).toBeInTheDocument()
+    expect(api.confirmVehicleImport).not.toHaveBeenCalled()
+  })
+
   it('confirms selected valid rows with the latest preview while leaving an invalid row blocked', async () => {
     const user = userEvent.setup()
     const { container } = renderWizard()

@@ -24,7 +24,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.constants import ALLOWED_DOC_EXTS
-from app.core.pdf_merge import PdfPackageSourceError, build_pdf_package
+from app.core.pdf_merge import PdfPackageResult, PdfPackageSourceError, build_pdf_package
 from app.db.models import AuditLog, Book, BookVersion, Document, Employee, User
 from app.services import (
     artifact_service,
@@ -339,13 +339,13 @@ def _resolve_existing(metadata: Sequence[dict[str, Any]]) -> list[_ResolvedPaper
     return resolved
 
 
-def _fixed_from_primary(db: Session, document: Document, primary: Path) -> bytes:
+def _fixed_from_primary(db: Session, document: Document, primary: Path) -> PdfPackageResult:
     companions = document_service.companion_pdf_paths(db, document)
     try:
         return build_pdf_package(
             primary,
             [(path, path.name) for path in companions],
-        ).pdf_bytes
+        )
     except (FileNotFoundError, PdfPackageSourceError) as exc:
         raise ValidationFailedError(
             "INCLUDED_PAPERS_BASE_UNREADABLE",
@@ -381,11 +381,11 @@ def _generated_fixed_base(
                 "INCLUDED_PAPERS_BASE_RECONSTRUCTION_FAILED",
                 "The fixed generated form could not be reconstructed",
             )
-        return _fixed_from_primary(db, document, primary)
+        return _fixed_from_primary(db, document, primary).pdf_bytes
     published = _absolute_data_path(document.pdf_path)
     if published is None:
         raise NotFoundError("INCLUDED_PAPERS_BASE_MISSING", "The record's fixed PDF is missing")
-    return _fixed_from_primary(db, document, published)
+    return _fixed_from_primary(db, document, published).pdf_bytes
 
 
 def _reconstruct_signed_base(
@@ -420,7 +420,7 @@ def _reconstruct_signed_base(
             "INCLUDED_PAPERS_SIGNED_BASE_RECONSTRUCTION_FAILED",
             "The signed form could not be reconstructed",
         )
-    return _fixed_from_primary(db, document, primary)
+    return _fixed_from_primary(db, document, primary).pdf_bytes
 
 
 def _fixed_base_bytes(
@@ -508,6 +508,22 @@ def _build_result(
         papers=_paper_views(papers, built.fixed_page_count),
         pdf_bytes=built.pdf_bytes,
     )
+
+
+def _published_bytes(
+    revision: int,
+    fixed: PdfPackageResult,
+    papers: Sequence[_ResolvedPaper],
+) -> bytes:
+    """Return package bytes for a fixed base PyMuPDF has just built.
+
+    That build already opened every page and serialized a fresh PDF, so with
+    no paper to append it is the package as is; a second pass would only
+    re-import and re-serialize the same pages.
+    """
+    if not papers:
+        return fixed.pdf_bytes
+    return _build_result(revision, fixed.pdf_bytes, papers).pdf_bytes
 
 
 def get_package(db: Session, book_id: int, *, user_id: int) -> PackageResult:
@@ -644,8 +660,9 @@ def publish_generated_package(
         advance_package_revision(db, book)
     metadata = [{**item, "embedded": False} for item in _effective_metadata(book, version)]
     papers = _resolve_existing(metadata)
-    base_bytes = _fixed_from_primary(db, document, generated_primary)
-    built = _build_result(book.included_papers_revision, base_bytes, papers)
+    fixed = _fixed_from_primary(db, document, generated_primary)
+    base_bytes = fixed.pdf_bytes
+    published_bytes = _published_bytes(book.included_papers_revision, fixed, papers)
     data_root = (data_dir or get_settings().data_dir).resolve()
     package_dir = data_root / "book_packages" / str(book.id)
     package_dir.mkdir(parents=True, exist_ok=True)
@@ -660,7 +677,7 @@ def publish_generated_package(
         )
     try:
         _write_bytes_atomic(base_path, base_bytes)
-        _write_bytes_atomic(output, built.pdf_bytes)
+        _write_bytes_atomic(output, published_bytes)
     except Exception:
         with contextlib.suppress(OSError):
             base_path.unlink()
@@ -731,12 +748,13 @@ def publish_signed_package(
         {**item, "embedded": first_physical_scan} for item in _effective_metadata(book, version)
     ]
     papers = _resolve_existing(metadata)
-    base_bytes = (
-        signed_primary.read_bytes()
-        if physical_scan
-        else _fixed_from_primary(db, document, signed_primary)
-    )
-    built = _build_result(book.included_papers_revision, base_bytes, papers)
+    if physical_scan:
+        base_bytes = signed_primary.read_bytes()
+        published_bytes = _build_result(book.included_papers_revision, base_bytes, papers).pdf_bytes
+    else:
+        fixed = _fixed_from_primary(db, document, signed_primary)
+        base_bytes = fixed.pdf_bytes
+        published_bytes = _published_bytes(book.included_papers_revision, fixed, papers)
     data_root = (data_dir or get_settings().data_dir).resolve()
     package_dir = data_root / "book_packages" / str(book.id)
     package_dir.mkdir(parents=True, exist_ok=True)
@@ -750,7 +768,7 @@ def publish_signed_package(
             )
             _write_bytes_atomic(base_path, base_bytes)
             created_base = True
-        _write_bytes_atomic(output, built.pdf_bytes)
+        _write_bytes_atomic(output, published_bytes)
     except Exception:
         with contextlib.suppress(OSError):
             output.unlink()

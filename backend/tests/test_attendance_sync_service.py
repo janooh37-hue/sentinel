@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from app.db.models import Employee, User
 from app.db.workforce_models import (
@@ -17,6 +17,7 @@ from app.db.workforce_models import (
     WorkShiftDefinition,
     WorkShiftOverride,
 )
+from app.services import attendance_queue_service
 from app.services.attendance_provider import ProviderPage, ProviderPerson, ProviderPunch
 from app.services.attendance_sync_service import (
     MAX_PUNCH_WINDOW,
@@ -201,9 +202,7 @@ def test_next_punch_window_resumes_at_freshness_and_stays_bounded(db_session):
         }
     )
 
-    sync_punches(
-        db_session, provider=provider, now=NOW, backfill_start=NOW - timedelta(days=365)
-    )
+    sync_punches(db_session, provider=provider, now=NOW, backfill_start=NOW - timedelta(days=365))
 
     assert provider.punch_calls == [(None, fresh, fresh + MAX_PUNCH_WINDOW)]
 
@@ -457,6 +456,159 @@ def test_people_sync_refreshes_provider_fields_without_overwriting_verified_mapp
     assert mapped.active is False
 
 
+def _queued(db_session) -> list[tuple[str, datetime, datetime]]:
+    return [
+        (row.employee_id, _as_utc(row.window_start_at), _as_utc(row.window_end_at))
+        for row in db_session.scalars(
+            select(AttendanceEvaluationQueue).order_by(AttendanceEvaluationQueue.id)
+        )
+    ]
+
+
+def _daily_cases(
+    db_session, employee_ids: list[str], first_start: datetime, days: int
+) -> list[AttendanceCase]:
+    db_session.add_all(
+        Employee(id=employee_id, name_en=employee_id, name_ar=f"موظف {employee_id}")
+        for employee_id in employee_ids
+    )
+    db_session.flush()
+    return [
+        _add_case(
+            db_session,
+            employee_id=employee_id,
+            starts_at=first_start + timedelta(days=day),
+            ends_at=first_start + timedelta(days=day, hours=8),
+            suffix=f"{employee_id}-{day}",
+        )
+        for employee_id in employee_ids
+        for day in range(days)
+    ]
+
+
+def _resume_punch_window(db_session, fresh_through: datetime, until: datetime) -> None:
+    db_session.add(
+        AttendanceSyncState(
+            provider="biotime",
+            stream="punches",
+            window_since=fresh_through,
+            window_until=until,
+            fresh_through=fresh_through,
+        )
+    )
+    db_session.commit()
+
+
+def test_first_completed_punch_window_queues_all_history_across_batches(
+    db_session, admin_user, monkeypatch
+):
+    """A never-fresh stream has no lower bound, and batching drops no employee's case."""
+    monkeypatch.setattr(attendance_queue_service, "FRESHNESS_BATCH_SIZE", 2)
+    _add_approved_policy(db_session, admin_user)
+    backfill_start = NOW - timedelta(days=10)
+    cases = _daily_cases(db_session, ["G310", "G311"], backfill_start + timedelta(days=1), 3)
+    db_session.commit()
+    provider = _ScriptedAttendanceProvider(
+        punch_pages={
+            None: ProviderPage(
+                items=[],
+                next_cursor=None,
+                exhausted=True,
+                fresh_through=backfill_start + MAX_PUNCH_WINDOW,
+            )
+        }
+    )
+
+    sync_punches(db_session, provider=provider, now=NOW, backfill_start=backfill_start)
+
+    assert _queued(db_session) == [
+        (
+            case.employee_id,
+            case.scheduled_start_at,
+            case.scheduled_end_at + timedelta(minutes=30),
+        )
+        for case in cases
+    ]
+
+
+def test_freshness_crosses_once_on_the_exhausted_page_despite_a_repeated_cursor(
+    db_session, admin_user
+):
+    _add_approved_policy(db_session, admin_user)
+    _daily_cases(db_session, ["G320"], NOW - timedelta(hours=4), 1)
+    old_fresh = NOW - timedelta(hours=4, minutes=15)
+    _resume_punch_window(db_session, old_fresh, NOW)
+    provider = _ScriptedAttendanceProvider(
+        punch_pages={
+            None: ProviderPage(items=[], next_cursor="page-2", exhausted=False, fresh_through=None),
+            "page-2": ProviderPage(
+                items=[], next_cursor="page-2", exhausted=False, fresh_through=None
+            ),
+        }
+    )
+
+    # The second page hands back the cursor that fetched it.
+    for _ in range(2):
+        sync_punches(db_session, provider=provider, now=NOW, backfill_start=old_fresh)
+    assert _queued(db_session) == []
+    assert _state(db_session, "punches").cursor == "page-2"
+
+    provider.punch_pages["page-2"] = ProviderPage(
+        items=[], next_cursor=None, exhausted=True, fresh_through=NOW
+    )
+    sync_punches(db_session, provider=provider, now=NOW, backfill_start=old_fresh)
+    expected = [("G320", NOW - timedelta(hours=4), NOW + timedelta(hours=4, minutes=30))]
+    assert _queued(db_session) == expected
+
+    # The next window's exhausted page replays freshness that did not advance.
+    provider.punch_pages[None] = provider.punch_pages["page-2"]
+    sync_punches(db_session, provider=provider, now=LATER, backfill_start=old_fresh)
+
+    assert provider.punch_calls == [
+        (None, old_fresh, NOW),
+        ("page-2", old_fresh, NOW),
+        ("page-2", old_fresh, NOW),
+        (None, NOW, LATER),
+    ]
+    assert _queued(db_session) == expected
+    state = _state(db_session, "punches")
+    assert (state.cursor, _as_utc(state.fresh_through)) == (None, NOW)
+
+
+def test_quiet_completed_punch_page_never_loads_settled_history(db_session, admin_user):
+    _add_approved_policy(db_session, admin_user)
+    _daily_cases(db_session, ["G330", "G331", "G332"], NOW - timedelta(days=10, hours=4), 10)
+    running_id = _add_case(
+        db_session,
+        employee_id="G330",
+        starts_at=NOW - timedelta(hours=4),
+        ends_at=NOW + timedelta(hours=4),
+        suffix="running",
+    ).id
+    quiet_from, quiet_to = NOW - timedelta(hours=1), NOW - timedelta(minutes=50)
+    _resume_punch_window(db_session, quiet_from, quiet_to)
+    db_session.expunge_all()
+    provider = _ScriptedAttendanceProvider(
+        punch_pages={
+            None: ProviderPage(items=[], next_cursor=None, exhausted=True, fresh_through=quiet_to)
+        }
+    )
+    loaded: list[int] = []
+
+    def record_load(target: AttendanceCase, context: object) -> None:
+        loaded.append(target.id)
+
+    event.listen(AttendanceCase, "load", record_load)
+    try:
+        sync_punches(db_session, provider=provider, now=quiet_to, backfill_start=quiet_from)
+    finally:
+        event.remove(AttendanceCase, "load", record_load)
+
+    # Only the duty still running can cross; ten settled days per employee stay unread.
+    assert loaded == [running_id]
+    assert _queued(db_session) == []
+
+
 def test_completed_empty_punch_page_enqueues_each_crossed_freshness_boundary(
     db_session, admin_user
 ):
@@ -512,9 +664,7 @@ def test_completed_empty_punch_page_enqueues_each_crossed_freshness_boundary(
     db_session.commit()
     provider = _ScriptedAttendanceProvider(
         punch_pages={
-            None: ProviderPage(
-                items=[], next_cursor=None, exhausted=True, fresh_through=new_fresh
-            )
+            None: ProviderPage(items=[], next_cursor=None, exhausted=True, fresh_through=new_fresh)
         }
     )
 

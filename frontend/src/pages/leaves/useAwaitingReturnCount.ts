@@ -8,12 +8,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 
-export function useAwaitingReturnCount(enabled = true): number {
-  const { data } = useQuery({
+export function useAwaitingReturnCount(enabled = true) {
+  return useQuery({
     queryKey: ['leaves-list', 'awaiting-return-count'],
     queryFn: api.getLeaveAwaitingReturnCount,
     enabled,
     staleTime: 60_000,
   })
-  return enabled ? (data?.count ?? 0) : 0
 }

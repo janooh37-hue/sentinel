@@ -15,6 +15,7 @@ import type { AttendanceDayRow } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 import {
+  isAttendanceAssignment,
   isUnpaired,
   needsDecision,
   orderByAttention,
@@ -65,7 +66,7 @@ export function useAttendanceAttention(operationalDate = siteToday()): Attendanc
     staleTime: 60_000,
   })
 
-  const rows = query.data?.items ?? []
+  const rows = query.data?.items.filter(isAttendanceAssignment) ?? []
   // Judge against the instant the payload was produced, so the counts and the
   // rows can never disagree about whether a window had opened.
   // `dataUpdatedAt` is 0 before the first payload; with no rows the loop below

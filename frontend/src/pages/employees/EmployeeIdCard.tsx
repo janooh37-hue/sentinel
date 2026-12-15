@@ -150,17 +150,17 @@ export function EmployeeIdCard({
 
   return (
     <div
-      className="rounded-[18px] p-[22px_24px_20px] text-white"
+      className="rounded-[18px] p-[22px_24px_20px] text-white max-md:px-3.5"
       style={{ background: 'var(--hero-grad)' }}
     >
       {/* ── Card header (label + EMP FILE) ────────────────────────────────────── */}
-      <div className="mb-4 flex items-center justify-between text-[0.65em] uppercase tracking-[0.2em] opacity-60">
+      <div className="mb-4 flex items-center justify-between text-[0.65em] uppercase tracking-[0.2em] opacity-60 max-md:flex-wrap max-md:gap-2">
         <span>{t('employee.card.label')}</span>
         <span className="font-mono">EMP FILE</span>
       </div>
 
       {/* ── Photo + identity row ─────────────────────────────────────────────── */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 max-md:items-start max-md:gap-3">
         {/* Photo tile */}
         <div className="relative shrink-0">
           {employee.has_photo ? (
@@ -196,7 +196,7 @@ export function EmployeeIdCard({
                 onClick={() => fileRef.current?.click()}
                 disabled={upload.isPending}
                 aria-label={t('employees.photo.change')}
-                className="absolute -bottom-0.5 -end-0.5 grid h-7 w-7 place-items-center rounded-full bg-white text-foreground shadow ring-1 ring-black/10 transition hover:bg-white/90 disabled:opacity-60 motion-reduce:transition-none pointer-coarse:-bottom-2 pointer-coarse:-end-2 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+                className="absolute -bottom-0.5 -end-0.5 grid h-7 w-7 place-items-center rounded-full bg-white text-foreground shadow ring-1 ring-black/10 transition hover:bg-white/90 disabled:opacity-60 motion-reduce:transition-none pointer-coarse:-bottom-2 pointer-coarse:-end-2 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] max-md:min-h-11 max-md:min-w-11"
               >
                 <Camera className="h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4" aria-hidden />
               </button>
@@ -206,22 +206,20 @@ export function EmployeeIdCard({
 
         {/* Name + ID (status moved to facts grid) */}
         <div className="min-w-0 flex-1">
-          {/* Long compound names are the norm — wrap to two lines, never ellipsize
-              the primary name (QA fix). */}
-          <div className="line-clamp-2 text-[1.05em] font-bold leading-snug">{name}</div>
-          {altName && <div className="truncate text-[0.82em] opacity-70">{altName}</div>}
-          <div className="mt-0.5 font-mono text-[0.8em] opacity-75">{employee.id}</div>
+          <div className="text-[1.05em] font-bold leading-snug max-md:wrap-anywhere md:line-clamp-2">{name}</div>
+          {altName && <div className="text-[0.82em] opacity-70 max-md:wrap-anywhere md:truncate">{altName}</div>}
+          <div className="mt-0.5 font-mono text-[0.8em] opacity-75 max-md:wrap-anywhere">{employee.id}</div>
         </div>
       </div>
 
       {/* ── Facts grid (2-column): position / status / department / duty_unit ─── */}
       {(positionLabel ?? employee.status ?? employee.department ?? employee.duty_unit) && (
-        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-white/14 pt-3 text-[0.78em]">
+        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-white/14 pt-3 text-[0.78em] max-md:grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] max-md:wrap-anywhere">
           <div>
             <div className="mb-0.5 text-[0.78em] uppercase tracking-wide opacity-55">
               {t('employee.field.position')}
             </div>
-            <div className="truncate font-medium leading-snug">
+            <div className="font-medium leading-snug md:truncate">
               {positionLabel || <span className="opacity-40">—</span>}
             </div>
           </div>
@@ -236,19 +234,19 @@ export function EmployeeIdCard({
                   type="button"
                   onClick={onChangeStatus}
                   aria-label={t('employees.statusDialog.title')}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-start text-[0.75em] font-semibold transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:px-3"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-start text-[0.75em] font-semibold transition-colors hover:bg-white/25 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:px-3 max-md:min-h-11 max-md:min-w-11"
                 >
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLS[employee.status] ?? 'bg-muted'}`}
+                    className={`h-1.5 w-1.5 rounded-full max-md:shrink-0 ${STATUS_DOT_CLS[employee.status] ?? 'bg-muted'}`}
                     aria-hidden
                   />
                   {statusText}
-                  <Pencil className="h-2.5 w-2.5 opacity-70" aria-hidden />
+                  <Pencil className="h-2.5 w-2.5 opacity-70 max-md:shrink-0" aria-hidden />
                 </button>
               ) : (
                 <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-start text-[0.75em] font-semibold">
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLS[employee.status] ?? 'bg-muted'}`}
+                    className={`h-1.5 w-1.5 rounded-full max-md:shrink-0 ${STATUS_DOT_CLS[employee.status] ?? 'bg-muted'}`}
                     aria-hidden
                   />
                   {statusText}
@@ -259,6 +257,7 @@ export function EmployeeIdCard({
                 pendingStatus={employee.pending_status}
                 endDate={employee.end_date}
                 transferSite={employee.transfer_site}
+                className="max-md:ms-0 max-md:mt-1 max-md:max-w-full max-md:whitespace-normal"
               />
             </div>
           </div>
@@ -266,7 +265,7 @@ export function EmployeeIdCard({
             <div className="mb-0.5 text-[0.78em] uppercase tracking-wide opacity-55">
               {t('employee.field.department')}
             </div>
-            <div className="truncate font-medium leading-snug">
+            <div className="font-medium leading-snug md:truncate">
               {employee.department || <span className="opacity-40">—</span>}
             </div>
           </div>
@@ -274,7 +273,7 @@ export function EmployeeIdCard({
             <div className="mb-0.5 text-[0.78em] uppercase tracking-wide opacity-55">
               {t('employee.field.duty_unit')}
             </div>
-            <div className="truncate font-medium leading-snug">
+            <div className="font-medium leading-snug md:truncate">
               {employee.duty_unit || <span className="opacity-40">—</span>}
             </div>
           </div>
@@ -289,7 +288,7 @@ export function EmployeeIdCard({
       {hasActions && (
         <div
           data-testid="employee-card-actions"
-          className="mt-4 flex flex-wrap gap-2"
+          className="mt-4 flex flex-wrap gap-2 max-md:[&>button]:min-h-11 max-md:[&>button]:flex-auto max-md:[&>button]:text-center max-md:[&>button]:whitespace-normal max-md:[&>button]:wrap-anywhere"
         >
           {canCreateDoc && (
             <button

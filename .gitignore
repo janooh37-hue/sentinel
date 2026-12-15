@@ -27,6 +27,7 @@ frontend/.vite/
 backend/app/static/assets/
 backend/app/static/index.html
 backend/app/static/brand/
+backend/app/static/offline.html
 
 # Runtime data
 data/

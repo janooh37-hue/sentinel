@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 import { WidgetEmpty, WidgetFrame } from '@/components/dashboard/WidgetFrame'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { useFitCount } from '@/components/dashboard/useFitCount'
 import { api, apiErrorMessage } from '@/lib/api'
+import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { formatDmy } from '@/lib/formatDmy'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
@@ -28,6 +30,7 @@ export function UnreadMailWidget({ tier, rows }: WidgetProps): React.JSX.Element
       void qc.invalidateQueries({ queryKey: ['dashboard'] })
       void qc.invalidateQueries({ queryKey: ['email-account'] })
       void qc.invalidateQueries({ queryKey: ['ledger'] })
+      void qc.invalidateQueries({ queryKey: ledgerUnreadCountKey })
     },
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
   })
@@ -55,7 +58,7 @@ export function UnreadMailWidget({ tier, rows }: WidgetProps): React.JSX.Element
         <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-[0.75em] leading-tight text-muted-foreground">
           <span className="min-w-0"><span aria-hidden="true" className={`me-1 inline-block size-1.5 rounded-full ${emailSync.enabled ? 'bg-success' : 'bg-warning'}`} />{!emailSync.enabled ? t('dashboard.widgets.ledger.syncOff') : emailSync.last_synced_at ? t('dashboard.widgets.ledger.synced', { age: recordAge(emailSync.last_synced_at, isAr) }) : t('dashboard.widgets.ledger.neverSynced')}</span>
           {emailSync.enabled && canReadMail ? <button type="button" className={`${INLINE_LINK} text-primary-text disabled:opacity-50`} disabled={sync.isPending} onClick={() => sync.mutate()}>{t(sync.isPending ? 'dashboard.widgets.ledger.syncing' : 'dashboard.widgets.ledger.syncNow')}</button> : has('settings.view') && <Link to="/settings" className={`${INLINE_LINK} text-primary-text`}>{t('dashboard.widgets.ledger.configure')}</Link>}
-          {sync.isError && canReadMail && <span role="alert">{t('dashboard.widgets.ledger.syncError')} <button type="button" className={`${INLINE_LINK} text-primary-text`} onClick={() => sync.mutate()}>{t('common.retry')}</button></span>}
+          {sync.isError && canReadMail && <DashboardAlert compact className="basis-full" message={t('dashboard.widgets.ledger.syncError')} onRetry={() => sync.mutate()} />}
         </footer>
       </>}
     </WidgetFrame>

@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import { api, type DecisionNotice } from '@/lib/api'
+import { api, type DecisionNotice, type NotificationCounts } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { NavBellPopover } from './NavBellPopover'
 
@@ -16,6 +16,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     getDecisionNotices: vi.fn(),
     getLedgerUnreadRecent: vi.fn(),
+    getLedgerUnreadCount: vi.fn(),
     getApprovalSummary: vi.fn(),
     getNotificationCounts: vi.fn(),
     getInmateRegisterAwaitingClose: vi.fn(),
@@ -31,11 +32,11 @@ vi.mock('@/lib/useCapabilities', () => ({
 }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ isAdmin: false }) }))
 vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: () => ({ data: undefined }) }))
-vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({ useAwaitingReturnCount: () => 0 }))
-vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({ useFlagCount: () => 0 }))
+vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({ useAwaitingReturnCount: () => ({ data: { count: 0 } }) }))
+vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({ useFlagCount: () => ({ data: { count: 0 } }) }))
 vi.mock('@/pages/scanBack/useScanBack', () => ({ useScanBack: () => ({ count: 0 }) }))
-vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({ useScanInboxCount: () => 0 }))
-vi.mock('@/pages/books/useInboxCount', () => ({ useInboxCount: () => 0 }))
+vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({ useScanInboxCount: () => ({ data: { total: 0 } }) }))
+vi.mock('@/pages/books/useInboxCount', () => ({ useInboxSummary: () => ({ data: { unread: 0 } }) }))
 vi.mock('@/pages/application/statistics/useInmateRegister', () => ({ useInmateAwaitingClose: () => ({ data: { count: 0, months: [] } }) }))
 
 function notice(overrides: Partial<DecisionNotice> = {}): DecisionNotice {
@@ -59,8 +60,14 @@ function LocationProbe() {
   return <span data-testid="location">{location.pathname}{location.search}</span>
 }
 
-function renderBell(phone = false) {
+const counts: NotificationCounts = {
+  approvals: 0, decisions: 1, emails: 0, inbox: 0, leaves: 0, scans: 0,
+  monthly_reviews: 0, monthly_approvals: 0,
+}
+
+function renderBell(phone = false, decisionCount = 1) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  qc.setQueryData(['notifications', 'counts'], { ...counts, decisions: decisionCount })
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter><NavBellPopover phone={phone} /><LocationProbe /></MemoryRouter>
@@ -74,14 +81,49 @@ beforeEach(async () => {
   auth.role = 'staff'
   auth.scoped_role = null
   await i18n.changeLanguage('en')
+  vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 0 })
   vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [], total_unread: 0 })
   vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [notice()], total: 1 })
+})
+
+it('keeps the closed badge live without loading previews, then loads both feeds on open', async () => {
+  vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 2 })
+  vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({
+    items: [{
+      id: 9, subject: 'Updated roster', counterparty: 'HR',
+      counterparty_name: null, entry_date: '2026-10-27', preview: '', attachment_count: 0,
+    }],
+    total_unread: 2,
+  })
+  const qc = renderBell(false, 0)
+  expect(await screen.findByRole('button', { name: 'Notifications, 2 unread' })).toBeVisible()
+
+  act(() => { qc.setQueryData(['notifications', 'counts'], counts) })
+  const bell = await screen.findByRole('button', { name: 'Notifications, 3 unread' })
+  expect(bell).toBeVisible()
+  expect(api.getDecisionNotices).not.toHaveBeenCalled()
+  expect(api.getLedgerUnreadRecent).not.toHaveBeenCalled()
+
+  await userEvent.click(bell)
+  expect(await screen.findByRole('button', { name: /Approved · GS-0048/ })).toBeVisible()
+  expect(await screen.findByRole('button', { name: /Updated roster/ })).toBeVisible()
+})
+
+it('distinguishes an unavailable decision feed from a successful empty inbox and retries only that feed', async () => {
+  vi.mocked(api.getDecisionNotices).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [], total: 0 })
+  renderBell()
+  await userEvent.click(screen.getByRole('button', { name: /Notifications/ }))
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.queryByText('No unread notifications')).not.toBeInTheDocument()
+  await userEvent.click(retry)
+  expect(await screen.findByText('No unread notifications')).toBeVisible()
+  expect(api.getLedgerUnreadRecent).toHaveBeenCalledOnce()
 })
 
 it.each([false, true])('shows verdict and reference, counts the decision and marks its pinned record seen on click (phone=%s)', async (phone) => {
   const qc = renderBell(phone)
   await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }))
-  const row = screen.getByRole('button', { name: /Approved · GS-0048/ })
+  const row = await screen.findByRole('button', { name: /Approved · GS-0048/ })
   expect(row).toHaveTextContent('Leave request')
   expect(row).toHaveTextContent('By Manager Khalid')
   expect(screen.queryByText('No unread notifications')).not.toBeInTheDocument()
@@ -97,24 +139,24 @@ it.each(['returned', 'rejected'] as const)('shows a %s verdict and the manager n
   vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [notice({ verdict, note: 'Correct the dates' })], total: 1 })
   renderBell()
   await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }))
-  expect(screen.getByRole('button', { name: new RegExp(`${verdict} · GS-0048`, 'i') })).toHaveTextContent('Correct the dates')
+  expect(await screen.findByRole('button', { name: new RegExp(`${verdict} · GS-0048`, 'i') })).toHaveTextContent('Correct the dates')
 })
 
 it('labels approved reports Reviewed and uses Arabic manager names with English fallback', async () => {
   await i18n.changeLanguage('ar')
   vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [notice({ is_report: true }), notice({ book_id: 49, ref_number: 'GS-0049', decider_name_ar: null })], total: 2 })
-  renderBell()
+  renderBell(false, 2)
   await userEvent.click(await screen.findByRole('button', { name: /الإشعارات، 2/ }))
-  expect(screen.getByRole('button', { name: /تمت المراجعة · GS-0048/ })).toHaveTextContent('بواسطة خالد')
+  expect(await screen.findByRole('button', { name: /تمت المراجعة · GS-0048/ })).toHaveTextContent('بواسطة خالد')
   expect(screen.getByRole('button', { name: /تمت الموافقة · GS-0049/ })).toHaveTextContent('Manager Khalid')
 })
 
 it('links remaining decisions to Sent without showing more than five rows', async () => {
   const items = Array.from({ length: 5 }, (_, index) => notice({ book_id: index + 1, ref_number: `GS-${index + 1}` }))
   vi.mocked(api.getDecisionNotices).mockResolvedValue({ items, total: 8 })
-  renderBell()
+  renderBell(false, 8)
   await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 8 unread' }))
-  expect(screen.getAllByRole('button', { name: /Approved · GS-/ })).toHaveLength(5)
+  expect(await screen.findAllByRole('button', { name: /Approved · GS-/ })).toHaveLength(5)
   const more = screen.getByRole('link', { name: '+3 more decisions' })
   expect(more).toHaveAttribute('href', '/books/approvals?tab=sent')
   await userEvent.click(more)
@@ -127,14 +169,14 @@ it('replaces an acknowledged decision with a newer one when the unread total sta
   try {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     renderBell()
-    await screen.findByRole('button', { name: 'Notifications, 1 unread' })
+    await user.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }))
+    expect(await screen.findByRole('button', { name: /Approved · GS-0048/ })).toBeVisible()
     // Another device acknowledged GS-0048 while a manager decided GS-0049.
     vi.mocked(api.getDecisionNotices).mockResolvedValue({
       items: [notice({ book_id: 49, ref_number: 'GS-0049', decided_at: '2026-10-28T09:00:00Z' })],
       total: 1,
     })
-    await vi.advanceTimersByTimeAsync(60_000)
-    await user.click(screen.getByRole('button', { name: 'Notifications, 1 unread' }))
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
     expect(await screen.findByRole('button', { name: /Approved · GS-0049/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: /GS-0048/ })).not.toBeInTheDocument()
   } finally {
@@ -143,17 +185,24 @@ it('replaces an acknowledged decision with a newer one when the unread total sta
 })
 
 it('marks emails and decisions read and refreshes their unread queries', async () => {
+  vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 2 })
   vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [], total_unread: 2 })
-  renderBell()
+  const qc = renderBell()
   await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 3 unread' }))
+  const markAll = await screen.findByRole('button', { name: 'Mark all read' })
+  await screen.findByRole('button', { name: /Approved · GS-0048/ })
+  vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 0 })
   vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [], total_unread: 0 })
   vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [], total: 0 })
-  await userEvent.click(screen.getByRole('button', { name: 'Mark all read' }))
+  await userEvent.click(markAll)
   await waitFor(() => {
     expect(api.markAllLedgerRead).toHaveBeenCalledOnce()
     expect(api.markDecisionsSeen).toHaveBeenCalledOnce()
     expect(screen.getByText('No unread notifications')).toBeVisible()
+    expect(api.getLedgerUnreadCount).toHaveBeenCalledTimes(2)
   })
+  act(() => { qc.setQueryData(['notifications', 'counts'], { ...counts, decisions: 0 }) })
+  expect(await screen.findByRole('button', { name: 'Notifications' })).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Mark all read' })).not.toBeInTheDocument()
 })
 

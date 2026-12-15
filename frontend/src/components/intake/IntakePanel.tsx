@@ -28,6 +28,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { serviceHref } from '@/lib/quickActions'
+import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { useCapabilities } from '@/lib/useCapabilities'
 
 // ─── types ────────────────────────────────────────────────────────────────────
@@ -83,6 +84,7 @@ function Dropzone({ onResult }: DropzoneProps): React.JSX.Element {
       const message = is503
         ? t('intake.error.unavailable')
         : err instanceof ApiError ? apiErrorMessage(err) : t('intake.error.generic')
+      setRejected(message)
       toast.error(message, { id })
     } finally {
       setScanning(false)
@@ -91,7 +93,7 @@ function Dropzone({ onResult }: DropzoneProps): React.JSX.Element {
 
   function handleFiles(files: FileList | null): void {
     const file = files?.[0]
-    if (!file) return
+    if (!file || scanning) return
     if (!isAcceptedType(file)) {
       setRejected(t('intake.error.unsupportedType'))
       return
@@ -106,77 +108,50 @@ function Dropzone({ onResult }: DropzoneProps): React.JSX.Element {
 
   return (
     <div className="space-y-1.5">
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={t('intake.scanButton')}
-      onClick={() => !scanning && inputRef.current?.click()}
-      onKeyDown={(e) => {
-        if ((e.key === 'Enter' || e.key === ' ') && !scanning) {
-          e.preventDefault()
-          inputRef.current?.click()
-        }
-      }}
-      onDragOver={(e) => {
-        e.preventDefault()
-        setDragging(true)
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDragging(false)
-        handleFiles(e.dataTransfer.files)
-      }}
-      className={[
-        'flex cursor-pointer flex-col items-center justify-center gap-1.5',
-        'rounded-lg border border-dashed px-4 py-6 text-center',
-        'transition-colors',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-        dragging
-          ? 'border-primary bg-primary-soft'
-          : 'border-border hover:border-primary hover:bg-surface-tinted',
-        scanning ? 'pointer-events-none opacity-70' : '',
-      ].join(' ')}
-    >
       <input
         ref={inputRef}
         type="file"
         accept={ACCEPT}
-        className="sr-only"
-        tabIndex={-1}
-        onChange={(e) => handleFiles(e.target.files)}
-        onClick={(e) => {
-          ;(e.target as HTMLInputElement).value = ''
+        hidden
+        onChange={(event) => {
+          handleFiles(event.target.files)
+          event.target.value = ''
         }}
       />
-      {scanning ? (
-        <>
-          <Loader2
-            role="status"
-            aria-label={t('extraction.dropzone.scanning')}
-            strokeWidth={2}
-            className="h-5 w-5 animate-spin text-primary motion-reduce:animate-none"
-          />
-          <span className="text-xs text-muted-foreground">
-            {t('extraction.dropzone.scanning')}
-          </span>
-        </>
-      ) : (
-        <>
-          <ScanLine
-            aria-hidden
-            strokeWidth={1.75}
-            className={dragging ? 'h-5 w-5 text-primary' : 'h-5 w-5 text-muted-foreground'}
-          />
-          <span className="text-sm font-medium text-foreground">
-            {t('extraction.dropzone.cta')}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t('extraction.dropzone.hint.generic')}
-          </span>
-        </>
-      )}
-    </div>
+      <button
+        type="button"
+        disabled={scanning}
+        aria-busy={scanning}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(event) => {
+          event.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault()
+          setDragging(false)
+          handleFiles(event.dataTransfer.files)
+        }}
+        className={[
+          'flex min-h-48 w-full cursor-pointer flex-col items-center justify-center gap-2',
+          'rounded-lg border border-dashed px-4 py-8 text-center transition-colors disabled:opacity-70',
+          dragging ? 'bg-primary-soft' : 'bg-surface hover:bg-surface-tinted',
+        ].join(' ')}
+      >
+        {scanning ? (
+          <>
+            <Loader2 aria-hidden className="size-5 text-primary motion-safe:animate-spin" />
+            <span role="status" className="text-sm text-muted-foreground">{t('extraction.dropzone.scanning')}</span>
+          </>
+        ) : (
+          <>
+            <ScanLine aria-hidden strokeWidth={1.75} className="size-6 text-primary-text" />
+            <span className="text-sm font-semibold">{t('extraction.dropzone.cta')}</span>
+            <span className="text-xs text-muted-foreground">{t('intake.fileHint')}</span>
+          </>
+        )}
+      </button>
       {rejected && (
         <p role="alert" className="text-xs text-destructive">
           {rejected}
@@ -198,7 +173,9 @@ export function ReturnedFormCard({ result, file, onDismiss }: ReturnedFormCardPr
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [attaching, setAttaching] = useState(false)
-  const [attached, setAttached] = useState(false)
+  const [outcome, setOutcome] = useState<'approved' | 'attached' | null>(null)
+  const { has } = useCapabilities()
+  const awaitingScan = result.approval_state === 'awaiting_scan'
 
   /** true for states where the document is a draft/pending approval and the
    *  scanned copy could be the signed version that should approve it. */
@@ -218,10 +195,11 @@ export function ReturnedFormCard({ result, file, onDismiss }: ReturnedFormCardPr
     setAttaching(true)
     const id = toast.loading(t(asSigned ? 'scanBack.filing' : 'common.saving'))
     try {
-      await api.addBookAttachment(result.book_id, file, asSigned)
-      setAttached(true)
+      const saved = await api.addBookAttachment(result.book_id, file, asSigned)
+      const approved = (asSigned || awaitingScan) && saved.approval_state === 'approved'
+      setOutcome(approved ? 'approved' : 'attached')
       toast.success(
-        asSigned
+        approved
           ? t('intake.returnedForm.approved')
           : t('intake.returnedForm.attachedToast'),
         { id, reference: result.ref_number },
@@ -237,83 +215,54 @@ export function ReturnedFormCard({ result, file, onDismiss }: ReturnedFormCardPr
   }
 
   return (
-    <Card className="border-border bg-surface-raised">
-      <CardHeader className="pb-3">
-        <div className="flex items-center gap-2">
-          <ScanLine aria-hidden strokeWidth={1.75} className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold text-foreground">
-            {t('intake.returnedForm.title')}
-          </h3>
+    <Card className="rounded-lg border-border bg-surface">
+      <CardHeader className="flex-col items-start gap-1.5 border-0 pb-0">
+        <h2 className="text-sm font-medium text-muted-foreground">{t('intake.returnedForm.title')}</h2>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <bdi dir="ltr" className="font-mono text-lg font-semibold">{result.ref_number}</bdi>
+          {!outcome && stateLabel && <span className="text-sm text-muted-foreground">{stateLabel}</span>}
+        </div>
+        {result.subject && <p dir="auto" className="font-medium [overflow-wrap:anywhere]">{result.subject}</p>}
+        <div className="flex flex-wrap gap-x-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {result.category && <bdi>{result.category}</bdi>}
+          {result.employee_name && <bdi>{result.employee_name}</bdi>}
+          <bdi>{file.name}</bdi>
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-sm text-foreground">
-          <strong>{result.ref_number}</strong>
-          {result.category ? ` — ${result.category}` : ''}
-          {result.employee_name ? ` · ${result.employee_name}` : ''}
-          {stateLabel ? ` · ${stateLabel}` : ''}
-        </p>
-
-        {attached ? (
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-success">
-              {t('intake.returnedForm.attached', { ref: result.ref_number })}
+      <CardContent>
+        {outcome ? (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <span className="text-sm font-medium text-success">
+              {outcome === 'approved' ? t('intake.returnedForm.approved') : t('intake.returnedForm.attached', { ref: result.ref_number })}
             </span>
-            <Link
-              to={`/books?open=${result.book_id}`}
-              className="text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:rounded-sm"
-            >
+            {has('books.view') && <Link to={`/books/${result.book_id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-text hover:underline">
               {t('intake.returnedForm.viewRecord')}
-            </Link>
+            </Link>}
           </div>
-        ) : isDraft ? (
-          <div className="space-y-2 border-t border-border pt-3">
-            <p className="text-sm font-medium text-foreground">
-              {t('intake.returnedForm.isSignedCopy')}
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>
-                {t('intake.returnedForm.dismiss')}
+        ) : has('books.edit') && (
+          <div className="space-y-3 border-t pt-3">
+            {(isDraft || awaitingScan) && (
+              <p className="text-sm font-medium">{t(isDraft ? 'intake.returnedForm.isSignedCopy' : 'intake.returnedForm.signedHint')}</p>
+            )}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button type="button" variant="ghost" className="me-auto" disabled={attaching} onClick={onDismiss}>
+                {t('intake.scanAnother')}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={attaching}
-                onClick={() => void run(false)}
-              >
+              {isDraft && <Button type="button" variant="outline" disabled={attaching} onClick={() => void run(false)}>
                 {t('intake.returnedForm.justAttach')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={attaching}
-                onClick={() => void run(true)}
-              >
-                {attaching ? (
-                  <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
-                ) : null}
-                {t('intake.returnedForm.approve')}
+              </Button>}
+              <Button type="button" className="h-auto min-h-11 whitespace-normal py-2 leading-snug"
+                disabled={attaching} onClick={() => void run(isDraft)}>
+                {attaching && <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />}
+                {t(isDraft || awaitingScan ? 'intake.returnedForm.approve' : 'intake.returnedForm.attach')}
               </Button>
             </div>
           </div>
-        ) : (
-          <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
-            <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>
-              {t('intake.returnedForm.dismiss')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={attaching}
-              onClick={() => void run(false)}
-            >
-              {attaching ? (
-                <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
-              ) : null}
-              {t('intake.returnedForm.attach')}
-            </Button>
-          </div>
+        )}
+        {(outcome || !has('books.edit')) && (
+          <Button type="button" variant="ghost" className="mt-2 min-h-11" disabled={attaching} onClick={onDismiss}>
+            {t('intake.scanAnother')}
+          </Button>
         )}
       </CardContent>
     </Card>
@@ -384,25 +333,22 @@ function ExternalCard({ result, file, onDismiss }: ExternalCardProps): React.JSX
   }
 
   const isManual = result.route_kind === 'manual'
+  const canRoute = result.route_kind === 'employee'
+    ? matched ? has('employees.edit') : has('employees.view') && has('employees.create')
+    : isQuickActionAllowed(result.route_kind === 'salary_transfer' ? 'Salary Transfer Request' : 'Leave Application Form', has)
 
   return (
-    <Card className="border-border bg-surface-raised">
-      <CardHeader className="gap-2 pb-3">
-        <div className="flex items-center gap-2">
-          <ScanLine aria-hidden strokeWidth={1.75} className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold text-foreground">
-            {t('intake.external.detected')}
-          </h3>
-          <span className="ms-auto inline-flex items-center rounded-full bg-surface-tinted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-            {docTypeLabel}
-          </span>
-        </div>
+    <Card className="rounded-lg border-border bg-surface">
+      <CardHeader className="flex-col items-start gap-1 border-0 pb-0">
+        <h2 className="text-sm font-medium text-muted-foreground">{t('intake.external.detected')}</h2>
+        <p className="text-lg font-semibold">{docTypeLabel}</p>
+        <bdi className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{file.name}</bdi>
       </CardHeader>
 
       <CardContent className="space-y-3">
         {/* Matched-employee banner */}
         {matched && matchedName && (
-          <div className="flex items-center gap-2 rounded-md border border-border bg-surface-tinted px-3 py-2">
+          <div className="flex items-center gap-2 border-y py-3 [overflow-wrap:anywhere]">
             <UserCheck aria-hidden strokeWidth={1.75} className="h-4 w-4 shrink-0 text-primary" />
             <span className="text-xs text-foreground">
               {Number.isFinite(result.match_score)
@@ -422,16 +368,16 @@ function ExternalCard({ result, file, onDismiss }: ExternalCardProps): React.JSX
         {/* Read-only field list */}
         {result.extraction.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            <p className="text-sm font-semibold">
               {t('intake.external.fields')}
             </p>
             {result.extraction.map((f) => (
-              <div key={f.key} className="flex items-baseline justify-between gap-2">
-                <span className="text-xs text-muted-foreground">
+              <div key={f.key} className="grid grid-cols-[2fr_3fr] items-baseline gap-3 py-1 text-sm [overflow-wrap:anywhere]">
+                <span className="text-muted-foreground">
                   {t(`extraction.fields.${f.key}`, { defaultValue: f.key })}
                 </span>
                 <span
-                  className="max-w-[60%] truncate text-end text-xs font-medium text-foreground"
+                  className="font-medium text-foreground"
                   dir="auto"
                 >
                   {f.value}
@@ -442,36 +388,21 @@ function ExternalCard({ result, file, onDismiss }: ExternalCardProps): React.JSX
         )}
 
         {/* Route CTAs */}
-        <div className="border-t border-border pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+          <Button type="button" variant="ghost" className="me-auto" onClick={onDismiss}>
+            {t('intake.scanAnother')}
+          </Button>
           {isManual ? (
-            <div className="space-y-2">
-              <p className="text-xs text-muted-foreground">{t('intake.external.manualTitle')}</p>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => navigate('/services')}
-                >
-                  {t('intake.external.openForm')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => navigate('/ledger?tab=email')}
-                >
-                  {t('intake.external.logLedger')}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center justify-end gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>
-                {t('extraction.panel.dismiss')}
-              </Button>
-              {(result.route_kind !== 'employee' || !matched || has('employees.edit')) && (
-              <Button type="button" size="sm" onClick={() => void handleRoute()}>
+            <>
+              {has('documents.generate') && <Button type="button" variant="outline" onClick={() => navigate('/services')}>
+                {t('intake.external.openForm')}
+              </Button>}
+              {has('ledger.view') && <Button type="button" variant="outline" onClick={() => navigate('/ledger?tab=email')}>
+                {t('intake.external.logLedger')}
+              </Button>}
+            </>
+          ) : canRoute && (
+              <Button type="button" className="h-auto min-h-11 whitespace-normal py-2 leading-snug [overflow-wrap:anywhere]" onClick={() => void handleRoute()}>
                 {result.route_kind === 'employee' && matched
                   ? t('intake.external.openRecord', { name: matchedName })
                   : result.route_kind === 'employee'
@@ -480,8 +411,6 @@ function ExternalCard({ result, file, onDismiss }: ExternalCardProps): React.JSX
                       ? t('intake.external.newSalaryTransfer')
                       : t('intake.external.newLeave')}
               </Button>
-              )}
-            </div>
           )}
         </div>
       </CardContent>
@@ -497,7 +426,6 @@ interface ResultState {
 }
 
 export function IntakePanel(): React.JSX.Element {
-  const { t } = useTranslation()
   const [resultState, setResultState] = useState<ResultState | null>(null)
 
   function handleResult(file: File, result: IntakeResponse): void {
@@ -524,16 +452,6 @@ export function IntakePanel(): React.JSX.Element {
 
       {resultState && resultState.result.mode === 'external' && (
         <ExternalCard result={resultState.result} file={resultState.file} onDismiss={handleDismiss} />
-      )}
-
-      {resultState && (
-        <button
-          type="button"
-          onClick={handleDismiss}
-          className="text-xs text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:rounded-sm"
-        >
-          {t('intake.scanAnother')}
-        </button>
       )}
     </div>
   )

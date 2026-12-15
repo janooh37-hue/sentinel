@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -28,6 +29,7 @@ vi.mock('@/lib/useCapabilities', () => ({
   }),
 }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => capabilityState.mobile }))
+vi.mock('@/lib/clipboard', () => ({ copyToClipboard: vi.fn() }))
 vi.mock('@/lib/applicationFormSchema', () => ({ buildZodSchema: () => z.object({}).passthrough() }))
 vi.mock('@/components/application/TemplateForm', () => ({
   TemplateForm: ({ isClassificationAllowed, schema, onClassificationChange, form }: {
@@ -52,7 +54,7 @@ vi.mock('./JobStatus', async () => {
   const { useEffect } = await import('react')
   return {
     JobStatus: ({ jobId, onDone }: { jobId: string; onDone: (job: unknown) => void }) => {
-      useEffect(() => onDone({ job_id: jobId, status: 'done', book_id: null, documents: [] }), [jobId, onDone])
+      useEffect(() => onDone({ job_id: jobId, status: 'done', book_id: null, documents: [{ role: 'primary', document_id: 7 }] }), [jobId, onDone])
       return null
     },
   }
@@ -74,6 +76,10 @@ import { FormProvider, useFormContext, type UseFormReturn } from 'react-hook-for
 import { ApplicationPage } from './ApplicationPage'
 import type { SessionUser } from '@/lib/api'
 import { AuthContext, type AuthContextValue } from '@/lib/authContext'
+import { copyToClipboard } from '@/lib/clipboard'
+import i18n from '@/lib/i18n'
+import { toast } from '@/lib/toast'
+import ar from '@/locales/ar.json'
 
 
 function TestFormValues() {
@@ -126,6 +132,7 @@ function renderPage(entry = '/services', scopedRole: 'inmate_reporter' | 'fleet_
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/services/:slug?" element={<ApplicationPage />} />
+          <Route path="/friday-duty" element={<div>Friday roster destination</div>} />
         </Routes>
       </MemoryRouter>
       </AuthContext.Provider>
@@ -164,10 +171,9 @@ describe('ApplicationPage service permissions', () => {
     ])
     renderPage()
 
-    fireEvent.click(await screen.findByText('Administration'))
+    expect(await screen.findByText('Administration')).toBeVisible()
     expect(screen.getByText('General Book')).toBeVisible()
-    fireEvent.click(screen.getByText('All services'))
-    fireEvent.click(screen.getByText('Other'))
+    expect(screen.getByText('Other')).toBeVisible()
     expect(screen.getByText('Demo companion')).toBeVisible()
   })
 
@@ -181,14 +187,26 @@ describe('ApplicationPage service permissions', () => {
 
     expect(await screen.findByText('Administration')).toBeVisible()
     expect(screen.queryByText('Other')).not.toBeInTheDocument()
+    expect(screen.queryByText('Demo companion')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Demo companion' } })
+    expect(await screen.findByText('No services match your search.')).toBeVisible()
+    expect(screen.queryByText('Demo companion')).not.toBeInTheDocument()
+  })
+
+  it('opens Friday Duty from Leave & Attendance with only the roster capability', async () => {
+    capabilityState.allowed = new Set(['friday_duty.manage'])
+    renderPage('/services?group=leave')
+    fireEvent.click(screen.getByRole('button', { name: 'Friday Duty' }))
+    expect(await screen.findByText('Friday roster destination')).toBeVisible()
+    expect(api.listTemplates).not.toHaveBeenCalled()
   })
 
   it('hides synthetic tiles whose destination capability is missing', async () => {
     capabilityState.allowed = new Set(['documents.generate', 'books.view'])
     renderPage()
 
-    expect(await screen.findByText('No forms match your search.')).toBeVisible()
-    for (const label of ['National Service', 'Duty Locations & Transfers', 'Employee Absence']) {
+    expect(await screen.findByText('No services are available for this account.')).toBeVisible()
+    for (const label of ['National Service', 'Duty Locations & Transfers', 'Employee Absence', 'Friday Duty']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
   })
@@ -214,8 +232,10 @@ describe('ApplicationPage service permissions', () => {
       'leaves.view',
       'leaves.create',
       'leaves.edit',
+      'friday_duty.manage',
     ])
     for (const [group, label, artwork] of [
+      ['leave', 'Friday Duty', 'friday-duty'],
       ['leave', 'National Service', 'national-service'],
       ['employee-affairs', 'Duty Locations & Transfers', 'duty-locations'],
       ['leave', 'Employee Absence', 'employee-absence'],
@@ -241,17 +261,74 @@ describe('ApplicationPage service permissions', () => {
     expect(await screen.findByText('Leave & Attendance')).toBeVisible()
     expect(screen.queryByText('Administration')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Services/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('General Book')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'word letter' } })
+    expect(await screen.findByText('No services match your search.')).toBeVisible()
+    expect(screen.queryByText('General Book')).not.toBeInTheDocument()
   })
 
-  it.each([false, true])('shows the fleet reporter only the Report tile (mobile=%s)', (mobile) => {
-    capabilityState.mobile = mobile
+  it('shows the fleet reporter only the Report tile on desktop', () => {
     capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.General Book', 'books.service.Report', 'books.service.Vehicle Fines'])
     renderPage('/services', 'fleet_reporter')
-    const tiles = screen.getAllByRole('button')
-    expect(tiles).toHaveLength(1)
-    expect(tiles[0]).toHaveTextContent('Report')
-    expect(tiles[0]).toHaveProperty('disabled', mobile)
+    const report = screen.getByRole('button', { name: /^Report/ })
+    expect(report).toBeEnabled()
     expect(screen.queryByText('General Book')).not.toBeInTheDocument()
+  })
+
+  it('explains the PC requirement when copy is unavailable on the phone', () => {
+    capabilityState.mobile = true
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.Report'])
+    renderPage('/services', 'fleet_reporter')
+    expect(screen.getByRole('heading', { name: 'Report' })).toBeVisible()
+    expect(screen.getByText(/open Services on a PC with Microsoft Word/)).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('hands off only the authorized report URL on the phone, without query or fragment', async () => {
+    capabilityState.mobile = true
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.Report', 'books.service.General Book'])
+    const user = userEvent.setup()
+    const success = vi.spyOn(toast, 'success').mockImplementation(() => 'copied')
+    vi.mocked(copyToClipboard).mockResolvedValue(true)
+    try {
+      renderPage('/services/report?revise=5#private', 'fleet_reporter')
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Copy report link' }))
+      expect(copyToClipboard).toHaveBeenCalledWith(`${window.location.origin}/services/report`)
+      await waitFor(() => expect(success).toHaveBeenCalledWith('Report link copied.'))
+      expect(api.createWordBook).not.toHaveBeenCalled()
+    } finally {
+      success.mockRestore()
+    }
+  })
+
+  it('reports clipboard failure in Arabic and leaves the desktop instructions visible', async () => {
+    capabilityState.mobile = true
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.Report'])
+    const user = userEvent.setup()
+    const failure = vi.spyOn(toast, 'error').mockImplementation(() => 'failed')
+    vi.mocked(copyToClipboard).mockResolvedValue(false)
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage('ar')
+    try {
+      renderPage('/services', 'fleet_reporter')
+      await user.click(screen.getByRole('button', { name: ar.application.fleetReporter.copyReportLink }))
+      await waitFor(() => expect(failure).toHaveBeenCalledWith(ar.common.copyFailed))
+      expect(screen.getByText(ar.application.fleetReporter.desktopHandoff)).toBeVisible()
+    } finally {
+      failure.mockRestore()
+      cleanup()
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('does not offer a report handoff when report creation is denied', () => {
+    capabilityState.mobile = true
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.General Book'])
+    userEvent.setup()
+    renderPage('/services/report', 'fleet_reporter')
+    expect(screen.queryByRole('heading', { name: 'Report' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy report link' })).not.toBeInTheDocument()
   })
 
   it.each([false, true])('keeps the inmate violations and Report tiles unchanged (mobile=%s)', (mobile) => {

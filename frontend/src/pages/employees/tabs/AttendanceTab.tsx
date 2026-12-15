@@ -1,13 +1,12 @@
 /**
  * AttendanceTab — one employee's attendance, inside their file.
  *
- * `/employees/:id?tab=attendance`. Three bands: punctuality KPIs, a month grid
- * coloured by verdict with recorded In/Out times, and the selected day's
- * punch timeline showing the schedule, grace band and correction entry.
+ * `/employees/:id?tab=attendance`. The month grid summarizes one day per cell.
+ * Select a day for each shift's In, Out, worked time, evidence and corrections.
  *
  * Two sources, deliberately distinct. Judged days come from this database and
- * only exist where a roster does. Sightings come from the device record, read
- * live for the displayed month and never stored: they are what lets the months
+ * only exist where a roster does. Sightings combine synced and live device
+ * records for the displayed month: they are what lets the months
  * before the schedule existed show when the person was actually at the gate,
  * without pretending anything can be called late or absent there.
  *
@@ -15,8 +14,12 @@
  */
 
 import { useQuery } from '@tanstack/react-query'
-import { Printer } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import type { TFunction } from 'i18next'
+import {
+  CalendarOff, Check, ChevronLeft, ChevronRight, CircleAlert, Clock3, Fingerprint, Hourglass,
+  Layers2, Printer, ShieldCheck, TreePalm, X,
+} from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
@@ -31,12 +34,16 @@ import {
 } from '@/pages/employees/attendance/AttendanceCorrectionEntry'
 import type { CorrectionTarget } from '@/pages/employees/attendance/attendanceCorrectionContext'
 import { AttendanceLegend } from '@/pages/employees/attendance/AttendanceLegend'
+import { OfficeHolidayCalendar } from '@/pages/employees/attendance/OfficeHolidayCalendar'
 import { AttendanceStatusDot } from '@/pages/employees/attendance/AttendanceStatusDot'
-import { attendanceStatusLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import {
+  durationText,
   graceFor,
   inAt,
+  isAttendanceShift,
   isExcused,
+  isHolidayRest,
   isOnSiteNow,
   isUnpaired,
   minutesPastGrace,
@@ -44,6 +51,8 @@ import {
   parseInstant,
   rowState,
   siteTime,
+  workedTime,
+  workedTotal,
 } from '@/pages/employees/attendance/attendanceModel'
 import type { RowState } from '@/pages/employees/attendance/attendanceModel'
 import { attendancePrintPath } from '@/pages/employees/statement/statementModel'
@@ -73,7 +82,6 @@ type DayOutcome = RowState | 'seen' | 'off'
 
 const CELL: Record<DayOutcome, string> = {
   verified: 'bg-success-soft border-success/25',
-  grace: 'bg-caution-soft border-caution/40',
   late: 'bg-warning-soft border-warning/25',
   unpaired: 'bg-destructive/10 border-destructive/30',
   absent: 'bg-accent-soft border-accent/40',
@@ -81,7 +89,18 @@ const CELL: Record<DayOutcome, string> = {
   national_service: 'bg-smart-soft border-smart/25',
   pending: 'border-dashed border-border-strong bg-transparent',
   seen: 'border-dashed border-info/40 bg-info-soft/40',
-  off: 'border-dashed border-border-strong bg-transparent text-faint',
+  off: 'bg-surface text-muted-foreground',
+}
+
+/** Narrow cells need a non-colour cue when the verdict text cannot fit. */
+const COMPACT_MARK: Record<RowState, typeof Check> = {
+  verified: Check,
+  late: Clock3,
+  unpaired: CircleAlert,
+  absent: X,
+  leave: TreePalm,
+  national_service: ShieldCheck,
+  pending: Hourglass,
 }
 
 /** Worst first: one cell can hold two shifts, and trouble must win the colour. */
@@ -89,7 +108,6 @@ const CELL_ORDER: readonly DayOutcome[] = [
   'absent',
   'unpaired',
   'late',
-  'grace',
   'verified',
   'pending',
   'leave',
@@ -119,24 +137,9 @@ function monthBounds(iso: string): { from: string; to: string; year: number; mon
 /** End of the current real month: navigation must never shrink the record. */
 const RECORD_TO = monthBounds(new Date().toISOString().slice(0, 10)).to
 
-/** Effective bounds: corrections override punches; a lone punch supplies no raw Out. */
-function punchBounds(day: EmployeeAttendanceDay): { inAt: string | null; outAt: string | null } {
-  const punches = day.punches ?? []
-  const first_punch_at = punches[0]?.occurred_at ?? null
-  return {
-    inAt: inAt({ ...day, first_punch_at }),
-    outAt: outAt({ ...day, first_punch_at, last_punch_at: punches.length >= 2 ? punches[punches.length - 1].occurred_at : null }),
-  }
-}
-
-/** The worst outcome among the shifts a single calendar day holds. */
-function worstOutcome(days: readonly EmployeeAttendanceDay[], now: Date): RowState | null {
-  let worst: RowState | null = null
-  for (const day of days) {
-    const outcome = rowState(day, { now })
-    if (worst === null || CELL_ORDER.indexOf(outcome) < CELL_ORDER.indexOf(worst)) worst = outcome
-  }
-  return worst
+function earlyDeparture(t: TFunction, day: EmployeeAttendanceDay, departure: string | null): string | undefined {
+  const minutes = day.early_exit_minutes ?? 0
+  return departure !== null && minutes > 0 ? t('attendance.hours.early', { minutes }) : undefined
 }
 
 export function AttendanceTab(props: Props): React.JSX.Element {
@@ -145,6 +148,17 @@ export function AttendanceTab(props: Props): React.JSX.Element {
       <AttendanceTabContent {...props} />
     </AttendanceCorrectionProvider>
   )
+}
+
+function needsAttendanceRefresh(day: EmployeeAttendanceDay, now: number): boolean {
+  const due = parseInstant(day.judgment_due_at ?? day.scheduled_end_at)
+  if (due === null) return false
+  if (due > now) return true
+  if (day.corrected || day.presence_state === 'excused_leave') return false
+  // The matching window can close before BioTime catches up. Give unresolved
+  // shifts another day, including an overnight shift in the previous month.
+  if (now - due >= 24 * 60 * 60_000) return false
+  return day.punch_count > 0 ? outAt(day) === null : !day.absence_verifiable
 }
 
 function AttendanceTabContent({
@@ -158,6 +172,7 @@ function AttendanceTabContent({
   const { has } = useCapabilities()
   const [month, setMonth] = useState(() => initialMonth ?? new Date().toISOString().slice(0, 10))
   const [selected, setSelected] = useState<string | null>(null)
+  const [clock, setClock] = useState(Date.now)
 
   const bounds = useMemo(() => monthBounds(month), [month])
   const allowed = (isSelf && has('workforce.self.view')) || canViewAttendanceRoster(has)
@@ -165,45 +180,57 @@ function AttendanceTabContent({
   const query = useQuery({
     queryKey: ['employee-attendance', employeeId, bounds.from, bounds.to] as const,
     queryFn: () => api.getEmployeeAttendance(employeeId, { from_date: bounds.from, to_date: bounds.to }),
+    refetchInterval: (query) => {
+      const now = Date.now()
+      return query.state.data?.days.some((day) => needsAttendanceRefresh(day, now)) ? 60_000 : false
+    },
     enabled: allowed,
     staleTime: 60_000,
   })
 
-  // The device record for the same month, read live. A provider outage must not
-  // blank the judged month, so this query fails quietly on its own.
+  // Only the selected month needs individual transactions. The year band
+  // requests summaries, and neither read can blank the shift verdicts.
   const history = useQuery({
     queryKey: ['employee-attendance-history', employeeId, bounds.from, bounds.to] as const,
     queryFn: () =>
       api.getEmployeeAttendanceHistory(employeeId, {
         from_date: bounds.from,
         to_date: bounds.to,
+        detail: true,
       }),
     enabled: allowed,
     staleTime: 60_000,
     retry: false,
   })
 
-  // The whole-record band spans from year start (or the viewed month when earlier)
-  // through the end of the current month, and month navigation never narrows it.
-  const recordFrom = bounds.from < RECORD_FROM ? bounds.from : RECORD_FROM
+  // The history API limits one request to 400 days. Prior years get their
+  // own band rather than a rejected multi-year read.
+  const previousYear = bounds.from < RECORD_FROM
+  const recordFrom = previousYear ? `${bounds.year}-01-01` : RECORD_FROM
+  const recordTo = previousYear ? `${bounds.year}-12-31` : RECORD_TO
   const record = useQuery({
-    queryKey: ['employee-attendance-record', employeeId, recordFrom, RECORD_TO] as const,
+    queryKey: ['employee-attendance-record', employeeId, recordFrom, recordTo] as const,
     queryFn: () =>
-      api.getEmployeeAttendanceHistory(employeeId, { from_date: recordFrom, to_date: RECORD_TO }),
+      api.getEmployeeAttendanceHistory(employeeId, { from_date: recordFrom, to_date: recordTo }),
     enabled: allowed,
     staleTime: 300_000,
     retry: false,
   })
 
-  // Memoized so the two derivations below do not recompute on every render.
-  const days = useMemo(() => query.data?.days ?? [], [query.data])
+  const days = useMemo(
+    () => query.data?.days.filter((day) => isAttendanceShift(day.shift_code)) ?? [],
+    [query.data],
+  )
   const byDate = useMemo(() => {
     const map = new Map<string, EmployeeAttendanceDay[]>()
     for (const day of days) {
-      map.set(day.operational_date, [...(map.get(day.operational_date) ?? []), day])
+      const entries = map.get(day.operational_date)
+      if (entries) entries.push(day)
+      else map.set(day.operational_date, [day])
     }
     return map
   }, [days])
+  const monthTotal = useMemo(() => workedTotal(days), [days])
 
   // One entry per month the device saw this person: the band that can be read
   // beside the provider's own dashboard without opening it.
@@ -225,9 +252,13 @@ function AttendanceTabContent({
       }))
   }, [record.data, language])
 
-  const habits = useMemo(() => query.data?.habits ?? [], [query.data])
-  const rosterMismatch =
-    habits.find((habit) => habit.suggested_shift_code)?.suggested_shift_code ?? null
+  const habits = useMemo(
+    () => query.data?.habits?.filter((habit) => isAttendanceShift(habit.shift_code)) ?? [],
+    [query.data],
+  )
+  const rosterMismatch = habits.find((habit) =>
+    habit.suggested_shift_code && isAttendanceShift(habit.suggested_shift_code),
+  )?.suggested_shift_code
 
   /** A signed offset as words, because a bare sign reads badly right-to-left. */
   const edgePhrase = (offset: number, edge: 'start' | 'end'): string => {
@@ -248,13 +279,23 @@ function AttendanceTabContent({
     return map
   }, [history.data])
 
-  // One clock for the whole render, taken from the instant the payload was
-  // produced - the same rule the register's counts use. The tiles and the grid
-  // then agree about whether a duty was still running when the server answered,
-  // and the memo below has a dependency that only moves when the data does.
-  // `dataUpdatedAt` is 0 before the first payload; with no days there is nothing
-  // to judge, so the epoch value never decides anything.
-  const judgedAt = useMemo(() => new Date(query.dataUpdatedAt), [query.dataUpdatedAt])
+  // A single clock keeps the calendar and detail consistent. There is nothing
+  // to tick on historical months once the last judgment window has closed.
+  const nowMs = Math.max(clock, query.dataUpdatedAt)
+  const judgedAt = useMemo(() => new Date(nowMs), [nowMs])
+  const hasUpcomingBoundary = days.some((day) =>
+    (parseInstant(day.scheduled_end_at) ?? 0) > nowMs ||
+    (parseInstant(day.judgment_due_at) ?? 0) > nowMs,
+  )
+  useEffect(() => {
+    if (!allowed || !hasUpcomingBoundary) return
+    const timer = window.setInterval(() => setClock(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [allowed, hasUpcomingBoundary])
+
+  const selectedDays = selected ? byDate.get(selected) : undefined
+  const selectedSighting = selected ? sightings.get(selected) : undefined
+  const dayTotal = useMemo(() => selectedDays ? workedTotal(selectedDays) : null, [selectedDays])
 
   // Every number here is judged by the shared ladder, so the tiles, the month
   // grid and the register can never disagree about one day. Leave and duties
@@ -270,17 +311,19 @@ function AttendanceTabContent({
     let lateMinutes = 0
     let worked = 0
     for (const day of days) {
+      if (isHolidayRest(day)) continue
       const outcome = rowState(day, { now })
       if (isExcused(outcome) || outcome === 'pending') continue
       judged += 1
-      if (day.punch_count > 0) worked += 1
       if (isUnpaired(day, { now })) unpaired += 1
       if (outcome === 'absent') {
         absent += 1
         continue
       }
-      // Minutes past the GRACE, not past the start: the grace exists so an
-      // arrival inside it costs nothing.
+      // An Out-only record can't establish that the employee arrived on time.
+      if (inAt(day) === null) continue
+      worked += 1
+      // The allowance is not counted as late.
       lateMinutes += minutesPastGrace(day)
       if (outcome === 'late') late += 1
       else onTime += 1
@@ -299,31 +342,28 @@ function AttendanceTabContent({
 
   if (!allowed) return <></>
 
-  const selectedDays = selected ? (byDate.get(selected) ?? []) : []
   const lastDay = new Date(bounds.year, bounds.month, 0).getDate()
 
-  // The audit line: the device saw punches this day's cases never claimed. Both
-  // counts come from the same day, one from the provider and one from our own
-  // attribution, so a gap is exactly the discrepancy worth investigating.
+  // Shift windows may overlap or cross midnight. Compare the two counts,
+  // never add them together or infer a missing event from their difference.
   const unattributed = (() => {
-    if (selected === null || selectedDays.length === 0) return null
-    const seen = sightings.get(selected)
-    if (seen === undefined) return null
+    if (!selectedDays || !selectedSighting) return null
     const judged = selectedDays.reduce((total, day) => total + day.punch_count, 0)
-    return seen.punch_count > judged ? { device: seen.punch_count, judged } : null
+    return selectedSighting.punch_count > judged ? { device: selectedSighting.punch_count, judged } : null
   })()
   const firstWeekday = new Date(bounds.year, bounds.month - 1, 1).getDay()
   // 4 Jan 1970 was a Sunday, so index 0 lines up with `getDay()` and with the
   // padding cells that push the 1st into its column.
-  const weekdays = Array.from({ length: 7 }, (_, index) =>
-    new Date(Date.UTC(1970, 0, 4 + index)).toLocaleDateString(language, {
-      weekday: 'short',
-      timeZone: 'UTC',
-    }),
-  )
+  const weekdays = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(Date.UTC(1970, 0, 4 + index))
+    return {
+      short: date.toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' }),
+      narrow: date.toLocaleDateString(language, { weekday: 'narrow', timeZone: 'UTC' }),
+    }
+  })
 
   return (
-    <div className="grid gap-3.5">
+    <div className="grid gap-3.5 max-md:grid-cols-1">
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-5">
         <Kpi
           id="punctuality"
@@ -358,6 +398,9 @@ function AttendanceTabContent({
         />
       </div>
 
+      {(record.isError || record.data?.truncated || record.data?.provider_unavailable) && (
+        <p role="status" className="text-sm text-muted-foreground">{t('attendance.tab.recordIncomplete')}</p>
+      )}
       {recordMonths.length > 0 && (
         <section className="rounded-2xl border border-hairline bg-surface px-4 py-3">
           <header className="flex flex-wrap items-baseline gap-2">
@@ -371,7 +414,7 @@ function AttendanceTabContent({
               <li key={entry.iso} className="shrink-0">
                 <button
                   type="button"
-                  onClick={() => setMonth(`${entry.iso}-01`)}
+                  onClick={() => { setMonth(`${entry.iso}-01`); setSelected(null) }}
                   aria-current={entry.iso === month.slice(0, 7) ? 'true' : undefined}
                   className={`rounded-lg border px-2.5 py-1 text-[0.72em] pointer-coarse:min-h-[44px] ${
                     entry.iso === month.slice(0, 7)
@@ -419,46 +462,60 @@ function AttendanceTabContent({
       )}
 
       <AttendanceLegend showOff />
-      <section className="rounded-2xl border border-hairline bg-surface">
+      <section className="@container min-w-0 rounded-2xl border border-hairline bg-surface">
         <header className="flex flex-wrap items-center gap-2.5 border-b border-hairline px-4 py-3">
           <h3 className="text-[0.85em] font-bold">
             {new Date(bounds.year, bounds.month - 1, 1).toLocaleDateString(language, {
               month: 'long',
               year: 'numeric',
+              numberingSystem: 'latn',
             })}
           </h3>
-          <div className="ms-auto flex items-center gap-1.5">
+          {!query.isPending && (
+            <dl className="min-w-0">
+              <TimeReading label={t('attendance.hours.month')} value={durationText(monthTotal)} />
+            </dl>
+          )}
+          <div className="ms-auto flex min-w-0 items-center gap-1.5">
             <Link
               to={attendancePrintPath(employeeId, `mode=month&y=${bounds.year}&m=${bounds.month}`)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[0.78em] text-primary hover:bg-primary-soft pointer-coarse:min-h-[44px]"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[0.78em] text-primary hover:bg-primary-soft @min-[24rem]:pointer-fine:min-h-8"
             >
-              <Printer className="size-3.5" aria-hidden="true" />
-              {t('statementPrint.attendanceAction')}
+              <Printer className="size-4 shrink-0" aria-hidden="true" />
+              <span className="sr-only @min-[24rem]:not-sr-only">{t('statementPrint.attendanceAction')}</span>
             </Link>
             <button
               type="button"
               onClick={() => { setMonth(shiftMonth(month, -1)); setSelected(null) }}
               aria-label={t('attendance.tab.previousMonth')}
-              className="min-h-11 min-w-11 rounded-lg border border-border px-2 py-1 text-[0.78em] text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8 sm:min-w-8"
+              className="grid size-11 shrink-0 place-items-center rounded-lg border border-border text-primary hover:bg-primary-soft pointer-fine:size-8"
             >
-              <span aria-hidden="true" className="inline-block rtl:rotate-180">‹</span>
+              <ChevronLeft aria-hidden className="size-4 rtl:rotate-180" />
             </button>
             <button
               type="button"
               onClick={() => { setMonth(shiftMonth(month, 1)); setSelected(null) }}
               aria-label={t('attendance.tab.nextMonth')}
-              className="min-h-11 min-w-11 rounded-lg border border-border px-2 py-1 text-[0.78em] text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8 sm:min-w-8"
+              className="grid size-11 shrink-0 place-items-center rounded-lg border border-border text-primary hover:bg-primary-soft pointer-fine:size-8"
             >
-              <span aria-hidden="true" className="inline-block rtl:rotate-180">›</span>
+              <ChevronRight aria-hidden className="size-4 rtl:rotate-180" />
             </button>
           </div>
+          {query.data && <OfficeHolidayCalendar month={query.data} />}
         </header>
 
-        {query.isPending ? (
+        {(history.isError || history.data?.provider_unavailable || history.data?.truncated) && (
+          <p role="status" className="border-b border-hairline px-4 py-2 text-sm text-foreground">
+            {history.isError || history.data?.provider_unavailable
+              ? t('attendance.tab.deviceUnavailable') : t('attendance.tab.deviceTruncated')}
+          </p>
+        )}
+        {query.isError && <p role="alert" className="px-4 py-2 text-sm">{t('attendance.tab.scheduleUnavailable')}</p>}
+        {(query.isPending && !sightings.size) || (history.isPending && !days.length) ? (
           <p role="status" className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
             {t('common.loading', 'Loading…')}
           </p>
-        ) : days.length === 0 && sightings.size === 0 ? (
+        ) : days.length === 0 && sightings.size === 0 ? query.isError ? null : (
           <p className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
             {history.data?.linked === false
               ? t('attendance.tab.unenrolled')
@@ -470,23 +527,19 @@ function AttendanceTabContent({
               * these labels sit over the same columns the day cells land in
               * without a single directional override. */}
             <div
-              className="grid grid-cols-7 gap-1 px-2 pt-3 md:gap-1.5 md:px-3"
+              className="grid grid-cols-7 gap-0.5 px-1 pt-2.5 @min-[24rem]:gap-1 @min-[40rem]:gap-1.5 @min-[40rem]:px-3"
               data-testid="attendance-month-weekdays"
             >
-              {weekdays.map((name) => (
-                <div
-                  key={name}
-                  // `uppercase` does nothing to Arabic and letter-spacing breaks
-                  // its cursive joining, so both are LTR-only.
-                  className="truncate text-center text-[0.64em] font-bold text-faint ltr:uppercase ltr:tracking-[.08em]"
-                >
-                  {name}
+              {weekdays.map(({ short, narrow }) => (
+                <div key={short} className="text-center text-xs font-semibold text-muted-foreground">
+                  <span className="sr-only @min-[28rem]:not-sr-only">{short}</span>
+                  <span aria-hidden className="@min-[28rem]:hidden">{narrow}</span>
                 </div>
               ))}
             </div>
 
             <div
-              className="grid grid-cols-7 gap-1 px-2 pb-3 pt-1.5 md:gap-1.5 md:px-3"
+              className="grid auto-rows-fr grid-cols-7 gap-0.5 px-1 pb-2 pt-1.5 @min-[24rem]:gap-1 @min-[40rem]:gap-1.5 @min-[40rem]:px-3"
               data-testid="attendance-month-grid"
             >
               {Array.from({ length: firstWeekday }, (_, index) => (
@@ -497,24 +550,52 @@ function AttendanceTabContent({
                 const iso = `${bounds.from.slice(0, 8)}${String(dayNumber).padStart(2, '0')}`
                 const entries = byDate.get(iso) ?? []
                 const seen = sightings.get(iso)
-                const judged = worstOutcome(entries, judgedAt)
-                const outcome: DayOutcome = judged ?? (seen ? 'seen' : 'off')
-                const details = entries.map((day) => {
+                const rest = entries.some(isHolidayRest)
+                const holiday = holidayLabel(t, language, entries.find((day) => day.holiday_name)?.holiday_name)
+                  ?? (rest ? t('attendance.review.reasons.office_public_holiday') : null)
+                const duties = rest ? entries.filter((day) => !isHolidayRest(day)) : entries
+                const details = duties.map((day) => {
                   const state = rowState(day, { now: judgedAt })
-                  const { inAt, outAt } = punchBounds(day)
-                  const onSite = isOnSiteNow({ ...day, first_punch_at: inAt, last_punch_at: outAt }, { now: judgedAt })
+                  const departure = outAt(day)
+                  const onSite = isOnSiteNow(day, { now: judgedAt })
+                  const { minutes, live } = workedTime(day, judgedAt)
                   return {
-                    day, state, inAt, outAt, onSite,
-                    label: attendanceStatusLabel(t, state, { onSite, hasOut: outAt !== null, leaveLabel: day.leave_label, corrected: day.corrected }),
+                    day, state, onSite, live,
+                    firstIn: siteTime(inAt(day)),
+                    finalOut: siteTime(departure),
+                    early: earlyDeparture(t, day, departure),
+                    total: durationText(minutes),
+                    label: attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, reasonCode: day.reason_code, corrected: day.corrected }),
                   }
                 })
+                const worst = details.reduce<typeof details[number] | null>((current, detail) =>
+                  !current || CELL_ORDER.indexOf(detail.state) < CELL_ORDER.indexOf(current.state) ? detail : current,
+                  null,
+                )
+                const outcome: DayOutcome = worst?.state ?? (seen ? 'seen' : 'off')
+                const onSite = details.some((detail) => detail.state === outcome && detail.onSite)
+                const corrected = entries.some((day) => day.corrected)
+                const single = details.length === 1 ? details[0] : null
+                // A split day has one completed total, never a span between unrelated punches.
+                const total = single ? single.total : duties.length > 1 ? durationText(workedTotal(duties)) : '—'
+                const lonePunch = single && total === '—' && (single.firstIn !== '—' || single.finalOut !== '—')
+                const CompactMark = worst && !holiday ? COMPACT_MARK[worst.state] : null
+                const deviceLabel = seen && !worst
+                  ? t(holiday || query.isError || query.isPending ? 'attendance.tab.fromDevice' : 'attendance.tab.seenOnly')
+                  : null
+                let status: string
+                if (!worst) status = holiday ?? deviceLabel ?? t('attendance.state.off')
+                else if (isExcused(worst.state)) status = worst.label
+                else if (worst.state === 'verified' && onSite) status = t('attendance.state.onSite')
+                else if (worst.state === 'verified' && details.some((detail) => detail.early)) status = t('attendance.review.reasons.early_exit')
+                else status = t(`attendance.state.${worst.state}`)
                 const description = details.length > 0
-                  ? details.map(({ day, label, inAt, outAt }) =>
-                    `${t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')} · ${label} · ${t('attendance.tab.in')} ${siteTime(inAt)} · ${t('attendance.tab.out')} ${siteTime(outAt)}`,
+                  ? details.map(({ day, label, firstIn, finalOut, early, total, live }) =>
+                    `${t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')} · ${label} · ${t('attendance.tab.in')} ${firstIn} · ${t('attendance.tab.out')} ${finalOut}${early ? ` · ${early}` : ''} · ${t('attendance.hours.total')} ${total}${live ? ` · ${t('attendance.hours.live')}` : ''}`,
                   ).join(' · ')
                   : seen
-                    ? `${t('attendance.tab.seenOnly')} · ${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)} · ${t('attendance.tab.lastSeen')} ${siteTime(seen.last_seen_at)}`
-                    : `${t('attendance.state.off')} · ${t('attendance.tab.in')} — · ${t('attendance.tab.out')} —`
+                    ? `${deviceLabel} · ${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)} · ${t('attendance.tab.lastSeen')} ${siteTime(seen.last_seen_at)} · ${t('attendance.hours.total')} —`
+                    : holiday ? '' : t('attendance.state.off')
                 return (
                   <button
                     key={iso}
@@ -522,53 +603,79 @@ function AttendanceTabContent({
                     data-testid="attendance-month-cell"
                     data-outcome={outcome}
                     aria-pressed={selected === iso}
-                    aria-label={`${iso} · ${description}`}
+                    aria-label={[
+                      iso, holiday,
+                      duties.length > 1 && `${t('attendance.hours.day')} ${total}`,
+                      description, seen && `${t('attendance.tab.punchCount')}: ${seen.punch_count}`,
+                    ].filter(Boolean).join(' · ')}
                     disabled={entries.length === 0 && seen === undefined}
                     onClick={() => setSelected(iso)}
-                    className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center rounded-xl border p-1 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:block md:min-h-[90px] md:p-2 ${CELL[outcome]} ${
-                      selected === iso ? 'outline outline-2 outline-primary ring-2 ring-primary/30' : ''
+                    className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border py-1 text-start enabled:cursor-pointer focus-visible:ring-2 focus-visible:ring-ring @min-[40rem]:min-h-[4.5rem] @min-[40rem]:items-stretch @min-[40rem]:justify-start @min-[40rem]:px-1 @min-[40rem]:py-1.5 @min-[45rem]:px-2 ${CELL[outcome]} ${
+                      selected === iso ? 'ring-2 ring-inset ring-foreground' : 'enabled:hover:ring-1 enabled:hover:ring-primary'
                     }`}
                   >
-                    <span className="flex flex-col items-center gap-1 md:flex-row md:justify-between">
-                      <bdi dir="ltr" className="font-mono text-[0.78em] font-semibold text-foreground md:text-[0.72em] md:font-normal md:text-muted-foreground">{dayNumber}</bdi>
-                      {outcome !== 'seen' ? (
-                        <AttendanceStatusDot state={outcome} onSite={details.some((detail) => detail.state === outcome && detail.onSite)} corrected={entries.some((day) => day.corrected)} />
-                      ) : (
-                        <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-info md:hidden" />
-                      )}
-                    </span>
-                    <span className="hidden md:block">
-                      {details.map(({ day, label, inAt, outAt }) => (
-                        <span key={day.case_id ?? day.shift_code} className="mt-1 block text-[0.68em]">
-                          {details.length > 1 && <span className="block text-muted-foreground">{t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')}</span>}
-                          <span className="block break-words font-semibold">{label}</span>
-                          <span className="mt-1 flex flex-wrap justify-between gap-x-1 font-mono tabular-nums">
-                            <bdi dir="ltr">{siteTime(inAt)}</bdi>
-                            <bdi dir="ltr">{siteTime(outAt)}</bdi>
+                    <span className="flex flex-col items-center gap-1 @min-[40rem]:flex-row @min-[40rem]:justify-between">
+                      <bdi dir="ltr" className="text-sm font-semibold tabular-nums">{dayNumber}</bdi>
+                      <span className="flex h-4 max-w-full items-center gap-0.5 @min-[24rem]:gap-1">
+                        {duties.length > 1 && !holiday && (
+                          <span className="hidden items-center gap-0.5 text-xs @min-[40rem]:inline-flex">
+                            <Layers2 aria-hidden className="size-3" />
+                            <bdi dir="ltr">{duties.length}</bdi>
                           </span>
-                        </span>
-                      ))}
-                      {details.length === 0 && (
-                        <span className="mt-1 block text-[0.68em] font-semibold">
-                          {seen ? (
-                            <>
-                              <span className="block">{t('attendance.tab.seenCount', { count: seen.punch_count })}</span>
-                              <bdi dir="ltr" className="mt-1 block font-mono">{siteTime(seen.first_seen_at)}</bdi>
-                              <bdi dir="ltr" className="block font-mono">{siteTime(seen.last_seen_at)}</bdi>
-                            </>
-                          ) : t('attendance.state.off')}
-                        </span>
-                      )}
+                        )}
+                        {holiday && <CalendarOff aria-hidden className="size-3 min-w-0" />}
+                        {CompactMark && <CompactMark aria-hidden className="size-3 min-w-0 @min-[40rem]:hidden" />}
+                        {outcome === 'seen' ? (
+                          <span className="flex items-center gap-0.5 text-xs">
+                            <Fingerprint aria-hidden className="size-3.5" />
+                            <bdi dir="ltr" className="hidden tabular-nums @min-[40rem]:inline">{seen?.punch_count}</bdi>
+                          </span>
+                        ) : outcome !== 'off' || !holiday ? (
+                          <AttendanceStatusDot
+                            state={outcome}
+                            onSite={onSite}
+                            corrected={corrected}
+                            className={outcome === 'off' ? undefined : CompactMark && !corrected && !onSite
+                              ? 'hidden @min-[40rem]:inline-block'
+                              : 'size-2 @min-[40rem]:size-2.5'}
+                          />
+                        ) : null}
+                      </span>
                     </span>
+                    <span className={`hidden text-xs ${total === '—' && !lonePunch ? '@min-[40rem]:line-clamp-2' : 'truncate @min-[40rem]:block'}`}>
+                      {status}
+                    </span>
+                    {total !== '—' ? (
+                      <span className="hidden items-center gap-1 text-sm font-semibold @min-[40rem]:flex">
+                        {single?.live ? <span className="text-xs">{t('attendance.hours.live')}</span> : <Clock3 aria-hidden className="size-3.5" />}
+                        <bdi dir="ltr" className="tabular-nums">{total}</bdi>
+                      </span>
+                    ) : lonePunch ? (
+                      <span className="hidden whitespace-nowrap text-xs font-semibold @min-[40rem]:block">
+                        {t(single.firstIn !== '—' ? 'attendance.tab.in' : 'attendance.tab.out')}{' '}
+                        <bdi dir="ltr" className="tabular-nums">{single.firstIn !== '—' ? single.firstIn : single.finalOut}</bdi>
+                      </span>
+                    ) : null}
                   </button>
                 )
               })}
+            </div>
+            <div className="px-3 pb-2.5 text-xs text-muted-foreground" role="status">
+              {selectedDays || selectedSighting ? (
+                <div className="flex flex-wrap items-baseline gap-x-3">
+                  <bdi dir="ltr" className="tabular-nums">{selected}</bdi>
+                  <dl className="flex items-baseline gap-2 text-foreground">
+                    <dt>{t('attendance.hours.day')}</dt>
+                    <dd className="font-bold"><bdi dir="ltr" className="tabular-nums">{durationText(dayTotal)}</bdi></dd>
+                  </dl>
+                </div>
+              ) : t('attendance.tab.selectDay')}
             </div>
           </>
         )}
       </section>
 
-      {selectedDays.map((day) => (
+      {selectedDays?.map((day) => (
         <DayTimeline
           key={day.case_id ?? `${day.operational_date}-${day.shift_code}`}
           day={day}
@@ -583,6 +690,9 @@ function AttendanceTabContent({
         />
       ))}
 
+      {selectedSighting && (
+        <DeviceDay day={selectedSighting} unrostered={!selectedDays && !query.isError && !query.isPending} />
+      )}
       {unattributed !== null && (
         <p
           role="status"
@@ -596,9 +706,6 @@ function AttendanceTabContent({
         </p>
       )}
 
-      {selectedDays.length === 0 && selected !== null && sightings.get(selected) ? (
-        <SeenOnlyDay day={sightings.get(selected)!} />
-      ) : null}
     </div>
   )
 }
@@ -630,45 +737,52 @@ function Kpi({
   )
 }
 
-/**
- * A day the device recorded but no roster covers.
- *
- * Sightings only: with no scheduled window there is nothing to be late for, and
- * this provider reports no direction, so the first and last events are stated as
- * what they are rather than dressed up as a check-in and a check-out.
- */
-function SeenOnlyDay({ day }: { day: EmployeeAttendanceHistoryDay }): React.JSX.Element {
+function TimeReading({ label, value, live, early }: {
+  label: string
+  value: string
+  live?: string
+  early?: string
+}): React.JSX.Element {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="flex flex-wrap items-baseline gap-x-2">
+        <bdi dir="ltr" className={`text-lg font-bold tabular-nums ${value === '—' ? 'text-muted-foreground' : ''}`}>{value}</bdi>
+        {live && <span className="text-xs font-semibold text-success">{live}</span>}
+        {early && <span className="text-xs font-semibold text-warning">{early}</span>}
+      </dd>
+    </div>
+  )
+}
+
+const scanTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+})
+
+/** Calendar-day evidence, including scans no shift claimed. Never pair these into hours. */
+function DeviceDay({ day, unrostered }: { day: EmployeeAttendanceHistoryDay; unrostered: boolean }): React.JSX.Element {
   const { t } = useTranslation()
   return (
     <section
       className="rounded-2xl border border-hairline bg-surface"
-      data-testid="attendance-seen-only-day"
+      data-testid={unrostered ? 'attendance-seen-only-day' : 'attendance-device-day'}
     >
       <header className="flex flex-wrap items-center gap-2.5 border-b border-hairline px-4 py-3">
         <h3 className="text-[0.85em] font-bold"><bdi dir="ltr">{day.operational_date}</bdi></h3>
-        <span className="rounded-full bg-info-soft px-2 py-0.5 text-[0.7em] font-bold text-info">
-          {t('attendance.tab.seenOnly')}
-        </span>
-        <span className="ms-auto text-[0.72em] text-faint">{t('attendance.tab.fromDevice')}</span>
+        <strong className="text-sm">{t('attendance.tab.fromDevice')}</strong>
+        {unrostered && <span className="text-xs text-muted-foreground">{t('attendance.tab.seenOnly')}</span>}
+        <span className="ms-auto text-sm">{t('attendance.tab.punchCount')}: <bdi dir="ltr" className="tabular-nums">{day.punch_count}</bdi></span>
       </header>
-      <dl className="grid grid-cols-2 gap-3 px-4 py-3 text-[0.8em] md:grid-cols-4">
-        <div>
-          <dt className="text-[0.85em] text-muted-foreground">{t('attendance.tab.firstSeen')}</dt>
-          <dd className="font-mono font-bold"><bdi dir="ltr">{siteTime(day.first_seen_at)}</bdi></dd>
-        </div>
-        <div>
-          <dt className="text-[0.85em] text-muted-foreground">{t('attendance.tab.lastSeen')}</dt>
-          <dd className="font-mono font-bold"><bdi dir="ltr">{siteTime(day.last_seen_at)}</bdi></dd>
-        </div>
-        <div>
-          <dt className="text-[0.85em] text-muted-foreground">{t('attendance.tab.punchCount')}</dt>
-          <dd className="font-mono font-bold">{day.punch_count}</dd>
-        </div>
-        <div>
-          <dt className="text-[0.85em] text-muted-foreground">{t('attendance.tab.devices')}</dt>
-          <dd className="font-bold">{(day.devices ?? []).join(' · ') || '—'}</dd>
-        </div>
-      </dl>
+      <p className="px-4 pt-2 text-xs text-muted-foreground">{t('attendance.tab.deviceHint')}</p>
+      <ol className="divide-y divide-hairline px-4 py-1 text-sm" aria-label={t('attendance.tab.fromDevice')}>
+        {day.punches?.map((punch, index) => (
+          <li key={index} className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-3 py-2">
+            <bdi dir="ltr" className="font-semibold tabular-nums">{scanTime.format(parseInstant(punch.occurred_at)!)}</bdi>
+            <span>{t(`attendance.tab.${punch.direction === 'unknown' ? 'scan' : punch.direction}`)}</span>
+            <span className="wrap-anywhere text-end text-muted-foreground"><bdi>{punch.device_name ?? '—'}</bdi></span>
+          </li>
+        ))}
+      </ol>
     </section>
   )
 }
@@ -679,19 +793,31 @@ function DayTimeline({ day, now, correctionTarget }: {
   now: Date
   correctionTarget: CorrectionTarget | null
 }): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const holiday = holidayLabel(t, i18n.language, day.holiday_name)
+  if (isHolidayRest(day)) {
+    return (
+      <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3 text-sm">
+        <bdi dir="ltr">{day.operational_date}</bdi>
+        <strong className="wrap-anywhere">{holiday ?? t('attendance.review.reasons.office_public_holiday')}</strong>
+        {correctionTarget && <CorrectAttendanceButton target={correctionTarget} variant="text" />}
+      </section>
+    )
+  }
   const state = rowState(day, { now })
-  const { inAt, outAt } = punchBounds(day)
-  const onSite = isOnSiteNow({ ...day, first_punch_at: inAt, last_punch_at: outAt }, { now })
-  const label = attendanceStatusLabel(t, state, { onSite, hasOut: outAt !== null, leaveLabel: day.leave_label, corrected: day.corrected })
+  // Evaluated and corrected times are authoritative. Raw evidence can include
+  // an out-only punch (or a punch belonging to another shift).
+  const departure = outAt(day)
+  const onSite = isOnSiteNow(day, { now })
+  const label = attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: day.leave_label, reasonCode: day.reason_code, corrected: day.corrected, holiday })
+  const { minutes, live } = workedTime(day, now)
   const start = parseInstant(day.scheduled_start_at)
   const end = parseInstant(day.scheduled_end_at)
-  const grace = graceFor(day)
-  const graceEnd = start === null ? null : start + grace * 60_000
-  // The instant this start would have become an absence. Drawn because it is the
-  // other half of the site's rule: everything left of it is an arrival, however
-  // late, and a start that reached it with no punch is an absence.
-  const absenceAt = parseInstant(day.absence_due_at)
+  const optional = holiday !== null || day.reason_code === 'PUNCH_ON_DAY_OFF' || isExcused(state)
+  const grace = optional ? null : graceFor(day)
+  const graceEnd = start === null || grace === null ? null : start + grace * 60_000
+  // No arrival deadline on a day the employee was not required to work.
+  const absenceAt = optional ? null : parseInstant(day.absence_due_at)
   const pastGrace = minutesPastGrace(day)
   // Axis: 45 minutes before the start to 45 after the end, so an early arrival
   // and a late exit both land on it.
@@ -709,84 +835,82 @@ function DayTimeline({ day, now, correctionTarget }: {
         <span className="font-mono text-[0.75em] text-muted-foreground">
           {t('attendance.tab.schedule')} <bdi dir="ltr">{siteTime(day.scheduled_start_at)} – {siteTime(day.scheduled_end_at)}</bdi>
         </span>
-        <span className="ms-auto text-[0.72em] text-muted-foreground">
-          {t('attendance.tab.grace', { minutes: grace })}
-        </span>
+        {grace !== null && (
+          <span className="ms-auto text-[0.72em] text-muted-foreground">
+            {t('attendance.tab.grace', { minutes: grace })}
+          </span>
+        )}
         {correctionTarget && <CorrectAttendanceButton target={correctionTarget} variant="text" />}
       </header>
 
       <div className="flex items-center gap-2 px-4 pt-3 text-[0.8em] font-semibold">
         <AttendanceStatusDot state={state} onSite={onSite} corrected={day.corrected} />
-        <span>{label}</span>
+        <span className="wrap-anywhere">{label}</span>
       </div>
-      <dl className="grid grid-cols-2 gap-3 px-4 py-3 text-[0.8em]">
-        <div>
-          <dt className="text-muted-foreground">{t('attendance.tab.in')}</dt>
-          <dd className="font-mono font-semibold"><bdi dir="ltr">{siteTime(inAt)}</bdi></dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">{t('attendance.tab.out')}</dt>
-          <dd className="font-mono font-semibold"><bdi dir="ltr">{siteTime(outAt)}</bdi></dd>
-        </div>
+      <dl className="grid grid-cols-3 gap-3 px-4 py-3">
+        <TimeReading label={t('attendance.tab.in')} value={siteTime(inAt(day))} />
+        <TimeReading label={t('attendance.tab.out')} value={siteTime(departure)} early={earlyDeparture(t, day, departure)} />
+        <TimeReading label={t('attendance.hours.total')} value={durationText(minutes)} live={live ? t('attendance.hours.live') : undefined} />
       </dl>
-      <div className="overflow-x-auto px-6 pb-2 pt-4 sm:px-12">
-        <div className="relative h-[86px]">
-          <i aria-hidden className="absolute top-[52px] h-3 rounded-full bg-surface-tinted" style={{ insetInline: 0 }} />
-          {start !== null && end !== null && (
-            <>
-              <i
-                aria-hidden
-                className="absolute top-[52px] h-3 rounded-full bg-primary-soft"
-                style={{ insetInlineStart: `${pct(start)}%`, width: `${pct(end) - pct(start)}%` }}
-              />
-              <i
-                aria-hidden
-                data-testid="attendance-day-grace"
-                className="absolute top-[52px] h-3"
-                style={{
-                  insetInlineStart: `${pct(start)}%`,
-                  width: `${pct(graceEnd ?? start) - pct(start)}%`,
-                  background:
-                    'repeating-linear-gradient(45deg, var(--warning-soft) 0 4px, transparent 4px 8px)',
-                }}
-              />
-              {absenceAt !== null && (
-                <i
-                  aria-hidden
-                  data-testid="attendance-day-absence"
-                  className="absolute top-[46px] h-6 w-[2px] bg-accent/70"
-                  style={{ insetInlineStart: `${pct(absenceAt)}%` }}
-                />
-              )}
-            </>
+      {start !== null && end !== null && (
+        <div aria-hidden="true" className="relative mx-4 mb-3 h-6">
+          <i className="absolute inset-x-0 top-1.5 h-3 rounded-full bg-surface-tinted" />
+          <i
+            className="absolute top-1.5 h-3 rounded-full bg-primary-soft"
+            style={{ insetInlineStart: `${pct(start)}%`, width: `${pct(end) - pct(start)}%` }}
+          />
+          {graceEnd !== null && (
+            <i
+              data-testid="attendance-day-grace"
+              className="absolute top-1.5 h-3"
+              style={{
+                insetInlineStart: `${pct(start)}%`,
+                width: `${pct(graceEnd) - pct(start)}%`,
+                background: 'repeating-linear-gradient(45deg, var(--success-soft) 0 4px, transparent 4px 8px)',
+              }}
+            />
           )}
-          {(day.punches ?? []).map((punch) => {
+          {absenceAt !== null && (
+            <i
+              data-testid="attendance-day-absence"
+              className="absolute top-0 h-6 w-0.5 bg-accent/70"
+              style={{ insetInlineStart: `${pct(absenceAt)}%` }}
+            />
+          )}
+          {day.punches?.map((punch, index) => {
             const at = parseInstant(punch.occurred_at)
             if (at === null) return null
             return (
-              <span
-                key={punch.occurred_at}
-                data-testid="attendance-day-punch"
-                className="absolute top-0 w-24 -translate-x-1/2 text-center rtl:translate-x-1/2"
+              <i
+                key={`${punch.occurred_at}-${index}`}
+                className="absolute top-0.5 h-5 w-0.5 bg-primary"
                 style={{ insetInlineStart: `${Math.min(100, Math.max(0, pct(at)))}%` }}
-              >
-                <bdi dir="ltr" className="block font-mono text-[0.7em] font-bold">{siteTime(punch.occurred_at)}</bdi>
-                <span className="block text-[0.62em] text-faint">{punch.device_name ?? '—'}</span>
-                <i aria-hidden className="mx-auto mt-0.5 block h-5 w-px bg-primary" />
-              </span>
+              />
             )
           })}
         </div>
-      </div>
+      )}
 
-      <p className="flex flex-wrap gap-2.5 border-t border-hairline px-4 py-2.5 text-[0.72em] text-muted-foreground">
-        <span>{t('attendance.tab.punchCount')}: {day.punch_count}</span>
-        {pastGrace > 0 && (
-          <span className="font-mono font-bold text-warning">
-            {t('attendance.pastGrace', { minutes: pastGrace })}
-          </span>
+      <div className="border-t border-hairline px-4 py-2.5 text-xs text-muted-foreground">
+        <p className="flex flex-wrap gap-2.5">
+          <span>{t('attendance.tab.punchCount')}: <bdi dir="ltr">{day.punch_count}</bdi></span>
+          {pastGrace > 0 && (
+            <span className="font-bold tabular-nums text-warning">
+              {t('attendance.pastGrace', { minutes: pastGrace })}
+            </span>
+          )}
+        </p>
+        {!!day.punches?.length && (
+          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1" role="list">
+            {day.punches.map((punch, index) => (
+              <li key={`${punch.occurred_at}-${index}`} data-testid="attendance-day-punch" className="flex min-w-0 items-baseline gap-1.5">
+                <bdi dir="ltr" className="font-semibold tabular-nums text-foreground">{siteTime(punch.occurred_at)}</bdi>
+                <span className="break-words">{punch.device_name ?? '—'}</span>
+              </li>
+            ))}
+          </ul>
         )}
-      </p>
+      </div>
     </section>
   )
 }

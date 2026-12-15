@@ -124,7 +124,7 @@ describe('ApprovedViolationUpload', () => {
         document_id: 9,
         ref_number: 'NAT-0042',
         approval_state: 'approved',
-      }),
+      }, '2026-08'),
     )
     expect(onSaved).toHaveBeenCalledTimes(1)
   })
@@ -230,7 +230,7 @@ describe('ApprovedViolationUpload', () => {
     expect(screen.getByText('approved.pdf')).toBeVisible()
 
     resolveCommit(result)
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(result))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(result, '2026-08'))
     expect(onSaveBusyChange).toHaveBeenLastCalledWith(false)
   })
 

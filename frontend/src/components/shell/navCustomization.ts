@@ -1,32 +1,33 @@
 import { FileInput, Hourglass, Inbox, ScanLine, Settings } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-import { NAV_ITEMS } from './navItems'
+import { NAV_ITEMS, type NavItem } from './navItems'
 
 export type WaitingSignalId = 'approvals' | 'scanback' | 'ledgerUnread' | 'inbox'
 
-export interface DockEntry {
+type NavGate = Pick<NavItem, 'cap' | 'caps' | 'anyCaps' | 'alternativeCap'>
+
+export interface DockEntry extends NavGate {
   id: string
   kind: 'section' | 'signal'
   labelKey: string
   Icon: LucideIcon
   to: string
-  cap?: string
-  caps?: readonly string[]
-  anyCaps?: readonly string[]
   signal?: WaitingSignalId
 }
 
 export const SECTION_ENTRIES: readonly DockEntry[] = [
   ...NAV_ITEMS.map(
-    ({ to, key, Icon, cap, anyCaps }): DockEntry => ({
+    ({ to, key, Icon, cap, caps, anyCaps, alternativeCap }): DockEntry => ({
       id: `sec:${to}`,
       kind: 'section',
       labelKey: key,
-      Icon,
       to,
+      Icon,
       cap,
+      caps,
       anyCaps,
+      alternativeCap,
     }),
   ),
   {
@@ -103,9 +104,11 @@ export function entryById(id: string): DockEntry | undefined {
 }
 
 export function isNavEntryAllowed(
-  entry: Pick<DockEntry, 'cap' | 'caps' | 'anyCaps'>,
+  entry: NavGate,
   has: (capability: string) => boolean,
+  scoped = false,
 ): boolean {
+  if (!scoped && entry.alternativeCap && has(entry.alternativeCap)) return true
   return (!entry.cap || has(entry.cap)) && (!entry.caps || entry.caps.every(has)) &&
     (!entry.anyCaps || entry.anyCaps.some(has))
 }

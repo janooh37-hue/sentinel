@@ -19,6 +19,8 @@ function LocationProbe(): React.JSX.Element {
 vi.mock('@/lib/api', () => ({
   api: {
     getInmateRegisterAwaitingClose: vi.fn(),
+    getInboxSummary: vi.fn().mockResolvedValue({ unread: 0 }),
+    getDecisionNotices: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     listAuthUsers: vi.fn().mockResolvedValue([]),
     markAllLedgerRead: vi.fn().mockResolvedValue(undefined),
     getApprovalSummary: vi.fn().mockResolvedValue({
@@ -40,19 +42,24 @@ vi.mock('@/lib/useIdentity', () => ({
   useIdentity: () => ({ isAdmin: false }),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ has: () => false }),
+  useCapabilities: () => ({
+    has: (cap: string) => [
+      'books.view', 'documents.generate',
+      'books.service.Inmate Conduct Violations', 'books.servicerecords.Inmate Conduct Violations',
+    ].includes(cap),
+  }),
 }))
 vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({
-  useAwaitingReturnCount: () => 0,
+  useAwaitingReturnCount: () => ({ data: { count: 0 } }),
 }))
 vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({
-  useFlagCount: () => 0,
+  useFlagCount: () => ({ data: { count: 0 } }),
 }))
 vi.mock('@/pages/scanBack/useScanBack', () => ({
   useScanBack: () => ({ books: [], isLoading: false, count: 0, enabled: false }),
 }))
 vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({
-  useScanInboxCount: () => 0,
+  useScanInboxCount: () => ({ data: { total: 0 } }),
 }))
 
 function renderWidget(language = 'en', props: WidgetProps = { tier: 'list', rows: 4 }) {

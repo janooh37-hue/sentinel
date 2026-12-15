@@ -25,9 +25,9 @@ export function TimeField({ name, label_en, label_ar, required }: FieldProps): R
         {isAr ? label_ar : label_en}
         {required && <span className="ms-0.5 text-destructive">*</span>}
       </Label>
-      <Input id={name} type="time" className="font-mono" {...register(name, { required })} />
+      <Input id={name} type="time" dir="ltr" className="font-mono" aria-required={required} aria-invalid={!!error} aria-describedby={error ? `${name}-error` : undefined} {...register(name, { required })} />
       {error && (
-        <span role="alert" className="text-xs text-destructive">
+        <span id={`${name}-error`} role="alert" className="text-xs text-destructive-text">
           {error}
         </span>
       )}

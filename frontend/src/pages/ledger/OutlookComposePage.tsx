@@ -27,6 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm, FormProvider, Controller } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useBlocker } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 import { ArrowLeft, Check, ExternalLink, Loader2, Paperclip, Plus, Send, X } from 'lucide-react'
 
@@ -100,7 +101,7 @@ interface OutlookComposePageProps {
   mode: ComposeMode
   source?: LedgerEntryRead
   prefill?: OutlookComposePrefill
-  onClose: () => void
+  onClose: (proceed?: () => void) => void
   onHandedOff: (entryId: number) => void
 }
 
@@ -282,6 +283,7 @@ export function OutlookComposePage({
   const [showCc, setShowCc] = useState<boolean>(initial.cc.length > 0)
   const [chosenMode, setChosenMode] = useState<HandoffMode>('draft')
   const [discardOpen, setDiscardOpen] = useState(false)
+  const leaving = useRef(false)
   const ccRevealedByUser = useRef(false)
   const ccRowRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -543,6 +545,8 @@ export function OutlookComposePage({
       }
     },
     onSuccess: ({ entryId, url }) => {
+      // Release both navigation guards before launching mailto or closing.
+      leaving.current = true
       const values = getValues()
       for (const addr of [...(values.to ?? []), ...(values.cc ?? [])]) pushRecentRecipient(addr)
       if (prefill?.basketKey) {
@@ -567,17 +571,32 @@ export function OutlookComposePage({
     },
   })
 
+  // Leave files in the mounted form, never in history or browser storage.
+  // Read the current editor value only on exit, not on every keystroke.
   const hasContent = useCallback((): boolean => {
+    if (leaving.current) return false
+    if (hasAttachments || references.length > 0) return true
     const v = getValues()
-    const doc = new DOMParser().parseFromString(v.body ?? '', 'text/html')
-    const bodyText = (doc.body.textContent ?? '').replace(/\u00a0/g, ' ').trim()
-    return (
-      (v.subject ?? '').trim().length > 0 ||
-      bodyText.length > 0 ||
-      (v.to ?? []).some(Boolean) ||
-      (v.cc ?? []).some(Boolean)
-    )
-  }, [getValues])
+    if (v.subject.trim() || v.to.some(Boolean) || v.cc.some(Boolean)) return true
+    const { body } = new DOMParser().parseFromString(v.body, 'text/html')
+    return !!body.textContent?.trim() || !!body.querySelector('img,table')
+  }, [getValues, hasAttachments, references.length])
+
+  const blocker = useBlocker(hasContent)
+  useEffect(() => {
+    function warn(event: BeforeUnloadEvent): void {
+      if (!hasContent()) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [hasContent])
+
+  function keepEditing(): void {
+    if (blocker.state === 'blocked') blocker.reset()
+    setDiscardOpen(false)
+  }
 
   const handleClose = useCallback(() => {
     if (hasContent()) {
@@ -630,7 +649,7 @@ export function OutlookComposePage({
       aria-labelledby="ledger-compose-title"
       className="flex h-full min-h-0 flex-1 flex-col bg-background"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented) handleClose()
+        if (e.key === 'Escape' && !e.defaultPrevented && !discardOpen && blocker.state !== 'blocked' && !refPickerOpen) handleClose()
       }}
     >
       <FormProvider {...methods}>
@@ -1025,7 +1044,7 @@ export function OutlookComposePage({
         </form>
       </FormProvider>
 
-      <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
+      <AlertDialog open={discardOpen || blocker.state === 'blocked'} onOpenChange={(open) => { if (!open) keepEditing() }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('ledger.outlook.handoff.discardTitle')}</AlertDialogTitle>
@@ -1034,18 +1053,19 @@ export function OutlookComposePage({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
+            <AlertDialogCancel onClick={keepEditing}>
+              {t('ledger.draftCompose.keepEditing', { defaultValue: 'Keep editing' })}
+            </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
+                leaving.current = true
                 setDiscardOpen(false)
-                onClose()
+                onClose(blocker.state === 'blocked' ? blocker.proceed : undefined)
               }}
-              className="bg-accent text-white hover:bg-accent/90"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive"
             >
               {t('ledger.draftCompose.discard', { defaultValue: 'Discard' })}
             </AlertDialogAction>
-            <AlertDialogCancel onClick={() => setDiscardOpen(false)}>
-              {t('ledger.draftCompose.keepEditing', { defaultValue: 'Keep editing' })}
-            </AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

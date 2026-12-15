@@ -42,6 +42,9 @@ afterEach(() => {
 })
 
 test('a departed employee counts in neither the unit nor the total', async () => {
+  vi.mocked(api.listEmployees)
+    .mockResolvedValueOnce({ items: ROSTER.slice(0, 1), total: ROSTER.length } as never)
+    .mockResolvedValueOnce({ items: ROSTER.slice(1), total: ROSTER.length } as never)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
@@ -52,6 +55,7 @@ test('a departed employee counts in neither the unit nor the total', async () =>
   )
 
   expect(await screen.findByText('Assigned: 1 / 2')).toBeInTheDocument()
+  expect(screen.getByText('Unassigned: 1')).toBeInTheDocument()
   const rail = screen.getByRole('navigation')
   expect(within(rail).getByRole('button', { name: new RegExp(UNIT) })).toHaveTextContent(`${UNIT}1`)
 })
@@ -78,11 +82,13 @@ test('on mobile defaults to the scrollable hierarchy list and toggles to the org
     )
 
     const list = await screen.findByTestId('mobile-org-list')
+    expect(within(list).getByText('Unassigned: 1')).toBeInTheDocument()
     expect(await within(list).findByRole('link', { name: /Working One/ })).toHaveAttribute('href', '/employees/G1')
     expect(screen.queryByTestId('org-tree-canvas')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'ORG-tree' }))
     expect(await screen.findByTestId('org-tree-canvas')).toHaveTextContent(UNIT)
+    expect(screen.getByText('Unassigned: 1')).toBeInTheDocument()
   } finally {
     matchMedia.mockRestore()
   }

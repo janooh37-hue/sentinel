@@ -209,17 +209,26 @@ class _Ledger:
         The Batch's stock on ``day`` (after a count that day, with every event up
         to and including ``day``), and at every later movement until the next
         Stock count resets the shelf (or until ``as_of`` when none follows), so a
-        backdated removal can never drive a later balance below zero.
+        backdated removal can never drive a later balance below zero. Each later
+        day is checked at its end, after all of that day's movements.
         """
+        # Every day until the next count shares the count ``on_hand(day)`` starts from.
+        base = next((c for c in reversed(self.counts) if c.counted_on <= day), None)
         next_count = next((c.counted_on for c in self.counts if c.counted_on > day), None)
-        points = {day} | {
-            event.on
-            for event in self.events
-            if event.batch_id == batch_id
-            and day < event.on <= as_of
-            and (next_count is None or event.on < next_count)
-        }
-        return min(self.on_hand(point).get(batch_id, 0) for point in points)
+        balance = base.lines.get(batch_id, 0) if base is not None else 0
+        later: dict[date, int] = defaultdict(int)
+        for event in self.events:
+            if event.batch_id != batch_id or (base is not None and event.on < base.counted_on):
+                continue
+            if event.on <= day:
+                balance += event.delta
+            elif event.on <= as_of and (next_count is None or event.on < next_count):
+                later[event.on] += event.delta
+        lowest = balance
+        for on in sorted(later):
+            balance += later[on]
+            lowest = min(lowest, balance)
+        return lowest
 
     def usage_windows(self, item_of: dict[int, int]) -> list[tuple[str, dict[int, int | None]]]:
         """Monthly usage per item for each pair of consecutive Stock counts.

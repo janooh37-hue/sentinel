@@ -14,6 +14,7 @@ import type { ExtractionResponse } from '@/lib/extraction'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { EmployeeLoadError } from './EmployeeLoadError'
 import { ACTIVITY_STATEMENT_QUERY } from './statement/statementModel'
 
 type EditLocationState = {
@@ -67,7 +68,8 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
 
   if (detail.isPending) return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
   if (detail.error instanceof ApiError && detail.error.status === 404) return <NotFoundPage />
-  if (!detail.data) return <div role="alert" className="p-6 text-destructive-text">{apiErrorMessage(detail.error)}</div>
+  const loadError = detail.error && <EmployeeLoadError error={detail.error} retry={() => void detail.refetch()} />
+  if (!detail.data || (detail.error instanceof ApiError && detail.error.status < 500)) return <>{loadError}</>
   const employee = detail.data.employee
   const name = pickEmployeeName(employee, i18n.language)
   const otherName = i18n.language.startsWith('ar') ? employee.name_en : employee.name_ar
@@ -81,10 +83,10 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
       <header className="shrink-0 text-white" style={{ background: 'var(--hero-grad)' }}>
         <div className="mx-auto w-full max-w-[1240px] px-4 pb-7 pt-3 md:px-8">
           <Link to={employeeHref} className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-semibold text-white/85 underline-offset-4 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
-            <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t('employees.editPage.back')}
+            <ArrowLeft className="size-4 shrink-0 rtl:rotate-180" aria-hidden />{t('employees.editPage.back')}
           </Link>
           <div className="mt-3 flex flex-wrap items-end gap-6">
-            <div className="min-w-0 flex-1 basis-80">
+            <div className="min-w-0 flex-1 basis-80 max-md:basis-full max-md:wrap-anywhere">
               <h1 className="mb-2 text-sm font-semibold text-white/85">{t(canEdit ? 'employees.editPage.title' : 'employees.idChange.correct')}</h1>
               <p className="break-words text-[clamp(1.8rem,3.5vw,3rem)] font-extrabold leading-tight tracking-tight"><bdi>{name}</bdi></p>
               {otherName && <p className="mt-2 text-lg text-white/85"><bdi>{otherName}</bdi></p>}
@@ -93,14 +95,15 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
                 {position && <span className="rounded-full bg-white/15 px-3 py-1 text-sm font-semibold" dir="auto">{position}</span>}
               </div>
             </div>
-            <div className="flex w-full flex-wrap items-center gap-5 rounded-2xl border border-white/20 bg-white/10 px-5 py-4 sm:ms-auto sm:w-auto">
-              <div><p className="text-xs font-semibold text-white/85">{t('employees.idChange.employeeNumber')}</p><p dir="ltr" className="font-mono text-3xl font-bold tabular-nums">{employee.id}</p>{formerIds.length > 0 && <p className="mt-1 text-xs text-white/85">{t('employees.idChange.formerly', { ids: formerIds.join(i18n.language.startsWith('ar') ? '، ' : ', ') })}</p>}</div>
-              {has('employees.change_id') && !correctingNumber && <Button type="button" className="min-h-11 bg-white text-primary hover:bg-white/90" onClick={() => setCorrectingNumber(true)}><Hash className="me-2 size-4" aria-hidden />{t('employees.idChange.correct')}</Button>}
+            <div className="flex w-full flex-wrap items-center gap-5 rounded-2xl border border-white/20 bg-white/10 px-5 py-4 max-md:wrap-anywhere sm:ms-auto sm:w-auto">
+              <div className="max-md:min-w-0"><p className="text-xs font-semibold text-white/85">{t('employees.idChange.employeeNumber')}</p><p dir="ltr" className="font-mono text-3xl font-bold tabular-nums">{employee.id}</p>{formerIds.length > 0 && <p className="mt-1 text-xs text-white/85">{t('employees.idChange.formerly', { ids: formerIds.join(i18n.language.startsWith('ar') ? '، ' : ', ') })}</p>}</div>
+              {has('employees.change_id') && !correctingNumber && <Button type="button" className="min-h-11 bg-white text-primary hover:bg-white/90 max-md:h-auto max-md:max-w-full max-md:py-2 max-md:leading-snug max-md:whitespace-normal" onClick={() => setCorrectingNumber(true)}><Hash className="me-2 size-4" aria-hidden />{t('employees.idChange.correct')}</Button>}
             </div>
           </div>
           {canEdit && correctionPanel}
         </div>
       </header>
+      {loadError}
       <main className="mx-auto w-full max-w-[1240px] px-4 py-6 md:px-8">
         {idChanged && <div role="status" className="mb-5 flex items-start justify-between gap-4 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-foreground"><p>{t('employees.idChange.done', idChanged)}</p><Button type="button" variant="ghost" className="size-11 shrink-0 p-0" aria-label={t('employees.idChange.dismiss')} onClick={() => setIdChanged(undefined)}><X className="size-4" aria-hidden /></Button></div>}
         {!canEdit && correctionPanel}

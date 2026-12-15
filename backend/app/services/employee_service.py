@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.book_text import normalize_ar
-from app.core.clock import organization_today
+from app.core.clock import organization_today, utcnow
 from app.db.models import Employee, EmployeeFormerId, Leave, Violation
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import (
@@ -356,6 +356,48 @@ class EmployeeSearchContext:
     fuzzy: bool = False
 
 
+def _fuzzy_name_page(
+    query: str,
+    candidates: list[_SearchName],
+    *,
+    pending: bool,
+    id_ties: bool,
+    limit: int,
+    offset: int,
+) -> tuple[list[str], int]:
+    """Page IDs and total of the OCR/typo rescue over thin projected names.
+
+    Best score, then English name, first (soonest departure when pending).
+    ``id_ties`` breaks the remaining ties by ID; otherwise they keep score
+    order, then candidate order.
+    """
+    by_candidate_id = {candidate.id: candidate for candidate in candidates}
+    matches = [
+        (by_candidate_id[candidate.id], score)
+        for candidate, score in _name_scores(query, candidates)
+        if score >= _MATCH_THRESHOLD
+    ]
+    if pending:
+        matches.sort(
+            key=lambda item: (item[0].end_date, item[0].name_en, item[0].id if id_ties else "")
+        )
+    else:
+        matches.sort(key=lambda item: (-item[1], item[0].name_en, item[0].id if id_ties else ""))
+    return [candidate.id for candidate, _ in matches[offset : offset + limit]], len(matches)
+
+
+def _hydrate_page(db: Session, page_ids: list[str], filters: list[Any]) -> list[Employee]:
+    if not page_ids:
+        return []
+    by_id = {
+        employee.id: employee
+        for employee in db.scalars(select(Employee).where(Employee.id.in_(page_ids), *filters))
+    }
+    # SQLite SELECTs may see different snapshots. Callers keep projection-time
+    # total; the page keeps surviving order if a row disappears or becomes ineligible.
+    return [by_id[employee_id] for employee_id in page_ids if employee_id in by_id]
+
+
 def _ranked_name_page(
     db: Session,
     query: str,
@@ -399,27 +441,10 @@ def _ranked_name_page(
             search_context.fuzzy = True
         # Preserve the existing OCR/typo fallback, but score projected names
         # rather than loading every Employee when the union has no matches.
-        by_candidate_id = {candidate.id: candidate for candidate in candidates}
-        matches = [
-            (by_candidate_id[candidate.id], score)
-            for candidate, score in _name_scores(query, candidates)
-            if score >= _MATCH_THRESHOLD
-        ]
-        if pending:
-            matches.sort(key=lambda item: (item[0].end_date, item[0].name_en, item[0].id))
-        else:
-            matches.sort(key=lambda item: (-item[1], item[0].name_en, item[0].id))
-        total = len(matches)
-        page_ids = [candidate.id for candidate, _ in matches[offset : offset + limit]]
-    if not page_ids:
-        return [], total
-    by_id = {
-        employee.id: employee
-        for employee in db.scalars(select(Employee).where(Employee.id.in_(page_ids), *filters))
-    }
-    # SQLite SELECTs may see different snapshots. Keep projection-time total
-    # and surviving page order if a row disappears or becomes ineligible.
-    return [by_id[employee_id] for employee_id in page_ids if employee_id in by_id], total
+        page_ids, total = _fuzzy_name_page(
+            query, candidates, pending=pending, id_ties=True, limit=limit, offset=offset
+        )
+    return _hydrate_page(db, page_ids, filters), total
 
 
 def former_ids_by_employee(db: Session, employee_ids: Collection[str]) -> dict[str, list[str]]:
@@ -618,22 +643,14 @@ def list_employees(
             search_context.fuzzy = True
         # ponytail: full-table scan below — fine at current employee-table size
         # (hundreds); add an indexed/trigram search if the roster grows into
-        # the thousands.
-        fuzzy_stmt = select(Employee).where(*non_q_clauses)
-        candidates = list(db.execute(fuzzy_stmt).scalars().all())
-
-        matches: list[tuple[Employee, float]] = [
-            (cast(Employee, emp), score)
-            for emp, score in _name_scores(stripped, candidates)
-            if score >= _MATCH_THRESHOLD
-        ]
-        if pending:
-            matches.sort(key=lambda t: (t[0].end_date, t[0].name_en))
-        else:
-            matches.sort(key=lambda t: (-t[1], t[0].name_en))
-
-        total = len(matches)
-        rows = [emp for emp, _score in matches[offset : offset + limit]]
+        # the thousands. It projects names only and hydrates just the page.
+        names = select(Employee.id, Employee.name_en, Employee.name_ar, Employee.end_date)
+        candidates = [_SearchName(*row) for row in db.execute(names.where(*non_q_clauses)).tuples()]
+        # Legacy ties keep score, then scan order (no ID tiebreak).
+        page_ids, total = _fuzzy_name_page(
+            stripped, candidates, pending=pending, id_ties=False, limit=limit, offset=offset
+        )
+        rows = _hydrate_page(db, page_ids, non_q_clauses)
 
     return rows, total
 
@@ -1168,20 +1185,45 @@ def update_employee(
             **event,
         )
 
+    was_working = old_status in WORKING_STATUSES
+    will_work = final_status in WORKING_STATUSES
+    previous_duty = (
+        (row.department, row.duty_unit, row.duty_post) if was_working != will_work else None
+    )
+    reconcile_at: datetime | None = None
+    if (
+        was_working
+        and will_work
+        and ("department" in data or "duty_unit" in data or "duty_post" in data)
+    ):
+        to_unit = data.get("duty_unit", row.duty_unit)
+        effective_at = None
+        if actor_user_id is not None:
+            effective_at = utcnow()
+            duty_service.record_manual_assignment_change(
+                db,
+                employee=row,
+                to_department=data.get("department", row.department),
+                to_unit=to_unit,
+                to_post=data.get("duty_post", row.duty_post),
+                actor_user_id=actor_user_id,
+                effective_at=effective_at,
+            )
+        if (row.duty_unit or "").strip() != (to_unit or "").strip():
+            reconcile_at = effective_at or datetime.now(UTC)
     for k, v in data.items():
         setattr(row, k, v)
     # After the patch so a re-sent duty_unit cannot undo the departure's clear.
     duty_service.apply_status_change(
-        db, employee=row, from_status=old_status, actor_user_id=actor_user_id
+        db,
+        employee=row,
+        from_status=old_status,
+        actor_user_id=actor_user_id,
+        previous_duty=previous_duty,
     )
-    if "duty_unit" in data:
-        # A raw duty-unit edit changes only this row; the crew that actually
-        # generates shifts is `WorkCrewMembership`, which never moved on its
-        # own. This keeps shift generation and duty hierarchy pointed at the
-        # same place instead of drifting apart (idempotent - a no-op when the
-        # employee is unmapped, unenrolled, or already on the right crew).
+    if reconcile_at is not None:
         workforce_schedule_service.reconcile_duty_crew_membership(
-            db, employee_id=row.id, effective_at=datetime.now(UTC)
+            db, employee_id=row.id, effective_at=reconcile_at
         )
     db.commit()
     db.refresh(row)

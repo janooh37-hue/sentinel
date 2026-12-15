@@ -2,7 +2,7 @@
  * DeskToolbar — the strip above the paper on the record page (md and up), plus
  * the paper chip row shared with the phone desk and the full-screen viewer.
  *
- *   [switcher | label] caption · marks stepper · armed Mark tools   ···
+ *   [switcher | label] caption · paper edits · marks stepper · armed Mark tools   ···
  *   page counter · zoom − / Fit|% / + · 100% · Download · Open in new tab · Focus
  *
  * The record body is pinned `direction:ltr`, so the toolbar re-asserts `dir`.
@@ -151,6 +151,8 @@ export interface DeskToolbarProps {
   onZoomOut: () => void
   onFit: () => void
   onActualSize: () => void
+  /** Edit in Word / Add pages to PDF for the record's own document */
+  edits?: React.ReactNode
   /** "N marks from X" stepper */
   marks?: React.ReactNode
   /** Mark tools while armed */
@@ -174,6 +176,7 @@ export function DeskToolbar({
   onZoomOut,
   onFit,
   onActualSize,
+  edits,
   marks,
   tools,
   focus,
@@ -220,6 +223,7 @@ export function DeskToolbar({
           {caption.text}
         </span>
       ) : null}
+      {edits}
       {marks}
       {tools}
 

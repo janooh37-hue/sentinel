@@ -134,10 +134,8 @@ _CREWS: tuple[_CrewSpec, ...] = (
 #: per employee, so this is the whole of the membership input.
 DUTY_UNIT_TO_CREW: dict[str, str] = {crew.name_ar: crew.code for crew in _CREWS}
 
-#: The site's rule: an arrival past the grace is late, and a start with no punch
-#: at all is an absence once twice the grace has gone by. Absence is provisional
-#: - a punch arriving later re-evaluates the case into a late arrival - so the
-#: boundary can sit an hour into the duty without condemning anyone permanently.
+#: The arrival grace remains policy-driven. The legacy absence offset stays in
+#: stored policies for compatibility; automatic absence is due at shift end.
 _GRACE_MINUTES = 30
 _POLICY = {
     "grace_minutes": _GRACE_MINUTES,

@@ -1,5 +1,5 @@
 import type { WorkforceAccess, WorkforceSnapshot } from '@/lib/api'
-import { inAt, isOnSiteNow, outAt, rowState, type LeaveKind } from '@/pages/employees/attendance/attendanceModel'
+import { inAt, isOnSiteNow, outAt, rowState, workedTime, type LeaveKind } from '@/pages/employees/attendance/attendanceModel'
 
 const REASON_LEAVE_KINDS: Partial<Record<string, LeaveKind>> = {
   LEAVE_NATIONAL_SERVICE: 'national_service', LEAVE_SICK: 'sick',
@@ -22,6 +22,9 @@ export function selfAttendance(snapshot: WorkforceSnapshot) {
     on_leave: self?.presence_state === 'excused_leave',
     leave_kind: leaveKind,
     punch_count: punchCount,
+    // The self snapshot already validates automatic absence against the feed.
+    absence_verifiable: self?.presence_state === 'absent',
+    absence_due_at: self?.scheduled_end_at,
   }
   const now = new Date()
   const out = outAt(judged)
@@ -30,6 +33,7 @@ export function selfAttendance(snapshot: WorkforceSnapshot) {
   return {
     state,
     in: inAt(judged),
+    total: workedTime(judged, now),
     out,
     leaveLabel,
     corrected: self?.corrected ?? false,

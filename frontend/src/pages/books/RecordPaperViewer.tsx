@@ -3,8 +3,9 @@
  * docs/prototypes/records-redesign-2026-06-10/final-records.html).
  *
  * - A version bar picks the paper (signed / original / imported / attachment
- *   N) from a dropdown and carries the record's one "Upload file" door
- *   (parent-routed). Below it, the page strip shows the chosen paper's pages
+ *   N) from a dropdown, adds supporting pages to the record's own PDF beside
+ *   it, and files a returned scan at the far end (both parent-routed, never
+ *   the same door). Below it, the page strip shows the chosen paper's pages
  *   (click scrolls to the page) with "＋ Add page" and per-page delete on
  *   uploaded versions only; the generated original is read-only.
  * - PDF documents come from `lib/pdfDocCache` (zoom and paper switches never
@@ -21,9 +22,9 @@
  *
  * Lazy-loaded by the page (default export) so pdf.js ships in its own chunk.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { Download, FileText, Loader2, Maximize2, MoreHorizontal, Minus, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import { Download, FilePlus2, FileText, Loader2, Maximize2, MoreHorizontal, Minus, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { DocumentState } from '@/components/books/DocumentState'
@@ -249,6 +250,7 @@ export function RecordPaperViewer({
   onReplacePaper,
   onUpload,
   uploadBusy = false,
+  onAddToPdf,
   onAddPages,
   onDeletePage,
   pagesBusy = false,
@@ -270,9 +272,12 @@ export function RecordPaperViewer({
   onDeletePaper?: (paper: Paper) => void
   /** request replace of a scan/signed paper (parent opens a file picker) */
   onReplacePaper?: (paper: Paper) => void
-  /** the record's one "Upload file" entry (parent picks the file and routes it) */
+  /** Reference-matched scan intake, distinct from editing the generated PDF. */
   onUpload?: () => void
   uploadBusy?: boolean
+  /** Supporting pages for the record's own PDF (parent opens the included-papers
+   * workspace). Pane only, and only while the parent says that PDF is the paper shown. */
+  onAddToPdf?: () => void
   /** append pages to an uploaded version (parent opens a file picker) */
   onAddPages?: (paper: Paper) => void
   /** remove one 0-based page of an uploaded version (parent confirms) */
@@ -280,6 +285,7 @@ export function RecordPaperViewer({
   pagesBusy?: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
+  const addToPdfHintId = useId()
   const isOverlay = mode !== 'pane'
   const [zoom, setZoom] = useState<number | null>(initialFit === 'width' ? null : 1)
   const [naturalSize, setNaturalSize] = useState<{ url: string; width: number } | null>(null)
@@ -380,7 +386,8 @@ export function RecordPaperViewer({
   // (pages of that paper + "Add page") live above the toolbar in pane/dialog;
   // the overlay and compact desks keep their toolbar switcher.
   const stripMode = !compact && mode !== 'overlay'
-  const showVersionBar = stripMode && (papers.length > 1 || (!!onUpload && mode === 'pane'))
+  const showAddToPdf = !!onAddToPdf && !!paper && mode === 'pane'
+  const showVersionBar = stripMode && (papers.length > 1 || showAddToPdf || (!!onUpload && mode === 'pane'))
   const showPages = stripMode && !!paper && (pageCount > 1 || canAddPages)
   const goToPage = (page: number): void => {
     setCurrentPage(page)
@@ -392,9 +399,9 @@ export function RecordPaperViewer({
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', isOverlay && 'h-full')}>
       {showVersionBar && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-hairline bg-surface-raised px-3 py-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-surface px-3 py-1.5">
           {papers.length > 0 && (
-            <label className="flex min-w-0 flex-1 items-center gap-2 text-[0.75em] font-semibold text-muted-foreground">
+            <label className="flex min-w-0 flex-1 basis-48 items-center gap-2 text-[0.75em] font-semibold text-muted-foreground">
               <span className="shrink-0">{t('books.pane.version')}</span>
               <Select value={activeKey ?? undefined} onValueChange={(key) => onSelectKey(key as PaperKey)}>
                 <SelectTrigger className="h-8 min-w-0 max-w-64 flex-1 text-[1em] font-semibold pointer-coarse:h-11">
@@ -410,13 +417,29 @@ export function RecordPaperViewer({
               </Select>
             </label>
           )}
+          {showAddToPdf && (
+            <>
+              <Hint label={t('books.record.hint.pdf')}>
+                <button
+                  type="button"
+                  aria-describedby={addToPdfHintId}
+                  onClick={onAddToPdf}
+                  className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary-soft px-2.5 text-xs font-semibold text-primary transition-colors hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none pointer-coarse:min-h-11"
+                >
+                  <FilePlus2 className="h-3.5 w-3.5" aria-hidden />
+                  {t('books.includedPapers.addToPdf')}
+                </button>
+              </Hint>
+              <span id={addToPdfHintId} className="sr-only">{t('books.record.hint.pdf')}</span>
+            </>
+          )}
           {onUpload && mode === 'pane' && (
             <Hint label={t('books.pane.uploadHint')}>
               <button
                 type="button"
                 disabled={uploadBusy}
                 onClick={onUpload}
-                className="ms-auto inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-sm border border-hairline bg-surface px-2.5 text-[0.75em] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 motion-reduce:transition-none pointer-coarse:min-h-11"
+                className="ms-auto inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 pointer-coarse:min-h-11"
               >
                 {uploadBusy ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />

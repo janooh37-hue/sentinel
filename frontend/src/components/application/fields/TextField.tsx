@@ -35,6 +35,7 @@ export function TextField({
       </Label>
       <Input
         id={name}
+        aria-required={required} aria-invalid={!!error} aria-describedby={error ? `${name}-error` : undefined}
         {...register(name)}
         placeholder={placeholder}
         // Short single-line form fields (account number, IBAN, bank name, …)
@@ -45,7 +46,7 @@ export function TextField({
         dir={isAr ? 'rtl' : undefined}
       />
       {error && (
-        <span role="alert" className="text-xs text-destructive">
+        <span id={`${name}-error`} role="alert" className="text-xs text-destructive-text">
           {error}
         </span>
       )}

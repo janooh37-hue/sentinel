@@ -16,6 +16,7 @@ import type { AttendanceRow, StateInput } from './attendanceModel'
 import {
   DEFAULT_GRACE_MINUTES,
   arrivalOffsetMinutes,
+  durationText,
   groupByUnitAndPost,
   inAt,
   isOnSiteNow,
@@ -24,8 +25,9 @@ import {
   rowState,
   siteTime,
   splitByShift,
+  workedTime,
 } from './attendanceModel'
-import { attendanceStatusLabel } from './attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 
 interface Props {
   rows: readonly AttendanceRow[]
@@ -168,16 +170,25 @@ function TimelineRow({
   const { t, i18n } = useTranslation()
   const state = rowState(row, input)
   const onSite = isOnSiteNow(row, input)
+  const arrival = inAt(row)
   const departure = outAt(row)
+  const arrivalText = siteTime(arrival)
+  const departureText = siteTime(departure)
+  const early = row.early_exit_minutes ?? 0
+  const earlyLabel = departure && early > 0 ? t('attendance.hours.early', { minutes: early }) : null
+  const total = workedTime(row, input.now)
+  const totalText = durationText(total.minutes)
+  const liveLabel = total.live ? t('attendance.hours.live') : null
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
-  const label = attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: row.leave_label })
-  // The correction marker reads last, after "On site", as on every other surface.
+  const label = attendanceStatusLabel(t, state, { onSite, hasOut: departure !== null, leaveLabel: row.leave_label, reasonCode: row.reason_code })
+  // Keep the correction marker after the verdict, before calendar context.
   const status = [
     label,
     onSite && state !== 'verified' ? t('attendance.state.onSite') : null,
     row.corrected ? t('attendance.state.corrected') : null,
+    holidayLabel(t, i18n.language, row.holiday_name),
   ].filter(Boolean).join(' · ')
-  const first = parseInstant(inAt(row))
+  const first = parseInstant(arrival)
   const last = parseInstant(departure) ?? (onSite ? input.now.getTime() : first)
   const scheduledStart = parseInstant(row.scheduled_start_at)
   const scheduledEnd = parseInstant(row.scheduled_end_at)
@@ -196,8 +207,9 @@ function TimelineRow({
           date: bidi(operationalDate),
           shift,
           state: status,
-          in: siteTime(inAt(row)),
-          out: siteTime(departure),
+          in: arrivalText,
+          out: earlyLabel ? `${departureText} · ${earlyLabel}` : departureText,
+          total: liveLabel ? `${bidi(totalText)} ${liveLabel}` : bidi(totalText),
         })}
         className="grid min-h-11 min-w-0 flex-1 grid-cols-1 items-center gap-x-3 gap-y-1 rounded-md py-1 text-start hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[190px_minmax(0,1fr)_170px] [@media(pointer:coarse)]:grid-cols-1"
       >
@@ -218,12 +230,12 @@ function TimelineRow({
           {axis && scheduledStart !== null && graceEnd !== null && (
             <>
               <i
-                className="absolute inset-y-2 bg-caution-soft"
+                className="absolute inset-y-2 bg-success-soft"
                 style={{ insetInlineStart: `${position(axis, scheduledStart)}%`, width: `${Math.max(0, position(axis, graceEnd) - position(axis, scheduledStart))}%` }}
               />
               <i
                 data-testid="attendance-timeline-grace-line"
-                className="absolute inset-y-1 w-px bg-caution"
+                className="absolute inset-y-1 w-px bg-success"
                 style={{ insetInlineStart: `${position(axis, graceEnd)}%` }}
               />
             </>
@@ -238,17 +250,27 @@ function TimelineRow({
               <i className="absolute inset-y-2 w-[3px] bg-foreground" style={{ insetInlineStart: `${position(axis, first)}%` }} />
               {departure && <i className="absolute inset-y-2 w-[3px] bg-foreground" style={{ insetInlineStart: `${position(axis, last)}%` }} />}
             </>
-          ) : <span className="relative px-2 text-[0.72em] leading-7 text-muted-foreground">{status}</span>}
+          ) : <span className="relative px-2 text-[0.72em] leading-7 text-muted-foreground">{label}</span>}
           {axis && input.now.getTime() >= axis.from && input.now.getTime() <= axis.to && (
             <i className="absolute inset-y-0 w-px bg-primary" style={{ insetInlineStart: `${position(axis, input.now.getTime())}%` }} />
           )}
         </span>
-        <span className="ps-5 text-[0.72em] sm:ps-0 sm:text-end [@media(pointer:coarse)]:ps-5 [@media(pointer:coarse)]:text-start">
-          <span className="block text-muted-foreground">
-            {t('attendance.timeline.in')}{' '}<bdi dir="ltr">{siteTime(inAt(row))}</bdi>
-            {' · '}{t('attendance.timeline.out')}{' '}<bdi dir="ltr">{siteTime(departure)}</bdi>
+        <span className="ps-5 text-xs sm:ps-0 sm:text-end [@media(pointer:coarse)]:ps-5 [@media(pointer:coarse)]:text-start">
+          <span className="flex flex-wrap gap-x-2.5 text-muted-foreground sm:justify-end [@media(pointer:coarse)]:justify-start">
+            <span className="whitespace-nowrap">
+              {t('attendance.timeline.in')}{' '}<bdi dir="ltr" className="font-mono tabular-nums">{arrivalText}</bdi>
+            </span>
+            <span className="whitespace-nowrap">
+              {t('attendance.timeline.out')}{' '}<bdi dir="ltr" className="font-mono tabular-nums">{departureText}</bdi>
+              {earlyLabel && <span className="block text-warning">{earlyLabel}</span>}
+            </span>
           </span>
-          <span className="block">{status}</span>
+          <span className="block">
+            {t('attendance.hours.total')}{' '}
+            <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{totalText}</bdi>
+            {liveLabel && <span className="text-muted-foreground">{' '}{liveLabel}</span>}
+          </span>
+          <span className="block wrap-anywhere">{status}</span>
         </span>
       </button>
       <CorrectAttendanceButton

@@ -158,17 +158,31 @@ describe('WorkforcePulseWidget', () => {
     expect(await screen.findByText(expected)).toBeInTheDocument()
   })
 
+  it.each([[15, 'Present · Left'], [16, 'Late']] as const)(
+    'applies a 15-minute shift allowance at minute %i', async (minutes, expected) => {
+      vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
+      vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({
+        first_in_at: `2026-08-24T04:${minutes}:00`, late_minutes: minutes, grace_minutes: 15,
+        final_out_at: '2026-08-24T11:30:00', early_exit_minutes: 15,
+      }))
+      renderWidget()
+      expect(await screen.findByText(expected)).toBeInTheDocument()
+      expect(screen.getByText('Early by 15 min')).toBeInTheDocument()
+    },
+  )
+
   it('leads with actual punches and keeps the schedule secondary', async () => {
     vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
     vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshot())
 
     renderWidget()
 
-    expect(await screen.findByText('Left')).toBeInTheDocument()
+    expect(await screen.findByText('Present · Left')).toBeInTheDocument()
     expect(screen.getByText('On-duty punch')).toBeInTheDocument()
     expect(screen.getByText('In')).toBeInTheDocument()
     expect(screen.getByText('Out')).toBeInTheDocument()
     expect(screen.getByText('08:06')).toHaveAttribute('dir', 'ltr')
+    expect(screen.getByText('07:55')).toHaveAttribute('dir', 'ltr')
     expect(screen.getByText('16:01')).toHaveAttribute('dir', 'ltr')
     expect(screen.getByText('08:00 – 16:00')).toBeInTheDocument()
     expect(screen.queryByText('16:03')).not.toBeInTheDocument()
@@ -226,7 +240,8 @@ describe('WorkforcePulseWidget', () => {
     const { container } = renderWidget()
 
     expect(await screen.findByText('07:00')).toHaveAttribute('dir', 'ltr')
-    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.getByText(outLabel).nextElementSibling).toHaveTextContent('—')
+    expect(screen.getByText(i18n.t('attendance.hours.total')).nextElementSibling).toHaveTextContent('—')
     expect(screen.getByText(inLabel)).toBeInTheDocument()
     expect(screen.getByText(outLabel)).toBeInTheDocument()
     expect(screen.queryByText('07:10')).not.toBeInTheDocument()
@@ -275,7 +290,8 @@ describe('WorkforcePulseWidget', () => {
     vi.mocked(api.getWorkforceAccess).mockResolvedValue(SELF_ACCESS)
     vi.mocked(api.getWorkforceSnapshot).mockResolvedValue(selfSnapshotWith({ final_out_at: null }))
     renderWidget()
-    expect(await screen.findByText('—')).toBeInTheDocument()
+    expect((await screen.findByText('Out')).nextElementSibling).toHaveTextContent('—')
+    expect(screen.getByText('Total').nextElementSibling).toHaveTextContent('—')
     expect(screen.queryByText('16:03')).not.toBeInTheDocument()
     expect(screen.queryByText('16:00')).not.toBeInTheDocument()
   })
@@ -367,8 +383,8 @@ describe('WorkforcePulseWidget', () => {
 
   it.each([
     ['PUNCH_OUT_RECORDED', 'Exit recorded'],
-    ['NO_IN_AFTER_THRESHOLD', 'No arrival after threshold'],
-    ['SCHEDULED_BEFORE_ABSENCE_BOUNDARY', 'Awaiting absence threshold'],
+    ['NO_IN_AFTER_THRESHOLD', 'No arrival by shift end'],
+    ['SCHEDULED_BEFORE_ABSENCE_BOUNDARY', 'Waiting for shift end'],
     ['PUNCH_RECORDED_DIRECTIONLESS', 'Punch recorded'],
     ['PUNCH_IN_ACTIVE', 'On-duty punch'],
     ['SHIFT_ENDED', 'Shift ended'],

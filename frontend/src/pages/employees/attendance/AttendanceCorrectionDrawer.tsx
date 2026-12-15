@@ -12,8 +12,11 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 
+import { durationText, workedTotal } from './attendanceModel'
+import { attendanceReasonLabel, holidayLabel } from './attendanceStatusLabel'
 import {
   buildAdjustmentPayload,
+  evidenceTime,
   draftFromEffective,
   invalidateAttendanceQueries,
   type AttendanceCorrectionDraft,
@@ -119,7 +122,7 @@ function Facts({ items }: { items: ReadonlyArray<readonly [string, unknown]> }):
       {items.map(([label, value]) => (
         <div key={label}>
           <dt className="text-[0.82em] text-faint">{label}</dt>
-          <dd className="mt-0.5 font-medium text-foreground">{display(value)}</dd>
+          <dd className="mt-0.5 wrap-anywhere font-medium text-foreground">{display(value)}</dd>
         </div>
       ))}
     </dl>
@@ -148,6 +151,8 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
   })
   const attendanceCase = caseQuery.data?.data
   const effective = effectiveFromCase(attendanceCase)
+  const holiday = holidayLabel(t, i18n.language, attendanceCase?.holiday_name)
+  const total = evidenceTime(attendanceCase, caseQuery.dataUpdatedAt)
   const canCorrect = hasCapability('workforce.attendance.correct')
   const etag = caseQuery.data?.etag ?? ''
   const caseSnapshotIsCurrent = caseQuery.isSuccess && !caseQuery.isFetching && etag !== ''
@@ -298,14 +303,20 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                     items={[
                       [t('attendance.review.assignment'), `${display(attendanceCase.duty_unit_snapshot)} / ${display(attendanceCase.duty_post_snapshot)}`],
                       [t('attendance.review.department'), attendanceCase.department_snapshot],
-                      [t('attendance.review.crew'), attendanceCase.crew_name_snapshot ?? attendanceCase.crew_code_snapshot],
-                      [t('attendance.review.shift'), attendanceCase.shift_code_snapshot],
+                      [t('attendance.review.crew'), attendanceCase.crew_code_snapshot === 'office' && attendanceCase.crew_name_snapshot === 'Official Hours'
+                        ? t('attendance.review.officialHours')
+                        : attendanceCase.crew_name_snapshot ?? attendanceCase.crew_code_snapshot],
+                      [t('attendance.review.shift'), t(`attendance.shift.${attendanceCase.shift_code_snapshot}`, { defaultValue: attendanceCase.shift_code_snapshot })],
                       [t('attendance.review.scheduledWindow'), `${attendanceCase.scheduled_start_at} — ${attendanceCase.scheduled_end_at}`],
                       [t('attendance.review.effectiveResult'), codeLabel('presence', attendanceCase.effective?.presence_state as string | undefined)],
-                      [t('attendance.review.reason'), codeLabel('reasons', attendanceCase.effective?.reason_code as string | undefined)],
+                      [t('attendance.review.reason'), attendanceReasonLabel(
+                        codeLabel('reasons', attendanceCase.effective?.reason_code as string | undefined),
+                        attendanceCase.effective?.reason_code, holiday,
+                      )],
                       [t('attendance.review.firstIn'), attendanceCase.effective?.first_in_at],
                       [t('attendance.review.latestIn'), attendanceCase.effective?.latest_in_at],
                       [t('attendance.review.finalOut'), attendanceCase.effective?.final_out_at],
+                      [t('attendance.hours.total'), total.live ? `${durationText(total.minutes)} · ${t('attendance.hours.live')}` : durationText(total.minutes)],
                       [t('attendance.review.lateMinutes'), attendanceCase.effective?.late_minutes],
                       [t('attendance.review.earlyExitMinutes'), attendanceCase.effective?.early_exit_minutes],
                       [t('attendance.review.missingCheckout'), attendanceCase.effective?.missing_checkout === undefined ? null : t(attendanceCase.effective?.missing_checkout ? 'common.yes' : 'common.no')],
@@ -346,6 +357,11 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                             [t('attendance.review.firstIn'), adjustment.replacement_first_in_at],
                             [t('attendance.review.latestIn'), adjustment.replacement_latest_in_at],
                             [t('attendance.review.finalOut'), adjustment.replacement_final_out_at],
+                            [t('attendance.hours.total'), durationText(workedTotal([{
+                              presence_state: adjustment.replacement_presence_state,
+                              first_in_at: adjustment.replacement_first_in_at,
+                              final_out_at: adjustment.replacement_final_out_at,
+                            }]))],
                             [t('attendance.review.lateMinutes'), adjustment.replacement_late_minutes],
                             [t('attendance.review.earlyExitMinutes'), adjustment.replacement_early_exit_minutes],
                             [t('attendance.review.missingCheckout'), adjustment.replacement_missing_checkout === null || adjustment.replacement_missing_checkout === undefined ? null : t(adjustment.replacement_missing_checkout ? 'common.yes' : 'common.no')],
@@ -426,13 +442,13 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                           </select>
                         </label>
                       </div>
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid gap-3">
                         {([
                           ['correction-first-in', 'firstInAt', 'firstIn'],
                           ['correction-latest-in', 'latestInAt', 'latestIn'],
                           ['correction-final-out', 'finalOutAt', 'finalOut'],
                         ] as const).map(([id, field, label]) => (
-                          <label key={id} className="grid gap-1 text-[0.78em] font-medium" htmlFor={id}>
+                          <label key={id} className="grid items-center gap-1 text-[0.78em] font-medium sm:grid-cols-[1fr_2fr]" htmlFor={id}>
                             {t(`attendance.review.${label}`)}
                             <input
                               id={id}
@@ -457,7 +473,7 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                               type="number"
                               value={draft[field]}
                               onChange={(event) => setDraft({ ...draft, [field]: event.target.value })}
-                              className="h-9 rounded-md border border-input bg-surface px-2 text-sm"
+                              className="h-9 min-w-0 rounded-md border border-input bg-surface px-2 text-sm"
                             />
                           </label>
                         ))}

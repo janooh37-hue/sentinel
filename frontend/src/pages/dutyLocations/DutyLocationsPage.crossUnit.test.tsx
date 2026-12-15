@@ -20,6 +20,11 @@ vi.mock('./AssignPopover', () => ({ AssignPopover: () => null }))
 vi.mock('./SupervisorDesignations', () => ({ SupervisorDesignations: () => null }))
 vi.mock('./LeaveDigestPanel', () => ({ LeaveDigestPanel: () => null }))
 vi.mock('./TransferDialog', () => ({ TransferDialog: () => null }))
+// The section tabs read the session's capabilities; they have their own suite.
+vi.mock('@/components/employees/EmployeesSectionTabs', () => ({ EmployeesSectionTabs: () => null }))
+vi.mock('@/components/employees/useAttendanceAttention', () => ({
+  useAttendanceAttention: () => ({ attention: null }),
+}))
 
 const ROSTER = [
   { id: 'G3309', name_en: 'Mohammed Saeed', name_ar: null, duty_unit: 'السرية الأولى', duty_post: 'البوابة الرئيسية' },
@@ -46,6 +51,23 @@ function renderPage(): void {
     </QueryClientProvider>,
   )
 }
+
+test('keeps the active chip in view in an overflowing RTL rail and names the search scope', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const target = await screen.findByRole('button', { name: /السرية الثانية/ })
+  const rail = target.parentElement!
+  rail.dir = 'rtl'
+  Object.defineProperties(rail, { scrollWidth: { value: 920 }, clientWidth: { value: 320 } })
+  const reveal = vi.spyOn(target, 'scrollIntoView')
+  await user.click(target)
+  expect(target).toHaveAttribute('aria-pressed', 'true')
+  expect(reveal).toHaveBeenCalledWith(expect.objectContaining({ inline: 'nearest' }))
+  const search = screen.getByRole('searchbox', { name: /السرية الثانية/ })
+  await user.type(search, 'Mohammed')
+  expect(screen.getByText('No matching employees.')).toBeVisible()
+  expect(screen.queryByText('Mohammed Saeed')).toBeNull()
+})
 
 test('selection survives switching units and the tray drops an off-screen pick', async () => {
   const user = userEvent.setup()

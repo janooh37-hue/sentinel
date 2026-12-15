@@ -7,6 +7,9 @@ import i18n from '@/lib/i18n'
 import { RecordExpansion } from './RecordExpansion'
 
 vi.mock('./BalanceMeters', () => ({ BalanceMeters: () => null }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'leaves.view' }),
+}))
 vi.mock('@/components/notify/SendButton', () => ({ SendButton: () => null }))
 
 const row: LeaveListItem = {
@@ -36,6 +39,24 @@ function renderExpansion(submittedBy: string | null = 'G200') {
 afterEach(async () => { await i18n.changeLanguage('en') })
 
 describe('submission date provenance', () => {
+  it('keeps certificate access without offering writes to a viewer', () => {
+    const client = new QueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <RecordExpansion
+          row={{ ...row, leave_type: 'National Service', status: 'Pending', has_certificate: true }}
+          today="2026-12-01"
+          onMutated={() => {}}
+        />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('button', { name: i18n.t('leaves.report.viewCertificate') })).toBeVisible()
+    expect(screen.queryByRole('button', { name: i18n.t('leaves.report.uploadCertificate') })).toBeNull()
+    expect(screen.queryByRole('button', { name: i18n.t('leaves.report.fileReturn') })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+  })
+
   it.each([
     ['en', 'Filed', 'Submitted by'],
     ['ar', 'تاريخ التقديم', 'مقدَّم من'],

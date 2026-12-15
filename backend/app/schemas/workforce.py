@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.config import OfficeHolidayName
 from app.core.leave_lifecycle import LeaveKind
 from app.schemas._base import ORMBase
 
@@ -226,6 +227,7 @@ class SelfShiftRead(ORMBase):
 
     employee_id: str
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     presence_state: PresenceState | None = None
     reason_code: str | None = None
     scheduled_start_at: datetime | None = None
@@ -236,6 +238,10 @@ class SelfShiftRead(ORMBase):
     first_punch_at: datetime | None = None
     last_punch_at: datetime | None = None
     final_out_at: datetime | None = None
+    #: The same arrival offset, allowance and early departure as the register.
+    late_minutes: int | None = Field(default=None, ge=0)
+    grace_minutes: int | None = Field(default=None, ge=0)
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     #: Effective arrival, including a correction that deliberately clears it.
     #: The raw punch bounds above remain untouched evidence.
     first_in_at: datetime | None = None
@@ -362,6 +368,7 @@ class RosterRowRead(ORMBase):
     duty_post: str | None = None
     crew_code: str | None = None
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     presence_state: PresenceState | None = None
     reason_code: str | None = None
     scheduled_start_at: datetime | None = None
@@ -389,10 +396,11 @@ class AttendanceDayRowRead(RosterRowRead):
 
     ``judgment_due_at`` is when the duty stops running and a lone punch may be
     called unpaired: before that instant one punch is an arrival still waiting for
-    its departure, not an exception. ``absence_due_at`` is the earlier boundary,
-    twice the grace past the start, after which a case with no punch at all is an
-    absence. ``grace_minutes`` is the policy's own grace, published so a client
-    names the same arrival late as the evaluator does instead of guessing.
+    its departure, not an exception. ``absence_due_at`` is the scheduled end
+    when a policy applies or a historical evaluation verified the absence.
+    Automatic absence also requires ``absence_verifiable`` and no punch.
+    ``grace_minutes`` is the policy's own grace, published so the client names
+    the same arrival late as the evaluator does instead of guessing.
     """
 
     first_punch_at: datetime | None = None
@@ -402,9 +410,12 @@ class AttendanceDayRowRead(RosterRowRead):
     on_leave: bool = False
     judgment_due_at: datetime | None = None
     absence_due_at: datetime | None = None
+    #: The punch stream covers the eligible duty, now or in its recorded evaluation.
+    absence_verifiable: bool = False
     grace_minutes: int | None = Field(default=None, ge=0)
     #: The evaluated (or corrected) departure; None while undetermined.
     final_out_at: datetime | None = None
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     #: The excusing leave behind ``LEAVE_*`` reason codes: its class and the
     #: English half of its stored type (for example "Duty Leave").
     leave_kind: LeaveKind | None = None
@@ -637,6 +648,7 @@ class EmployeeAttendanceDayRead(ORMBase):
     operational_date: date
     case_id: int | None = None
     shift_code: str | None = None
+    holiday_name: OfficeHolidayName | None = None
     scheduled_start_at: datetime | None = None
     scheduled_end_at: datetime | None = None
     presence_state: PresenceState | None = None
@@ -647,13 +659,16 @@ class EmployeeAttendanceDayRead(ORMBase):
     #: the policy grace, so one employee's month is classified by exactly the
     #: rules the register applies to the day.
     absence_due_at: datetime | None = None
+    absence_verifiable: bool = False
     judgment_due_at: datetime | None = None
     grace_minutes: int | None = Field(default=None, ge=0)
     punches: list[EmployeeAttendancePunchRead] = Field(default_factory=list)
     leave_kind: LeaveKind | None = None
     leave_label: str | None = None
-    #: Same meaning as on ``AttendanceDayRowRead``.
+    #: Same effective arrival and departure as on ``AttendanceDayRowRead``.
     first_in_at: datetime | None = None
+    final_out_at: datetime | None = None
+    early_exit_minutes: int | None = Field(default=None, ge=0)
     corrected: bool = False
 
 
@@ -675,6 +690,58 @@ class EmployeeAttendanceHabitRead(BaseModel):
     suggested_shift_code: str | None = None
 
 
+class HolidayAnnouncementRead(BaseModel):
+    """Public WAM articles. Only the app chooses the link origin."""
+
+    published: date
+    slug: str = Field(pattern=r"^[a-z0-9]+-[^/?#\\]+$", max_length=300)
+    title: str = Field(min_length=1, max_length=500)
+    slug_ar: str | None = Field(default=None, pattern=r"^[a-z0-9]+-[^/?#\\]+$", max_length=300)
+    title_ar: str | None = Field(default=None, min_length=1, max_length=500)
+
+
+class OfficeHolidayChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    day: date
+    name: OfficeHolidayName | None
+    reset: StrictBool = False
+
+    @field_validator("day", mode="before")
+    @classmethod
+    def calendar_day(cls, value: object) -> date:
+        if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Expected a YYYY-MM-DD calendar date")
+        return date.fromisoformat(value)
+
+    @model_validator(mode="after")
+    def valid_change(self) -> OfficeHolidayChange:
+        if self.name is not None:
+            if self.reset:
+                raise ValueError("A reset cannot supply a replacement name")
+            if max(len(self.name.en), len(self.name.ar)) > 100:
+                raise ValueError("Holiday names must not exceed 100 characters")
+        return self
+
+
+class OfficeHolidayCalendarWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    changes: list[OfficeHolidayChange] = Field(min_length=1, max_length=366)
+
+
+class OfficeHolidayEntry(BaseModel):
+    day: date
+    name: OfficeHolidayName
+    source: Literal["official", "statutory", "manual", "estimated", "conditional", "removed"]
+
+
+class OfficeHolidayCalendarRead(BaseModel):
+    year: int
+    entries: list[OfficeHolidayEntry]
+    announcements: list[HolidayAnnouncementRead]
+
+
 class EmployeeAttendanceRangeRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -683,15 +750,20 @@ class EmployeeAttendanceRangeRead(BaseModel):
     to_date: date
     days: list[EmployeeAttendanceDayRead]
     habits: list[EmployeeAttendanceHabitRead] = Field(default_factory=list)
+    office_holidays: dict[date, OfficeHolidayName] = Field(default_factory=dict)
+    holiday_announcements: list[HolidayAnnouncementRead] = Field(default_factory=list)
+
+
+class EmployeeHistoryPunchRead(ORMBase):
+    """One device transaction. Never infer a direction from its position."""
+
+    occurred_at: datetime
+    direction: Literal["in", "out", "unknown"]
+    device_name: str | None = None
 
 
 class EmployeeAttendanceHistoryDayRead(ORMBase):
-    """One local calendar day of provider punches, with no verdict attached.
-
-    ``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:
-    this build reports no punch direction, and days before the roster existed
-    have no shift to judge them against.
-    """
+    """Calendar sightings, not a check-in pair. Detail includes every transaction."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -700,20 +772,17 @@ class EmployeeAttendanceHistoryDayRead(ORMBase):
     last_seen_at: datetime
     punch_count: int = Field(ge=1)
     devices: list[str] = Field(default_factory=list)
+    punches: list[EmployeeHistoryPunchRead] | None = None
 
 
 class EmployeeAttendanceHistoryRead(BaseModel):
-    """Provider-held punch history, read on request and never stored here.
-
-    ``linked`` is false when the employee has no verified provider identity, in
-    which case there is nothing to ask the provider for. ``truncated`` says the
-    bounded read stopped before the range was exhausted.
-    """
+    """Verified device evidence. Partial reads retain all available transactions."""
 
     model_config = ConfigDict(extra="forbid")
 
     employee_id: str
-    provider_code: str
+    provider_code: str | None
+    provider_unavailable: bool = False
     external_employee_code: str | None = None
     from_date: date
     to_date: date
@@ -794,12 +863,14 @@ class AttendanceCaseRead(ORMBase):
     operational_date: date
     scheduled_start_at: datetime
     scheduled_end_at: datetime
+    early_exit_grace_minutes: int | None = Field(default=None, ge=0)
     department_snapshot: str | None = None
     duty_unit_snapshot: str | None = None
     duty_post_snapshot: str | None = None
     crew_code_snapshot: str | None = None
     crew_name_snapshot: str | None = None
     shift_code_snapshot: str
+    holiday_name: OfficeHolidayName | None = None
     organization_snapshot_state: str
     punches: list[AttendanceCasePunchRead] = Field(default_factory=list)
     effective: dict[str, object] | None = None

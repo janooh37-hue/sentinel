@@ -7,7 +7,10 @@ import { api, type ItemPermitRead } from '@/lib/api'
 import { ItemPermitFormDialog } from './ItemPermitFormDialog'
 import { ItemPermitDetailDialog } from './ItemPermitDetailDialog'
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+import i18n from '@/lib/i18n'
+import { toast } from '@/lib/toast'
+
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => true }) }))
 vi.mock('@/pages/application/EmployeePicker', () => ({
   EmployeePicker: ({ onSelect }: { onSelect: (id: string) => void }) => (
@@ -40,6 +43,30 @@ beforeEach(() => {
   vi.mocked(api.updateItemPermit).mockResolvedValue(permit)
   vi.mocked(api.submitItemPermitApproval).mockResolvedValue(permit)
   vi.mocked(api.deleteItemPermit).mockResolvedValue(undefined)
+})
+
+it.each([
+  ['approved', 'pending', 'editRestart'],
+  ['none', 'none', 'editDraft'],
+  [null, null, 'editUnknown'],
+] as const)('reports the returned letter state when editing from %s', async (before, after, notice) => {
+  const original = { ...permit, approval_state: before, book_ref: before ? permit.book_ref : null, book_id: before ? permit.book_id : null }
+  vi.mocked(api.updateItemPermit).mockResolvedValue({ ...original, approval_state: after })
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ItemPermitFormDialog open permit={original} onOpenChange={vi.fn()} />
+  </QueryClientProvider>)
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription(i18n.t(`permits.form.${notice}`))
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => {
+    if (after) {
+      expect(toast.success).toHaveBeenCalledWith(
+        i18n.t('permits.form.letterSaved', { status: i18n.t(`permits.approval.${after}`) }),
+        { reference: permit.book_ref },
+      )
+    } else {
+      expect(toast.success).toHaveBeenCalledWith(i18n.t('permits.form.savedUnknown'))
+    }
+  })
 })
 
 it.each(['create', 'edit', 'submit', 'delete'] as const)('%s invalidates every cached item-permit summary zone', async (action) => {

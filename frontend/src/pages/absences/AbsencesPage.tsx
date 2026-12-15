@@ -111,12 +111,6 @@ export function AbsencesPage(): React.JSX.Element {
     queryFn: () => api.listAbsenceRegister(),
   })
 
-  useEffect(() => {
-    if (registerQuery.error) {
-      toast.error(apiErrorMessage(registerQuery.error))
-    }
-  }, [registerQuery.error])
-
   const invalidateAbsences = (targetEmployeeId: string): void => {
     void qc.invalidateQueries({ queryKey: ['absence-register'] })
     void qc.invalidateQueries({
@@ -413,7 +407,7 @@ export function AbsencesPage(): React.JSX.Element {
                   placeholder={t('absences.list.search')}
                   className="min-h-[44px] min-w-0 flex-1 rounded-md border border-input bg-surface px-3 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:min-h-0 sm:w-64 sm:flex-none sm:text-sm"
                 />
-                {rows.length > 0 && (
+                {registerQuery.isSuccess && filteredRows.length > 0 && (
                   <Button
                     type="button"
                     variant="outline"
@@ -437,7 +431,7 @@ export function AbsencesPage(): React.JSX.Element {
                     {t('absences.copy')}
                   </Button>
                 )}
-                {selectedRows.length > 0 && has('ledger.send') && has('ledger.view') && (
+                {registerQuery.isSuccess && selectedRows.length > 0 && canEmail && (
                   <Button
                     type="button"
                     variant="default"
@@ -450,7 +444,16 @@ export function AbsencesPage(): React.JSX.Element {
                 )}
               </div>
             </div>
-            {rows.length === 0 ? (
+            {registerQuery.isPending ? (
+              <p role="status" className="py-8 text-center text-sm text-muted-foreground">{t('common.loading')}</p>
+            ) : registerQuery.isError ? (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-surface p-4 text-sm">
+                <p>{t('common.loadError')}</p>
+                <Button variant="secondary" size="sm" onClick={() => void registerQuery.refetch()}>
+                  {t('common.retry')}
+                </Button>
+              </div>
+            ) : rows.length === 0 ? (
               <div className="rounded-2xl bg-surface p-8 text-center text-[0.9em] text-muted-foreground">
                 {t('absences.list.empty')}
               </div>
@@ -740,7 +743,7 @@ export function AbsencesPage(): React.JSX.Element {
       </div>
 
       <EditAbsenceDialog
-        open={overlay.value === 'edit' && editing !== null}
+        open={canEdit && overlay.value === 'edit' && editing !== null}
         row={editing}
         onOpenChange={(open) => {
           if (!open) overlay.close()
@@ -748,7 +751,7 @@ export function AbsencesPage(): React.JSX.Element {
         onSaved={invalidateAbsences}
       />
       <AbsenceEmailDialog
-        open={emailOpen}
+        open={canEmail && emailOpen && selectedRows.length > 0}
         rows={selectedRows}
         draftOverrides={draftOverrides}
         onOpenChange={(open) => {
@@ -757,7 +760,7 @@ export function AbsencesPage(): React.JSX.Element {
       />
 
       <ConfirmDialog
-        open={deleting !== null}
+        open={canEdit && deleting !== null}
         onOpenChange={(open) => {
           if (!open) setDeleting(null)
         }}

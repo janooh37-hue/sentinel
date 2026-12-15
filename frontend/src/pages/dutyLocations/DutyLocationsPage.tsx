@@ -3,9 +3,14 @@
  * single assign/edit and a multi-select internal-transfer workflow that
  * generates a General Book transfer letter.
  *
- * Reached from the Services gallery (🚚 tile) and gated on `documents.generate`
- * and `documents.duty_transfer` (the route + the server). Groups the employee
- * roster client-side via `lib/dutyUnits`.
+ * Reached from the Services gallery (🚚 tile) and from the Employees section
+ * tabs, and gated on `documents.generate` and `documents.duty_transfer` (the
+ * route + the server). Groups the employee roster client-side via
+ * `lib/dutyUnits`.
+ *
+ * It wears the same navy band and `EmployeesSectionTabs` as its Employees
+ * siblings, so arriving from either entry leaves the other sections one tap
+ * away. The route stays `/duty-locations` so existing links keep working.
  *
  * The supervisor hierarchy over this same rail is a separate page under
  * Employees (`/employees/org-tree`): it is a fact about people rather than part
@@ -21,6 +26,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Search } from 'lucide-react'
 
+import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
+import { useAttendanceAttention } from '@/components/employees/useAttendanceAttention'
 import { api, type DutyTransferResult, type EmployeeLookupItem } from '@/lib/api'
 import {
   ENDED_SERVICE,
@@ -34,6 +41,7 @@ import {
   unitTallies,
 } from '@/lib/dutyUnits'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
 import { UnitRail, type UnitRailItem } from './UnitRail'
 import { RosterTable } from './RosterTable'
 import { AssignPopover } from './AssignPopover'
@@ -45,6 +53,7 @@ import { LeaveDigestPanel } from './LeaveDigestPanel'
 
 export function DutyLocationsPage(): React.JSX.Element {
   const { t } = useTranslation()
+  const { attention } = useAttendanceAttention()
 
   const employeesQuery = useQuery({
     queryKey: ['employees', 'lookup', { limit: 500 }],
@@ -157,19 +166,24 @@ export function DutyLocationsPage(): React.JSX.Element {
 
   return (
     <div className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background">
-      <div className="mx-auto w-full max-w-[1240px] flex-1 px-3 pb-24 pt-4 sm:px-6 sm:pt-6">
-        {/* Header */}
-        <header className="mb-5">
-          <div className="text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground rtl:normal-case rtl:tracking-normal">
-            {t('dutyLocations.tile.category')}
-          </div>
-          <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">
-            {t('dutyLocations.page.title')}
-          </h1>
-          <p className="mt-1 text-[0.86em] text-muted-foreground">
+      {/* shrink-0: the roster below is tall, and without it this band
+          collapses and swallows the title and the section tabs. */}
+      <section
+        className="relative shrink-0 overflow-hidden pt-[18px] text-white"
+        style={{ background: 'var(--hero-grad)' }}
+      >
+        <div className="relative mx-auto max-w-[1400px] px-3 sm:px-6 md:px-8">
+          <h1 className="text-xl font-semibold md:text-2xl">{t('dutyLocations.page.title')}</h1>
+          <p className="mt-1 hidden text-[0.8em] opacity-[.76] sm:block">
             {t('dutyLocations.page.subtitle')}
           </p>
-        </header>
+        </div>
+        <div className="mt-3.5">
+          <EmployeesSectionTabs attentionCount={attention} />
+        </div>
+      </section>
+
+      <div className="mx-auto w-full max-w-[1400px] flex-1 px-3 pb-24 pt-4 sm:px-6 md:px-8">
         {completedTransfer?.book_id != null && completedTransfer.ref && (
           <SavedRecordActions
             bookId={completedTransfer.book_id}
@@ -180,10 +194,11 @@ export function DutyLocationsPage(): React.JSX.Element {
         )}
 
         {employeesQuery.isError ? (
-          <p className="py-12 text-center text-sm text-accent">
-            {t('dutyLocations.page.loadError')}
-          </p>
-        ) : employeesQuery.isLoading ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 py-6 text-sm">
+            <p>{t('dutyLocations.page.loadError')}</p>
+            <Button size="sm" variant="secondary" onClick={() => void employeesQuery.refetch()}>{t('common.retry')}</Button>
+          </div>
+        ) : employeesQuery.isPending ? (
           <Skeleton className="h-[520px] w-full rounded-2xl" />
         ) : (
           <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
@@ -225,7 +240,7 @@ export function DutyLocationsPage(): React.JSX.Element {
                       </p>
                     )}
                   </div>
-                  <label className="relative ms-auto flex w-full items-center sm:w-[220px]">
+                  <label className="relative ms-auto flex w-full items-center sm:w-72">
                     <Search
                       className="pointer-events-none absolute start-3 h-4 w-4 text-muted-foreground"
                       strokeWidth={1.8}
@@ -236,8 +251,8 @@ export function DutyLocationsPage(): React.JSX.Element {
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder={t('dutyLocations.roster.searchPlaceholder')}
-                      aria-label={t('dutyLocations.roster.searchPlaceholder')}
-                      className="min-h-[44px] w-full rounded-full border border-border bg-surface ps-9 pe-3 text-sm text-foreground placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:h-9 sm:min-h-0"
+                      aria-label={t('dutyLocations.roster.searchScope', { unit: activeLabel })}
+                      className="min-h-11 w-full rounded-md border border-input bg-surface ps-9 pe-3 text-base text-foreground placeholder:text-muted-foreground sm:h-9 sm:min-h-0 sm:text-sm"
                     />
                   </label>
                 </div>
@@ -245,6 +260,7 @@ export function DutyLocationsPage(): React.JSX.Element {
                 <div className="flex-1 overflow-y-auto">
                   <RosterTable
                     groupedByPost={filteredByPost}
+                    searching={!!search.trim()}
                     selected={selected}
                     onToggle={toggle}
                     onAssign={setAssignTarget}

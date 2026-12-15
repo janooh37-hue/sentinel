@@ -247,7 +247,11 @@ export function CompanyStatsPage(): React.JSX.Element {
           </div>
         ) : data !== undefined && (
           <>
-            {query.isPlaceholderData && <p role="status" className="sr-only">{t('companyStats.states.loading')}</p>}
+            {query.isPlaceholderData && (
+              <p role="status" className="mt-3 rounded-md bg-warning-soft px-4 py-2.5 text-sm font-medium text-warning">
+                {t('companyStats.states.updating')}
+              </p>
+            )}
             <div className="mt-5 grid min-w-0 gap-5 md:gap-6" aria-busy={query.isPlaceholderData}>
               {empty && <p className="rounded-md border bg-surface p-3.5 text-sm text-muted-foreground">{t('companyStats.states.empty')}</p>}
               <PeriodSummary data={data} unit={unit} />

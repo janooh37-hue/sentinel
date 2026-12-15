@@ -103,6 +103,8 @@ function fixture(overrides: Record<string, unknown> = {}): unknown {
     approval_state: 'pending',
     access_scope: 'full',
     can_write: true,
+    can_sign: (overrides.approval_state ?? 'pending') === 'pending',
+    can_review: false,
     signing_path: null,
     is_word_book: false,
     is_draft: false,

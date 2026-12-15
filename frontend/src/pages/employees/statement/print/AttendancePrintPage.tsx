@@ -18,7 +18,7 @@ import { api } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { siteTime } from '@/pages/employees/attendance/attendanceModel'
+import { isAttendanceShift, siteTime } from '@/pages/employees/attendance/attendanceModel'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 
 import { formatStatementMonth, formatStatementRange, monthChunks, monthPeriod, quarterPeriod } from '../statementModel'
@@ -32,7 +32,7 @@ import {
   type AttendanceSettings,
   type Quarter,
 } from './printSettings'
-import { DateField, Hint, LanguageAndPaper, OptionRow, SetupFieldset } from './SetupControls'
+import { DateField, DateFields, Hint, LanguageAndPaper, OptionRow, SetupFieldset } from './SetupControls'
 import { usePaperIssue, useStatementPrint } from './statementPrintFlow'
 
 /** More months than this and the setup says the paper will be long. */
@@ -79,7 +79,7 @@ export function AttendancePrintPage(): React.JSX.Element {
   const failed = chunks.filter((_, i) => months[i]?.isError)
   const loaded = months.length > 0 && months.every((m) => m.isSuccess)
   const judgedAt = Math.max(0, ...months.map((m) => m.dataUpdatedAt))
-  const raw = useMemo(() => (loaded ? months.flatMap((m) => m.data?.days ?? []) : []), [loaded, months])
+  const raw = useMemo(() => (loaded ? months.flatMap((m) => m.data?.days ?? []).filter((day) => isAttendanceShift(day.shift_code)) : []), [loaded, months])
   const days = useMemo(
     // `judgedAt` is 0 only before every month loads, when there are no days to judge.
     () => paperDays(raw, settings.from, settings.to, new Date(judgedAt), canViewLeaveFacts),
@@ -145,7 +145,7 @@ export function AttendancePrintPage(): React.JSX.Element {
           label={t('statementPrint.month')}
           detail={range(monthRange.from, monthRange.to > today ? today : monthRange.to, ui)}
         />
-        <div className="flex items-center gap-2 ps-9">
+        <div className="flex items-center gap-2 ps-9 max-lg:ps-0 max-lg:[&>button]:size-11 max-lg:[&>button]:shrink-0">
           <Button
             variant="secondary"
             size="icon-sm"
@@ -154,7 +154,7 @@ export function AttendancePrintPage(): React.JSX.Element {
           >
             <ChevronLeft className="size-4 rtl:-scale-x-100" aria-hidden="true" />
           </Button>
-          <span className="min-w-36 text-center text-sm font-semibold text-primary">
+          <span className="min-w-36 text-center text-sm font-semibold text-primary max-lg:min-w-0 max-lg:flex-1 max-lg:wrap-anywhere">
             {formatStatementMonth(monthRange.from, ui)}
           </span>
           <Button
@@ -167,7 +167,7 @@ export function AttendancePrintPage(): React.JSX.Element {
             <ChevronRight className="size-4 rtl:-scale-x-100" aria-hidden="true" />
           </Button>
         </div>
-        <div className="mb-1 mt-1 flex gap-1.5 ps-9">
+        <div className="mb-1 mt-1 flex gap-1.5 ps-9 max-lg:flex-wrap max-lg:ps-0 max-lg:[&>button]:h-auto max-lg:[&>button]:min-h-11 max-lg:[&>button]:py-2 max-lg:[&>button]:leading-snug max-lg:[&>button]:whitespace-normal">
           <Button
             variant="secondary"
             size="xs"
@@ -228,7 +228,7 @@ export function AttendancePrintPage(): React.JSX.Element {
           onChange={() => update({ mode: 'custom' })}
           label={t('statement.period.custom')}
         />
-        <div className="mt-2 grid grid-cols-2 gap-2.5">
+        <DateFields>
           <DateField
             label={t('statementPrint.from')}
             value={settings.from}
@@ -241,7 +241,7 @@ export function AttendancePrintPage(): React.JSX.Element {
             max={today}
             onChange={(to) => update({ mode: 'custom', to })}
           />
-        </div>
+        </DateFields>
         <Hint>{t('statementPrint.futureHint')}</Hint>
       </SetupFieldset>
 

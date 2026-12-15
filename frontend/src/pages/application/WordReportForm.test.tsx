@@ -60,7 +60,7 @@ describe('Word report signature gate', () => {
     api.getSavedSignature.mockResolvedValue(null)
     renderForm()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to Word' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reserve reference and continue' }))
     expect(await screen.findByRole('heading', { name: 'Save your signature to continue.' })).toBeTruthy()
     expect(api.createWordBook).not.toHaveBeenCalled()
 
@@ -73,7 +73,7 @@ describe('Word report signature gate', () => {
     api.getSavedSignature.mockResolvedValue('data:image/png;base64,AA==')
     renderForm()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to Word' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reserve reference and continue' }))
     await waitFor(() => expect(api.createWordBook).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('heading', { name: 'Save your signature to continue.' })).toBeNull()
     expect(api.uploadMySignature).not.toHaveBeenCalled()

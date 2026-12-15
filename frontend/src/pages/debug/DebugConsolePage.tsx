@@ -1,8 +1,7 @@
 /**
  * Debug Console — admin-only window into the running server: health checks
  * with plain-language hints, grouped "silent" errors, raw log tails, recent
- * API requests, and one-click AI diagnosis (server's logged-in claude/codex
- * CLI) or a copy-ready prompt for any chat AI.
+ * API requests, and reviewed diagnostic prompts.
  */
 
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -20,11 +19,12 @@ import {
   Search,
   XCircle,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { Button } from '@/components/ui/button'
+import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   apiErrorMessage,
@@ -38,7 +38,6 @@ import {
   type DebugMachine,
 } from '@/lib/api'
 import { copyToClipboard } from '@/lib/clipboard'
-import i18n from '@/lib/i18n'
 
 const STATUS_STYLE: Record<DebugCheck['status'], { Icon: typeof CheckCircle2; cls: string }> = {
   ok: { Icon: CheckCircle2, cls: 'text-success bg-success-soft' },
@@ -75,9 +74,84 @@ function fmtDuration(s: number): string {
   return [d && `${d}d`, (d || h) && `${h}h`, `${m}m`].filter(Boolean).join(' ')
 }
 
-async function copy(text: string, ok: string): Promise<void> {
-  if (await copyToClipboard(text)) toast.success(ok)
-  else toast.error(i18n.t('common.copyFailed'))
+type Review = { text: string } | { body: DebugAskBody; engine: 'claude' | 'codex' | null }
+
+function DiagnosticReview({ review, onClose, onRun }: {
+  review: Review
+  onClose: () => void
+  onRun: (body: DebugAskBody) => void
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const [edited, setEdited] = useState<string>()
+  const [reviewed, setReviewed] = useState(false)
+  const body = 'body' in review ? review.body : null
+  const engine = 'engine' in review ? review.engine : null
+  // Each review gets a fresh preview; don't put free-text notes in a query key.
+  const reviewId = useId()
+  const prompt = useQuery({
+    queryKey: ['debug', 'prompt', reviewId],
+    queryFn: () => debugApi.prompt(body!),
+    enabled: body !== null,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+  const text = edited ?? ('text' in review ? review.text : prompt.data?.prompt ?? '')
+
+  async function confirm(): Promise<void> {
+    if (engine && body) {
+      onRun({ ...body, engine })
+    } else if (await copyToClipboard(text)) {
+      toast.success(t('debug.copied'))
+    } else {
+      toast.error(t('common.copyFailed'))
+      return
+    }
+    onClose()
+  }
+
+  return (
+    <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-w-2xl overflow-y-auto">
+        <DialogHeader className="pe-14">
+          <DialogTitle>{t('debug.review.title')}</DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed">
+            {engine ? t('debug.review.runHint', { engine }) : t('debug.review.copyHint')}
+          </DialogDescription>
+        </DialogHeader>
+        {body && prompt.isError ? (
+          <div className="flex items-center justify-between gap-3 p-4">
+            <p role="alert">{apiErrorMessage(prompt.error)}</p>
+            <Button variant="outline" onClick={() => void prompt.refetch()}>{t('common.retry')}</Button>
+          </div>
+        ) : body && prompt.isPending ? (
+          <p role="status" className="p-4">{t('debug.loading')}</p>
+        ) : (
+          <div className="space-y-3 p-4">
+            <textarea
+              aria-label={t('debug.review.content')}
+              dir="ltr"
+              spellCheck={false}
+              readOnly={!!engine}
+              className={`h-[40dvh] w-full resize-y rounded-lg border border-border bg-background p-3 ${mono}`}
+              value={text}
+              onChange={(event) => { setEdited(event.target.value); setReviewed(false) }}
+            />
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />
+              {t('debug.review.checked')}
+            </label>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+              <Button disabled={!reviewed || !text.trim()} onClick={() => void confirm()}>
+                {engine ? t('debug.review.run', { engine }) : t('debug.copy')}
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </DialogRoot>
+  )
 }
 
 // ── AI helpers ───────────────────────────────────────────────────────────────
@@ -91,11 +165,10 @@ interface Ai {
   running: boolean
   start: (body: DebugAskBody) => void
   clear: () => void
-  copyPrompt: (body: DebugAskBody) => Promise<void>
+  review: (item: Review) => void
 }
 
-function useAi(): Ai {
-  const { t } = useTranslation()
+function useAi(review: Ai['review']): Ai {
   const engines = useQuery({ queryKey: ['debug', 'ai'], queryFn: debugApi.ai, staleTime: 60_000 })
   const [jobId, setJobId] = useState<string | null>(null)
   const [picked, setEngine] = useState<'claude' | 'codex' | null>(null)
@@ -112,14 +185,6 @@ function useAi(): Ai {
     enabled: jobId !== null,
     refetchInterval: (q) => (q.state.data?.status === 'running' || !q.state.data ? 3000 : false),
   })
-  const copyPrompt = async (body: DebugAskBody): Promise<void> => {
-    try {
-      const { prompt } = await debugApi.prompt(body)
-      await copy(prompt, t('debug.ai.copied'))
-    } catch (e) {
-      toast.error(apiErrorMessage(e))
-    }
-  }
   const current = jobId ? (job.data ?? null) : null
   return {
     engines: available,
@@ -128,9 +193,9 @@ function useAi(): Ai {
     setEngine,
     job: current,
     running: start.isPending || (jobId !== null && current?.status !== 'done' && current?.status !== 'failed'),
-    start: (body) => start.mutate({ ...body, engine }),
+    start: (body) => start.mutate(body),
     clear: () => setJobId(null),
-    copyPrompt,
+    review,
   }
 }
 
@@ -144,7 +209,7 @@ function AiButtons({ ai, body, compact }: { ai: Ai; body: DebugAskBody; compact?
         size={compact ? 'xs' : 'sm'}
         disabled={!available || ai.running}
         title={available ? t('debug.ai.askHint', { engine: ai.engine }) : t('debug.ai.noEngine')}
-        onClick={() => ai.start(body)}
+        onClick={() => ai.review({ body, engine: ai.engine })}
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Bot className="h-3.5 w-3.5" aria-hidden />}
         {busy ? t('debug.ai.thinking') : t('debug.ai.ask')}
@@ -162,7 +227,7 @@ function AiButtons({ ai, body, compact }: { ai: Ai; body: DebugAskBody; compact?
           ))}
         </select>
       ) : null}
-      <Button size={compact ? 'xs' : 'sm'} variant="outline" onClick={() => void ai.copyPrompt(body)}>
+      <Button size={compact ? 'xs' : 'sm'} variant="outline" onClick={() => ai.review({ body, engine: null })}>
         <ClipboardCopy className="h-3.5 w-3.5" aria-hidden />
         {t('debug.ai.copy')}
       </Button>
@@ -202,9 +267,9 @@ function DiagnosisPanel({ ai }: { ai: Ai }): React.JSX.Element | null {
         </h2>
         <div className="ms-auto flex gap-2">
           {job.output ? (
-            <Button size="xs" variant="outline" onClick={() => void copy(job.output ?? '', t('debug.copied'))}>
+            <Button size="xs" variant="outline" onClick={() => ai.review({ text: job.output ?? '' })}>
               <ClipboardCopy className="h-3.5 w-3.5" aria-hidden />
-              {t('debug.copy')}
+              {t('debug.review.copy')}
             </Button>
           ) : null}
           {job.status !== 'running' ? (
@@ -480,7 +545,7 @@ function IssueRow({ issue, ai }: { issue: DebugIssue; ai: Ai }): React.JSX.Eleme
           </pre>
           <div className="flex flex-wrap gap-2">
             <AiButtons ai={ai} body={{ issue_id: issue.id }} compact />
-            <Button size="xs" variant="ghost" onClick={() => void copy(JSON.stringify(issue.sample, null, 2), t('debug.copied'))}>
+            <Button size="xs" variant="ghost" onClick={() => ai.review({ text: JSON.stringify(issue.sample, null, 2) })}>
               {t('debug.issues.copyRaw')}
             </Button>
           </div>
@@ -524,7 +589,7 @@ function logLine(e: DebugLogEntry): string {
   return `${e.ts ?? ''} ${e.level} ${e.logger}: ${e.msg}${extra ? `  ${extra}` : ''}${e.exc ? `\n${e.exc}` : ''}`
 }
 
-function LogsTab(): React.JSX.Element {
+function LogsTab({ review }: { review: Ai['review'] }): React.JSX.Element {
   const { t } = useTranslation()
   const [source, setSource] = useState<DebugLogSource>('app')
   const [level, setLevel] = useState('INFO')
@@ -580,7 +645,7 @@ function LogsTab(): React.JSX.Element {
           {live ? <Pause className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
           {live ? t('debug.logs.live') : t('debug.logs.paused')}
         </Button>
-        <Button size="sm" variant="outline" onClick={() => void copy(text, t('debug.copied'))}>
+        <Button size="sm" variant="outline" disabled={!text} onClick={() => review({ text })}>
           <ClipboardCopy className="h-3.5 w-3.5" aria-hidden />
           {t('debug.logs.copyVisible')}
         </Button>
@@ -665,7 +730,8 @@ function RequestsTab(): React.JSX.Element {
 export function DebugConsolePage(): React.JSX.Element {
   const { t } = useTranslation()
   const [tab, setTab] = useState('health')
-  const ai = useAi()
+  const [review, setReview] = useState<Review | null>(null)
+  const ai = useAi(setReview)
   const issues = useQuery({ queryKey: ['debug', 'issues'], queryFn: debugApi.issues, refetchInterval: 30_000 })
   const errCount = (issues.data ?? []).filter((i) => i.level === 'ERROR' || i.level === 'CRITICAL').length
 
@@ -679,6 +745,7 @@ export function DebugConsolePage(): React.JSX.Element {
             <p className="text-[0.9em] text-muted-foreground">{t('debug.subtitle')}</p>
           </div>
         </header>
+        {review && <DiagnosticReview review={review} onClose={() => setReview(null)} onRun={ai.start} />}
         <DiagnosisPanel ai={ai} />
         <Tabs value={tab} onValueChange={setTab} className="min-w-0">
           <TabsList className="flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -692,7 +759,7 @@ export function DebugConsolePage(): React.JSX.Element {
           </TabsList>
           <TabsContent value="health" className="min-w-0 pt-4"><HealthTab ai={ai} /></TabsContent>
           <TabsContent value="issues" className="min-w-0 pt-4"><IssuesTab ai={ai} /></TabsContent>
-          <TabsContent value="logs" className="min-w-0 pt-4"><LogsTab /></TabsContent>
+          <TabsContent value="logs" className="min-w-0 pt-4"><LogsTab review={setReview} /></TabsContent>
           <TabsContent value="requests" className="min-w-0 pt-4"><RequestsTab /></TabsContent>
         </Tabs>
       </div>

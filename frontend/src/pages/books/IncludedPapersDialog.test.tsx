@@ -13,6 +13,10 @@ import ar from '@/locales/ar.json'
 import { IncludedPapersDialog } from './IncludedPapersDialog'
 
 const language = vi.hoisted(() => ({ current: 'en' }))
+const rights = vi.hoisted(() => ({ stage: true }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap !== 'documents.generate' || rights.stage }),
+}))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown> & { defaultValue?: string }) => {
@@ -87,9 +91,28 @@ function wrapper({ children }: { children: ReactNode }): React.JSX.Element {
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  rights.stage = true
+})
 
 describe('IncludedPapersDialog', () => {
+  it('allows reordering existing papers without exposing staging or replacement', async () => {
+    rights.stage = false
+    const a = { ...embedded, embedded_in_signed_base: false, original_name: 'first.pdf' }
+    const b = { ...a, id: '22222222-2222-2222-2222-222222222222', original_name: 'second.pdf' }
+    const preview = vi.spyOn(api, 'previewIncludedPapers').mockResolvedValue({
+      revision: 3, fixed_page_count: 2, total_page_count: 6, papers: [b, a], pdf_base64: 'JVBERi0=',
+    })
+    render(<IncludedPapersDialog open onOpenChange={vi.fn()} book={{ ...book, included_papers: [a, b] }} currentPdfUrl="/current.pdf" />, { wrapper })
+    expect(document.querySelector('input[type=file]')).toBeNull()
+    expect(screen.queryByRole('button', { name: en.application.attachments.fromRecords })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Replace/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Move second.pdf up' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Review PDF' }))
+    expect(preview).toHaveBeenCalledWith(9, { revision: 3, items: [{ id: b.id }, { id: a.id }] })
+  })
+
   it.each([
     { width: 1440, lang: 'en', source: 'record_document' },
     { width: 390, lang: 'en', source: 'record_attachment' },

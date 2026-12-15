@@ -764,7 +764,11 @@ export function useTimesheetDownload(): {
         onBlocked(args, Array.isArray(blocking) ? blocking.length : 1)
         return
       }
-      toast.error(apiErrorMessage(err), { id: toastId })
+      // TIMESHEET_CHANGED: the month kept changing while its workbook rendered; nothing was sealed.
+      toast.error(
+        apiErrorMessage(err, (code) => (code === 'TIMESHEET_CHANGED' ? 'timesheet.release.changed' : null)),
+        { id: toastId },
+      )
     },
   })
   return {

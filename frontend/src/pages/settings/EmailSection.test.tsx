@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ApiModule from '@/lib/api'
 import { api } from '@/lib/api'
+import { toast } from '@/lib/toast'
 import { useIdentity } from '@/lib/useIdentity'
 import { EmailSection } from './EmailSection'
 
@@ -30,7 +31,7 @@ vi.mock('@/lib/useIdentity', () => ({
   useIdentity: vi.fn(),
 }))
 vi.mock('@/lib/toast', () => ({
-  toast: Object.assign(vi.fn(), { loading: vi.fn(() => 'pending-email'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn() }),
+  toast: Object.assign(vi.fn(), { loading: vi.fn(() => 'pending-email'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() }),
 }))
 vi.mock('./SignatureSection', () => ({ SignatureSection: () => null }))
 vi.mock('@/pages/application/EmployeePicker', () => ({ EmployeePicker: () => <div data-testid="employee-picker" /> }))
@@ -51,6 +52,11 @@ const ACCOUNT = {
   enabled: true,
   sync_interval_minutes: 5,
   linked_employee_id: 'G-1234',
+  id: 1,
+  has_password: true,
+  last_synced_at: null,
+  last_sync_count: 0,
+  last_sync_error: null,
 }
 
 function renderSection(): void {
@@ -154,5 +160,57 @@ describe('EmailSection account form', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
     expect(field).toHaveValue('Next Drafts')
+  })
+
+  it('holds Test connection and Sync now until edits are saved, since both use the saved account', async () => {
+    renderSection()
+    const field = await screen.findByLabelText('Drafts folder')
+    await waitFor(() => expect(field).toHaveValue('Entwürfe'))
+    const test = screen.getByRole('button', { name: /Test connection/ })
+    const sync = screen.getByRole('button', { name: /Sync now/ })
+    expect(test).toBeEnabled()
+    expect(sync).toBeEnabled()
+
+    await userEvent.type(screen.getByLabelText('New password'), 'rotated-secret')
+    expect(test).toBeDisabled()
+    expect(sync).toBeDisabled()
+    expect(test).toHaveAccessibleDescription(/unsaved changes/)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(test).toBeEnabled())
+    expect(sync).toBeEnabled()
+    expect(screen.getByLabelText('New password')).toHaveValue('')
+  })
+
+  it('reports a sync that failed some folders as a warning, not a success', async () => {
+    vi.mocked(api.syncEmail).mockResolvedValue({
+      imported: 2,
+      skipped_duplicate: 1,
+      errors: ['Sent: NO mailbox unavailable'],
+      last_synced_at: '2026-12-12T08:00:00',
+    } as never)
+    renderSection()
+    const sync = await screen.findByRole('button', { name: /Sync now/ })
+    await waitFor(() => expect(sync).toBeEnabled())
+
+    await userEvent.click(sync)
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledTimes(1))
+    expect(toast.warning).toHaveBeenCalledWith('Sync finished with problems', {
+      id: 'pending-email',
+      description: 'Imported 2, skipped 1',
+    })
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('does not offer to save defaults over a mailbox that failed to load', async () => {
+    vi.mocked(api.getEmailAccount).mockRejectedValue(new Error('offline'))
+    renderSection()
+
+    await screen.findByText(/could not be loaded/)
+    await userEvent.type(screen.getByRole('textbox', { name: /Email address/ }), 'office@example.com')
+    await userEvent.type(screen.getByRole('textbox', { name: /IMAP username/ }), 'office@example.com')
+    await userEvent.type(screen.getByLabelText(/^Password/), 'secret')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 })

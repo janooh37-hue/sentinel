@@ -48,7 +48,7 @@ const ApprovedViolationPreview = lazy(() =>
 )
 
 interface ApprovedViolationUploadProps {
-  onSaved: (result: ApprovedViolationImportRead) => void
+  onSaved: (result: ApprovedViolationImportRead, reportMonth: string) => void
   onSaveBusyChange?: (busy: boolean) => void
 }
 
@@ -132,7 +132,8 @@ export function ApprovedViolationUpload({
       setCommitBusy(false)
       void queryClient.invalidateQueries({ queryKey: ['books'] })
       void queryClient.invalidateQueries({ queryKey: ['books', 'facets'] })
-      onSaved(result)
+      void queryClient.invalidateQueries({ queryKey: ['inmate-register'] })
+      onSaved(result, reportDate.slice(0, 7))
     },
     onError: (mutationError) => {
       setCommitBusy(false)
@@ -360,7 +361,7 @@ export function ApprovedViolationUpload({
                 }
               }}
             >
-              <div className="border-s-4 border-s-primary ps-3">
+              <div className="border-b pb-3">
                 <div className="flex items-start gap-2 text-sm font-semibold text-foreground">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
                   {t('application.approvedViolation.approvedNotice')}
@@ -396,6 +397,7 @@ export function ApprovedViolationUpload({
                   id="approved-violation-report-date"
                   ref={dateRef}
                   type="date"
+                  dir="ltr"
                   value={reportDate}
                   aria-invalid={Boolean(fieldErrors.reportDate)}
                   aria-describedby={

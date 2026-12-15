@@ -25,6 +25,7 @@ import { AuthProvider } from '@/lib/AuthProvider'
 import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
+import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useHomeScreenIconNotice } from '@/lib/useHomeScreenIconNotice'
 import { useIsMobile } from '@/lib/useIsMobile'
@@ -45,6 +46,7 @@ import {
   loadCompanyStatsPage,
   loadDashboardPage,
   loadDutyLocationsPage,
+  loadFridayDutyPage,
   loadEmployeeDetailPage,
   loadEmployeeEditPage,
   loadDebugConsolePage,
@@ -148,6 +150,7 @@ const DebugConsolePage = lazy(loadDebugConsolePage)
 const ExpiryPage = lazy(loadExpiryPage)
 const IntakePage = lazy(loadIntakePage)
 const DutyLocationsPage = lazy(loadDutyLocationsPage)
+const FridayDutyPage = lazy(loadFridayDutyPage)
 const ScanInboxPage = lazy(loadScanInboxPage)
 const SendToGroupPage = lazy(loadSendToGroupPage)
 const ScanBackPage = lazy(loadScanBackPage)
@@ -240,6 +243,9 @@ function Shell(): React.JSX.Element {
   const normalizedPath = location.pathname.replace(/\/+$/, '') || '/'
   const waitingForScopedCapabilities = role === 'fleet_reporter' && capabilitiesLoading
   const routeAllowed = role === null || scopedRouteAllowed(role, normalizedPath, has)
+  // Prefer the document gate on both URLs so a trip through the catalog keeps form drafts.
+  const rosterOnlyCatalog = !scoped && normalizedPath === '/services' && has(FRIDAY_DUTY_MANAGE_CAP)
+    && !(has('documents.generate') && has('books.view'))
 
   // Fleet receives decision push without opening the closed counts/SSE routes.
   useNotificationStream(status === 'authed' && !scoped, {
@@ -412,14 +418,28 @@ function Shell(): React.JSX.Element {
               <Route
                 path="/services/:slug?"
                 element={
-                  <RequireCapability cap="documents.generate">
-                    <RequireCapability cap="books.view">
+                  rosterOnlyCatalog ? (
+                    <RequireCapability cap={FRIDAY_DUTY_MANAGE_CAP}>
                       <ApplicationPage />
                     </RequireCapability>
-                  </RequireCapability>
+                  ) : (
+                    <RequireCapability cap="documents.generate">
+                      <RequireCapability cap="books.view">
+                        <ApplicationPage />
+                      </RequireCapability>
+                    </RequireCapability>
+                  )
                 }
               />
               <Route path="/application" element={<LegacyApplicationRedirect />} />
+              <Route
+                path="/friday-duty"
+                element={
+                  <RequireCapability cap={FRIDAY_DUTY_MANAGE_CAP}>
+                    <FridayDutyPage />
+                  </RequireCapability>
+                }
+              />
               <Route
                 path="/books"
                 element={

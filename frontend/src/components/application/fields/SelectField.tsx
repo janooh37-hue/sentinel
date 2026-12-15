@@ -58,7 +58,7 @@ export function SelectField({
             value={(field.value as string) || undefined}
             onValueChange={field.onChange}
           >
-            <SelectTrigger id={name}>
+            <SelectTrigger id={name} aria-required={required} aria-invalid={!!error} aria-describedby={error ? `${name}-error` : undefined}>
               <SelectValue placeholder={t('application.noSelection')} />
             </SelectTrigger>
             <SelectContent>
@@ -72,7 +72,7 @@ export function SelectField({
         )}
       />
       {error && (
-        <span role="alert" className="text-xs text-destructive">
+        <span id={`${name}-error`} role="alert" className="text-xs text-destructive-text">
           {error}
         </span>
       )}

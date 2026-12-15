@@ -787,7 +787,7 @@ describe('PermissionsPage Mirror editor', () => {
     const requestStrip = (await screen.findByText('Requested access')).parentElement?.parentElement
     expect(requestStrip).not.toBeNull()
     expect(within(requestStrip!).getByText('View employees')).toBeVisible()
-    await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Grant permanently' }))
     await waitFor(() =>
       expect(api.decidePermissionRequest).toHaveBeenCalledWith(90, {
         decision: 'permanent',
@@ -868,7 +868,7 @@ describe('PermissionsPage Mirror editor', () => {
     })
     const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Grant permanently' }))
     await userEvent.click(screen.getByRole('button', { name: /Second User/ }))
     await waitFor(() => expect(api.getUserPermissions).toHaveBeenCalledWith(secondOperator.id))
 

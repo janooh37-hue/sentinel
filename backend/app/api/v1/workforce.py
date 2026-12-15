@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, TypeVar
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, Query, Response, status
+from fastapi import APIRouter, Depends, Header, Path, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_capability
@@ -46,6 +46,8 @@ from app.schemas.workforce import (
     EmployeeAttendanceRangeRead,
     EvaluationQueueRead,
     IntegrationStatusRead,
+    OfficeHolidayCalendarRead,
+    OfficeHolidayCalendarWrite,
     ProviderPersonMappingWrite,
     ProviderPersonRead,
     RosterRowRead,
@@ -70,6 +72,7 @@ from app.services import (
     attendance_correction_service,
     attendance_history_service,
     attendance_sync_service,
+    office_holidays,
     perm_service,
     scheduler_service,
     settings_service,
@@ -149,12 +152,6 @@ def _cursor_page[T](
 
 def _set_etag(response: Response, tag: str) -> None:
     response.headers["ETag"] = tag
-
-
-def _is_own_employee(user: User, employee_id: str) -> bool:
-    """Whether this caller is asking about their own linked employee record."""
-    linked = (user.employee_id or "").strip()
-    return bool(linked) and linked == employee_id
 
 
 def _require_management(db: Session, user: User) -> None:
@@ -307,6 +304,39 @@ def get_dashboard_coverage(
         cursor=cursor,
     )
     return {"items": items, "next_cursor": next_cursor}
+
+
+@router.get("/office-holidays/{year}", response_model=OfficeHolidayCalendarRead)
+def get_office_holidays(
+    year: Annotated[int, Path(ge=2025, le=2099)],
+    response: Response,
+    user: Annotated[User, Depends(require_capability("workforce.policy.manage"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> OfficeHolidayCalendarRead:
+    workforce_access_service.require_organization(
+        _scope(db, user), message="Organization scope is required to manage office holidays."
+    )
+    calendar = office_holidays.calendar_for_year(db, year)
+    _set_etag(response, office_holidays.calendar_etag(calendar))
+    return calendar
+
+
+@router.put("/office-holidays/{year}", response_model=OfficeHolidayCalendarRead)
+def update_office_holidays(
+    year: Annotated[int, Path(ge=2025, le=2099)],
+    body: OfficeHolidayCalendarWrite,
+    response: Response,
+    user: Annotated[User, Depends(require_capability("workforce.policy.manage"))],
+    db: Annotated[Session, Depends(get_db)],
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+) -> OfficeHolidayCalendarRead:
+    workforce_access_service.require_organization(
+        _scope(db, user), message="Organization scope is required to manage office holidays."
+    )
+    workforce_schedule_service.acquire_schedule_write_lock(db)
+    calendar = office_holidays.update_calendar(db, year, body, if_match, actor=user.email)
+    _set_etag(response, office_holidays.calendar_etag(calendar))
+    return calendar
 
 
 @router.get("/access/me", response_model=WorkforceAccessRead)
@@ -589,21 +619,9 @@ def get_employee_attendance(
     )
 
 
-def get_attendance_provider() -> AttendanceProvider:
-    """The configured provider, as an overridable dependency.
-
-    A route that resolved this itself would reach the vendor from a test run, and
-    a caller could not substitute a double. Injection keeps the network at the
-    edge where it can be replaced.
-    """
-    provider = scheduler_service._resolve_verified_attendance_provider()
-    if provider is None:
-        raise AppError(
-            "PROVIDER_UNAVAILABLE",
-            "Attendance provider is not configured.",
-            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
-        )
-    return provider
+def get_attendance_provider() -> AttendanceProvider | None:
+    """An offline provider does not prevent reading verified synced evidence."""
+    return scheduler_service._resolve_verified_attendance_provider()
 
 
 @router.get(
@@ -616,46 +634,20 @@ def get_employee_attendance_history(
     to_date: date,
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-    provider: Annotated[AttendanceProvider, Depends(get_attendance_provider)],
+    provider: Annotated[AttendanceProvider | None, Depends(get_attendance_provider)],
+    detail: bool = False,
 ) -> dict[str, Any]:
-    """One employee's punch history, read from the provider on request.
-
-    The provider owns years the roster does not cover, so this answers "when was
-    this person seen" without importing anything and without pretending the days
-    before the schedule existed can be judged. Same two doors as
-    ``get_employee_attendance``, plus the caller's resolved scope.
-    """
-    if not (
-        _is_own_employee(user, employee_id)
-        and perm_service.has_capability(db, user, "workforce.self.view")
-    ):
-        for capability in ("workforce.people.view", "workforce.attendance.review"):
-            if not perm_service.has_capability(db, user, capability):
-                raise AppError(
-                    "FORBIDDEN",
-                    "Capability required.",
-                    http_status=status.HTTP_403_FORBIDDEN,
-                )
-    try:
-        return attendance_history_service.employee_punch_history(
-            db,
-            scope=_scope(db, user),
-            employee_id=employee_id,
-            from_date=from_date,
-            to_date=to_date,
-            provider=provider,
-            zone=ZoneInfo(get_settings().biotime_time_zone),
-        )
-    except AppError:
-        raise
-    except Exception as exc:
-        # Never surface vendor response text: it can carry personal data and the
-        # configured provider URL.
-        raise AppError(
-            "PROVIDER_UNAVAILABLE",
-            "The attendance provider could not be read.",
-            http_status=status.HTTP_502_BAD_GATEWAY,
-        ) from exc
+    """Calendar sightings, optionally including each scan. No shift verdicts."""
+    return attendance_history_service.employee_punch_history(
+        db,
+        scope=workforce_access_service.employee_attendance_reader_scope(db, user, employee_id),
+        employee_id=employee_id,
+        from_date=from_date,
+        to_date=to_date,
+        provider=provider,
+        zone=ZoneInfo(get_settings().biotime_time_zone),
+        detail=detail,
+    )
 
 
 @router.get("/attendance/cases/{case_id}", response_model=AttendanceCaseRead)

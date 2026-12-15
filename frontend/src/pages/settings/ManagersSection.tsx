@@ -231,7 +231,10 @@ function ManagerSignatureEditor({ managerId }: { managerId: number }): React.JSX
       await api.uploadManagerSignature(managerId, await dataUrlToBlob(dataUrl))
       setReplacing(false)
       invalidateSignatures(qc)
-    } catch (e) { toast.error(apiErrorMessage(e)) }
+    } catch (e) {
+      toast.error(apiErrorMessage(e))
+      throw e
+    }
   }
   const remove = async (): Promise<void> => {
     try {
@@ -255,7 +258,7 @@ function ManagerSignatureEditor({ managerId }: { managerId: number }): React.JSX
           </button>
         </div>
       ) : (
-        <SignatureDrawPanel showSaveToProfile={false} onUse={(d) => void save(d)}
+        <SignatureDrawPanel showSaveToProfile={false} onUse={(d) => save(d)}
           onCancel={data?.dataUrl ? () => setReplacing(false) : undefined} />
       )}
     </div>

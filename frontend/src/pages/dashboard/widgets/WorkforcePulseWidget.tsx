@@ -2,12 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { WidgetFrame, WIDGET_SUPPORT } from '@/components/dashboard/WidgetFrame'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { workforceAccessOptions, workforceSnapshotOptions } from '@/lib/workforceGlance'
+import { durationText } from '@/pages/employees/attendance/attendanceModel'
 import { AttendanceStatusDot } from '@/pages/employees/attendance/AttendanceStatusDot'
-import { attendanceStatusLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
+import { attendanceReasonLabel, attendanceStatusLabel, holidayLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import { useDashboardRuntime } from './dashboardWidgetContext'
 import { derivePulseState, selfAttendance, type PulseState } from './workforcePulseState'
 import type { WidgetProps } from './types'
@@ -40,6 +42,7 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
   const snapshotQuery = useQuery({
     ...workforceSnapshotOptions(),
     enabled: canRequestSnapshot,
+    refetchInterval: (query) => query.state.data?.snapshot.self?.presence_state === 'on_duty' ? 60_000 : false,
     select: ({ snapshot }) => snapshot,
   })
   const state: PulseState | null = !capabilitiesLoading && (!canView || accessQuery.data?.workforce_access_tier === 'none')
@@ -50,6 +53,7 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
   const loading = capabilitiesLoading || (!state && !accessQuery.isError && !snapshotQuery.isError)
   const unknown = t('dashboard.workforcePulse.self.presence.unknown')
   const self = state?.kind === 'self' ? selfAttendance(state.snapshot) : null
+  const holiday = holidayLabel(t, i18n.language, snapshotQuery.data?.self?.holiday_name)
   const selfLabel = self?.state === 'off' ? t('attendance.state.off')
     : self ? attendanceStatusLabel(t, self.state, { onSite: self.onSite, hasOut: !!self.out, leaveLabel: self.leaveLabel, corrected: self.corrected }) : unknown
   let message: { title: string; detail: string } | undefined
@@ -67,10 +71,7 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
   return (
     <WidgetFrame title={t('dashboard.widgets.workforce_pulse.title')}>
       {accessQuery.isError || snapshotQuery.isError ? (
-        <div className="flex min-h-0 flex-col gap-2" role="alert">
-          <p className="text-[0.75em] text-muted-foreground">{t('common.loadError')}</p>
-          <button type="button" className={actionClass} onClick={() => void (accessQuery.isError ? accessQuery.refetch() : snapshotQuery.refetch())}>{t('common.retry')}</button>
-        </div>
+        <DashboardAlert compact message={t('common.loadError')} onRetry={() => accessQuery.isError ? accessQuery.refetch() : snapshotQuery.refetch()} />
       ) : loading ? (
         <div className="space-y-2" aria-label={t('common.loading')}>
           <Skeleton className="h-7 w-1/2" />
@@ -117,16 +118,26 @@ export function WorkforcePulseWidget({ tier }: WidgetProps): React.JSX.Element {
             {self && <AttendanceStatusDot state={self.state} onSite={self.onSite} corrected={self.corrected} />}
             <span className="min-w-0">{state.snapshot.self?.presence_state === 'unknown' || !state.snapshot.self?.presence_state ? unknown : selfLabel}</span>
           </p>
-          <p className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t([
+          <p className={`${WIDGET_SUPPORT} wrap-anywhere text-muted-foreground`}>{attendanceReasonLabel(t([
             `dashboard.workforcePulse.reasons.${state.snapshot.self?.reason_code?.toLowerCase()}`,
             `dashboard.widgets.workforce_pulse.reasons.${state.snapshot.self?.reason_code?.toLowerCase()}`,
             `attendance.review.reasons.${state.snapshot.self?.reason_code?.toLowerCase()}`,
             'dashboard.widgets.workforce_pulse.reasonUnknown',
-          ])}</p>
-          <dl className="grid grid-cols-2 gap-2 sm:gap-3">
+          ]), state.snapshot.self?.reason_code, holiday)}</p>
+          <dl className="grid grid-cols-3 gap-2 sm:gap-3">
             <div className="min-w-0"><dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('dashboard.workforcePulse.self.punchIn')}</dt><dd className="font-mono text-[1.1em] font-semibold tabular-nums"><bdi dir="ltr">{formatShiftTime(self?.in, i18n.language, state.snapshot.timezone)}</bdi></dd></div>
             <div className="min-w-0"><dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('dashboard.workforcePulse.self.punchOut')}</dt><dd className="font-mono text-[1.1em] font-semibold tabular-nums"><bdi dir="ltr">{formatShiftTime(self?.out, i18n.language, state.snapshot.timezone)}</bdi></dd></div>
+            <div className="min-w-0">
+              <dt className={`${WIDGET_SUPPORT} text-muted-foreground`}>{t('attendance.hours.total')}</dt>
+              <dd className="font-mono text-[1.1em] font-semibold tabular-nums">
+                <bdi dir="ltr">{durationText(self?.total.minutes ?? null)}</bdi>
+                {self?.total.live && <span className={`${WIDGET_SUPPORT} block font-sans`}>{t('attendance.hours.live')}</span>}
+              </dd>
+            </div>
           </dl>
+          {self?.out && (state.snapshot.self?.early_exit_minutes ?? 0) > 0 && (
+            <p className={`${WIDGET_SUPPORT} text-warning`}>{t('attendance.hours.early', { minutes: state.snapshot.self?.early_exit_minutes })}</p>
+          )}
           {tier !== 'glance' && (
             <p className={`${WIDGET_SUPPORT} mt-1 text-muted-foreground`}>
               {t('dashboard.workforcePulse.self.schedule')}{' '}

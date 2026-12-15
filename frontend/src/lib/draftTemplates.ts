@@ -25,14 +25,16 @@ const FORM_LABELS: Record<string, string> = {
   'Salary Deduction Form': 'deduction',
 }
 
-export function useDraftVariants(): DraftVariant[] {
+export function useDraftVariants(enabled = true): DraftVariant[] {
   const { t } = useTranslation()
   const classifications = useQuery({
     queryKey: ['books', 'classifications'],
     queryFn: api.listBookClassifications,
     staleTime: Infinity,
+    enabled,
   })
-  const templates = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates, staleTime: Infinity })
+  const templates = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates, staleTime: Infinity, enabled })
+  if (!enabled) return []
   const label = (key: string) => ({
     en: t(`msgTemplates.drafts.${key}`, { lng: 'en' }),
     ar: t(`msgTemplates.drafts.${key}`, { lng: 'ar' }),

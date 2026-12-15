@@ -27,6 +27,7 @@ vi.mock('@/lib/api', async (orig) => {
       ...real.api,
       getBook: vi.fn(),
       getBookThread: vi.fn().mockResolvedValue([]),
+      addBookAttachment: vi.fn(),
       getBookVersionFields: vi.fn().mockResolvedValue({ fields: {} }),
       getEmployee: vi.fn().mockResolvedValue({ name_en: 'SAEED', name_ar: 'سعيد' }),
       listBookAnnotations: vi.fn().mockResolvedValue([]),
@@ -167,8 +168,62 @@ describe('BookRecordPage — header', () => {
     authUser.scoped_role = null
     mockHas.mockImplementation(() => false)
     vi.mocked(api.getBook).mockReset()
+    vi.mocked(api.addBookAttachment).mockClear()
     vi.mocked(api.markBookSeen).mockReset().mockResolvedValue(undefined)
     vi.mocked(api.getDecisionNotices).mockReset().mockResolvedValue({ items: [], total: 0 })
+  })
+
+  it.each([false, true])('places supporting pages and Word revision with the paper controls (phone: %s)', async (mobile) => {
+    viewport.mobile = mobile
+    mockHas.mockImplementation(cap => ['books.edit', 'documents.generate'].includes(cap))
+    const base = fixture() as ApiModule.BookRead
+    vi.mocked(api.getBook).mockResolvedValue({
+      ...base, approval_state: 'pending', original_creator_user_id: 7,
+      versions: base.versions!.map(v => ({ ...v, docx_url: '/900.docx', approval_steps: [] })),
+    })
+    renderRecord()
+    const word = await screen.findByRole('button', { name: 'Edit in Word' })
+    expect(word).toHaveAccessibleDescription(/new version/)
+    if (mobile) {
+      expect(word).toBeDisabled()
+      expect(word).toHaveAccessibleDescription(/needs a PC/)
+    } else expect(word).toBeEnabled()
+    expect(screen.queryByLabelText('File a returned scan')).toBeNull()
+    const add = screen.getByRole('button', { name: 'Add pages to PDF' })
+    expect(add).toHaveAccessibleDescription(/part of this PDF/)
+    // Desktop: in the desk toolbar, not loose above the page. Phone has no toolbar.
+    const toolbar = document.querySelector('[data-desk-toolbar]')
+    expect(toolbar?.contains(word)).toBe(!mobile)
+    expect(toolbar?.contains(add)).toBe(!mobile)
+    await userEvent.click(add)
+    expect(await screen.findByRole('dialog', { name: /Included papers/ })).toBeVisible()
+  })
+
+  it.each([
+    { mobile: false, state: 'none', signed: false },
+    { mobile: true, state: 'pending', signed: true },
+    { mobile: false, state: 'awaiting_scan', signed: true },
+  ])('files $state scans without assuming a signature (phone: $mobile)', async ({ mobile, state, signed }) => {
+    viewport.mobile = mobile
+    mockHas.mockImplementation(cap => ['books.edit', 'documents.scan'].includes(cap))
+    vi.mocked(api.getBook).mockResolvedValue(fixture({ approval_state: state }) as never)
+    renderRecord()
+    const file = new File(['scan'], 'returned.pdf', { type: 'application/pdf' })
+    const awaiting = state === 'awaiting_scan'
+    const input = await screen.findByLabelText(awaiting ? 'Upload signed copy' : 'File a returned scan', { selector: 'input' })
+    if (!awaiting) {
+      await userEvent.click(screen.getByRole('button', { name: mobile ? 'More' : 'Tools' }))
+      await userEvent.click(await screen.findByText('File a returned scan'))
+    }
+    await userEvent.upload(input, file)
+    if (!awaiting) {
+      const choice = await screen.findByRole('dialog', { name: /How should this scan be filed/ })
+      expect(choice).toHaveTextContent(/marks .* as approved/)
+      expect(api.addBookAttachment).not.toHaveBeenCalled()
+      await userEvent.click(within(choice).getByRole('button', { name: signed ? 'File signed copy' : 'Attach only' }))
+    }
+    await waitFor(() => expect(api.addBookAttachment).toHaveBeenCalledWith(48, file, signed))
+    expect(api.addBookAttachment).toHaveBeenCalledTimes(1)
   })
 
   it('marks a submitter decision seen once when opening its record and refreshes the decision query', async () => {

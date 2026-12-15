@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -11,12 +11,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import NotFoundError, ValidationFailedError
+from app.core.attendance_verdict import NON_ATTENDANCE_SHIFT_CODES
 from app.db.models import AuditLog
 from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluationQueue,
 )
-from app.services.attendance_policy import policy_for_case
+from app.services.attendance_policy import max_approved_match_after_minutes, policy_for_case
 
 MAX_QUEUE_WINDOW = timedelta(days=31)
 MAX_QUEUE_REASONS = 32
@@ -24,6 +25,9 @@ MAX_QUEUE_BATCH = 100
 MAX_ATTEMPTS = 5
 LEASE_DURATION = timedelta(minutes=5)
 _INITIAL_RETRY_DELAY = timedelta(minutes=1)
+#: Freshness candidates are read in batches of this size, so a first sync or a
+#: long catch-up never holds every employee's history in memory at once.
+FRESHNESS_BATCH_SIZE = 500
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -126,6 +130,76 @@ def enqueue_evaluation(
     return rows
 
 
+def _enqueue_crossed_cases(
+    db: Session,
+    *,
+    employee_id: str | None,
+    previous_fresh_through: datetime | None,
+    fresh_through: datetime | None,
+    now: datetime,
+) -> Iterator[list[AttendanceEvaluationQueue]]:
+    """Queue each case whose boundary newly became knowable, yielding its queue rows.
+
+    ``employee_id`` limits the work to one employee; ``None`` covers every employee.
+    """
+    if fresh_through is None:
+        return
+    current = _as_db_utc(fresh_through)
+    previous = _as_db_utc(previous_fresh_through) if previous_fresh_through is not None else None
+    if previous is not None and current <= previous:
+        return
+
+    # The latest boundary is at most end + the largest approved checkout offset.
+    # Cases outside the open lower bound cannot cross; survivors still use their
+    # own policy. Absence and activity without a policy both stop at scheduled end.
+    candidates = select(AttendanceCase).where(
+        AttendanceCase.scheduled_start_at <= current,
+        AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
+    )
+    if employee_id is not None:
+        candidates = candidates.where(AttendanceCase.employee_id == employee_id)
+    if previous is not None:
+        max_match_after = max_approved_match_after_minutes(db)
+        candidates = candidates.where(
+            AttendanceCase.scheduled_end_at > previous - timedelta(minutes=max_match_after)
+        )
+    cases = db.scalars(
+        candidates.order_by(
+            AttendanceCase.employee_id, AttendanceCase.scheduled_start_at, AttendanceCase.id
+        ).execution_options(yield_per=FRESHNESS_BATCH_SIZE)
+    )
+    for attendance_case in cases:
+        policy = policy_for_case(db, attendance_case)
+        match_after = policy.match_after_minutes if policy is not None else 0
+        starts_at = _as_db_utc(attendance_case.scheduled_start_at)
+        ends_at = _as_db_utc(attendance_case.scheduled_end_at)
+        checkout_at = ends_at + timedelta(minutes=match_after)
+        boundaries = (starts_at, ends_at, checkout_at) if match_after else (starts_at, ends_at)
+        crossed_boundary = any(
+            (previous is None or previous < boundary) and boundary <= current
+            for boundary in boundaries
+        )
+        # Without an approved policy the evaluator cannot judge attendance.
+        # Keep an occurrence that is active across the freshness
+        # interval visible to the evaluator as an explicit POLICY_MISSING
+        # result rather than silently skipping it.
+        active_without_policy = (
+            policy is None
+            and starts_at <= current
+            and ends_at > (previous if previous is not None else current)
+        )
+        if not crossed_boundary and not active_without_policy:
+            continue
+        yield enqueue_evaluation(
+            db,
+            employee_id=attendance_case.employee_id,
+            window_start_at=_as_utc(starts_at),
+            window_end_at=_as_utc(checkout_at),
+            reason_code="PUNCH_FRESHNESS_ADVANCED",
+            now=now,
+        )
+
+
 def enqueue_freshness_boundary_crossings(
     db: Session,
     *,
@@ -140,57 +214,32 @@ def enqueue_freshness_boundary_crossings(
     with events; this makes absence and checkout decisions durable rather than
     dependent on a later event arriving.
     """
-    if fresh_through is None:
-        return []
-    current = _as_db_utc(fresh_through)
-    previous = _as_db_utc(previous_fresh_through) if previous_fresh_through is not None else None
-    if previous is not None and current <= previous:
-        return []
+    crossed = _enqueue_crossed_cases(
+        db,
+        employee_id=employee_id,
+        previous_fresh_through=previous_fresh_through,
+        fresh_through=fresh_through,
+        now=now,
+    )
+    return [row for rows in crossed for row in rows]
 
-    queued: list[AttendanceEvaluationQueue] = []
-    cases = db.scalars(
-        select(AttendanceCase)
-        .where(AttendanceCase.employee_id == employee_id)
-        .order_by(AttendanceCase.scheduled_start_at, AttendanceCase.id)
-    ).all()
-    for attendance_case in cases:
-        policy = policy_for_case(db, attendance_case)
-        absence_after = policy.absence_after_minutes if policy is not None else 0
-        match_after = policy.match_after_minutes if policy is not None else 0
-        starts_at = _as_db_utc(attendance_case.scheduled_start_at)
-        ends_at = _as_db_utc(attendance_case.scheduled_end_at)
-        boundaries = (
-            starts_at,
-            starts_at + timedelta(minutes=absence_after),
-            ends_at,
-            ends_at + timedelta(minutes=match_after),
-        )
-        crossed_boundary = any(
-            (previous is None or previous < boundary) and boundary <= current
-            for boundary in boundaries
-        )
-        # Without an approved policy we cannot derive the absence/checkout
-        # boundaries.  Keep an occurrence that is active across the freshness
-        # interval visible to the evaluator as an explicit POLICY_MISSING
-        # result rather than silently skipping it.
-        active_without_policy = (
-            policy is None
-            and starts_at <= current
-            and ends_at > (previous if previous is not None else current)
-        )
-        if not crossed_boundary and not active_without_policy:
-            continue
-        queued.extend(
-            enqueue_evaluation(
-                db,
-                employee_id=employee_id,
-                window_start_at=_as_utc(starts_at),
-                window_end_at=_as_utc(ends_at) + timedelta(minutes=match_after),
-                reason_code="PUNCH_FRESHNESS_ADVANCED",
-                now=now,
-            )
-        )
-    return queued
+
+def enqueue_all_freshness_boundary_crossings(
+    db: Session,
+    *,
+    previous_fresh_through: datetime | None,
+    fresh_through: datetime | None,
+    now: datetime,
+) -> None:
+    """Queue crossed boundaries for every employee without retaining the queued rows."""
+    for _rows in _enqueue_crossed_cases(
+        db,
+        employee_id=None,
+        previous_fresh_through=previous_fresh_through,
+        fresh_through=fresh_through,
+        now=now,
+    ):
+        pass
 
 
 @dataclass(frozen=True)
@@ -376,6 +425,7 @@ __all__ = [
     "EvaluationQueueCounts",
     "EvaluationQueueDrainResult",
     "drain_evaluation_queue",
+    "enqueue_all_freshness_boundary_crossings",
     "enqueue_evaluation",
     "enqueue_freshness_boundary_crossings",
     "get_evaluation_queue_counts",

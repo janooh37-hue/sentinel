@@ -16,8 +16,6 @@ vi.mock('./useScanBack', async (orig) => ({
   useFileSignedCopy: () => ({ file: vi.fn(), busy: false }),
   useScanBackUpload: () => ({ upload: vi.fn(), busy: false }),
 }))
-const phone = vi.hoisted(() => ({ on: false }))
-vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => phone.on }))
 vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 42 }, status: 'authed' }) }))
 
 const renderDock = (path = '/books'): void => {
@@ -31,7 +29,6 @@ describe('ScanBackDock', () => {
   beforeEach(async () => {
     localStorage.clear()
     state.count = 2
-    phone.on = false
     await i18n.changeLanguage('en')
   })
 
@@ -64,28 +61,11 @@ describe('ScanBackDock', () => {
     expect(screen.queryByRole('button', { name: /to scan back/i })).not.toBeInTheDocument()
   })
 
-  // The record page's phone action dock owns the bottom edge.
-  it('steps aside on a phone record page, but not elsewhere or on desktop', () => {
-    phone.on = true
-    const { unmount } = render(
-      <MemoryRouter initialEntries={['/books/48']}><ScanBackDock /></MemoryRouter>,
-    )
+  it.each(['/books/48', '/books/approvals', '/services', '/employees/G1'])('keeps the scan target off %s, even if expanded', (path) => {
+    localStorage.setItem('scanback-dock-open', '1')
+    renderDock(path)
     expect(screen.queryByRole('button', { name: /to scan back/i })).not.toBeInTheDocument()
-    unmount()
-
-    renderDock('/books')
-    expect(screen.getByRole('button', { name: /to scan back/i })).toBeInTheDocument()
-  })
-
-  it('stays on the phone approvals page, which is not a record page', () => {
-    phone.on = true
-    renderDock('/books/approvals')
-    expect(screen.getByRole('button', { name: /to scan back/i })).toBeInTheDocument()
-  })
-
-  it('stays on the desktop record page', () => {
-    renderDock('/books/48')
-    expect(screen.getByRole('button', { name: /to scan back/i })).toBeInTheDocument()
+    expect(screen.queryByText('GS-0410')).not.toBeInTheDocument()
   })
 
   // The dock floats over whatever is in that corner (the record pane's own

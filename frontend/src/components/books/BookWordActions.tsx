@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, FilePenLine, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { toast } from '@/lib/toast'
@@ -8,12 +8,15 @@ import { toast } from '@/lib/toast'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { BookRead, WordSessionRead } from '@/lib/api'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { WordHandoffDialog } from '@/pages/books/WordHandoffDialog'
 
 interface WordActionProps {
   book: BookRead
   isMobile?: boolean
+  /** Scoped reporters have a separate own-paper gate; their DOCX URL is redacted. */
+  scopedWord?: boolean
   onFinished?: (book: BookRead) => void
 }
 
@@ -40,14 +43,34 @@ interface WordReopenButtonProps extends WordActionProps {
    *  trigger's container, so closing a dropdown does not drop the session. */
   onTriggerChange?: (trigger: WordReopenTrigger | null) => void
 }
+function useWordAccess(book: BookRead, scopedWord: boolean): boolean {
+  const { has } = useCapabilities()
+  return book.can_write && !book.voided_at && book.access_scope !== 'assigned_revision' &&
+    (book.selected_version_id == null || book.selected_version_id === book.versions?.at(-1)?.id) &&
+    (scopedWord ? has('documents.generate') && book.ref_number.startsWith('REPORT-') : has('books.edit'))
+}
+
 export function WordSessionActions({
   book,
   isMobile,
+  scopedWord = false,
   onFinished,
 }: WordActionProps): React.JSX.Element | null {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [discardOpen, setDiscardOpen] = useState(false)
+  const hintId = useId()
+  const canEdit = useWordAccess(book, scopedWord)
+  const session = book.edit_session
+  const active = canEdit && session?.state === 'active'
+  const save = useQuery({
+    queryKey: ['word-save-status', book.id, session?.created_at],
+    queryFn: () => api.getWordSaveStatus(book.id),
+    enabled: active && !session?.last_put_at,
+    refetchInterval: (query) => query.state.data?.last_put_at || query.state.error ? false : 5000,
+    retry: false,
+  })
+  const saved = Boolean(session?.last_put_at || save.data?.last_put_at)
   const invalidate = () => void qc.invalidateQueries({ queryKey: ['books'] })
 
   const finishMutation = useMutation({
@@ -75,31 +98,27 @@ export function WordSessionActions({
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
 
-  if (!book.can_write || book.voided_at || book.edit_session?.state !== 'active') return null
+  if (!active) return null
 
   const busy = finishMutation.isPending || discardMutation.isPending
 
   return (
     <>
-      {isMobile ? (
-        <div className="flex flex-col gap-1">
-          <button
-            type="button"
-            disabled
-            className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border px-3 py-2 text-[0.82em] font-semibold text-[#185abd] opacity-50"
-            style={{ borderColor: '#185abd33' }}
-          >
-            {t('books.word.openInWord')}
-          </button>
-          <span className="text-[0.72em] text-muted-foreground">
-            {t('books.word.needsPc')}
-          </span>
-        </div>
-      ) : null}
+      {(isMobile || !saved) && (
+        <span id={hintId} className="min-w-0 text-xs leading-snug text-muted-foreground max-md:basis-full">
+          {isMobile && <span className="block">{t('books.word.needsPc')}</span>}
+          {!saved && (save.isError ? (
+            <button type="button" className="min-h-9 text-primary underline" disabled={save.isFetching} onClick={() => void save.refetch()}>
+              {t('books.word.retrySaveStatus')}
+            </button>
+          ) : !isMobile && t('books.word.step2'))}
+        </span>
+      )}
 
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || !saved}
+        aria-describedby={isMobile || !saved ? hintId : undefined}
         onClick={() => finishMutation.mutate()}
         className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-transparent bg-primary px-3 py-1.5 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 motion-reduce:transition-none md:min-h-9"
       >
@@ -121,7 +140,7 @@ export function WordSessionActions({
         open={discardOpen}
         onOpenChange={setDiscardOpen}
         title={t('books.word.discardConfirmLabel')}
-        description={t('books.word.discardConfirm')}
+        description={t(book.versions?.length || book.is_word_book ? 'books.word.discardReopenConfirm' : 'books.word.discardConfirm')}
         confirmLabel={t('books.word.discardConfirmLabel')}
         onConfirm={() => discardMutation.mutate()}
         destructive
@@ -133,6 +152,7 @@ export function WordSessionActions({
 export function WordReopenButton({
   book,
   isMobile,
+  scopedWord = false,
   iconOnly,
   hideTrigger,
   onTriggerChange,
@@ -164,8 +184,9 @@ export function WordReopenButton({
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId, reference: book.ref_number }),
   })
   const hasActiveSession = book.edit_session?.state === 'active'
-  const isFinished = ((book.versions?.length ?? 0) > 0 || book.is_word_book) && !hasActiveSession
-  const eligible = book.can_write && isFinished && !book.voided_at
+  const canEdit = useWordAccess(book, scopedWord)
+  const latest = book.versions?.at(-1)
+  const eligible = canEdit && !hasActiveSession && latest?.document_id != null && (scopedWord || !!latest.docx_url)
   const label = t('books.word.editNewVersion')
   const title = isMobile ? t('books.word.needsPc') : label
   const disabled = isMobile === true || reopenMutation.isPending
@@ -184,16 +205,16 @@ export function WordReopenButton({
     // keeps showing — and can act on — the previous record's action.
     return () => onTriggerChange?.(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eligible, label, disabled, onTriggerChange])
+  }, [book.id, eligible, label, disabled, onTriggerChange])
 
   // Reopen flips `book.edit_session` active via the `invalidate()` refetch,
   // often before the user sees the dialog (always when a lock defers it):
   // keep the retained session mounted instead of reading that as "nothing to show".
-  if (!book.can_write || book.voided_at || (!isFinished && reopenSession == null)) return null
+  if (!canEdit || (!eligible && reopenSession == null)) return null
 
   return (
     <>
-      {isFinished && !hideTrigger && (
+      {eligible && !hideTrigger && (
         <div className="flex flex-col gap-1">
           <button
             type="button"
@@ -202,10 +223,9 @@ export function WordReopenButton({
             aria-label={iconOnly ? label : undefined}
             title={iconOnly ? title : undefined}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border text-[0.82em] font-semibold text-[#185abd] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+              'inline-flex items-center gap-1.5 rounded-md border border-border bg-surface text-[0.82em] font-semibold text-foreground transition-colors hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11',
               iconOnly ? 'h-9 w-9 justify-center p-0' : 'px-3 py-2',
             )}
-            style={{ borderColor: '#185abd55' }}
           >
             {iconOnly ? <FilePenLine className="h-4 w-4" aria-hidden="true" /> : label}
           </button>

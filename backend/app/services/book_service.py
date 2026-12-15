@@ -35,6 +35,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session, aliased, selectinload
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import Subquery
 
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
@@ -3315,33 +3316,13 @@ def delete_annotation(
     db.commit()
 
 
-def list_awaiting(db: Session, *, user_id: int) -> list[Book]:
-    """Books with a current pending step (approver OR reviewer) assigned to
-    ``user_id``. Deliberately NOT filtered to ``Book.approval_state ==
-    "pending"``: a reviewer's pending step remains actionable — late advisory
-    feedback — after the signer has already approved, returned, or rejected
-    the same revision."""
-    stmt = (
-        select(Book)
-        .options(selectinload(Book.versions).selectinload(BookVersion.approval_steps))
-        .where(Book.deleted_at.is_(None))
-        .order_by(Book.created_at.desc())
-    )
-    out: list[Book] = []
-    for book in db.execute(stmt).scalars().all():
-        if your_step_kind(book, user_id) is not None:
-            out.append(book)
-    return out
-
-
-def awaiting_count(db: Session, *, user_id: int, reviewer_only: bool) -> int:
-    """COUNT twin of ``list_awaiting`` for badges: live books whose current
-    version has a pending step assigned to ``user_id``.
-
-    ``reviewer_only`` includes Report managers: their approver step requests
-    review, not a signature.
+def _awaiting_assignments(user_id: int) -> Subquery:
+    """One row per live book whose current version holds an actionable pending
+    step for ``user_id``: the active-stage approver step or any pending
+    non-approver step. Columns: ``book_id``, ``approver`` / ``reviewer`` (0/1,
+    the raw step kinds held) and ``report`` (Report book, see ``is_report``).
+    The SQL twin of ``your_step_kind``, shared by the list and the count.
     """
-    # Per version: does this user hold a pending approver / reviewer step?
     # Mirrors `(s.kind or "approver") == "approver"` in your_step_kind.
     is_approver = func.coalesce(func.nullif(BookApprovalStep.kind, ""), "approver") == "approver"
     earlier = aliased(BookApprovalStep)
@@ -3369,26 +3350,67 @@ def awaiting_count(db: Session, *, user_id: int, reviewer_only: bool) -> int:
     is_current = ~exists().where(
         newer.book_id == BookVersion.book_id, newer.version_no > BookVersion.version_no
     )
-    counted = (
-        and_(mine.c.reviewer == 1, mine.c.approver == 0)
-        if reviewer_only
-        else or_(mine.c.approver == 1, mine.c.reviewer == 1)
+    report = and_(
+        Book.category_id == "GS",
+        Book.ref_number.startswith("REPORT-"),
+        BookVersion.template_id == "Report",
     )
-    if reviewer_only:
-        report = and_(
-            Book.category_id == "GS",
-            Book.ref_number.startswith("REPORT-"),
-            BookVersion.template_id == "Report",
+    return (
+        select(
+            Book.id.label("book_id"),
+            mine.c.approver,
+            mine.c.reviewer,
+            report.label("report"),
         )
-        counted = or_(counted, and_(report, mine.c.approver == 1))
-    stmt = (
-        select(func.count())
         .select_from(mine)
         .join(BookVersion, BookVersion.id == mine.c.version_id)
         .join(Book, Book.id == BookVersion.book_id)
-        .where(Book.deleted_at.is_(None), is_current, counted)
+        .where(Book.deleted_at.is_(None), is_current)
+        .subquery()
     )
-    return db.execute(stmt).scalar_one()
+
+
+def list_awaiting(db: Session, *, user_id: int) -> list[Book]:
+    """Books with a current pending step (approver OR reviewer) assigned to
+    ``user_id``. Deliberately NOT filtered to ``Book.approval_state ==
+    "pending"``: a reviewer's pending step remains actionable — late advisory
+    feedback — after the signer has already approved, returned, or rejected
+    the same revision.
+
+    SQL narrows to candidate books before their chains load; ``your_step_kind``
+    stays the final word on each candidate."""
+    mine = _awaiting_assignments(user_id)
+    candidates = select(mine.c.book_id).where(or_(mine.c.approver == 1, mine.c.reviewer == 1))
+    stmt = (
+        select(Book)
+        .options(selectinload(Book.versions).selectinload(BookVersion.approval_steps))
+        .where(Book.id.in_(candidates))
+        .order_by(Book.created_at.desc())
+    )
+    return [
+        book
+        for book in db.execute(stmt).scalars().all()
+        if your_step_kind(book, user_id) is not None
+    ]
+
+
+def awaiting_count(db: Session, *, user_id: int, reviewer_only: bool) -> int:
+    """COUNT twin of ``list_awaiting`` for badges: live books whose current
+    version has a pending step assigned to ``user_id``.
+
+    ``reviewer_only`` includes Report managers: their approver step requests
+    review, not a signature.
+    """
+    mine = _awaiting_assignments(user_id)
+    counted = (
+        or_(
+            and_(mine.c.reviewer == 1, mine.c.approver == 0),
+            and_(mine.c.report, mine.c.approver == 1),
+        )
+        if reviewer_only
+        else or_(mine.c.approver == 1, mine.c.reviewer == 1)
+    )
+    return db.execute(select(func.count()).select_from(mine).where(counted)).scalar_one()
 
 
 # Hours a record may sit at `awaiting_scan` before it starts nagging its owner.

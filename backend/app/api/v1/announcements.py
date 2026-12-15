@@ -118,6 +118,7 @@ async def send_announcement(
     employee_ids: Annotated[list[str] | None, Form()] = None,
     text: Annotated[str, Form()] = "",
     book_id: Annotated[int | None, Form()] = None,
+    expected_document_id: Annotated[int | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
     mentions: Annotated[list[str] | None, Form()] = None,
 ) -> AnnouncementOut:
@@ -134,9 +135,17 @@ async def send_announcement(
         )
     elif book_id is not None:
         # Only a Record the sender can open; hidden or missing → the same 404.
-        book_service.resolve_book_read_access(db, user, book_service.get_book(db, book_id))
+        book = book_service.get_book(db, book_id)
+        access = book_service.resolve_book_read_access(db, user, book)
+        version = next((v for v in book.versions if v.id == access.selected_version_id), None)
+        if expected_document_id is not None and (
+            version is None or version.document_id != expected_document_id
+        ):
+            raise HTTPException(status_code=409, detail="Review the record again before sending.")
+        if version is None:
+            raise HTTPException(status_code=422, detail="No document to send.")
         try:
-            filename, data = announce_service.resolve_book_pdf(db, book_id)
+            filename, data = announce_service.resolve_version_pdf(db, book, version)
         except announce_service.BookPdfError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         attachment = announce_service.Attachment(filename=filename, data=data)

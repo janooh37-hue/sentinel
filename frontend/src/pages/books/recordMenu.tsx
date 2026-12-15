@@ -340,9 +340,9 @@ export function buildRecordMenu(ctx: BuildRecordMenuContext): RecordMenuGroup[] 
   if (ctx.canManageIncludedPapers && ctx.onAddToPdf) {
     docItems.push({
       key: 'addToPdf',
-      label: t('books.includedPapers.addToPdf'),
+      label: t(ctx.has('documents.generate') ? 'books.includedPapers.addToPdf' : 'books.includedPapers.orderHeading'),
       icon: <FileStack className={iconCls} aria-hidden="true" />,
-      hint: isSheet ? t('books.record.hint.pdf') : undefined,
+      hint: isSheet && ctx.has('documents.generate') ? t('books.record.hint.pdf') : undefined,
       pending: ctx.addToPdfPending,
       onSelect: ctx.onAddToPdf,
     })
@@ -491,7 +491,7 @@ export function buildRecordMenu(ctx: BuildRecordMenuContext): RecordMenuGroup[] 
   if (!isScopedRole && ctx.canScanSigned && ctx.onScanSigned) {
     editItems.push({
       key: 'scanSigned',
-      label: t('books.pane.scanSignedCopy'),
+      label: t(book.approval_state === 'awaiting_scan' ? 'books.pane.scanSignedCopy' : 'books.pane.upload'),
       icon: <Upload className={iconCls} aria-hidden="true" />,
       pending: ctx.scanBusy,
       onSelect: ctx.onScanSigned,

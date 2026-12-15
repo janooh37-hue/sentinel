@@ -15,7 +15,7 @@ text containing a NUL (which cannot be quoted), matches nothing.
 
 from __future__ import annotations
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from app.core.fts_query import phrase_query
@@ -115,9 +115,18 @@ def search(
         params,
     ).all()
 
+    if not rows:
+        return []
+    # One batched load; hits keep the ranked row order (bm25, then SQLite's tie order).
+    entries = {
+        entry.id: entry
+        for entry in db.scalars(
+            select(LedgerEntry).where(LedgerEntry.id.in_([row.id for row in rows]))
+        )
+    }
     hits: list[SearchHit] = []
     for row in rows:
-        entry = db.get(LedgerEntry, row.id)
+        entry = entries.get(row.id)
         if entry is None:
             continue
         hits.append(

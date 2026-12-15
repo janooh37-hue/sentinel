@@ -179,7 +179,7 @@ export function MessageList({
       <div
         role="tablist"
         aria-label={t('ledger.outlook.sortDate')}
-        className="flex items-center gap-4 border-b border-border px-3.5 pt-2"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 pt-2"
       >
         <Tab tab="all" active={tab} onSelect={onTabChange} label={t('ledger.outlook.tabs.all')} />
         <Tab

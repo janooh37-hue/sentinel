@@ -18,7 +18,8 @@ import i18n from 'i18next'
 import { createMemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listAttendanceDay, listAttendanceExceptions, getAttendanceCase, hasCapability } = vi.hoisted(() => ({
+const { listAttendanceDay, listAttendanceExceptions, getAttendanceCase, getWorkforceAccess, hasCapability } = vi.hoisted(() => ({
+  getWorkforceAccess: vi.fn(),
   listAttendanceDay: vi.fn(),
   listAttendanceExceptions: vi.fn(),
   getAttendanceCase: vi.fn(),
@@ -27,7 +28,7 @@ const { listAttendanceDay, listAttendanceExceptions, getAttendanceCase, hasCapab
 
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof import('@/lib/api')>()
-  return { ...real, api: { ...real.api, listAttendanceDay, listAttendanceExceptions, getAttendanceCase } }
+  return { ...real, api: { ...real.api, listAttendanceDay, listAttendanceExceptions, getAttendanceCase, getWorkforceAccess } }
 })
 
 vi.mock('@/lib/useCapabilities', () => ({
@@ -38,14 +39,10 @@ import { AttendancePage } from './AttendancePage'
 
 const MORNING_START = '2026-08-19T01:00:00'
 const MORNING_END = '2026-08-19T09:00:00'
-// Two boundaries arrive on every row. `absence_due_at` is twice the grace past
-// the start, when a start with no punch becomes an absence; `judgment_due_at` is
-// when the match window closes and a lone punch may be called unpaired.
-const MORNING_ABSENCE_DUE = '2026-08-19T02:00:00'
+// Absence is due at shift end; pairing waits for the checkout window.
 const MORNING_DUE = '2026-08-19T11:00:00'
 const NIGHT_START = '2026-08-19T17:00:00'
 const NIGHT_END = '2026-08-20T01:00:00'
-const NIGHT_ABSENCE_DUE = '2026-08-19T18:00:00'
 const NIGHT_DUE = '2026-08-20T03:00:00'
 
 function row(overrides: Record<string, unknown> = {}) {
@@ -68,7 +65,8 @@ function row(overrides: Record<string, unknown> = {}) {
     case_id: 42,
     late_minutes: 0,
     grace_minutes: 30,
-    absence_due_at: MORNING_ABSENCE_DUE,
+    absence_due_at: MORNING_END,
+    absence_verifiable: true,
     judgment_due_at: MORNING_DUE,
     on_leave: false,
     ...overrides,
@@ -93,7 +91,7 @@ const DAY_ROWS = [
     shift_code: 'night',
     scheduled_start_at: NIGHT_START,
     scheduled_end_at: NIGHT_END,
-    absence_due_at: NIGHT_ABSENCE_DUE,
+    absence_due_at: NIGHT_END,
     judgment_due_at: NIGHT_DUE,
     punch_count: 0,
     first_punch_at: null,
@@ -106,7 +104,7 @@ const DAY_ROWS = [
 const FILTER_ROWS = [
   ...DAY_ROWS.map((entry, index) => ({
     ...entry,
-    duty_unit: index === 2 ? 'Bravo' : index === 3 ? null : 'Alpha',
+    duty_unit: index === 2 ? 'Bravo' : index === 3 ? 'Charlie' : 'Alpha',
     corrected: index === 1 || index === 2,
     first_in_at: entry.first_punch_at,
     final_out_at: index < 2 ? MORNING_END : null,
@@ -118,7 +116,7 @@ const FILTER_ROWS = [
     shift_code: 'night',
     scheduled_start_at: NIGHT_START,
     scheduled_end_at: NIGHT_END,
-    absence_due_at: NIGHT_ABSENCE_DUE,
+    absence_due_at: NIGHT_END,
     judgment_due_at: NIGHT_DUE,
     punch_count: 0,
     first_punch_at: null,
@@ -166,6 +164,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-08-19T12:00:00Z'))
   vi.clearAllMocks()
   hasCapability.mockReturnValue(true)
+  getWorkforceAccess.mockResolvedValue({ workforce_access_tier: 'scoped', scopes: [] })
   listAttendanceDay.mockResolvedValue({ items: DAY_ROWS, next_cursor: null })
   listAttendanceExceptions.mockResolvedValue({
     items: [
@@ -412,16 +411,17 @@ describe('AttendancePage', () => {
     expect(summary).toHaveTextContent('4 people')
     expect(left).toHaveTextContent('2')
 
-    await user.click(within(states).getByRole('button', { name: /^Late past grace/ }))
+    await user.click(within(states).getByRole('button', { name: /^Late/ }))
     expect(summary).toHaveTextContent('4 people')
     expect(left).toHaveTextContent('2')
-    expect(within(states).getByRole('button', { name: /^Not due yet/ })).toHaveTextContent('2')
+    const pendingLabel = i18n.t('attendance.state.pending')
+    expect(within(states).getByRole('button', { name: `${pendingLabel} 2` })).toBeInTheDocument()
     expect(registerText()).toContain('Salem Obaid')
     expect(registerText()).not.toContain('Ahmed Ali')
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Company' }), 'Alpha')
     expect(summary).toHaveTextContent('2 people')
-    expect(within(states).getByRole('button', { name: /^Not due yet/ })).toHaveTextContent('1')
+    expect(within(states).getByRole('button', { name: `${pendingLabel} 1` })).toBeInTheDocument()
     expect(routeParams().get('company')).toBe('Alpha')
     expect(routeParams().get('state')).toBe('late')
   })
@@ -661,7 +661,6 @@ describe('AttendancePage', () => {
       'Bravo',
       'Alpha',
       'Zeta',
-      '__unassigned__',
     ])
   })
 
@@ -689,13 +688,19 @@ describe('AttendancePage', () => {
     expect(alpha).toHaveValue('Alpha')
   })
 
-  it('scopes Unassigned to rows without a company', async () => {
-    listAttendanceDay.mockResolvedValue({ items: FILTER_ROWS, next_cursor: null })
-    renderPage('/employees/attendance?company=__unassigned__')
+  it('excludes category assignments from attendance even when they have a real shift and punches', async () => {
+    listAttendanceDay.mockResolvedValue({ items: [row(),
+      row({ employee_id: 'G-2', name_en: 'Unassigned', duty_unit: null }),
+      row({ employee_id: 'G-3', name_en: 'Ended', duty_unit: 'منتهي الخدمة' }),
+      row({ employee_id: 'G-4', name_en: 'Unknown', shift_code: 'غير محدد' }),
+    ], next_cursor: null })
+    renderPage('/employees/attendance?company=__unassigned__&shift=منتهي الخدمة')
     await screen.findAllByTestId('attendance-register-unit')
-
-    expect(registerText()).toContain('Night Person')
-    expect(registerText()).not.toContain('Salem Obaid')
+    expect(routeParams().has('company')).toBe(false)
+    expect(routeParams().has('shift')).toBe(false)
+    expect(registerText()).toContain('Ahmed Ali')
+    expect(registerText()).not.toMatch(/Unassigned|Ended|Unknown/)
+    expect(screen.queryByText(/منتهي الخدمة|غير محدد/)).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'On site now' })).toHaveTextContent('1 person')
     expect(screen.getByRole('status', { name: 'Filter results' })).toHaveTextContent('1 person · 1 row shown')
   })
@@ -798,6 +803,27 @@ describe('AttendancePage', () => {
     }
   })
 
+  it('hides holiday management and skips its scope check without policy management', async () => {
+    hasCapability.mockImplementation((cap) => cap !== 'workforce.policy.manage')
+    getWorkforceAccess.mockResolvedValue({ workforce_access_tier: 'organization', scopes: [] })
+    renderPage()
+    await screen.findByRole('searchbox')
+    expect(screen.queryByRole('button', { name: 'Holiday calendar' })).not.toBeInTheDocument()
+    expect(getWorkforceAccess).not.toHaveBeenCalled()
+  })
+
+  it('only exposes the holiday calendar after organization access resolves', async () => {
+    let grant!: () => void
+    getWorkforceAccess.mockReturnValue(new Promise((resolve) => {
+      grant = () => resolve({ workforce_access_tier: 'organization', scopes: [] })
+    }))
+    renderPage()
+    await waitFor(() => expect(getWorkforceAccess).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Holiday calendar' })).not.toBeInTheDocument()
+    grant()
+    expect(await screen.findByRole('button', { name: 'Holiday calendar' })).toBeVisible()
+  })
+
   it.each(['workforce.people.view', 'workforce.attendance.review'])(
     'does not render the roster or request day data without %s',
     async (denied) => {
@@ -809,8 +835,26 @@ describe('AttendancePage', () => {
       expect(screen.queryByRole('heading', { name: /Attendance/i })).not.toBeInTheDocument()
       expect(listAttendanceDay).not.toHaveBeenCalled()
       expect(listAttendanceExceptions).not.toHaveBeenCalled()
+      expect(getWorkforceAccess).not.toHaveBeenCalled()
     },
   )
+
+  it('withholds paper until the selected day loads and retries without clearing the search', async () => {
+    listAttendanceDay.mockRejectedValueOnce(new Error('offline'))
+    const user = userEvent.setup()
+    renderPage()
+    const print = screen.getByRole('button', { name: 'Biometric register' })
+    expect(print).toBeDisabled()
+    expect(document.querySelector('.print-attendance')).toBeNull()
+    await screen.findByText('Attendance could not be loaded.')
+    await user.type(screen.getByRole('searchbox'), 'Ahmed')
+    expect(print).toBeDisabled()
+    expect(document.querySelector('.print-attendance')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(print).toBeEnabled())
+    expect(screen.getByRole('searchbox')).toHaveValue('Ahmed')
+    expect(document.querySelector('.print-attendance')).not.toBeNull()
+  })
 
   it('renders the empty state for a day with no rows', async () => {
     listAttendanceDay.mockResolvedValue({ items: [], next_cursor: null })
@@ -833,8 +877,16 @@ describe('AttendancePage', () => {
     }))
     try {
       const user = userEvent.setup()
-      listAttendanceDay.mockResolvedValue({ items: FILTER_ROWS, next_cursor: null })
+      listAttendanceDay.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: FILTER_ROWS, next_cursor: null })
       renderPage()
+      await screen.findByText('Attendance could not be loaded.')
+      await user.click(within(screen.getByTestId('attendance-toolbar')).getByRole('button', { name: 'Filters' }))
+      const failedSheet = within(await screen.findByRole('dialog'))
+      for (const name of ['Biometric register', 'Attendance audit', 'Duty attendance']) {
+        expect(failedSheet.getByRole('button', { name })).toBeDisabled()
+      }
+      await user.keyboard('{Escape}')
+      await user.click(await screen.findByRole('button', { name: 'Retry' }))
       await screen.findAllByTestId('attendance-register-unit')
 
       expect(screen.queryByRole('combobox', { name: 'Company' })).not.toBeInTheDocument()

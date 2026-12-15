@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import i18n from 'i18next'
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import ar from '@/locales/ar.json'
 import { EmployeeEditPage } from './EmployeeEditPage'
 
@@ -17,8 +17,8 @@ function LocationProbe() {
   const location = useLocation()
   return <output data-testid="edit-location">{location.pathname}</output>
 }
-function renderPage() {
-  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><MemoryRouter initialEntries={['/employees/G100/edit']}><Routes><Route path="/employees/:id/edit" element={<EmployeeEditPage />} /><Route path="/employees/:id" element={<div>Employee file</div>} /></Routes><LocationProbe /></MemoryRouter></QueryClientProvider>)
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
+  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/employees/G100/edit']}><Routes><Route path="/employees/:id/edit" element={<EmployeeEditPage />} /><Route path="/employees/:id" element={<div>Employee file</div>} /></Routes><LocationProbe /></MemoryRouter></QueryClientProvider>)
 }
 beforeEach(async () => {
   await i18n.changeLanguage('en')
@@ -31,6 +31,24 @@ beforeEach(async () => {
 })
 
 describe('dedicated employee edit page', () => {
+  it('keeps edits through a failed refresh and retry, but removes the form if access is revoked', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderPage(client)
+    const name = await screen.findByRole('textbox', { name: 'Name (English)' })
+    fireEvent.change(name, { target: { value: 'Edited name' } })
+    vi.mocked(api.getEmployeeDetail).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', ''))
+    const refresh = () => client.invalidateQueries({ queryKey: ['employee-detail', 'G100'] })
+    await act(refresh)
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(name).toHaveValue('Edited name')
+    fireEvent.click(retry)
+    await waitFor(() => expect(retry).not.toBeInTheDocument())
+    expect(screen.getByRole('textbox', { name: 'Name (English)' })).toHaveValue('Edited name')
+    vi.mocked(api.getEmployeeDetail).mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', ''))
+    await act(refresh)
+    await waitFor(() => expect(screen.queryByDisplayValue('Edited name')).not.toBeInTheDocument())
+  })
+
   it('renders the correction-only task in Arabic in the main content', async () => {
     i18n.addResourceBundle('ar', 'translation', ar)
     await i18n.changeLanguage('ar')

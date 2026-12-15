@@ -94,7 +94,17 @@ export function KeyboardShortcutsProvider({
   // Map of action → stack of handlers. Most-recently-registered is on top;
   // when a handler unmounts the one below it is reachable again.
   const handlersRef = useRef<Map<ShortcutAction, Handler[]>>(new Map())
-  const [helpOpen, setHelpOpen] = useState(false)
+  // Take a snapshot on opening. Registration itself must not re-render the page.
+  const [available, setAvailable] = useState<ReadonlySet<ShortcutAction>>(new Set())
+  const helpOpen = available.size > 0
+  const setHelpOpen = useCallback((open: boolean) => {
+    const actions = new Set<ShortcutAction>()
+    if (open) {
+      actions.add('showHelp')
+      for (const action of handlersRef.current.keys()) actions.add(action)
+    }
+    setAvailable(actions)
+  }, [])
 
   const register = useCallback((action: ShortcutAction, handler: Handler) => {
     const map = handlersRef.current
@@ -132,6 +142,7 @@ export function KeyboardShortcutsProvider({
 
       if (mod) {
         const key = e.key.toLowerCase()
+        if (helpOpen && key !== '/') return
         // Ctrl+K — always allowed (including from inputs); navigation shortcut.
         if (key === 'k') {
           if (dispatch('focusSearch')) e.preventDefault()
@@ -139,7 +150,7 @@ export function KeyboardShortcutsProvider({
         }
         // Ctrl+/ — help sheet
         if (key === '/') {
-          setHelpOpen((prev) => !prev)
+          setHelpOpen(!helpOpen)
           e.preventDefault()
           return
         }
@@ -185,9 +196,12 @@ export function KeyboardShortcutsProvider({
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [dispatch])
+  }, [dispatch, helpOpen, setHelpOpen])
 
-  const value = useMemo<ShortcutsContextValue>(() => ({ helpOpen, setHelpOpen }), [helpOpen])
+  const value = useMemo<ShortcutsContextValue>(
+    () => ({ helpOpen, setHelpOpen, available }),
+    [helpOpen, setHelpOpen, available],
+  )
 
   return (
     <ShortcutRegisterContext.Provider value={register}>

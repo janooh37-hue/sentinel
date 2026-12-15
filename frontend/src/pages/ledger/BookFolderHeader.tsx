@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Folder, Share2 } from 'lucide-react'
+import { Folder, Search, Share2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { DialogRoot, DialogTrigger } from '@/components/ui/dialog'
@@ -10,7 +10,7 @@ import { ShareFolderDialog } from './ShareFolderDialog'
 
 const KEY = 'ledger.booksDesk.folders'
 
-export function BookFolderHeader({ folder }: { folder: BookFolderRead }): React.JSX.Element {
+export function BookFolderHeader({ folder, onFind }: { folder: BookFolderRead; onFind: () => void }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const [sharing, setSharing] = useState(false)
   const isAr = i18n.language.startsWith('ar')
@@ -31,7 +31,7 @@ export function BookFolderHeader({ folder }: { folder: BookFolderRead }): React.
   return (
     <DialogRoot open={sharing} onOpenChange={setSharing}>
       <header className="shrink-0 space-y-2 border-b border-hairline px-4 py-3 lg:px-6">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <Folder className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
@@ -41,6 +41,9 @@ export function BookFolderHeader({ folder }: { folder: BookFolderRead }): React.
             </div>
             {folder.team && creator && <p className="mt-1 text-xs text-muted-foreground">{t(`${KEY}.createdBy`, { name: bidi(creator) })}</p>}
           </div>
+          <Button size="sm" variant="outline" className="ms-auto pointer-coarse:min-h-11" onClick={onFind}>
+            <Search className="h-4 w-4" aria-hidden />{t(`${KEY}.find`)}
+          </Button>
           {folder.team && folder.can_manage && (
             <DialogTrigger asChild><Button variant="outline" size="sm"><Share2 className="h-3.5 w-3.5" aria-hidden />{t(`${KEY}.share`)}</Button></DialogTrigger>
           )}
@@ -53,6 +56,7 @@ export function BookFolderHeader({ folder }: { folder: BookFolderRead }): React.
             </span>{' '}{t(`${KEY}.bookVisibility`)}
           </>}
         </p>
+        <p className="text-sm text-foreground">{t(`${KEY}.existingOnly`)}</p>
       </header>
       {sharing && <ShareFolderDialog folder={folder} close={() => setSharing(false)} />}
     </DialogRoot>

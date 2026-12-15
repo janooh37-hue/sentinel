@@ -106,6 +106,18 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it.each(['activity', 'attendance'])('moves focus to the %s preview and back to its options', async (kind) => {
+  const user = userEvent.setup()
+  renderAt(`/employees/G3190/${kind}/print?lang=en`)
+  const preview = screen.getByRole('region', { name: 'Preview of the printed statement' })
+  const jump = screen.getByRole('button', { name: 'Go to preview' })
+
+  await user.click(jump)
+  expect(preview).toHaveFocus()
+  await user.click(within(preview).getByRole('button', { name: 'Back to print settings' }))
+  expect(jump).toHaveFocus()
+})
+
 describe('activity print setup', () => {
   it('prints employee number corrections with the original numbers, reason and actor', async () => {
     getActivityStatement.mockResolvedValue({
@@ -278,6 +290,55 @@ describe('activity print setup', () => {
 })
 
 describe('attendance print setup', () => {
+  it.each([
+    ['en', 'National Service', true],
+    ['ar', 'الخدمة الوطنية', true],
+    ['ar', 'الخدمة الوطنية', false],
+  ] as const)('prints worked leave only with access (%s, %s, %s)', async (lang, label, allowed) => {
+    if (!allowed) denied.add('leaves.view')
+    getEmployeeAttendance.mockResolvedValue({ days: [{
+      operational_date: '2026-05-27', shift_code: 'office_day', presence_state: 'completed',
+      reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'National Service', leave_kind: null,
+      punch_count: 2, first_in_at: '2026-05-27T03:00:00Z', final_out_at: '2026-05-27T11:00:00Z',
+    }] })
+    renderAt(`/employees/G3190/attendance/print?mode=month&y=2026&m=5&lang=${lang}&daily=1&dailyEx=0&punches=1`)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    for (const selector of ['[data-state="verified"]', '[data-section="daily"]']) {
+      const block = sheet().querySelector(selector)
+      expect(block).toHaveTextContent('08:00')
+      if (allowed) expect(block).toHaveTextContent(label)
+      else expect(block).not.toHaveTextContent(label)
+    }
+  })
+
+  it.each([
+    ['en', 'Public holiday · Arafat Day', 'Public holiday · Eid Al Adha'],
+    ['ar', 'عطلة رسمية · يوم عرفة', 'عطلة رسمية · عيد الأضحى'],
+  ])('prints the holiday and the worked verdict in the paper language (%s)', async (lang, rest, worked) => {
+    getEmployeeAttendance.mockResolvedValue({
+      employee_id: 'G3190', from_date: '2026-05-01', to_date: '2026-05-31',
+      days: [
+        {
+          operational_date: '2026-05-26', shift_code: 'office_day', presence_state: 'off',
+          reason_code: 'OFFICE_PUBLIC_HOLIDAY', holiday_name: { en: 'Arafat Day', ar: 'يوم عرفة' }, punch_count: 0,
+        },
+        {
+          operational_date: '2026-05-27', shift_code: 'office_day', presence_state: 'completed',
+          holiday_name: { en: 'Eid Al Adha', ar: 'عيد الأضحى' }, punch_count: 2,
+          first_in_at: '2026-05-27T03:00:00Z', final_out_at: '2026-05-27T11:00:00Z',
+        },
+      ],
+    })
+    renderAt(`/employees/G3190/attendance/print?mode=month&y=2026&m=5&lang=${lang}&daily=1&dailyEx=0&punches=1`)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-state="holiday"]')).toHaveTextContent(rest)
+    const duty = sheet().querySelector('[data-state="verified"]')
+    expect(duty).toHaveTextContent(worked)
+    expect(duty).toHaveTextContent('08:00')
+    expect(sheet().querySelector('[data-section="daily"]')).toHaveTextContent(rest)
+    expect(sheet().querySelector('[data-section="daily"]')).toHaveTextContent(worked)
+  })
+
   it.each([
     ['en', 'National Service'],
     ['ar', 'الخدمة الوطنية'],
@@ -453,7 +514,7 @@ describe('fix round', () => {
         to_date: params.to_date,
         days: [
           { operational_date: '2026-09-02', shift_code: 'noon', presence_state: 'excused_leave', punch_count: 0, punches: [] },
-          { operational_date: '2026-09-03', shift_code: 'noon', presence_state: 'absent', punch_count: 0, punches: [] },
+          { operational_date: '2026-09-03', shift_code: 'noon', presence_state: 'absent', corrected: true, punch_count: 0, punches: [] },
           { operational_date: '2026-09-04', shift_code: 'noon', presence_state: 'excused_leave', leave_kind: 'national_service', punch_count: 0, punches: [] },
         ],
       }),

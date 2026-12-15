@@ -4,15 +4,17 @@
  * and two signature boxes (prepared by, employee acknowledgement).
  *
  * States are never signalled by colour alone: every state has a glyph and,
- * on exception days, a word. Punch direction is unknown, so the paper prints
- * the first and last punch of the day, never in/out.
+ * on exception days, a word. The same confirmed bounds and totals appear on screen and paper.
  */
 
 import type { ReactNode } from 'react'
 
+import { durationText, siteTime, workedTotal } from '@/pages/employees/attendance/attendanceModel'
+import { holidayLabel, leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
+
 import { formatStatementDate, formatStatementMonth, statementLocale } from '../statementModel'
 import {
-  EXCEPTION_STATES,
+  isPaperException,
   LEGEND_STATES,
   attendanceStats,
   calendarCells,
@@ -39,12 +41,6 @@ interface Props {
 
 const GLYPH: Record<PaperState, ReactNode> = {
   verified: <path d="M2 6.5l2.6 2.6L10 3.2" />,
-  grace: (
-    <>
-      <circle cx="6" cy="6" r="5" />
-      <path d="M3.7 6.2l1.7 1.7 2.9-3.3" />
-    </>
-  ),
   late: <path d="M6 1.6 11 10.4H1z" fill="currentColor" />,
   absent: (
     <>
@@ -71,6 +67,7 @@ const GLYPH: Record<PaperState, ReactNode> = {
     </>
   ),
   pending: <circle cx="6" cy="6" r="4.6" strokeDasharray="1.6 1.6" />,
+  holiday: <path d="M6 1 7.5 4.3 11 4.7 8.4 7.1 9.1 10.6 6 8.8 2.9 10.6 3.6 7.1 1 4.7 4.5 4.3Z" />,
   rest: <path d="M3 6h6" />,
   withheld: (
     <>
@@ -116,9 +113,27 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
   const exceptions = exceptionCases(days)
   const letter = (code: string | null): string =>
     code ? t(`statementPrint.paper.shiftLetter.${code}`, { defaultValue: code.slice(0, 1).toUpperCase() }) : ''
-  const stateLabel = (state: PaperState): string => t(`statementPrint.paper.state.${state}`)
-  const punch = (time: string | null, nextDay = false): ReactNode =>
-    time ? <Mono>{nextDay ? `${time} +1` : time}</Mono> : '-'
+  const stateLabel = (state: PaperState): string => state === 'holiday'
+    ? t('attendance.review.reasons.office_public_holiday')
+    : t(`statementPrint.paper.state.${state}`)
+  const verdict = (c: PaperCase | null): ReactNode => {
+    const state = c?.state ?? 'rest'
+    const holiday = holidayLabel(t, lang, c?.holidayName)
+    return (
+      <>
+        <Glyph state={state} />
+        {state === 'holiday' && holiday ? holiday : stateLabel(state)}
+        {c?.workedLeave && <span className="st-sub">{leaveSubtypeLabel(t, c.workedLeave)}</span>}
+        {state !== 'holiday' && holiday && <span className="st-sub">{holiday}</span>}
+        {c && c.earlyMinutes > 0 && <span className="st-sub">{t('attendance.hours.early', { minutes: c.earlyMinutes })}</span>}
+      </>
+    )
+  }
+  const times = (c: PaperCase | null): ReactNode[] => [
+    <Mono key="in">{siteTime(c?.first_in_at)}</Mono>,
+    <Mono key="out">{siteTime(c?.final_out_at)}{c?.lastNextDay ? ' +1' : ''}</Mono>,
+    <span key="total"><Mono>{durationText(c?.minutes ?? null)}</Mono>{c?.live && ` ${t('attendance.hours.live')}`}</span>,
+  ]
   const shiftCell = (code: string | null): ReactNode =>
     code ? (
       <>
@@ -148,7 +163,7 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
     const pairs: [string, ReactNode][] = [
       [t('statementPrint.paper.sum.scheduled'), String(stats.scheduled)],
       [t('statementPrint.paper.sum.onTime'), String(stats.onTime)],
-      [t('statementPrint.paper.sum.grace'), String(stats.grace)],
+      [t('attendance.hours.worked'), <Mono>{durationText(stats.workedMinutes)}</Mono>],
       [
         t('statementPrint.paper.sum.late'),
         <>
@@ -223,7 +238,12 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
                   </div>
                 )
               }
-              return <CalendarCell key={date} day={day} dn={dn} letter={letter} punches={settings.punches} />
+              const holiday = holidayLabel(t, lang, day.cases.find((c) => c.holidayName)?.holidayName)
+              const worked = new Set(day.cases.flatMap((c) => c.workedLeave
+                ? [[stateLabel(c.state), leaveSubtypeLabel(t, c.workedLeave)].filter(Boolean).join(' · ')]
+                : []))
+              const context = [...worked, holiday].filter(Boolean).join(' · ')
+              return <CalendarCell key={date} day={day} dn={dn} context={context} label={stateLabel(day.state)} letter={letter} punches={settings.punches} liveLabel={t('attendance.hours.live')} />
             })}
           </div>
         </section>,
@@ -233,10 +253,13 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
 
   if (settings.calendar || settings.daily) {
     const codes = [...shiftWindows.keys()]
+    const legend = [...LEGEND_STATES]
+    if (days.some((day) => day.cases.some((c) => c.state === 'holiday'))) legend.push('holiday')
+    if (leaveHidden) legend.push('withheld')
     blocks.push(
       <section className="st-leg" key="legend">
         <h3>{t('statementPrint.paper.legend')}</h3>
-        {(leaveHidden ? [...LEGEND_STATES, 'withheld' as const] : LEGEND_STATES).map((state) => (
+        {legend.map((state) => (
           <div key={state}>
             <Glyph state={state} />
             {stateLabel(state)}
@@ -263,6 +286,7 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
         ? [
             { label: t('statementPrint.paper.col.firstPunch'), kind: 'short' as const },
             { label: t('statementPrint.paper.col.lastPunch'), kind: 'short' as const },
+            { label: t('attendance.hours.total'), kind: 'short' as const },
           ]
         : []),
       { label: t('statementPrint.paper.col.punches'), kind: 'num' as const },
@@ -271,16 +295,13 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
     const rows: TableRow[] = exceptions.map((c, i) => ({
       key: `${c.date}-${c.shiftCode}-${i}`,
       cells: [
-        <>
-          <Glyph state={c.state} />
-          {stateLabel(c.state)}
-        </>,
+        verdict(c),
         <>
           {formatStatementDate(c.date, lang)}
           <span className="st-sub">{weekdayName(weekdayOf(c.date), lang, 'long')}</span>
         </>,
         shiftCell(c.shiftCode),
-        ...(settings.punches ? [punch(c.firstPunch), punch(c.lastPunch, c.lastNextDay)] : []),
+        ...(settings.punches ? times(c) : []),
         String(c.punchCount),
         c.state === 'late' ? String(c.pastGrace) : '-',
       ],
@@ -299,7 +320,7 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
 
   if (settings.daily) {
     const shown = settings.dailyEx
-      ? days.filter((day) => day.cases.some((c) => EXCEPTION_STATES.includes(c.state)))
+      ? days.filter((day) => day.cases.some(isPaperException))
       : days
     const left = days.length - shown.length
     if (settings.dailyEx && left > 0) {
@@ -317,6 +338,7 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
         ? [
             { label: t('statementPrint.paper.col.firstPunch'), kind: 'short' as const },
             { label: t('statementPrint.paper.col.lastPunch'), kind: 'short' as const },
+            { label: t('attendance.hours.total'), kind: 'short' as const },
           ]
         : []),
       { label: t('statementPrint.paper.col.punches'), kind: 'num' as const },
@@ -330,11 +352,8 @@ export function AttendancePaper({ frame, settings, days, shiftWindows, leaveHidd
           formatStatementDate(day.date, lang),
           weekdayName(weekdayOf(day.date), lang, 'long'),
           c ? shiftCell(c.shiftCode) : '-',
-          <>
-            <Glyph state={c ? c.state : 'rest'} />
-            {stateLabel(c ? c.state : 'rest')}
-          </>,
-          ...(settings.punches ? [punch(c?.firstPunch ?? null), punch(c?.lastPunch ?? null, c?.lastNextDay)] : []),
+          verdict(c),
+          ...(settings.punches ? times(c) : []),
           c ? String(c.punchCount) : '-',
           c?.state === 'late' ? String(c.pastGrace) : '-',
         ],
@@ -397,9 +416,15 @@ function Pair({ k, v }: { k: string; v: ReactNode }): React.JSX.Element {
 function CalendarCell({
   day,
   dn,
+  context,
+  label,
   letter,
   punches,
+  liveLabel,
 }: {
+  liveLabel: string
+  context: string
+  label: string
   day: PaperDay
   dn: ReactNode
   letter: (code: string | null) => string
@@ -409,21 +434,23 @@ function CalendarCell({
   // Glyph and times only: what an exception was, and by how much, is said
   // once, in the exceptions list. The legend names every glyph.
   const letters = day.cases.map((c) => letter(c.shiftCode)).filter(Boolean)
-  const first = day.cases.find((c) => c.firstPunch)
+  const first = day.cases.find((c) => c.first_in_at || c.final_out_at)
   return (
     <div className={`c s-${s}`} data-testid="calendar-day" data-state={s}>
       {dn}
       <span className="sh">{letters.length > 0 ? letters.join(' ') : ''}</span>
-      <span className="gx">
+      <span className="gx" role="img" aria-label={label}>
         <Glyph state={s} />
       </span>
       {punches && first && (
         <span className="pn">
-          {first.firstPunch}
-          <br />
-          {first.lastPunch ? `${first.lastPunch}${first.lastNextDay ? ' +1' : ''}` : '-'}
+          {day.cases.length === 1 && <>{siteTime(first.first_in_at)}<br />{siteTime(first.final_out_at)}{first.lastNextDay ? ' +1' : ''}<br /></>}
+          {day.cases.length === 1 && first.live
+            ? <><bdi>{liveLabel}</bdi> <strong>{durationText(first.minutes)}</strong></>
+            : <strong>{durationText(workedTotal(day.cases))}</strong>}
         </span>
       )}
+      {context && <span className="st-holiday">{context}</span>}
     </div>
   )
 }
