@@ -595,7 +595,9 @@ def _setup_readiness(
     if not policy_ready:
         shifts = {
             code: shift_id
-            for code, shift_id in db.execute(select(WorkShiftDefinition.code, WorkShiftDefinition.id))
+            for code, shift_id in db.execute(
+                select(WorkShiftDefinition.code, WorkShiftDefinition.id)
+            )
         }
         covered_shift_ids = {
             policy.shift_definition_id
