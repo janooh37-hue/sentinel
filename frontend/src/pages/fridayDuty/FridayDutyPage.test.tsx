@@ -193,7 +193,8 @@ describe('Friday Duty', () => {
       return noUnexpectedRequest(url, request)
     })
     await user.click(await screen.findByRole('button', { name: t('nextFriday') }))
-    await user.click(await screen.findByRole('button', { name: t('editPerson', { name: 'Fixture North' }) }))
+    await waitFor(() => expect(screen.getByRole('time')).toHaveAttribute('datetime', next))
+    await user.click(screen.getByRole('button', { name: t('editPerson', { name: 'Fixture North' }) }))
     const post = screen.getByLabelText(t('weekPost'), { exact: false })
     await user.type(post, 'Coverage desk')
     await act(async () => { await router.navigate(-1) })
@@ -203,8 +204,12 @@ describe('Friday Duty', () => {
     expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
     await act(async () => { await router.navigate(-1) })
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('discard') }))
-    await waitFor(() => expect(router.state.location.search).toBe(`?day=${day}`))
-    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(`?day=${day}`)
+      expect(screen.getByRole('time')).toHaveAttribute('datetime', day)
+      expect(post).not.toBeInTheDocument()
+      expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+    })
   })
 
   it('guards unsaved navigation and labels a closed office Friday in the calendar and roster', async () => {
