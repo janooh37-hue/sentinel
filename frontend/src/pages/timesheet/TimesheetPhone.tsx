@@ -28,6 +28,7 @@ type Props = {
   variant: TimesheetVariant
   day: number
   daysInMonth: number
+  fridayDuty: ReactNode
   rows: readonly TimesheetRow[]
   editable: boolean
   unavailable: 'loading' | 'error' | null
@@ -67,7 +68,7 @@ const STEP_BUTTON = 'size-[44px] p-0'
 const NAV_BUTTON = 'h-auto min-h-[44px] min-w-0 flex-auto flex-wrap gap-1 whitespace-normal px-1 py-1 text-[clamp(13px,4.5vw,0.875em)] leading-tight aria-pressed:bg-surface-tinted aria-pressed:text-foreground'
 
 export function TimesheetPhone({
-  tabs, params, variant, day, daysInMonth, rows, editable, unavailable, dock, checks,
+  tabs, params, variant, day, daysInMonth, fridayDuty, rows, editable, unavailable, dock, checks,
   roster, canRoster, corrections, filterCode, filteredEmployeeIds, onRetry, onDate, onSheet,
   onVariant, onEditRoster, onClearFilter, onSetCell, onFill, onUndo, onEditingChange,
 }: Props): React.JSX.Element {
@@ -250,6 +251,7 @@ export function TimesheetPhone({
               {dock?.grid.closed_at && <> · {t('timesheet.closed')}</>}
             </p>
             {!workspace && readOnlyHint && <p className="mt-1 text-[0.8em] text-muted-foreground">{readOnlyHint}</p>}
+            {visible === 'day' && fridayDuty}
           </header>
 
           {visible === 'day' && <>

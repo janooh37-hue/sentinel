@@ -12,7 +12,10 @@ import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
 import { StateSeal } from '@/pages/books/StateSeal'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useAuth } from '@/lib/authContext'
+import { siteToday } from '@/components/employees/useAttendanceAttention'
+import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
 import { DashboardWeather } from './DashboardHeroBadges'
+import { FridayRosterReminder } from './FridayRosterReminder'
 
 const PAGE_SIZE = 4
 
@@ -168,6 +171,8 @@ export function ScopedReporterDashboard({ role }: { role: ScopedRoleName }): Rea
             </Link> : null}
           </div>
         </header>
+
+        {has(FRIDAY_DUTY_MANAGE_CAP) && <FridayRosterReminder today={siteToday()} />}
 
         {canViewBooks ? <section aria-labelledby={ownStatusesId}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3">

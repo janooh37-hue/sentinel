@@ -7,7 +7,9 @@ import i18n from 'i18next'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, type BookRead, type DashboardSummary } from '@/lib/api'
+import { api, request, type BookRead, type DashboardSummary } from '@/lib/api'
+import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
+import type { FridayOverview } from '@/lib/fridayOverview'
 import { DEFAULT_LAYOUT } from '@/lib/dashboardLayout'
 import type * as WeatherModule from '@/lib/lockWeather'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
@@ -31,6 +33,7 @@ vi.mock('@/lib/lockWeather', async (importOriginal) => ({
 }))
 vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: vi.fn(() => ({ data: undefined })) }))
 vi.mock('@/lib/api', () => ({
+  request: vi.fn(),
   api: {
     getDashboardSummary: vi.fn(), getDashboardLayout: vi.fn(), getWorkforceAccess: vi.fn(),
     listBooks: vi.fn(), getBookFacets: vi.fn(),
@@ -125,6 +128,35 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
     i18n.addResourceBundle('ar', 'translation', ar, true, true)
     await i18n.changeLanguage(language)
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
+  })
+
+  it.each([false, true])('shows the Thursday reminder only with Friday duty management (granted=%s)', async (granted) => {
+    // Still Wednesday in UTC, already Thursday at the site.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-30T20:05:00Z'))
+    try {
+      const friday = '2027-01-01'
+      if (granted) capabilityState.allowed.add(FRIDAY_DUTY_MANAGE_CAP)
+      vi.mocked(request).mockResolvedValue({
+        today: '2026-12-31',
+        upcoming: friday,
+        weeks: [{
+          day: friday, group: 'B', state: 'proposal', revision: 0,
+          working: 4, annual: 1, saved_by: null, saved_at: null,
+        }],
+        assignments: [],
+      } satisfies FridayOverview)
+      renderPage()
+      const name = new RegExp(i18n.t('fridayContext.reminder'))
+      if (granted) {
+        expect(await screen.findByRole('link', { name })).toHaveAttribute('href', `/friday-duty?day=${friday}`)
+      } else {
+        expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
+        expect(request).not.toHaveBeenCalled()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('counts approved records, not distinct staff, and links full names to leave ending today', () => {
