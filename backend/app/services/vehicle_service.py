@@ -88,9 +88,6 @@ _ALLOWED_EXTENSIONS = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp"})
 _IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 _IMAGE_KINDS = frozenset({"photo", "gallery", "accident", "damage"})
 _PHOTO_KINDS = frozenset({"photo", "gallery"})
-_FILE_KINDS = frozenset(
-    {"photo", "license", "gallery", "accident", "damage", "receipt", "certificate"}
-)
 _DIRECT_UPLOAD_FILE_KINDS = frozenset(
     {"photo", "license", "gallery", "accident", "receipt", "certificate"}
 )
@@ -147,9 +144,6 @@ def file_read(row: VehicleFile) -> VehicleFileRead:
     )
 
 
-_file_read = file_read
-
-
 def _vehicle_file(row: Vehicle, file_id: int | None) -> VehicleFile | None:
     if file_id is None:
         return None
@@ -185,7 +179,7 @@ def fine_read(
         update={
             "employee_name_ar": employee.name_ar if employee is not None else None,
             "employee_name_en": employee.name_en if employee is not None else None,
-            "receipt": _file_read(resolved_receipt) if resolved_receipt is not None else None,
+            "receipt": file_read(resolved_receipt) if resolved_receipt is not None else None,
             "version": _fine_etag(row),
             "vehicle_plate_label": plate_label(owner),
             "vehicle_type_ar": owner.type_ar,
@@ -199,7 +193,7 @@ def accident_read(row: VehicleAccident, *, vehicle: Vehicle | None = None) -> Ve
     owner = vehicle or row.vehicle
     employee = row.employee
     files = {item.id: item for item in owner.files}
-    photos = [_file_read(files[file_id]) for file_id in row.photo_file_ids if file_id in files]
+    photos = [file_read(files[file_id]) for file_id in row.photo_file_ids if file_id in files]
     return VehicleAccidentRead.model_validate(row).model_copy(
         update={
             "employee_name_ar": employee.name_ar if employee is not None else None,
@@ -431,7 +425,7 @@ def to_read(
                 )
             ],
             "photos": [
-                _file_read(file_row)
+                file_read(file_row)
                 for file_row in sorted(
                     (item for item in row.files if item.kind in {"photo", "gallery"}),
                     key=lambda item: (item.created_at, item.id),
@@ -439,7 +433,7 @@ def to_read(
                 )
             ],
             "license_files": [
-                _file_read(file_row)
+                file_read(file_row)
                 for file_row in sorted(
                     (item for item in row.files if item.kind == "license"),
                     key=lambda item: (item.created_at, item.id),
@@ -447,7 +441,7 @@ def to_read(
                 )
             ],
             "certificates": [
-                _file_read(file_row)
+                file_read(file_row)
                 for file_row in sorted(
                     (item for item in row.files if item.kind == "certificate"),
                     key=lambda item: (item.created_at, item.id),

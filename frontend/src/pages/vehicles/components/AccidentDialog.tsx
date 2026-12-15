@@ -487,9 +487,7 @@ function AccidentForm({
                   {t('vehicles.movements.observedAtReturn')}
                 </dt>
                 <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                  <bdi dir="ltr">
-                    {formatMovementDateTime(sourceMovement.returned_at, i18n.language)}
-                  </bdi>
+                  <bdi>{formatMovementDateTime(sourceMovement.returned_at, i18n.language)}</bdi>
                 </dd>
               </div>
               <div>
@@ -510,9 +508,7 @@ function AccidentForm({
                   {t('vehicles.movements.checkedOutAt')}
                 </dt>
                 <dd className="mt-0.5 font-mono tabular-nums text-foreground">
-                  <bdi dir="ltr">
-                    {formatMovementDateTime(sourceMovement.checked_out_at, i18n.language)}
-                  </bdi>
+                  <bdi>{formatMovementDateTime(sourceMovement.checked_out_at, i18n.language)}</bdi>
                 </dd>
               </div>
               <div>
@@ -530,8 +526,8 @@ function AccidentForm({
                   {t('vehicles.km')}
                   {sourceMovement.distance_km != null && (
                     <>
-                      {' (+'}
-                      <bdi dir="ltr">{formatCount(sourceMovement.distance_km)}</bdi>{' '}
+                      {' ('}
+                      <bdi dir="ltr">+{formatCount(sourceMovement.distance_km)}</bdi>{' '}
                       {t('vehicles.km')}
                       {')'}
                     </>
@@ -551,7 +547,7 @@ function AccidentForm({
             {sourceMovement.return_notes && (
               <p className="rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-foreground" dir="auto">
                 <span className="font-medium text-muted-foreground">
-                  {t('vehicles.movements.returnNotes')}:{' '}
+                  {t('vehicles.movements.returnNoteLabel')}:{' '}
                 </span>
                 {sourceMovement.return_notes}
               </p>

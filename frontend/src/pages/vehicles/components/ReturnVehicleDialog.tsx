@@ -484,8 +484,8 @@ export function ReturnVehicleDialog({
                     {t('vehicles.km')}
                     {savedMovement.distance_km != null && (
                       <>
-                        {' · +'}
-                        <bdi dir="ltr">{formatCount(savedMovement.distance_km)}</bdi>{' '}
+                        {' · '}
+                        <bdi dir="ltr">+{formatCount(savedMovement.distance_km)}</bdi>{' '}
                         {t('vehicles.km')}
                       </>
                     )}
@@ -518,7 +518,7 @@ export function ReturnVehicleDialog({
             className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground rtl:tracking-normal">
                 {t('vehicles.movements.photos.sectionTitle')}
               </h3>
               <Badge tone="neutral" className="font-mono text-[0.68rem] tabular-nums">
@@ -666,9 +666,7 @@ export function ReturnVehicleDialog({
                       {t('vehicles.movements.checkedOutAt')}
                     </dt>
                     <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                      <bdi dir="ltr">
-                        {formatMovementDateTime(activeMovement.checked_out_at, lang)}
-                      </bdi>
+                      <bdi>{formatMovementDateTime(activeMovement.checked_out_at, lang)}</bdi>
                     </dd>
                   </div>
                   <div>

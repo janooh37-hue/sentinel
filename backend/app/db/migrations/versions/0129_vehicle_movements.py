@@ -1,7 +1,7 @@
 """Vehicle check-out and return movements register.
 
-Revision ID: 0128_vehicle_movements
-Revises: 0127_drop_timesheet_stat_fillers
+Revision ID: 0129_vehicle_movements
+Revises: 0128_friday_duty
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0128_vehicle_movements"
-down_revision: str | Sequence[str] | None = "0127_drop_timesheet_stat_fillers"
+revision: str = "0129_vehicle_movements"
+down_revision: str | Sequence[str] | None = "0128_friday_duty"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

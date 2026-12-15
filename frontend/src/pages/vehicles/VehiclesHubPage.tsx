@@ -1,7 +1,7 @@
 /**
  * Vehicle Services — the module's hub at `/vehicles`.
  *
- * Request-first order: navy band, four service doors, fleet administration,
+ * Request-first order: navy band, five service doors, fleet administration,
  * then the register grouped by operating site. Each service door links to its
  * register and, for operators with `vehicles.edit`, starts its own request.
  *
@@ -19,7 +19,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Car, ChevronRight, ClipboardCopy, DownloadCloud, Ellipsis, Plus, Printer, Search } from 'lucide-react'
+import { ArrowLeftRight, Car, ChevronRight, ClipboardCopy, DownloadCloud, Ellipsis, Plus, Printer, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from '@/lib/toast'
@@ -427,7 +427,7 @@ export function VehiclesHubPage(): React.JSX.Element {
     { artwork: 'vehicle-maintenance', title: t('vehicles.maintenanceService'), to: '/vehicles/maintenance', count: summary?.maintenance_due, unit: t('vehicles.dueSoon'), action: 'maintenance', label: t('vehicles.addMaintenance') },
   ]
   const doors = (
-    <section aria-label={t('vehicles.heroTitle')} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 md:grid-cols-4 md:gap-3">
+    <section aria-label={t('vehicles.heroTitle')} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 md:grid-cols-3 md:gap-3 xl:grid-cols-5 max-md:[&>*:first-child]:col-span-full">
       {services.map((service) => (
         <div key={service.action} className={cn('grid min-w-0 grid-rows-[1fr_auto] gap-2 rounded-md border border-border bg-surface p-2.5 md:gap-3 md:p-4', SERVICE_LIFT)}>
           <Link to={service.to} className="group grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-3">
@@ -1228,6 +1228,12 @@ function VehicleCard({
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="flex flex-wrap items-center gap-1.5">
             <PlateChip plate={vehicle.plate_label || vehicle.plate_number} size="sm" className="min-w-0 max-w-full" />
+            {!vehicle.archived_at && (
+              <VehicleStatusBadge
+                family="availability"
+                status={vehicle.availability_status ?? 'available'}
+              />
+            )}
             {vehicle.archived_at && (
               <span className="text-[0.64rem] font-medium text-muted-foreground">
                 {t('vehicles.archivedStatus')}

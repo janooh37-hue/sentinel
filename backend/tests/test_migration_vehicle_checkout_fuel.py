@@ -1,4 +1,4 @@
-"""Migration 0129: checkout_fuel_level column, constraint, legacy rows, and reversibility."""
+"""Migration 0130: checkout_fuel_level column, constraint, legacy rows, and reversibility."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from sqlalchemy.exc import IntegrityError
 from app.db.models import VehicleMovement
 
 ROOT = Path(__file__).resolve().parents[2]
-HEAD = "0129_vehicle_checkout_fuel_level"
-PARENT = "0128_vehicle_movements"
+HEAD = "0130_vehicle_checkout_fuel_level"
+PARENT = "0129_vehicle_movements"
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def at_parent(tmp_path: Path) -> Iterator[tuple[Engine, Config]]:
                     "'2026-10-01 00:00:00', '2026-10-01 00:00:00')"
                 )
             )
-            # Legacy returned movement (created under 0128).
+            # Legacy returned movement (created under 0129).
             c.execute(
                 text(
                     "INSERT INTO vehicle_movements "
@@ -66,7 +66,7 @@ def at_parent(tmp_path: Path) -> Iterator[tuple[Engine, Config]]:
                     "'2026-10-01 08:00:00')"
                 )
             )
-            # Legacy open movement (created under 0128, still out at upgrade time).
+            # Legacy open movement (created under 0129, still out at upgrade time).
             c.execute(
                 text(
                     "INSERT INTO vehicle_movements "

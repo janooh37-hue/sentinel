@@ -1,4 +1,4 @@
-"""Migration 0130: vehicle_movement_photos table, vehicle_accidents.movement_id, legacy rows, and reversibility."""
+"""Migration 0131: vehicle_movement_photos table, vehicle_accidents.movement_id, legacy rows, and reversibility."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from sqlalchemy.exc import IntegrityError
 from app.db.models import VehicleAccident, VehicleMovementPhoto
 
 ROOT = Path(__file__).resolve().parents[2]
-HEAD = "0130_vehicle_movement_evidence"
-PARENT = "0129_vehicle_checkout_fuel_level"
+HEAD = "0131_vehicle_movement_evidence"
+PARENT = "0130_vehicle_checkout_fuel_level"
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def at_parent(tmp_path: Path) -> Iterator[tuple[Engine, Config]]:
                     "'2026-10-01 00:00:00', '2026-10-01 00:00:00')"
                 )
             )
-            # Legacy returned damaged movement under 0129.
+            # Legacy returned damaged movement under 0130.
             c.execute(
                 text(
                     "INSERT INTO vehicle_movements "

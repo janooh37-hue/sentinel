@@ -206,14 +206,14 @@ export function MovementDetailDialog({
         {/* Check-out & Return telemetry */}
         <div className="grid gap-3 sm:grid-cols-2">
           <section className="rounded-xl border border-border bg-surface p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground rtl:tracking-normal">
               {t('vehicles.movements.checkoutSection')}
             </h3>
             <dl className="flex flex-col gap-2 text-xs">
               <div>
                 <dt className="text-muted-foreground">{t('vehicles.movements.checkedOutAt')}</dt>
                 <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                  <bdi dir="ltr">{formatMovementDateTime(liveMovement.checked_out_at, lang)}</bdi>
+                  <bdi>{formatMovementDateTime(liveMovement.checked_out_at, lang)}</bdi>
                 </dd>
               </div>
               <div>
@@ -261,7 +261,7 @@ export function MovementDetailDialog({
           </section>
 
           <section className="rounded-xl border border-border bg-surface p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground rtl:tracking-normal">
               {t('vehicles.movements.returnSection')}
             </h3>
             {isReturned ? (
@@ -269,7 +269,7 @@ export function MovementDetailDialog({
                 <div>
                   <dt className="text-muted-foreground">{t('vehicles.movements.returnedAt')}</dt>
                   <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                    <bdi dir="ltr">{formatMovementDateTime(liveMovement.returned_at, lang)}</bdi>
+                    <bdi>{formatMovementDateTime(liveMovement.returned_at, lang)}</bdi>
                   </dd>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -295,7 +295,7 @@ export function MovementDetailDialog({
                     <dd className="mt-0.5 font-mono font-semibold tabular-nums text-primary-text">
                       {liveMovement.distance_km != null ? (
                         <>
-                          +<bdi dir="ltr">{formatCount(liveMovement.distance_km)}</bdi>{' '}
+                          <bdi dir="ltr">+{formatCount(liveMovement.distance_km)}</bdi>{' '}
                           {t('vehicles.km')}
                         </>
                       ) : (
@@ -324,7 +324,7 @@ export function MovementDetailDialog({
         {/* Return assessment & read-only inspection diagram */}
         {isReturned && (
           <section className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground rtl:tracking-normal">
               {t('vehicles.movements.assessmentSection')}
             </h3>
 
@@ -387,7 +387,7 @@ export function MovementDetailDialog({
             {liveMovement.return_notes && (
               <div className="rounded-lg border border-hairline bg-surface-raised px-3 py-2 text-xs">
                 <span className="block text-[0.68rem] font-medium text-muted-foreground">
-                  {t('vehicles.movements.returnNotes')}
+                  {t('vehicles.movements.returnNoteLabel')}
                 </span>
                 <p className="mt-1 whitespace-pre-wrap text-foreground" dir="auto">
                   {liveMovement.return_notes}
@@ -404,7 +404,7 @@ export function MovementDetailDialog({
             className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground rtl:tracking-normal">
                 {t('vehicles.movements.photos.sectionTitle')}
               </h3>
               <Badge tone="neutral" className="font-mono text-[0.68rem] tabular-nums">

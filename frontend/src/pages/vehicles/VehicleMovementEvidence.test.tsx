@@ -558,7 +558,7 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
     const descInput = within(dialog).getByLabelText(/الوصف/i) as HTMLTextAreaElement
     expect(descInput.dir).toBe('rtl')
     expect(descInput.value).toContain('الصدام الأمامي')
-    expect(descInput.value).toContain('وقت المعاينة عند الإعادة')
+    expect(descInput.value).toContain('⁦+140⁩')
 
     fireEvent.change(within(dialog).getByLabelText(/التاريخ/i), {
       target: { value: '2026-12-10' },

@@ -303,7 +303,7 @@ export function VehicleInspectionDiagram({
           compact && 'p-2.5',
         )}
       >
-        <span className="mb-1 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <span className="mb-1 text-[0.68rem] font-semibold text-muted-foreground [&:lang(en)]:uppercase [&:lang(en)]:tracking-[0.08em]">
           {t('vehicles.movements.diagram.front')}
         </span>
 
@@ -460,7 +460,7 @@ export function VehicleInspectionDiagram({
           </span>
         </div>
 
-        <span className="mt-1 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <span className="mt-1 text-[0.68rem] font-semibold text-muted-foreground [&:lang(en)]:uppercase [&:lang(en)]:tracking-[0.08em]">
           {t('vehicles.movements.diagram.rear')}
         </span>
 

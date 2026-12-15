@@ -1,7 +1,7 @@
 """Link vehicle movement damage photos and accident reports.
 
-Revision ID: 0130_vehicle_movement_evidence
-Revises: 0129_vehicle_checkout_fuel_level
+Revision ID: 0131_vehicle_movement_evidence
+Revises: 0130_vehicle_checkout_fuel_level
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0130_vehicle_movement_evidence"
-down_revision: str | Sequence[str] | None = "0129_vehicle_checkout_fuel_level"
+revision: str = "0131_vehicle_movement_evidence"
+down_revision: str | Sequence[str] | None = "0130_vehicle_checkout_fuel_level"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

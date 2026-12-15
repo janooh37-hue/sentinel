@@ -130,7 +130,7 @@ export function VehicleStatusBadge(props: Props): React.JSX.Element {
   const Icon = ICONS[props.status]
   const content = (
     <>
-      <Icon aria-hidden strokeWidth={2} className="h-3 w-3 shrink-0" />
+      <Icon aria-hidden strokeWidth={2} className={cn('h-3 w-3 shrink-0', props.status === 'out' && 'rtl:-scale-x-100')} />
       {label}
     </>
   )

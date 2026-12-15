@@ -1,7 +1,7 @@
 """Record starting fuel level at vehicle check-out.
 
-Revision ID: 0129_vehicle_checkout_fuel_level
-Revises: 0128_vehicle_movements
+Revision ID: 0130_vehicle_checkout_fuel_level
+Revises: 0129_vehicle_movements
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0129_vehicle_checkout_fuel_level"
-down_revision: str | Sequence[str] | None = "0128_vehicle_movements"
+revision: str = "0130_vehicle_checkout_fuel_level"
+down_revision: str | Sequence[str] | None = "0129_vehicle_movements"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

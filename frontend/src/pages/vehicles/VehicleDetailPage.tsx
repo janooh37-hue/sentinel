@@ -2667,7 +2667,7 @@ function MovementsPanel({
                       {t('vehicles.movements.checkedOutAt')}
                     </dt>
                     <dd className="mt-0.5 font-mono text-foreground">
-                      <bdi dir="ltr">{formatMovementDateTime(movement.checked_out_at, lang)}</bdi>
+                      <bdi>{formatMovementDateTime(movement.checked_out_at, lang)}</bdi>
                     </dd>
                     <dd className="font-mono text-[0.68rem] text-muted-foreground">
                       <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi>{' '}
@@ -2691,7 +2691,7 @@ function MovementsPanel({
                     {movement.status === 'returned' ? (
                       <>
                         <dd className="mt-0.5 font-mono text-foreground">
-                          <bdi dir="ltr">{formatMovementDateTime(movement.returned_at, lang)}</bdi>
+                          <bdi>{formatMovementDateTime(movement.returned_at, lang)}</bdi>
                         </dd>
                         <dd className="font-mono text-[0.68rem] text-muted-foreground">
                           <bdi dir="ltr">
@@ -2702,9 +2702,9 @@ function MovementsPanel({
                           {t('vehicles.km')}
                           {movement.distance_km != null && (
                             <>
-                              {' · +'}
+                              {' · '}
                               <bdi dir="ltr" className="font-semibold text-primary-text">
-                                {formatCount(movement.distance_km)}
+                                +{formatCount(movement.distance_km)}
                               </bdi>{' '}
                               {t('vehicles.km')}
                             </>
@@ -2821,9 +2821,7 @@ function MovementsPanel({
                     <TableCell>
                       <div className="flex flex-col text-xs">
                         <span className="font-mono font-medium tabular-nums text-foreground">
-                          <bdi dir="ltr">
-                            {formatMovementDateTime(movement.checked_out_at, lang)}
-                          </bdi>
+                          <bdi>{formatMovementDateTime(movement.checked_out_at, lang)}</bdi>
                         </span>
                         <span className="font-mono text-[0.7rem] tabular-nums text-muted-foreground">
                           <bdi dir="ltr">{formatCount(movement.checkout_odometer_km)}</bdi>{' '}
@@ -2845,9 +2843,7 @@ function MovementsPanel({
                       {movement.status === 'returned' ? (
                         <div className="flex flex-col text-xs">
                           <span className="font-mono font-medium tabular-nums text-foreground">
-                            <bdi dir="ltr">
-                              {formatMovementDateTime(movement.returned_at, lang)}
-                            </bdi>
+                            <bdi>{formatMovementDateTime(movement.returned_at, lang)}</bdi>
                           </span>
                           <span className="font-mono text-[0.7rem] tabular-nums text-muted-foreground">
                             <bdi dir="ltr">
@@ -2858,9 +2854,9 @@ function MovementsPanel({
                             {t('vehicles.km')}
                             {movement.distance_km != null && (
                               <>
-                                {' · +'}
+                                {' · '}
                                 <bdi dir="ltr" className="font-semibold text-primary-text">
-                                  {formatCount(movement.distance_km)}
+                                  +{formatCount(movement.distance_km)}
                                 </bdi>{' '}
                                 {t('vehicles.km')}
                               </>
