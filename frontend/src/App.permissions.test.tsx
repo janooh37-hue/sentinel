@@ -106,6 +106,7 @@ vi.mock('@/lib/routeLoaders', () => ({
   loadBooksPage: () => Promise.resolve({ default: () => <div>books-page</div> }),
   loadDashboardPage: () => Promise.resolve({ default: () => <div>dashboard-page</div> }),
   loadDutyLocationsPage: () => Promise.resolve({ default: () => <div>duty-page</div> }),
+  loadFridayDutyPage: () => Promise.resolve({ default: () => <div>friday-duty-page</div> }),
   loadEmployeeDetailPage: () => Promise.resolve({ default: () => <div>employee-detail-page</div> }),
   loadEmployeeEditPage: () => Promise.resolve({ default: () => <div>employee-edit-page</div> }),
   loadActivityPrintPage: () => Promise.resolve({ default: () => <div>activity-print-page</div> }),
@@ -159,6 +160,7 @@ const routes = [
   ['/employees/G100/edit', ['employees.change_id'], 'employee-edit-page'],
   ['/services', ['documents.generate', 'books.view'], 'application-page'],
   ['/services/general_book', ['documents.generate', 'books.view'], 'application-page'],
+  ['/friday-duty?day=2026-12-18', ['friday_duty.manage'], 'friday-duty-page'],
   ['/books', ['books.view'], 'books-page'],
   ['/books/42/word', ['books.edit'], 'word-session-page'],
   ['/books/word-templates/17', ['books.templates'], 'word-template-session-page'],
@@ -237,6 +239,18 @@ describe('App route capability gates', () => {
     render(<App />)
 
     expect(await screen.findByText(pageText)).toBeVisible()
+  })
+
+  it.each([
+    ['/services?group=leave', true],
+    ['/services/general_book', false],
+  ] as const)('lets the roster-only grant enter the catalog, not document forms (%s)', async (path, allowed) => {
+    capabilityState.allowed = new Set(['friday_duty.manage'])
+    window.history.pushState({}, '', path)
+    render(<App />)
+
+    if (allowed) expect(await screen.findByText('application-page')).toBeVisible()
+    else expect(await screen.findByText("You don't have access to this page")).toBeVisible()
   })
 
   it.each(['workforce.people.view', 'workforce.attendance.review'])(

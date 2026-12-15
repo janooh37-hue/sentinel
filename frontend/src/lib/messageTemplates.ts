@@ -51,8 +51,8 @@ export const messageTemplatesApi = {
 export const MESSAGE_TEMPLATES_KEY = ['notify-templates'] as const
 export const DRAFT_TEMPLATES_KEY = ['email-draft-templates'] as const
 
-export function useMessageTemplates() {
-  return useQuery({ queryKey: MESSAGE_TEMPLATES_KEY, queryFn: messageTemplatesApi.list, staleTime: 60_000 })
+export function useMessageTemplates(enabled = true) {
+  return useQuery({ queryKey: MESSAGE_TEMPLATES_KEY, queryFn: messageTemplatesApi.list, staleTime: 60_000, enabled })
 }
 
 export function useSaveMessageTemplate() {
