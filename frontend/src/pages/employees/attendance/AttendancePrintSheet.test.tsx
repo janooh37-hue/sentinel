@@ -366,7 +366,7 @@ describe('AttendancePrintSheet', () => {
     expect(text).toContain('Late +17')
     expect(text).toContain('Absent')
     expect(text).toContain('No exit')
-    expect(text).toContain('Due')
+    expect(text).toContain(i18n.t('attendance.print.verdict.pending'))
     for (const person of screen.getAllByTestId('attendance-print-person')) {
       expect(within(person).getByText('In')).toBeInTheDocument()
       expect(within(person).getByText('Out')).toBeInTheDocument()
