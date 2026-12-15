@@ -75,6 +75,10 @@ export const loadVehicleMaintenancePage = () =>
   import('@/pages/vehicles/VehicleMaintenancePage').then((m) => ({
     default: m.VehicleMaintenancePage,
   }))
+export const loadVehicleMovementsPage = () =>
+  import('@/pages/vehicles/VehicleMovementsPage').then((m) => ({
+    default: m.VehicleMovementsPage,
+  }))
 export const loadVehicleRenewalsPage = () =>
   import('@/pages/vehicles/VehicleRenewalsPage').then((m) => ({
     default: m.VehicleRenewalsPage,

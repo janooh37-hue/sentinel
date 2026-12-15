@@ -20,7 +20,7 @@
  * actions so a viewer never sees a control that would 403.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -34,6 +34,7 @@ import type { VehicleAccidentRead } from '@/lib/api'
 import { isArabic, localized } from '@/lib/language'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { cn } from '@/lib/utils'
 
 import {
   EMPTY_VALUE,
@@ -61,6 +62,8 @@ interface Props {
    *  backend's active-vehicle write guard, even for staff who otherwise hold
    *  the capability. */
   readOnly?: boolean
+  /** Highlight and scroll into view when opened directly from a movement link. */
+  highlighted?: boolean
 }
 
 /** «Nov 2026» / «نوفمبر 2026», Latin digits in both languages. */
@@ -79,17 +82,24 @@ export function AccidentLedger({
   accidents,
   showVehicle = false,
   readOnly = false,
+  highlightedAccidentId = null,
 }: {
   accidents: readonly VehicleAccidentRead[]
   showVehicle?: boolean
   readOnly?: boolean
+  highlightedAccidentId?: number | null
 }): React.JSX.Element | null {
   if (accidents.length === 0) return null
   return (
     <ol className="border-t-2 border-primary">
       {accidents.map((accident) => (
         <li key={accident.id}>
-          <AccidentCard accident={accident} showVehicle={showVehicle} readOnly={readOnly} />
+          <AccidentCard
+            accident={accident}
+            showVehicle={showVehicle}
+            readOnly={readOnly}
+            highlighted={highlightedAccidentId != null && accident.id === highlightedAccidentId}
+          />
         </li>
       ))}
     </ol>
@@ -100,7 +110,15 @@ export function AccidentCard({
   accident,
   showVehicle = false,
   readOnly = false,
+  highlighted = false,
 }: Props): React.JSX.Element {
+  const articleRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (highlighted) {
+      articleRef.current?.focus({ preventScroll: true })
+      articleRef.current?.scrollIntoView?.({ block: 'nearest' })
+    }
+  }, [highlighted])
   const { t, i18n } = useTranslation()
   const lang = i18n.language
   const queryClient = useQueryClient()
@@ -116,7 +134,7 @@ export function AccidentCard({
     onSuccess: () => {
       invalidateVehicleQueries(queryClient, {
         vehicleId: accident.vehicle_id,
-        registers: ['accidents'],
+        registers: accident.movement_id != null ? ['accidents', 'movements'] : ['accidents'],
       })
       toast.success(t('vehicles.statusUpdated'))
     },
@@ -128,7 +146,7 @@ export function AccidentCard({
     onSuccess: () => {
       invalidateVehicleQueries(queryClient, {
         vehicleId: accident.vehicle_id,
-        registers: ['accidents'],
+        registers: accident.movement_id != null ? ['accidents', 'movements'] : ['accidents'],
       })
       toast.success(t('common.deletedToast'))
     },
@@ -147,7 +165,17 @@ export function AccidentCard({
   const description = localized(accident.description_ar, accident.description_en, lang)
 
   return (
-    <article className="grid grid-cols-1 gap-2 border-b border-border py-5 sm:grid-cols-[5rem_minmax(0,1fr)] sm:gap-5">
+    <article
+      ref={articleRef}
+      tabIndex={highlighted ? -1 : undefined}
+      aria-label={t('vehicles.movements.linkedAccidentShort', { id: formatCount(accident.id) })}
+      id={`accident-${accident.id}`}
+      data-highlighted={highlighted ? 'true' : undefined}
+      className={cn(
+        'grid grid-cols-1 gap-2 border-b border-border py-5 sm:grid-cols-[5rem_minmax(0,1fr)] sm:gap-5',
+        highlighted && 'rounded-lg bg-primary-soft/40 px-3 ring-2 ring-primary/40',
+      )}
+    >
       <p className="flex items-baseline gap-2 text-[0.7rem] text-muted-foreground sm:grid sm:content-start sm:justify-items-start sm:gap-0">
         <b className="font-mono text-[1.5rem] font-semibold leading-none text-foreground">
           <bdi dir="ltr">{accident.date.slice(8, 10)}</bdi>
@@ -215,6 +243,13 @@ export function AccidentCard({
             {t('vehicles.photosLabel')}:{' '}
             <bdi className="font-mono text-foreground">{formatCount(photos.length)}</bdi>
           </span>
+          {accident.movement_id != null && (
+            <span>
+              {t('vehicles.movements.linkedMovementRef', {
+                id: formatCount(accident.movement_id),
+              })}
+            </span>
+          )}
         </p>
 
         {photos.length > 0 && (

@@ -27046,6 +27046,356 @@
         }
       }
     },
+    "/api/v1/vehicles/movements": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "List Vehicle Movements",
+        "operationId": "list_vehicle_movements_api_v1_vehicles_movements_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:all|out|returned)$",
+              "default": "all",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "vehicle_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vehicle Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleMovementRead"
+                  },
+                  "title": "Response List Vehicle Movements Api V1 Vehicles Movements Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/movements/checkout": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Checkout Vehicle",
+        "operationId": "checkout_vehicle_api_v1_vehicles_movements_checkout_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleMovementCheckOutCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleMovementRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/movements/{movement_id}": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Get Vehicle Movement",
+        "operationId": "get_vehicle_movement_api_v1_vehicles_movements__movement_id__get",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movement Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleMovementRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/movements/{movement_id}/return": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Return Vehicle Movement",
+        "operationId": "return_vehicle_movement_api_v1_vehicles_movements__movement_id__return_post",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movement Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleMovementReturnCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleMovementRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/movements/{movement_id}/photos": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Upload Vehicle Movement Photo",
+        "operationId": "upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movement Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleFileRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/odometer": {
       "get": {
         "tags": [
@@ -29492,6 +29842,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VehicleAccidentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/movements": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "List Single Vehicle Movements",
+        "operationId": "list_single_vehicle_movements_api_v1_vehicles__vehicle_id__movements_get",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Vehicle Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleMovementRead"
+                  },
+                  "title": "Response List Single Vehicle Movements Api V1 Vehicles  Vehicle Id  Movements Get"
                 }
               }
             }
@@ -50850,6 +51262,42 @@
           "file"
         ],
         "title": "Body_upload_vehicle_file_api_v1_vehicles__vehicle_id__files_post"
+      },
+      "Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          },
+          "label_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Ar"
+          },
+          "label_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"
       },
       "Body_upload_vehicle_photo_library_item_api_v1_vehicles_photo_library_post": {
         "properties": {
@@ -79855,6 +80303,18 @@
             },
             "type": "array",
             "title": "Photo File Ids"
+          },
+          "movement_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movement Id"
           }
         },
         "type": "object",
@@ -80154,6 +80614,17 @@
               }
             ],
             "title": "Letter Book Id"
+          },
+          "movement_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movement Id"
           },
           "created_at": {
             "type": "string",
@@ -80622,6 +81093,7 @@
               "license",
               "gallery",
               "accident",
+              "damage",
               "receipt",
               "certificate"
             ],
@@ -82179,6 +82651,111 @@
               }
             ],
             "title": "Archived At"
+          },
+          "availability_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "out"
+            ],
+            "title": "Availability Status",
+            "default": "available"
+          },
+          "active_movement_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Id"
+          },
+          "active_movement_employee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Id"
+          },
+          "active_movement_employee_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Name Ar"
+          },
+          "active_movement_employee_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Name En"
+          },
+          "active_movement_checked_out_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checked Out At"
+          },
+          "active_movement_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Odometer Km"
+          },
+          "active_movement_checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checkout Fuel Level"
+          },
+          "last_movement_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Movement Odometer Km"
           }
         },
         "type": "object",
@@ -82647,6 +83224,447 @@
           "letter"
         ],
         "title": "VehicleMaintenanceRequestResult"
+      },
+      "VehicleMovementCheckOutCreate": {
+        "properties": {
+          "vehicle_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Vehicle Id"
+          },
+          "employee_id": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Employee Id"
+          },
+          "checked_out_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked Out At"
+          },
+          "checkout_odometer_km": {
+            "type": "integer",
+            "maximum": 9999999.0,
+            "minimum": 0.0,
+            "title": "Checkout Odometer Km"
+          },
+          "checkout_fuel_level": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "quarter",
+              "half",
+              "three_quarters",
+              "full"
+            ],
+            "title": "Checkout Fuel Level"
+          },
+          "checkout_notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vehicle_id",
+          "employee_id",
+          "checked_out_at",
+          "checkout_odometer_km",
+          "checkout_fuel_level"
+        ],
+        "title": "VehicleMovementCheckOutCreate"
+      },
+      "VehicleMovementRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "title": "Vehicle Id"
+          },
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "employee_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Name Ar"
+          },
+          "employee_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Name En"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "out",
+              "returned"
+            ],
+            "title": "Status"
+          },
+          "checked_out_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked Out At"
+          },
+          "checkout_odometer_km": {
+            "type": "integer",
+            "title": "Checkout Odometer Km"
+          },
+          "checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Fuel Level"
+          },
+          "checkout_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Notes"
+          },
+          "checked_out_by_actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Out By Actor"
+          },
+          "returned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned At"
+          },
+          "return_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Odometer Km"
+          },
+          "distance_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Km"
+          },
+          "fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fuel Level"
+          },
+          "cleanliness": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clean",
+                  "acceptable",
+                  "dirty"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleanliness"
+          },
+          "condition_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_damage",
+                  "damaged"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Status"
+          },
+          "damage_zones": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "front_bumper",
+                "hood",
+                "windshield",
+                "roof",
+                "rear_window",
+                "trunk",
+                "rear_bumper",
+                "left_front_fender",
+                "left_front_door",
+                "left_rear_door",
+                "left_rear_quarter",
+                "right_front_fender",
+                "right_front_door",
+                "right_rear_door",
+                "right_rear_quarter"
+              ]
+            },
+            "type": "array",
+            "title": "Damage Zones"
+          },
+          "damage_photos": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleFileRead"
+            },
+            "type": "array",
+            "title": "Damage Photos"
+          },
+          "accident_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accident Id"
+          },
+          "return_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Notes"
+          },
+          "returned_by_actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned By Actor"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "vehicle_plate_label": {
+            "type": "string",
+            "title": "Vehicle Plate Label",
+            "default": ""
+          },
+          "vehicle_type_ar": {
+            "type": "string",
+            "title": "Vehicle Type Ar",
+            "default": ""
+          },
+          "vehicle_type_en": {
+            "type": "string",
+            "title": "Vehicle Type En",
+            "default": ""
+          },
+          "vehicle_site_id": {
+            "type": "integer",
+            "title": "Vehicle Site Id",
+            "default": 0
+          },
+          "vehicle_archived": {
+            "type": "boolean",
+            "title": "Vehicle Archived",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vehicle_id",
+          "employee_id",
+          "status",
+          "checked_out_at",
+          "checkout_odometer_km",
+          "created_at"
+        ],
+        "title": "VehicleMovementRead"
+      },
+      "VehicleMovementReturnCreate": {
+        "properties": {
+          "returned_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Returned At"
+          },
+          "return_odometer_km": {
+            "type": "integer",
+            "maximum": 9999999.0,
+            "minimum": 0.0,
+            "title": "Return Odometer Km"
+          },
+          "fuel_level": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "quarter",
+              "half",
+              "three_quarters",
+              "full"
+            ],
+            "title": "Fuel Level"
+          },
+          "cleanliness": {
+            "type": "string",
+            "enum": [
+              "clean",
+              "acceptable",
+              "dirty"
+            ],
+            "title": "Cleanliness"
+          },
+          "condition_status": {
+            "type": "string",
+            "enum": [
+              "no_damage",
+              "damaged"
+            ],
+            "title": "Condition Status"
+          },
+          "damage_zones": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "front_bumper",
+                "hood",
+                "windshield",
+                "roof",
+                "rear_window",
+                "trunk",
+                "rear_bumper",
+                "left_front_fender",
+                "left_front_door",
+                "left_rear_door",
+                "left_rear_quarter",
+                "right_front_fender",
+                "right_front_door",
+                "right_rear_door",
+                "right_rear_quarter"
+              ]
+            },
+            "type": "array",
+            "title": "Damage Zones"
+          },
+          "return_notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "returned_at",
+          "return_odometer_km",
+          "fuel_level",
+          "cleanliness",
+          "condition_status"
+        ],
+        "title": "VehicleMovementReturnCreate"
       },
       "VehiclePhotoRead": {
         "properties": {
@@ -83167,6 +84185,111 @@
             ],
             "title": "Archived At"
           },
+          "availability_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "out"
+            ],
+            "title": "Availability Status",
+            "default": "available"
+          },
+          "active_movement_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Id"
+          },
+          "active_movement_employee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Id"
+          },
+          "active_movement_employee_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Name Ar"
+          },
+          "active_movement_employee_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Name En"
+          },
+          "active_movement_checked_out_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checked Out At"
+          },
+          "active_movement_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Odometer Km"
+          },
+          "active_movement_checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checkout Fuel Level"
+          },
+          "last_movement_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Movement Odometer Km"
+          },
           "contract_note_ar": {
             "anyOf": [
               {
@@ -83227,6 +84350,13 @@
             },
             "type": "array",
             "title": "Maintenance"
+          },
+          "movements": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleMovementRead"
+            },
+            "type": "array",
+            "title": "Movements"
           },
           "photos": {
             "items": {
@@ -83827,6 +84957,11 @@
               }
             ],
             "title": "Maintenance Contractor Name"
+          },
+          "vehicles_out": {
+            "type": "integer",
+            "title": "Vehicles Out",
+            "default": 0
           }
         },
         "type": "object",

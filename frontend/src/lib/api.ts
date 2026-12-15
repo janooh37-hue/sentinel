@@ -360,6 +360,15 @@ export type VehicleMaintenanceRead = components['schemas']['VehicleMaintenanceRe
 export type VehicleMaintenanceRequestCreate = components['schemas']['VehicleMaintenanceRequestCreate']
 export type VehicleMaintenanceRequestRead = components['schemas']['VehicleMaintenanceRequestRead']
 export type VehicleMaintenanceRequestResult = components['schemas']['VehicleMaintenanceRequestResult']
+export type VehicleMovementCheckOutCreate = components['schemas']['VehicleMovementCheckOutCreate']
+export type VehicleMovementReturnCreate = components['schemas']['VehicleMovementReturnCreate']
+export type VehicleMovementRead = components['schemas']['VehicleMovementRead']
+export type VehicleAvailabilityStatus = NonNullable<VehicleListItem['availability_status']>
+export type VehicleMovementStatus = VehicleMovementRead['status']
+export type VehicleFuelLevel = NonNullable<VehicleMovementRead['fuel_level']>
+export type VehicleCleanliness = NonNullable<VehicleMovementRead['cleanliness']>
+export type VehicleConditionStatus = NonNullable<VehicleMovementRead['condition_status']>
+export type VehicleDamageZone = NonNullable<VehicleMovementRead['damage_zones']>[number]
 export type OdometerMonthRead = components['schemas']['OdometerMonthRead']
 export type OdometerRowRead = components['schemas']['OdometerRowRead']
 export type OdometerUpsert = components['schemas']['OdometerUpsert']
@@ -2125,6 +2134,28 @@ export const api = {
     request<VehicleMaintenanceRead>('POST', '/vehicles/maintenance', body),
   deleteVehicleMaintenance: (vehicleId: number, maintenanceId: number) =>
     request<void>('DELETE', `/vehicles/${vehicleId}/maintenance/${maintenanceId}`),
+  listVehicleMovements: (
+    params: { status?: 'all' | 'out' | 'returned'; vehicle_id?: number; q?: string } = {},
+  ) => request<VehicleMovementRead[]>('GET', `/vehicles/movements${qs({ ...params })}`),
+  getVehicleMovement: (movementId: number) =>
+    request<VehicleMovementRead>('GET', `/vehicles/movements/${movementId}`),
+  listSingleVehicleMovements: (vehicleId: number) =>
+    request<VehicleMovementRead[]>('GET', `/vehicles/${vehicleId}/movements`),
+  checkoutVehicle: (body: VehicleMovementCheckOutCreate) =>
+    request<VehicleMovementRead>('POST', '/vehicles/movements/checkout', body),
+  returnVehicleMovement: (movementId: number, body: VehicleMovementReturnCreate) =>
+    request<VehicleMovementRead>('POST', `/vehicles/movements/${movementId}/return`, body),
+  uploadVehicleMovementPhoto: (
+    movementId: number,
+    file: File,
+    options: { label_ar?: string; label_en?: string } = {},
+  ) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (options.label_ar !== undefined) form.append('label_ar', options.label_ar)
+    if (options.label_en !== undefined) form.append('label_en', options.label_en)
+    return multipart<VehicleFileRead>(`/vehicles/movements/${movementId}/photos`, form)
+  },
   // --- assets: store ---
   listStoreCategories: () => request<StoreCategoryRead[]>('GET', '/store/categories'),
   createStoreCategory: (body: StoreCategoryCreate) =>

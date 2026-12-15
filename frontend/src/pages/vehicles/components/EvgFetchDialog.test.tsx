@@ -70,6 +70,7 @@ const FLEET: VehicleListItem[] = [
     fines_amount_fils: 0,
     black_points: 0,
     photo_url: null,
+    availability_status: 'available',
   },
   {
     id: 102,
@@ -91,6 +92,7 @@ const FLEET: VehicleListItem[] = [
     fines_amount_fils: 30000,
     black_points: 0,
     photo_url: null,
+    availability_status: 'available',
   },
   {
     id: 103,
@@ -112,6 +114,7 @@ const FLEET: VehicleListItem[] = [
     fines_amount_fils: 185000,
     black_points: 7,
     photo_url: null,
+    availability_status: 'available',
   },
 ]
 

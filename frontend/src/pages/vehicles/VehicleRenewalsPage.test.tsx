@@ -23,7 +23,7 @@ const valid: VehicleListItem = {
   id: 1, plate_code: '14', plate_number: '12345', plate_label: '14 \\ 12345', traffic_code: '111',
   type_ar: 'حافلة', type_en: 'Bus', class_ar: 'خفيف', class_en: 'Light', vin: null, site_id: 1,
   license_start: '2026-01-01', license_expiry: '2027-01-01', expiry_status: 'valid', days_to_expiry: 100,
-  fines_count: 0, fines_amount_fils: 0, black_points: 0,
+  fines_count: 0, fines_amount_fils: 0, black_points: 0, availability_status: 'available',
 }
 const expired: VehicleListItem = { ...valid, id: 2, plate_number: '54321', plate_label: '14 \\ 54321', license_start: '2025-01-01', license_expiry: '2026-01-01', expiry_status: 'expired', days_to_expiry: -100 }
 function detail(vehicle: VehicleListItem): VehicleRead {
@@ -44,7 +44,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   vi.mocked(api.listVehicles).mockResolvedValue([valid, expired])
   vi.mocked(api.listVehicleSites).mockResolvedValue([{ id: 1, name_ar: 'الموقع', name_en: 'Site', active: true, vehicle_count: 2 }])
-  vi.mocked(api.vehiclesSummary).mockResolvedValue({ vehicles: 2, fines_count: 0, fines_amount_fils: 0, black_points: 0, license_attention: 1, insurance_attention: 0, open_accidents: 0, maintenance_due: 0, active_sites: 1, notify_days: 30 })
+  vi.mocked(api.vehiclesSummary).mockResolvedValue({ vehicles: 2, fines_count: 0, fines_amount_fils: 0, black_points: 0, license_attention: 1, insurance_attention: 0, open_accidents: 0, maintenance_due: 0, active_sites: 1, notify_days: 30, vehicles_out: 0 })
   vi.mocked(api.getVehicle).mockImplementation(async (id) => detail(id === 2 ? expired : valid))
   vi.mocked(api.renewVehicleLicense).mockResolvedValue(detail(expired))
 })
