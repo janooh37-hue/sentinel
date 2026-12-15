@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Copy, Download, Eye, FilePenLine, FileSpreadsheet, Save, UsersRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -31,7 +31,7 @@ import { RosterError, rosterButtonClass } from './FridayRosterScaffold'
 import { FridayRosterTable } from './FridayRosterTable'
 import { useRosterFormats } from './useRosterFormats'
 
-type DialogName = 'groups' | 'calendar' | 'archive' | 'duplicate' | 'paper'
+type RosterDialog = { employeeId: string } | 'groups' | 'calendar' | 'archive' | 'duplicate' | 'paper'
 type EditingWeek = { basis: FridayWeek; observedToken: string; edits: FridayEdit[] | null }
 
 export function FridayDutyPage() {
@@ -136,7 +136,8 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
   const [editing, setEditing] = useState<EditingWeek | null>(() => seed && !sameRosterEdits(seed.week, seed.edits)
     ? { basis: seed.week, observedToken: seed.week.token, edits: seed.edits }
     : null)
-  const [dialog, setDialog] = useState<DialogName | null>(null)
+  const [dialog, setDialog] = useState<RosterDialog | null>(null)
+  const assignmentId = dialog && typeof dialog === 'object' ? dialog.employeeId : undefined
   const [confirmation, setConfirmation] = useState<'finalize' | 'reload' | null>(null)
   const [groupDirty, setGroupDirty] = useState(false)
   const [notice, setNotice] = useState(seed ? 'fridayDuty.copyReady' : '')
@@ -180,6 +181,13 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
   const stale = (editing !== null && editing.observedToken !== week.token) || (error instanceof ApiError && error.code === 'FRIDAY_STALE')
   const editable = !stale && !week.holiday && week.editable && basis.editable && basis.state !== 'final' && selection.revision === undefined
   const rows = useMemo(() => applyRosterEdits(basis, edits), [basis, edits])
+  useEffect(() => {
+    // A saved assignment can move the opener to another branch or out of this filter.
+    if (notice === 'fridayDuty.assignmentSaved' && dialogOpener.current && !dialogOpener.current.isConnected) {
+      dialogOpener.current = heading.current
+      if (document.activeElement === document.body) heading.current?.focus()
+    }
+  }, [notice, rows])
   const counts = { work: 0, off: 0, exceptions: 0, all: rows.length }
   let unassigned = 0
   let annual = 0
@@ -198,7 +206,7 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
   const day = basis.day
   const savedAt = basis.saved_at && new Date(basis.saved_at.endsWith('Z') || /[+-]\d\d:\d\d$/.test(basis.saved_at) ? basis.saved_at : `${basis.saved_at}Z`)
 
-  function showDialog(name: DialogName, event: React.MouseEvent<HTMLButtonElement>) {
+  function showDialog(name: RosterDialog, event: React.MouseEvent<HTMLButtonElement>) {
     dialogOpener.current = event.currentTarget
     setDialog(name)
   }
@@ -330,6 +338,7 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
       {error ? <RosterError error={error} onRetry={stale || error === loadError ? () => { if (dirty) setConfirmation('reload'); else refresh() } : undefined} />
         : stale ? <RosterError error={new ApiError(409, 'FRIDAY_STALE', '')} onRetry={() => { if (dirty) setConfirmation('reload'); else refresh() }} /> : null}
       {!week.holiday && <FridayRosterTable week={basis} rows={rows} counts={counts} editable={editable && !busy}
+        onAssign={editable && !busy && !dirty ? (employeeId, event) => showDialog({ employeeId }, event) : undefined}
         onEdit={(value) => changeEdits((old) => old.map((edit) => edit.employee_id === value.employee_id ? value : edit))}
         onMove={(employee, neighbor) => changeEdits((old) => {
           const from = old.findIndex((row) => row.employee_id === employee)
@@ -340,7 +349,8 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
           return next
         })}
       />}
-      {dialog === 'groups' && <FridayGroupsDialog week={basis} onDirty={() => setGroupDirty(true)} returnFocusRef={dialogOpener}
+      {(dialog === 'groups' || assignmentId) && <FridayGroupsDialog week={basis} employeeId={assignmentId}
+        onDirty={() => setGroupDirty(true)} returnFocusRef={dialogOpener}
         onClose={(needsRefresh) => {
           closeDialog()
           if (needsRefresh) refresh()
@@ -351,7 +361,7 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
             ? { basis: next, observedToken: week.token, edits: null }
             : null)
           closeDialog()
-          setNotice('fridayDuty.groupsSaved')
+          setNotice(assignmentId ? 'fridayDuty.assignmentSaved' : 'fridayDuty.groupsSaved')
         }} />}
       {dialog === 'calendar' && <FridayCalendarDialog day={day} onClose={closeDialog} onSelect={onOpenWeek} returnFocusRef={dialogOpener} />}
       {dialog === 'archive' && <FridayArchiveDialog day={day} onClose={closeDialog} onSelect={onOpenWeek} returnFocusRef={dialogOpener} />}

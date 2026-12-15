@@ -66,11 +66,12 @@ function WeeklyDetails({ row, onApply, onClose, returnFocusRef }: {
   )
 }
 
-export function FridayRosterTable({ week, rows, counts, editable, onEdit, onMove }: {
+export function FridayRosterTable({ week, rows, counts, editable, onAssign, onEdit, onMove }: {
   week: FridayWeek
   rows: readonly FridayPerson[]
   counts: Record<RosterFilter, number>
   editable: boolean
+  onAssign?: (employeeId: string, event: React.MouseEvent<HTMLButtonElement>) => void
   onEdit: (edit: FridayEdit) => void
   onMove: (employee: string, neighbor: string) => void
 }) {
@@ -164,19 +165,29 @@ export function FridayRosterTable({ week, rows, counts, editable, onEdit, onMove
                   const changed = row.edit.working != null || !!row.edit.branch || !!row.edit.post
                   const flags = changed && !row.changes.includes('override') ? [...row.changes, 'override' as const] : row.changes
                   const conflict = row.status === 'off' && flags.includes('assignment')
-                  const showStatus = filter === 'all' || filter === 'exceptions'
+                  const assign = !reorder && onAssign
+                  const showStatus = (filter === 'all' || filter === 'exceptions') && !(assign && row.status === 'unassigned')
+                  const identity = <>
+                    <span className={cn('block font-semibold max-lg:text-base', assign && 'text-primary-text underline decoration-current/40 underline-offset-4 group-hover:decoration-current')}><bdi>{name}</bdi></span>
+                    <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-muted-foreground">
+                      <bdi dir="ltr" className="text-xs tabular-nums">{row.employee_id}</bdi>
+                      {row.group ? <span className="text-xs">{t('fridayDuty.group', { group: row.group })}</span>
+                        : assign && <span className="rounded bg-warning-soft px-2 py-0.5 font-medium text-warning">{t('fridayDuty.status.unassigned')}</span>}
+                      {position && <bdi>{position}</bdi>}
+                    </span>
+                  </>
                   const notes = flags.filter((flag) => !conflict || flag !== 'assignment')
                     .map((flag) => t(`fridayDuty.changes.${flag}`)).join(t('fridayDuty.flagSeparator'))
                   return (
-                    <li key={row.employee_id} className={cn(columns, 'py-3 text-sm hover:bg-surface-raised focus-within:bg-surface-raised')}>
-                      <div className="min-w-0 wrap-anywhere">
-                        <p className="font-semibold text-foreground max-lg:text-base"><bdi>{name}</bdi></p>
-                        <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-muted-foreground">
-                          <bdi dir="ltr" className="text-xs tabular-nums">{row.employee_id}</bdi>
-                          {row.group && <span className="text-xs">{t('fridayDuty.group', { group: row.group })}</span>}
-                          {position && <bdi>{position}</bdi>}
-                        </p>
-                      </div>
+                    <li key={row.employee_id} className={cn(columns, 'relative py-3 text-sm hover:bg-surface-raised focus-within:bg-surface-raised')}>
+                      {assign ? (
+                        <button type="button" aria-haspopup="dialog"
+                          className={cn('group min-h-11 min-w-0 cursor-pointer rounded text-start wrap-anywhere', !row.group && 'after:absolute after:inset-0')}
+                          onClick={(event) => assign(row.employee_id, event)}>
+                          {identity}
+                          <span className="sr-only">{t('fridayDuty.assignGroup')}</span>
+                        </button>
+                      ) : <div className="min-w-0 wrap-anywhere">{identity}</div>}
                       <div className="min-w-0 wrap-anywhere">
                         <p className="font-medium"><span className="text-muted-foreground lg:sr-only">{t('fridayDuty.postLabel')}{' '}</span><bdi>{row.post || '—'}</bdi></p>
                         {showStatus && <span className={cn('mt-1 inline-block rounded px-2 py-0.5 font-medium', !canSetWorking(row)
@@ -191,7 +202,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onEdit, onMove
                         <span className="lg:sr-only">{t('fridayDuty.recent', { total: number.format(row.recent_count) })}</span>
                       </div>
                       {editable && (
-                        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                        <div className="flex flex-wrap items-center gap-2 lg:justify-end [&>button]:relative">
                           {reorder ? (
                             <>
                               <Button variant="ghost" size="icon-sm" className="aria-disabled:opacity-50 max-sm:size-11" aria-label={t('fridayDuty.moveUp', { name })}

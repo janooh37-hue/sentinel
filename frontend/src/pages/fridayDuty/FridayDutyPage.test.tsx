@@ -102,6 +102,43 @@ describe('Friday Duty', () => {
     ] }])
   })
 
+  it('assigns just the clicked employee and reopens their saved rotation without changing a namesake', async () => {
+    const other = person(ids.cover, 'Same name', { group: 'A', group_branch: 'West', status: 'off' })
+    const employee = person(ids.working, 'Same name', { group: null, status: 'unassigned' })
+    const writes: FridayGroupsWrite[] = []
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(proposal({ rows: [other, employee] }))
+      if (url.pathname.endsWith('/groups') && request.method === 'PUT') {
+        writes.push(JSON.parse(String(request.body)))
+        return Response.json(proposal({ token: 'assigned', rows: [other, {
+          ...employee, group: 'B', group_branch: 'East', branch: 'East', status: 'work',
+        }] }))
+      }
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByText(t('status.unassigned')))
+    const editor = within(screen.getByRole('dialog'))
+    expect(editor.getByText(ids.working)).toBeVisible()
+    expect(editor.queryByText(ids.cover)).not.toBeInTheDocument()
+    await user.selectOptions(editor.getByRole('combobox'), 'B')
+    await user.type(editor.getByRole('textbox'), 'East')
+    await user.click(editor.getByRole('button', { name: i18n.t('common.save') }))
+    await screen.findByText(t('assignmentSaved'))
+    expect(writes).toEqual([{ token: 'source-token', members: [
+      { employee_id: ids.cover, group: 'A', branch: 'West' },
+      { employee_id: ids.working, group: 'B', branch: 'East' },
+    ] }])
+    await user.click(screen.getByText(ids.working))
+    const reopened = within(screen.getByRole('dialog'))
+    expect(reopened.getByRole('combobox')).toHaveValue('B')
+    expect(reopened.getByRole('textbox')).toHaveValue('East')
+    await user.selectOptions(reopened.getByRole('combobox'), 'A')
+    await user.keyboard('{Escape}')
+    await user.click(reopened.getByRole('button', { name: t('discard') }))
+    expect(writes).toHaveLength(1)
+    expect(screen.getByRole('button', { name: /G9901/ })).toHaveTextContent(t('group', { group: 'B' }))
+  })
+
   it('keeps leave, rest and conflict out of the cover pool and previews the edited order before saving', async () => {
     const base = proposal()
     const submitted: { path: string; body: FridayWrite }[] = []
