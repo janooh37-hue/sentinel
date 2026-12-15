@@ -55,7 +55,7 @@ import {
 } from './attendanceModel'
 
 const VIEWS: readonly AttendanceView[] = ['register', 'board', 'timeline']
-const SHIFT_KEYS: readonly string[] = ['morning', 'noon', 'night', 'office_day']
+const SHIFT_KEYS: readonly string[] = ['morning', 'noon', 'night', 'office_day', 'friday_duty']
 const STRIP_DAYS = 7
 
 function isView(value: string | null): value is AttendanceView {
@@ -269,7 +269,7 @@ function AttendancePageBody(): React.JSX.Element | null {
       if (event.key === 'ArrowLeft') onDateChange(shiftIsoDate(operationalDate, -1))
       else if (event.key === 'ArrowRight') {
         if (operationalDate < today) onDateChange(shiftIsoDate(operationalDate, 1))
-      } else if (['1', '2', '3', '4'].includes(event.key)) {
+      } else if (['1', '2', '3', '4', '5'].includes(event.key)) {
         const code = SHIFT_KEYS[Number(event.key) - 1]
         setParam('shift', shiftCode === code ? null : code)
       } else if (event.key === '/') {

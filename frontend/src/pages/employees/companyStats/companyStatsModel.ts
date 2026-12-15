@@ -18,7 +18,7 @@ export type DisciplineMetric = (typeof DISCIPLINE_METRICS)[number]
 export const LEAVE_COLUMNS = ['annual', 'administrative', 'sick', 'exit_permits', 'duty', 'national_service'] as const
 
 export function rosterLabelKey(shiftCodes: readonly string[]) {
-  if (shiftCodes.includes('office_day')) return 'companyStats.companies.officeRoster'
+  if (shiftCodes.includes('office_day') || shiftCodes.includes('friday_duty')) return 'companyStats.companies.officeRoster'
   return shiftCodes.length ? 'companyStats.companies.shiftRoster' : null
 }
 

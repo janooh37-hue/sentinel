@@ -1,4 +1,29 @@
 {
+  "fridayContext": {
+    "title": "Friday duty schedule",
+    "reminder": "Prepare the Friday duty roster",
+    "scheduleOnly": "Schedule only, not an attendance record.",
+    "timesheetScheduleOnly": "Schedule only. It does not record attendance or change payroll.",
+    "upcoming": "Upcoming Fridays",
+    "recent": "Recent Fridays",
+    "finalized": "Finalized roster",
+    "notFinalized": "Not finalized",
+    "openRoster": "Open Friday duty roster",
+    "day": "Friday",
+    "loading": "Loading Friday duty schedule…",
+    "loadError": "Could not load the Friday duty schedule.",
+    "emptyDay": "No Friday duty entries for employees on this sheet.",
+    "emptyMonth": "No Friday duty rosters for this month.",
+    "cover": "Scheduled as cover",
+    "status": {
+      "work": "Scheduled for duty",
+      "off": "Off rotation",
+      "rest": "Compensatory rest",
+      "annual": "Annual leave",
+      "leave": "On leave",
+      "unassigned": "Unassigned"
+    }
+  },
   "auth": {
     "eyebrow": "Operations workspace",
     "heroTitle": "Sign in to GSSG Manager",
@@ -8969,7 +8994,8 @@
       "morning": "Morning",
       "noon": "Noon",
       "night": "Night",
-      "office_day": "Office"
+      "office_day": "Office",
+      "friday_duty": "Friday duty"
     },
     "state": {
       "verified": "Present",
@@ -9558,7 +9584,8 @@
         "morning": "M",
         "noon": "N",
         "night": "L",
-        "office_day": "O"
+        "office_day": "O",
+        "friday_duty": "F"
       },
       "noDirection": "Hours run from first In to last confirmed Out. +1 means the next day. Completed hours exclude live shifts.",
       "exceptions": "Exceptions",
