@@ -21,10 +21,12 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { EmployeeRead, EmployeeUpdate } from '@/lib/api'
 import { pickPosition } from '@/lib/employeePosition'
+import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { TransferEmployeeDialog } from '../TransferEmployeeDialog'
+import { EmployeeFridayDuty } from '../EmployeeFridayDuty'
 import { isWorkingStatus } from '@/components/employees/schema'
 
 // ── Module-level constants ───────────────────────────────────────────────────
@@ -506,6 +508,8 @@ export function ProfileTab({
           onDoneFix={handleDoneFix}
         />
       </div>
+
+      {has(FRIDAY_DUTY_MANAGE_CAP) && <EmployeeFridayDuty employeeId={employee.id} />}
 
       {/* ── Identity documents (scan tiles + PassportField) ────────────────── */}
       <section className="space-y-3">

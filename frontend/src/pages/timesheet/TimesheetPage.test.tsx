@@ -60,6 +60,7 @@ vi.mock('@/components/employees/useAttendanceAttention', () => ({
 import { api, ApiError } from '@/lib/api'
 import type { EmployeeNationality, EmployeeRead, TimesheetDesignationRead, TimesheetGridResponse, TimesheetIssue, TimesheetRow } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
 import i18n from '@/lib/i18n'
 
 import { TimesheetPage } from './TimesheetPage'
@@ -436,6 +437,23 @@ describe('TimesheetPage phone workspace', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it.each([false, true])('gates the Friday schedule on phone and desktop without requiring timesheet editing (granted=%s)', async (granted) => {
+    const capabilities = new Set(['timesheet.view'])
+    if (granted) capabilities.add(FRIDAY_DUTY_MANAGE_CAP)
+    mockCapabilities.mockReturnValue({ capabilities, isLoading: false, has: (cap) => capabilities.has(cap) })
+    renderPage()
+    await screen.findByText(FILTER_ROWS[0].name_en)
+
+    const name = i18n.t('fridayContext.title')
+    if (granted) expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    else expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+
+    widenWindow()
+    await screen.findByTestId('timesheet-body')
+    if (granted) expect(await screen.findByRole('button', { name })).toBeInTheDocument()
+    else expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
   })
 
   it('edits the first employee from the day list and reaches the last employee and day by date and ID', async () => {
