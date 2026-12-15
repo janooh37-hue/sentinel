@@ -176,9 +176,11 @@ export function FridayPaperDialog({ request, onClose, returnFocusRef }: DialogPr
           </Button>
         ) : undefined}
       >
-        {result?.file ? <div className="min-h-[45dvh]" dir="ltr">
-          <Suspense fallback={loading}><DocPdfCanvas pdfBlob={result.file.blob} sourceKey={`${sourceId}:${attempt}`} sizing="fit" bare /></Suspense>
-        </div> : result ? <RosterError error={result.error} onRetry={fridayAccessLost(result.error) ? undefined : () => { setResult(null); setAttempt(attempt + 1) }} /> : loading}
+        {result?.file ? <Suspense fallback={loading}>
+          <div className="min-h-[45dvh]" dir="ltr">
+            <DocPdfCanvas pdfBlob={result.file.blob} sourceKey={`${sourceId}:${attempt}`} sizing="fit" bare />
+          </div>
+        </Suspense> : result ? <RosterError error={result.error} onRetry={fridayAccessLost(result.error) ? undefined : () => { setResult(null); setAttempt(attempt + 1) }} /> : loading}
       </RosterDialogBody>
     </DialogRoot>
   )

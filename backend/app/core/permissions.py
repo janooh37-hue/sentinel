@@ -201,7 +201,7 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
     ),
     Capability(
         "friday_duty.manage",
-        "timesheet",
+        "friday_duty",
         "Manage Friday duty",
         "إدارة دوام الجمعة",
         "Set the two office groups, review leave, and issue or revise site-wide Friday rosters.",

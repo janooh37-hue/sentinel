@@ -88,7 +88,9 @@ export function FridayRosterTable({ week, rows, editable, onEdit, onMove }: {
   const titleRef = useRef<HTMLHeadingElement>(null)
   const rowOpener = useRef<HTMLElement>(null)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<(typeof filters)[number]>('all')
+  const [filter, setFilter] = useState<(typeof filters)[number]>(() =>
+    rows.some((row) => row.status === 'work') ? 'work' : 'all',
+  )
   const [reorder, setReorder] = useState(false)
   const [openRowId, setOpenRowId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')

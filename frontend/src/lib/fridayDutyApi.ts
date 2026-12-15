@@ -28,7 +28,7 @@ const fridayErrorKeys: Record<string, string> = {
   FRIDAY_CLOSED: 'fridayDuty.errors.closed',
   FRIDAY_NO_WORK: 'fridayDuty.errors.noWork',
   FRIDAY_INVALID: 'fridayDuty.errors.invalid',
-  FRIDAY_NOT_FOUND: 'fridayDuty.errors.notFound',
+  FRIDAY_NOT_ISSUED: 'fridayDuty.errors.notFound',
   FRIDAY_ATTENDANCE_CONFLICT: 'fridayDuty.errors.attendanceConflict',
 }
 

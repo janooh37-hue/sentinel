@@ -300,7 +300,11 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
           return next
         })}
       />}
-      {dialog === 'groups' && <FridayGroupsDialog week={basis} onClose={closeDialog} onDirty={() => setGroupDirty(true)} returnFocusRef={dialogOpener}
+      {dialog === 'groups' && <FridayGroupsDialog week={basis} onDirty={() => setGroupDirty(true)} returnFocusRef={dialogOpener}
+        onClose={(needsRefresh) => {
+          closeDialog()
+          if (needsRefresh) refresh()
+        }}
         onSaved={async (next) => {
           await onSaved(next)
           setEditing(null)

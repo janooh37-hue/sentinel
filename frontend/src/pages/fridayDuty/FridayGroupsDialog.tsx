@@ -22,7 +22,7 @@ function GroupOptions() {
 export function FridayGroupsDialog({ week, onSaved, onClose, onDirty, returnFocusRef }: {
   week: FridayWeek
   onSaved: (week: FridayWeek) => Promise<void>
-  onClose: () => void
+  onClose: (refresh: boolean) => void
   onDirty: () => void
   returnFocusRef: React.RefObject<HTMLElement | null>
 }) {
@@ -72,7 +72,7 @@ export function FridayGroupsDialog({ week, onSaved, onClose, onDirty, returnFocu
   function requestClose() {
     if (save.isPending) return
     if (dirty) setDiscard(true)
-    else onClose()
+    else onClose(stale || accessLost)
   }
 
   const allVisibleSelected = visible.length > 0 && visible.every((row) => selected.has(row.employee_id))
@@ -81,7 +81,7 @@ export function FridayGroupsDialog({ week, onSaved, onClose, onDirty, returnFocu
       <RosterDialogBody wide title={t('fridayDuty.groupsTitle')} description={t('fridayDuty.groupsHelp')} returnFocusRef={returnFocusRef}
         footer={discard ? <>
           <Button variant="outline" onClick={() => setDiscard(false)}>{t('fridayDuty.keepEditing')}</Button>
-          <Button variant="destructive" onClick={onClose}>{t('fridayDuty.discard')}</Button>
+          <Button variant="destructive" onClick={() => onClose(stale || accessLost)}>{t('fridayDuty.discard')}</Button>
         </> : <>
           <Button variant="outline" onClick={requestClose} disabled={save.isPending}>{t('common.cancel')}</Button>
           {!accessLost && <Button disabled={!dirty || save.isPending || stale} onClick={() => save.mutate()}>{t('fridayDuty.saveGroups')}</Button>}
