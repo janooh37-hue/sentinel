@@ -83,7 +83,7 @@ function Sections({ approvals = false, close, desktop }: { approvals?: boolean; 
   ]
   const visible = groups.map(([heading, entries]) => ({
     heading,
-    entries: entries.filter(item => isNavEntryAllowed(item, has) && (!term || searchKey(t(item.key)).includes(term))),
+    entries: entries.filter(item => isNavEntryAllowed(item, has, !!role) && (!term || searchKey(t(item.key)).includes(term))),
   })).filter(group => group.entries.length)
 
   return (

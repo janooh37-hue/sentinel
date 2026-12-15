@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select
@@ -38,6 +38,7 @@ from app.db.workforce_models import (
     WorkAttendancePolicy,
     WorkShiftDefinition,
 )
+from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
 from app.services.workforce_seed_service import SITE_TIMEZONE
 
 #: A duty is at least this long and at most this long. Anything closer together
@@ -184,7 +185,28 @@ def rebuild_profiles(
     if not shifts:
         return ProfileRebuildResult(profiles=0, employees=0, pairs=0, mismatches=())
 
-    since = _naive_utc(now) - timedelta(days=window_days)
+    computed_at = _naive_utc(now)
+    since = computed_at - timedelta(days=window_days)
+    friday = next((shift for shift in shifts if shift.code == SHIFT_FRIDAY_DUTY), None)
+    regular_shifts = [shift for shift in shifts if shift is not friday] if friday else shifts
+    friday_windows: dict[str, dict[date, tuple[datetime, datetime]]] = {}
+    if friday is not None:
+        # Office and Friday duties start at the same hour but end differently.
+        # Use an actual Friday case, not definition order or arrival time alone.
+        for scheduled_id, day, start, end in db.execute(
+            select(
+                AttendanceCase.employee_id,
+                AttendanceCase.operational_date,
+                AttendanceCase.scheduled_start_at,
+                AttendanceCase.scheduled_end_at,
+            ).where(
+                AttendanceCase.shift_code_snapshot == SHIFT_FRIDAY_DUTY,
+                AttendanceCase.operational_date >= since.date(),
+                AttendanceCase.scheduled_start_at <= computed_at,
+                AttendanceCase.scheduled_end_at >= since,
+            )
+        ):
+            friday_windows.setdefault(scheduled_id, {})[day] = (start, end)
     rows = db.execute(
         select(AttendanceProviderPerson.employee_id, AttendancePunch.occurred_at)
         .join(AttendancePunch, AttendancePunch.provider_person_id == AttendanceProviderPerson.id)
@@ -203,13 +225,15 @@ def rebuild_profiles(
     rostered: dict[str, set[str]] = {}
     for employee_id, shift_code in db.execute(
         select(AttendanceCase.employee_id, AttendanceCase.shift_code_snapshot)
-        .where(AttendanceCase.operational_date >= (_naive_utc(now) - timedelta(days=30)).date())
+        .where(
+            AttendanceCase.operational_date >= (computed_at - timedelta(days=30)).date(),
+            AttendanceCase.shift_code_snapshot != SHIFT_FRIDAY_DUTY,
+        )
         .distinct()
     ).all():
         rostered.setdefault(str(employee_id), set()).add(str(shift_code))
 
     db.execute(delete(AttendancePunchProfile))
-    computed_at = _naive_utc(now)
     written = 0
     total_pairs = 0
     mismatches: list[tuple[str, str, str]] = []
@@ -217,11 +241,17 @@ def rebuild_profiles(
     for employee_id, moments in streams.items():
         arrivals: dict[str, list[int]] = {}
         departures: dict[str, list[int]] = {}
+        windows = friday_windows.get(employee_id)
+        preferred = frozenset(rostered.get(employee_id, ()))
         for arrival, departure in _pairs(moments):
             total_pairs += 1
-            arrival_minutes = _local_minutes(arrival)
-            shift = _anchor(
-                shifts, arrival_minutes, prefer=frozenset(rostered.get(employee_id, ()))
+            local_arrival = arrival.replace(tzinfo=UTC).astimezone(_ZONE)
+            arrival_minutes = local_arrival.hour * 60 + local_arrival.minute
+            window = windows.get(local_arrival.date()) if windows else None
+            shift = (
+                friday
+                if window is not None and arrival < window[1] and departure > window[0]
+                else _anchor(regular_shifts, arrival_minutes, prefer=preferred)
             )
             if shift is None:
                 continue
@@ -264,14 +294,16 @@ def rebuild_profiles(
             own = _percentile(arrival_offsets, 0.5)
             if abs(own) <= ANCHOR_FIT_MINUTES:
                 continue
-            anchored = next((shift for shift in shifts if shift.code == shift_code), None)
+            # A dated Friday duty is not an alternate crew roster or a shift
+            # to suggest to an employee whose regular clock times miss theirs.
+            anchored = next((shift for shift in regular_shifts if shift.code == shift_code), None)
             if anchored is None:
                 continue
             observed_minutes = (anchored.start_minutes + own) % _DAY_MINUTES
             better_shift = min(
                 (
                     shift
-                    for shift in shifts
+                    for shift in regular_shifts
                     if shift.code != shift_code
                     and abs(_signed_offset(observed_minutes, shift.start_minutes))
                     <= ANCHOR_FIT_MINUTES

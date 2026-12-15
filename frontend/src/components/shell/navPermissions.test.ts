@@ -33,6 +33,7 @@ describe('permission-aware navigation', () => {
       expect(isNavEntryAllowed(services, cap => cap === 'documents.generate')).toBe(false)
       expect(isNavEntryAllowed(services, cap => cap === 'books.view')).toBe(false)
       expect(isNavEntryAllowed(services, cap => ['documents.generate', 'books.view'].includes(cap))).toBe(true)
+      expect(isNavEntryAllowed(services, cap => cap === 'friday_duty.manage')).toBe(true)
     }
   })
 

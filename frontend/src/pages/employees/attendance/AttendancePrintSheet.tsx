@@ -411,6 +411,7 @@ const SHIFT_GLYPH: Record<string, string> = {
   noon: '◑',
   night: '☾',
   office_day: '▣',
+  friday_duty: '▣',
 }
 
 function ShiftChip({ code, className = '' }: { code: string; className?: string }): React.JSX.Element {

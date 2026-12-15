@@ -43,11 +43,13 @@ import {
   type TimesheetVariant,
 } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
 import { cn } from '@/lib/utils'
 
 import { CodeRibbon } from './CodeRibbon'
 import { TimesheetDock } from './TimesheetDock'
 import { TimesheetPhone } from './TimesheetPhone'
+import { TimesheetFridayDuty } from './TimesheetFridayDuty'
 import { TimesheetGrid, TimesheetMasthead, type FillCell, type RosterEdit } from './TimesheetGrid'
 import { TimesheetNotice } from './TimesheetNotice'
 import { TimesheetGlance, type GlanceTab } from './TimesheetGlance'
@@ -1038,6 +1040,17 @@ export function TimesheetPage(): React.JSX.Element {
     onReopen: onReopenMonth,
   } : undefined
 
+  const fridayDuty = workbook && has(FRIDAY_DUTY_MANAGE_CAP) ? (
+    <TimesheetFridayDuty
+      key={`${params.year}-${params.month}-${params.sheet}`}
+      year={params.year}
+      month={params.month}
+      daysInMonth={workbook.days_in_month}
+      preferredDay={phone ? phoneDay : undefined}
+      rowsById={rowsById}
+    />
+  ) : null
+
   const surface = phone ? (
     <TimesheetPhone
       onEditingChange={setPhoneEditing}
@@ -1046,6 +1059,7 @@ export function TimesheetPage(): React.JSX.Element {
       variant={ui.variant}
       day={phoneDay}
       daysInMonth={workbook?.days_in_month ?? new Date(params.year, params.month, 0).getDate()}
+      fridayDuty={fridayDuty}
       rows={printedRows}
       editable={editable}
       unavailable={grid.isPending ? 'loading' : grid.isError ? 'error' : null}
@@ -1087,6 +1101,7 @@ export function TimesheetPage(): React.JSX.Element {
           </p>
 
           <div className="ms-auto flex flex-wrap items-center gap-3">
+            {fridayDuty}
             <div>
               <label className="sr-only" htmlFor="timesheet-search">
                 {t('timesheet.searchLabel')}

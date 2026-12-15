@@ -88,7 +88,7 @@ describe('scoped navigation capabilities', () => {
     expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/books', '/services'])
   })
 
-  it.each(['drawer', 'dock'] as const)('hides Records and Services denied by override in the %s', (surface) => {
+  it.each(['desktop', 'drawer', 'dock'] as const)('hides Records and Services denied by override in the %s', (surface) => {
     capabilities.denied = new Set(['books.view', 'documents.generate'])
     const client = new QueryClient()
     render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)

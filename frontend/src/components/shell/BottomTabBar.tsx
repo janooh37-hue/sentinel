@@ -150,7 +150,7 @@ function ScopedRoleBottomTabBar({ role }: { role: ScopedRoleName }): React.JSX.E
   const entries = scopedDestinations(role, has)
     .filter((to) => {
       const item = NAV_ITEMS.find((navItem) => navItem.to === to)
-      return !item || isNavEntryAllowed(item, has)
+      return !item || isNavEntryAllowed(item, has, true)
     })
     .map((to) => ({
       to,

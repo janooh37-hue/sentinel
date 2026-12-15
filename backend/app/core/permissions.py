@@ -200,6 +200,16 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "عرض سِجلات الإجازات وحالتها.",
     ),
     Capability(
+        "friday_duty.manage",
+        "friday_duty",
+        "Manage Friday duty",
+        "إدارة دوام الجمعة",
+        "Set the two office groups, review leave, and issue or revise site-wide Friday rosters.",
+        "توزيع موظفي الدوام الرسمي على مجموعتين ومراجعة الإجازات وإصدار جداول دوام الجمعة للموقع وتعديلها.",
+        sensitive=False,
+        requestable=True,
+    ),
+    Capability(
         "timesheet.view",
         "timesheet",
         "View the time sheet",

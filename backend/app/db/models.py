@@ -176,6 +176,64 @@ class EmployeeStatusEvent(Base):
     )
 
 
+class FridayMember(Base):
+    """An employee's standing Friday group and optional branch override."""
+
+    __tablename__ = "friday_members"
+
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id"), primary_key=True
+    )
+    group_code: Mapped[str] = mapped_column(String(1), nullable=False)
+    branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (CheckConstraint("group_code IN ('A', 'B')", name="ck_friday_members_group"),)
+
+
+class FridayRoster(Base):
+    """One editable draft or immutable issued revision of a Friday roster."""
+
+    __tablename__ = "friday_rosters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    finalized: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    saved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    saved_by: Mapped[str] = mapped_column(String(256), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("day", "revision", name="uq_friday_rosters_day_revision"),
+        CheckConstraint("revision >= 1", name="ck_friday_rosters_revision"),
+    )
+
+
+class FridayEntry(Base):
+    """An ordered roster row with a live employee link and captured person data."""
+
+    __tablename__ = "friday_entries"
+
+    roster_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("friday_rosters.id"), primary_key=True
+    )
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id"), primary_key=True
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    cover: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # The employee FK follows number corrections; the issued JSON does not.
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('work', 'off', 'rest', 'annual', 'leave', 'unassigned')",
+            name="ck_friday_entries_status",
+        ),
+    )
+
+
 class BookCategory(Base):
     __tablename__ = "book_categories"
 
@@ -4038,6 +4096,9 @@ __all__ = [
     "EmailAccount",
     "Employee",
     "EmployeeFormerId",
+    "FridayEntry",
+    "FridayMember",
+    "FridayRoster",
     "GeneralBookRecipient",
     "InmateViolationManualRow",
     "InmateViolationPeriod",

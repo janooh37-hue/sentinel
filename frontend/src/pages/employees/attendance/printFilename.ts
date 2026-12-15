@@ -57,6 +57,7 @@ const SHIFT_NAME: Record<string, string> = {
   noon: 'مسائية',
   night: 'ليلية',
   office_day: 'الدوام الرسمي',
+  friday_duty: 'دوام الجمعة',
 }
 
 /** Indexed by `getUTCDay()`: Sunday first. */

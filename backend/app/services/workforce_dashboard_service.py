@@ -55,9 +55,10 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
+from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
 from app.services.office_holidays import is_office_holiday
 from app.services.workforce_scope_service import normalize_scope_value, scope_allows
-from app.services.workforce_seed_service import OFFICE_CREW_CODE
+from app.services.workforce_seed_service import OFFICE_CREW_CODE, SHIFT_OFFICE
 
 _ORGANIZATION_TIMEZONE = ZoneInfo("Asia/Dubai")
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.casefold() for s in WORKING_STATUSES)
@@ -590,12 +591,23 @@ def _setup_readiness(
             )
         )
     )
-    global_policy = any(policy.shift_definition_id is None for policy in policies)
-    shift_ids = set(db.scalars(select(WorkShiftDefinition.id)))
-    covered_shift_ids = {
-        policy.shift_definition_id for policy in policies if policy.shift_definition_id is not None
-    }
-    policy_ready = global_policy or (bool(shift_ids) and shift_ids.issubset(covered_shift_ids))
+    policy_ready = any(policy.shift_definition_id is None for policy in policies)
+    if not policy_ready:
+        shifts = {
+            code: shift_id
+            for code, shift_id in db.execute(
+                select(WorkShiftDefinition.code, WorkShiftDefinition.id)
+            )
+        }
+        covered_shift_ids = {
+            policy.shift_definition_id
+            for policy in policies
+            if policy.shift_definition_id is not None
+        }
+        office_id, friday_id = shifts.get(SHIFT_OFFICE), shifts.get(SHIFT_FRIDAY_DUTY)
+        if friday_id is not None and office_id in covered_shift_ids:
+            covered_shift_ids.add(friday_id)
+        policy_ready = bool(shifts) and covered_shift_ids.issuperset(shifts.values())
 
     membership_employee_ids = set(
         db.scalars(

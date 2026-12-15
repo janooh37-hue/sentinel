@@ -1672,6 +1672,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/friday-duty/week": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Week */
+        get: operations["week_api_v1_friday_duty_week_get"];
+        /** Save Week */
+        put: operations["save_week_api_v1_friday_duty_week_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Groups */
+        put: operations["set_groups_api_v1_friday_duty_groups_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History */
+        get: operations["history_api_v1_friday_duty_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_v1_friday_duty_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/export/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export */
+        get: operations["export_api_v1_friday_duty_export__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_friday_duty_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inmate-violations/nationalities": {
         parameters: {
             query?: never;
@@ -15089,6 +15192,190 @@ export interface components {
             /** Due */
             due?: string | null;
         };
+        /** FridayEdit */
+        FridayEdit: {
+            /** Employee Id */
+            employee_id: string;
+            /** Working */
+            working?: boolean | null;
+            /** Post */
+            post?: string | null;
+            /** Branch */
+            branch?: string | null;
+        };
+        /** FridayGroupsWrite */
+        FridayGroupsWrite: {
+            /** Token */
+            token: string;
+            /** Members */
+            members: components["schemas"]["FridayMemberWrite"][];
+        };
+        /** FridayMemberWrite */
+        FridayMemberWrite: {
+            /** Employee Id */
+            employee_id: string;
+            /** Group */
+            group: ("A" | "B") | null;
+            /** Branch */
+            branch?: string | null;
+        };
+        /** FridayOverview */
+        FridayOverview: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /**
+             * Upcoming
+             * Format: date
+             */
+            upcoming: string;
+            /** Weeks */
+            weeks: components["schemas"]["FridaySummary"][];
+            /** Assignments */
+            assignments: components["schemas"]["FridaySchedule"][];
+        };
+        /** FridayPerson */
+        FridayPerson: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name Ar */
+            name_ar: string;
+            /** Name En */
+            name_en: string;
+            /** Position Ar */
+            position_ar: string;
+            /** Position En */
+            position_en: string;
+            /** Department */
+            department: string;
+            /** Duty Post */
+            duty_post: string;
+            /** Group */
+            group: ("A" | "B") | null;
+            /** Group Branch */
+            group_branch: string | null;
+            /** Branch */
+            branch: string;
+            /** Post */
+            post: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "work" | "off" | "annual" | "leave" | "rest" | "unassigned";
+            /** Cover */
+            cover: boolean;
+            /** Recent Count */
+            recent_count: number;
+            /** Changes */
+            changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment")[];
+            edit: components["schemas"]["FridayEdit"];
+        };
+        /** FridaySchedule */
+        FridaySchedule: {
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "work" | "off" | "annual" | "leave" | "rest" | "unassigned";
+            /** Cover */
+            cover: boolean;
+            /** Post */
+            post: string;
+            /** Finalized */
+            finalized: boolean;
+        };
+        /** FridaySummary */
+        FridaySummary: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "A" | "B";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposal" | "draft" | "final";
+            /** Revision */
+            revision: number;
+            /** Working */
+            working: number;
+            /** Annual */
+            annual: number;
+            /**
+             * Holiday
+             * @default false
+             */
+            holiday: boolean;
+            /** Saved By */
+            saved_by: string | null;
+            /** Saved At */
+            saved_at: string | null;
+        };
+        /** FridayWeek */
+        FridayWeek: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "A" | "B";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposal" | "draft" | "final";
+            /** Revision */
+            revision: number;
+            /** Token */
+            token: string;
+            /** Editable */
+            editable: boolean;
+            /** Saved By */
+            saved_by: string | null;
+            /** Saved At */
+            saved_at: string | null;
+            /** Rows */
+            rows: components["schemas"]["FridayPerson"][];
+            /** Removed Ids */
+            removed_ids: string[];
+            /**
+             * Holiday
+             * @default false
+             */
+            holiday: boolean;
+        };
+        /** FridayWrite */
+        FridayWrite: {
+            /** Token */
+            token: string;
+            /** Rows */
+            rows: components["schemas"]["FridayEdit"][];
+            /**
+             * Finalize
+             * @default false
+             */
+            finalize: boolean;
+        };
         /** GatewayQrOut */
         GatewayQrOut: {
             /** Qr */
@@ -26229,6 +26516,253 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    week_api_v1_friday_duty_week_get: {
+        parameters: {
+            query?: {
+                day?: string | null;
+                revision?: number | null;
+                revise?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridayWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_week_api_v1_friday_duty_week_put: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FridayWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridayWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_groups_api_v1_friday_duty_groups_put: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FridayGroupsWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridayWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_api_v1_friday_duty_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridaySummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_api_v1_friday_duty_overview_get: {
+        parameters: {
+            query?: {
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridayOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_friday_duty_export__kind__get: {
+        parameters: {
+            query: {
+                day: string;
+                revision?: number | null;
+            };
+            header?: never;
+            path: {
+                kind: "xlsx" | "pdf";
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_friday_duty_preview_post: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FridayWrite"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

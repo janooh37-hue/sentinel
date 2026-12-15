@@ -85,6 +85,7 @@ _COPY = {
     "shift_noon": ("Noon", "الظهيرة"),
     "shift_night": ("Night", "الليلية"),
     "shift_office_day": ("Office", "الدوام الرسمي"),
+    "shift_friday_duty": ("Friday duty", "دوام الجمعة"),
     "leave": ("Leave", "الإجازات"),
     "events": ("Exceptions", "المخالفات"),
     "score": ("Score", "المؤشر"),

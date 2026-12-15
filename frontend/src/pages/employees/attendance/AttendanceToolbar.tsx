@@ -55,7 +55,7 @@ interface Props {
   onPrint?: (layout: PrintLayout) => void
 }
 
-const SHIFT_ORDER: readonly string[] = ['morning', 'noon', 'night', 'office_day']
+const SHIFT_ORDER: readonly string[] = ['morning', 'noon', 'night', 'office_day', 'friday_duty']
 
 /** Widest first: the whole day, then a line per assignment, then a sheet per shift. */
 const PRINT_LAYOUTS: ReadonlyArray<readonly [PrintLayout, string]> = [

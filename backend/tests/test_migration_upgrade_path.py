@@ -136,7 +136,7 @@ def test_deployed_outcome_revisions_keep_their_recovery_anchors() -> None:
         (RECONCILED,),
         ("0112_store",),
         ("0113_store_room",),
-        ("0127_drop_timesheet_stat_fillers",),
+        ("0128_friday_duty",),
     ],
     ids=[
         "shared-parent",
@@ -146,7 +146,7 @@ def test_deployed_outcome_revisions_keep_their_recovery_anchors() -> None:
         "renamed-outcome",
         "store",
         "store-room",
-        "timesheet-fillers-dropped",
+        "friday-duty",
     ],
 )
 def test_populated_deployed_paths_preserve_rows(

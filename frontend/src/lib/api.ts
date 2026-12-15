@@ -1538,8 +1538,8 @@ function filenameFrom(header: string | null): string | null {
  * to be saved with its own name, and the name lives in `content-disposition` —
  * readable here only because the request is same-origin.
  */
-async function fetchAttachmentResponse(path: string): Promise<Response> {
-  const res = await fetch(`${BASE}${path}`, { cache: 'no-store', credentials: 'same-origin' })
+async function fetchAttachmentResponse(path: string, options?: RequestInit): Promise<Response> {
+  const res = await fetch(`${BASE}${path}`, { ...options, cache: 'no-store', credentials: 'same-origin' })
   if (!res.ok) {
     // An error body is the usual JSON envelope, not a workbook.
     const text = await res.text().catch(() => '')
@@ -1568,6 +1568,21 @@ async function readAttachment(res: Response, fallbackName: string): Promise<Down
 
 async function fetchAttachment(path: string, fallbackName: string): Promise<DownloadedFile> {
   return readAttachment(await fetchAttachmentResponse(path), fallbackName)
+}
+
+/** Binary response with the same authenticated transport and error envelope as JSON requests. */
+export async function requestFile(
+  path: string,
+  fallbackName: string,
+  { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+): Promise<DownloadedFile> {
+  const response = await fetchAttachmentResponse(path, body === undefined ? { signal } : {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  return readAttachment(response, fallbackName)
 }
 
 export interface ListEmployeesParams {

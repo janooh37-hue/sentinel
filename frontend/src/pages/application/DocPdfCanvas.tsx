@@ -27,7 +27,7 @@ import { useTranslation } from 'react-i18next'
 import { PdfPages } from '@/components/books/PdfPages'
 import { DocumentState } from '@/components/books/DocumentState'
 import { documentErrorKind } from '@/components/books/documentError'
-import { leasePdfBase64, leasePdfUrl, PdfFetchError, type PdfDocLease } from '@/lib/pdfDocCache'
+import { leasePdfBase64, leasePdfBlob, leasePdfUrl, PdfFetchError, type PdfDocLease } from '@/lib/pdfDocCache'
 import { cn } from '@/lib/utils'
 
 export interface PageBox {
@@ -79,6 +79,7 @@ type DocPdfCanvasProps = DocPdfCanvasCommonProps &
         /** Inline PDF download URL, e.g. `/api/v1/documents/{id}/download?format=pdf`. */
         pdfUrl: string
         pdfBase64?: never
+        pdfBlob?: never
         sourceKey?: never
       }
     | {
@@ -87,6 +88,13 @@ type DocPdfCanvasProps = DocPdfCanvasCommonProps &
         /** Small identity that changes whenever the supplied PDF bytes change. */
         sourceKey: string
         pdfUrl?: never
+        pdfBlob?: never
+      }
+    | {
+        pdfBlob: Blob
+        sourceKey: string
+        pdfUrl?: never
+        pdfBase64?: never
       }
   )
 
@@ -102,6 +110,7 @@ type LoadState =
 function DocPdfCanvasRenderer({
   pdfUrl,
   pdfBase64,
+  pdfBlob,
   sourceKey,
   docxUrl,
   renderOverlay,
@@ -141,8 +150,9 @@ function DocPdfCanvasRenderer({
     // conversion can still be running for seconds.
     const controller = new AbortController()
     let lease: PdfDocLease | null = null
-    const request =
-      pdfBase64 !== undefined
+    const request = pdfBlob
+      ? leasePdfBlob(source, pdfBlob, controller.signal)
+      : pdfBase64 !== undefined
         ? leasePdfBase64(source, pdfBase64, controller.signal)
         : leasePdfUrl(source, controller.signal)
     request.then(

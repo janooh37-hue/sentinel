@@ -15,6 +15,7 @@ import { AppLockContext } from '@/lib/appLockContext'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { approvalQueueUrl } from '@/lib/approvals'
 import { bidi } from '@/lib/bidi'
+import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
 import { WidgetEditDialog } from '@/components/dashboard/WidgetEditDialog'
 import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
@@ -54,6 +55,7 @@ import { useWorkforceGlance } from '@/lib/workforceGlance'
 import { PullToRefresh } from '@/components/refresh/PullToRefresh'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { DashboardHeroBadges } from './DashboardHeroBadges'
+import { FridayRosterReminder } from './FridayRosterReminder'
 import { approvedLeaveOn, approvedLeaveEnding, summaryEmployeeName } from './widgets/peopleWidgetData'
 import { WorkforceCoverageSheet } from './widgets/WorkforceCoverageSheet'
 import { DashboardRuntimeContext } from './widgets/dashboardWidgetContext'
@@ -436,6 +438,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
                   </button>
                 </div>
               </div>
+              {has(FRIDAY_DUTY_MANAGE_CAP) && <FridayRosterReminder today={today} />}
               {showNext && (
                 <section
                   aria-labelledby="dashboard-next-title"
