@@ -8977,7 +8977,7 @@
       "unpaired": "Single punch",
       "absent": "Absent",
       "leave": "On leave",
-      "pending": "Not due yet",
+      "pending": "No punch recorded",
       "national_service": "National Service",
       "onSite": "On site",
       "left": "Left",
@@ -9207,7 +9207,7 @@
         "unpaired": "No exit",
         "absent": "Absent",
         "leave": "Leave",
-        "pending": "Due"
+        "pending": "No punch"
       }
     },
     "board": {
