@@ -34,7 +34,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft, CalendarDays, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { searchKey } from '@/lib/searchKey'
 
@@ -137,7 +137,6 @@ interface GalleryTile {
   category: string
   emoji?: string
   artwork?: ServiceArtworkId
-  Icon?: LucideIcon
   basketCount?: number
   hasCode?: boolean
   onSelect: () => void
@@ -1176,7 +1175,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       name: t('fridayDuty.title'),
       searchText: '',
       category: t('application.serviceGroups.leave'),
-      Icon: CalendarDays,
+      artwork: 'friday-duty',
       onSelect: () => navigate(fridayDutyHref()),
     })
   }
@@ -1853,7 +1852,7 @@ function ServiceGroupSection({ label, count, expanded, onToggle, children }: {
   )
 }
 
-function ServiceCell({ name, emoji, artwork, Icon, basketCount, hasCode, onSelect }: GalleryTile): React.JSX.Element {
+function ServiceCell({ name, emoji, artwork, basketCount, hasCode, onSelect }: GalleryTile): React.JSX.Element {
   return (
     <button
       type="button"
@@ -1861,7 +1860,7 @@ function ServiceCell({ name, emoji, artwork, Icon, basketCount, hasCode, onSelec
       className="group flex min-h-14 w-full items-center gap-3 border-t px-1.5 py-2 text-start text-sm text-foreground transition-colors hover:bg-surface-tinted focus-visible:bg-primary-soft"
     >
       <span className="grid size-8 shrink-0 place-items-center text-xl" aria-hidden>
-        {artwork ? <ServiceArtwork artwork={artwork} size="row" /> : Icon ? <Icon className="size-5" /> : emoji}
+        {artwork ? <ServiceArtwork artwork={artwork} size="row" /> : emoji}
       </span>
       <span className="min-w-0 flex-1 break-words font-medium leading-snug rtl:leading-relaxed">{name}</span>
       {!!basketCount && <BasketMarker count={basketCount} />}

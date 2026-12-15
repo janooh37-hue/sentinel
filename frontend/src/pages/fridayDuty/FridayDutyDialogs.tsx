@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { CalendarClock, ChevronLeft, ChevronRight, Download, FileCheck2, UsersRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -20,6 +20,31 @@ const DocPdfCanvas = lazy(() => import('@/pages/application/DocPdfCanvas'))
 type DialogProps = { onClose: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }
 type SelectWeek = (day: string, revision?: number) => void
 export type FridayCopy = { week: FridayWeek; edits: FridayEdit[] }
+
+export function FridayGuideDialog({ onClose, returnFocusRef }: DialogProps) {
+  const { t } = useTranslation()
+  return (
+    <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
+      <RosterDialogBody title={t('fridayDuty.guide.title')} description={t('fridayDuty.guide.rotation')} returnFocusRef={returnFocusRef}>
+        <ol className="divide-y">
+          {([
+            ['setup', UsersRound],
+            ['review', CalendarClock],
+            ['issue', FileCheck2],
+          ] as const).map(([step, Icon]) => (
+            <li key={step} className="flex gap-3 py-4 first:pt-0 last:pb-0">
+              <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-primary-on-soft" />
+              <div>
+                <h3 className="font-semibold">{t(`fridayDuty.guide.${step}`)}</h3>
+                <p className="mt-1 text-sm leading-relaxed">{t(`fridayDuty.guide.${step}Body`)}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </RosterDialogBody>
+    </DialogRoot>
+  )
+}
 
 function FridayWeekList({ weeks, selected, archive, onSelect }: {
   weeks: FridaySummary[]

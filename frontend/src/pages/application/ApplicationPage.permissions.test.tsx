@@ -232,8 +232,10 @@ describe('ApplicationPage service permissions', () => {
       'leaves.view',
       'leaves.create',
       'leaves.edit',
+      'friday_duty.manage',
     ])
     for (const [group, label, artwork] of [
+      ['leave', 'Friday Duty', 'friday-duty'],
       ['leave', 'National Service', 'national-service'],
       ['employee-affairs', 'Duty Locations & Transfers', 'duty-locations'],
       ['leave', 'Employee Absence', 'employee-absence'],
