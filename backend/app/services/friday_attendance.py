@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
@@ -83,6 +83,28 @@ def _location(row: FridayPerson) -> tuple[str | None, str | None]:
     return row.department or None, row.post or None
 
 
+def regular_assignments(
+    db: Session, employee_ids: Collection[str], starts: datetime, ends: datetime
+) -> Iterator[tuple[str, datetime, datetime]]:
+    """Use the same occurrence-time membership for proposals and the locked issue check."""
+    membership = WorkCrewMembership
+    shift = WorkShiftOccurrence
+    query = (
+        select(membership.employee_id, shift.starts_at, shift.ends_at)
+        .join(shift, shift.crew_id == membership.crew_id)
+        .join(WorkShiftDefinition, WorkShiftDefinition.id == shift.shift_definition_id)
+        .where(
+            membership.employee_id.in_(employee_ids),
+            membership.effective_from <= shift.starts_at,
+            or_(membership.effective_to.is_(None), membership.effective_to > shift.starts_at),
+            shift.starts_at < ends,
+            shift.ends_at > starts,
+            WorkShiftDefinition.code.not_in(NON_ATTENDANCE_SHIFT_CODES),
+        )
+    )
+    yield from db.execute(query).tuples()
+
+
 def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int) -> None:
     """Stage a finalized roster inside the caller's issuance transaction.
 
@@ -147,28 +169,8 @@ def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int)
         )
         if other_case is not None:
             raise _conflict(other_case)
-        regular_shift = db.scalar(
-            select(WorkCrewMembership.employee_id)
-            .join(WorkShiftOccurrence, WorkShiftOccurrence.crew_id == WorkCrewMembership.crew_id)
-            .join(
-                WorkShiftDefinition,
-                WorkShiftDefinition.id == WorkShiftOccurrence.shift_definition_id,
-            )
-            .where(
-                WorkCrewMembership.employee_id.in_(replacements),
-                WorkCrewMembership.effective_from <= WorkShiftOccurrence.starts_at,
-                or_(
-                    WorkCrewMembership.effective_to.is_(None),
-                    WorkCrewMembership.effective_to > WorkShiftOccurrence.starts_at,
-                ),
-                WorkShiftOccurrence.starts_at < ends,
-                WorkShiftOccurrence.ends_at > starts,
-                WorkShiftDefinition.code.not_in(NON_ATTENDANCE_SHIFT_CODES),
-            )
-            .limit(1)
-        )
-        if regular_shift is not None:
-            raise _conflict(regular_shift)
+        for employee_id, _, _ in regular_assignments(db, replacements.keys(), starts, ends):
+            raise _conflict(employee_id)
 
     scope = organization_scope()
     for row in superseded.values():

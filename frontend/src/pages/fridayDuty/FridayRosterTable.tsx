@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -13,8 +13,9 @@ import { useRosterFormats } from './useRosterFormats'
 const filters = ['work', 'off', 'exceptions', 'all'] as const
 type RosterFilter = (typeof filters)[number]
 
-function WeeklyDetails({ row, onApply, onClose, returnFocusRef }: {
+function WeeklyDetails({ row, onApply, onClose, onDirty, returnFocusRef }: {
   row: FridayPerson
+  onDirty: (dirty: boolean) => void
   onApply: (edit: FridayEdit) => void
   onClose: () => void
   returnFocusRef: React.RefObject<HTMLElement | null>
@@ -25,6 +26,12 @@ function WeeklyDetails({ row, onApply, onClose, returnFocusRef }: {
   const [post, setPost] = useState(row.edit.post ?? '')
   const formId = useId()
   const canWork = canSetWorking(row)
+  const dirty = working !== (row.edit.working ?? null) || branch !== (row.edit.branch ?? '') || post !== (row.edit.post ?? '')
+  // Register the guard before Back can follow a paste in the same frame.
+  useLayoutEffect(() => {
+    onDirty(dirty)
+    return () => onDirty(false)
+  }, [dirty, onDirty])
   return (
     <RosterDialogBody
       title={t('fridayDuty.personTitle', { name: employeeName(row, i18n.language.startsWith('ar')) })}
@@ -66,11 +73,12 @@ function WeeklyDetails({ row, onApply, onClose, returnFocusRef }: {
   )
 }
 
-export function FridayRosterTable({ week, rows, counts, editable, onAssign, onEdit, onMove }: {
+export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty, onAssign, onEdit, onMove }: {
   week: FridayWeek
   rows: readonly FridayPerson[]
   counts: Record<RosterFilter, number>
   editable: boolean
+  onWeeklyDirty: (dirty: boolean) => void
   onAssign?: (employeeId: string, event: React.MouseEvent<HTMLButtonElement>) => void
   onEdit: (edit: FridayEdit) => void
   onMove: (employee: string, neighbor: string) => void
@@ -249,6 +257,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onAssign, onEd
       )}
       <DialogRoot open={!!selectedRow} onOpenChange={(open) => { if (!open) setOpenRowId(null) }}>
         {selectedRow && <WeeklyDetails key={selectedRow.employee_id} row={selectedRow}
+          onDirty={onWeeklyDirty}
           returnFocusRef={rowOpener}
           onClose={() => setOpenRowId(null)} onApply={(edit) => {
             if (filter !== 'all' || (edit.branch ?? null) !== (selectedRow.edit.branch ?? null)) rowOpener.current = titleRef.current

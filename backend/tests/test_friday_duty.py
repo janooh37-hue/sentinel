@@ -11,10 +11,13 @@ from sqlalchemy import select
 from app.api.deps import get_current_user
 from app.db import models as m
 from app.db.session import get_db
-from app.db.workforce_models import WorkShiftOverride
+from app.db.workforce_models import WorkCrew, WorkCrewMembership, WorkShiftOverride
 from app.main import create_app
 from app.services import friday_duty_service as service
 from app.services import perm_service
+from app.services.workforce_access_service import organization_scope
+from app.services.workforce_schedule_service import generate_occurrences
+from app.services.workforce_seed_service import seed_workforce_roster
 from tests.conftest import make_user
 
 ROOT = "/api/v1/friday-duty"
@@ -253,6 +256,53 @@ def test_input_membership_stale_and_shift_start_guards(client, api_db, monkeypat
     monkeypatch.setattr(service, "utcnow", lambda: datetime(2026, 12, 11, 3))
     _save(client, draft, expected=409)
     assert not _week(client)["editable"]
+
+
+def test_recurring_shift_blocks_both_duty_and_cover_before_issuance(client, api_db):
+    original = _groups(client)
+    admin = api_db.scalar(select(m.User))
+    scope = organization_scope()
+    seed_workforce_roster(api_db, scope=scope, actor_user_id=admin.id)
+    crew = api_db.scalar(select(WorkCrew).where(WorkCrew.code == "crew_1"))
+    (morning,) = generate_occurrences(
+        api_db,
+        scope=scope,
+        crew_id=crew.id,
+        starts_at=datetime(2026, 12, 11, 0),
+        ends_at=datetime(2026, 12, 11, 7, 30),
+    )
+    for employee, start, end in (
+        ("G9100", morning.starts_at, None),
+        ("G9101", morning.starts_at - WEEK, morning.starts_at),
+        ("G9102", morning.starts_at - WEEK, None),
+        ("G9103", morning.starts_at + timedelta(minutes=1), None),
+    ):
+        api_db.add(
+            WorkCrewMembership(
+                crew_id=crew.id,
+                employee_id=employee,
+                effective_from=start,
+                effective_to=end,
+                created_by_user_id=admin.id,
+                updated_by_user_id=admin.id,
+            )
+        )
+    api_db.commit()
+    refreshed = _week(client)
+    blocked = {r["employee_id"] for r in refreshed["rows"] if "assignment" in r["changes"]}
+    assert blocked == {"G9100", "G9102"}
+    assert _statuses(refreshed) == {
+        "G9100": "off",
+        "G9101": "work",
+        "G9102": "off",
+        "G9103": "off",
+    }
+    _save(client, original, expected=409)
+    api_db.rollback()
+    refreshed["rows"][2]["edit"]["working"] = True
+    _save(client, refreshed, expected=422)
+    api_db.rollback()
+    assert _statuses(_save(client, _week(client)))["G9101"] == "work"
 
 
 def test_conflicting_duty_and_holiday_are_not_counted_as_working(client, api_db):

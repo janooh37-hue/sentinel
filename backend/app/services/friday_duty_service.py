@@ -28,7 +28,7 @@ from app.schemas.friday_duty import (
     Group,
     Status,
 )
-from app.services.friday_attendance import friday_window, sync_friday
+from app.services.friday_attendance import friday_window, regular_assignments, sync_friday
 from app.services.office_holidays import confirmed_office_holidays
 from app.services.workforce_etag import etag_for, require_if_match
 from app.services.workforce_leave import excusing_span
@@ -55,30 +55,41 @@ def _open(day: date) -> bool:
     return utcnow() < friday_window(day)[0]
 
 
-def _conflicts(db: Session, start: date, end: date) -> set[tuple[date, str]]:
+def _conflicts(
+    db: Session, start: date, end: date, employee_ids: list[str]
+) -> set[tuple[date, str]]:
     windows = []
     day = upcoming(start)
     while day <= end:
         windows.append((day, *friday_window(day), f"{FRIDAY_ROSTER_CORRELATION_PREFIX}{day}"))
         day += _WEEK
-    if not windows:
+    if not windows or not employee_ids:
         return set()
     override = WorkShiftOverride
     assignments = db.execute(
         select(
             override.employee_id, override.starts_at, override.ends_at, override.correlation_id
         ).where(
+            override.employee_id.in_(employee_ids),
             override.cancelled_at.is_(None),
             override.starts_at < windows[-1][2],
             override.ends_at > windows[0][1],
         )
     )
-    return {
+    conflicts = {
         (day, employee_id)
         for employee_id, starts, ends, correlation in assignments
         for day, begins, finishes, own_id in windows
         if correlation != own_id and starts < finishes and ends > begins
     }
+    regular = regular_assignments(db, employee_ids, windows[0][1], windows[-1][2])
+    conflicts.update(
+        (day, employee_id)
+        for employee_id, starts, ends in regular
+        for day, begins, finishes, _ in windows
+        if starts < finishes and ends > begins
+    )
+    return conflicts
 
 
 def _latest(db: Session, start: date, end: date) -> dict[date, m.FridayRoster]:
@@ -143,7 +154,6 @@ class _Rotation:
             )
         }
         self.holidays = confirmed_office_holidays(db, start, end)
-        self.conflicts = _conflicts(db, start, end)
         self.staff = db.execute(
             select(m.Employee, m.FridayMember)
             .outerjoin(m.FridayMember, m.FridayMember.employee_id == m.Employee.id)
@@ -155,6 +165,7 @@ class _Rotation:
             )
             .order_by(m.FridayMember.ordinal.asc().nulls_last(), m.Employee.id)
         ).all()
+        self.conflicts = _conflicts(db, start, end, [employee.id for employee, _ in self.staff])
         self.leave: dict[tuple[date, str], str] = {}
         for leave in db.scalars(
             select(m.Leave)

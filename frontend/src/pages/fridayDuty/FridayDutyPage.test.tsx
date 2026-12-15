@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from 'i18next'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
@@ -185,6 +185,26 @@ describe('Friday Duty', () => {
     await user.click(screen.getByRole('button', { name: t('saveDraft') }))
     await screen.findByText(t('draftSaved'))
     expect(submitted[1]).toEqual({ path: '/api/v1/friday-duty/week', body: { token: base.token, finalize: false, rows } })
+  })
+
+  it('guards Back and unload before weekly edits are applied, then allows explicit discard', async () => {
+    const { user, router } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(proposal({ day: url.searchParams.get('day')! }))
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('nextFriday') }))
+    await user.click(await screen.findByRole('button', { name: t('editPerson', { name: 'Fixture North' }) }))
+    const post = screen.getByLabelText(t('weekPost'), { exact: false })
+    await user.type(post, 'Coverage desk')
+    await act(async () => { await router.navigate(-1) })
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('keepEditing') }))
+    expect(router.state.location.search).toBe(`?day=${next}`)
+    expect(post).toHaveValue('Coverage desk')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+    await act(async () => { await router.navigate(-1) })
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('discard') }))
+    await waitFor(() => expect(router.state.location.search).toBe(`?day=${day}`))
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
   })
 
   it('guards unsaved navigation and labels a closed office Friday in the calendar and roster', async () => {

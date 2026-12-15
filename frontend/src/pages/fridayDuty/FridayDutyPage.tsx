@@ -140,6 +140,7 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
   const assignmentId = dialog && typeof dialog === 'object' ? dialog.employeeId : undefined
   const [confirmation, setConfirmation] = useState<'finalize' | 'reload' | null>(null)
   const [groupDirty, setGroupDirty] = useState(false)
+  const [weeklyDirty, setWeeklyDirty] = useState(false)
   const [notice, setNotice] = useState(seed ? 'fridayDuty.copyReady' : '')
   const dialogOpener = useRef<HTMLElement>(null)
   const finalizeOpener = useRef<HTMLButtonElement>(null)
@@ -170,9 +171,10 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
     onSuccess: ({ blob, filename }) => saveOrShareBlob(blob, filename),
   })
   const busy = save.isPending || revise.isPending || download.isPending
-  const blocker = useBlocker(dirty || groupDirty || busy)
+  const guardNavigation = dirty || groupDirty || weeklyDirty || busy
+  const blocker = useBlocker(guardNavigation)
   useBeforeUnload((event) => {
-    if (dirty || groupDirty || busy) {
+    if (guardNavigation) {
       event.preventDefault()
       event.returnValue = ''
     }
@@ -338,6 +340,7 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
       {error ? <RosterError error={error} onRetry={stale || error === loadError ? () => { if (dirty) setConfirmation('reload'); else refresh() } : undefined} />
         : stale ? <RosterError error={new ApiError(409, 'FRIDAY_STALE', '')} onRetry={() => { if (dirty) setConfirmation('reload'); else refresh() }} /> : null}
       {!week.holiday && <FridayRosterTable week={basis} rows={rows} counts={counts} editable={editable && !busy}
+        onWeeklyDirty={setWeeklyDirty}
         onAssign={editable && !busy && !dirty ? (employeeId, event) => showDialog({ employeeId }, event) : undefined}
         onEdit={(value) => changeEdits((old) => old.map((edit) => edit.employee_id === value.employee_id ? value : edit))}
         onMove={(employee, neighbor) => changeEdits((old) => {
