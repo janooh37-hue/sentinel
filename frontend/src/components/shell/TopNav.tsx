@@ -42,7 +42,7 @@ export function TopNav({ onLock, onOpenSettings, onSignOut }: TopNavProps): Reac
   const { fontScale, theme, setFontScale, setTheme } = useChromePrefs(scoped)
   const destinations = role && scopedDestinations(role, has)
   const navItems = NAV_ITEMS.filter(item =>
-    (destinations ? destinations.includes(item.to) : item.group === 'desk') && isNavEntryAllowed(item, has))
+    (destinations ? destinations.includes(item.to) : item.group === 'desk') && isNavEntryAllowed(item, has, scoped))
   const activeSection = !scoped && NAV_ITEMS.find(item =>
     item.group === 'operations' && isNavEntryAllowed(item, has) &&
     (pathname === item.to || pathname.startsWith(`${item.to}/`)))

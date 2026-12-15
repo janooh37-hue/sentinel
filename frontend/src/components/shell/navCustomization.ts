@@ -106,8 +106,9 @@ export function entryById(id: string): DockEntry | undefined {
 export function isNavEntryAllowed(
   entry: NavGate,
   has: (capability: string) => boolean,
+  scoped = false,
 ): boolean {
-  if (entry.alternativeCap && has(entry.alternativeCap)) return true
+  if (!scoped && entry.alternativeCap && has(entry.alternativeCap)) return true
   return (!entry.cap || has(entry.cap)) && (!entry.caps || entry.caps.every(has)) &&
     (!entry.anyCaps || entry.anyCaps.some(has))
 }

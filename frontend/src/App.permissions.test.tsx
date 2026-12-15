@@ -1,6 +1,7 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Link } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const capabilityState = vi.hoisted(() => ({
@@ -97,7 +98,12 @@ vi.mock('@/pages/assets/uniform/UniformPage', () => ({
 }))
 vi.mock('@/lib/routeLoaders', () => ({
   loadAccessRequestsPage: () => Promise.resolve({ default: () => <div>access-page</div> }),
-  loadApplicationPage: () => Promise.resolve({ default: () => <div>application-page</div> }),
+  loadApplicationPage: () => Promise.resolve({ default: () => <>
+    <div>application-page</div>
+    <input aria-label="Service draft" />
+    <Link to="/services">Catalog</Link>
+    <Link to="/services/general_book">General Book</Link>
+  </> }),
   loadApprovalsPage: () => Promise.resolve({ default: () => <div>approvals-page</div> }),
   loadAttendancePage: () => Promise.resolve({ default: () => <div>attendance-page</div> }),
   loadCompanyStatsPage: () => Promise.resolve({ default: () => <div>company-stats-page</div> }),
@@ -239,6 +245,28 @@ describe('App route capability gates', () => {
     render(<App />)
 
     expect(await screen.findByText(pageText)).toBeVisible()
+  })
+
+  it('preserves in-progress service input across the catalog for Friday managers with document access', async () => {
+    capabilityState.allowed = new Set(['friday_duty.manage', 'documents.generate', 'books.view'])
+    window.history.pushState({}, '', '/services/general_book')
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(await screen.findByLabelText('Service draft'), 'In progress')
+    await user.click(screen.getByRole('link', { name: 'Catalog' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/services'))
+    await user.click(screen.getByRole('link', { name: 'General Book' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/services/general_book'))
+    expect(screen.getByLabelText('Service draft')).toHaveValue('In progress')
+  })
+
+  it.each(['fleet_reporter', 'inmate_reporter'] as const)('ignores a stale Friday grant on the %s catalog', async (role) => {
+    sessionState.scoped_role = role
+    capabilityState.allowed = new Set(['friday_duty.manage'])
+    window.history.pushState({}, '', '/services')
+    render(<App />)
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(screen.queryByText('application-page')).not.toBeInTheDocument()
   })
 
   it.each([

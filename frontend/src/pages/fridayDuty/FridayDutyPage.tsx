@@ -204,7 +204,7 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
   const canPreview = basis.state === 'final' || (editable && working > 0)
   const needsSetup = editable && !working && unassigned > 0
   const day = basis.day
-  const savedAt = basis.saved_at && new Date(basis.saved_at.endsWith('Z') || /[+-]\d\d:\d\d$/.test(basis.saved_at) ? basis.saved_at : `${basis.saved_at}Z`)
+  const savedAt = basis.saved_at && new Date(basis.saved_at)
 
   function showDialog(name: RosterDialog, event: React.MouseEvent<HTMLButtonElement>) {
     dialogOpener.current = event.currentTarget

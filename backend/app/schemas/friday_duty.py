@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas._base import ORMBase
+
 Group = Literal["A", "B"]
 Status = Literal["work", "off", "annual", "leave", "rest", "unassigned"]
 
@@ -56,7 +58,7 @@ class FridayPerson(BaseModel):
     edit: FridayEdit
 
 
-class FridayWeek(BaseModel):
+class FridayWeek(ORMBase):
     day: date
     group: Group
     state: Literal["proposal", "draft", "final"]
@@ -70,7 +72,7 @@ class FridayWeek(BaseModel):
     holiday: bool = False
 
 
-class FridaySummary(BaseModel):
+class FridaySummary(ORMBase):
     day: date
     group: Group
     state: Literal["proposal", "draft", "final"]

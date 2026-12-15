@@ -241,6 +241,9 @@ function Shell(): React.JSX.Element {
   const normalizedPath = location.pathname.replace(/\/+$/, '') || '/'
   const waitingForScopedCapabilities = role === 'fleet_reporter' && capabilitiesLoading
   const routeAllowed = role === null || scopedRouteAllowed(role, normalizedPath, has)
+  // Prefer the document gate on both URLs so a trip through the catalog keeps form drafts.
+  const rosterOnlyCatalog = !scoped && normalizedPath === '/services' && has(FRIDAY_DUTY_MANAGE_CAP)
+    && !(has('documents.generate') && has('books.view'))
 
   // Fleet receives decision push without opening the closed counts/SSE routes.
   useNotificationStream(status === 'authed' && !scoped, {
@@ -413,7 +416,7 @@ function Shell(): React.JSX.Element {
               <Route
                 path="/services/:slug?"
                 element={
-                  normalizedPath === '/services' && has(FRIDAY_DUTY_MANAGE_CAP) ? (
+                  rosterOnlyCatalog ? (
                     <RequireCapability cap={FRIDAY_DUTY_MANAGE_CAP}>
                       <ApplicationPage />
                     </RequireCapability>
