@@ -15317,6 +15317,11 @@ export interface components {
             working: number;
             /** Annual */
             annual: number;
+            /**
+             * Holiday
+             * @default false
+             */
+            holiday: boolean;
             /** Saved By */
             saved_by: string | null;
             /** Saved At */

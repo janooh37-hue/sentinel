@@ -14,7 +14,7 @@ export function FridayRosterReminder({ today }: { today: string }) {
   const day = thursday ? tomorrow.toISOString().slice(0, 10) : undefined
   const { data, isSuccess, isFetching } = useFridayOverview(thursday, day, day)
   const week = isSuccess && !isFetching ? data.weeks.find((item) => item.day === day) : undefined
-  if (!week || week.state === 'final') return null
+  if (!week || week.holiday || week.state === 'final') return null
 
   return (
     <Link

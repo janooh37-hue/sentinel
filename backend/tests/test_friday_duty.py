@@ -132,6 +132,19 @@ def test_rotation_with_cover_compensation_and_annual_leave(client, api_db):
     assert client.get(f"{ROOT}/export/pdf?day={FIRST}&revision=1").content.startswith(b"%PDF")
 
 
+def test_rotation_crosses_a_fifth_friday_and_cover_ends_after_two_fridays(client):
+    _groups(client)
+    start = date(2027, 1, 8)
+    assert _week(client, start)["group"] == "A"
+    cover = _week(client, start)
+    cover["rows"][2]["edit"]["working"] = True
+    _save(client, cover)
+    weeks = [_week(client, start + n * WEEK) for n in range(1, 5)]
+    assert [w["group"] for w in weeks] == ["B", "A", "B", "A"]
+    assert [_statuses(w)["G9102"] for w in weeks] == ["rest", "rest", "work", "off"]
+    assert [_statuses(w)["G9103"] for w in weeks] == ["work", "off", "work", "off"]
+
+
 def test_revision_does_not_change_prior_paper_or_rest_until_issued(client, api_db):
     week = _groups(client)
     week["rows"][2]["edit"]["working"] = True
@@ -253,6 +266,8 @@ def test_conflicting_duty_and_holiday_are_not_counted_as_working(client, api_db)
     holiday = _week(client, date(2027, 1, 1))
     assert holiday["holiday"] and not holiday["editable"]
     assert set(_statuses(holiday).values()) == {"off"}
+    summary = client.get(f"{ROOT}/overview?start=2027-01-01&end=2027-01-01").json()["weeks"][0]
+    assert summary["holiday"] and summary["working"] == 0
     _save(client, holiday, expected=409)
 
 

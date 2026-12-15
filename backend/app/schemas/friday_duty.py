@@ -77,6 +77,7 @@ class FridaySummary(BaseModel):
     revision: int
     working: int
     annual: int
+    holiday: bool = False
     saved_by: str | None
     saved_at: datetime | None
 

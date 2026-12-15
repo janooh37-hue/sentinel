@@ -61793,6 +61793,11 @@
             "type": "integer",
             "title": "Annual"
           },
+          "holiday": {
+            "type": "boolean",
+            "title": "Holiday",
+            "default": false
+          },
           "saved_by": {
             "anyOf": [
               {

@@ -41,6 +41,14 @@ def _utc_naive(value: datetime) -> datetime:
     return value if value.tzinfo is None else value.astimezone(UTC).replace(tzinfo=None)
 
 
+def friday_window(day: date) -> tuple[datetime, datetime]:
+    """Half-open office duty interval, stored in naive UTC."""
+    return (
+        _utc_naive(datetime.combine(day, FRIDAY_START, tzinfo=ORGANIZATION_TIMEZONE)),
+        _utc_naive(datetime.combine(day, FRIDAY_END, tzinfo=ORGANIZATION_TIMEZONE)),
+    )
+
+
 def _conflict(employee_id: str) -> ConflictError:
     return ConflictError(
         "FRIDAY_ATTENDANCE_CONFLICT",
@@ -82,8 +90,7 @@ def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int)
     calls this. Keep unchanged assignments, cancel superseded ones with audit,
     and never repurpose or delete an existing case.
     """
-    starts = _utc_naive(datetime.combine(day, FRIDAY_START, tzinfo=ORGANIZATION_TIMEZONE))
-    ends = _utc_naive(datetime.combine(day, FRIDAY_END, tzinfo=ORGANIZATION_TIMEZONE))
+    starts, ends = friday_window(day)
     correlation = f"{schedules.FRIDAY_ROSTER_CORRELATION_PREFIX}{day.isoformat()}"
     desired = {row.employee_id: row for row in rows if row.status == "work"}
     schedules.acquire_schedule_write_lock(db)

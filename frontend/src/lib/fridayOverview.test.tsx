@@ -21,7 +21,7 @@ const OTHER_EMPLOYEE = 'SYN-2'
 const copy = (key: string) => i18n.t(`fridayContext.${key}`)
 
 function week(day: string, state: FridayOverview['weeks'][number]['state'] = 'proposal') {
-  return { day, state, group: 'A' as const, revision: 1, working: 1, annual: 0, saved_by: null, saved_at: null }
+  return { day, state, group: 'A' as const, revision: 1, working: 1, annual: 0, holiday: false, saved_by: null, saved_at: null }
 }
 
 function assignment(day: string, status: FridaySchedule['status'], overrides: Partial<FridaySchedule> = {}): FridaySchedule {

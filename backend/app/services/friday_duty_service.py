@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, timedelta
+from typing import cast
 
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
-from app.core.clock import ORGANIZATION_TIMEZONE, organization_today, utcnow
+from app.core.clock import organization_today, utcnow
 from app.db import models as m
 from app.db.repos._locking import begin_immediate_if_idle
 from app.db.workforce_models import WorkShiftOverride
@@ -27,9 +28,11 @@ from app.schemas.friday_duty import (
     Group,
     Status,
 )
+from app.services.friday_attendance import friday_window, sync_friday
 from app.services.office_holidays import confirmed_office_holidays
 from app.services.workforce_etag import etag_for, require_if_match
 from app.services.workforce_leave import excusing_span
+from app.services.workforce_schedule_service import FRIDAY_ROSTER_CORRELATION_PREFIX
 from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW, OFFICE_CREW_CODE
 
 _OFFICE = next(unit for unit, code in DUTY_UNIT_TO_CREW.items() if code == OFFICE_CREW_CODE)
@@ -48,40 +51,34 @@ def _group(day: date) -> Group:
     return "A" if (day - _ANCHOR).days % 14 == 0 else "B"
 
 
-def _start(day: date) -> datetime:
-    return (
-        datetime.combine(day, time(7), ORGANIZATION_TIMEZONE).astimezone(UTC).replace(tzinfo=None)
-    )
-
-
 def _open(day: date) -> bool:
-    return utcnow() < _start(day)
+    return utcnow() < friday_window(day)[0]
 
 
 def _conflicts(db: Session, start: date, end: date) -> set[tuple[date, str]]:
-    from app.services.workforce_schedule_service import FRIDAY_ROSTER_CORRELATION_PREFIX
-
-    duration = timedelta(minutes=270)
-    unavailable: set[tuple[date, str]] = set()
-    overrides = db.scalars(
-        select(WorkShiftOverride).where(
-            WorkShiftOverride.cancelled_at.is_(None),
-            WorkShiftOverride.starts_at < _start(end) + duration,
-            WorkShiftOverride.ends_at > _start(start),
+    windows = []
+    day = upcoming(start)
+    while day <= end:
+        windows.append((day, *friday_window(day), f"{FRIDAY_ROSTER_CORRELATION_PREFIX}{day}"))
+        day += _WEEK
+    if not windows:
+        return set()
+    override = WorkShiftOverride
+    assignments = db.execute(
+        select(
+            override.employee_id, override.starts_at, override.ends_at, override.correlation_id
+        ).where(
+            override.cancelled_at.is_(None),
+            override.starts_at < windows[-1][2],
+            override.ends_at > windows[0][1],
         )
     )
-    for assignment in overrides:
-        day = upcoming(start)
-        while day <= end:
-            begins = _start(day)
-            if (
-                assignment.correlation_id != f"{FRIDAY_ROSTER_CORRELATION_PREFIX}{day}"
-                and assignment.starts_at < begins + duration
-                and assignment.ends_at > begins
-            ):
-                unavailable.add((day, assignment.employee_id))
-            day += _WEEK
-    return unavailable
+    return {
+        (day, employee_id)
+        for employee_id, starts, ends, correlation in assignments
+        for day, begins, finishes, own_id in windows
+        if correlation != own_id and starts < finishes and ends > begins
+    }
 
 
 def _latest(db: Session, start: date, end: date) -> dict[date, m.FridayRoster]:
@@ -216,7 +213,7 @@ class _Rotation:
             edit = FridayEdit(employee_id=eid)
             if old:
                 edit = FridayEdit.model_validate({**old.snapshot["edit"], "employee_id": eid})
-            assigned: Group | None = member.group_code if member else None
+            assigned = cast(Group, member.group_code) if member else None
             due = assigned == group
             branch = member.branch if member else None
             leave = self.leave.get((day, eid))
@@ -426,8 +423,6 @@ def _check_rest(db: Session, result: FridayWeek) -> None:
 
 
 def save_week(db: Session, actor: m.User, day: date, body: FridayWrite) -> FridayWeek:
-    from app.services.friday_attendance import sync_friday
-
     if begin_immediate_if_idle(db):
         db.expire_all()
     result = preview(db, day, body)
@@ -477,9 +472,9 @@ def history(db: Session) -> list[FridaySummary]:
     roster, entry = m.FridayRoster, m.FridayEntry
     query = (
         select(
-            roster,
-            func.sum(case((entry.status == "work", 1), else_=0)),
-            func.sum(case((entry.status == "annual", 1), else_=0)),
+            m.FridayRoster,
+            func.count().filter(entry.status == "work"),
+            func.count().filter(entry.status == "annual"),
         )
         .outerjoin(entry, entry.roster_id == roster.id)
         .group_by(roster.id)
@@ -548,6 +543,7 @@ def overview(db: Session, start: date | None, end: date | None) -> FridayOvervie
                 revision=saved.revision if saved else 1,
                 working=sum(r.status == "work" for r in rows),
                 annual=sum(r.status == "annual" for r in rows),
+                holiday=day in rotation.holidays,
                 saved_by=saved.saved_by if saved else None,
                 saved_at=saved.saved_at if saved else None,
             )

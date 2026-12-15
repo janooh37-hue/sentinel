@@ -133,16 +133,16 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
   it.each([false, true])('shows the Thursday reminder only with Friday duty management (granted=%s)', async (granted) => {
     // Still Wednesday in UTC, already Thursday at the site.
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-30T20:05:00Z'))
+    vi.setSystemTime(new Date('2026-12-16T20:05:00Z'))
     try {
-      const friday = '2027-01-01'
+      const friday = '2026-12-18'
       if (granted) capabilityState.allowed.add(FRIDAY_DUTY_MANAGE_CAP)
       vi.mocked(request).mockResolvedValue({
-        today: '2026-12-31',
+        today: '2026-12-17',
         upcoming: friday,
         weeks: [{
           day: friday, group: 'B', state: 'proposal', revision: 0,
-          working: 4, annual: 1, saved_by: null, saved_at: null,
+          working: 4, annual: 1, holiday: false, saved_by: null, saved_at: null,
         }],
         assignments: [],
       } satisfies FridayOverview)
