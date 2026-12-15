@@ -387,6 +387,54 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
     expect(uploadSpy).toHaveBeenNthCalledWith(3, 11, file2)
   })
 
+  it.each(['matching', 'different'] as const)('checks a %s saved return after a lost response before attaching retained photos', async (result) => {
+    const user = userEvent.setup()
+    const save = vi.spyOn(api, 'returnVehicleMovement').mockImplementation(async (id, body) => {
+      vi.mocked(api.getVehicleMovement).mockResolvedValue({
+        ...OPEN_MOVEMENT,
+        ...body,
+        id,
+        status: 'returned',
+        damage_zones: result === 'matching' ? body.damage_zones : ['roof'],
+      })
+      throw new TypeError('Connection lost')
+    })
+    const upload = vi.spyOn(api, 'uploadVehicleMovementPhoto')
+      .mockResolvedValueOnce(PHOTO_1)
+      .mockResolvedValueOnce(PHOTO_2)
+    const { Wrapper } = makeWrapper()
+    render(
+      <Wrapper>
+        <ReturnVehicleDialog open movement={OPEN_MOVEMENT} vehicle={VEHICLE_OUT} onOpenChange={vi.fn()} />
+      </Wrapper>,
+    )
+    const dialog = await screen.findByRole('dialog')
+    const form = within(dialog)
+    await user.type(form.getByLabelText(/Return odometer/i), '15340')
+    for (const name of ['Full', 'Clean', 'Damage noted']) {
+      await user.click(form.getByRole('radio', { name }))
+    }
+    await user.click(form.getByRole('button', { name: 'Front bumper' }))
+    const files = [new File(['a'], 'a.png', { type: 'image/png' }), new File(['b'], 'b.png', { type: 'image/png' })]
+    await user.upload(dialog.querySelector('input[type=file][multiple]')!, files)
+    await user.click(form.getByRole('button', { name: /Save return/i }))
+    const attach = { name: /Attach photos to return/i }
+    if (result === 'different') {
+      await form.findByText(/already been returned|already returned/i)
+      expect(form.queryByRole('button', attach)).not.toBeInTheDocument()
+      expect(form.getByRole('button', { name: /Save return/i })).toBeDisabled()
+      expect(upload).not.toHaveBeenCalled()
+      return
+    }
+    const confirm = await form.findByRole('button', attach)
+    expect(upload).not.toHaveBeenCalled()
+    await user.click(confirm)
+    expect(await form.findByAltText('door-dent.jpg')).toBeVisible()
+    expect(upload).toHaveBeenCalledWith(11, files[0])
+    expect(upload).toHaveBeenCalledWith(11, files[1])
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
   it('supports delayed photo append and persistence across close/reopen, and hides edit/report actions for viewers and archived vehicles', async () => {
     const user = userEvent.setup()
     let currentPhotos: VehicleFileRead[] = []

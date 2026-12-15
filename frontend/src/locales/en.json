@@ -1692,6 +1692,8 @@
         "partialFailureDesc": "The vehicle return is already recorded. Retry the failed photographs below, or close and add them later from the movement record.",
         "appendFailureHint": "Some photographs could not be uploaded. Review the error below and retry or remove the file.",
         "onlySavedAttachedHint": "Only uploaded photographs will be pre-attached to the accident report.",
+        "confirmAttachment": "The return is already saved. Check that the selected photos belong to this return before attaching them.",
+        "attachToReturn": "Attach photos to return",
         "retryFailed_one": "Retry failed upload ({{formattedCount}})",
         "retryFailed_other": "Retry failed uploads ({{formattedCount}})",
         "countBadge_one": "{{formattedCount}} photo",

@@ -35,6 +35,7 @@ import type {
   VehicleFuelLevel,
   VehicleListItem,
   VehicleMovementRead,
+  VehicleMovementReturnCreate,
 } from '@/lib/api'
 import { localized } from '@/lib/language'
 import { parseUtcMs } from '@/lib/time'
@@ -61,6 +62,20 @@ import { DamagePhotoUploader } from './DamagePhotoUploader'
 import { FuelLevelControl } from './FuelLevelControl'
 import { PlateChip } from './PlateChip'
 import { VehicleInspectionDiagram } from './VehicleInspectionDiagram'
+
+function matchesDamagedReturn(saved: VehicleMovementRead, sent: VehicleMovementReturnCreate): boolean {
+  const zones = saved.damage_zones ?? []
+  return (
+    saved.status === 'returned' && !saved.vehicle_archived &&
+    saved.condition_status === 'damaged' && sent.condition_status === 'damaged' &&
+    saved.returned_at != null && parseUtcMs(saved.returned_at) === parseUtcMs(sent.returned_at) &&
+    saved.return_odometer_km === sent.return_odometer_km &&
+    saved.fuel_level === sent.fuel_level &&
+    saved.cleanliness === sent.cleanliness &&
+    (saved.return_notes ?? null) === (sent.return_notes ?? null) &&
+    zones.length === sent.damage_zones?.length && zones.every((zone) => sent.damage_zones?.includes(zone))
+  )
+}
 
 interface Props {
   open: boolean
@@ -317,7 +332,7 @@ export function ReturnVehicleDialog({
   }
 
   const mutation = useMutation({
-    mutationFn: (payload: Parameters<typeof api.returnVehicleMovement>[1]) =>
+    mutationFn: (payload: VehicleMovementReturnCreate) =>
       api.returnVehicleMovement(targetMovementId!, payload),
     onSuccess: (updated) => {
       queryClient.setQueryData(VEHICLE_QUERY_KEYS.movement(updated.id), updated)
@@ -339,14 +354,16 @@ export function ReturnVehicleDialog({
         vehicleId: activeMovement?.vehicle_id ?? vehicle?.id,
         registers: ['movements'],
       })
-      if (targetMovementId != null) {
-        void queryClient.invalidateQueries({
-          queryKey: VEHICLE_QUERY_KEYS.movement(targetMovementId),
-        })
-      }
     },
   })
 
+  // The server may have committed before the connection failed. Never infer
+  // ownership from status alone or upload anything without confirmation.
+  const recoverable = mutation.isError && !savedMovement && queuedPhotos.length > 0 &&
+    activeMovement && matchesDamagedReturn(activeMovement, mutation.variables)
+    ? activeMovement
+    : null
+  const checkingReturn = mutation.isError && movementQuery.isFetching
   const conflictMessage = alreadyReturned
     ? t('vehicles.movements.errors.alreadyReturned')
     : identityMismatch
@@ -354,12 +371,12 @@ export function ReturnVehicleDialog({
       : !activeMovement && loadErrorMessage
         ? loadErrorMessage
         : null
-  const alertMessage = error ?? conflictMessage
-  const formDisabled = !activeMovement || alreadyReturned || identityMismatch || mutation.isPending
+  const alertMessage = recoverable ? null : conflictMessage ?? error
+  const formDisabled = !activeMovement || alreadyReturned || identityMismatch || mutation.isPending || checkingReturn
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
-    if (savedMovement != null) return
+    if (savedMovement != null || checkingReturn) return
     setError(null)
 
     if (!activeMovement || targetMovementId == null) {
@@ -606,8 +623,8 @@ export function ReturnVehicleDialog({
     <DialogShell
       open={open}
       onOpenChange={handleCloseDialog}
-      title={t('vehicles.movements.returnTitle')}
-      description={t('vehicles.movements.returnDesc')}
+      title={recoverable ? t('vehicles.movements.returnSavedTitle') : t('vehicles.movements.returnTitle')}
+      description={recoverable ? t('vehicles.movements.photos.confirmAttachment') : t('vehicles.movements.returnDesc')}
       size="xl"
       busy={mutation.isPending}
       returnFocusRef={returnFocusRef}
@@ -976,10 +993,23 @@ export function ReturnVehicleDialog({
           >
             {alreadyReturned || identityMismatch ? t('common.close') : t('common.cancel')}
           </Button>
-          <Button type="submit" disabled={formDisabled}>
-            {mutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-            {t('vehicles.movements.confirmReturn')}
-          </Button>
+          {recoverable ? (
+            <Button
+              type="button"
+              aria-description={t('vehicles.movements.photos.confirmAttachment')}
+              onClick={() => {
+                setSavedMovement(recoverable)
+                void uploadQueuedBatch(recoverable, queuedPhotos)
+              }}
+            >
+              {t('vehicles.movements.photos.attachToReturn')}
+            </Button>
+          ) : (
+            <Button type="submit" disabled={formDisabled}>
+              {mutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              {t('vehicles.movements.confirmReturn')}
+            </Button>
+          )}
         </DialogFooter>
       </form>
     </DialogShell>

@@ -44,7 +44,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { FileTypeIcon } from '@/components/ledger/FileTypeIcon'
@@ -432,9 +432,9 @@ export function VehicleDetailPage(): React.JSX.Element {
   const effectiveReturnId = session?.action === 'return' ? session.movementId : null
   // Back changes the history entry before React unmounts the old dialog.
   // A late save must not pop the new entry as well.
-  const handoverEntry = window.history.state?.key
+  const handoverEntry = useLocation().key
   function handleHandoverOpenChange(open: boolean) {
-    if (!open && window.history.state?.key === handoverEntry) actionOverlay.close()
+    if (!open && (window.history.state?.key ?? 'default') === handoverEntry) actionOverlay.close()
   }
   function openReturn(movementId: number) {
     if (!vehicle) return
