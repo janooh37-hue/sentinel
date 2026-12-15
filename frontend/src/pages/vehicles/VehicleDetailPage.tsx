@@ -20,7 +20,7 @@
  * viewer is never shown a control the API would refuse.
  */
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { startTransition, useCallback, useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
@@ -182,7 +182,7 @@ export function VehicleDetailPage(): React.JSX.Element {
   const [accidentDraftMovement, setAccidentDraftMovement] =
     useState<VehicleMovementRead | null>(null)
   const [lockedCheckout, setLockedCheckout] = useState(false)
-  const [lockedReturnId, setLockedReturnId] = useState<number | null>(null)
+  const [returnTarget, setReturnTarget] = useState<{ vehicleId: number; movementId: number } | null>(null)
   const rawAccidentParam = searchParams.get('accident')
   const highlightedAccidentId =
     rawAccidentParam && /^\d+$/.test(rawAccidentParam) ? Number(rawAccidentParam) : null
@@ -207,7 +207,6 @@ export function VehicleDetailPage(): React.JSX.Element {
 
   const handleStartAccidentFromMovement = useCallback(
     (movement: VehicleMovementRead) => {
-      setLockedReturnId(null)
       setDetailMovement(null)
       actionOverlay.close()
       setAccidentDraftMovement(movement)
@@ -415,7 +414,21 @@ export function VehicleDetailPage(): React.JSX.Element {
   const movements = vehicle?.movements ?? []
   const activeMovement = movements.find((item) => item.status === 'out') ?? null
   const activeMovementId = activeMovement?.id ?? vehicle?.active_movement_id ?? null
-  const effectiveReturnId = lockedReturnId ?? activeMovementId
+  // A return can also open from a shared URL. Pin its trip for the lifetime of
+  // the overlay: saving refreshes the vehicle before photo retries are done.
+  const effectiveReturnId = returnTarget?.vehicleId === vehicleId ? returnTarget.movementId : null
+  if (action === 'return' && canMutate && vehicle && activeMovementId != null && effectiveReturnId == null) {
+    setReturnTarget({ vehicleId: vehicle.id, movementId: activeMovementId })
+  } else if (returnTarget && (action !== 'return' || effectiveReturnId == null)) {
+    setReturnTarget(null)
+  }
+  function openReturn(movementId: number) {
+    if (!vehicle) return
+    startTransition(() => {
+      setReturnTarget({ vehicleId: vehicle.id, movementId })
+      actionOverlay.open('return')
+    })
+  }
   const renewals = vehicle?.renewals ?? []
   const actionFine = linkedFineId == null
     ? null
@@ -534,11 +547,11 @@ export function VehicleDetailPage(): React.JSX.Element {
                   key={request.action}
                   type="button"
                   onClick={() => {
-                    if (request.action === 'checkout') {
-                      setLockedCheckout(true)
-                    } else if (request.action === 'return' && activeMovementId != null) {
-                      setLockedReturnId(activeMovementId)
+                    if (request.action === 'return' && activeMovementId != null) {
+                      openReturn(activeMovementId)
+                      return
                     }
+                    if (request.action === 'checkout') setLockedCheckout(true)
                     actionOverlay.open(request.action)
                   }}
                   className={cn(
@@ -627,10 +640,7 @@ export function VehicleDetailPage(): React.JSX.Element {
                   movements={movements}
                   canMutate={canMutate}
                   isMobile={isMobile}
-                  onReturn={(movementId) => {
-                    setLockedReturnId(movementId)
-                    actionOverlay.open('return')
-                  }}
+                  onReturn={openReturn}
                   onInspect={setDetailMovement}
                 />
               )}
@@ -733,10 +743,7 @@ export function VehicleDetailPage(): React.JSX.Element {
               vehicle={vehicle}
               onStartAccidentReport={handleStartAccidentFromMovement}
               onOpenChange={(open) => {
-                if (!open) {
-                  setLockedReturnId(null)
-                  actionOverlay.close()
-                }
+                if (!open) actionOverlay.close()
               }}
             />
           )}
@@ -917,10 +924,7 @@ export function VehicleDetailPage(): React.JSX.Element {
           key={`detail-movement-${detailMovement.id}`}
           movement={detailMovement}
           canEdit={canMutate}
-          onStartReturn={(target) => {
-            setLockedReturnId(target.id)
-            actionOverlay.open('return')
-          }}
+          onStartReturn={(target) => openReturn(target.id)}
           onStartAccidentReport={canMutate ? handleStartAccidentFromMovement : undefined}
           onViewAccident={handleViewAccident}
           onOpenChange={(open) => {

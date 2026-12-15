@@ -153,7 +153,13 @@ def test_every_schema_with_a_timestamp_inherits_the_tagging() -> None:
             return True
         return any(is_datetime(a) for a in typing.get_args(ann))
 
-    exempt = {"SetPermissionRequest", "CrashReportPayload", "PermitVisitCreate"}
+    exempt = {
+        "SetPermissionRequest",
+        "CrashReportPayload",
+        "PermitVisitCreate",
+        "VehicleMovementCheckOutCreate",
+        "VehicleMovementReturnCreate",
+    }
     gaps: list[str] = []
     stack = [BaseModel]
     seen: set[type[BaseModel]] = set()

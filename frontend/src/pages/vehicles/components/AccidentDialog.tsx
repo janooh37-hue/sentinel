@@ -22,7 +22,7 @@
  * the hub it is chosen here, starting on `initialVehicleId`.
  */
 
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Controller, useForm } from 'react-hook-form'
@@ -211,11 +211,6 @@ export function AccidentDialog({
   )
 }
 
-interface PendingAccidentPhoto {
-  file: File
-  uploadedId?: number
-}
-
 function AccidentForm({
   locked,
   initialVehicleId,
@@ -246,7 +241,8 @@ function AccidentForm({
   const [linkedPhotos, setLinkedPhotos] = useState<VehicleFileRead[]>(
     () => sourceMovement?.damage_photos ?? [],
   )
-  const [photos, setPhotos] = useState<PendingAccidentPhoto[]>([])
+  const [photos, setPhotos] = useState<File[]>([])
+  const uploads = useRef(new WeakMap<File, Map<number, number>>())
   const [insurance, setInsurance] = useState<InsuranceDraft>(EMPTY_INSURANCE)
   const [insuranceOpen, setInsuranceOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
@@ -296,18 +292,16 @@ function AccidentForm({
     onSettled: () => onBusyChange(false),
     mutationFn: async (values: Values): Promise<VehicleAccidentRead> => {
       const vehicleId = Number(values.vehicle_id)
-      // Reused movement damage photos keep their existing VehicleFile ids by
-      // reference; newly picked files are uploaded once and cached by entry so
-      // a retry after a validation/conflict error never creates duplicates.
-      const photoIds: number[] = linkedPhotos.map((photo) => photo.id)
-      const nextPending = [...photos]
-      for (let i = 0; i < nextPending.length; i++) {
-        const entry = nextPending[i]
-        let fileId = entry.uploadedId
+      const photoIds = linkedPhotos.map((photo) => photo.id)
+      // Uploads commit before the report. A retry can change vehicles and
+      // then switch back, so retain each file's ID per vehicle for this draft.
+      for (const file of photos) {
+        const byVehicle = uploads.current.get(file) ?? new Map<number, number>()
+        let fileId = byVehicle.get(vehicleId)
         if (fileId == null) {
-          fileId = (await api.uploadVehicleFile(vehicleId, 'accident', entry.file)).id
-          nextPending[i] = { ...entry, uploadedId: fileId }
-          setPhotos([...nextPending])
+          fileId = (await api.uploadVehicleFile(vehicleId, 'accident', file)).id
+          byVehicle.set(vehicleId, fileId)
+          uploads.current.set(file, byVehicle)
         }
         photoIds.push(fileId)
       }
@@ -705,19 +699,19 @@ function AccidentForm({
           )}
           {photos.length > 0 && (
             <ul className="flex flex-col gap-1.5">
-              {photos.map((entry, index) => (
+              {photos.map((file, index) => (
                 <li
-                  key={`${entry.file.name}-${index}`}
+                  key={`${file.name}-${index}`}
                   className="flex items-center gap-2 rounded-lg border border-border bg-surface-raised px-3 py-2"
                 >
                   <span className="min-w-0 flex-1 truncate text-sm text-foreground" dir="auto">
-                    {entry.file.name}
+                    {file.name}
                   </span>
                   <button
                     type="button"
                     onClick={() => setPhotos((list) => list.filter((_, i) => i !== index))}
                     disabled={mutation.isPending}
-                    aria-label={`${t('common.remove')} — ${entry.file.name}`}
+                    aria-label={`${t('common.remove')} — ${file.name}`}
                     className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                   >
                     <X className="h-4 w-4" aria-hidden />
@@ -731,7 +725,7 @@ function AccidentForm({
             label={t('vehicles.uploadPhotos')}
             hint={`${t('vehicles.photosHint')} ${t('vehicles.photosLabel')}: ${formatCount(linkedPhotos.length + photos.length)}`}
             disabled={mutation.isPending}
-            onFile={(file) => setPhotos((list) => [...list, { file }])}
+            onFile={(file) => setPhotos((list) => [...list, file])}
           />
         </RequestSection>
 

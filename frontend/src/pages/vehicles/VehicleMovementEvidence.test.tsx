@@ -257,14 +257,27 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
     expect(uploadSpy).not.toHaveBeenCalled()
   })
 
-  it('uploads multiple damage photos independently, distinguishes partial upload failure from saved return, and retries failed photos without replaying return', async () => {
+  it('keeps a deep-linked return open after fleet refresh and retries only failed photos without replaying return', async () => {
     const user = userEvent.setup()
     const returnedDamaged: VehicleMovementRead = {
       ...DAMAGED_RETURNED_MOVEMENT,
       id: 11,
       damage_photos: [],
     }
-    const returnSpy = vi.spyOn(api, 'returnVehicleMovement').mockResolvedValue(returnedDamaged)
+    const vehicle: VehicleRead = {
+      ...VEHICLE_OUT,
+      contract_note_ar: null, contract_note_en: null,
+      fines: [], renewals: [], accidents: [], maintenance: [], photos: [], license_files: [], certificates: [],
+      movements: [OPEN_MOVEMENT],
+    }
+    const getVehicle = vi.spyOn(api, 'getVehicle').mockResolvedValue(vehicle)
+    const returnSpy = vi.spyOn(api, 'returnVehicleMovement').mockImplementation(async () => {
+      getVehicle.mockResolvedValue({
+        ...vehicle, availability_status: 'available', active_movement_id: null, movements: [returnedDamaged],
+      })
+      vi.mocked(api.getVehicleMovement).mockResolvedValue(returnedDamaged)
+      return returnedDamaged
+    })
     let secondAttempts = 0
     const uploadSpy = vi
       .spyOn(api, 'uploadVehicleMovementPhoto')
@@ -277,17 +290,12 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
         return PHOTO_2
       })
 
-    const { Wrapper } = makeWrapper()
+    const { Wrapper } = makeWrapper('/vehicles/101?action=return')
     render(
       <Wrapper>
-        <ReturnVehicleDialog
-          open
-          onOpenChange={vi.fn()}
-          movementId={11}
-          movement={OPEN_MOVEMENT}
-          vehicle={VEHICLE_OUT}
-          onStartAccidentReport={vi.fn()}
-        />
+        <Routes>
+          <Route path="/vehicles/:id" element={<VehicleDetailPage />} />
+        </Routes>
       </Wrapper>,
     )
 
@@ -316,6 +324,7 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
     await user.click(within(dialog).getByRole('button', { name: /Save return/i }))
 
     // Clearly distinguishes saved return from failed photo #2, while photo #1 is persisted.
+    expect(await screen.findByText(/^Check out$/i)).toBeInTheDocument()
     expect(await within(dialog).findByText(/Vehicle return recorded\./i)).toBeInTheDocument()
     expect(
       await within(dialog).findByText(/Return saved, but some photographs failed to upload/i),
@@ -432,6 +441,52 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
       within(archDialog).queryByRole('button', { name: /Start accident report/i }),
     ).not.toBeInTheDocument()
     void user
+  })
+
+  it('reuses an upload only for the same vehicle when retrying a failed standalone accident report', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listVehicles).mockResolvedValue([
+      VEHICLE_OUT,
+      { ...VEHICLE_OUT, id: 102, plate_number: '90210', plate_label: '14 \\ 90210' },
+    ])
+    const upload = vi.spyOn(api, 'uploadVehicleFile')
+      .mockResolvedValueOnce({ ...PHOTO_1, kind: 'accident' })
+      .mockResolvedValueOnce({ ...PHOTO_2, kind: 'accident' })
+    const create = vi.spyOn(api, 'createVehicleAccident')
+      .mockRejectedValue(new ApiError(422, 'VALIDATION_ERROR', 'Invalid report'))
+    const { Wrapper } = makeWrapper()
+    render(<Wrapper><AccidentDialog open vehicle={null} onOpenChange={vi.fn()} /></Wrapper>)
+    const dialog = await screen.findByRole('dialog')
+    await user.type(await within(dialog).findByLabelText(/^Location/i), 'West Yard')
+    await user.type(within(dialog).getByLabelText(/^Description/i), 'Bumper scratch')
+    const file = new File(['png'], 'scene.png', { type: 'image/png' })
+    await user.upload(dialog.querySelector('input[type="file"]')!, file)
+    const save = within(dialog).getByRole('button', { name: /^Save$/i })
+    await user.click(save)
+    await waitFor(() => expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ vehicle_id: 101, photo_file_ids: [901] }),
+    ))
+    await user.click(save)
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
+    expect(upload).toHaveBeenCalledTimes(1)
+
+    await user.click(within(dialog).getByRole('combobox', { name: /Vehicle/i }))
+    await user.click(await screen.findByRole('option', { name: /90210/ }))
+    await user.click(save)
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(3))
+    expect(upload).toHaveBeenNthCalledWith(2, 102, 'accident', file)
+    expect(create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vehicle_id: 102, photo_file_ids: [902] }),
+    )
+
+    await user.click(within(dialog).getByRole('combobox', { name: /Vehicle/i }))
+    await user.click(await screen.findByRole('option', { name: /58216/ }))
+    await user.click(save)
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(4))
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vehicle_id: 101, photo_file_ids: [901] }),
+    )
   })
 
   it('opens AccidentDialog in one step from movement with prefilled facts, requires incident confirmation, reuses photos by reference, and handles duplicate 409', async () => {

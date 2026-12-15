@@ -326,11 +326,7 @@ export function ReturnVehicleDialog({
         registers: ['movements'],
       })
       toast.success(t('vehicles.movements.returnedToast'))
-      if (updated.condition_status !== 'damaged') {
-        notifyReturnOnce(updated)
-        onOpenChange(false)
-        return
-      }
+      if (updated.condition_status !== 'damaged') return
       setSavedMovement(updated)
       const pending = queuedPhotosRef.current
       if (pending.length > 0) {
@@ -419,15 +415,26 @@ export function ReturnVehicleDialog({
       return
     }
 
-    mutation.mutate({
-      returned_at: iso,
-      return_odometer_km: parsedReturnKm,
-      fuel_level: fuelLevel,
-      cleanliness,
-      condition_status: conditionStatus,
-      damage_zones: conditionStatus === 'no_damage' ? [] : damageZones,
-      return_notes: returnNotes.trim() || null,
-    })
+    mutation.mutate(
+      {
+        returned_at: iso,
+        return_odometer_km: parsedReturnKm,
+        fuel_level: fuelLevel,
+        cleanliness,
+        condition_status: conditionStatus,
+        damage_zones: conditionStatus === 'no_damage' ? [] : damageZones,
+        return_notes: returnNotes.trim() || null,
+      },
+      {
+        // Per-call callbacks are dropped on unmount. Browser Back may already
+        // have dismissed this overlay while the return was in flight.
+        onSuccess: (updated) => {
+          if (updated.condition_status === 'damaged') return
+          notifyReturnOnce(updated)
+          onOpenChange(false)
+        },
+      },
+    )
   }
 
   const driverName = activeMovement
