@@ -60,6 +60,8 @@ export function FridayDutyPage() {
   async function recordWeek(next: FridayWeek) {
     await client.cancelQueries({ queryKey: ['friday-duty', 'week'] })
     await client.invalidateQueries({ queryKey: ['friday-duty'], refetchType: 'none' })
+    // Saving groups during a revision changes the proposal, not the issued week.
+    if (next.state === 'proposal' && week.data?.state === 'final') return
     client.setQueryData(fridayWeekKey({ day: next.day }), next)
     if (day === undefined) client.setQueryData(queryKey, next)
     setCopy(null)
@@ -307,7 +309,9 @@ function FridayWeekWorkspace({ week, selection, seed, onOpenWeek, onCopy, onDisc
         }}
         onSaved={async (next) => {
           await onSaved(next)
-          setEditing(null)
+          setEditing(week.state === 'final'
+            ? { basis: next, observedToken: week.token, edits: null }
+            : null)
           closeDialog()
           setNotice('fridayDuty.groupsSaved')
         }} />}

@@ -174,6 +174,21 @@ def test_revision_does_not_change_prior_paper_or_rest_until_issued(client, api_d
     assert [row["working"] for row in client.get(f"{ROOT}/history").json()] == [1, 3]
 
 
+def test_unissued_revision_cannot_hide_the_live_roster_at_seven(client, api_db, monkeypatch):
+    issued = _save(client, _groups(client))
+    revision = _week(client, revise=True)
+    revision["rows"][0]["edit"]["working"] = False
+    draft = _save(client, revision, finalize=False)
+    assert _week(client)["state"] == "draft"
+    monkeypatch.setattr(service, "utcnow", lambda: datetime(2026, 12, 11, 3))
+    current = _week(client)
+    assert not current["editable"] and current["state"] == "final"
+    assert current["rows"] == issued["rows"]
+    assert [row["revision"] for row in client.get(f"{ROOT}/history").json()] == [1]
+    _save(client, draft, expected=409)
+    api_db.rollback()
+
+
 def test_group_change_and_early_return_refresh_draft(client, api_db):
     week = _groups(client)
     week["rows"][2]["edit"]["working"] = True

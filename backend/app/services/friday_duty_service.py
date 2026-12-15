@@ -105,12 +105,12 @@ def _frozen(db: Session, roster: m.FridayRoster, *, editable: bool = False) -> F
     return FridayWeek(
         day=roster.day,
         group=_group(roster.day),
-        state="final",
+        state="final" if roster.finalized else "draft",
         revision=roster.revision,
         saved_by=roster.saved_by,
         saved_at=roster.saved_at,
         editable=editable,
-        token="",
+        token=etag_for((roster.day, roster.revision, roster.finalized)),
         rows=[FridayPerson.model_validate(e.snapshot) for e in _entries(db, roster)],
         removed_ids=[],
     )
@@ -324,10 +324,11 @@ def week(
     if revision is not None:
         return issued(db, day, revision)
     rotation = _Rotation(db, day, day)
-    if not revise and day in rotation.finals and day not in rotation.drafts:
-        return _frozen(
-            db, rotation.finals[day], editable=_open(day) and day not in rotation.holidays
-        )
+    editable = _open(day) and day not in rotation.holidays
+    if day in rotation.finals and (not editable or (not revise and day not in rotation.drafts)):
+        return _frozen(db, rotation.finals[day], editable=editable)
+    if day in rotation.drafts and not _open(day):
+        return _frozen(db, rotation.drafts[day])
     return rotation.propose(day)
 
 
@@ -492,6 +493,8 @@ def history(db: Session) -> list[FridaySummary]:
             saved_at=r.saved_at,
         )
         for r, count, annual in db.execute(query)
+        # An expired revision draft cannot replace the issued copy or be reopened.
+        if r.finalized or r.revision == 1 or _open(r.day)
     ]
 
 
@@ -506,8 +509,9 @@ def overview(db: Session, start: date | None, end: date | None) -> FridayOvervie
     day = upcoming(start)
     while day <= end:
         final = rotation.finals.get(day)
-        if final:
-            entries = rotation.saved[final.id].values()
+        saved = final or rotation.drafts.get(day)
+        if saved and (final or not _open(day)):
+            entries = rotation.saved[saved.id].values()
             rows = [
                 FridaySchedule(
                     employee_id=e.employee_id,
@@ -515,7 +519,7 @@ def overview(db: Session, start: date | None, end: date | None) -> FridayOvervie
                     status=e.status,
                     cover=e.cover,
                     post=e.snapshot["post"],
-                    finalized=True,
+                    finalized=saved.finalized,
                 )
                 for e in entries
             ]
@@ -534,7 +538,6 @@ def overview(db: Session, start: date | None, end: date | None) -> FridayOvervie
         else:
             day += _WEEK
             continue
-        saved = final or rotation.drafts.get(day)
         result.weeks.append(
             FridaySummary(
                 day=day,

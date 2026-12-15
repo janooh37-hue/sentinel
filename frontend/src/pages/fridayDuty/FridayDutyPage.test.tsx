@@ -49,7 +49,7 @@ function testPage(handler: (url: URL, request: RequestInit) => Response, entry =
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const router = createMemoryRouter([{ path: '/friday-duty', element: <FridayDutyPage /> }], { initialEntries: [entry] })
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
-  return { user: userEvent.setup(), router }
+  return { user: userEvent.setup(), router, client }
 }
 
 function pdfResponse() {
@@ -238,6 +238,28 @@ describe('Friday Duty', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('discard') }))
     expect(await screen.findByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) })).toBeVisible()
     expect(screen.queryByText(t('coverPending'))).not.toBeInTheDocument()
+  })
+
+  it('keeps a revision open across a group save and a background fetch of the issued week', async () => {
+    const issued = proposal({ state: 'final', token: 'issued' })
+    const { user, client } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(url.searchParams.has('revise')
+        ? proposal({ revision: 2, token: 'revision' }) : issued)
+      if (url.pathname.endsWith('/groups')) return Response.json(proposal({ revision: 2, token: 'new-groups' }))
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('revise') }))
+    await user.click(await screen.findByRole('button', { name: t('groupsTitle') }))
+    const modal = screen.getByRole('dialog')
+    await user.type(within(modal).getByLabelText(t('branchFor', { name: 'Fixture North' })), 'West')
+    await user.click(within(modal).getByRole('button', { name: t('saveGroups') }))
+    await screen.findByText(t('groupsSaved'))
+    await user.click(screen.getByRole('button', { name: t('filters.all') }))
+    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
+    await client.refetchQueries({ queryKey: ['friday-duty', 'week'] })
+    await user.click(screen.getByRole('button', { name: t('filters.work') }))
+    expect(screen.getByText(t('coverPending'))).toBeVisible()
+    expect(screen.getByRole('button', { name: t('saveDraft') })).toBeEnabled()
   })
 
   it('duplicates into editable rows without writing first or carrying cover onto protected staff', async () => {
