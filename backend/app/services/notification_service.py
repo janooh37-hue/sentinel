@@ -22,6 +22,7 @@ from app.schemas.notifications import NotificationCounts
 from app.services import (
     book_send_service,
     book_service,
+    feedback_service,
     inmate_statistics_service,
     ledger_service,
     perm_service,
@@ -286,6 +287,8 @@ def relevant_counts(
     - scans:     scan-inbox items owned by this user (awaiting_confirmation + unrouted).
     - emails:    unread incoming email in this user's mailbox.
     - inbox:     unread active direct sends on records this user can open.
+    - feedback_mine:  this user's Feedback submissions with an unread Reply or status change.
+    - feedback_inbox: unread Feedback inbox submissions; 0 without ``feedback.manage``.
 
     This is the Phase 5 contract: Phase 5 Web Push calls the same function.
     Keep it pure (no side effects, no request objects).
@@ -305,6 +308,7 @@ def relevant_counts(
         else _leaves_needing_action(db, today_iso)
     )
     monthly = _monthly_items(db, user)
+    feedback_mine, feedback_inbox = feedback_service.bell_counts(db, user)
     return NotificationCounts(
         approvals=approvals,
         decisions=book_service.unseen_decision_count(db, user),
@@ -314,4 +318,6 @@ def relevant_counts(
         inbox=len(book_send_service.unread_received(db, user)),
         monthly_reviews=sum(item.kind == "monthly_review" for item in monthly),
         monthly_approvals=sum(item.kind == "monthly_approval" for item in monthly),
+        feedback_mine=feedback_mine,
+        feedback_inbox=feedback_inbox,
     )

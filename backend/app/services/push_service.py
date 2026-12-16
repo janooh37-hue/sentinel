@@ -20,11 +20,12 @@ from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from pywebpush import WebPushException, webpush
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core import vapid
-from app.db.models import PushSent, PushSubscription
+from app.core.roles import INMATE_REPORTER_ROLE
+from app.db.models import PushSent, PushSubscription, User
 from app.schemas.push import PushSubscriptionIn
 
 log = logging.getLogger(__name__)
@@ -99,16 +100,13 @@ def remove_subscription(db: Session, user_id: int, endpoint: str) -> int:
     return rowcount
 
 
-def _prune(db: Session, sub_id: int) -> None:
-    db.execute(delete(PushSubscription).where(PushSubscription.id == sub_id))
-    db.commit()
-
-
 def send_to_user(
     db: Session,
     user_id: int,
     messages: dict[str, tuple[str, str]],
     url: str = "/",
+    *,
+    feedback: bool = False,
 ) -> int:
     """Send a localized push to every registered endpoint for ``user_id``.
 
@@ -116,10 +114,36 @@ def send_to_user(
     subscription is delivered the message for its own ``locale`` (falling back
     to 'en', then any). The click payload includes ``url`` so the service
     worker can deep-link to the item. Dead endpoints (404/410) are pruned.
+    Inmate reporters register only for App feedback, not other notifications.
     """
-    subs = list(db.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id)))
+    # Snapshot values, not ORM instances: a commit after one send can expire
+    # the next instance and reload a different device under a reused row id.
+    query = select(
+        PushSubscription.id,
+        PushSubscription.locale,
+        PushSubscription.endpoint,
+        PushSubscription.p256dh,
+        PushSubscription.auth,
+    ).where(PushSubscription.user_id == user_id)
+    if not feedback:
+        query = query.join(User, User.id == PushSubscription.user_id).where(
+            User.role != INMATE_REPORTER_ROLE
+        )
+    subs = db.execute(query).all()
     delivered = 0
-    for s in subs:
+    for index, s in enumerate(subs):
+        # Logout and re-registration can replace this row during delivery.
+        # SQLite can reuse its integer id; only touch the subscription we sent.
+        sent_subscription = (
+            PushSubscription.id == s.id,
+            PushSubscription.user_id == user_id,
+            PushSubscription.endpoint == s.endpoint,
+            PushSubscription.p256dh == s.p256dh,
+            PushSubscription.auth == s.auth,
+        )
+        # Other devices may have signed out during a previous network call.
+        if index and db.scalar(select(PushSubscription.id).where(*sent_subscription)) is None:
+            continue
         loc = (s.locale or "en").split("-")[0].lower()
         title, body = messages.get(loc) or messages.get("en") or next(iter(messages.values()))
         data = json.dumps({"title": title, "body": body, "url": url})
@@ -134,7 +158,11 @@ def send_to_user(
                 vapid_claims={"sub": _VAPID_SUB},
                 ttl=_PUSH_TTL_SECONDS,
             )
-            s.last_used_at = datetime.now(UTC).replace(tzinfo=None)
+            db.execute(
+                update(PushSubscription)
+                .where(*sent_subscription)
+                .values(last_used_at=datetime.now(UTC).replace(tzinfo=None))
+            )
             db.commit()
             delivered += 1
         except WebPushException as e:
@@ -142,7 +170,8 @@ def send_to_user(
             code = getattr(resp, "status_code", None)
             if code in (404, 410):
                 log.info("push: pruning dead subscription %s (HTTP %s)", s.id, code)
-                _prune(db, s.id)
+                db.execute(delete(PushSubscription).where(*sent_subscription))
+                db.commit()
             elif resp is None:
                 log.warning("push: send failed for sub %s: %s", s.id, e)
             else:

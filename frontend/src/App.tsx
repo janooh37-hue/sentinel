@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigate } from 'react-router-dom'
 
+import { FeedbackFormHost } from '@/components/feedback/FeedbackFormHost'
 import { AppToaster } from '@/components/shell/AppToaster'
 import { BottomTabBar } from '@/components/shell/BottomTabBar'
 import { HomeScreenIconNotice } from '@/components/shell/HomeScreenIconNotice'
@@ -25,6 +26,7 @@ import { AuthProvider } from '@/lib/AuthProvider'
 import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
+import { FEEDBACK_MANAGE_CAP } from '@/lib/feedback'
 import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useHomeScreenIconNotice } from '@/lib/useHomeScreenIconNotice'
@@ -52,6 +54,7 @@ import {
   loadDebugConsolePage,
   loadEmployeesOrgTreePage,
   loadExpiryPage,
+  loadFeedbackInboxPage,
   loadPermissionsPage,
   loadIntakePage,
   loadLeavesPage,
@@ -148,6 +151,7 @@ const PermissionsPage = lazy(loadPermissionsPage)
 const SecretClearancePage = lazy(() => import('@/pages/access/SecretClearancePage').then((m) => ({ default: m.SecretClearancePage })))
 const DebugConsolePage = lazy(loadDebugConsolePage)
 const ExpiryPage = lazy(loadExpiryPage)
+const FeedbackInboxPage = lazy(loadFeedbackInboxPage)
 const IntakePage = lazy(loadIntakePage)
 const DutyLocationsPage = lazy(loadDutyLocationsPage)
 const FridayDutyPage = lazy(loadFridayDutyPage)
@@ -155,6 +159,8 @@ const ScanInboxPage = lazy(loadScanInboxPage)
 const SendToGroupPage = lazy(loadSendToGroupPage)
 const ScanBackPage = lazy(loadScanBackPage)
 const SignaturePlacementPage = lazy(loadSignaturePlacementPage)
+const MyFeedbackPage = lazy(() => import('@/pages/feedback/MyFeedbackPage').then((m) => ({ default: m.MyFeedbackPage })))
+const MyFeedbackDetailPage = lazy(() => import('@/pages/feedback/MyFeedbackDetailPage').then((m) => ({ default: m.MyFeedbackDetailPage })))
 
 export const DEFAULT_QUERY_STALE_TIME = 60_000
 
@@ -247,9 +253,9 @@ function Shell(): React.JSX.Element {
   const rosterOnlyCatalog = !scoped && normalizedPath === '/services' && has(FRIDAY_DUTY_MANAGE_CAP)
     && !(has('documents.generate') && has('books.view'))
 
-  // Fleet receives decision push without opening the closed counts/SSE routes.
+  // Scoped roles receive their permitted pushes without opening counts/SSE.
   useNotificationStream(status === 'authed' && !scoped, {
-    pushEnabled: status === 'authed' && role !== 'inmate_reporter',
+    pushEnabled: status === 'authed',
   })
   useReportClientErrors(status === 'authed' && !scoped)
 
@@ -766,6 +772,14 @@ function Shell(): React.JSX.Element {
                 }
               />
               <Route
+                path="/feedback-inbox/:id?"
+                element={
+                  <RequireCapability cap={FEEDBACK_MANAGE_CAP}>
+                    <FeedbackInboxPage />
+                  </RequireCapability>
+                }
+              />
+              <Route
                 path="/messages/broadcast"
                 element={
                   <RequireCapability cap="messages.broadcast">
@@ -791,6 +805,10 @@ function Shell(): React.JSX.Element {
                     : <NotFoundPage />
                 }
               />
+              {/* My feedback: every signed-in user's own Feedback submissions (scoped
+                  shells allow it too, lib/scopedRole.ts); the API owns ownership. */}
+              <Route path="/feedback" element={<MyFeedbackPage />} />
+              <Route path="/feedback/:id" element={<MyFeedbackDetailPage />} />
               <Route path="*" element={<NotFoundPage />} />
               </Routes>
             )}
@@ -806,6 +824,7 @@ function Shell(): React.JSX.Element {
         </>
       ) : null}
       <AppToaster />
+      <FeedbackFormHost />
       <ShortcutsHelpDialog />
       {locked && (
         <LockOverlay

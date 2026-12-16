@@ -46,6 +46,14 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, foreign, mapped_column, query_expression, relationship
 
 from app.core.clock import utcnow
+from app.core.feedback import (
+    CLOSURE_REASONS,
+    FEEDBACK_CATEGORIES,
+    FEEDBACK_EVENT_KINDS,
+    FEEDBACK_KINDS,
+    FEEDBACK_PRIORITIES,
+    FEEDBACK_STATUSES,
+)
 from app.db.base import Base
 
 # Single-row sequence is keyed by this constant so callers don't sprinkle
@@ -4207,6 +4215,191 @@ class ArmoryDecision(Base):
     )
 
 
+class FeedbackSubmission(Base):
+    """A Feedback submission: a Submitter's Problem, Improvement or Help question (0132).
+
+    The office server is its only home (ADR 0012). ``closure_reason`` is set
+    exactly when ``status`` is ``closed``. Context columns hold only what
+    ``mockups/plan/in-app-feedback.md`` lists; ``app_commit`` and
+    ``user_agent`` come from the server, never the client.
+
+    Unread markers: ``submitter_activity_at`` moves on an owner Reply or status
+    change, ``owner_activity_at`` on creation, a Submitter message or a reopen;
+    each side's ``*_seen_at`` moves when it opens the submission. ``activity_at``
+    orders lists and moves only on timeline entries the Submitter can see.
+    """
+
+    __tablename__ = "feedback_submissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    category: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="general", server_default="general"
+    )
+    priority: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="normal", server_default="normal"
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    first_response_at: Mapped[datetime | None] = mapped_column(DateTime)
+    waiting_since: Mapped[datetime | None] = mapped_column(DateTime)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    image_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    images_json: Mapped[str | None] = mapped_column(Text, deferred=True)
+    submitter_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    summary: Mapped[str] = mapped_column(String(120), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    stops_work: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="received", server_default="received"
+    )
+    closure_reason: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    route_pattern: Mapped[str] = mapped_column(String(300), nullable=False)
+    ui_language: Mapped[str] = mapped_column(String(2), nullable=False)
+    viewport: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    crash_report_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    app_commit: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    activity_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    submitter_activity_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    submitter_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    owner_activity_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    owner_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(_armory_in("kind", FEEDBACK_KINDS), name="ck_feedback_submissions_kind"),
+        CheckConstraint(
+            _armory_in("category", FEEDBACK_CATEGORIES), name="ck_feedback_submissions_category"
+        ),
+        CheckConstraint(
+            _armory_in("priority", FEEDBACK_PRIORITIES), name="ck_feedback_submissions_priority"
+        ),
+        UniqueConstraint("submitter_user_id", "request_id", name="uq_feedback_submission_send"),
+        CheckConstraint(
+            _armory_in("status", FEEDBACK_STATUSES), name="ck_feedback_submissions_status"
+        ),
+        CheckConstraint(
+            "(status = 'closed') = (closure_reason IS NOT NULL) AND ("
+            + _armory_in("closure_reason", CLOSURE_REASONS, nullable=True)
+            + ")",
+            name="ck_feedback_submissions_closure",
+        ),
+        CheckConstraint("ui_language IN ('en', 'ar')", name="ck_feedback_submissions_ui_language"),
+        Index("ix_feedback_submissions_submitter", "submitter_user_id", "activity_at"),
+        Index("ix_feedback_submissions_activity", "activity_at"),
+        {"sqlite_autoincrement": True},
+    )
+
+
+class FeedbackEvent(Base):
+    """One timeline entry on a Feedback submission (0132).
+
+    ``submitter`` (the Submitter's words), ``reply`` (owner to Submitter, with
+    an optional in-app ``link_path``), ``owner_note`` (never shown to the
+    Submitter) or ``status_change`` (``from_status`` → ``to_status`` with the
+    Closure reason it set).
+    """
+
+    __tablename__ = "feedback_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    submission_id: Mapped[int] = mapped_column(
+        ForeignKey("feedback_submissions.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    link_path: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    from_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    to_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    closure_reason: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint(_armory_in("kind", FEEDBACK_EVENT_KINDS), name="ck_feedback_events_kind"),
+        UniqueConstraint(
+            "submission_id", "actor_user_id", "request_id", name="uq_feedback_event_send"
+        ),
+        CheckConstraint(
+            "(kind = 'status_change') = (to_status IS NOT NULL)"
+            " AND (kind = 'status_change') = (body IS NULL)",
+            name="ck_feedback_events_shape",
+        ),
+        CheckConstraint("link_path IS NULL OR kind = 'reply'", name="ck_feedback_events_link"),
+        Index("ix_feedback_events_submission", "submission_id", "id"),
+        {"sqlite_autoincrement": True},
+    )
+
+
+class FeedbackSavedReply(Base):
+    """Bilingual reusable text shared only by feedback administrators."""
+
+    __tablename__ = "feedback_saved_replies"
+    __table_args__ = ({"sqlite_autoincrement": True},)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    body_en: Mapped[str] = mapped_column(Text, nullable=False)
+    body_ar: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class FeedbackRelation(Base):
+    """A Related submission link (0132): symmetric, stored once as ``low_id < high_id``."""
+
+    __tablename__ = "feedback_relations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    low_id: Mapped[int] = mapped_column(
+        ForeignKey("feedback_submissions.id", ondelete="CASCADE"), nullable=False
+    )
+    high_id: Mapped[int] = mapped_column(
+        ForeignKey("feedback_submissions.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("low_id < high_id", name="ck_feedback_relations_order"),
+        UniqueConstraint("low_id", "high_id", name="uq_feedback_relations_pair"),
+        Index("ix_feedback_relations_high", "high_id"),
+    )
+
+
+class FeedbackBrief(Base):
+    """An Engineering brief link (a GitHub issue) recorded on a submission (0132)."""
+
+    __tablename__ = "feedback_briefs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    submission_id: Mapped[int] = mapped_column(
+        ForeignKey("feedback_submissions.id", ondelete="CASCADE"), nullable=False
+    )
+    issue_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    url: Mapped[str] = mapped_column(String(300), nullable=False)
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("issue_number > 0", name="ck_feedback_briefs_issue_number"),
+        UniqueConstraint("submission_id", "url", name="uq_feedback_briefs_submission_url"),
+    )
+
+
 # Imported last on purpose: workforce models reference tables defined above, so
 # a top-of-module import would close a circular import at class-definition time.
 from app.db.workforce_models import (  # noqa: E402
@@ -4262,6 +4455,11 @@ __all__ = [
     "EmailAccount",
     "Employee",
     "EmployeeFormerId",
+    "FeedbackBrief",
+    "FeedbackEvent",
+    "FeedbackRelation",
+    "FeedbackSavedReply",
+    "FeedbackSubmission",
     "FridayEntry",
     "FridayMember",
     "FridayRoster",

@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
+  Inbox,
   Lock,
   LogOut,
   Mail,
@@ -29,6 +30,7 @@ import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { LockTimerControl } from '@/components/shell/LockTimerControl'
 import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
+import { PushNotificationControl } from '@/components/shell/PushNotificationControl'
 import type { SessionUser } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useIdentity } from '@/lib/useIdentity'
@@ -40,6 +42,9 @@ import { DEFAULT_IDLE_LOCK_SECONDS } from '@/lib/useLockState'
 import type { LockTimerSeconds } from '@/lib/useLockState'
 import { headerPopoverStyle } from '@/components/shell/headerPopover'
 import { usePopoverFocus } from '@/components/shell/usePopoverFocus'
+import { FeedbackEntry } from '@/components/feedback/FeedbackEntry'
+import { useFeedbackUnread } from '@/components/feedback/useFeedbackUnread'
+import { FEEDBACK_MANAGE_CAP } from '@/lib/feedback'
 
 function initialsOf(email: string | undefined): string {
   if (!email) return '?'
@@ -113,6 +118,7 @@ export function AccountMenu({
   // Fleet reporters see other reporters' filed letters, so "mine" matters; inmates see only their own.
   const canViewMine = role !== 'inmate_reporter' && has('books.view')
   const { count: myRecordsCount } = useMyRecordsCount({ enabled: open && canViewMine })
+  const feedbackUnread = useFeedbackUnread()
   // Scoped roles have no mailbox/email surface.
   const accountQuery = useQuery({
     queryKey: ['email-account'],
@@ -169,6 +175,7 @@ export function AccountMenu({
 
   const account = accountQuery.data
   const initials = initialsOf(user?.email ?? account?.email)
+  const accountLabel = user?.email ?? account?.email ?? t('appBar.account', { defaultValue: 'Account' })
   // Avatar photo/name/role come from the signed-in user (SessionUser), never
   // the install-wide shared mailbox — finishes the items 1-2 identity fix.
   const photoUrl = user?.photo_url
@@ -224,10 +231,10 @@ export function AccountMenu({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center justify-center gap-2 rounded-full p-0.5 transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+        className="relative flex items-center justify-center gap-2 rounded-full p-0.5 transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={user?.email ?? account?.email ?? t('appBar.account', { defaultValue: 'Account' })}
+        aria-label={feedbackUnread ? t('feedback.entry.accountUnread', { account: accountLabel }) : accountLabel}
       >
         {/* The phone bar pins the avatar to 36px so its 44px trigger never grows with the text size. */}
         <Avatar className={`${place.avatar} bg-primary-soft text-primary ring-1 ring-border`}>
@@ -236,6 +243,13 @@ export function AccountMenu({
             {user?.name_en ? user.name_en[0]?.toUpperCase() : initials}
           </AvatarFallback>
         </Avatar>
+        {feedbackUnread && (
+          <span
+            aria-hidden
+            data-feedback-unread
+            className="pointer-events-none absolute end-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-surface"
+          />
+        )}
       </button>
 
       {open && (
@@ -355,6 +369,20 @@ export function AccountMenu({
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t('access.secretClearance.title')}</span>
               </button>
             )}
+            {has(FEEDBACK_MANAGE_CAP) && (
+              <button
+                type="button"
+                data-testid="account-feedback-inbox"
+                onClick={() => {
+                  setOpen(false)
+                  navigate('/feedback-inbox')
+                }}
+                className="flex min-h-11 w-full items-center gap-2.5 px-4 py-2.5 text-start text-[0.9em] text-foreground transition-colors hover:bg-surface-tinted"
+              >
+                <Inbox className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.7} aria-hidden />
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t('feedback.entry.inbox')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -388,6 +416,8 @@ export function AccountMenu({
                 {t('nav.settings', { defaultValue: 'Settings' })}
               </button>
             )}
+            <FeedbackEntry variant="menu" onDone={() => setOpen(false)} />
+            {user && <PushNotificationControl key={`push-${user.id}`} userId={user.id} feedbackOnly={role === 'inmate_reporter'} />}
             {onSignOut && (
               <button
                 type="button"

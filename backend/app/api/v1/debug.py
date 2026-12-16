@@ -36,6 +36,7 @@ from app import __version__
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError
 from app.config import PROJECT_ROOT, get_settings
+from app.core.git_info import git
 from app.db.models import User
 from app.db.session import get_db
 from app.services import scheduler_service
@@ -290,16 +291,6 @@ def _process_rss() -> int | None:
     ]
     ok = kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb)
     return int(pmc.WorkingSetSize) if ok else None
-
-
-def _git(*args: str) -> str | None:
-    try:
-        out = subprocess.run(
-            ["git", *args], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=5, check=False
-        )
-        return out.stdout.strip() or None
-    except (OSError, subprocess.SubprocessError):
-        return None
 
 
 @functools.cache
@@ -652,9 +643,9 @@ def overview(_user: Admin, db: Annotated[Session, Depends(get_db)]) -> dict[str,
         "checks": checks,
         "stats": {
             "version": __version__,
-            "git_commit": _git("rev-parse", "--short", "HEAD"),
-            "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
-            "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
+            "git_commit": git("rev-parse", "--short", "HEAD"),
+            "git_branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+            "git_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
             "started_at": datetime.fromtimestamp(_STARTED_AT, UTC).isoformat(timespec="seconds"),
             "uptime_seconds": round(time.time() - _STARTED_AT),
             "pid": os.getpid(),
@@ -753,7 +744,7 @@ def _build_prompt(issue_id: str | None, note: str) -> str:
         "4. **Fix** — the concrete change.\n"
         "5. **Prompt to paste into a coding agent** — a self-contained instruction block he can "
         "copy into Claude Code / Codex to apply the fix, including how to verify it.\n",
-        f"App version {__version__}, commit {_git('rev-parse', '--short', 'HEAD')}, "
+        f"App version {__version__}, commit {git('rev-parse', '--short', 'HEAD')}, "
         f"Python {sys.version.split()[0]}, {platform.platform()}, dev_mode={settings.dev_mode}.",
     ]
     if issue_id:

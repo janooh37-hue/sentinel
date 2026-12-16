@@ -3,6 +3,7 @@ import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router-dom'
 
+import { FeedbackEntry } from '@/components/feedback/FeedbackEntry'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { AuthContext } from '@/lib/authContext'
@@ -132,6 +133,9 @@ function Sections({ approvals = false, close, desktop }: { approvals?: boolean; 
           </div>
         ))}
       </nav>
+      <div className="border-t border-border px-3 py-2 @max-[200px]:px-1.5">
+        <FeedbackEntry variant="drawer" onDone={close} />
+      </div>
       {!desktop && <Preferences scoped={!!role} />}
     </>
   )

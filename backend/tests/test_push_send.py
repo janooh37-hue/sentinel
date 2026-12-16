@@ -18,11 +18,17 @@ import pytest
 import requests
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from fastapi.testclient import TestClient
 from py_vapid import Vapid
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import COOKIE_NAME
+from app.core.roles import INMATE_REPORTER_ROLE
 from app.db.models import PushSubscription
-from app.services import push_service
+from app.db.session import get_db
+from app.main import create_app
+from app.services import auth_service, push_service
 from tests.conftest import make_user
 
 _WNS_TOKEN = "wns-secret-channel-token"
@@ -131,3 +137,155 @@ def test_rejected_push_logs_service_reason_without_channel_token(
     assert "wns2-pn1p.notify.windows.com" in text
     assert "Invalid notification payload" in text
     assert _WNS_TOKEN not in text
+
+
+@pytest.mark.parametrize("provider_status", [201, 410])
+def test_delayed_push_result_leaves_the_replacement_subscription_alone(
+    api_db: Session,
+    vapid_key: None,
+    monkeypatch: pytest.MonkeyPatch,
+    provider_status: int,
+) -> None:
+    previous = make_user(api_db, email="original@example.test")
+    next_user = make_user(api_db, email="replacement@example.test")
+    original = _subscribe(api_db, previous.id, _FCM)
+    subscription_id = original.id
+
+    def replace_before_reply(endpoint: str, **kwargs: object) -> requests.Response:
+        with Session(api_db.get_bind()) as db:
+            db.execute(delete(PushSubscription).where(PushSubscription.id == subscription_id))
+            db.add(
+                PushSubscription(
+                    id=subscription_id,
+                    user_id=next_user.id,
+                    endpoint=_WNS,
+                    p256dh=original.p256dh,
+                    auth=original.auth,
+                )
+            )
+            db.commit()
+        return _response(provider_status)
+
+    monkeypatch.setattr(requests, "post", replace_before_reply)
+    push_service.send_to_user(api_db, previous.id, _MESSAGES, "/inbox")
+
+    api_db.expire_all()
+    replacement = api_db.get(PushSubscription, subscription_id)
+    assert replacement is not None
+    assert replacement.user_id == next_user.id
+    assert replacement.last_used_at is None
+
+
+def test_feedback_skips_a_reassigned_device_during_delivery(
+    api_db: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    previous = make_user(api_db, email="previous@example.test")
+    replacement = make_user(api_db, email="replacement@example.test")
+    _subscribe(api_db, previous.id, _FCM)
+    _subscribe(api_db, previous.id, _WNS)
+    sent: list[str] = []
+
+    def replace_other_device(endpoint: str, **kwargs: object) -> requests.Response:
+        sent.append(endpoint)
+        if len(sent) == 1:
+            with Session(api_db.get_bind()) as writer:
+                other = writer.scalars(
+                    select(PushSubscription).where(PushSubscription.endpoint != endpoint)
+                ).one()
+                other.user_id = replacement.id
+                writer.commit()
+        return _response(201)
+
+    monkeypatch.setattr(requests, "post", replace_other_device)
+    with Session(api_db.get_bind()) as delivery:
+        push_service.send_to_user(delivery, previous.id, _MESSAGES, "/feedback/42", feedback=True)
+    assert len(sent) == 1
+
+
+def test_inmate_subscription_receives_feedback_but_not_other_pushes(
+    db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = make_user(db_session, role=INMATE_REPORTER_ROLE)
+    _subscribe(db_session, user.id, _FCM)
+    sent = _push_services(monkeypatch)
+
+    assert push_service.send_to_user(db_session, user.id, _MESSAGES, "/books/42") == 0
+    assert sent == []
+    assert (
+        push_service.send_to_user(db_session, user.id, _MESSAGES, "/feedback/42", feedback=True)
+        == 1
+    )
+
+
+def test_inmate_can_register_push_but_cannot_open_other_notification_routes(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reporter = make_user(api_db, role=INMATE_REPORTER_ROLE)
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    client = TestClient(app)
+    client.cookies.set(COOKIE_NAME, auth_service.start_session(api_db, reporter))
+    monkeypatch.setattr(push_service.vapid, "public_key", lambda: "test-key")
+
+    assert client.get("/api/v1/push/vapid-public-key").status_code == 200
+    path = "/api/v1/push/subscribe"
+    endpoint = "https://web.push.apple.com/test-device"
+    payload = {"endpoint": endpoint, "keys": {"p256dh": "p", "auth": "a"}, "locale": "ar"}
+    assert client.post(path, json=payload).status_code == 201
+    bad_endpoint = client.post(path, json={**payload, "endpoint": "https://example.test/device"})
+    assert bad_endpoint.status_code == 422
+
+    for closed in ("counts", "stream?max_events=1", "decisions"):
+        response = client.get(f"/api/v1/notifications/{closed}")
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "INMATE_REPORTER_ROUTE_FORBIDDEN"
+
+    assert client.request("DELETE", path, json={"endpoint": endpoint}).status_code == 204
+    subscription = api_db.scalar(
+        select(PushSubscription).where(PushSubscription.user_id == reporter.id)
+    )
+    assert subscription is None
+
+
+def test_logout_revokes_only_the_signed_in_accounts_device(api_db: Session) -> None:
+    user = make_user(api_db)
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    client = TestClient(app)
+    client.cookies.set(COOKIE_NAME, auth_service.start_session(api_db, user))
+    _subscribe(api_db, user.id, _FCM)
+    _subscribe(api_db, user.id, _WNS)
+    logout = "/api/v1/auth/logout"
+    payload = {"expected_user_id": user.id, "push_endpoint": _FCM}
+
+    stale = client.post(logout, json={**payload, "expected_user_id": user.id + 1})
+    assert stale.status_code == 409
+    assert client.get("/api/v1/auth/me").status_code == 200
+    assert set(api_db.scalars(select(PushSubscription.endpoint))) == {_FCM, _WNS}
+
+    assert client.post(logout, json=payload).status_code == 204
+    assert list(api_db.scalars(select(PushSubscription.endpoint))) == [_WNS]
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_old_account_cannot_remove_a_reclaimed_shared_subscription(api_db: Session) -> None:
+    prior = make_user(api_db, email="first-device-user@example.test")
+    next_user = make_user(api_db, email="next-device-user@example.test")
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    first = TestClient(app)
+    second = TestClient(app)
+    first.cookies.set(COOKIE_NAME, auth_service.start_session(api_db, prior))
+    second.cookies.set(COOKIE_NAME, auth_service.start_session(api_db, next_user))
+    path = "/api/v1/push/subscribe"
+    payload = {"endpoint": _FCM, "keys": {"p256dh": "p", "auth": "a"}}
+
+    assert first.post(path, json=payload).status_code == 201
+    assert first.post(path, json={**payload, "endpoint": _WNS}).status_code == 201
+    assert second.post(path, json={**payload, "locale": "ar"}).status_code == 201
+    assert first.request("DELETE", path, json={"endpoint": _FCM}).status_code == 204
+
+    shared = api_db.scalar(select(PushSubscription).where(PushSubscription.endpoint == _FCM))
+    other = api_db.scalar(select(PushSubscription).where(PushSubscription.endpoint == _WNS))
+    assert shared is not None and shared.user_id == next_user.id and shared.locale == "ar"
+    assert other is not None and other.user_id == prior.id

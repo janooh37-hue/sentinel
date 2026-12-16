@@ -8,9 +8,11 @@
 import { useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { closeFeedbackForm } from '@/components/feedback/feedbackFormStore'
 import { api, ApiError, type SessionUser } from '@/lib/api'
 import { AUTH_KEY, AuthContext, type AuthContextValue, type AuthStatus } from '@/lib/authContext'
 import { purgePdfCaches } from '@/lib/pdfCachePurge'
+import { logoutWithPush, withPushDeviceLock } from '@/lib/push'
 import { markActivity } from '@/lib/useLockState'
 
 
@@ -38,32 +40,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const user = query.data ?? null
 
   const login = useCallback(
-    async (email: string, password: string): Promise<SessionUser> => {
+    (email: string, password: string): Promise<SessionUser> => withPushDeviceLock(async () => {
       const me = await api.login(email, password)
       markActivity()
-      // A fresh session must never inherit identity-bound data from the
-      // previous account. New screens will fetch clean queries after AUTH_KEY
-      // mounts the authenticated shell.
-      queryClient.removeQueries({
-        predicate: (q) => q.queryKey[0] !== 'auth-me',
-      })
+      // An /auth/me request from the previous session must not repaint it.
+      await queryClient.cancelQueries({ queryKey: AUTH_KEY })
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth-me' })
+      closeFeedbackForm()
       purgePdfCaches()
       queryClient.setQueryData(AUTH_KEY, me)
       return me
-    },
+    }),
     [queryClient],
   )
 
-  const logout = useCallback(async (): Promise<void> => {
-    try {
-      await api.logout()
-    } finally {
-      // Flip to anon immediately (cookie is gone) and drop identity-aware
-      // caches so they refetch clean on next sign-in.
-      queryClient.setQueryData(AUTH_KEY, null)
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth-me' })
-      purgePdfCaches()
-    }
+  const logout = useCallback((): Promise<void> => {
+    const userId = queryClient.getQueryData<SessionUser | null>(AUTH_KEY)?.id
+    return withPushDeviceLock(async () => {
+      // A queued stale logout must not clear a newly signed-in local user.
+      if (queryClient.getQueryData<SessionUser | null>(AUTH_KEY)?.id !== userId) return
+      try {
+        await logoutWithPush(userId)
+      } finally {
+        await queryClient.cancelQueries({ queryKey: AUTH_KEY })
+        queryClient.setQueryData(AUTH_KEY, null)
+        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth-me' })
+        closeFeedbackForm()
+        purgePdfCaches()
+      }
+    })
   }, [queryClient])
 
   const refetch = useCallback(async (): Promise<void> => {

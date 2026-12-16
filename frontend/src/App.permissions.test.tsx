@@ -40,6 +40,17 @@ vi.mock('@/lib/api', async (importOriginal) => ({
         requestable: false,
         default_roles: ['admin'],
       },
+      {
+        id: 'feedback.manage',
+        domain: 'feedback',
+        label_en: 'Manage app feedback',
+        label_ar: 'إدارة ملاحظات التطبيق',
+        description_en: 'Read and answer every Feedback submission in the Feedback inbox.',
+        description_ar: 'قراءة جميع الملاحظات في صندوق الملاحظات والرد عليها.',
+        sensitive: true,
+        requestable: false,
+        default_roles: [],
+      },
       ...['store.view', 'uniform.view', 'armory.view'].map((id) => ({
         id,
         domain: id.split('.')[0],
@@ -123,6 +134,7 @@ vi.mock('@/lib/routeLoaders', () => ({
   loadLeavesPage: () => Promise.resolve({ default: () => <div>leaves-page</div> }),
   loadLedgerPage: () => Promise.resolve({ default: () => <div>ledger-page</div> }),
   loadPermissionsPage: () => Promise.resolve({ default: () => <div>permissions-page</div> }),
+  loadFeedbackInboxPage: () => Promise.resolve({ default: () => <div>feedback-inbox-page</div> }),
   loadPermitsPage: () => Promise.resolve({ default: () => <div>permits-page</div> }),
   loadVehicleAccidentLetterPage: () => Promise.resolve({ default: () => <div>vehicle-accident-letter-page</div> }),
   loadVehicleAccidentsPage: () => Promise.resolve({ default: () => <div>vehicle-accidents-page</div> }),
@@ -178,6 +190,8 @@ const routes = [
   ['/settings', ['settings.view'], 'settings-page'],
   ['/expiry', ['expiry.view'], 'expiry-page'],
   ['/permissions', ['users.manage'], 'permissions-page'],
+  ['/feedback-inbox', ['feedback.manage'], 'feedback-inbox-page'],
+  ['/feedback-inbox/7', ['feedback.manage'], 'feedback-inbox-page'],
   ['/vehicles', ['vehicles.view'], 'vehicles-hub-page'],
   ['/vehicles/fines', ['vehicles.view'], 'vehicle-fines-page'],
   ['/vehicles/fines-report', ['vehicles.view'], 'vehicle-fines-report-page'],
@@ -224,7 +238,7 @@ describe('App route capability gates', () => {
     render(<App />)
 
     const denialCopy =
-      path === '/permissions'
+      path === '/permissions' || path.startsWith('/feedback-inbox')
         ? 'Access to this area is managed by administrators and cannot be requested.'
         : "You don't have access to this page"
     expect(await screen.findByText(denialCopy)).toBeVisible()
@@ -233,6 +247,7 @@ describe('App route capability gates', () => {
   it.each([
     ['/employees', "You don't have access to this page"],
     ['/permissions', 'Access to this area is managed by administrators and cannot be requested.'],
+    ['/feedback-inbox/7', 'Access to this area is managed by administrators and cannot be requested.'],
   ] as const)('offers no request action for the %s route denial state', async (path, copy) => {
     window.history.pushState({}, '', path)
     render(<App />)
@@ -596,7 +611,7 @@ describe('App unknown paths', () => {
 describe('App scoped role routes', () => {
   it.each([
     { role: 'fleet_reporter', stream: false, push: true },
-    { role: 'inmate_reporter', stream: false, push: false },
+    { role: 'inmate_reporter', stream: false, push: true },
     { role: null, stream: true, push: true },
   ] as const)('sets stream=$stream and push=$push for $role', async ({ role, stream, push }) => {
     sessionState.scoped_role = role

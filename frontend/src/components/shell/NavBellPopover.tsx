@@ -2,9 +2,9 @@
  * NavBellPopover — wraps `NavBell` in a popover that shows the most recent
  * unread incoming ledger entries (TAMM-style mail preview).
  *
- * The badge reads summaries; email previews and decision details fetch on
- * open. Fleet has no counts/stream access, so its decision feed also provides
- * the closed badge count. Inmate reporters have no bell.
+ * Email previews and decision details fetch on open. Fleet has no counts/stream
+ * access, so its decision feed and My feedback supply its closed badge.
+ * Inmate reporters have no bell.
  *
  * There is no shadcn `Popover` primitive in this project; the panel is hand-
  * rolled with the same outside-click / Escape handling used by `AccountMenu`.
@@ -14,12 +14,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, CalendarClock, Check, ClipboardCheck, FileInput, Flag, Inbox, Paperclip, Printer, ScanLine, ShieldCheck, Stamp, Undo2, X } from 'lucide-react'
+import { ArrowRight, CalendarClock, Check, ClipboardCheck, FileInput, Flag, Inbox, MessageSquare, MessageSquareDot, Paperclip, Printer, ScanLine, ShieldCheck, Stamp, Undo2, X } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { notificationCountsOptions } from '@/hooks/useNotificationStream'
 import { api, apiErrorMessage, type ApprovalSummaryResponse, type InmateAwaitingMonth, type NotificationCounts } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { FEEDBACK_MANAGE_CAP } from '@/lib/feedback'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
@@ -35,6 +36,7 @@ import { useFlagCount } from '@/pages/ledger/outlook/useFlagCount'
 import { useScanBack } from '@/pages/scanBack/useScanBack'
 import { useScanInboxCount } from '@/pages/scanInbox/useScanInboxCount'
 import { useInboxSummary } from '@/pages/books/useInboxCount'
+import { useFeedbackInboxUnread, useFeedbackMineUnread } from '@/pages/feedbackInbox/useFeedbackCounts'
 import {
   formatRegisterMonth,
   inmateRegisterHref,
@@ -105,6 +107,7 @@ interface BellSignals {
   followUps: number
   scanBackCount: number
   inboxUnread: number
+  feedbackInbox: number
   approvalSummary: ApprovalSummaryResponse | undefined
   awaitingApproval: number
   approvalsAvailable: boolean
@@ -152,6 +155,7 @@ function useDefaultBellSignals(): BellSignals {
   })
   const expiryUrgent = canViewExpiry ? (expiryQuery.data?.urgent ?? 0) : 0
 
+  const feedbackInbox = useFeedbackInboxUnread(has(FEEDBACK_MANAGE_CAP))
   const returns = useAwaitingReturnCount(canViewLeaves)
   const scans = useScanInboxCount(canScanDocuments)
   const flags = useFlagCount(canViewLedger)
@@ -188,7 +192,7 @@ function useDefaultBellSignals(): BellSignals {
     canViewBooks, canEditBooks, canViewLeaves, canViewLedger, canScanDocuments,
     pendingRequests, violationMonths: register?.months, awaitingViolationMonths,
     expiryUrgent, awaitingReturn, scanInbox, followUps, scanBackCount, inboxUnread,
-    approvalSummary, awaitingApproval, approvalsAvailable,
+    feedbackInbox, approvalSummary, awaitingApproval, approvalsAvailable,
   }
 }
 
@@ -208,9 +212,10 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     canViewLedger = false, canScanDocuments = false,
     pendingRequests = 0, violationMonths, awaitingViolationMonths = 0,
     expiryUrgent = 0, awaitingReturn = 0, scanInbox = 0, followUps = 0,
-    scanBackCount = 0, inboxUnread = 0, approvalSummary,
+    scanBackCount = 0, inboxUnread = 0, feedbackInbox = 0, approvalSummary,
     awaitingApproval = 0, approvalsAvailable = false,
   } = signals ?? {}
+  const feedbackMine = useFeedbackMineUnread(useAuth().user)
   const unreadCount = useLedgerUnreadCount(canViewLedger)
   const recentQuery = useQuery({
     queryKey: ['ledger', 'unread-recent'],
@@ -311,7 +316,9 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     followUps === 0 &&
     scanBackCount === 0 &&
     awaitingViolationMonths === 0 &&
-    inboxUnread === 0
+    inboxUnread === 0 &&
+    feedbackInbox === 0 &&
+    feedbackMine === 0
 
   return (
     <div ref={rootRef} className={place.root}>
@@ -327,7 +334,9 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
           followUps +
           scanBackCount +
           awaitingViolationMonths +
-          inboxUnread
+          inboxUnread +
+          feedbackInbox +
+          feedbackMine
         }
         onClick={() => setOpen((v) => !v)}
         expanded={open}
@@ -394,6 +403,33 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                 </span>
                 <span className="text-[0.9em] font-semibold text-foreground [overflow-wrap:anywhere]">
                   {t('access.settingsCard.pending', { count: pendingRequests })}
+                </span>
+              </div>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180 @max-[13rem]:ms-auto" strokeWidth={1.8} />
+            </button>
+          )}
+
+          {/* Feedback inbox — feedback.manage only */}
+          {feedbackInbox > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                navigate('/feedback-inbox')
+              }}
+              className="flex w-full items-center gap-3 border-b border-hairline px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <Avatar className="h-8 w-8 bg-primary-soft text-primary">
+                <AvatarFallback className="bg-transparent">
+                  <MessageSquareDot className="h-4 w-4" strokeWidth={1.8} />
+                </AvatarFallback>
+              </Avatar>
+              <div className="flex min-w-0 flex-1 flex-col @max-[13rem]:order-last @max-[13rem]:basis-full">
+                <span className="text-[0.9em] font-semibold text-foreground [overflow-wrap:anywhere]">
+                  {t('feedback.bell.inboxTitle')}
+                </span>
+                <span className="text-[0.78em] text-muted-foreground [overflow-wrap:anywhere]">
+                  {t('feedback.bell.inboxCount', { count: feedbackInbox })}
                 </span>
               </div>
               <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180 @max-[13rem]:ms-auto" strokeWidth={1.8} />
@@ -552,6 +588,33 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
               {t('nav.bell.moreDecisions', { count: moreDecisions })}
               <ArrowRight className="ms-auto h-3.5 w-3.5 shrink-0 rtl:rotate-180" strokeWidth={1.8} aria-hidden />
             </Link>
+          )}
+
+          {/* My feedback — a Reply or status change on my own Feedback submissions */}
+          {feedbackMine > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                navigate('/feedback')
+              }}
+              className="flex w-full items-center gap-3 border-b border-hairline px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-[44px]"
+            >
+              <Avatar className="h-8 w-8 bg-info-soft text-info">
+                <AvatarFallback className="bg-transparent">
+                  <MessageSquare className="h-4 w-4" strokeWidth={1.8} />
+                </AvatarFallback>
+              </Avatar>
+              <div className="flex min-w-0 flex-1 flex-col @max-[13rem]:order-last @max-[13rem]:basis-full">
+                <span className="text-[0.9em] font-semibold text-foreground [overflow-wrap:anywhere]">
+                  {t('feedback.bell.mineTitle')}
+                </span>
+                <span className="text-[0.78em] text-muted-foreground [overflow-wrap:anywhere]">
+                  {t('feedback.bell.mineCount', { count: feedbackMine })}
+                </span>
+              </div>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180 @max-[13rem]:ms-auto" strokeWidth={1.8} />
+            </button>
           )}
 
           {/* Signed copy never filed — books.view + books.edit gated */}

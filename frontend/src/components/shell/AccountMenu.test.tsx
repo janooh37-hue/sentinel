@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, type BookFacetsResponse, type SessionUser } from '@/lib/api'
 import { AuthProvider } from '@/lib/AuthProvider'
 import { AUTH_KEY } from '@/lib/authContext'
+import { feedbackApi } from '@/lib/feedback'
 import i18n from '@/lib/i18n'
 import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
@@ -187,6 +188,38 @@ describe('AccountMenu lock timer', () => {
     expect(toast.error).toHaveBeenCalledWith(
       'Could not save the screen lock timer. Try again.',
     )
+  })
+})
+
+describe('AccountMenu device notifications', () => {
+  it('offers feedback-only activation to an inmate reporter in the phone menu', async () => {
+    localStorage.clear()
+    await i18n.changeLanguage('en')
+    vi.spyOn(api, 'authMe').mockResolvedValue({ ...USER, role: 'inmate_reporter', scoped_role: 'inmate_reporter' })
+    vi.spyOn(api, 'myCapabilities').mockResolvedValue([])
+    vi.spyOn(feedbackApi, 'listMine').mockResolvedValue([])
+    vi.spyOn(api, 'getEmailAccount').mockResolvedValue(null)
+    const serviceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: {} })
+    const requestPermission = vi.fn().mockResolvedValue('denied')
+    vi.stubGlobal('isSecureContext', true)
+    vi.stubGlobal('PushManager', class {})
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission })
+    try {
+      const user = userEvent.setup()
+      renderMenu(undefined, { phone: true })
+      await openMenu(user)
+      const enable = screen.getByRole('button', { name: /enable feedback notifications/i })
+      expect(requestPermission).not.toHaveBeenCalled()
+      await user.click(enable)
+      expect(requestPermission).toHaveBeenCalledOnce()
+      expect(await screen.findByText(/allow them for this app/i)).toBeVisible()
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      if (serviceWorker) Object.defineProperty(navigator, 'serviceWorker', serviceWorker)
+      else Reflect.deleteProperty(navigator, 'serviceWorker')
+    }
   })
 })
 

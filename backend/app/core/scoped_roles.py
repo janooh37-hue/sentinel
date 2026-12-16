@@ -31,6 +31,30 @@ if TYPE_CHECKING:
 
 RouteKey = tuple[str, str]
 
+_PUSH_DEVICE_ROUTES: Final[frozenset[RouteKey]] = frozenset(
+    {
+        ("GET", "/api/v1/push/vapid-public-key"),
+        ("POST", "/api/v1/push/subscribe"),
+        ("DELETE", "/api/v1/push/subscribe"),
+    }
+)
+
+#: Self-service App feedback routes every signed-in user may call, both scoped
+#: roles included: they load only the caller's own submissions (404 otherwise).
+#: The Feedback inbox routes require ``feedback.manage`` and stay closed.
+FEEDBACK_SUBMITTER_ROUTES: Final[frozenset[RouteKey]] = frozenset(
+    {
+        ("POST", "/api/v1/feedback"),
+        ("GET", "/api/v1/feedback/mine"),
+        ("GET", "/api/v1/feedback/mine/{submission_id}"),
+        ("POST", "/api/v1/feedback/mine/{submission_id}/messages"),
+        ("POST", "/api/v1/feedback/mine/{submission_id}/withdraw"),
+        ("POST", "/api/v1/feedback/mine/{submission_id}/reopen"),
+        ("POST", "/api/v1/feedback/mine/{submission_id}/confirm"),
+        ("POST", "/api/v1/feedback/mine/{submission_id}/seen"),
+    }
+)
+
 #: The complete authenticated-route surface for ``inmate_reporter`` — a fixed
 #: allowlist, not a capability policy: capability filtering alone does not
 #: close self-signature, dashboard summary, manager lists, permission
@@ -71,6 +95,9 @@ INMATE_REPORTER_ALLOWED_ROUTES: Final[frozenset[RouteKey]] = frozenset(
         ("POST", "/api/v1/documents/generate"),
         ("GET", "/api/v1/jobs/{job_id}"),
         ("GET", "/api/v1/documents/{document_id}/download"),
+        # Device registration only. Delivery is limited to App feedback.
+        *_PUSH_DEVICE_ROUTES,
+        *FEEDBACK_SUBMITTER_ROUTES,
     }
 )
 
@@ -116,9 +143,9 @@ SCOPED_SHARED_ROUTES: Final[frozenset[RouteKey]] = frozenset(
         ("POST", "/api/v1/notifications/decisions/seen"),
         # Opening one decision marks it seen: own markers only, read-checked.
         ("POST", "/api/v1/books/{book_id}/seen"),
-        ("GET", "/api/v1/push/vapid-public-key"),
-        ("POST", "/api/v1/push/subscribe"),
-        ("DELETE", "/api/v1/push/subscribe"),
+        *_PUSH_DEVICE_ROUTES,
+        # App feedback: own Feedback submissions only; foreign ids are 404 in the handler.
+        *FEEDBACK_SUBMITTER_ROUTES,
     }
 )
 
@@ -192,6 +219,7 @@ def routes_to_line_manager(user: User) -> bool:
 
 
 __all__ = [
+    "FEEDBACK_SUBMITTER_ROUTES",
     "INMATE_REPORTER_ALLOWED_ROUTES",
     "LINE_MANAGER_ROLES",
     "SCOPED_ROLES",

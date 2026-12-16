@@ -19,6 +19,7 @@ import {
   loadEmployeeDetailPage,
   loadEmployeesOrgTreePage,
   loadExpiryPage,
+  loadFeedbackInboxPage,
   loadIntakePage,
   loadLeavesPage,
   loadLedgerPage,
@@ -89,6 +90,7 @@ const ROUTE_LOADERS: ReadonlyArray<readonly [string, () => Promise<unknown>]> = 
   ['/intake', loadIntakePage],
   ['/scan-inbox', loadScanInboxPage],
   ['/access-requests', loadAccessRequestsPage],
+  ['/feedback-inbox', loadFeedbackInboxPage],
   ['/debug', loadDebugConsolePage],
   ['/messages/broadcast', loadSendToGroupPage],
 ]

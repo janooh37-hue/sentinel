@@ -20,7 +20,8 @@ import { useTranslation } from 'react-i18next'
 
 import { api, type NotificationCounts } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
-import { subscribeToPush } from '@/lib/push'
+import { FEEDBACK_INBOX_KEY, FEEDBACK_MINE_KEY } from '@/lib/feedback'
+import { syncPushSubscription } from '@/lib/push'
 
 const STREAM_URL = '/api/v1/notifications/stream'
 const SAFETY_POLL_MS = 5 * 60_000 // fallback only; stream is the live path
@@ -43,37 +44,26 @@ const QUERIES_BY_COUNT: Record<Key, readonly (readonly string[])[]> = {
   monthly_reviews: [['inmate-register', 'awaiting-close']],
   monthly_approvals: [['inmate-register', 'awaiting-close']],
   inbox: [['books', 'inbox-summary']],
+  feedback_mine: [FEEDBACK_MINE_KEY],
+  feedback_inbox: [FEEDBACK_INBOX_KEY],
 }
 
 export function useNotificationStream(enabled = true, { pushEnabled = enabled }: { pushEnabled?: boolean } = {}): void {
   const qc = useQueryClient()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const language = i18n.language
   const prevRef = useRef<NotificationCounts | null>(null)
   const userId = useContext(AuthContext)?.user?.id
 
-  // One-time permission request (never re-prompt on 'denied').
-  // After the browser grants permission, also make sure this device's Web Push
-  // subscription is registered to the signed-in user, so the backend can push
-  // when the tab is closed. subscribeToPush only hits the network when the
-  // user, locale or endpoint changed. Only active under HTTPS
-  // (window.isSecureContext). Errors are logged and never propagated.
+  // Refresh an already allowed device on sign-in and locale changes. The
+  // permission prompt belongs to the explicit action in the account menu.
   useEffect(() => {
     if (!pushEnabled || userId === undefined) return
-    if (typeof Notification === 'undefined') return
-    const swAvailable = 'serviceWorker' in navigator && navigator.serviceWorker != null
-    const subscribe = (): void => {
-      void subscribeToPush(userId).catch((err: unknown) => {
-        console.warn('[push] subscribe failed:', err)
-      })
-    }
-    if (Notification.permission !== 'default') {
-      if (Notification.permission === 'granted' && window.isSecureContext && swAvailable) subscribe()
-      return
-    }
-    void Notification.requestPermission().then((perm) => {
-      if (perm === 'granted' && window.isSecureContext && swAvailable) subscribe()
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    void syncPushSubscription(userId).catch(() => {
+      console.warn('[push] could not register device notifications')
     })
-  }, [pushEnabled, userId])
+  }, [pushEnabled, userId, language])
 
   // Safety poll — low frequency; stream does the real-time work.
   const { data: counts } = useQuery({
@@ -101,7 +91,8 @@ export function useNotificationStream(enabled = true, { pushEnabled = enabled }:
     queryKeys.forEach((queryKey) => void qc.invalidateQueries({ queryKey }))
 
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
-    const titles: Record<Key, string> = {
+    // App feedback has no title here: its events already arrive by Web Push.
+    const titles: Partial<Record<Key, string>> = {
       approvals: t('nav.bell.notify.approval', {
         defaultValue: 'A document needs your approval',
       }),
@@ -121,9 +112,10 @@ export function useNotificationStream(enabled = true, { pushEnabled = enabled }:
       inbox: t('books.inbox.notify'),
     }
     changed.forEach((k) => {
-      if (counts[k] <= prev[k]) return
+      const title = titles[k]
+      if (title === undefined || counts[k] <= prev[k]) return
       try {
-        new Notification(titles[k], { tag: `gssg-${k}` })
+        new Notification(title, { tag: `gssg-${k}` })
       } catch {
         // Ignore — Notification constructor can throw in restricted contexts.
       }

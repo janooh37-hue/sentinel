@@ -3318,10 +3318,10 @@ export const api = {
     request<void>('POST', '/identity/transfer-admin', { employee_id }),
 
   // --- auth (multi-user login, 2026-05-24) ---
-  authMe: () => request<SessionUser>('GET', '/auth/me'),
+  authMe: (signal?: AbortSignal) => request<SessionUser>('GET', '/auth/me', undefined, signal),
   login: (email: string, password: string) =>
     request<SessionUser>('POST', '/auth/login', { email, password }),
-  logout: () => request<void>('POST', '/auth/logout'),
+  logout: (device?: components['schemas']['LogoutRequest']) => request<void>('POST', '/auth/logout', device),
   register: (payload: RegisterRequest) =>
     request<RegisterResult>('POST', '/auth/register', payload),
   /** Replace an admin-issued temporary password before first sign-in. No
@@ -3701,14 +3701,12 @@ export const api = {
     request<void>('POST', '/notifications/decisions/seen'),
 
   // --- web push (Phase 5 LAN) ---
-  getVapidPublicKey: () => request<{ public_key: string }>('GET', '/push/vapid-public-key'),
+  getVapidPublicKey: (signal?: AbortSignal) => request<{ public_key: string }>('GET', '/push/vapid-public-key', undefined, signal),
   subscribePush: (sub: {
     endpoint: string
     keys: { p256dh: string; auth: string }
     locale?: string
-  }) => request<void>('POST', '/push/subscribe', sub),
-  unsubscribePush: (endpoint: string) =>
-    request<void>('DELETE', '/push/subscribe', { endpoint }),
+  }, signal?: AbortSignal) => request<void>('POST', '/push/subscribe', sub, signal),
 }
 
 // --- Unified Notify (WhatsApp → SMS fallback) --------------------------------
