@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-import { normalizeFaq, suggestAnswer } from './faqAssistant'
+import { faqWords, normalizeFaq, suggestAnswer } from './faqAssistant'
 
 const topics = ['records', 'send', 'lock', 'alerts', 'images', 'reply', 'reopen'] as const
 
@@ -16,7 +16,7 @@ export function FeedbackFaq({ search, onSearch, recordHelp }: {
 }): React.JSX.Element {
   const { t } = useTranslation()
   const [assisting, setAssisting] = useState(false)
-  const words = normalizeFaq(search).match(/[\p{L}\p{N}]+/gu) ?? []
+  const words = faqWords(search).map((word) => word.length > 3 ? word.replace(/ه$/, '') : word)
   const entries = topics
     .filter((topic) => recordHelp || (topic !== 'records' && topic !== 'send'))
     .map((topic) => ({ topic, question: t(`feedback.faq.${topic}.q`), answer: t(`feedback.faq.${topic}.a`) }))
@@ -34,7 +34,8 @@ export function FeedbackFaq({ search, onSearch, recordHelp }: {
           type="search"
           aria-label={t('feedback.faq.search')}
           placeholder={t('feedback.faq.search')}
-          className="h-11 ps-10"
+          dir={search ? 'auto' : undefined}
+          className="h-11 px-10"
           autoComplete="off"
           spellCheck={false}
           maxLength={240}

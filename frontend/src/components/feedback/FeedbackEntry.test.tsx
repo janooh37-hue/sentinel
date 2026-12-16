@@ -131,6 +131,23 @@ describe.each(ROLES)('Help & feedback for $label', ({ scoped_role }) => {
     expect(screen.getByRole('radio', { name: 'Improvement' })).toBeChecked()
   })
 
+  it('limits record suggestions to the full shell even with Records access', async () => {
+    capabilities.held.add('books.view')
+    renderWith(<AccountMenu onLock={vi.fn()} />)
+    await openAccountMenu()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.entry.title') }))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.entry.helpQuestion') }))
+    await userEvent.type(await screen.findByRole('searchbox'), 'كيف أرسل كتاب إلى زميل')
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
+    const answer = screen.queryByText(i18n.t('feedback.faq.send.a'))
+    if (scoped_role) {
+      expect(answer).not.toBeInTheDocument()
+      expect(screen.getByText(i18n.t('feedback.faq.unknown'))).toBeVisible()
+    } else {
+      expect(answer).toBeVisible()
+    }
+  })
+
   it('opens My feedback from the nav drawer', async () => {
     const onOpenChange = vi.fn()
     renderWith(<NavDrawer open onOpenChange={onOpenChange} />)
