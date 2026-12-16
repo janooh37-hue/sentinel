@@ -212,11 +212,12 @@ export function FeedbackDialog({
                 id={`${ids}-summary`}
                 className="h-11"
                 value={summary}
+                placeholder={t(`feedback.form.summaryExample_${kind}`)}
                 maxLength={SUMMARY_MAX}
                 onChange={(event) => edit(setSummary, event.target.value)}
                 readOnly={sending}
                 aria-invalid={summaryError ? true : undefined}
-                dir="auto"
+                dir={summary ? 'auto' : undefined}
               />
             </Field>
           </div>
@@ -231,12 +232,13 @@ export function FeedbackDialog({
             <Textarea
               id={`${ids}-body`}
               value={body}
+              placeholder={t(`feedback.form.bodyExample_${kind}`)}
               maxLength={BODY_MAX}
               rows={5}
               onChange={(event) => edit(setBody, event.target.value)}
               readOnly={sending}
               aria-invalid={bodyError ? true : undefined}
-              dir="auto"
+              dir={body ? 'auto' : undefined}
               className="min-h-[120px]"
             />
           </Field>
