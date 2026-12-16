@@ -442,9 +442,36 @@
         ],
         "summary": "Logout",
         "operationId": "logout_api_v1_auth_logout_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LogoutRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -68615,6 +68642,31 @@
           "password"
         ],
         "title": "LoginRequest"
+      },
+      "LogoutRequest": {
+        "properties": {
+          "expected_user_id": {
+            "type": "integer",
+            "title": "Expected User Id"
+          },
+          "push_endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Endpoint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_user_id"
+        ],
+        "title": "LogoutRequest",
+        "description": "Bind a shared-browser sign-out to the account the tab displayed."
       },
       "MaintenanceContractorUpdate": {
         "properties": {

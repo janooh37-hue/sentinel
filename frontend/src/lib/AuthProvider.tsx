@@ -12,7 +12,7 @@ import { closeFeedbackForm } from '@/components/feedback/feedbackFormStore'
 import { api, ApiError, type SessionUser } from '@/lib/api'
 import { AUTH_KEY, AuthContext, type AuthContextValue, type AuthStatus } from '@/lib/authContext'
 import { purgePdfCaches } from '@/lib/pdfCachePurge'
-import { detachPushForLogout, withPushDeviceLock } from '@/lib/push'
+import { logoutWithPush, withPushDeviceLock } from '@/lib/push'
 import { markActivity } from '@/lib/useLockState'
 
 
@@ -60,7 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       // A queued stale logout must not clear a newly signed-in local user.
       if (queryClient.getQueryData<SessionUser | null>(AUTH_KEY)?.id !== userId) return
       try {
-        if (await detachPushForLogout(userId)) await api.logout()
+        await logoutWithPush(userId)
       } finally {
         await queryClient.cancelQueries({ queryKey: AUTH_KEY })
         queryClient.setQueryData(AUTH_KEY, null)

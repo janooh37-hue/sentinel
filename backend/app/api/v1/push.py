@@ -61,7 +61,9 @@ def subscribe(
 ) -> Response:
     """Upsert a push subscription for the signed-in user."""
     if user.role == INMATE_REPORTER_ROLE and not _is_browser_push_endpoint(payload.endpoint):
-        raise AppError("PUSH_ENDPOINT_INVALID", "Unsupported notification service.", http_status=422)
+        raise AppError(
+            "PUSH_ENDPOINT_INVALID", "Unsupported notification service.", http_status=422
+        )
     push_service.store_subscription(
         db, user.id, payload, request.headers.get("user-agent"), payload.locale
     )

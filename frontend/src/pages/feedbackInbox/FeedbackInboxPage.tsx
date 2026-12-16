@@ -317,7 +317,7 @@ export function FeedbackInboxPage(): React.JSX.Element {
                   maxLength={SEARCH_MAX}
                   placeholder={t('feedback.inbox.filters.search')}
                   onChange={(event) => setFilter('q', event.target.value, true)}
-                  className="ps-9"
+                  className="px-9"
                 />
               </label>
               {compact && (

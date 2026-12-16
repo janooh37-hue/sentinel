@@ -17473,6 +17473,16 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * LogoutRequest
+         * @description Bind a shared-browser sign-out to the account the tab displayed.
+         */
+        LogoutRequest: {
+            /** Expected User Id */
+            expected_user_id: number;
+            /** Push Endpoint */
+            push_endpoint?: string | null;
+        };
         /** MaintenanceContractorUpdate */
         MaintenanceContractorUpdate: {
             /** Maintenance Contractor Id */
@@ -24298,7 +24308,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LogoutRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
@@ -24306,6 +24320,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

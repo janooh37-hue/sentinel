@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api, ApiError } from './api'
 import i18n from './i18n'
 
 const DEVICE_LOCK = 'gssg.push.device'
@@ -71,9 +71,11 @@ export function watchPushStatus(listener: () => void): () => void {
   }
 }
 
-async function activePushRegistration(): Promise<ServiceWorkerRegistration | null> {
-  const reg = await navigator.serviceWorker.getRegistration('/') ?? await registerServiceWorker()
-  if (!reg?.pushManager) return null
+async function activePushRegistration(signal: AbortSignal): Promise<ServiceWorkerRegistration | null> {
+  const found = await navigator.serviceWorker.getRegistration('/')
+  if (signal.aborted) return null
+  const reg = found ?? await registerServiceWorker()
+  if (!reg?.pushManager || signal.aborted) return null
   if (reg.active?.state === 'activated') return reg
   // Fresh installs may still be downloading the offline page. A redundant
   // worker cannot become active, unlike a successful fresh installation.
@@ -82,12 +84,14 @@ async function activePushRegistration(): Promise<ServiceWorkerRegistration | nul
   return new Promise((resolve) => {
     const check = (): void => {
       const active = reg.active?.state === 'activated'
-      if (active || worker.state === 'redundant') {
+      if (signal.aborted || active || worker.state === 'redundant') {
         worker.removeEventListener('statechange', check)
-        resolve(active ? reg : null)
+        signal.removeEventListener('abort', check)
+        resolve(active && !signal.aborted ? reg : null)
       }
     }
     worker.addEventListener('statechange', check)
+    signal.addEventListener('abort', check)
     check()
   })
 }
@@ -100,10 +104,10 @@ function applicationServerKey(base64: string): ArrayBuffer {
 
 // PushManager promises cannot be cancelled. Release the cookie lock on timeout,
 // abort fetches, and fence late browser callbacks before they can write anything.
-async function boundedPush(onTimeout: boolean, work: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
+async function boundedPush<T>(onTimeout: T, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController()
   let timer: number | undefined
-  const deadline = new Promise<boolean>(resolve => {
+  const deadline = new Promise<T>(resolve => {
     timer = window.setTimeout(() => {
       resolve(onTimeout)
       controller.abort()
@@ -135,9 +139,9 @@ async function detachBrowserPush(
 /** Reuse the subscription on login and locale changes; never prompt here. */
 export async function syncPushSubscription(userId: number): Promise<boolean> {
   if (permission() !== 'granted') return false
-  const reg = await activePushRegistration()
-  if (!reg) return false
   return withPushDeviceLock(() => boundedPush(false, async signal => {
+    const reg = await activePushRegistration(signal)
+    if (!reg || signal.aborted) return false
     let existing = await reg.pushManager.getSubscription()
     if (signal.aborted) return false
     const locale = i18n.language.startsWith('ar') ? 'ar' : 'en'
@@ -182,24 +186,32 @@ export async function enablePush(userId: number): Promise<'enabled' | 'denied' |
   return await syncPushSubscription(userId) ? 'enabled' : 'failed'
 }
 
-/** With the device lock held, detach while the old cookie still works. */
-export async function detachPushForLogout(userId: number | undefined): Promise<boolean> {
-  if (!navigator.serviceWorker) return true
+/** The server checks the cookie owner and removes this device in the logout
+ * transaction. Do not depend on a separate /auth/me or push-service response. */
+export async function logoutWithPush(userId: number | undefined): Promise<void> {
   const saved = readSync()
   const prefix = `${userId}|`
-  const sameDeviceOwner = !saved || saved.startsWith(prefix)
-  return boundedPush(sameDeviceOwner, async signal => {
-    const current = await api.authMe(signal).catch(() => null)
-    if (signal.aborted || (current ? current.id !== userId : !sameDeviceOwner)) return false
-    const reg = await navigator.serviceWorker.getRegistration('/').catch(() => undefined)
-    const sub = await reg?.pushManager?.getSubscription().catch(() => null)
-    if (signal.aborted) return false
-    const endpoint = sub?.endpoint ?? (saved?.startsWith(prefix) ? saved.slice(saved.indexOf('|', prefix.length) + 1) : null)
-    writeSync(null)
-    await Promise.allSettled([
-      endpoint ? api.unsubscribePush(endpoint, signal) : undefined,
-      detachBrowserPush(reg, sub, signal),
-    ])
-    return true
+  const cachedEndpoint = saved?.startsWith(prefix) ? saved.slice(saved.indexOf('|', prefix.length) + 1) : null
+  const device = await boundedPush(null, async signal => {
+    const reg = await navigator.serviceWorker?.getRegistration('/').catch(() => undefined)
+    if (!reg || signal.aborted) return null
+    const sub = await reg.pushManager?.getSubscription().catch(() => null)
+    return { reg, sub }
   })
+  try {
+    await api.logout(userId === undefined ? undefined : {
+      expected_user_id: userId,
+      push_endpoint: device?.sub?.endpoint ?? cachedEndpoint,
+    })
+  } catch (err) {
+    // A stale tab must not unsubscribe the new account's browser.
+    if (err instanceof ApiError && err.code === 'SESSION_CHANGED') return
+    throw err
+  }
+  writeSync(null)
+  if (device) {
+    await boundedPush(undefined, signal => detachBrowserPush(device.reg, device.sub, signal)).catch(() => {
+      // Server revocation succeeded even if the browser push provider is offline.
+    })
+  }
 }

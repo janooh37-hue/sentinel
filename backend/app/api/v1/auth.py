@@ -50,6 +50,7 @@ from app.schemas.auth import (
     LockLayoutRequest,
     LockTimerRequest,
     LoginRequest,
+    LogoutRequest,
     RegisterRequest,
     RegisterResult,
     RejectRequest,
@@ -161,10 +162,11 @@ def login(
 def logout(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
+    payload: LogoutRequest | None = None,
 ) -> Response:
     token = request.cookies.get(COOKIE_NAME)
     if token:
-        auth_service.revoke_session(db, token)
+        auth_service.revoke_session(db, token, payload)
     resp = Response(status_code=status.HTTP_204_NO_CONTENT)
     resp.delete_cookie(COOKIE_NAME, path="/")
     return resp

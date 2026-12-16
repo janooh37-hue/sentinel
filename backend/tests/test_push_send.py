@@ -221,6 +221,27 @@ def test_inmate_can_register_push_but_cannot_open_other_notification_routes(
     assert subscription is None
 
 
+def test_logout_revokes_only_the_signed_in_accounts_device(api_db: Session) -> None:
+    user = make_user(api_db)
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    client = TestClient(app)
+    client.cookies.set(COOKIE_NAME, auth_service.start_session(api_db, user))
+    _subscribe(api_db, user.id, _FCM)
+    _subscribe(api_db, user.id, _WNS)
+    logout = "/api/v1/auth/logout"
+    payload = {"expected_user_id": user.id, "push_endpoint": _FCM}
+
+    stale = client.post(logout, json={**payload, "expected_user_id": user.id + 1})
+    assert stale.status_code == 409
+    assert client.get("/api/v1/auth/me").status_code == 200
+    assert set(api_db.scalars(select(PushSubscription.endpoint))) == {_FCM, _WNS}
+
+    assert client.post(logout, json=payload).status_code == 204
+    assert list(api_db.scalars(select(PushSubscription.endpoint))) == [_WNS]
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
 def test_old_account_cannot_remove_a_reclaimed_shared_subscription(api_db: Session) -> None:
     prior = make_user(api_db, email="first-device-user@example.test")
     next_user = make_user(api_db, email="next-device-user@example.test")

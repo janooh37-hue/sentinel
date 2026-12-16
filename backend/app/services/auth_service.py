@@ -20,7 +20,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, func, select, update
+from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -35,9 +35,9 @@ from app.core.roles import (
     OPERATOR_ROLE,
 )
 from app.core.scoped_roles import scoped_role
-from app.db.models import AuditLog, Employee, User
+from app.db.models import AuditLog, Employee, PushSubscription, User
 from app.db.models import AuthSession as AuthSessionModel
-from app.schemas.auth import AdminUserRead, AuditEntryRead, SessionUser
+from app.schemas.auth import AdminUserRead, AuditEntryRead, LogoutRequest, SessionUser
 from app.services import identity_service, manager_service, perm_service, user_signature_service
 
 log = logging.getLogger(__name__)
@@ -756,7 +756,7 @@ def complete_password_setup(
     revoke_user_sessions(db, user.id)
 
 
-def revoke_session(db: Session, raw_token: str) -> None:
+def revoke_session(db: Session, raw_token: str, device: LogoutRequest | None = None) -> None:
     if not raw_token:
         return
     row = db.execute(
@@ -764,9 +764,22 @@ def revoke_session(db: Session, raw_token: str) -> None:
             AuthSessionModel.token_hash == security.hash_token(raw_token)
         )
     ).scalar_one_or_none()
-    if row is not None and not row.revoked:
-        row.revoked = True
-        db.commit()
+    if row is None or row.revoked:
+        return
+    if device:
+        if device.expected_user_id != row.user_id:
+            raise AppError("SESSION_CHANGED", "Another account is signed in.", http_status=409)
+        if device.push_endpoint:
+            # Commit device removal and session revocation together. Never remove
+            # a subscription already claimed by another account.
+            db.execute(
+                delete(PushSubscription).where(
+                    PushSubscription.user_id == row.user_id,
+                    PushSubscription.endpoint == device.push_endpoint,
+                )
+            )
+    row.revoked = True
+    db.commit()
 
 
 # ─── Projection ─────────────────────────────────────────────────────────────────

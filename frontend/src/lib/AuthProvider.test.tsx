@@ -160,7 +160,6 @@ describe('AuthProvider login activity', () => {
     const attaching = new Promise<void>((resolve) => { finishAttach = resolve })
     vi.mocked(api.authMe).mockResolvedValue(USER)
     vi.spyOn(api, 'subscribePush').mockReturnValue(attaching)
-    vi.spyOn(api, 'unsubscribePush').mockResolvedValue(undefined)
     vi.spyOn(api, 'logout').mockResolvedValue(undefined)
     const nextUser = { ...USER, id: 8, email: 'next@example.test' }
     vi.mocked(api.login).mockResolvedValue(nextUser)
@@ -191,6 +190,8 @@ describe('AuthProvider login activity', () => {
       act(() => openFeedbackForm('problem'))
       const syncing = syncPushSubscription(USER.id)
       await waitFor(() => expect(api.subscribePush).toHaveBeenCalledOnce())
+      // No preflight identity request may prevent revocation at sign-out.
+      vi.mocked(api.authMe).mockReturnValue(new Promise<SessionUser>(() => {}))
 
       await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
       await userEvent.click(screen.getByRole('button', { name: 'Sign in next' }))
@@ -202,9 +203,8 @@ describe('AuthProvider login activity', () => {
       })
 
       expect(await screen.findByText(nextUser.email)).toBeVisible()
-      expect(api.unsubscribePush).toHaveBeenCalledWith(endpoint, expect.any(AbortSignal))
-      expect(unsubscribe).toHaveBeenCalledBefore(vi.mocked(api.logout))
-      expect(api.unsubscribePush).toHaveBeenCalledBefore(vi.mocked(api.logout))
+      expect(api.logout).toHaveBeenCalledWith({ expected_user_id: USER.id, push_endpoint: endpoint })
+      expect(unsubscribe).toHaveBeenCalledBefore(vi.mocked(api.login))
       expect(api.logout).toHaveBeenCalledBefore(vi.mocked(api.login))
       expect(localStorage.getItem('gssg.push.synced')).toBeNull()
       expect(screen.queryByText('Feedback form open')).not.toBeInTheDocument()

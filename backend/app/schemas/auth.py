@@ -29,6 +29,13 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class LogoutRequest(BaseModel):
+    """Bind a shared-browser sign-out to the account the tab displayed."""
+
+    expected_user_id: int
+    push_endpoint: str | None = None
+
+
 class VerifyPasswordRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 

@@ -3321,7 +3321,7 @@ export const api = {
   authMe: (signal?: AbortSignal) => request<SessionUser>('GET', '/auth/me', undefined, signal),
   login: (email: string, password: string) =>
     request<SessionUser>('POST', '/auth/login', { email, password }),
-  logout: () => request<void>('POST', '/auth/logout'),
+  logout: (device?: components['schemas']['LogoutRequest']) => request<void>('POST', '/auth/logout', device),
   register: (payload: RegisterRequest) =>
     request<RegisterResult>('POST', '/auth/register', payload),
   /** Replace an admin-issued temporary password before first sign-in. No
@@ -3707,8 +3707,6 @@ export const api = {
     keys: { p256dh: string; auth: string }
     locale?: string
   }, signal?: AbortSignal) => request<void>('POST', '/push/subscribe', sub, signal),
-  unsubscribePush: (endpoint: string, signal?: AbortSignal) =>
-    request<void>('DELETE', '/push/subscribe', { endpoint }, signal),
 }
 
 // --- Unified Notify (WhatsApp → SMS fallback) --------------------------------
