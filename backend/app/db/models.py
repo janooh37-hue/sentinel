@@ -53,6 +53,8 @@ from app.core.feedback import (
     FEEDBACK_KINDS,
     FEEDBACK_PRIORITIES,
     FEEDBACK_STATUSES,
+    SOLUTION_ANSWER_MAX,
+    SOLUTION_QUESTION_MAX,
 )
 from app.db.base import Base
 
@@ -4296,6 +4298,24 @@ class FeedbackSubmission(Base):
         Index("ix_feedback_submissions_activity", "activity_at"),
         {"sqlite_autoincrement": True},
     )
+
+
+class FeedbackSolution(Base):
+    """Owner-authored general advice, independent of the submission's text."""
+
+    __tablename__ = "feedback_solutions"
+    __table_args__ = (UniqueConstraint("submission_id", name="uq_feedback_solutions_submission"),)
+
+    # The service allocates an opaque id separately from the private submission id.
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    submission_id: Mapped[int] = mapped_column(
+        ForeignKey("feedback_submissions.id", ondelete="CASCADE"), nullable=False
+    )
+    question_en: Mapped[str] = mapped_column(String(SOLUTION_QUESTION_MAX), nullable=False)
+    question_ar: Mapped[str] = mapped_column(String(SOLUTION_QUESTION_MAX), nullable=False)
+    answer_en: Mapped[str] = mapped_column(String(SOLUTION_ANSWER_MAX), nullable=False)
+    answer_ar: Mapped[str] = mapped_column(String(SOLUTION_ANSWER_MAX), nullable=False)
+    published: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
 class FeedbackEvent(Base):
