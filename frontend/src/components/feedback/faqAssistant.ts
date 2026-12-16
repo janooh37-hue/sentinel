@@ -35,17 +35,23 @@ const training = new Map<Topic, Set<string>[]>()
 
 // Nearest neighbour on binary term vectors. Abstain on weak or ambiguous
 // questions instead of guessing. Never score outside the visible catalogue.
-export function suggestAnswer<T extends { topic: Topic }>(query: string, entries: readonly T[]): T | undefined {
+export function suggestAnswer<T extends { topic?: Topic; question: string; alternate?: string }>(query: string, entries: readonly T[]): T | undefined {
   const input = vector(query)
   if (!input.size) return
   let best: T | undefined
   let first = 0
   let second = 0
   for (const entry of entries) {
-    let samples = training.get(entry.topic)
-    if (!samples) {
-      samples = examples[entry.topic].map(vector)
-      training.set(entry.topic, samples)
+    let samples: Set<string>[]
+    if (entry.topic) {
+      const cached = training.get(entry.topic)
+      samples = cached ?? examples[entry.topic].map(vector)
+      if (!cached) training.set(entry.topic, samples)
+    } else {
+      // Only use the visible, published question — never learn from a private
+      // submission or keep unpublished answers in the training cache.
+      samples = [vector(entry.question)]
+      if (entry.alternate) samples.push(vector(entry.alternate))
     }
     let score = 0
     for (const sample of samples) {

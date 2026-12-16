@@ -21,6 +21,7 @@ import { ApiError, apiErrorMessage } from '@/lib/api'
 import {
   BODY_MAX,
   FEEDBACK_MINE_KEY,
+  FEEDBACK_SOLUTIONS_KEY,
   feedbackApi,
   formatFeedbackTime,
   newFeedbackId,
@@ -59,6 +60,9 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
     void qc.cancelQueries({ queryKey: key, exact: true }, { revert: false })
     qc.setQueryData<FeedbackMineDetail>(key, (current) => current && current.version > next.version ? current : next)
     void qc.invalidateQueries({ queryKey: FEEDBACK_MINE_KEY, exact: true })
+    if (detail?.status === 'resolved' && next.status !== 'resolved') {
+      void qc.invalidateQueries({ queryKey: FEEDBACK_SOLUTIONS_KEY })
+    }
   }
 
   if (query.isPending) {

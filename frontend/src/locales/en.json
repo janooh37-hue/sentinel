@@ -10767,6 +10767,10 @@
       "unknown": "No close match. Try rephrasing your question or ask an admin.",
       "ask": "Ask an admin",
       "browse": "Browse FAQs",
+      "answered": "Answered question",
+      "solved": "Solved issue",
+      "loading": "Loading published answers…",
+      "unavailable": "Published answers are unavailable. You can still search the built-in FAQs.",
       "records": {
         "q": "How do I find a record or letter?",
         "a": "Open “Records” and search by reference, form, employee name or G-number. If it’s missing, clear the filters and try again."
@@ -10806,7 +10810,7 @@
       "summary": "Summary",
       "summaryExample_problem": "Example: I can’t upload a file",
       "summaryExample_improvement": "Example: Save my usual search filters",
-      "summaryExample_help_question": "Example: How do I send a directed letter?",
+      "summaryExample_help_question": "Example: Send a directed letter?",
       "summaryHint": "One line, up to {{max}} characters",
       "summaryRequired": "Enter a summary.",
       "body": "Description",
