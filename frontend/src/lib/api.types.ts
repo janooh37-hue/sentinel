@@ -8272,6 +8272,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback/solutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Feedback Solutions */
+        get: operations["list_feedback_solutions_api_v1_feedback_solutions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feedback/inbox": {
         parameters: {
             query?: never;
@@ -8369,6 +8386,40 @@ export interface paths {
         get: operations["get_feedback_inbox_item_api_v1_feedback_inbox__submission_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/solution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Feedback Solution */
+        post: operations["publish_feedback_solution_api_v1_feedback_inbox__submission_id__solution_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/solution/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unpublish Feedback Solution */
+        post: operations["unpublish_feedback_solution_api_v1_feedback_inbox__submission_id__solution_unpublish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15787,6 +15838,7 @@ export interface components {
             related: components["schemas"]["FeedbackRelatedRead"][];
             /** Briefs */
             briefs: components["schemas"]["FeedbackBriefRead"][];
+            solution?: components["schemas"]["FeedbackSolutionOwnerRead"] | null;
         };
         /** FeedbackInboxEvent */
         FeedbackInboxEvent: {
@@ -16105,6 +16157,55 @@ export interface components {
             body_en: string;
             /** Body Ar */
             body_ar: string;
+        };
+        /** FeedbackSolutionOwnerRead */
+        FeedbackSolutionOwnerRead: {
+            /** Question En */
+            question_en: string;
+            /** Question Ar */
+            question_ar: string;
+            /** Answer En */
+            answer_en: string;
+            /** Answer Ar */
+            answer_ar: string;
+            /** Published */
+            published: boolean;
+        };
+        /** FeedbackSolutionPublish */
+        FeedbackSolutionPublish: {
+            /** Version */
+            version: number;
+            /** Question En */
+            question_en: string;
+            /** Question Ar */
+            question_ar: string;
+            /** Answer En */
+            answer_en: string;
+            /** Answer Ar */
+            answer_ar: string;
+            /**
+             * Confirmed
+             * @constant
+             */
+            confirmed: true;
+        };
+        /** FeedbackSolutionRead */
+        FeedbackSolutionRead: {
+            /** Question En */
+            question_en: string;
+            /** Question Ar */
+            question_ar: string;
+            /** Answer En */
+            answer_en: string;
+            /** Answer Ar */
+            answer_ar: string;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "problem" | "help_question";
         };
         /** FeedbackStatusChange */
         FeedbackStatusChange: {
@@ -43248,6 +43349,37 @@ export interface operations {
             };
         };
     };
+    list_feedback_solutions_api_v1_feedback_solutions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackSolutionRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_feedback_inbox_api_v1_feedback_inbox_get: {
         parameters: {
             query?: {
@@ -43471,6 +43603,80 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_feedback_solution_api_v1_feedback_inbox__submission_id__solution_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackSolutionPublish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unpublish_feedback_solution_api_v1_feedback_inbox__submission_id__solution_unpublish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackVersion"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

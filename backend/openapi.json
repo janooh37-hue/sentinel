@@ -37159,6 +37159,59 @@
         }
       }
     },
+    "/api/v1/feedback/solutions": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "List Feedback Solutions",
+        "operationId": "list_feedback_solutions_api_v1_feedback_solutions_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedbackSolutionRead"
+                  },
+                  "title": "Response List Feedback Solutions Api V1 Feedback Solutions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/feedback/inbox": {
       "get": {
         "tags": [
@@ -37719,6 +37772,142 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}/solution": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Publish Feedback Solution",
+        "operationId": "publish_feedback_solution_api_v1_feedback_inbox__submission_id__solution_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackSolutionPublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInboxDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback/inbox/{submission_id}/solution/unpublish": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Unpublish Feedback Solution",
+        "operationId": "unpublish_feedback_solution_api_v1_feedback_inbox__submission_id__solution_unpublish_post",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackVersion"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -63808,6 +63997,16 @@
             },
             "type": "array",
             "title": "Briefs"
+          },
+          "solution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackSolutionOwnerRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -64856,6 +65055,146 @@
           "body_ar"
         ],
         "title": "FeedbackSavedReplyRead"
+      },
+      "FeedbackSolutionOwnerRead": {
+        "properties": {
+          "question_en": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Question En"
+          },
+          "question_ar": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Question Ar"
+          },
+          "answer_en": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Answer En"
+          },
+          "answer_ar": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Answer Ar"
+          },
+          "published": {
+            "type": "boolean",
+            "title": "Published"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_en",
+          "question_ar",
+          "answer_en",
+          "answer_ar",
+          "published"
+        ],
+        "title": "FeedbackSolutionOwnerRead"
+      },
+      "FeedbackSolutionPublish": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "question_en": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Question En"
+          },
+          "question_ar": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Question Ar"
+          },
+          "answer_en": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Answer En"
+          },
+          "answer_ar": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Answer Ar"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "const": true,
+            "title": "Confirmed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "question_en",
+          "question_ar",
+          "answer_en",
+          "answer_ar",
+          "confirmed"
+        ],
+        "title": "FeedbackSolutionPublish"
+      },
+      "FeedbackSolutionRead": {
+        "properties": {
+          "question_en": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Question En"
+          },
+          "question_ar": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Question Ar"
+          },
+          "answer_en": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Answer En"
+          },
+          "answer_ar": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Answer Ar"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "help_question"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_en",
+          "question_ar",
+          "answer_en",
+          "answer_ar",
+          "id",
+          "kind"
+        ],
+        "title": "FeedbackSolutionRead"
       },
       "FeedbackStatusChange": {
         "properties": {
