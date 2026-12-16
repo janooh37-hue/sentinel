@@ -267,7 +267,7 @@ export function FeedbackInboxPage(): React.JSX.Element {
   ) : null
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col bg-background px-4 pt-4 md:px-8 md:pt-6">
+    <div className="mx-auto flex min-h-0 w-full max-w-[1680px] flex-1 flex-col bg-background px-4 pt-4 md:px-8 md:pt-6">
       <header className={compact && selectedId !== null ? 'sr-only' : 'mb-4'}>
         <h1 ref={listHeading} tabIndex={-1} className="text-[1.7em] font-bold tracking-tight text-foreground">
           {t('feedback.inbox.title')}
@@ -275,7 +275,7 @@ export function FeedbackInboxPage(): React.JSX.Element {
         {listReady && <p className="text-sm text-muted-foreground">{t('feedback.inbox.total', { count: data.total })}</p>}
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-5 md:grid-cols-[clamp(18rem,30%,28rem)_minmax(0,1fr)]">
         <section
           ref={listPane}
           hidden={compact && selectedId !== null}

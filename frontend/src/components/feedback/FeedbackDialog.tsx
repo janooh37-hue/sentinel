@@ -162,7 +162,7 @@ export function FeedbackDialog({
       onOpenChange={changeOpen}
       title={t(`feedback.form.title_${kind}`)}
       description={t('feedback.form.description')}
-      size="md"
+      size="xl"
       busy={sending}
     >
       <form noValidate onSubmit={(event) => void send(event)} className="flex min-h-0 flex-1 flex-col">
@@ -186,37 +186,40 @@ export function FeedbackDialog({
             </div>
           </fieldset>
 
-          <Field id={`${ids}-category`} label={t('feedback.staff.category')}>
-            <select
-              id={`${ids}-category`}
-              className={cn(NATIVE_SELECT, 'h-11 w-full')}
-              value={category}
-              disabled={sending}
-              onChange={(event) => edit(setCategory, event.target.value as FeedbackCategory)}
-            >
-              {FEEDBACK_CATEGORIES.map((option) => (
-                <option key={option} value={option}>{t(`feedback.category.${option}`)}</option>
-              ))}
-            </select>
-          </Field>
+          <div className="grid gap-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <Field id={`${ids}-category`} label={t('feedback.staff.category')}>
+              <select
+                id={`${ids}-category`}
+                className={cn(NATIVE_SELECT, 'h-11 w-full')}
+                value={category}
+                disabled={sending}
+                onChange={(event) => edit(setCategory, event.target.value as FeedbackCategory)}
+              >
+                {FEEDBACK_CATEGORIES.map((option) => (
+                  <option key={option} value={option}>{t(`feedback.category.${option}`)}</option>
+                ))}
+              </select>
+            </Field>
 
-          <Field
-            id={`${ids}-summary`}
-            label={t('feedback.form.summary')}
-            hint={t('feedback.form.summaryHint', { max: SUMMARY_MAX })}
-            error={summaryError}
-            required
-          >
-            <Input
+            <Field
               id={`${ids}-summary`}
-              value={summary}
-              maxLength={SUMMARY_MAX}
-              onChange={(event) => edit(setSummary, event.target.value)}
-              readOnly={sending}
-              aria-invalid={summaryError ? true : undefined}
-              dir="auto"
-            />
-          </Field>
+              label={t('feedback.form.summary')}
+              hint={t('feedback.form.summaryHint', { max: SUMMARY_MAX })}
+              error={summaryError}
+              required
+            >
+              <Input
+                id={`${ids}-summary`}
+                className="h-11"
+                value={summary}
+                maxLength={SUMMARY_MAX}
+                onChange={(event) => edit(setSummary, event.target.value)}
+                readOnly={sending}
+                aria-invalid={summaryError ? true : undefined}
+                dir="auto"
+              />
+            </Field>
+          </div>
 
           <Field
             id={`${ids}-body`}
