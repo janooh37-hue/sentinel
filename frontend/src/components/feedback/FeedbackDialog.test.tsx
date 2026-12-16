@@ -13,6 +13,8 @@ import { FeedbackFormHost } from './FeedbackFormHost'
 import { closeFeedbackForm, openFeedbackForm } from './feedbackFormStore'
 
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { scoped_role: null } }) }))
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => false }) }))
 
 const SENT: FeedbackMineDetail = {
   id: 42,
@@ -118,10 +120,39 @@ describe('Feedback form', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/feedback/42')
   })
 
+  it('keeps Arabic FAQ searches private and preserves the draft across the admin handoff', async () => {
+    await i18n.changeLanguage('ar')
+    const create = vi.spyOn(feedbackApi, 'create').mockResolvedValue(SENT)
+    renderHost('/')
+    act(() => openFeedbackForm('problem'))
+    await userEvent.type(screen.getByRole('textbox', { name: /الملخص/ }), 'مسودتي')
+    await userEvent.click(screen.getByRole('radio', { name: i18n.t('feedback.kind.help_question') }))
+    const search = screen.getByRole('searchbox')
+    expect(screen.queryByText(i18n.t('feedback.faq.records.q'))).not.toBeInTheDocument()
+    await userEvent.type(search, 'الاشعارات{Enter}')
+    const question = screen.getByText(i18n.t('feedback.faq.alerts.q'))
+    await userEvent.click(question)
+    expect(screen.getByText(i18n.t('feedback.faq.alerts.a'))).toBeVisible()
+    await userEvent.type(search, ' xyz{Enter}')
+    expect(screen.getByText(i18n.t('feedback.faq.empty'))).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.ask') }))
+    expect(create).not.toHaveBeenCalled()
+    expect(screen.getByRole('textbox', { name: /الملخص/ })).toHaveValue('مسودتي')
+    await userEvent.type(screen.getByRole('textbox', { name: /الوصف/ }), 'سؤالي')
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.back') }))
+    expect(screen.getByRole('searchbox')).toHaveValue('الاشعارات xyz')
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.ask') }))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.form.send') }))
+    expect(create).toHaveBeenCalledOnce()
+    expect(create.mock.calls[0][0]).toMatchObject({ summary: 'مسودتي', body: 'سؤالي', kind: 'help_question' })
+    expect(JSON.stringify(create.mock.calls[0][0])).not.toContain('xyz')
+  })
+
   it('keeps the draft and retries an unconfirmed send with the same ID, rotating it only after an edit', async () => {
     const create = vi.spyOn(feedbackApi, 'create').mockRejectedValue(new TypeError('Failed to fetch'))
     renderHost('/leaves')
     act(() => openFeedbackForm('help_question'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.ask') }))
     await fill('Where is the leave balance?', 'I cannot find it')
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
 
