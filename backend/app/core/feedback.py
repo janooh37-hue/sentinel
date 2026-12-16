@@ -80,6 +80,7 @@ _PAGES = frozenset(
     ]
 )
 _STATIC_CHILDREN = {
+    "feedback": {"faq"},
     "employees": {"timesheet", "attendance", "company-stats", "org-tree"},
     "books": {"approvals", "word-templates"},
     "vehicles": {

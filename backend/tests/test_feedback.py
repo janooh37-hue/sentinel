@@ -686,6 +686,8 @@ def test_context_capture_stores_only_the_listed_fields(
     ("path", "pattern"),
     [
         ("/leaves", "/leaves"),
+        ("/feedback/faq?q=private", "/feedback/faq"),
+        ("/feedback/42", "/feedback/:id"),
         ("/books/123?x=1#y", "/books/:id"),
         ("/books/word-templates/3f2b9c1e-8d4a-4b6e-9f0a-1c2d3e4f5a6b", "/books/word-templates/:id"),
         ("/employees/G1001", "/employees/:id"),
