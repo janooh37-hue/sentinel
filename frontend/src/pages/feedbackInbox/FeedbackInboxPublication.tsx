@@ -26,11 +26,12 @@ type PublicationChange =
   | { action: 'publish'; body: FeedbackSolutionPublish }
   | { action: 'unpublish'; version: number }
 
-export function FeedbackInboxPublication({ id, version, resolved, solution }: {
+export function FeedbackInboxPublication({ id, version, resolved, solution, summaryRef }: {
   id: number
   version: number
   resolved: boolean
   solution: FeedbackInboxDetail['solution']
+  summaryRef: React.RefObject<HTMLHeadingElement | null>
 }): React.JSX.Element | null {
   const { t } = useTranslation()
   const client = useQueryClient()
@@ -110,7 +111,7 @@ export function FeedbackInboxPublication({ id, version, resolved, solution }: {
         description={t('feedback.publication.editorHint')}
         size="xl"
         busy={mutation.isPending}
-        returnFocusRef={editorButton}
+        returnFocusRef={resolved ? editorButton : summaryRef}
         onPointerDownOutside={(event) => event.preventDefault()}
         onOpenAutoFocus={(event) => {
           event.preventDefault()

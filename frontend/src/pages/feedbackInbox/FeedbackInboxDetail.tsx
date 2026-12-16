@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -92,6 +92,7 @@ function FeedbackInboxDetail({ id, search, drafts, updateDraft }: {
   updateDraft: UpdateInboxDraft
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
+  const summaryRef = useRef<HTMLHeadingElement>(null)
   const locked = useContext(AppLockContext)
   const query = useQuery({
     queryKey: inboxDetailKey(id),
@@ -163,7 +164,7 @@ function FeedbackInboxDetail({ id, search, drafts, updateDraft }: {
             </Badge>
           )}
         </div>
-        <h2 dir="auto" className="text-[1.2em] font-bold tracking-tight text-foreground [overflow-wrap:anywhere]">
+        <h2 ref={summaryRef} tabIndex={-1} dir="auto" className="text-[1.2em] font-bold tracking-tight text-foreground [overflow-wrap:anywhere]">
           {detail.summary}
         </h2>
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
@@ -225,6 +226,7 @@ function FeedbackInboxDetail({ id, search, drafts, updateDraft }: {
           version={detail.version}
           resolved={detail.status === 'resolved'}
           solution={detail.solution}
+          summaryRef={summaryRef}
         />
       )}
 

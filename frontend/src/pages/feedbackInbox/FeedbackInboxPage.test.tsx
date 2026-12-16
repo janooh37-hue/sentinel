@@ -575,6 +575,7 @@ it('preserves a first solution for copying when the submitter reopens mid-draft'
   expect(editor.getByRole('button', { name: 'Publish solution' })).toBeDisabled()
   await user.click(editor.getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('region', { name: 'FAQ solution' })).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('heading', { name: SUMMARY })).toHaveFocus())
 })
 
 it.each(['refresh before save', 'conflict on save'])('keeps a stale draft from replacing newer wording: %s', async (race) => {

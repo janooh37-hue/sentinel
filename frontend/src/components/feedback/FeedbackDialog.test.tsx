@@ -182,6 +182,23 @@ describe('Feedback form', () => {
     expect(screen.queryByText(fix.answer_en)).not.toBeInTheDocument()
   })
 
+  it('keeps an exact answer when a published question adds a device qualifier', async () => {
+    const mobile = {
+      id: 96, kind: 'help_question' as const,
+      question_ar: 'كيف أفعّل الإشعارات على هاتفي؟', answer_ar: 'افتح إعدادات الهاتف.',
+      question_en: 'How can I enable notifications on my phone?', answer_en: 'Open phone settings.',
+    }
+    vi.mocked(feedbackApi.solutions).mockResolvedValue([mobile])
+    renderHost('/')
+    act(() => openFeedbackForm('help_question'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.browse') }))
+    await screen.findByText(mobile.question_en)
+    await userEvent.type(screen.getByRole('searchbox'), 'enable notifications')
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
+    expect(screen.getByText(i18n.t('feedback.faq.alerts.a'))).toBeVisible()
+    expect(screen.queryByText(mobile.answer_en)).not.toBeInTheDocument()
+  })
+
   it('keeps both exact answers when a reviewed question matches a built-in example', async () => {
     const answer = {
       id: 95, kind: 'help_question' as const,

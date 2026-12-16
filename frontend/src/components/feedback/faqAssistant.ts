@@ -69,8 +69,8 @@ export function suggestAnswers<T extends { topic?: Topic; question: string; alte
       first = score
     } else second = Math.max(second, score)
   }
-  // A reviewed solution can match the very same question as a built-in
-  // example. Show both instead of treating the duplicate as no answer.
-  if (exact.length > 1) return exact
+  // A more specific question must not suppress an exact match. Use the
+  // ambiguity margin only when all matches are approximate.
+  if (exact.length) return exact
   return best && first >= 0.6 && first - second >= 0.22 ? [best] : []
 }
