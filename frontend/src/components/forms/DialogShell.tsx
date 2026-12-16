@@ -49,6 +49,7 @@ interface ShellProps {
   busy?: boolean
   returnFocusRef?: React.RefObject<HTMLElement | null>
   onOpenAutoFocus?: React.ComponentPropsWithoutRef<typeof DialogContent>['onOpenAutoFocus']
+  onPointerDownOutside?: React.ComponentPropsWithoutRef<typeof DialogContent>['onPointerDownOutside']
 }
 
 export function DialogShell({
@@ -61,11 +62,12 @@ export function DialogShell({
   busy = false,
   returnFocusRef,
   onOpenAutoFocus,
+  onPointerDownOutside,
 }: ShellProps): React.JSX.Element {
   const { viewportHeight, keyboardOffset, offsetTop } = useVisualViewportInset(open)
   const isMobile = useIsMobile()
   // Safari can pan the entire keyboard gap above the viewport (bottom inset = 0).
-  const visibleHeight = keyboardOffset > 0 || offsetTop > 0 ? viewportHeight : null
+  const visibleHeight = isMobile && (keyboardOffset >= 1 || offsetTop > 0) ? viewportHeight : null
   return (
     <DialogRoot
       open={open}
@@ -76,11 +78,13 @@ export function DialogShell({
     >
       <DialogContent
         keyboardPosition={isMobile ? 'none' : 'center'}
-        style={isMobile && visibleHeight !== null ? {
+        style={visibleHeight !== null ? {
           top: 'auto', bottom: keyboardOffset, maxHeight: visibleHeight - 16,
         } : undefined}
         returnFocusRef={returnFocusRef}
         onOpenAutoFocus={onOpenAutoFocus}
+        onPointerDownOutside={onPointerDownOutside}
+        hideClose={busy}
         className={cn(
           'bottom-sheet w-full inset-x-0 bottom-0 top-auto max-h-[92dvh] max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl transition-none',
           'md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[88dvh] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl',

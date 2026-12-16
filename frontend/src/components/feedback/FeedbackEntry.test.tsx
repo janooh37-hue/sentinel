@@ -139,7 +139,7 @@ describe.each(ROLES)('Help & feedback for $label', ({ scoped_role }) => {
     await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.entry.helpQuestion') }))
     expect(screen.getByRole('textbox', { name: /Summary/ })).toHaveAttribute('placeholder', i18n.t('feedback.form.summaryExample_help_question'))
     await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.browse') }))
-    await userEvent.type(await screen.findByRole('searchbox'), 'كيف أرسل كتاب إلى زميل')
+    await userEvent.type(await screen.findByRole('searchbox'), 'كيف يمكنني إرسال كتاب موجّه؟')
     await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
     const answer = screen.queryByText(i18n.t('feedback.faq.send.a'))
     if (scoped_role) {

@@ -2,7 +2,7 @@
 // languages; the caller always presents the approved answer in the UI language.
 const examples = {
   records: ['find a letter', 'look up a reference number', 'missing document', 'search records', 'وين الكتاب', 'البحث برقم المرجع', 'ابحث عن معاملة', 'مستند مفقود'],
-  send: ['send a letter', 'send a directed letter', 'forward a document', 'share a record with a colleague', 'ارسل كتاب', 'ارسل كتاب الى زميل', 'ارسل كتابا موجها', 'تحويل المعاملة لزميل', 'ارسال مستند', 'مشاركة معاملة'],
+  send: ['send a letter', 'send a directed letter', 'forward a document', 'share a record with a colleague', 'ارسل كتاب', 'ارسل كتاب الى زميل', 'ارسل كتابا موجها', 'ارسال كتاب موجه', 'تحويل المعاملة لزميل', 'ارسال مستند', 'مشاركة معاملة'],
   lock: ['auto lock', 'screen locks too soon', 'idle timer', 'change lock timeout', 'قفل الشاشة', 'الشاشة تقفل بسرعة', 'وقت القفل', 'مدة الخمول'],
   alerts: ['enable notifications', 'turn on notifications', 'enable push alerts', 'not getting alerts', 'تفعيل الاشعارات', 'افعل الاشعارات', 'تفعيل التنبيهات', 'ما توصلني تنبيهات'],
   images: ['attach a screenshot', 'include a photo', 'add pictures', 'upload an image', 'ارفق صورة', 'اضيف صورة', 'اضافة صور', 'رفع لقطة شاشة', 'سكرين شوت', 'اضيف سكرين شوت'],
@@ -20,7 +20,7 @@ export function normalizeFaq(text: string): string {
     .replace(/ة/g, 'ه')
 }
 
-const filler = new Set('how can could would should i a an the is to it my do you where please with on in me what when why and كيف ممكن وين اين هل ابغي اريد عن من في الي علي'.split(' '))
+const filler = new Set('how can could would should i a an the is to it my do you where please with on in me what when why and كيف ممكن يمكن يمكنني استطيع اقدر وين اين هل ابغي اريد عن من في الي علي'.split(' '))
 
 export function faqWords(text: string): string[] {
   const terms = normalizeFaq(text).match(/[\p{L}\p{N}]+/gu) ?? []
