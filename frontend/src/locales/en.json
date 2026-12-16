@@ -10622,7 +10622,6 @@
     "inbox": {
       "statusWaitingForSubmitter": "Waiting for the Submitter's reply",
       "title": "Feedback inbox",
-      "eyebrow": "App feedback",
       "total_one": "{{count}} submission",
       "total_other": "{{count}} submissions",
       "filters": {
@@ -10717,7 +10716,6 @@
         "empty": "No Engineering brief links yet",
         "issueNumber": "Issue number",
         "url": "GitHub link",
-        "urlInvalid": "Enter a link that starts with",
         "add": "Add link",
         "open": "Open issue {{number}} on GitHub",
         "remove": "Remove the link to issue {{number}}",

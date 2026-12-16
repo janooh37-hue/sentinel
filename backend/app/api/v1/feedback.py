@@ -201,7 +201,7 @@ def delete_reply(
 ) -> Response:
     reply = db.get(FeedbackSavedReply, reply_id)
     if reply is None:
-        raise NotFoundError("FEEDBACK_REPLY_NOT_FOUND", "Saved reply not found.")
+        raise NotFoundError("FEEDBACK_SAVED_REPLY_NOT_FOUND", "Saved reply not found.")
     db.delete(reply)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
