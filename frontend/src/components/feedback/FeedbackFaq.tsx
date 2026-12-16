@@ -4,17 +4,22 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useAuth } from '@/lib/authContext'
+import { scopedRoleOf } from '@/lib/scopedRole'
+import { useCapabilities } from '@/lib/useCapabilities'
 
 import { faqWords, normalizeFaq, suggestAnswer } from './faqAssistant'
 
 const topics = ['records', 'send', 'lock', 'alerts', 'images', 'reply', 'reopen'] as const
 
-export function FeedbackFaq({ search, onSearch, recordHelp }: {
+export function FeedbackFaq({ search, onSearch }: {
   search: string
   onSearch: (value: string) => void
-  recordHelp: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
+  const { user } = useAuth()
+  const { has } = useCapabilities()
+  const recordHelp = !!user && !scopedRoleOf(user) && has('books.view')
   const [assisting, setAssisting] = useState(false)
   const words = faqWords(search).map((word) => word.length > 3 ? word.replace(/ه$/, '') : word)
   const entries = topics

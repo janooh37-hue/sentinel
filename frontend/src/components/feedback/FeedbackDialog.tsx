@@ -40,7 +40,8 @@ interface FeedbackDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   initialKind: FeedbackKind
-  recordHelp?: boolean
+  /** The standalone FAQ and the crash screen don't need another FAQ panel. */
+  allowFaq?: boolean
   /** The current location's pathname; only its route pattern is sent. */
   pathname: string
   crashReportId?: string | null
@@ -58,7 +59,7 @@ export function FeedbackDialog({
   open,
   onOpenChange,
   initialKind,
-  recordHelp = false,
+  allowFaq = false,
   pathname,
   crashReportId = null,
   errorMessage = null,
@@ -216,9 +217,9 @@ export function FeedbackDialog({
             </div>
           </fieldset>
 
-          {browsing && <FeedbackFaq search={search} onSearch={setSearch} recordHelp={recordHelp} />}
+          {browsing && <FeedbackFaq search={search} onSearch={setSearch} />}
           <div className={browsing ? 'hidden' : 'contents'}>
-          {kind === 'help_question' && !browsing && (
+          {allowFaq && kind === 'help_question' && !browsing && (
             <button ref={backLink} type="button" disabled={sending} className="inline-flex min-h-11 items-center gap-2 self-start rounded-md bg-primary-soft px-3 text-sm font-medium text-primary-text" onClick={() => switchPanel(true)}>
               {t('feedback.faq.browse')}
             </button>

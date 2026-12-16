@@ -7,7 +7,7 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, CircleAlert, CircleHelp, LifeBuoy, Lightbulb, MessagesSquare } from 'lucide-react'
+import { ChevronDown, CircleAlert, CircleHelp, LifeBuoy, Lightbulb, MessagesSquare, Search } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 import type { FeedbackKind } from '@/lib/feedback'
@@ -78,6 +78,19 @@ export function FeedbackEntry({
       </button>
       {expanded && (
         <ul id={listId} className="flex flex-col">
+          <li>
+            <button
+              type="button"
+              className={subRow}
+              onClick={() => {
+                onDone()
+                navigate('/feedback/faq')
+              }}
+            >
+              <Search className={ICON[variant]} strokeWidth={1.7} aria-hidden />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t('feedback.faq.title')}</span>
+            </button>
+          </li>
           {FORM_ENTRIES.map(({ kind, labelKey, Icon }) => (
             <li key={kind}>
               <button

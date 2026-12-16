@@ -150,6 +150,14 @@ describe.each(ROLES)('Help & feedback for $label', ({ scoped_role }) => {
     }
   })
 
+  it('opens a standalone FAQ from the phone drawer without opening a submission', async () => {
+    renderWith(<NavDrawer open onOpenChange={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.entry.title') }))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.title') }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/feedback/faq')
+    expect(screen.queryByRole('textbox', { name: /Summary/ })).not.toBeInTheDocument()
+  })
+
   it('opens My feedback from the nav drawer', async () => {
     const onOpenChange = vi.fn()
     renderWith(<NavDrawer open onOpenChange={onOpenChange} />)
