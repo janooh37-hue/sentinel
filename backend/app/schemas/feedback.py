@@ -23,12 +23,15 @@ from app.core.feedback import (
     BODY_MAX,
     ERROR_MESSAGE_MAX,
     PATH_MAX,
+    SOLUTION_ANSWER_MAX,
+    SOLUTION_QUESTION_MAX,
     SUMMARY_MAX,
     ClosureReason,
     FeedbackCategory,
     FeedbackEventKind,
     FeedbackKind,
     FeedbackPriority,
+    FeedbackSolutionKind,
     FeedbackStatus,
     is_in_app_path,
 )
@@ -48,6 +51,21 @@ Version = Annotated[int, Field(ge=1)]
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+_SolutionQuestion = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=SOLUTION_QUESTION_MAX)
+]
+_SolutionAnswer = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=SOLUTION_ANSWER_MAX)
+]
+
+
+class _FeedbackSolutionText(ORMBase):
+    question_en: _SolutionQuestion
+    question_ar: _SolutionQuestion
+    answer_en: _SolutionAnswer
+    answer_ar: _SolutionAnswer
 
 
 # ─── Requests ──────────────────────────────────────────────────────────────────
@@ -114,6 +132,17 @@ class FeedbackOwnerMessageCreate(_Strict):
 
 class FeedbackVersion(_Strict):
     version: Version
+
+
+class FeedbackSolutionPublish(_FeedbackSolutionText, FeedbackVersion):
+    confirmed: Literal[True]
+
+    @field_validator("confirmed", mode="before")
+    @classmethod
+    def _require_confirmation(cls, value: object) -> Literal[True]:
+        if value is not True:
+            raise ValueError("Confirmation must be true")
+        return value
 
 
 class FeedbackTarget(FeedbackVersion):
@@ -204,6 +233,11 @@ class FeedbackMineDetail(FeedbackMineItem):
     can_reopen: bool
 
 
+class FeedbackSolutionRead(_FeedbackSolutionText):
+    id: int
+    kind: FeedbackSolutionKind
+
+
 # ─── Owner (Feedback inbox) responses ──────────────────────────────────────────
 
 
@@ -284,6 +318,10 @@ class FeedbackBriefRead(ORMBase):
     created_at: datetime
 
 
+class FeedbackSolutionOwnerRead(_FeedbackSolutionText):
+    published: bool
+
+
 class FeedbackInboxDetail(FeedbackInboxItem):
     images: list[str]
     body: str
@@ -291,3 +329,4 @@ class FeedbackInboxDetail(FeedbackInboxItem):
     events: list[FeedbackInboxEvent]
     related: list[FeedbackRelatedRead]
     briefs: list[FeedbackBriefRead]
+    solution: FeedbackSolutionOwnerRead | None = None

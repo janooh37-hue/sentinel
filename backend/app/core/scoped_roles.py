@@ -55,6 +55,9 @@ FEEDBACK_SUBMITTER_ROUTES: Final[frozenset[RouteKey]] = frozenset(
     }
 )
 
+# Anonymized general advice is available to every signed-in user.
+_FEEDBACK_SOLUTIONS_ROUTE: Final[RouteKey] = ("GET", "/api/v1/feedback/solutions")
+
 #: The complete authenticated-route surface for ``inmate_reporter`` — a fixed
 #: allowlist, not a capability policy: capability filtering alone does not
 #: close self-signature, dashboard summary, manager lists, permission
@@ -98,6 +101,7 @@ INMATE_REPORTER_ALLOWED_ROUTES: Final[frozenset[RouteKey]] = frozenset(
         # Device registration only. Delivery is limited to App feedback.
         *_PUSH_DEVICE_ROUTES,
         *FEEDBACK_SUBMITTER_ROUTES,
+        _FEEDBACK_SOLUTIONS_ROUTE,
     }
 )
 
@@ -144,8 +148,9 @@ SCOPED_SHARED_ROUTES: Final[frozenset[RouteKey]] = frozenset(
         # Opening one decision marks it seen: own markers only, read-checked.
         ("POST", "/api/v1/books/{book_id}/seen"),
         *_PUSH_DEVICE_ROUTES,
-        # App feedback: own Feedback submissions only; foreign ids are 404 in the handler.
+        # Own Feedback submissions and published general advice.
         *FEEDBACK_SUBMITTER_ROUTES,
+        _FEEDBACK_SOLUTIONS_ROUTE,
     }
 )
 

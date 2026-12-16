@@ -4,10 +4,12 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 from app.db.base import Base
+from app.db.models import FeedbackSolution, FeedbackSubmission, User
 
 ROOT = Path(__file__).resolve().parents[2]
 REVISION = "0132_feedback"
@@ -21,7 +23,7 @@ TABLES = (
 )
 
 
-def _shape(engine: Engine) -> dict[str, object]:
+def _shape(engine: Engine, tables: tuple[str, ...] = TABLES) -> dict[str, object]:
     inspector = inspect(engine)
     return {
         table: (
@@ -45,7 +47,7 @@ def _shape(engine: Engine) -> dict[str, object]:
             # AUTOINCREMENT keeps ids, and so FB- refs, from ever being reused.
             "AUTOINCREMENT" in _ddl(engine, table),
         )
-        for table in TABLES
+        for table in tables
     }
 
 
@@ -75,6 +77,66 @@ def test_feedback_migration_matches_models_and_downgrades(tmp_path: Path) -> Non
         assert set(TABLES).isdisjoint(inspect(migrated).get_table_names())
         command.upgrade(config, REVISION)
         assert set(TABLES) <= set(inspect(migrated).get_table_names())
+    finally:
+        migrated.dispose()
+        declared.dispose()
+
+
+def test_solution_migration_does_not_publish_or_remove_existing_feedback(tmp_path: Path) -> None:
+    url = f"sqlite:///{(tmp_path / 'feedback.db').as_posix()}"
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", url)
+    solutions_revision = "0133_feedback_solutions"
+    command.upgrade(config, REVISION)
+    migrated = create_engine(url)
+    declared = create_engine("sqlite://")
+    try:
+        with Session(migrated) as db:
+            submitter = User(email="employee@example.test", password_hash="x")
+            db.add(submitter)
+            db.flush()
+            submission = FeedbackSubmission(
+                submitter_user_id=submitter.id,
+                kind="help_question",
+                summary="Private title",
+                body="Private message",
+                status="resolved",
+                route_pattern="/leaves",
+                ui_language="en",
+            )
+            db.add(submission)
+            db.commit()
+            sid = submission.id
+
+        command.upgrade(config, solutions_revision)
+        table = FeedbackSolution.__tablename__
+        Base.metadata.create_all(declared, tables=[FeedbackSolution.__table__])
+        assert _shape(migrated, (table,)) == _shape(declared, (table,))
+        with Session(migrated) as db:
+            assert db.scalars(select(FeedbackSolution)).all() == []
+            db.add(
+                FeedbackSolution(
+                    id=2**52,
+                    submission_id=sid,
+                    question_en="A general question?",
+                    question_ar="سؤال عام؟",
+                    answer_en="A general answer.",
+                    answer_ar="إجابة عامة.",
+                    published=True,
+                )
+            )
+            db.commit()
+
+        command.downgrade(config, REVISION)
+        assert not inspect(migrated).has_table(table)
+        with Session(migrated) as db:
+            original = db.get(FeedbackSubmission, sid)
+            assert original is not None
+            assert (original.body, original.status) == ("Private message", "resolved")
+
+        command.upgrade(config, solutions_revision)
+        with Session(migrated) as db:
+            assert db.scalars(select(FeedbackSolution)).all() == []
     finally:
         migrated.dispose()
         declared.dispose()

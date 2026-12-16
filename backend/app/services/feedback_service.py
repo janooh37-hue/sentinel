@@ -14,10 +14,11 @@ import re
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from secrets import randbits
 from typing import Literal, cast
 
 from fastapi import BackgroundTasks
-from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, ConflictError
@@ -25,6 +26,7 @@ from app.core import git_info
 from app.core.clock import utcnow
 from app.core.feedback import (
     FEEDBACK_MANAGE_CAP,
+    FEEDBACK_SOLUTION_KINDS,
     OWNER_CLOSURE_REASONS,
     PATH_MAX,
     REOPEN_FROM,
@@ -42,6 +44,7 @@ from app.db.models import (
     FeedbackBrief,
     FeedbackEvent,
     FeedbackRelation,
+    FeedbackSolution,
     FeedbackSubmission,
     User,
 )
@@ -62,6 +65,9 @@ from app.schemas.feedback import (
     FeedbackOverview,
     FeedbackOwnerMessageCreate,
     FeedbackRelatedRead,
+    FeedbackSolutionOwnerRead,
+    FeedbackSolutionPublish,
+    FeedbackSolutionRead,
     FeedbackStatusChange,
     FeedbackTriage,
 )
@@ -231,30 +237,41 @@ def _message_request(
 
 def _set_status(
     db: Session,
-    row: FeedbackSubmission,
+    rows: Collection[FeedbackSubmission],
     status: str,
     closure_reason: str | None,
     actor: User,
     now: datetime,
 ) -> None:
-    db.add(
-        FeedbackEvent(
-            submission_id=row.id,
-            kind="status_change",
-            actor_user_id=actor.id,
-            from_status=row.status,
-            to_status=status,
-            closure_reason=closure_reason,
-            created_at=now,
+    # Update publication in the same transaction for both owner and submitter transitions.
+    if status != "resolved" and (leaving := [row.id for row in rows if row.status == "resolved"]):
+        db.execute(
+            update(FeedbackSolution)
+            .where(
+                FeedbackSolution.submission_id.in_(leaving), FeedbackSolution.published.is_(True)
+            )
+            .values(published=False)
         )
-    )
-    row.status = status
-    row.closure_reason = closure_reason
-    row.confirmed_at = None
-    if status in REOPEN_FROM or status == "waiting_for_reply":
-        row.waiting_since = None
-    elif status == "received" and row.waiting_since is None:
-        row.waiting_since = now
+
+    for row in rows:
+        db.add(
+            FeedbackEvent(
+                submission_id=row.id,
+                kind="status_change",
+                actor_user_id=actor.id,
+                from_status=row.status,
+                to_status=status,
+                closure_reason=closure_reason,
+                created_at=now,
+            )
+        )
+        row.status = status
+        row.closure_reason = closure_reason
+        row.confirmed_at = None
+        if status in REOPEN_FROM or status == "waiting_for_reply":
+            row.waiting_since = None
+        elif status == "received" and row.waiting_since is None:
+            row.waiting_since = now
 
 
 def _unread_activity(now: datetime, seen: datetime | None) -> datetime:
@@ -424,7 +441,7 @@ def _message_mine(
                         "FEEDBACK_CANNOT_REOPEN",
                         "Only resolved or closed feedback can be reopened.",
                     )
-                _set_status(db, row, "received", None, user, now)
+                _set_status(db, (row,), "received", None, user, now)
             elif row.status in REOPEN_FROM:
                 raise ConflictError(
                     "FEEDBACK_NOT_OPEN",
@@ -441,7 +458,7 @@ def _message_mine(
                 request_hash=request_hash,
             )
             if row.status == "waiting_for_reply":
-                _set_status(db, row, "received", None, user, now)
+                _set_status(db, (row,), "received", None, user, now)
             row.activity_at = now
             row.owner_activity_at = _unread_activity(now, row.owner_seen_at)
             if row.waiting_since is None:
@@ -464,7 +481,7 @@ def withdraw_mine(
                 "Only feedback that is received, waiting for your reply or planned can be withdrawn.",
             )
         now = utcnow()
-        _set_status(db, row, "closed", SUBMITTER_CLOSURE_REASON, user, now)
+        _set_status(db, (row,), "closed", SUBMITTER_CLOSURE_REASON, user, now)
         row.activity_at = now
         row.version += 1
     feedback_notify.notify_owners(db, row, "withdraw", actor=user, tasks=tasks)
@@ -543,6 +560,24 @@ def _by_submitter(row: FeedbackSubmission, event: FeedbackEvent) -> bool:
     if event.kind == "submitter":
         return True
     return event.kind == "status_change" and event.actor_user_id == row.submitter_user_id
+
+
+def list_solutions(db: Session) -> list[FeedbackSolutionRead]:
+    """Project only the FAQ fields; never load the private submission text or metadata."""
+    rows = db.execute(
+        select(
+            FeedbackSolution.id,
+            _S.kind,
+            FeedbackSolution.question_en,
+            FeedbackSolution.question_ar,
+            FeedbackSolution.answer_en,
+            FeedbackSolution.answer_ar,
+        )
+        .join(_S, _S.id == FeedbackSolution.submission_id)
+        .where(FeedbackSolution.published.is_(True), _S.status == "resolved")
+        .order_by(FeedbackSolution.id)
+    ).mappings()
+    return [FeedbackSolutionRead.model_validate(row) for row in rows]
 
 
 # ─── Owner (Feedback inbox) ────────────────────────────────────────────────────
@@ -651,7 +686,17 @@ def _inbox_item(
     )
 
 
-def inbox_detail(db: Session, row: FeedbackSubmission) -> FeedbackInboxDetail:
+def _find_solution(db: Session, submission_id: int) -> FeedbackSolution | None:
+    return db.scalar(
+        select(FeedbackSolution)
+        .where(FeedbackSolution.submission_id == submission_id)
+        .execution_options(populate_existing=True)
+    )
+
+
+def inbox_detail(
+    db: Session, row: FeedbackSubmission, *, solution: FeedbackSolution | None = None
+) -> FeedbackInboxDetail:
     events = db.scalars(
         select(FeedbackEvent)
         .where(FeedbackEvent.submission_id == row.id)
@@ -673,6 +718,8 @@ def inbox_detail(db: Session, row: FeedbackSubmission) -> FeedbackInboxDetail:
         .where(FeedbackBrief.submission_id == row.id)
         .order_by(FeedbackBrief.id)
     ).all()
+    if solution is None:
+        solution = _find_solution(db, row.id)
     return FeedbackInboxDetail(
         **_inbox_item(row, names, names_ar).model_dump(),
         body=row.body,
@@ -715,11 +762,63 @@ def inbox_detail(db: Session, row: FeedbackSubmission) -> FeedbackInboxDetail:
             for other in related
         ],
         briefs=[FeedbackBriefRead.model_validate(brief) for brief in briefs],
+        solution=FeedbackSolutionOwnerRead.model_validate(solution)
+        if solution is not None
+        else None,
     )
 
 
 def get_inbox(db: Session, submission_id: int) -> FeedbackInboxDetail:
     return inbox_detail(db, _any(db, submission_id))
+
+
+def _solution_id(db: Session) -> int:
+    # Opaque, with no sequence shared with submissions, and exactly representable in JS.
+    # The write transaction serializes checking the id and inserting the new row.
+    while True:
+        candidate = (1 << 52) | randbits(52)
+        if db.get(FeedbackSolution, candidate) is None:
+            return candidate
+
+
+def publish_solution(
+    db: Session, submission_id: int, data: FeedbackSolutionPublish
+) -> FeedbackInboxDetail:
+    with _write(db):
+        row = _any(db, submission_id)
+        _require_version(row, data.version)
+        if row.status != "resolved" or row.kind not in FEEDBACK_SOLUTION_KINDS:
+            raise ConflictError(
+                "FEEDBACK_SOLUTION_INELIGIBLE",
+                "Only resolved Problems and Help questions can be published.",
+            )
+
+        solution = _find_solution(db, submission_id)
+        if solution is None:
+            solution = FeedbackSolution(id=_solution_id(db), submission_id=submission_id)
+            db.add(solution)
+        solution.question_en = data.question_en
+        solution.question_ar = data.question_ar
+        solution.answer_en = data.answer_en
+        solution.answer_ar = data.answer_ar
+        solution.published = True
+        row.version += 1
+    return inbox_detail(db, row, solution=solution)
+
+
+def unpublish_solution(db: Session, submission_id: int, version: int) -> FeedbackInboxDetail:
+    with _write(db):
+        row = _any(db, submission_id)
+        _require_version(row, version)
+        solution = _find_solution(db, submission_id)
+        if solution is None or not solution.published:
+            raise ConflictError(
+                "FEEDBACK_SOLUTION_NOT_PUBLISHED", "This solution is not published."
+            )
+
+        solution.published = False
+        row.version += 1
+    return inbox_detail(db, row, solution=solution)
 
 
 def owner_message(
@@ -814,8 +913,8 @@ def owner_status(
         if not changed:
             raise ConflictError("FEEDBACK_STATUS_UNCHANGED", "The status is already set.")
         now = utcnow()
+        _set_status(db, changed, data.status, reason, actor, now)
         for target in changed:
-            _set_status(db, target, data.status, reason, actor, now)
             _owner_update(target, actor, now)
     if data.status in SUBMITTER_PUSH_STATUSES:
         for target in changed:
