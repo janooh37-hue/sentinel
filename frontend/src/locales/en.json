@@ -10542,6 +10542,8 @@
       },
       "errors": {
         "FEEDBACK_VERSION_CONFLICT": "A submission changed. Review the latest details and try again.",
+        "FEEDBACK_SOLUTION_INELIGIBLE": "Only resolved problems and help questions can have published solutions.",
+        "FEEDBACK_SOLUTION_NOT_PUBLISHED": "This solution is no longer published.",
         "FEEDBACK_REQUEST_CONFLICT": "This message no longer matches your earlier send attempt. Edit the message and try again.",
         "FEEDBACK_INVALID_RELATED_TARGETS": "The related submissions changed. Review your selection and try again.",
         "FEEDBACK_SAVED_REPLY_NOT_FOUND": "This saved reply no longer exists."
@@ -10618,6 +10620,42 @@
       "not_planned": "Not planned",
       "not_about_the_app": "Not about the app",
       "withdrawn": "Withdrawn"
+    },
+    "publication": {
+      "title": "FAQ solution",
+      "status": {
+        "notPublished": "Not published",
+        "published": "Published",
+        "unpublished": "Unpublished"
+      },
+      "visibility": {
+        "notPublished": "Write a general answer for the FAQs. The original submission stays private.",
+        "published": "Visible in the FAQs to everyone who can sign in.",
+        "unpublished": "Hidden from the FAQs. The last saved text is kept here."
+      },
+      "resolveFirst": "Resolve this submission before publishing the solution again.",
+      "write": "Write solution",
+      "edit": "Edit solution",
+      "editorHint": "Only the question and answer below will be shared. Keep both versions general; leave out names, reference numbers and other private details.",
+      "limits": "All fields are required. Questions: up to {{question}} characters. Answers: up to {{answer}} characters.",
+      "fields": {
+        "question_en": "English question",
+        "question_ar": "Arabic question",
+        "answer_en": "English answer",
+        "answer_ar": "Arabic answer"
+      },
+      "audience": "Everyone who can sign in can read both versions in the FAQs.",
+      "confirm": "I confirm that both versions contain only general advice and no identifying details.",
+      "publish": "Publish solution",
+      "save": "Publish changes",
+      "publishing": "Publishing…",
+      "publishSuccess": "Solution published in the FAQs.",
+      "unpublish": "Unpublish solution",
+      "unpublishing": "Unpublishing…",
+      "unpublishTitle": "Unpublish this solution?",
+      "unpublishHint": "This removes the solution from the FAQs for all signed-in users. The text is kept here so you can publish it again.",
+      "unpublishSuccess": "Solution removed from the FAQs.",
+      "stale": "This submission changed while you were editing. Your draft has not been published. Copy any edits you want to keep, then close and reopen the editor to review the latest version."
     },
     "inbox": {
       "statusWaitingForSubmitter": "Waiting for the Submitter's reply",

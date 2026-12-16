@@ -1,33 +1,42 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/lib/api'
 import { copyToClipboard } from '@/lib/clipboard'
-import { feedbackApi, type FeedbackInboxDetail, type FeedbackInboxEvent, type FeedbackInboxItem, type FeedbackSavedReply } from '@/lib/feedback'
+import { FEEDBACK_SOLUTIONS_KEY, feedbackApi, type FeedbackInboxDetail, type FeedbackInboxEvent, type FeedbackInboxItem, type FeedbackSavedReply } from '@/lib/feedback'
+import type * as FeedbackModule from '@/lib/feedback'
 import i18n from '@/lib/i18n'
 import { FeedbackInboxPage } from './FeedbackInboxPage'
+import { inboxDetailKey } from './inboxModel'
 
-vi.mock('@/lib/feedback', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  feedbackApi: {
-    listInbox: vi.fn(),
-    getInbox: vi.fn(),
-    seen: vi.fn().mockResolvedValue(undefined),
-    triage: vi.fn(),
-    savedReplies: vi.fn(),
-    addSavedReply: vi.fn(),
-    deleteSavedReply: vi.fn(),
-    postInboxMessage: vi.fn(),
-    setInboxStatus: vi.fn(),
-    linkRelated: vi.fn(),
-    unlinkRelated: vi.fn(),
-    addBrief: vi.fn(),
-    removeBrief: vi.fn(),
-  },
-}))
+vi.mock('@/lib/feedback', async (importOriginal) => {
+  const original = await importOriginal<typeof FeedbackModule>()
+  return {
+    ...original,
+    FEEDBACK_SOLUTIONS_KEY: original.FEEDBACK_SOLUTIONS_KEY ?? ['feedback', 'solutions'],
+    feedbackApi: {
+      listInbox: vi.fn(),
+      getInbox: vi.fn(),
+      seen: vi.fn().mockResolvedValue(undefined),
+      triage: vi.fn(),
+      savedReplies: vi.fn(),
+      addSavedReply: vi.fn(),
+      deleteSavedReply: vi.fn(),
+      postInboxMessage: vi.fn(),
+      setInboxStatus: vi.fn(),
+      linkRelated: vi.fn(),
+      unlinkRelated: vi.fn(),
+      addBrief: vi.fn(),
+      removeBrief: vi.fn(),
+      publishSolution: vi.fn(),
+      unpublishSolution: vi.fn(),
+      solutions: vi.fn(),
+    },
+  }
+})
 vi.mock('@/lib/clipboard', () => ({ copyToClipboard: vi.fn().mockResolvedValue(true) }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -112,6 +121,20 @@ const detail: FeedbackInboxDetail = {
   ],
 }
 
+const solutionText = {
+  question_en: 'How do I clear filters?',
+  question_ar: 'كيف أزيل عوامل التصفية؟',
+  answer_en: 'Choose Clear filters.',
+  answer_ar: 'اختر مسح عوامل التصفية.',
+}
+
+function simulateCompactViewport() {
+  const original = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((media) => ({
+    ...original(media), matches: media === '(width < 48rem)',
+  }))
+}
+
 function renderInbox(path = '/feedback-inbox/7') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -123,6 +146,7 @@ function renderInbox(path = '/feedback-inbox/7') {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 beforeEach(async () => {
@@ -326,10 +350,7 @@ it('makes queue overview buckets actionable and pages through filtered results',
 })
 
 it('returns from the phone pane to the same filtered page, scroll and focused row', async () => {
-  const original = window.matchMedia
-  vi.spyOn(window, 'matchMedia').mockImplementation((media) => ({
-    ...original(media), matches: media === '(width < 48rem)',
-  }))
+  simulateCompactViewport()
   vi.mocked(feedbackApi.listInbox).mockResolvedValue({ items: [item(7)], total: 31, overview })
   renderInbox('/feedback-inbox?category=leave&page=2')
   const row = await screen.findByRole('link', { name: /FB-0007/ })
@@ -449,4 +470,156 @@ it('changes category and priority with the submission version', async () => {
   await userEvent.selectOptions(within(triage).getByLabelText('Priority'), 'urgent')
   await userEvent.click(within(triage).getByRole('button', { name: 'Save category and priority' }))
   await waitFor(() => expect(feedbackApi.triage).toHaveBeenCalledWith(7, { category: 'leave', priority: 'urgent', version: 1 }))
+})
+
+it.each([
+  { kind: 'problem', compact: false },
+  { kind: 'help_question', compact: true },
+] as const)('publishes a newly written bilingual solution for a resolved $kind', async ({ kind, compact }) => {
+  const user = userEvent.setup()
+  if (compact) simulateCompactViewport()
+  const resolved: FeedbackInboxDetail = { ...detail, kind, status: 'resolved', version: 7 }
+  vi.mocked(feedbackApi.getInbox).mockResolvedValue(resolved)
+  vi.mocked(feedbackApi.publishSolution).mockResolvedValue({
+    ...resolved, version: 8, solution: { ...solutionText, published: true },
+  })
+
+  renderInbox(compact ? '/feedback-inbox' : undefined)
+  if (compact) await user.click(await screen.findByRole('link', { name: /FB-0007/ }))
+  await user.click(await screen.findByRole('button', { name: 'Write solution' }))
+  const editor = within(await screen.findByRole('dialog'))
+  const save = editor.getByRole('button', { name: 'Publish solution' })
+  const confirmation = editor.getByRole('checkbox', { name: /only general advice/ })
+  const fields = [
+    [editor.getByLabelText('English question'), solutionText.question_en, 'ltr'],
+    [editor.getByLabelText('English answer'), solutionText.answer_en, 'ltr'],
+    [editor.getByLabelText('Arabic question'), solutionText.question_ar, 'rtl'],
+    [editor.getByLabelText('Arabic answer'), solutionText.answer_ar, 'rtl'],
+  ] as const
+
+  for (const [field, , dir] of fields) {
+    expect(field).toHaveValue('')
+    expect(field).toHaveAttribute('dir', dir)
+  }
+  expect(confirmation).toHaveAccessibleDescription(/everyone who can sign in/i)
+  await user.click(confirmation)
+  expect(save).toBeDisabled()
+  for (const [field, text] of fields) fireEvent.change(field, { target: { value: ` ${text} ` } })
+  expect(confirmation).not.toBeChecked()
+  expect(save).toBeDisabled()
+  expect(feedbackApi.publishSolution).not.toHaveBeenCalled()
+  await user.click(confirmation)
+  await user.click(save)
+
+  expect(await screen.findByText('Published', { exact: true })).toBeVisible()
+  expect(feedbackApi.publishSolution).toHaveBeenCalledExactlyOnceWith(7, { version: 7, ...solutionText, confirmed: true })
+})
+
+it.each([
+  { kind: 'improvement', status: 'resolved' },
+  { kind: 'help_question', status: 'planned' },
+] as const)('does not offer publication for a $status $kind', async (overrides) => {
+  vi.mocked(feedbackApi.getInbox).mockResolvedValue({ ...detail, ...overrides })
+  renderInbox()
+  await screen.findByRole('article', { name: 'FB-0007' })
+  expect(screen.queryByRole('region', { name: 'FAQ solution' })).not.toBeInTheDocument()
+})
+
+it('publishes edits to the saved wording and retains that wording after unpublishing', async () => {
+  const user = userEvent.setup()
+  const resolved: FeedbackInboxDetail = {
+    ...detail, status: 'resolved', version: 2, solution: { ...solutionText, published: true },
+  }
+  const edited = { ...solutionText, answer_en: 'Open the list, then choose Clear filters.' }
+  vi.mocked(feedbackApi.getInbox).mockResolvedValue(resolved)
+  vi.mocked(feedbackApi.publishSolution).mockResolvedValue({
+    ...resolved, version: 3, solution: { ...edited, published: true },
+  })
+  vi.mocked(feedbackApi.unpublishSolution).mockResolvedValue({
+    ...resolved, version: 4, solution: { ...edited, published: false },
+  })
+  renderInbox()
+  await user.click(await screen.findByRole('button', { name: 'Edit solution' }))
+  const editor = within(await screen.findByRole('dialog'))
+  const answer = editor.getByLabelText('English answer')
+  expect(answer).toHaveValue(solutionText.answer_en)
+  fireEvent.change(answer, { target: { value: edited.answer_en } })
+  await user.click(editor.getByRole('checkbox', { name: /only general advice/ }))
+  await user.click(editor.getByRole('button', { name: 'Publish changes' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(feedbackApi.publishSolution).toHaveBeenCalledExactlyOnceWith(7, { version: 2, ...edited, confirmed: true })
+
+  await user.click(await screen.findByRole('button', { name: 'Unpublish solution' }))
+  const confirm = within(await screen.findByRole('dialog', { name: /unpublish/i }))
+  expect(feedbackApi.unpublishSolution).not.toHaveBeenCalled()
+  await user.click(confirm.getByRole('button', { name: 'Unpublish solution' }))
+  expect(await screen.findByText('Unpublished', { exact: true })).toBeVisible()
+  expect(feedbackApi.unpublishSolution).toHaveBeenCalledExactlyOnceWith(7, 3)
+  expect(screen.queryByRole('button', { name: 'Unpublish solution' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Edit solution' }))
+  expect(await screen.findByLabelText('English answer')).toHaveValue(edited.answer_en)
+  expect(screen.getByRole('checkbox', { name: /only general advice/ })).not.toBeChecked()
+})
+
+it.each(['refresh before save', 'conflict on save'])('keeps a stale draft from replacing newer wording: %s', async (race) => {
+  const user = userEvent.setup()
+  const resolved: FeedbackInboxDetail = {
+    ...detail, status: 'resolved', version: 2, solution: { ...solutionText, published: true },
+  }
+  vi.mocked(feedbackApi.getInbox).mockResolvedValue(resolved)
+  const client = renderInbox()
+  await user.click(await screen.findByRole('button', { name: 'Edit solution' }))
+  const editor = within(await screen.findByRole('dialog'))
+  const answer = editor.getByLabelText('English answer')
+  fireEvent.change(answer, { target: { value: 'My edit' } })
+  await user.click(editor.getByRole('checkbox', { name: /only general advice/ }))
+  const save = editor.getByRole('button', { name: 'Publish changes' })
+
+  vi.mocked(feedbackApi.getInbox).mockResolvedValue({
+    ...resolved, version: 3, solution: { ...solutionText, answer_en: 'Another manager’s edit', published: true },
+  })
+  if (race === 'refresh before save') {
+    await act(async () => { await client.refetchQueries({ queryKey: inboxDetailKey(7) }) })
+  } else {
+    vi.mocked(feedbackApi.publishSolution).mockRejectedValueOnce(new ApiError(409, 'FEEDBACK_VERSION_CONFLICT', 'changed'))
+    await user.click(save)
+  }
+
+  expect(await editor.findByRole('alert')).toHaveTextContent(/changed while you were editing/i)
+  expect(answer).toHaveValue('My edit')
+  expect(save).toBeDisabled()
+  await user.click(save)
+  if (race === 'refresh before save') {
+    expect(feedbackApi.publishSolution).not.toHaveBeenCalled()
+  } else {
+    expect(feedbackApi.publishSolution).toHaveBeenCalledExactlyOnceWith(7, expect.objectContaining({ version: 2 }))
+  }
+
+  await user.click(editor.getByRole('button', { name: 'Cancel' }))
+  await user.click(await screen.findByRole('button', { name: 'Edit solution' }))
+  expect(await screen.findByLabelText('English answer')).toHaveValue('Another manager’s edit')
+})
+
+it('refreshes a cached FAQs list when an owner reopens a submission with a published solution', async () => {
+  const user = userEvent.setup()
+  const resolved: FeedbackInboxDetail = {
+    ...detail, status: 'resolved', version: 2, solution: { ...solutionText, published: true },
+  }
+  const published = { ...solutionText, id: 81, kind: 'problem' } as const
+  vi.mocked(feedbackApi.getInbox).mockResolvedValue(resolved)
+  vi.mocked(feedbackApi.solutions).mockResolvedValueOnce([published]).mockResolvedValue([])
+  vi.mocked(feedbackApi.setInboxStatus).mockResolvedValue({
+    ...resolved, status: 'planned', version: 3, solution: { ...solutionText, published: false },
+  })
+  const client = renderInbox()
+  const readFaqs = () => client.fetchQuery({
+    queryKey: FEEDBACK_SOLUTIONS_KEY, queryFn: feedbackApi.solutions, staleTime: Infinity,
+  })
+  expect(await readFaqs()).toEqual([published])
+
+  await user.selectOptions(await screen.findByLabelText('Feedback status'), 'planned')
+  await user.click(screen.getByRole('button', { name: 'Update status' }))
+  expect(await screen.findByText('Unpublished', { exact: true })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Edit solution' })).not.toBeInTheDocument()
+  expect(await readFaqs()).toEqual([])
 })

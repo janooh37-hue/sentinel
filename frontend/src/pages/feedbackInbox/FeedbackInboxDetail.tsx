@@ -32,6 +32,7 @@ import { FeedbackImages } from '@/components/feedback/FeedbackImages'
 import { useFeedbackSeen } from '@/components/feedback/useFeedbackSeen'
 
 import { FeedbackInboxComposer, EMPTY_DRAFTS, type InboxDrafts, type UpdateInboxDraft } from './FeedbackInboxComposer'
+import { FeedbackInboxPublication } from './FeedbackInboxPublication'
 import { StatusControl, TriageControl } from './FeedbackInboxTriage'
 import { InboxSection as Section } from './InboxSection'
 import { briefTemplate } from './briefTemplate'
@@ -218,6 +219,14 @@ function FeedbackInboxDetail({ id, search, drafts, updateDraft }: {
 
       <TriageControl detail={detail} />
       <StatusControl detail={detail} />
+      {(detail.kind === 'problem' || detail.kind === 'help_question') && (detail.status === 'resolved' || detail.solution) && (
+        <FeedbackInboxPublication
+          id={detail.id}
+          version={detail.version}
+          resolved={detail.status === 'resolved'}
+          solution={detail.solution}
+        />
+      )}
 
       <Section title={t('feedback.inbox.timeline.title')}>
         <Timeline detail={detail} submitter={submitter} />
