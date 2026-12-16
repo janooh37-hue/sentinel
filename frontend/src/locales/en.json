@@ -10471,6 +10471,135 @@
     }
   },
   "feedback": {
+    "queue": {
+      "overview": "Across the Feedback inbox",
+      "overviewLabels": {
+        "new": "New",
+        "awaiting_response": "Awaiting our reply",
+        "overdue": "Overdue",
+        "resolved": "Resolved"
+      },
+      "category": "Category",
+      "priority": "Priority",
+      "allCategories": "All categories",
+      "allPriorities": "All priorities",
+      "pagination": "Feedback pages",
+      "page": "Page {{page}} of {{total}}",
+      "previous": "Previous",
+      "next": "Next",
+      "detail": "Submission details",
+      "retry": "Try again",
+      "refreshFailed": "Couldn't refresh. Showing the last loaded details.",
+      "relatedSearchFailed": "Couldn't search for related submissions.",
+      "firstReply": "Time to first reply",
+      "noReply": "No reply yet",
+      "waiting": "Waiting for our reply",
+      "overdue": "Overdue for our reply",
+      "waitingAge": "Waiting {{duration}}",
+      "overdueAge": "Overdue · Waiting {{duration}}",
+      "responseAge": "First reply in {{duration}}",
+      "confirmed": "Confirmed by the Submitter",
+      "triage": {
+        "title": "Category and priority",
+        "save": "Save category and priority",
+        "saved": "Category and priority saved"
+      },
+      "bulk": {
+        "select": "Also update related submissions",
+        "hint": "Choose which linked submissions to update. Unselected submissions keep their status.",
+        "limit": "Select up to {{limit}} submissions at a time.",
+        "review": "Review status changes",
+        "title": "Review status changes",
+        "previewHint": "Only the submissions listed below will change.",
+        "confirm": "Apply status changes"
+      },
+      "savedReplies": {
+        "title": "Saved replies",
+        "choose": "Saved reply",
+        "placeholder": "Choose a reply",
+        "language": "Reply language",
+        "loading": "Loading saved replies…",
+        "loadError": "Couldn't load saved replies.",
+        "empty": "No saved replies yet.",
+        "name": "Reply name",
+        "bodyEn": "English reply",
+        "bodyAr": "Arabic reply",
+        "add": "New saved reply",
+        "save": "Save to replies",
+        "created": "Saved reply added",
+        "insert": "Insert in reply",
+        "tooLong": "Shorten your reply before inserting this text.",
+        "remove": "Delete saved reply",
+        "deleteTitle": "Delete this saved reply?",
+        "confirmDelete": "Delete reply",
+        "deleted": "Saved reply deleted"
+      },
+      "briefs": {
+        "invalidUrl": "Enter the link to a Sentinel issue on GitHub, without a comment or other suffix.",
+        "invalidNumber": "Enter a valid positive issue number.",
+        "mismatch": "The issue number must match the number at the end of the link.",
+        "unavailable": "Invalid issue link"
+      },
+      "errors": {
+        "FEEDBACK_VERSION_CONFLICT": "A submission changed. Review the latest details and try again.",
+        "FEEDBACK_REQUEST_CONFLICT": "This message no longer matches your earlier send attempt. Edit the message and try again.",
+        "FEEDBACK_INVALID_RELATED_TARGETS": "The related submissions changed. Review your selection and try again.",
+        "FEEDBACK_SAVED_REPLY_NOT_FOUND": "This saved reply no longer exists."
+      }
+    },
+    "push": {
+      "enable": "Enable notifications",
+      "enableFeedback": "Enable feedback notifications",
+      "enabling": "Turning on notifications…",
+      "enabled": "Notifications are on for this device",
+      "feedbackEnabled": "Feedback notifications are on for this device",
+      "blocked": "To get notifications, allow them for this app in your device or browser settings.",
+      "failed": "Couldn't turn on notifications. Try again."
+    },
+    "category": {
+      "general": "General",
+      "employees": "Employees",
+      "leave": "Leave",
+      "documents": "Documents",
+      "vehicles": "Vehicles",
+      "attendance": "Attendance",
+      "permits": "Permits",
+      "other": "Other"
+    },
+    "priority": {
+      "normal": "Normal",
+      "high": "High",
+      "urgent": "Urgent"
+    },
+    "staff": {
+      "category": "Category",
+      "sendUnconfirmed": "Couldn't confirm that your feedback was sent",
+      "requestConflict": "This send attempt no longer matches your draft. Edit the draft before trying again.",
+      "solvedQuestion": "Did this solve your issue?",
+      "confirmSolved": "Yes, it's solved",
+      "confirmed": "Confirmed solved",
+      "confirmedAt": "You confirmed the issue was solved on {{date}}",
+      "stale": "This feedback has changed. Refresh to see the latest conversation before trying again.",
+      "refresh": "Refresh feedback",
+      "refreshing": "Refreshing…",
+      "refreshFailed": "Couldn't refresh your feedback. Try again.",
+      "unsentDraft": "You can no longer send this message, but you can copy your unsent text below."
+    },
+    "images": {
+      "title": "Images",
+      "hint": "Up to 2 still images: JPG, PNG or WebP. Large images are resized automatically.",
+      "choose": "Choose images",
+      "processing": "Preparing images…",
+      "review": "Open the previews and check what is visible before you attach them.",
+      "privacy": "I checked the previews. They do not show personal or confidential information.",
+      "attach": "Attach selected images",
+      "image": "Image {{number}}",
+      "view": "View image {{number}}",
+      "remove": "Remove image {{number}}",
+      "invalid": "This image could not be added. Choose a still JPG, PNG or WebP image.",
+      "tooLarge": "This image is too large to prepare. Choose a smaller image.",
+      "limit": "You can attach up to 2 images. Select fewer images or remove an existing image."
+    },
     "kind": {
       "problem": "Problem",
       "improvement": "Improvement",

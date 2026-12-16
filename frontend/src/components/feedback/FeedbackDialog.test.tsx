@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/lib/api'
 import { feedbackApi, type FeedbackMineDetail } from '@/lib/feedback'
 import i18n from '@/lib/i18n'
 import { toast } from '@/lib/toast'
@@ -17,6 +18,9 @@ const SENT: FeedbackMineDetail = {
   id: 42,
   ref: 'FB-0042',
   kind: 'problem',
+  category: 'general',
+  version: 1,
+  confirmed_at: null,
   summary: 'Save fails',
   status: 'received',
   closure_reason: null,
@@ -26,6 +30,7 @@ const SENT: FeedbackMineDetail = {
   unread: false,
   tracked_with_related: false,
   body: 'It spins forever',
+  images: [],
   events: [],
   can_reply: true,
   can_withdraw: true,
@@ -80,12 +85,15 @@ describe('Feedback form', () => {
     expect(screen.getByText(`${window.innerWidth}x${window.innerHeight}`)).toBeInTheDocument()
 
     await fill('Save fails', 'It spins forever')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: i18n.t('feedback.staff.category') }), 'documents')
     await userEvent.click(screen.getByRole('radio', { name: 'Yes' }))
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
 
     expect(create).toHaveBeenCalledOnce()
     expect(create.mock.calls[0][0]).toStrictEqual({
       kind: 'problem',
+      category: 'documents',
+      request_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
       summary: 'Save fails',
       body: 'It spins forever',
       stops_work: true,
@@ -93,7 +101,7 @@ describe('Feedback form', () => {
       ui_language: 'en',
       viewport: `${window.innerWidth}x${window.innerHeight}`,
     })
-    expect(JSON.stringify(create.mock.calls[0][0])).not.toMatch(/secret-tab|frag|42/)
+    expect(create.mock.calls[0][0].route_pattern).not.toMatch(/secret-tab|frag|42/)
   })
 
   it('toasts the ref with a way to open the sent submission', async () => {
@@ -110,14 +118,14 @@ describe('Feedback form', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/feedback/42')
   })
 
-  it('keeps every field and says "Not sent" when the network fails, writing nothing to browser storage', async () => {
+  it('keeps the draft and retries an unconfirmed send with the same ID, rotating it only after an edit', async () => {
     const create = vi.spyOn(feedbackApi, 'create').mockRejectedValue(new TypeError('Failed to fetch'))
     renderHost('/leaves')
     act(() => openFeedbackForm('help_question'))
     await fill('Where is the leave balance?', 'I cannot find it')
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
 
-    expect(await screen.findByText('Not sent')).toBeVisible()
+    expect(await screen.findByText(i18n.t('feedback.staff.sendUnconfirmed'))).toBeVisible()
     expect(screen.getByRole('dialog', { name: 'Ask how to do something' })).toBeVisible()
     expect(screen.getByRole('textbox', { name: /Summary/ })).toHaveValue('Where is the leave balance?')
     expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue('I cannot find it')
@@ -126,10 +134,59 @@ describe('Feedback form', () => {
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
 
-    create.mockResolvedValue({ ...SENT, kind: 'help_question' })
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText(i18n.t('feedback.staff.sendUnconfirmed'))).toBeVisible()
     expect(create).toHaveBeenCalledTimes(2)
-    expect(create.mock.calls[1][0]).toMatchObject({ kind: 'help_question', summary: 'Where is the leave balance?' })
+    expect(create.mock.calls[1][0]).toEqual(create.mock.calls[0][0])
+
+    create.mockResolvedValue({ ...SENT, kind: 'help_question', category: 'leave' })
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: i18n.t('feedback.staff.category') }), 'leave')
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(create.mock.calls[2][0]).toEqual({
+      ...create.mock.calls[0][0],
+      category: 'leave',
+      request_id: expect.any(String),
+    })
+    expect(create.mock.calls[2][0].request_id).not.toBe(create.mock.calls[0][0].request_id)
+  })
+
+  it('does not send while an image is being checked, then sends without it if the check fails', async () => {
+    const create = vi.spyOn(feedbackApi, 'create').mockResolvedValue(SENT)
+    renderHost('/books')
+    act(() => openFeedbackForm('problem'))
+    await fill('Save fails', 'It spins forever')
+    const file = new File([new Uint8Array(4)], 'screenshot.jpg', { type: 'image/jpeg' })
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(4) })
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]')
+    if (!picker) throw new Error('Feedback image input not mounted')
+    fireEvent.change(picker, { target: { files: [file] } })
+
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
+    expect(send).toBeDisabled()
+    // A form submit from the keyboard must not bypass the busy check.
+    fireEvent.submit(send.form!)
+    expect(create).not.toHaveBeenCalled()
+
+    expect(await screen.findByText(i18n.t('feedback.images.invalid'))).toBeVisible()
+    await userEvent.click(send)
+
+    expect(create).toHaveBeenCalledOnce()
+    expect(create.mock.calls[0][0]).not.toHaveProperty('images')
+  })
+
+  it('localizes rejected images without dropping the draft', async () => {
+    const create = vi.spyOn(feedbackApi, 'create')
+      .mockRejectedValue(new ApiError(422, 'FEEDBACK_IMAGE_INVALID', 'Raw validation detail'))
+    renderHost('/books')
+    act(() => openFeedbackForm('problem'))
+    await fill('Save fails', 'It spins forever')
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(await screen.findByText(i18n.t('feedback.images.invalid'))).toBeVisible()
+    expect(screen.queryByText('Raw validation detail')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue('It spins forever')
+    expect(create).toHaveBeenCalledOnce()
   })
 
   it('asks for a summary and description instead of sending an empty form', async () => {

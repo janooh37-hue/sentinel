@@ -8238,6 +8238,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback/mine/{submission_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Feedback Resolution */
+        post: operations["confirm_feedback_resolution_api_v1_feedback_mine__submission_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{submission_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark My Feedback Seen */
+        post: operations["mark_my_feedback_seen_api_v1_feedback_mine__submission_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feedback/inbox": {
         parameters: {
             query?: never;
@@ -8249,6 +8283,75 @@ export interface paths {
         get: operations["list_feedback_inbox_api_v1_feedback_inbox_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/saved-replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved Replies */
+        get: operations["saved_replies_api_v1_feedback_saved_replies_get"];
+        put?: never;
+        /** Save Reply */
+        post: operations["save_reply_api_v1_feedback_saved_replies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/saved-replies/{reply_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Reply */
+        delete: operations["delete_reply_api_v1_feedback_saved_replies__reply_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Inbox Feedback Seen */
+        post: operations["mark_inbox_feedback_seen_api_v1_feedback_inbox__submission_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/inbox/{submission_id}/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Triage Feedback */
+        post: operations["triage_feedback_api_v1_feedback_inbox__submission_id__triage_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15582,6 +15685,16 @@ export interface components {
             kind: "problem" | "improvement" | "help_question";
             /** Summary */
             summary: string;
+            /**
+             * Category
+             * @default general
+             * @enum {string}
+             */
+            category: "general" | "employees" | "leave" | "documents" | "vehicles" | "attendance" | "permits" | "other";
+            /** Request Id */
+            request_id?: string | null;
+            /** Images */
+            images?: string[];
             /** Body */
             body: string;
             /**
@@ -15605,6 +15718,24 @@ export interface components {
         };
         /** FeedbackInboxDetail */
         FeedbackInboxDetail: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "general" | "employees" | "leave" | "documents" | "vehicles" | "attendance" | "permits" | "other";
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "normal" | "high" | "urgent";
+            /** Version */
+            version: number;
+            /** First Response At */
+            first_response_at: string | null;
+            /** Waiting Since */
+            waiting_since: string | null;
+            /** Confirmed At */
+            confirmed_at: string | null;
             /** Id */
             id: number;
             /** Ref */
@@ -15645,6 +15776,8 @@ export interface components {
             activity_at: string;
             /** Unread */
             unread: boolean;
+            /** Images */
+            images: string[];
             /** Body */
             body: string;
             context: components["schemas"]["FeedbackContextRead"];
@@ -15690,6 +15823,24 @@ export interface components {
         };
         /** FeedbackInboxItem */
         FeedbackInboxItem: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "general" | "employees" | "leave" | "documents" | "vehicles" | "attendance" | "permits" | "other";
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "normal" | "high" | "urgent";
+            /** Version */
+            version: number;
+            /** First Response At */
+            first_response_at: string | null;
+            /** Waiting Since */
+            waiting_since: string | null;
+            /** Confirmed At */
+            confirmed_at: string | null;
             /** Id */
             id: number;
             /** Ref */
@@ -15733,6 +15884,7 @@ export interface components {
         };
         /** FeedbackInboxPage */
         FeedbackInboxPage: {
+            overview: components["schemas"]["FeedbackOverview"];
             /** Items */
             items: components["schemas"]["FeedbackInboxItem"][];
             /** Total */
@@ -15745,9 +15897,22 @@ export interface components {
         FeedbackMessageCreate: {
             /** Body */
             body: string;
+            /** Request Id */
+            request_id?: string | null;
+            /** Version */
+            version?: number | null;
         };
         /** FeedbackMineDetail */
         FeedbackMineDetail: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "general" | "employees" | "leave" | "documents" | "vehicles" | "attendance" | "permits" | "other";
+            /** Version */
+            version: number;
+            /** Confirmed At */
+            confirmed_at: string | null;
             /** Id */
             id: number;
             /** Ref */
@@ -15782,6 +15947,8 @@ export interface components {
             unread: boolean;
             /** Tracked With Related */
             tracked_with_related: boolean;
+            /** Images */
+            images: string[];
             /** Body */
             body: string;
             /** Events */
@@ -15822,6 +15989,15 @@ export interface components {
         };
         /** FeedbackMineItem */
         FeedbackMineItem: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "general" | "employees" | "leave" | "documents" | "vehicles" | "attendance" | "permits" | "other";
+            /** Version */
+            version: number;
+            /** Confirmed At */
+            confirmed_at: string | null;
             /** Id */
             id: number;
             /** Ref */
@@ -15857,6 +16033,17 @@ export interface components {
             /** Tracked With Related */
             tracked_with_related: boolean;
         };
+        /** FeedbackOverview */
+        FeedbackOverview: {
+            /** New */
+            new: number;
+            /** Awaiting Response */
+            awaiting_response: number;
+            /** Overdue */
+            overdue: number;
+            /** Resolved */
+            resolved: number;
+        };
         /**
          * FeedbackOwnerMessageCreate
          * @description A Reply (optionally with an in-app link) or an Owner note.
@@ -15869,6 +16056,10 @@ export interface components {
             kind: "reply" | "owner_note";
             /** Body */
             body: string;
+            /** Request Id */
+            request_id?: string | null;
+            /** Version */
+            version?: number | null;
             /** Link Path */
             link_path?: string | null;
         };
@@ -15879,6 +16070,8 @@ export interface components {
         };
         /** FeedbackRelatedRead */
         FeedbackRelatedRead: {
+            /** Version */
+            version: number;
             /** Id */
             id: number;
             /** Ref */
@@ -15893,8 +16086,30 @@ export interface components {
             /** Closure Reason */
             closure_reason: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
         };
+        /** FeedbackSavedReplyCreate */
+        FeedbackSavedReplyCreate: {
+            /** Title */
+            title: string;
+            /** Body En */
+            body_en: string;
+            /** Body Ar */
+            body_ar: string;
+        };
+        /** FeedbackSavedReplyRead */
+        FeedbackSavedReplyRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Body En */
+            body_en: string;
+            /** Body Ar */
+            body_ar: string;
+        };
         /** FeedbackStatusChange */
         FeedbackStatusChange: {
+            /** Version */
+            version: number;
             /**
              * Status
              * @enum {string}
@@ -15902,6 +16117,35 @@ export interface components {
             status: "received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed";
             /** Closure Reason */
             closure_reason?: ("already_available" | "not_planned" | "not_about_the_app" | "withdrawn") | null;
+            /** Related */
+            related?: components["schemas"]["FeedbackTarget"][];
+        };
+        /** FeedbackTarget */
+        FeedbackTarget: {
+            /** Version */
+            version: number;
+            /** Id */
+            id: number;
+        };
+        /** FeedbackTriage */
+        FeedbackTriage: {
+            /** Version */
+            version: number;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "normal" | "high" | "urgent";
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "general" | "employees" | "leave" | "documents" | "vehicles" | "attendance" | "permits" | "other";
+        };
+        /** FeedbackVersion */
+        FeedbackVersion: {
+            /** Version */
+            version: number;
         };
         /** FinesLetterRequest */
         FinesLetterRequest: {
@@ -42846,7 +43090,11 @@ export interface operations {
                 gssg_session?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FeedbackVersion"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -42905,11 +43153,86 @@ export interface operations {
             };
         };
     };
+    confirm_feedback_resolution_api_v1_feedback_mine__submission_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackVersion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackMineDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_my_feedback_seen_api_v1_feedback_mine__submission_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackVersion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_feedback_inbox_api_v1_feedback_inbox_get: {
         parameters: {
             query?: {
                 status?: ("received" | "waiting_for_reply" | "planned" | "awaiting_rollout" | "resolved" | "closed") | null;
                 kind?: ("problem" | "improvement" | "help_question") | null;
+                category?: ("general" | "employees" | "leave" | "documents" | "vehicles" | "attendance" | "permits" | "other") | null;
+                priority?: ("normal" | "high" | "urgent") | null;
+                queue?: ("new" | "awaiting_response" | "overdue" | "resolved") | null;
                 unread?: boolean | null;
                 q?: string | null;
                 route_pattern?: string | null;
@@ -42931,6 +43254,175 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedbackInboxPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saved_replies_api_v1_feedback_saved_replies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackSavedReplyRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_reply_api_v1_feedback_saved_replies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackSavedReplyCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackSavedReplyRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_reply_api_v1_feedback_saved_replies__reply_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reply_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_inbox_feedback_seen_api_v1_feedback_inbox__submission_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackVersion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    triage_feedback_api_v1_feedback_inbox__submission_id__triage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackTriage"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInboxDetail"];
                 };
             };
             /** @description Validation Error */

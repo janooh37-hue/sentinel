@@ -611,7 +611,7 @@ describe('App unknown paths', () => {
 describe('App scoped role routes', () => {
   it.each([
     { role: 'fleet_reporter', stream: false, push: true },
-    { role: 'inmate_reporter', stream: false, push: false },
+    { role: 'inmate_reporter', stream: false, push: true },
     { role: null, stream: true, push: true },
   ] as const)('sets stream=$stream and push=$push for $role', async ({ role, stream, push }) => {
     sessionState.scoped_role = role

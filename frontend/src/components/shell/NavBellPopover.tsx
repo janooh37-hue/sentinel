@@ -215,8 +215,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     scanBackCount = 0, inboxUnread = 0, feedbackInbox = 0, approvalSummary,
     awaitingApproval = 0, approvalsAvailable = false,
   } = signals ?? {}
-  const { status: authStatus } = useAuth()
-  const feedbackMine = useFeedbackMineUnread(authStatus === 'authed')
+  const feedbackMine = useFeedbackMineUnread(useAuth().user)
   const unreadCount = useLedgerUnreadCount(canViewLedger)
   const recentQuery = useQuery({
     queryKey: ['ledger', 'unread-recent'],

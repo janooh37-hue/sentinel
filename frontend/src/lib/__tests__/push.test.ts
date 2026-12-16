@@ -1,65 +1,145 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const getVapidPublicKey = vi.fn()
-const subscribePush = vi.fn()
-vi.mock('../api', () => ({
-  api: {
-    getVapidPublicKey: () => getVapidPublicKey(),
-    subscribePush: (body: unknown) => subscribePush(body),
-  },
-}))
+import { api, type SessionUser } from '../api'
+import i18n from '../i18n'
+import { detachPushForLogout, enablePush, syncPushSubscription, withPushDeviceLock } from '../push'
 
-import { subscribeToPush } from '../push'
-
-const ENDPOINT = 'https://push.example/device-1'
-const browserSub = {
+const ENDPOINT = 'https://web.push.apple.com/test-device'
+const unsubscribe = vi.fn<() => Promise<boolean>>()
+const browserSubscription = {
   endpoint: ENDPOINT,
   toJSON: () => ({ endpoint: ENDPOINT, keys: { p256dh: 'p', auth: 'a' } }),
+  unsubscribe,
 }
+const requestPermission = vi.fn<() => Promise<NotificationPermission>>()
 const getSubscription = vi.fn()
 const subscribe = vi.fn()
-const requestPermission = vi.fn()
+const getRegistration = vi.fn()
+const serviceWorkerDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
 
-describe('subscribeToPush', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    vi.clearAllMocks()
-    getSubscription.mockResolvedValue(null)
-    subscribe.mockResolvedValue(browserSub)
-    requestPermission.mockResolvedValue('granted')
-    getVapidPublicKey.mockResolvedValue({ public_key: 'AAAA' })
-    subscribePush.mockResolvedValue(undefined)
-    vi.stubGlobal('isSecureContext', true)
-    vi.stubGlobal('Notification', { requestPermission })
-    Object.defineProperty(navigator, 'serviceWorker', {
-      configurable: true,
-      value: { register: vi.fn().mockResolvedValue({ pushManager: { getSubscription, subscribe } }) },
+let permission: NotificationPermission
+
+beforeEach(async () => {
+  localStorage.clear()
+  await i18n.changeLanguage('en')
+  permission = 'default'
+  requestPermission.mockReset().mockImplementation(async () => (permission = 'granted'))
+  getSubscription.mockReset().mockResolvedValue(null)
+  subscribe.mockReset().mockResolvedValue(browserSubscription)
+  unsubscribe.mockReset().mockResolvedValue(true)
+  getRegistration.mockReset().mockResolvedValue({
+    active: { state: 'activated' },
+    pushManager: { getSubscription, subscribe },
+    getNotifications: () => Promise.resolve([]),
+  })
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration } })
+  vi.stubGlobal('isSecureContext', true)
+  vi.stubGlobal('PushManager', class {})
+  vi.stubGlobal('Notification', { get permission() { return permission }, requestPermission })
+  vi.spyOn(api, 'authMe').mockResolvedValue({ id: 7 } as SessionUser)
+  vi.spyOn(api, 'getVapidPublicKey').mockResolvedValue({ public_key: 'AAAA' })
+  vi.spyOn(api, 'subscribePush').mockResolvedValue(undefined)
+  vi.spyOn(api, 'unsubscribePush').mockResolvedValue(undefined)
+})
+
+afterEach(async () => {
+  if (serviceWorkerDescriptor) Object.defineProperty(navigator, 'serviceWorker', serviceWorkerDescriptor)
+  else Reflect.deleteProperty(navigator, 'serviceWorker')
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  await i18n.changeLanguage('en')
+})
+
+describe('Web Push activation', () => {
+  it('prompts synchronously from the enable action, never during background sync', async () => {
+    await syncPushSubscription(7)
+    expect(requestPermission).not.toHaveBeenCalled()
+    expect(getRegistration).not.toHaveBeenCalled()
+
+    const pending = enablePush(7)
+    // Safari's user activation must still be live, before any worker or network await.
+    expect(requestPermission).toHaveBeenCalledOnce()
+    expect(getRegistration).not.toHaveBeenCalled()
+    expect(await pending).toBe('enabled')
+    expect(api.subscribePush).toHaveBeenCalledWith({
+      endpoint: ENDPOINT, keys: { p256dh: 'p', auth: 'a' }, locale: 'en',
     })
   })
-  afterEach(() => vi.unstubAllGlobals())
 
-  it('registers once, then makes no requests while the endpoint is unchanged', async () => {
-    await subscribeToPush(7)
-    expect(subscribePush).toHaveBeenCalledTimes(1)
-    expect(subscribePush.mock.calls[0][0]).toMatchObject({ endpoint: ENDPOINT })
+  it('waits for the worker to activate on a fresh install', async () => {
+    const worker = Object.assign(new EventTarget(), { state: 'installing' })
+    const registration = {
+      active: null as typeof worker | null, installing: worker, pushManager: { getSubscription, subscribe },
+    }
+    getRegistration.mockResolvedValue(registration)
+    const enabling = enablePush(7)
+    await vi.waitFor(() => expect(getRegistration).toHaveBeenCalledOnce())
+    expect(subscribe).not.toHaveBeenCalled()
 
-    vi.clearAllMocks()
-    getSubscription.mockResolvedValue(browserSub) // the browser keeps it
-    await subscribeToPush(7)
-
-    expect(requestPermission).not.toHaveBeenCalled()
-    expect(getVapidPublicKey).not.toHaveBeenCalled()
-    expect(subscribePush).not.toHaveBeenCalled()
+    registration.active = worker
+    worker.state = 'activated'
+    worker.dispatchEvent(new Event('statechange'))
+    expect(await enabling).toBe('enabled')
   })
 
-  it('re-registers the same device for a different signed-in user', async () => {
-    await subscribeToPush(7)
-    vi.clearAllMocks()
-    getSubscription.mockResolvedValue(browserSub)
+  it('uses the same subscription on language changes without fetching a new key', async () => {
+    getSubscription.mockResolvedValue(browserSubscription)
+    permission = 'granted'
+    expect(await syncPushSubscription(7)).toBe(true)
+    await i18n.changeLanguage('ar')
+    expect(await syncPushSubscription(7)).toBe(true)
+    await syncPushSubscription(7)
 
-    await subscribeToPush(8)
+    expect(api.subscribePush).toHaveBeenCalledTimes(2)
+    expect(api.subscribePush).toHaveBeenLastCalledWith(expect.objectContaining({ endpoint: ENDPOINT, locale: 'ar' }))
+    expect(requestPermission).not.toHaveBeenCalled()
+    expect(api.getVapidPublicKey).not.toHaveBeenCalled()
+    expect(subscribe).not.toHaveBeenCalled()
+  })
 
-    expect(getVapidPublicKey).not.toHaveBeenCalled()
-    expect(subscribePush).toHaveBeenCalledTimes(1)
+  it('never registers a fresh device when the permission request was dismissed', async () => {
+    requestPermission.mockResolvedValue('default')
+    expect(await enablePush(7)).toBe('default')
+    expect(getRegistration).not.toHaveBeenCalled()
+    expect(api.subscribePush).not.toHaveBeenCalled()
+  })
+})
+
+describe('Push on a shared browser', () => {
+  it('ignores an old tab after the cookie changes and keeps the new owner attached', async () => {
+    getSubscription.mockResolvedValue(browserSubscription)
+    permission = 'granted'
+    await syncPushSubscription(7)
+    vi.mocked(api.authMe).mockResolvedValue({ id: 8 } as SessionUser)
+    const nextEndpoint = 'https://web.push.apple.com/next-account'
+    const nextSubscription = { ...browserSubscription, endpoint: nextEndpoint, unsubscribe: vi.fn() }
+    subscribe.mockResolvedValue(nextSubscription)
+    await syncPushSubscription(8)
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(api.subscribePush).toHaveBeenLastCalledWith(expect.objectContaining({ endpoint: nextEndpoint }))
+    getSubscription.mockResolvedValue(nextSubscription)
+    await i18n.changeLanguage('ar')
+
+    // The tab for user 7 is stale; a locale refresh is not a license to
+    // register with user 8's cookie or to remove their browser subscription.
+    expect(await syncPushSubscription(7)).toBe(false)
+    expect(await withPushDeviceLock(() => detachPushForLogout(7))).toBe(false)
+
+    expect(api.subscribePush).toHaveBeenCalledTimes(2)
+    expect(api.unsubscribePush).not.toHaveBeenCalled()
+    expect(nextSubscription.unsubscribe).not.toHaveBeenCalled()
+  })
+
+  it('removes the browser subscription even when authenticated removal fails', async () => {
+    getSubscription.mockResolvedValue(browserSubscription)
+    vi.mocked(api.unsubscribePush).mockRejectedValue(new Error('server unavailable'))
+    const close = vi.fn()
+    getRegistration.mockResolvedValue({
+      pushManager: { getSubscription }, getNotifications: () => Promise.resolve([{ close }]),
+    })
+    expect(await withPushDeviceLock(() => detachPushForLogout(7))).toBe(true)
+    expect(api.unsubscribePush).toHaveBeenCalledWith(ENDPOINT)
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(close).toHaveBeenCalledOnce()
   })
 })

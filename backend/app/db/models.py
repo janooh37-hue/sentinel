@@ -48,8 +48,10 @@ from sqlalchemy.orm import Mapped, foreign, mapped_column, query_expression, rel
 from app.core.clock import utcnow
 from app.core.feedback import (
     CLOSURE_REASONS,
+    FEEDBACK_CATEGORIES,
     FEEDBACK_EVENT_KINDS,
     FEEDBACK_KINDS,
+    FEEDBACK_PRIORITIES,
     FEEDBACK_STATUSES,
 )
 from app.db.base import Base
@@ -4230,6 +4232,20 @@ class FeedbackSubmission(Base):
     __tablename__ = "feedback_submissions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    category: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="general", server_default="general"
+    )
+    priority: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="normal", server_default="normal"
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    first_response_at: Mapped[datetime | None] = mapped_column(DateTime)
+    waiting_since: Mapped[datetime | None] = mapped_column(DateTime)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    image_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    images_json: Mapped[str | None] = mapped_column(Text, deferred=True)
     submitter_user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -4260,6 +4276,13 @@ class FeedbackSubmission(Base):
     __table_args__ = (
         CheckConstraint(_armory_in("kind", FEEDBACK_KINDS), name="ck_feedback_submissions_kind"),
         CheckConstraint(
+            _armory_in("category", FEEDBACK_CATEGORIES), name="ck_feedback_submissions_category"
+        ),
+        CheckConstraint(
+            _armory_in("priority", FEEDBACK_PRIORITIES), name="ck_feedback_submissions_priority"
+        ),
+        UniqueConstraint("submitter_user_id", "request_id", name="uq_feedback_submission_send"),
+        CheckConstraint(
             _armory_in("status", FEEDBACK_STATUSES), name="ck_feedback_submissions_status"
         ),
         CheckConstraint(
@@ -4287,6 +4310,8 @@ class FeedbackEvent(Base):
     __tablename__ = "feedback_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
     submission_id: Mapped[int] = mapped_column(
         ForeignKey("feedback_submissions.id", ondelete="CASCADE"), nullable=False
     )
@@ -4303,6 +4328,9 @@ class FeedbackEvent(Base):
 
     __table_args__ = (
         CheckConstraint(_armory_in("kind", FEEDBACK_EVENT_KINDS), name="ck_feedback_events_kind"),
+        UniqueConstraint(
+            "submission_id", "actor_user_id", "request_id", name="uq_feedback_event_send"
+        ),
         CheckConstraint(
             "(kind = 'status_change') = (to_status IS NOT NULL)"
             " AND (kind = 'status_change') = (body IS NULL)",
@@ -4312,6 +4340,18 @@ class FeedbackEvent(Base):
         Index("ix_feedback_events_submission", "submission_id", "id"),
         {"sqlite_autoincrement": True},
     )
+
+
+class FeedbackSavedReply(Base):
+    """Bilingual reusable text shared only by feedback administrators."""
+
+    __tablename__ = "feedback_saved_replies"
+    __table_args__ = ({"sqlite_autoincrement": True},)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    body_en: Mapped[str] = mapped_column(Text, nullable=False)
+    body_ar: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class FeedbackRelation(Base):
@@ -4418,6 +4458,7 @@ __all__ = [
     "FeedbackBrief",
     "FeedbackEvent",
     "FeedbackRelation",
+    "FeedbackSavedReply",
     "FeedbackSubmission",
     "FridayEntry",
     "FridayMember",

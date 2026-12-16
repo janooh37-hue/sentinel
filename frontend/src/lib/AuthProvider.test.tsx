@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { openFeedbackForm, useFeedbackFormState } from '@/components/feedback/feedbackFormStore'
 import { api, ApiError, type CapabilityRead, type SessionUser } from '@/lib/api'
 
 import { AuthProvider } from './AuthProvider'
 import { registerPdfCachePurger } from './pdfCachePurge'
+import { syncPushSubscription } from './push'
 import { useAuth } from './authContext'
 import { capabilityCatalogKey, useCapabilityCatalog } from './useCapabilityCatalog'
 
@@ -65,6 +67,7 @@ describe('AuthProvider login activity', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     vi.useRealTimers()
   })
 
@@ -130,6 +133,85 @@ describe('AuthProvider login activity', () => {
       await waitFor(() => expect(purge).toHaveBeenCalledTimes(2))
     } finally {
       unregister()
+    }
+  })
+
+  it('detaches a push registration still saving before signing out or switching accounts', async () => {
+    const endpoint = 'https://web.push.apple.com/auth-test'
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    const getSubscription = vi.fn().mockResolvedValue({
+      endpoint, unsubscribe, toJSON: () => ({ keys: { p256dh: 'p', auth: 'a' } }),
+    })
+    const serviceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn().mockResolvedValue({
+          active: { state: 'activated' },
+          pushManager: { getSubscription },
+          getNotifications: () => Promise.resolve([]),
+        }),
+      },
+    })
+    vi.stubGlobal('isSecureContext', true)
+    vi.stubGlobal('PushManager', class {})
+    vi.stubGlobal('Notification', { permission: 'granted' })
+    let finishAttach: (() => void) | undefined
+    const attaching = new Promise<void>((resolve) => { finishAttach = resolve })
+    vi.mocked(api.authMe).mockResolvedValue(USER)
+    vi.spyOn(api, 'subscribePush').mockReturnValue(attaching)
+    vi.spyOn(api, 'unsubscribePush').mockResolvedValue(undefined)
+    vi.spyOn(api, 'logout').mockResolvedValue(undefined)
+    const nextUser = { ...USER, id: 8, email: 'next@example.test' }
+    vi.mocked(api.login).mockResolvedValue(nextUser)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    function Controls(): React.JSX.Element {
+      const { login, logout, user } = useAuth()
+      const form = useFeedbackFormState()
+      return (
+        <>
+          {user && <span>{user.email}</span>}
+          {form.open && <span>Feedback form open</span>}
+          <button type="button" onClick={() => void logout()}>Sign out</button>
+          <button type="button" onClick={() => void login(nextUser.email, 'Secret123!')}>Sign in next</button>
+        </>
+      )
+    }
+
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <Controls />
+          </AuthProvider>
+        </QueryClientProvider>,
+      )
+      expect(await screen.findByText(USER.email)).toBeVisible()
+      act(() => openFeedbackForm('problem'))
+      const syncing = syncPushSubscription(USER.id)
+      await waitFor(() => expect(api.subscribePush).toHaveBeenCalledOnce())
+
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Sign in next' }))
+      expect(api.logout).not.toHaveBeenCalled()
+      expect(api.login).not.toHaveBeenCalled()
+      await act(async () => {
+        finishAttach?.()
+        await syncing
+      })
+
+      expect(await screen.findByText(nextUser.email)).toBeVisible()
+      expect(api.unsubscribePush).toHaveBeenCalledWith(endpoint)
+      expect(unsubscribe).toHaveBeenCalledBefore(vi.mocked(api.logout))
+      expect(api.unsubscribePush).toHaveBeenCalledBefore(vi.mocked(api.logout))
+      expect(api.logout).toHaveBeenCalledBefore(vi.mocked(api.login))
+      expect(localStorage.getItem('gssg.push.synced')).toBeNull()
+      expect(screen.queryByText('Feedback form open')).not.toBeInTheDocument()
+    } finally {
+      finishAttach?.()
+      if (serviceWorker) Object.defineProperty(navigator, 'serviceWorker', serviceWorker)
+      else Reflect.deleteProperty(navigator, 'serviceWorker')
     }
   })
 

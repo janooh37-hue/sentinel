@@ -23,6 +23,12 @@ export type FeedbackContext = Schemas['FeedbackContextRead']
 export type FeedbackRelated = Schemas['FeedbackRelatedRead']
 export type FeedbackBrief = Schemas['FeedbackBriefRead']
 export type FeedbackKind = FeedbackCreate['kind']
+export type FeedbackSavedReply = Schemas['FeedbackSavedReplyRead']
+export type FeedbackCategory = FeedbackMineItem['category']
+export type FeedbackPriority = FeedbackInboxItem['priority']
+export type FeedbackQueue = keyof Schemas['FeedbackOverview']
+export const FEEDBACK_CATEGORIES = ['general', 'employees', 'leave', 'documents', 'vehicles', 'attendance', 'permits', 'other'] as const satisfies readonly FeedbackCategory[]
+export const FEEDBACK_PRIORITIES = ['normal', 'high', 'urgent'] as const satisfies readonly FeedbackPriority[]
 export type FeedbackStatus = FeedbackMineItem['status']
 export type ClosureReason = NonNullable<FeedbackMineItem['closure_reason']>
 
@@ -59,23 +65,51 @@ export const ERROR_MESSAGE_MAX = 500
 export const FEEDBACK_MINE_KEY = ['feedback', 'mine'] as const
 export const FEEDBACK_INBOX_KEY = ['feedback', 'inbox'] as const
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** getRandomValues also works on the office LAN without HTTPS. */
+export function newFeedbackId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
 
-/**
- * The route the Submitter was on, with nothing that identifies a record:
- * the query string and hash are dropped and every UUID segment or segment
- * holding a digit outside a percent-escape (`/books/42`, `/employees/G1001`)
- * becomes `:id`. The server applies the same rule (`core/feedback.route_pattern`).
- */
+const pages = 'employees services application friday-duty books documents scan-back leaves absences permits vehicles holdings ledger settings debug expiry duty-locations intake scan-inbox access-requests feedback-inbox messages permissions secret-clearance feedback'.split(' ')
+const staticChildren: Record<string, readonly string[]> = {
+  employees: ['timesheet', 'attendance', 'company-stats', 'org-tree'],
+  books: ['approvals', 'word-templates'],
+  vehicles: ['movements', 'fines', 'fines-report', 'accidents', 'maintenance', 'renewals', 'import', 'edit'],
+  holdings: ['uniform', 'store'],
+  messages: ['broadcast'],
+  'holdings/store': ['items', 'deliveries', 'counts', 'disposals', 'movements'],
+  'holdings/store/deliveries': ['scan'],
+  'holdings/store/counts': ['new'],
+  'employees/:id': ['edit', 'activity', 'attendance'],
+  'employees/:id/activity': ['print'],
+  'employees/:id/attendance': ['print'],
+  'books/:id': ['word'],
+  'documents/:id': ['signature-placement'],
+  'vehicles/:id': ['fines-letter'],
+  'vehicles/accidents/:id': ['letter'],
+}
+
+/** Never put an arbitrary URL segment into a public brief. Mirrors core.feedback. */
 export function routePattern(pathname: string): string {
-  const bare = pathname.split('#', 1)[0].split('?', 1)[0]
-  return bare
-    .split('/')
-    .map((segment) => (UUID.test(segment) || /\d/.test(segment.replace(/%[0-9a-f]{2}/gi, '')) ? ':id' : segment))
-    .join('/')
+  const [page, ...children] = pathname.split(/[?#]/, 1)[0].replace(/^\/+|\/+$/g, '').split('/')
+  if (!page) return '/'
+  if (!pages.includes(page)) return '/:id'
+  let pattern = page
+  for (const child of children.slice(0, 3)) {
+    pattern += `/${staticChildren[pattern]?.includes(child) ? child : ':id'}`
+  }
+  return `/${pattern}`
 }
 
 export interface FeedbackInboxFilters {
+  category?: FeedbackCategory
+  priority?: FeedbackPriority
+  queue?: FeedbackQueue
   status?: FeedbackStatus
   kind?: FeedbackKind
   unread?: boolean
@@ -98,19 +132,28 @@ export const feedbackApi = {
   // Submitter: own submissions only; any other id answers 404.
   create: (body: FeedbackCreate) => request<FeedbackMineDetail>('POST', '/feedback', body),
   listMine: () => request<FeedbackMineItem[]>('GET', '/feedback/mine'),
-  /** Opening it marks it seen. */
   getMine: (id: number) => request<FeedbackMineDetail>('GET', `/feedback/mine/${id}`),
-  replyMine: (id: number, body: string) =>
-    request<FeedbackMineDetail>('POST', `/feedback/mine/${id}/messages`, { body }),
-  withdrawMine: (id: number) => request<FeedbackMineDetail>('POST', `/feedback/mine/${id}/withdraw`),
-  reopenMine: (id: number, body: string) =>
-    request<FeedbackMineDetail>('POST', `/feedback/mine/${id}/reopen`, { body }),
+  replyMine: (id: number, body: string, requestId: string, version: number) =>
+    request<FeedbackMineDetail>('POST', `/feedback/mine/${id}/messages`, { body, request_id: requestId, version }),
+  withdrawMine: (id: number, version: number) =>
+    request<FeedbackMineDetail>('POST', `/feedback/mine/${id}/withdraw`, { version }),
+  reopenMine: (id: number, body: string, requestId: string, version: number) =>
+    request<FeedbackMineDetail>('POST', `/feedback/mine/${id}/reopen`, { body, request_id: requestId, version }),
+  confirmMine: (id: number, version: number) =>
+    request<FeedbackMineDetail>('POST', `/feedback/mine/${id}/confirm`, { version }),
+  seen: (view: 'mine' | 'inbox', id: number, version: number) =>
+    request<void>('POST', `/feedback/${view}/${id}/seen`, { version }),
 
   // Feedback inbox (FEEDBACK_MANAGE_CAP).
   listInbox: (filters: FeedbackInboxFilters = {}) =>
     request<FeedbackInboxPage>('GET', `/feedback/inbox${inboxQuery(filters)}`),
-  /** Opening it marks it owner-seen. */
   getInbox: (id: number) => request<FeedbackInboxDetail>('GET', `/feedback/inbox/${id}`),
+  triage: (id: number, body: Schemas['FeedbackTriage']) =>
+    request<FeedbackInboxDetail>('POST', `/feedback/inbox/${id}/triage`, body),
+  savedReplies: () => request<FeedbackSavedReply[]>('GET', '/feedback/saved-replies'),
+  addSavedReply: (body: Schemas['FeedbackSavedReplyCreate']) =>
+    request<FeedbackSavedReply>('POST', '/feedback/saved-replies', body),
+  deleteSavedReply: (id: number) => request<void>('DELETE', `/feedback/saved-replies/${id}`),
   postInboxMessage: (id: number, body: FeedbackOwnerMessageCreate) =>
     request<FeedbackInboxDetail>('POST', `/feedback/inbox/${id}/messages`, body),
   setInboxStatus: (id: number, body: FeedbackStatusChange) =>

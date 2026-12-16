@@ -1,19 +1,9 @@
-/**
- * One Feedback submission in the Feedback inbox: the desktop inline pane and
- * the phone page at `/feedback-inbox/:id`. Opening it marks it owner-seen, so
- * the list and the bell count refetch after every load. Every mutation answers
- * with the full detail, which replaces the cached copy.
- *
- * Owner notes are never shown to the Submitter; the timeline and the composer
- * say so. "Copy brief template" copies only de-identified context (ADR 0012).
- */
-import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useContext, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   ClipboardCopy,
   ExternalLink,
@@ -28,131 +18,105 @@ import {
   X,
 } from 'lucide-react'
 
+import { AppLockContext } from '@/lib/appLockContext'
 import { copyToClipboard } from '@/lib/clipboard'
-import {
-  BODY_MAX,
-  OWNER_CLOSURE_REASONS,
-  FEEDBACK_STATUSES,
-  feedbackApi,
-  type FeedbackInboxDetail as Detail,
-  type FeedbackInboxEvent,
-  type FeedbackOwnerMessageCreate,
-  type FeedbackStatus,
-} from '@/lib/feedback'
+import { feedbackApi, type FeedbackInboxDetail as Detail, type FeedbackInboxEvent } from '@/lib/feedback'
 import { toast } from '@/lib/toast'
 import { cn, normalizeDigits } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
-import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
+import { FeedbackImages } from '@/components/feedback/FeedbackImages'
+import { useFeedbackSeen } from '@/components/feedback/useFeedbackSeen'
 
+import { FeedbackInboxComposer, EMPTY_DRAFTS, type InboxDrafts, type UpdateInboxDraft } from './FeedbackInboxComposer'
+import { StatusControl, TriageControl } from './FeedbackInboxTriage'
+import { InboxSection as Section } from './InboxSection'
 import { briefTemplate } from './briefTemplate'
 import {
   INBOX_LIST_KEY,
-  INBOX_UNREAD_KEY,
+  OVERDUE_MS,
   PATH_MAX,
+  PRIORITY_TONE,
   STATUS_TONE,
+  formatElapsed,
   formatFull,
+  githubIssueNumber,
   inboxDetailKey,
   inboxErrorMessage,
   inboxStatusText,
-  isGithubUrl,
-  isInAppPath,
+  isInboxAccessError,
   pickName,
   statusLabel,
-  type OwnerClosureReason,
 } from './inboxModel'
+import { useInboxMutation } from './useInboxMutation'
 
-const SELECT = cn(NATIVE_SELECT, 'w-full pointer-coarse:min-h-[44px]')
 const ICON_BUTTON =
   'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]'
 
-/** Applies a mutation's returned detail and refreshes the list and the bell. */
-function useInboxMutation<V>(
-  id: number,
-  mutationFn: (variables: V) => Promise<Detail>,
-  onDone: (variables: V) => void,
-) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn,
-    onSuccess: (next, variables) => {
-      qc.setQueryData(inboxDetailKey(id), next)
-      void qc.invalidateQueries({ queryKey: INBOX_LIST_KEY })
-      void qc.invalidateQueries({ queryKey: INBOX_UNREAD_KEY })
-      onDone(variables)
-    },
-    onError: (err) => toast.error(inboxErrorMessage(err)),
-  })
-}
+/** Keep drafts in memory across list/detail navigation, separately for each submission. */
+export function FeedbackInboxDetailPane({ id, search }: { id: number | null; search: string }): React.JSX.Element | null {
+  const [drafts, setDrafts] = useState<Record<number, InboxDrafts>>({})
+  if (id === null) return null
+  const updateDraft: UpdateInboxDraft = (mode, update) => {
+    setDrafts((current) => {
+      const previous = current[id] ?? EMPTY_DRAFTS
+      const updated = update(previous[mode])
+      if (updated === previous[mode]) return current
+      const next = { ...previous, [mode]: updated }
+      const records = { ...current }
+      if (next.reply.body || next.reply.link || next.owner_note.body) records[id] = next
+      else delete records[id]
+      return records
+    })
+  }
 
-function Section({
-  title,
-  hint,
-  action,
-  children,
-}: {
-  title: string
-  hint?: string
-  action?: React.ReactNode
-  children: React.ReactNode
-}): React.JSX.Element {
   return (
-    <section aria-label={title} className="rounded-2xl border border-hairline bg-surface p-4 md:p-5">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-[0.95em] font-semibold text-foreground">{title}</h3>
-          {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
+    <FeedbackInboxDetail
+      key={id}
+      id={id}
+      search={search}
+      drafts={drafts[id] ?? EMPTY_DRAFTS}
+      updateDraft={updateDraft}
+    />
   )
 }
 
-export function FeedbackInboxDetail({ id }: { id: number }): React.JSX.Element {
+function FeedbackInboxDetail({ id, search, drafts, updateDraft }: {
+  id: number
+  search: string
+  drafts: InboxDrafts
+  updateDraft: UpdateInboxDraft
+}): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const qc = useQueryClient()
+  const locked = useContext(AppLockContext)
   const query = useQuery({
     queryKey: inboxDetailKey(id),
-    queryFn: async () => {
-      const detail = await feedbackApi.getInbox(id)
-      // Opening it marked it owner-seen.
-      void qc.invalidateQueries({ queryKey: INBOX_LIST_KEY })
-      void qc.invalidateQueries({ queryKey: INBOX_UNREAD_KEY })
-      return detail
-    },
+    queryFn: () => feedbackApi.getInbox(id),
+    enabled: !locked,
   })
-
-  const back = (
-    <Link
-      to="/feedback-inbox"
-      className="inline-flex min-h-[44px] items-center gap-1.5 self-start text-sm font-medium text-primary md:hidden"
-    >
-      <ArrowLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={1.8} aria-hidden />
-      {t('feedback.inbox.back')}
-    </Link>
-  )
+  const denied = isInboxAccessError(query.error)
+  useFeedbackSeen('inbox', denied ? undefined : query.data)
 
   if (query.isPending) {
     return (
-      <div className="flex flex-col gap-3">
-        {back}
+      <div className="flex flex-col gap-3" aria-busy="true">
         <Skeleton className="h-28 w-full rounded-2xl" />
         <Skeleton className="h-40 w-full rounded-2xl" />
       </div>
     )
   }
-  if (query.isError) {
+  if (!query.data || denied) {
     return (
-      <div className="flex flex-col gap-3">
-        {back}
-        <EmptyState icon={MessageSquare} message={inboxErrorMessage(query.error)} className="py-12" />
-      </div>
+      <EmptyState
+        icon={MessageSquare}
+        message={inboxErrorMessage(query.error)}
+        actionLabel={!denied ? t('feedback.queue.retry') : undefined}
+        onAction={() => void query.refetch()}
+        className="py-12"
+      />
     )
   }
 
@@ -160,6 +124,8 @@ export function FeedbackInboxDetail({ id }: { id: number }): React.JSX.Element {
   const language = i18n.language
   const submitter = pickName(detail.submitter_name, detail.submitter_name_ar, language) ?? t('feedback.inbox.unknownUser')
   const context = detail.context
+  const waitingTime = detail.waiting_since ? query.dataUpdatedAt - Date.parse(detail.waiting_since) : null
+  const responseTime = detail.first_response_at ? Date.parse(detail.first_response_at) - Date.parse(detail.created_at) : null
   const contextRows: [string, string | null, boolean][] = [
     [t('feedback.inbox.context.route'), context.route_pattern, true],
     [t('feedback.inbox.context.language'), t(`feedback.inbox.context.languages.${context.ui_language}`), false],
@@ -172,13 +138,20 @@ export function FeedbackInboxDetail({ id }: { id: number }): React.JSX.Element {
 
   return (
     <article className="flex min-w-0 flex-col gap-4" aria-label={detail.ref}>
-      {back}
+      {query.isError && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          {t('feedback.queue.refreshFailed')}
+          <Button type="button" variant="link" size="sm" onClick={() => void query.refetch()}>{t('feedback.queue.retry')}</Button>
+        </div>
+      )}
       <header className="flex flex-col gap-2 rounded-2xl border border-hairline bg-surface p-4 md:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <bdi dir="ltr" className="font-mono text-sm font-semibold tabular-nums text-foreground">
             {detail.ref}
           </bdi>
           <Badge tone="outline">{t(`feedback.kind.${detail.kind}`)}</Badge>
+          <Badge tone="outline">{t(`feedback.category.${detail.category}`)}</Badge>
+          <Badge tone={PRIORITY_TONE[detail.priority]}>{t(`feedback.priority.${detail.priority}`)}</Badge>
           <Badge tone={STATUS_TONE[detail.status]} className="whitespace-normal">
             {statusLabel(t, detail.status, detail.closure_reason)}
           </Badge>
@@ -211,6 +184,24 @@ export function FeedbackInboxDetail({ id }: { id: number }): React.JSX.Element {
               <time dateTime={detail.activity_at}>{formatFull(detail.activity_at, language)}</time>
             </dd>
           </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <dt>{t('feedback.queue.firstReply')}:</dt>
+            <dd className="tabular-nums">
+              {responseTime === null ? t('feedback.queue.noReply') : formatElapsed(responseTime, language)}
+            </dd>
+          </div>
+          {waitingTime !== null && (
+            <div className={cn('flex flex-wrap items-center gap-1', waitingTime >= OVERDUE_MS && 'font-medium text-warning')}>
+              <dt>{t(waitingTime >= OVERDUE_MS ? 'feedback.queue.overdue' : 'feedback.queue.waiting')}:</dt>
+              <dd className="tabular-nums">{formatElapsed(waitingTime, language)}</dd>
+            </div>
+          )}
+          {detail.confirmed_at && (
+            <div className="flex flex-wrap items-center gap-1">
+              <dt className="font-medium text-foreground">{t('feedback.queue.confirmed')}:</dt>
+              <dd><time dateTime={detail.confirmed_at}>{formatFull(detail.confirmed_at, language)}</time></dd>
+            </div>
+          )}
         </dl>
       </header>
 
@@ -218,6 +209,19 @@ export function FeedbackInboxDetail({ id }: { id: number }): React.JSX.Element {
         <p dir="auto" className="whitespace-pre-wrap text-sm text-foreground [overflow-wrap:anywhere]">
           {detail.body}
         </p>
+        {detail.images.length > 0 && (
+          <div className="mt-3">
+            <FeedbackImages images={detail.images} />
+          </div>
+        )}
+      </Section>
+
+      <TriageControl detail={detail} />
+      <StatusControl detail={detail} />
+
+      <Section title={t('feedback.inbox.timeline.title')}>
+        <Timeline detail={detail} submitter={submitter} />
+        <FeedbackInboxComposer detail={detail} drafts={drafts} updateDraft={updateDraft} />
       </Section>
 
       <Section title={t('feedback.inbox.context.title')}>
@@ -235,89 +239,9 @@ export function FeedbackInboxDetail({ id }: { id: number }): React.JSX.Element {
         </dl>
       </Section>
 
-      <StatusControl key={`${detail.status}:${detail.closure_reason ?? ''}`} detail={detail} />
-
-      <Section title={t('feedback.inbox.timeline.title')}>
-        <Timeline detail={detail} submitter={submitter} />
-        <Composer id={detail.id} />
-      </Section>
-
-      <RelatedSection detail={detail} />
+      <RelatedSection detail={detail} searchParams={search} />
       <BriefsSection detail={detail} />
     </article>
-  )
-}
-
-function StatusControl({ detail }: { detail: Detail }): React.JSX.Element {
-  const { t } = useTranslation()
-  const [status, setStatus] = useState<FeedbackStatus>(detail.status)
-  const [reason, setReason] = useState<OwnerClosureReason | ''>(
-    OWNER_CLOSURE_REASONS.find((r) => r === detail.closure_reason) ?? '',
-  )
-  const mutation = useInboxMutation(
-    detail.id,
-    (body: { status: FeedbackStatus; closure_reason: OwnerClosureReason | null }) =>
-      feedbackApi.setInboxStatus(detail.id, body),
-    () => toast.success(t('feedback.inbox.status.saved')),
-  )
-  const closing = status === 'closed'
-  const needsReason = closing && reason === ''
-  const unchanged = status === detail.status && (!closing || reason === detail.closure_reason)
-
-  return (
-    <Section title={t('feedback.inbox.status.title')}>
-      <form
-        className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (needsReason || unchanged) return
-          mutation.mutate({ status, closure_reason: closing && reason !== '' ? reason : null })
-        }}
-      >
-        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-56">
-          {t('feedback.inbox.status.label')}
-          <select
-            className={SELECT}
-            value={status}
-            onChange={(event) => setStatus(FEEDBACK_STATUSES.find((s) => s === event.target.value) ?? detail.status)}
-          >
-            {FEEDBACK_STATUSES.map((value) => (
-              <option key={value} value={value}>
-                {inboxStatusText(t, value)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {closing && (
-          <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-56">
-            {t('feedback.inbox.status.reason')}
-            <select
-              className={SELECT}
-              value={reason}
-              required
-              aria-invalid={needsReason}
-              aria-describedby={needsReason ? `feedback-reason-${detail.id}` : undefined}
-              onChange={(event) => setReason(OWNER_CLOSURE_REASONS.find((r) => r === event.target.value) ?? '')}
-            >
-              <option value="">{t('feedback.inbox.status.reasonPlaceholder')}</option>
-              {OWNER_CLOSURE_REASONS.map((value) => (
-                <option key={value} value={value}>
-                  {t(`feedback.closure.${value}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <Button type="submit" disabled={needsReason || unchanged || mutation.isPending} className="sm:self-end">
-          {t('feedback.inbox.status.save')}
-        </Button>
-        {needsReason && (
-          <p id={`feedback-reason-${detail.id}`} className="basis-full text-xs text-warning">
-            {t('feedback.inbox.status.reasonRequired')}
-          </p>
-        )}
-      </form>
-    </Section>
   )
 }
 
@@ -410,136 +334,22 @@ function Timeline({ detail, submitter }: { detail: Detail; submitter: string }):
   )
 }
 
-function Composer({ id }: { id: number }): React.JSX.Element {
+function RelatedSection({ detail, searchParams }: { detail: Detail; searchParams: string }): React.JSX.Element {
   const { t } = useTranslation()
-  const [mode, setMode] = useState<FeedbackOwnerMessageCreate['kind']>('reply')
-  const [body, setBody] = useState('')
-  const [link, setLink] = useState('')
-  const mutation = useInboxMutation(
-    id,
-    (payload: FeedbackOwnerMessageCreate) => feedbackApi.postInboxMessage(id, payload),
-    (payload) => {
-      toast.success(payload.kind === 'reply' ? t('feedback.inbox.composer.sent') : t('feedback.inbox.composer.saved'))
-      setBody('')
-      setLink('')
-    },
-  )
-  const note = mode === 'owner_note'
-  const linkPath = link.trim()
-  const linkInvalid = !note && linkPath !== '' && !isInAppPath(linkPath)
-  const modes: [FeedbackOwnerMessageCreate['kind'], string][] = [
-    ['reply', t('feedback.inbox.composer.reply')],
-    ['owner_note', t('feedback.inbox.composer.ownerNote')],
-  ]
-
-  return (
-    <form
-      className="flex flex-col gap-3 border-t border-hairline pt-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (body.trim() === '' || linkInvalid) return
-        mutation.mutate(
-          note
-            ? { kind: 'owner_note', body: body.trim() }
-            : { kind: 'reply', body: body.trim(), link_path: linkPath === '' ? null : linkPath },
-        )
-      }}
-    >
-      <div
-        role="group"
-        aria-label={t('feedback.inbox.composer.mode')}
-        className="inline-flex self-start rounded-full bg-surface-tinted p-1"
-      >
-        {modes.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={mode === value}
-            onClick={() => setMode(value)}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[0.82em] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px]',
-              mode === value ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {value === 'owner_note' ? (
-              <Lock className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-            ) : (
-              <Reply className="h-3.5 w-3.5 rtl:-scale-x-100" strokeWidth={1.8} aria-hidden />
-            )}
-            {label}
-          </button>
-        ))}
-      </div>
-      <p className={cn('text-xs', note ? 'font-medium text-warning' : 'text-muted-foreground')}>
-        {note ? t('feedback.inbox.composer.noteHint') : t('feedback.inbox.composer.replyHint')}
-      </p>
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        {t('feedback.inbox.composer.body')}
-        <Textarea
-          dir="auto"
-          value={body}
-          maxLength={BODY_MAX}
-          rows={4}
-          onChange={(event) => setBody(event.target.value)}
-          className={cn(note && 'border-dashed border-warning/60 bg-warning-soft/40')}
-        />
-      </label>
-      {!note && (
-        <div className="flex flex-col gap-1 text-xs">
-          <label className="flex flex-col gap-1 font-medium text-muted-foreground">
-            {t('feedback.inbox.composer.link')}
-            <Input
-              dir="ltr"
-              value={link}
-              maxLength={PATH_MAX}
-              placeholder="/leaves"
-              aria-invalid={linkInvalid}
-              aria-describedby={`feedback-link-hint-${id}`}
-              onChange={(event) => setLink(event.target.value)}
-              className="font-mono"
-            />
-          </label>
-          <span
-            id={`feedback-link-hint-${id}`}
-            className={linkInvalid ? 'text-destructive' : 'text-muted-foreground'}
-          >
-            {linkInvalid ? (
-              t('feedback.inbox.composer.linkInvalid')
-            ) : (
-              <>
-                {t('feedback.inbox.composer.linkHint')}{' '}
-                <bdi dir="ltr" className="font-mono">
-                  /leaves
-                </bdi>
-              </>
-            )}
-          </span>
-        </div>
-      )}
-      <Button
-        type="submit"
-        className="self-end"
-        disabled={body.trim() === '' || linkInvalid || mutation.isPending}
-      >
-        {note ? t('feedback.inbox.composer.saveNote') : t('feedback.inbox.composer.sendReply')}
-      </Button>
-    </form>
-  )
-}
-
-function RelatedSection({ detail }: { detail: Detail }): React.JSX.Element {
-  const { t } = useTranslation()
+  const locked = useContext(AppLockContext)
+  const client = useQueryClient()
   const [ref, setRef] = useState('')
   const [term, setTerm] = useState('')
   const search = useQuery({
     queryKey: [...INBOX_LIST_KEY, 'related-search', term],
     queryFn: () => feedbackApi.listInbox({ q: term, limit: 10 }),
-    enabled: term !== '',
+    enabled: !locked && term !== '',
   })
   const link = useInboxMutation(
     detail.id,
     (otherId: number) => feedbackApi.linkRelated(detail.id, otherId),
-    () => {
+    (otherId) => {
+      void client.invalidateQueries({ queryKey: inboxDetailKey(otherId), exact: true })
       toast.success(t('feedback.inbox.related.linked'))
       setRef('')
       setTerm('')
@@ -548,7 +358,10 @@ function RelatedSection({ detail }: { detail: Detail }): React.JSX.Element {
   const unlink = useInboxMutation(
     detail.id,
     (otherId: number) => feedbackApi.unlinkRelated(detail.id, otherId),
-    () => toast.success(t('feedback.inbox.related.unlinked')),
+    (otherId) => {
+      void client.invalidateQueries({ queryKey: inboxDetailKey(otherId), exact: true })
+      toast.success(t('feedback.inbox.related.unlinked'))
+    },
   )
   const linkedIds = new Set(detail.related.map((r) => r.id))
   const candidates = (search.data?.items ?? []).filter((item) => item.id !== detail.id && !linkedIds.has(item.id))
@@ -562,7 +375,7 @@ function RelatedSection({ detail }: { detail: Detail }): React.JSX.Element {
           {detail.related.map((related) => (
             <li key={related.id} className="flex items-center gap-2 px-3 py-2">
               <Link
-                to={`/feedback-inbox/${related.id}`}
+                to={{ pathname: `/feedback-inbox/${related.id}`, search: searchParams }}
                 className="flex min-w-0 flex-1 flex-col gap-1 rounded-md py-1 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px]"
               >
                 <span className="flex flex-wrap items-center gap-2">
@@ -613,6 +426,12 @@ function RelatedSection({ detail }: { detail: Detail }): React.JSX.Element {
           {t('feedback.inbox.related.search')}
         </Button>
       </form>
+      {term !== '' && search.isError && (
+        <div role="status" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {t('feedback.queue.relatedSearchFailed')}
+          <Button type="button" size="sm" variant="link" onClick={() => void search.refetch()}>{t('feedback.queue.retry')}</Button>
+        </div>
+      )}
       {term !== '' && search.isSuccess && (
         candidates.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">{t('feedback.inbox.related.noMatch')}</p>
@@ -649,14 +468,14 @@ function RelatedSection({ detail }: { detail: Detail }): React.JSX.Element {
 
 function BriefsSection({ detail }: { detail: Detail }): React.JSX.Element {
   const { t } = useTranslation()
-  const [issueNumber, setIssueNumber] = useState('')
+  const [issueNumber, setIssueNumber] = useState<string | null>(null)
   const [url, setUrl] = useState('')
   const add = useInboxMutation(
     detail.id,
     (body: { issue_number: number; url: string }) => feedbackApi.addBrief(detail.id, body),
     () => {
       toast.success(t('feedback.inbox.briefs.added'))
-      setIssueNumber('')
+      setIssueNumber(null)
       setUrl('')
     },
   )
@@ -666,8 +485,13 @@ function BriefsSection({ detail }: { detail: Detail }): React.JSX.Element {
     () => toast.success(t('feedback.inbox.briefs.removed')),
   )
   const trimmedUrl = url.trim()
-  const numberValid = /^[1-9]\d*$/.test(issueNumber.trim())
-  const urlValid = isGithubUrl(trimmedUrl)
+  const urlIssue = githubIssueNumber(trimmedUrl)
+  const numberText = issueNumber ?? (urlIssue === null ? '' : String(urlIssue))
+  const number = Number(numberText.trim())
+  const numberValid = /^[1-9]\d*$/.test(numberText.trim()) && Number.isSafeInteger(number)
+  const mismatch = urlIssue !== null && numberValid && number !== urlIssue
+  const linkInvalid = trimmedUrl !== '' && urlIssue === null
+  const errorId = `feedback-brief-error-${detail.id}`
 
   async function copyTemplate(): Promise<void> {
     const ok = await copyToClipboard(
@@ -698,21 +522,24 @@ function BriefsSection({ detail }: { detail: Detail }): React.JSX.Element {
         <ul className="mb-3 flex flex-col divide-y divide-hairline rounded-xl border border-hairline">
           {detail.briefs.map((brief) => (
             <li key={brief.id} className="flex items-center gap-2 px-3 py-1.5">
-              <a
-                href={brief.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={t('feedback.inbox.briefs.open', { number: brief.issue_number })}
-                className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px]"
-              >
-                <bdi dir="ltr" className="font-mono font-semibold tabular-nums">
-                  #{brief.issue_number}
-                </bdi>
-                <bdi dir="ltr" className="min-w-0 truncate text-xs text-muted-foreground">
-                  {brief.url}
-                </bdi>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
-              </a>
+              {githubIssueNumber(brief.url) === brief.issue_number ? (
+                <a
+                  href={brief.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={t('feedback.inbox.briefs.open', { number: brief.issue_number })}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-sm text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px]"
+                >
+                  <bdi dir="ltr" className="font-mono font-semibold tabular-nums">#{brief.issue_number}</bdi>
+                  <bdi dir="ltr" className="min-w-0 truncate text-xs text-muted-foreground">{brief.url}</bdi>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
+                </a>
+              ) : (
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  <bdi dir="ltr" className="font-mono tabular-nums">#{brief.issue_number}</bdi>
+                  {t('feedback.queue.briefs.unavailable')}
+                </span>
+              )}
               <button
                 type="button"
                 className={ICON_BUTTON}
@@ -731,8 +558,8 @@ function BriefsSection({ detail }: { detail: Detail }): React.JSX.Element {
         className="grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:items-start"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!numberValid || !urlValid) return
-          add.mutate({ issue_number: Number(issueNumber.trim()), url: trimmedUrl })
+          if (!numberValid || urlIssue === null || mismatch || add.isPending) return
+          add.mutate({ issue_number: number, url: trimmedUrl })
         }}
       >
         <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">
@@ -740,9 +567,11 @@ function BriefsSection({ detail }: { detail: Detail }): React.JSX.Element {
           <Input
             dir="ltr"
             inputMode="numeric"
-            value={issueNumber}
-            aria-invalid={issueNumber !== '' && !numberValid}
-            onChange={(event) => setIssueNumber(normalizeDigits(event.target.value).replace(/\D/g, ''))}
+            value={numberText}
+            disabled={add.isPending}
+            aria-invalid={(numberText !== '' && !numberValid) || mismatch}
+            aria-describedby={mismatch || (numberText !== '' && !numberValid) ? errorId : undefined}
+            onChange={(event) => setIssueNumber(normalizeDigits(event.target.value))}
             className="font-mono tabular-nums"
           />
         </label>
@@ -755,31 +584,25 @@ function BriefsSection({ detail }: { detail: Detail }): React.JSX.Element {
               value={url}
               maxLength={PATH_MAX}
               placeholder="https://github.com/…/issues/123"
-              aria-invalid={trimmedUrl !== '' && !urlValid}
-              aria-describedby={trimmedUrl !== '' && !urlValid ? `feedback-brief-url-${detail.id}` : undefined}
+              disabled={add.isPending}
+              aria-invalid={linkInvalid || mismatch}
+              aria-describedby={linkInvalid || mismatch ? errorId : undefined}
               onChange={(event) => {
-                const next = event.target.value
-                setUrl(next)
-                // Follow the URL's issue number until the owner types their own.
-                const issueIn = (value: string) =>
-                  isGithubUrl(value.trim()) ? (/\/issues\/(\d+)/.exec(value)?.[1] ?? '') : ''
-                if (issueNumber === '' || issueNumber === issueIn(url)) setIssueNumber(issueIn(next))
+                setUrl(event.target.value)
+                if (issueNumber === '') setIssueNumber(null)
               }}
               className="font-mono"
             />
           </label>
-          {trimmedUrl !== '' && !urlValid && (
-            <span id={`feedback-brief-url-${detail.id}`} className="text-destructive">
-              {t('feedback.inbox.briefs.urlInvalid')}{' '}
-              <bdi dir="ltr" className="font-mono">
-                https://github.com/
-              </bdi>
-            </span>
-          )}
         </div>
-        <Button type="submit" className="sm:mt-5" disabled={!numberValid || !urlValid || add.isPending}>
+        <Button type="submit" className="sm:mt-5" disabled={!numberValid || urlIssue === null || mismatch || add.isPending}>
           {t('feedback.inbox.briefs.add')}
         </Button>
+        {(linkInvalid || mismatch || (numberText !== '' && !numberValid)) && (
+          <p id={errorId} className="text-xs text-destructive sm:col-span-3">
+            {t(linkInvalid ? 'feedback.queue.briefs.invalidUrl' : mismatch ? 'feedback.queue.briefs.mismatch' : 'feedback.queue.briefs.invalidNumber')}
+          </p>
+        )}
       </form>
     </Section>
   )

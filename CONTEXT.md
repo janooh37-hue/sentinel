@@ -442,7 +442,8 @@ _Avoid_: Bug report, UX ticket, finding batch
 **Feedback submission**:
 A message a signed-in user sends from inside the app about the app itself: a
 Problem, an Improvement, or a Help question. It is private to its Submitter and
-the owner.
+the owner, including any attached images. The Submitter can flag a Problem
+that stops work. The owner sets its priority independently.
 _Avoid_: Ticket, issue, report, request, Friction finding
 
 **Submitter**:
@@ -476,6 +477,7 @@ _Avoid_: Done, fixed, merged
 **Resolved**:
 The Feedback status of a submission whose fix is running in production, or whose
 Help question is answered. A merged fix or a closed GitHub issue is not enough.
+The Submitter can confirm the resolution or reopen the submission with a message.
 _Avoid_: Closed, completed, merged
 
 **Closed**:
@@ -491,6 +493,7 @@ _Avoid_: Resolution, verdict
 **Related submission**:
 A link between two Feedback submissions that the owner believes share one cause.
 Each keeps its own conversation and Submitter, and the link can be undone.
+The owner can apply one status change to selected related submissions together.
 _Avoid_: Duplicate, merged submission
 
 **Reply**:

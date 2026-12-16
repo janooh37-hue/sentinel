@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy.orm import Session
@@ -22,7 +24,8 @@ from app.core.permissions import CAPABILITIES, ROLE_DEFAULTS
 from app.db.models import FeedbackSubmission, User
 from app.db.session import get_db
 from app.main import create_app
-from app.services import notification_service, push_service
+from app.schemas.feedback import FeedbackOwnerMessageCreate
+from app.services import feedback_service, notification_service, push_service
 
 SECRET_NOTE = "owner-only note about payroll"
 BRIEF_URL = "https://github.com/janooh37-hue/sentinel/issues/412"
@@ -53,8 +56,14 @@ def pushes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, dict[str, tuple[s
     sent: list[tuple[int, dict[str, tuple[str, str]], str]] = []
 
     def record(
-        _db: Session, user_id: int, messages: dict[str, tuple[str, str]], url: str = "/"
+        _db: Session,
+        user_id: int,
+        messages: dict[str, tuple[str, str]],
+        url: str = "/",
+        *,
+        feedback: bool = False,
     ) -> int:
+        assert feedback
         sent.append((user_id, messages, url))
         return 1
 
@@ -91,10 +100,18 @@ def _create(client: TestClient, **overrides: Any) -> dict[str, Any]:
 
 
 def _status(client: TestClient, sid: int, status: str, reason: str | None = None) -> Response:
+    version = _ok(client.get(f"/api/v1/feedback/inbox/{sid}"))["version"]
     return client.post(
         f"/api/v1/feedback/inbox/{sid}/status",
-        json={"status": status, "closure_reason": reason},
+        json={"status": status, "closure_reason": reason, "version": version},
     )
+
+
+def _see(client: TestClient, side: str, detail: dict[str, Any]) -> None:
+    seen = client.post(
+        f"/api/v1/feedback/{side}/{detail['id']}/seen", json={"version": detail["version"]}
+    )
+    assert seen.status_code == 204, seen.text
 
 
 # ─── Privacy ───────────────────────────────────────────────────────────────────
@@ -151,6 +168,9 @@ def test_submitter_never_sees_owner_notes_briefs_or_related_content(
             "owner_note",
             '"briefs"',
             '"related"',
+            '"priority"',
+            '"first_response_at"',
+            '"waiting_since"',
         ):
             assert leaked not in text
 
@@ -170,6 +190,8 @@ def test_submitter_never_sees_owner_notes_briefs_or_related_content(
         ("POST", "/messages", {"body": "hello"}),
         ("POST", "/withdraw", None),
         ("POST", "/reopen", {"body": "still broken"}),
+        ("POST", "/confirm", {"version": 1}),
+        ("POST", "/seen", {"version": 1}),
     ],
 )
 def test_foreign_and_unknown_ids_are_404_on_submitter_routes(
@@ -178,7 +200,7 @@ def test_foreign_and_unknown_ids_are_404_on_submitter_routes(
     pushes: list[Any],
     method: str,
     suffix: str,
-    body: dict[str, str] | None,
+    body: dict[str, str | int] | None,
 ) -> None:
     alice = _user(api_db, "alice@x.ae")
     # Even the owner capability does not open someone else's submission here.
@@ -200,10 +222,16 @@ INBOX_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/v1/feedback/inbox", None),
     ("GET", "/api/v1/feedback/inbox/{id}", None),
     ("POST", "/api/v1/feedback/inbox/{id}/messages", {"kind": "reply", "body": "Hi"}),
-    ("POST", "/api/v1/feedback/inbox/{id}/status", {"status": "planned"}),
+    ("POST", "/api/v1/feedback/inbox/{id}/status", {"status": "planned", "version": 1}),
+    ("POST", "/api/v1/feedback/inbox/{id}/seen", {"version": 1}),
+    (
+        "POST",
+        "/api/v1/feedback/inbox/{id}/triage",
+        {"category": "leave", "priority": "high", "version": 1},
+    ),
     ("POST", "/api/v1/feedback/inbox/{id}/related", {"other_id": 0}),
     ("DELETE", "/api/v1/feedback/inbox/{id}/related/{other}", None),
-    ("POST", "/api/v1/feedback/inbox/{id}/briefs", {"issue_number": 1, "url": BRIEF_URL}),
+    ("POST", "/api/v1/feedback/inbox/{id}/briefs", {"issue_number": 412, "url": BRIEF_URL}),
     ("DELETE", "/api/v1/feedback/inbox/{id}/briefs/1", None),
 ]
 
@@ -244,7 +272,7 @@ def test_inbox_routes_work_with_feedback_manage(
     brief = _ok(
         owner.post(
             f"/api/v1/feedback/inbox/{first['id']}/briefs",
-            json={"issue_number": 1, "url": BRIEF_URL},
+            json={"issue_number": 412, "url": BRIEF_URL},
         )
     )["briefs"][0]
     _ok(
@@ -257,8 +285,15 @@ def test_inbox_routes_work_with_feedback_manage(
         if body is not None and "other_id" in body:
             continue  # linked above; a second link is a duplicate
         if method == "POST" and path.endswith("/briefs"):
-            body = {"issue_number": 2, "url": BRIEF_URL.replace("412", "413")}
-        _ok(owner.request(method, path, json=body))
+            body = {"issue_number": 413, "url": BRIEF_URL.replace("412", "413")}
+        if body is not None and "version" in body:
+            detail = _ok(owner.get(f"/api/v1/feedback/inbox/{first['id']}"))
+            body = {**body, "version": detail["version"]}
+        response = owner.request(method, path, json=body)
+        if path.endswith("/seen"):
+            assert response.status_code == 204, response.text
+        else:
+            _ok(response)
 
 
 # ─── Scoped roles ──────────────────────────────────────────────────────────────
@@ -280,11 +315,16 @@ def test_scoped_roles_use_their_own_feedback(
     assert (withdrawn["status"], withdrawn["closure_reason"]) == ("closed", "withdrawn")
     reopened = _ok(client.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "Still"}))
     assert reopened["status"] == "received"
-    _ok(_status(client_for(admin), sid, "resolved"))
-    assert (
-        _ok(client.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "No"}))["status"]
-        == "received"
+    resolved = _ok(_status(client_for(admin), sid, "resolved"))
+    visible = _ok(client.get(f"/api/v1/feedback/mine/{sid}"))
+    assert visible["unread"] is True
+    _see(client, "mine", visible)
+    confirmed = _ok(
+        client.post(f"/api/v1/feedback/mine/{sid}/confirm", json={"version": resolved["version"]})
     )
+    assert confirmed["confirmed_at"] is not None
+    reopened = _ok(client.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "No"}))
+    assert reopened["status"] == "received"
     prefix = "INMATE_REPORTER" if role == "inmate_reporter" else "SCOPED_ROLE"
     _error(client.get("/api/v1/feedback/inbox"), 403, f"{prefix}_ROUTE_FORBIDDEN")
     _error(client.get(f"/api/v1/feedback/inbox/{sid}"), 403, f"{prefix}_ROUTE_FORBIDDEN")
@@ -477,6 +517,11 @@ def test_owner_note_cannot_carry_a_link(
     ("issue_number", "url", "ok"),
     [
         (7, "https://github.com/janooh37-hue/sentinel/issues/7", True),
+        (8, "https://github.com/janooh37-hue/sentinel/issues/7", False),
+        (7, "https://github.com/another/repository/issues/7", False),
+        (7, "https://github.com/janooh37-hue/sentinel/issues/latest", False),
+        (7, "https://github.com/janooh37-hue/sentinel/pull/7", False),
+        (7, "https://github.com/janooh37-hue/sentinel/issues/7?mode=edit", False),
         (7, "http://github.com/janooh37-hue/sentinel/issues/7", False),
         (7, "https://github.com.evil.example/issues/7", False),
         (7, "https://gist.github.com/x/7", False),
@@ -540,6 +585,7 @@ def test_related_links_are_symmetric_unique_and_undoable(
             "summary": "Leave form will not save",
             "status": "received",
             "closure_reason": None,
+            "version": 1,
         }
     ]
     assert [r["id"] for r in _ok(owner.get(f"/api/v1/feedback/inbox/{a}"))["related"]] == [b]
@@ -564,6 +610,8 @@ def test_related_links_are_symmetric_unique_and_undoable(
         {"summary": "x" * 121},
         {"body": "x" * 4001},
         {"kind": "bug"},
+        {"category": "payroll"},
+        {"priority": "urgent"},
         {"ui_language": "fr"},
         {"viewport": "wide"},
         {"route_pattern": "leaves"},
@@ -631,7 +679,8 @@ def test_context_capture_stores_only_the_listed_fields(
         ("/books/123?x=1#y", "/books/:id"),
         ("/books/word-templates/3f2b9c1e-8d4a-4b6e-9f0a-1c2d3e4f5a6b", "/books/word-templates/:id"),
         ("/employees/G1001", "/employees/:id"),
-        ("/services/General%20Book", "/services/General%20Book"),
+        ("/employees/ALPHA/edit", "/employees/:id/edit"),
+        ("/services/General%20Book", "/services/:id"),
     ],
 )
 def test_route_pattern_strips_query_hash_and_record_ids(path: str, pattern: str) -> None:
@@ -658,7 +707,10 @@ def test_unread_flags_and_bell_counts(
     assert _counts(api_db, alice) == (0, 0)  # no inbox count without feedback.manage
     assert _counts(api_db, admin) == (0, 1)
     assert _ok(owner.get("/api/v1/feedback/inbox"))["items"][0]["unread"] is True
-    _ok(owner.get(f"/api/v1/feedback/inbox/{sid}"))
+    initial = _ok(owner.get(f"/api/v1/feedback/inbox/{sid}"))
+    assert initial["unread"] is True
+    assert _counts(api_db, admin) == (0, 1)
+    _see(owner, "inbox", initial)
     assert _counts(api_db, admin) == (0, 0)
 
     _ok(
@@ -670,16 +722,19 @@ def test_unread_flags_and_bell_counts(
     _ok(owner.post(f"/api/v1/feedback/inbox/{sid}/messages", json={"kind": "reply", "body": "r"}))
     assert _counts(api_db, alice) == (1, 0)
     assert _ok(submitter.get("/api/v1/feedback/mine"))[0]["unread"] is True
-    assert _ok(submitter.get(f"/api/v1/feedback/mine/{sid}"))["unread"] is False
+    reply = _ok(submitter.get(f"/api/v1/feedback/mine/{sid}"))
+    assert reply["unread"] is True
+    assert _counts(api_db, alice) == (1, 0)
+    _see(submitter, "mine", reply)
     assert _counts(api_db, alice) == (0, 0)
 
-    _ok(_status(owner, sid, "planned"))
+    planned = _ok(_status(owner, sid, "planned"))
     assert _counts(api_db, alice) == (1, 0)
-    _ok(submitter.get(f"/api/v1/feedback/mine/{sid}"))
+    _see(submitter, "mine", planned)
 
     _ok(submitter.post(f"/api/v1/feedback/mine/{sid}/messages", json={"body": "more"}))
     assert _counts(api_db, admin) == (0, 1)
-    _ok(owner.get(f"/api/v1/feedback/inbox/{sid}"))
+    _see(owner, "inbox", _ok(owner.get(f"/api/v1/feedback/inbox/{sid}")))
     _ok(submitter.post(f"/api/v1/feedback/mine/{sid}/withdraw"))
     assert _counts(api_db, admin) == (0, 0)  # a withdrawal is pushed, not unread
     _ok(submitter.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "back"}))
@@ -695,7 +750,7 @@ def test_inbox_orders_unread_first_and_filters(
     submitter, owner = client_for(alice), client_for(admin)
     old = _create(submitter, summary="Printing is slow")["id"]
     new = _create(submitter, kind="help_question", summary="How do I add 100% leave?")["id"]
-    _ok(owner.get(f"/api/v1/feedback/inbox/{new}"))  # seen: newest, but no longer unread
+    _see(owner, "inbox", _ok(owner.get(f"/api/v1/feedback/inbox/{new}")))
     assert [i["id"] for i in _ok(owner.get("/api/v1/feedback/inbox"))["items"]] == [old, new]
     page = _ok(owner.get("/api/v1/feedback/inbox", params={"unread": "false"}))
     assert ([i["id"] for i in page["items"]], page["total"]) == ([new], 1)
@@ -709,6 +764,9 @@ def test_inbox_orders_unread_first_and_filters(
     assert by_route["items"] == []
     by_status = _ok(owner.get("/api/v1/feedback/inbox", params={"status": "received"}))
     assert by_status["total"] == 2
+    mention = _create(submitter, summary=f"Same question as FB-{new:04d}")["id"]
+    by_exact_ref = _ok(owner.get("/api/v1/feedback/inbox", params={"q": f"fb-{new:04d}"}))
+    assert [i["id"] for i in by_exact_ref["items"]] == [new, mention]  # exact Ref outranks unread
 
 
 def test_pushes_reach_the_right_users_with_no_submission_text(
@@ -790,3 +848,310 @@ def test_push_copy_names_only_ref_kind_and_status(
         },
     ]
     assert "SECRET" not in json.dumps(pushes)
+
+
+# ─── Versioned lifecycle ────────────────────────────────────────────────────────
+
+
+def test_create_request_replays_without_a_duplicate_and_rejects_changed_payload(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
+) -> None:
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    other = client_for(_user(api_db, "bob@x.ae"))
+    _user(api_db, "admin@x.ae", role="admin")
+    request_id = "00000000-0000-4000-8000-000000000001"
+
+    created = _create(submitter, request_id=request_id, category="leave")
+    replay = _create(submitter, request_id=request_id, category="leave")
+    assert replay["id"] == created["id"]
+    _error(
+        submitter.post(
+            "/api/v1/feedback", json=_payload(request_id=request_id, category="employees")
+        ),
+        409,
+        "FEEDBACK_REQUEST_CONFLICT",
+    )
+    assert [item["id"] for item in _ok(submitter.get("/api/v1/feedback/mine"))] == [created["id"]]
+    another = _create(other, request_id=request_id, category="leave")
+    assert another["id"] != created["id"]
+    assert [url for _, _, url in pushes] == [
+        f"/feedback-inbox/{created['id']}",
+        f"/feedback-inbox/{another['id']}",
+    ]
+
+
+def test_message_idempotency_precedes_version_and_status_and_keeps_actors_separate(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
+) -> None:
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    created = _create(submitter)
+    sid = created["id"]
+    mine = f"/api/v1/feedback/mine/{sid}"
+    inbox = f"/api/v1/feedback/inbox/{sid}"
+    request_id = "00000000-0000-4000-8000-000000000001"
+    body = {"body": "Still happening", "request_id": request_id, "version": created["version"]}
+    reply = _ok(submitter.post(f"{mine}/messages", json=body))
+    assert reply["version"] == created["version"] + 1
+    _error(
+        submitter.post(
+            f"{mine}/messages",
+            json={"body": "Another detail", "version": created["version"]},
+        ),
+        409,
+        "FEEDBACK_VERSION_CONFLICT",
+    )
+
+    owner_body = body | {"kind": "reply", "link_path": "/leaves"}
+    _error(owner.post(f"{inbox}/messages", json=owner_body), 409, "FEEDBACK_VERSION_CONFLICT")
+    owner_body["version"] = reply["version"]
+    pushes.clear()
+    answered = _ok(owner.post(f"{inbox}/messages", json=owner_body))
+    replay = _ok(owner.post(f"{inbox}/messages", json=owner_body))
+    assert replay["version"] == answered["version"]
+    assert [event["kind"] for event in replay["events"]] == ["submitter", "reply"]
+    assert [url for _, _, url in pushes] == [f"/feedback/{sid}"]
+    _error(
+        owner.post(f"{inbox}/messages", json=owner_body | {"link_path": "/dashboard"}),
+        409,
+        "FEEDBACK_REQUEST_CONFLICT",
+    )
+
+    _error(
+        owner.post(f"{inbox}/status", json={"status": "resolved", "version": reply["version"]}),
+        409,
+        "FEEDBACK_VERSION_CONFLICT",
+    )
+    resolved = _ok(_status(owner, sid, "resolved"))
+    pushes.clear()
+    refreshed = _ok(submitter.get(mine))
+    staff_replay = _ok(
+        submitter.post(f"{mine}/messages", json=body | {"version": refreshed["version"]})
+    )
+    assert (staff_replay["status"], staff_replay["version"]) == ("resolved", resolved["version"])
+    assert [event["kind"] for event in staff_replay["events"]] == [
+        "submitter",
+        "reply",
+        "status_change",
+    ]
+    _error(
+        submitter.post(f"{mine}/reopen", json=body | {"version": resolved["version"]}),
+        409,
+        "FEEDBACK_REQUEST_CONFLICT",
+    )
+    assert pushes == []
+    reopen_body = body | {
+        "request_id": "00000000-0000-4000-8000-000000000002",
+        "version": resolved["version"],
+    }
+    reopened = _ok(submitter.post(f"{mine}/reopen", json=reopen_body))
+    reopen_replay = _ok(submitter.post(f"{mine}/reopen", json=reopen_body))
+    assert (reopen_replay["status"], reopen_replay["version"]) == ("received", reopened["version"])
+    assert [event["kind"] for event in reopen_replay["events"]] == [
+        "submitter",
+        "reply",
+        "status_change",
+        "status_change",
+        "submitter",
+    ]
+    assert [url for _, _, url in pushes] == [f"/feedback-inbox/{sid}"]
+
+
+def test_seen_from_cached_version_cannot_clear_a_concurrent_reply(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
+) -> None:
+    alice = _user(api_db, "alice@x.ae")
+    admin = _user(api_db, "admin@x.ae", role="admin")
+    submitter = client_for(alice)
+    created = _create(submitter)
+    sid = created["id"]
+    path = f"/api/v1/feedback/mine/{sid}"
+    cached = api_db.get(FeedbackSubmission, sid)
+    assert cached is not None
+
+    with Session(bind=api_db.get_bind()) as writer:
+        current = feedback_service.owner_message(
+            writer,
+            admin,
+            sid,
+            FeedbackOwnerMessageCreate(
+                kind="reply", body="Please try again", version=cached.version
+            ),
+            tasks=BackgroundTasks(),
+        )
+    _error(
+        submitter.post(f"{path}/seen", json={"version": created["version"]}),
+        409,
+        "FEEDBACK_VERSION_CONFLICT",
+    )
+    _error(
+        submitter.post(f"{path}/withdraw", json={"version": created["version"]}),
+        409,
+        "FEEDBACK_VERSION_CONFLICT",
+    )
+    visible = _ok(submitter.get(path))
+    assert visible["unread"] is True
+    assert visible["version"] == current.version
+    _see(submitter, "mine", visible)
+    acknowledged = _ok(submitter.get(path))
+    assert acknowledged["unread"] is False
+    assert acknowledged["version"] == current.version
+
+
+def test_confirmation_requires_resolved_version_and_reopen_clears_it(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
+) -> None:
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    created = _create(submitter)
+    sid = created["id"]
+    path = f"/api/v1/feedback/mine/{sid}"
+    initial = {"version": created["version"]}
+    _error(submitter.post(f"{path}/confirm", json=initial), 409, "FEEDBACK_CANNOT_CONFIRM")
+    resolved = _ok(_status(owner, sid, "resolved"))
+    _error(submitter.post(f"{path}/confirm", json=initial), 409, "FEEDBACK_VERSION_CONFLICT")
+    confirmed = _ok(submitter.post(f"{path}/confirm", json={"version": resolved["version"]}))
+    assert confirmed["status"] == "resolved"
+    assert confirmed["confirmed_at"] is not None
+    assert confirmed["can_reopen"] is True
+    assert confirmed["version"] == resolved["version"] + 1
+    owner_detail = _ok(owner.get(f"/api/v1/feedback/inbox/{sid}"))
+    assert owner_detail["confirmed_at"] == confirmed["confirmed_at"]
+    reopened = _ok(
+        submitter.post(
+            f"{path}/reopen", json={"version": confirmed["version"], "body": "Still affects me"}
+        )
+    )
+    assert (reopened["status"], reopened["confirmed_at"]) == ("received", None)
+    assert _ok(owner.get(f"/api/v1/feedback/inbox/{sid}"))["waiting_since"] is not None
+
+
+def test_first_reply_waiting_clock_and_queue_overview(
+    api_db: Session,
+    client_for: Callable[[User], TestClient],
+    pushes: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instant = datetime(2026, 1, 1, 12)
+    monkeypatch.setattr(feedback_service, "utcnow", lambda: instant)
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    inbox = "/api/v1/feedback/inbox"
+    old = _create(submitter, category="leave")
+    old_id = old["id"]
+    instant += timedelta(hours=1)
+    _ok(submitter.post(f"/api/v1/feedback/mine/{old_id}/messages", json={"body": "Still waiting"}))
+    assert _ok(owner.get(f"{inbox}/{old_id}"))["waiting_since"] == old["created_at"]
+
+    instant += timedelta(hours=23)
+    fresh = _create(submitter)
+    sid = fresh["id"]
+    note = _ok(
+        owner.post(
+            f"{inbox}/{sid}/messages",
+            json={"kind": "owner_note", "body": "Checking", "version": fresh["version"]},
+        )
+    )
+    assert note["first_response_at"] is None
+    assert (note["version"], note["waiting_since"]) == (fresh["version"], fresh["created_at"])
+    staff_view = _ok(submitter.get(f"/api/v1/feedback/mine/{sid}"))
+    assert (staff_view["events"], staff_view["version"]) == ([], fresh["version"])
+
+    triaged = _ok(
+        owner.post(
+            f"{inbox}/{sid}/triage",
+            json={"version": fresh["version"], "category": "vehicles", "priority": "urgent"},
+        )
+    )
+    assert triaged["version"] == fresh["version"] + 1
+    staff_triaged = _ok(submitter.get(f"/api/v1/feedback/mine/{sid}"))
+    assert staff_triaged["category"] == "vehicles"
+    assert "priority" not in staff_triaged
+    first = _ok(
+        owner.post(
+            f"{inbox}/{sid}/messages", json={"kind": "reply", "body": "We are looking at it"}
+        )
+    )
+    assert first["first_response_at"] == first["events"][-1]["created_at"]
+    assert first["waiting_since"] is None
+
+    resolved_id = _create(submitter)["id"]
+    _ok(_status(owner, resolved_id, "resolved"))
+    overview = {"new": 2, "awaiting_response": 1, "overdue": 1, "resolved": 1}
+    for params, expected_id in (
+        ({"queue": "overdue"}, old_id),
+        ({"queue": "awaiting_response"}, old_id),
+        ({"queue": "resolved"}, resolved_id),
+        ({"queue": "new", "category": "vehicles", "priority": "urgent"}, sid),
+    ):
+        page = _ok(owner.get(inbox, params=params))
+        assert page["overview"] == overview
+        assert [item["id"] for item in page["items"]] == [expected_id]
+    assert (
+        _ok(owner.get(inbox, params={"category": "vehicles", "priority": "normal"}))["total"] == 0
+    )
+
+    instant += timedelta(minutes=1)
+    second = _ok(owner.post(f"{inbox}/{sid}/messages", json={"kind": "reply", "body": "An update"}))
+    assert second["first_response_at"] == first["first_response_at"]
+    waiting = _ok(_status(owner, old_id, "waiting_for_reply"))
+    assert waiting["waiting_since"] is None
+    staff_reply = _ok(
+        submitter.post(f"/api/v1/feedback/mine/{old_id}/messages", json={"body": "Here it is"})
+    )
+    detail = _ok(owner.get(f"{inbox}/{old_id}"))
+    assert detail["waiting_since"] == staff_reply["events"][-1]["created_at"]
+    assert _ok(owner.get(inbox, params={"queue": "overdue"}))["total"] == 0
+
+
+def test_related_status_is_atomic_and_only_updates_selected_direct_links(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
+) -> None:
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    a, b, c, d = (_create(submitter) for _ in range(4))
+    inbox = "/api/v1/feedback/inbox"
+    for root, related in ((a, b), (b, c), (a, d)):
+        _ok(owner.post(f"{inbox}/{root['id']}/related", json={"other_id": related["id"]}))
+    b_current = _ok(
+        owner.post(
+            f"{inbox}/{b['id']}/triage",
+            json={"version": b["version"], "category": "leave", "priority": "high"},
+        )
+    )
+    path = f"{inbox}/{a['id']}/status"
+    assert owner.post(path, json={"status": "resolved"}).status_code == 422
+    body = {"status": "resolved", "version": a["version"]}
+    pushes.clear()
+    _error(
+        owner.post(path, json=body | {"related": [{"id": b["id"], "version": b["version"]}]}),
+        409,
+        "FEEDBACK_VERSION_CONFLICT",
+    )
+    _error(
+        owner.post(path, json=body | {"related": [{"id": c["id"], "version": c["version"]}]}),
+        409,
+        "FEEDBACK_INVALID_RELATED_TARGETS",
+    )
+    assert pushes == []
+    untouched = _ok(owner.get(f"{inbox}/{a['id']}"))
+    assert (untouched["status"], untouched["version"], untouched["events"]) == (
+        "received",
+        a["version"],
+        [],
+    )
+
+    applied = _ok(
+        owner.post(
+            path, json=body | {"related": [{"id": b["id"], "version": b_current["version"]}]}
+        )
+    )
+    assert (applied["status"], applied["version"]) == ("resolved", a["version"] + 1)
+    related = {item["id"]: item for item in applied["related"]}
+    assert (related[b["id"]]["status"], related[b["id"]]["version"]) == (
+        "resolved",
+        b_current["version"] + 1,
+    )
+    assert related[d["id"]]["status"] == "received"
+    assert _ok(owner.get(f"{inbox}/{c['id']}"))["status"] == "received"
+    assert {url for _, _, url in pushes} == {f"/feedback/{a['id']}", f"/feedback/{b['id']}"}

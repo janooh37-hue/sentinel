@@ -13,17 +13,18 @@ import { toast } from '@/lib/toast'
 import { FeedbackDialog } from './FeedbackDialog'
 import { closeFeedbackForm, useFeedbackFormState } from './feedbackFormStore'
 
-export function FeedbackFormHost(): React.JSX.Element {
+export function FeedbackFormHost(): React.JSX.Element | null {
   const { t } = useTranslation()
   const { seq, kind, open } = useFeedbackFormState()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const qc = useQueryClient()
 
+  if (!open) return null
   return (
     <FeedbackDialog
       key={seq}
-      open={open}
+      open
       onOpenChange={(next) => {
         if (!next) closeFeedbackForm()
       }}

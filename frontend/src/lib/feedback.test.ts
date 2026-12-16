@@ -30,7 +30,11 @@ describe('routePattern', () => {
     ['/books/42/word', '/books/:id/word'],
     ['/employees/G1001/edit', '/employees/:id/edit'],
     ['/books/word-templates/3f2b9c1e-8d4a-4b6e-9f0a-1c2d3e4f5a6b', '/books/word-templates/:id'],
-    ['/services/General%20Book', '/services/General%20Book'],
+    ['/services/General%20Book', '/services/:id'],
+    ['/employees/ALPHA/edit?tab=personal', '/employees/:id/edit'],
+    ['/employees/%D8%A3%D8%A8', '/employees/:id'],
+    ['/unknown/private', '/:id'],
+    ['/employees/:id/attendance/print', '/employees/:id/attendance/print'],
     ['/vehicles?plate=12345', '/vehicles'],
   ])('%s → %s', (pathname, pattern) => {
     expect(routePattern(pathname)).toBe(pattern)

@@ -1,24 +1,24 @@
-/**
- * PWA service worker registration + Web Push subscription helpers.
- *
- * Task 1: registerServiceWorker() — no-op outside secure contexts.
- * Task 2: subscribeToPush() / unsubscribeFromPush() — VAPID Web Push.
- */
-
 import { api } from './api'
+import i18n from './i18n'
 
-// ---------------------------------------------------------------------------
-// Service-worker registration (Task 1)
-// ---------------------------------------------------------------------------
+const DEVICE_LOCK = 'gssg.push.device'
+const SYNCED_KEY = 'gssg.push.synced'
+const listeners = new Set<() => void>()
+let lastSync: string | null = null
+let localTail: Promise<unknown> = Promise.resolve()
 
-/**
- * Registers /sw.js when supported AND in a secure context (HTTPS or localhost).
- * No-op otherwise (plain http:// LAN won't work — see Phase 5 runbook).
- * Returns the registration or null.
- */
+/** Serialize changes to the shared cookie and the browser's one subscription. */
+export async function withPushDeviceLock<T>(work: () => Promise<T>): Promise<T> {
+  if (navigator.locks?.request) return await navigator.locks.request(DEVICE_LOCK, work)
+  // Also order operations within clients where the Web Locks API is absent.
+  const next = localTail.then(work)
+  localTail = next.catch(() => undefined)
+  return next
+}
+
+/** Register the app worker, including for browsers with no Web Push support. */
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
-  if (!window.isSecureContext) return null // SW requires HTTPS or localhost
+  if (typeof navigator === 'undefined' || !navigator.serviceWorker || !window.isSecureContext) return null
   try {
     return await navigator.serviceWorker.register('/sw.js', { scope: '/' })
   } catch {
@@ -26,91 +26,151 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   }
 }
 
-// ---------------------------------------------------------------------------
-// Web Push subscription helpers (Task 2)
-// ---------------------------------------------------------------------------
-
-/**
- * The device's current UI language ('en'|'ar'), read from the same source
- * i18next uses (localStorage `gssg.lang`, then `navigator.language`). Sent to
- * the backend at subscribe time so pushes to this device are localized.
- */
-function currentLocale(): 'en' | 'ar' {
-  try {
-    const stored = window.localStorage.getItem('gssg.lang')
-    if (stored?.toLowerCase().startsWith('ar')) return 'ar'
-    if (stored?.toLowerCase().startsWith('en')) return 'en'
-  } catch {
-    /* localStorage unavailable (private mode) — fall through to navigator */
-  }
-  return (navigator.language || 'en').toLowerCase().startsWith('ar') ? 'ar' : 'en'
+function permission(): NotificationPermission | null {
+  return window.isSecureContext && navigator.serviceWorker &&
+    typeof Notification !== 'undefined' && typeof PushManager !== 'undefined'
+    ? Notification.permission
+    : null
 }
 
-function urlBase64ToUint8Array(base64: string): ArrayBuffer {
-  const padding = '='.repeat((4 - (base64.length % 4)) % 4)
-  const b64 = (base64 + padding).replace(/-/g, '+').replace(/_/g, '/')
-  const raw = atob(b64)
-  const arr = Uint8Array.from([...raw].map((c) => c.charCodeAt(0)))
-  return arr.buffer as ArrayBuffer
+function readSync(): string | null {
+  try {
+    return localStorage.getItem(SYNCED_KEY)
+  } catch {
+    return lastSync
+  }
 }
 
-// What the server last stored for this device. The POST also claims the
-// endpoint for whoever is signed in and refreshes its locale, so any of the
-// three changing means it must be repeated.
-const SYNCED_KEY = 'gssg.push.synced'
-
-/**
- * Ensure this device has a Web Push subscription registered for `userId`.
- * Reuses the browser's existing subscription; only a missing one prompts for
- * permission and fetches the VAPID key, and the backend POST happens only when
- * the user, locale or endpoint changed. Returns the subscription or null on
- * denial / unavailability.
- */
-export async function subscribeToPush(userId: number): Promise<PushSubscription | null> {
-  const reg = await registerServiceWorker()
-  if (!reg) return null
-  let sub = await reg.pushManager.getSubscription()
-  if (!sub) {
-    const perm = await Notification.requestPermission()
-    if (perm !== 'granted') return null
-    const { public_key } = await api.getVapidPublicKey()
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(public_key),
-    })
-  }
-  const locale = currentLocale()
-  const synced = `${userId}|${locale}|${sub.endpoint}`
-  let stored: string | null = null
+function writeSync(value: string | null): void {
+  lastSync = value
   try {
-    stored = window.localStorage.getItem(SYNCED_KEY)
+    if (value === null) localStorage.removeItem(SYNCED_KEY)
+    else localStorage.setItem(SYNCED_KEY, value)
   } catch {
-    /* private mode — re-POST, as before */
+    // Keep the page-local result when storage is unavailable.
   }
-  if (stored === synced) return sub
-  const json = sub.toJSON()
-  await api.subscribePush({
-    endpoint: sub.endpoint,
-    keys: { p256dh: json.keys!.p256dh, auth: json.keys!.auth },
-    locale,
+  listeners.forEach((listener) => listener())
+}
+
+export function pushStatus(userId: number): NotificationPermission | 'enabled' | null {
+  const state = permission()
+  return state === 'granted' && readSync()?.startsWith(`${userId}|`) ? 'enabled' : state
+}
+
+export function watchPushStatus(listener: () => void): () => void {
+  function storage(event: StorageEvent): void {
+    if (event.key === SYNCED_KEY || event.key === null) listener()
+  }
+  listeners.add(listener)
+  window.addEventListener('storage', storage)
+  window.addEventListener('focus', listener)
+  return () => {
+    listeners.delete(listener)
+    window.removeEventListener('storage', storage)
+    window.removeEventListener('focus', listener)
+  }
+}
+
+async function activePushRegistration(): Promise<ServiceWorkerRegistration | null> {
+  const reg = await navigator.serviceWorker.getRegistration('/') ?? await registerServiceWorker()
+  if (!reg?.pushManager) return null
+  if (reg.active?.state === 'activated') return reg
+  // Fresh installs may still be downloading the offline page. A redundant
+  // worker cannot become active, unlike a successful fresh installation.
+  const worker = reg.installing ?? reg.waiting ?? reg.active
+  if (!worker) return null
+  return new Promise((resolve) => {
+    const check = (): void => {
+      const active = reg.active?.state === 'activated'
+      if (active || worker.state === 'redundant') {
+        worker.removeEventListener('statechange', check)
+        resolve(active ? reg : null)
+      }
+    }
+    worker.addEventListener('statechange', check)
+    check()
   })
-  try {
-    window.localStorage.setItem(SYNCED_KEY, synced)
-  } catch {
-    /* private mode — next load re-POSTs */
-  }
-  return sub
 }
 
-/**
- * Unsubscribe from Web Push and notify the backend so the row is pruned.
- */
-export async function unsubscribeFromPush(): Promise<void> {
-  if (!('serviceWorker' in navigator)) return
-  const reg = await navigator.serviceWorker.getRegistration()
-  const sub = await reg?.pushManager.getSubscription()
-  if (sub) {
-    await api.unsubscribePush(sub.endpoint).catch(() => {})
-    await sub.unsubscribe()
+function applicationServerKey(base64: string): ArrayBuffer {
+  const padding = '='.repeat((4 - (base64.length % 4)) % 4)
+  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0)).buffer
+}
+
+async function detachBrowserPush(
+  reg: ServiceWorkerRegistration | undefined,
+  sub: PushSubscription | null | undefined,
+): Promise<void> {
+  try {
+    await sub?.unsubscribe()
+  } finally {
+    // Clear notifications that have already reached this browser.
+    const shown = await reg?.getNotifications().catch(() => [])
+    shown?.forEach((entry) => entry.close())
   }
+}
+
+/** Reuse the subscription on login and locale changes; never prompt here. */
+export async function syncPushSubscription(userId: number): Promise<boolean> {
+  if (permission() !== 'granted') return false
+  const reg = await activePushRegistration()
+  if (!reg) return false
+  return withPushDeviceLock(async () => {
+    let existing = await reg.pushManager.getSubscription()
+    const locale = i18n.language.startsWith('ar') ? 'ar' : 'en'
+    const synced = readSync()
+    if (existing && synced === `${userId}|${locale}|${existing.endpoint}`) return true
+    // Another tab can switch the shared cookie while this tab still renders
+    // the old user. Check under the same lock as login and logout.
+    if ((await api.authMe()).id !== userId) return false
+    if (existing && synced?.endsWith(`|${existing.endpoint}`) && !synced.startsWith(`${userId}|`)) {
+      // This switch did not go through normal logout. A push queued for the
+      // previous account must not arrive through the new account's endpoint.
+      await detachBrowserPush(reg, existing)
+      existing = null
+      writeSync(null)
+    }
+    const sub = existing ?? await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: applicationServerKey((await api.getVapidPublicKey()).public_key),
+    })
+    const keys = sub.toJSON().keys
+    if (!keys?.p256dh || !keys.auth) return false
+    await api.subscribePush({ endpoint: sub.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, locale })
+    writeSync(`${userId}|${locale}|${sub.endpoint}`)
+    return true
+  })
+}
+
+/** Called directly by the button, before awaiting the worker or the server. */
+export async function enablePush(userId: number): Promise<'enabled' | 'denied' | 'default' | 'failed'> {
+  const state = permission()
+  if (!state) return 'failed'
+  const choice = state === 'default' ? await Notification.requestPermission() : state
+  if (choice !== 'granted') return choice
+  return await syncPushSubscription(userId) ? 'enabled' : 'failed'
+}
+
+/** With the device lock held, detach while the old cookie still works. */
+export async function detachPushForLogout(userId: number | undefined): Promise<boolean> {
+  if (!navigator.serviceWorker) return true
+  const current = await api.authMe().catch(() => null)
+  if (current && current.id !== userId) return false
+  const saved = readSync()
+  // If verification is unavailable, do not detach a device whose last known
+  // owner is another account. A normal re-login claims the endpoint on sync.
+  if (!current && saved && !saved.startsWith(`${userId}|`)) return false
+  const reg = await navigator.serviceWorker.getRegistration('/').catch(() => undefined)
+  const sub = await reg?.pushManager?.getSubscription().catch(() => null)
+  const prefix = `${userId}|`
+  const endpoint = sub?.endpoint ?? (saved?.startsWith(prefix) ? saved.slice(saved.indexOf('|', prefix.length) + 1) : null)
+  writeSync(null)
+  // Either removal can succeed when the other fails. Start both while the
+  // old cookie is still current, then let logout revoke it.
+  await Promise.allSettled([
+    endpoint ? api.unsubscribePush(endpoint) : undefined,
+    detachBrowserPush(reg, sub),
+  ])
+  return true
 }

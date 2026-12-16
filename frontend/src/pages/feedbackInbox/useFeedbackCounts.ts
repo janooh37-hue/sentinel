@@ -1,34 +1,26 @@
-/**
- * Bell counts for App feedback. Both queries live under the keys that
- * useNotificationStream refetches when `feedback_mine` / `feedback_inbox`
- * change, so the bell moves with the stream. Scoped shells run no stream; the
- * interval keeps a fleet reporter's own count fresh.
- */
 import { useQuery } from '@tanstack/react-query'
 
+import { notificationCountsOptions } from '@/hooks/useNotificationStream'
+import type { SessionUser } from '@/lib/api'
 import { FEEDBACK_MINE_KEY, feedbackApi } from '@/lib/feedback'
+import { scopedRoleOf } from '@/lib/scopedRole'
 
-import { INBOX_UNREAD_KEY } from './inboxModel'
-
-/** Own submissions with an unread Reply or status change; shares My feedback's list entry. */
-export function useFeedbackMineUnread(enabled: boolean): number {
-  const { data } = useQuery({
+/** Only scoped shells need a list query: they cannot open the counts stream. */
+export function useFeedbackMineUnread(user: SessionUser | null | undefined): number {
+  const scoped = scopedRoleOf(user) !== null
+  const counts = useQuery({ ...notificationCountsOptions, enabled: false, select: data => data.feedback_mine })
+  const mine = useQuery({
     queryKey: FEEDBACK_MINE_KEY,
-    queryFn: () => feedbackApi.listMine(),
-    enabled,
+    queryFn: feedbackApi.listMine,
+    enabled: scoped,
     staleTime: 15_000,
     refetchInterval: 5 * 60_000,
+    select: items => items.filter(item => item.unread).length,
   })
-  return enabled ? (data?.filter((item) => item.unread).length ?? 0) : 0
+  return user ? (scoped ? mine.data : counts.data) ?? 0 : 0
 }
 
-/** Unread Feedback inbox submissions; only for FEEDBACK_MANAGE_CAP holders. */
 export function useFeedbackInboxUnread(enabled: boolean): number {
-  const { data } = useQuery({
-    queryKey: INBOX_UNREAD_KEY,
-    queryFn: () => feedbackApi.listInbox({ unread: true, limit: 1 }),
-    enabled,
-    staleTime: 15_000,
-  })
-  return enabled ? (data?.total ?? 0) : 0
+  const counts = useQuery({ ...notificationCountsOptions, enabled: false, select: data => data.feedback_inbox })
+  return enabled ? counts.data ?? 0 : 0
 }

@@ -3,11 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, notifyManager, type QueryKey } from '@tanstack/react-query'
 
 import type { NotificationCounts } from '@/lib/api'
-import { subscribeToPush } from '@/lib/push'
+import i18n from '@/lib/i18n'
+import { syncPushSubscription } from '@/lib/push'
 
 const getCounts = vi.fn<() => Promise<NotificationCounts>>()
 vi.mock('@/lib/api', () => ({ api: { getNotificationCounts: () => getCounts() } }))
-vi.mock('@/lib/push', () => ({ subscribeToPush: vi.fn() }))
+vi.mock('@/lib/push', () => ({ syncPushSubscription: vi.fn() }))
 vi.mock('@/lib/authContext', async () => {
   // Vitest hoists this factory before React's static import can initialize.
   const { createContext } = await import('react')
@@ -69,10 +70,13 @@ describe('useNotificationStream', () => {
     // Render each cache write inside the emitting act(), not on a later tick.
     notifyManager.setScheduler((cb) => cb())
     getCounts.mockReset()
-    vi.mocked(subscribeToPush).mockReset().mockResolvedValue(null)
+    vi.mocked(syncPushSubscription).mockReset().mockResolvedValue(true)
     FakeEventSource.last = null
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(async () => {
+    vi.unstubAllGlobals()
+    await i18n.changeLanguage('en')
+  })
 
   it('treats the first counts as a baseline and ignores unchanged frames', () => {
     getCounts.mockReturnValue(NEVER) // poll never answers
@@ -127,24 +131,22 @@ describe('useNotificationStream', () => {
     )
   })
 
-  it('subscribes fleet push without opening counts or the stream', async () => {
-    vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn() })
-    vi.stubGlobal('isSecureContext', true)
-    vi.stubGlobal('navigator', { serviceWorker: {} })
+  it('refreshes scoped push on sign-in and language change without opening counts or the stream', async () => {
+    vi.stubGlobal('Notification', { permission: 'granted' })
     mount(false, true)
-    await waitFor(() => expect(subscribeToPush).toHaveBeenCalledExactlyOnceWith(7))
+    await waitFor(() => expect(syncPushSubscription).toHaveBeenCalledExactlyOnceWith(7))
+    await act(async () => { await i18n.changeLanguage('ar') })
+    expect(syncPushSubscription).toHaveBeenCalledTimes(2)
     expect(getCounts).not.toHaveBeenCalled()
     expect(FakeEventSource.last).toBeNull()
   })
 
-  it('keeps push, permission prompts, counts, and the stream off for inmates', () => {
+  it('does not prompt or subscribe when a signed-in user has not chosen to allow notifications', () => {
     const requestPermission = vi.fn()
     vi.stubGlobal('Notification', { permission: 'default', requestPermission })
-    vi.stubGlobal('isSecureContext', true)
-    vi.stubGlobal('navigator', { serviceWorker: {} })
-    mount(false, false)
+    mount(false, true)
     expect(requestPermission).not.toHaveBeenCalled()
-    expect(subscribeToPush).not.toHaveBeenCalled()
+    expect(syncPushSubscription).not.toHaveBeenCalled()
     expect(getCounts).not.toHaveBeenCalled()
     expect(FakeEventSource.last).toBeNull()
   })

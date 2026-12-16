@@ -3,7 +3,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import i18n from '@/lib/i18n'
 import { FEEDBACK_STATUSES, feedbackDateLocale } from '@/lib/feedback'
 
-import { inboxStatusText, statusLabel } from './inboxModel'
+import { briefTemplate } from './briefTemplate'
+import { githubIssueNumber, inboxStatusText, statusLabel } from './inboxModel'
 
 describe('inboxStatusText', () => {
   afterAll(async () => {
@@ -29,4 +30,25 @@ describe('feedbackDateLocale', () => {
     expect(feedbackDateLocale('en')).toBe('en-GB')
     expect(feedbackDateLocale('ar')).toBe('ar-u-nu-latn')
   })
+})
+
+it.each([
+  'https://github.com/another/sentinel/issues/10',
+  'https://github.com/janooh37-hue/sentinel/pull/10',
+  'https://github.com/janooh37-hue/sentinel/issues/10/comments/1',
+  'https://github.com/janooh37-hue/sentinel/issues/10?query=1',
+  'https://github.com/janooh37-hue/sentinel/issues/10#comment',
+  'https://github.com/janooh37-hue/sentinel/issues/9007199254740993',
+])('rejects a brief link that is not a canonical Sentinel issue: %s', (url) => {
+  expect(githubIssueNumber(url)).toBeNull()
+})
+
+it('strips free text from legacy clipboard context without losing the recognized route', () => {
+  const content = briefTemplate({
+    kind: 'problem',
+    routePattern: '/employees/PrivateName/activity?unit=StaffUnit',
+    appCommit: 'abc1234\nStaffName',
+  })
+  expect(content).toContain('Route pattern: /employees/:id/activity')
+  expect(content).not.toMatch(/PrivateName|StaffUnit|StaffName/)
 })

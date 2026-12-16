@@ -8,14 +8,19 @@ the route already required ``feedback.manage``.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
-from collections.abc import Collection
-from datetime import datetime
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from typing import Literal, cast
 
+from fastapi import BackgroundTasks
 from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.errors import AppError
+from app.api.errors import AppError, ConflictError
 from app.core import git_info
 from app.core.clock import utcnow
 from app.core.feedback import (
@@ -27,6 +32,9 @@ from app.core.feedback import (
     SUBMITTER_PUSH_STATUSES,
     USER_AGENT_MAX,
     WITHDRAW_FROM,
+    FeedbackCategory,
+    FeedbackPriority,
+    FeedbackQueue,
     feedback_ref,
     route_pattern,
 )
@@ -37,6 +45,7 @@ from app.db.models import (
     FeedbackSubmission,
     User,
 )
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.feedback import (
     FeedbackBriefCreate,
     FeedbackBriefRead,
@@ -46,21 +55,49 @@ from app.schemas.feedback import (
     FeedbackInboxEvent,
     FeedbackInboxItem,
     FeedbackInboxPage,
+    FeedbackMessageCreate,
     FeedbackMineDetail,
     FeedbackMineEvent,
     FeedbackMineItem,
+    FeedbackOverview,
     FeedbackOwnerMessageCreate,
     FeedbackRelatedRead,
     FeedbackStatusChange,
+    FeedbackTriage,
 )
 from app.services import book_service, feedback_notify, perm_service
+from app.services.feedback_images import sanitize_images
 
 _S = FeedbackSubmission
-_REF = re.compile(r"^(?:fb-?)?0*(\d{1,9})$", re.IGNORECASE)
+_REF = re.compile(r"(?:fb-?)?0*([0-9]{1,19})", re.IGNORECASE)
 
 
 def _not_found() -> AppError:
     return AppError("FEEDBACK_NOT_FOUND", "Feedback submission not found.", http_status=404)
+
+
+def _request_conflict() -> ConflictError:
+    return ConflictError(
+        "FEEDBACK_REQUEST_CONFLICT", "This request ID was already used with different feedback."
+    )
+
+
+@contextmanager
+def _write(db: Session) -> Iterator[None]:
+    """Serialize the read/validate/write decision, not just the eventual UPDATE."""
+    owns_transaction = begin_immediate_if_idle(db)
+    try:
+        yield
+        db.commit()
+    except Exception:
+        if owns_transaction:
+            db.rollback()
+        raise
+
+
+def _require_version(row: FeedbackSubmission, version: int | None) -> None:
+    if version is not None and row.version != version:
+        raise ConflictError("FEEDBACK_VERSION_CONFLICT", "Feedback changed. Refresh and try again.")
 
 
 # ─── Unread ────────────────────────────────────────────────────────────────────
@@ -112,14 +149,15 @@ def bell_counts(db: Session, user: User) -> tuple[int, int]:
 
 
 def _own(db: Session, user: User, submission_id: int) -> FeedbackSubmission:
-    row = db.get(_S, submission_id)
-    if row is None or row.submitter_user_id != user.id:
+    row = _any(db, submission_id)
+    if row.submitter_user_id != user.id:
         raise _not_found()
     return row
 
 
 def _any(db: Session, submission_id: int) -> FeedbackSubmission:
-    row = db.get(_S, submission_id)
+    # Sessions keep loaded objects across commits; decisions need the current version.
+    row = db.get(_S, submission_id, populate_existing=True)
     if row is None:
         raise _not_found()
     return row
@@ -149,6 +187,8 @@ def _event(
     *,
     body: str | None = None,
     link_path: str | None = None,
+    request_id: str | None = None,
+    request_hash: str | None = None,
 ) -> None:
     db.add(
         FeedbackEvent(
@@ -157,9 +197,36 @@ def _event(
             actor_user_id=actor.id,
             body=body,
             link_path=link_path,
+            request_id=request_id,
+            request_hash=request_hash,
             created_at=now,
         )
     )
+
+
+def _message_request(
+    db: Session,
+    row: FeedbackSubmission,
+    actor: User,
+    request_id: str | None,
+    operation: str,
+    body: str,
+    link_path: str | None = None,
+) -> tuple[str | None, bool]:
+    if request_id is None:
+        return None, False
+    # Expected version is a precondition, not part of the message payload.
+    request_hash = hashlib.sha256(json.dumps([operation, body, link_path]).encode()).hexdigest()
+    prior = db.execute(
+        select(FeedbackEvent.request_hash).where(
+            FeedbackEvent.submission_id == row.id,
+            FeedbackEvent.actor_user_id == actor.id,
+            FeedbackEvent.request_id == request_id,
+        )
+    ).one_or_none()
+    if prior is not None and prior[0] != request_hash:
+        raise _request_conflict()
+    return request_hash, prior is not None
 
 
 def _set_status(
@@ -183,39 +250,116 @@ def _set_status(
     )
     row.status = status
     row.closure_reason = closure_reason
+    row.confirmed_at = None
+    if status in REOPEN_FROM or status == "waiting_for_reply":
+        row.waiting_since = None
+
+
+def _unread_activity(now: datetime, seen: datetime | None) -> datetime:
+    # A coarse or backwards-moving clock must not hide a new unread event.
+    return seen + timedelta(microseconds=1) if seen is not None and now <= seen else now
+
+
+def _owner_update(row: FeedbackSubmission, actor: User, now: datetime) -> None:
+    row.version += 1
+    row.activity_at = now
+    if row.submitter_user_id != actor.id:
+        row.submitter_activity_at = _unread_activity(now, row.submitter_seen_at)
+
+
+def mark_seen(db: Session, user: User, submission_id: int, version: int, *, owner: bool) -> None:
+    """Acknowledge only the version shown; the owner route requires feedback.manage."""
+    with _write(db):
+        row = _any(db, submission_id) if owner else _own(db, user, submission_id)
+        _require_version(row, version)
+        if owner:
+            if _owner_unread(row):
+                row.owner_seen_at = row.owner_activity_at
+        elif _mine_unread(row):
+            row.submitter_seen_at = row.submitter_activity_at
+
+
+def _images(row: FeedbackSubmission) -> list[str]:
+    # Only sanitized JPEG URLs are stored. Avoid loading the deferred column for empty details.
+    stored = row.images_json if row.image_count else None
+    return [] if stored is None else cast(list[str], json.loads(stored))
 
 
 # ─── Submitter ─────────────────────────────────────────────────────────────────
 
 
-def create(
-    db: Session, user: User, data: FeedbackCreate, *, user_agent: str | None
-) -> FeedbackSubmission:
-    now = utcnow()
-    row = FeedbackSubmission(
-        submitter_user_id=user.id,
-        kind=data.kind,
-        summary=data.summary,
-        body=data.body,
-        # Only a Problem can stop someone's work.
-        stops_work=data.stops_work and data.kind == "problem",
-        status="received",
-        route_pattern=route_pattern(data.route_pattern)[:PATH_MAX],
-        ui_language=data.ui_language,
-        viewport=data.viewport,
-        crash_report_id=data.crash_report_id,
-        error_message=data.error_message,
-        app_commit=git_info.app_commit(),
-        user_agent=(user_agent or "")[:USER_AGENT_MAX] or None,
-        created_at=now,
-        activity_at=now,
-        submitter_seen_at=now,
-        owner_activity_at=now,
+def _created_request(
+    db: Session, user_id: int, request_id: str, request_hash: str | None
+) -> FeedbackSubmission | None:
+    row = db.scalar(
+        select(_S)
+        .where(_S.submitter_user_id == user_id, _S.request_id == request_id)
+        .execution_options(populate_existing=True)
     )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    feedback_notify.notify_owners(db, row, "new", actor=user)
+    if row is not None and row.request_hash != request_hash:
+        raise _request_conflict()
+    return row
+
+
+def create(
+    db: Session,
+    user: User,
+    data: FeedbackCreate,
+    *,
+    user_agent: str | None,
+    tasks: BackgroundTasks,
+) -> FeedbackSubmission:
+    user_id, request_id = user.id, data.request_id
+    request_hash = (
+        hashlib.sha256(data.model_dump_json(exclude={"request_id"}).encode()).hexdigest()
+        if request_id is not None
+        else None
+    )
+    # Exact image retries need neither decoding nor the SQLite write lock. A new
+    # image is sanitized before taking the lock, then the request ID is checked again.
+    if request_id is not None and data.images:
+        prior = _created_request(db, user_id, request_id, request_hash)
+        if prior is not None:
+            return prior
+    images = sanitize_images(data.images) if data.images else []
+    images_json = json.dumps(images) if images else None
+    app_commit = git_info.app_commit()
+
+    with _write(db):
+        if request_id is not None:
+            prior = _created_request(db, user_id, request_id, request_hash)
+            if prior is not None:
+                return prior
+        now = utcnow()
+        row = FeedbackSubmission(
+            submitter_user_id=user_id,
+            kind=data.kind,
+            summary=data.summary,
+            body=data.body,
+            # Only a Problem can stop someone's work.
+            stops_work=data.stops_work and data.kind == "problem",
+            status="received",
+            category=data.category,
+            priority="normal",
+            version=1,
+            request_id=request_id,
+            request_hash=request_hash,
+            image_count=len(images),
+            images_json=images_json,
+            route_pattern=route_pattern(data.route_pattern)[:PATH_MAX],
+            ui_language=data.ui_language,
+            viewport=data.viewport,
+            crash_report_id=data.crash_report_id,
+            error_message=data.error_message,
+            app_commit=app_commit,
+            user_agent=(user_agent or "")[:USER_AGENT_MAX] or None,
+            created_at=now,
+            activity_at=now,
+            owner_activity_at=now,
+            waiting_since=now,
+        )
+        db.add(row)
+    feedback_notify.notify_owners(db, row, "new", actor=user, tasks=tasks)
     return row
 
 
@@ -230,60 +374,115 @@ def list_mine(db: Session, user: User) -> list[FeedbackMineItem]:
 
 
 def get_mine(db: Session, user: User, submission_id: int) -> FeedbackMineDetail:
-    row = _own(db, user, submission_id)
-    row.submitter_seen_at = utcnow()
-    db.commit()
+    return mine_detail(db, _own(db, user, submission_id))
+
+
+def reply_mine(
+    db: Session,
+    user: User,
+    submission_id: int,
+    data: FeedbackMessageCreate,
+    *,
+    tasks: BackgroundTasks,
+) -> FeedbackMineDetail:
+    return _message_mine(db, user, submission_id, data, operation="reply", tasks=tasks)
+
+
+def reopen_mine(
+    db: Session,
+    user: User,
+    submission_id: int,
+    data: FeedbackMessageCreate,
+    *,
+    tasks: BackgroundTasks,
+) -> FeedbackMineDetail:
+    return _message_mine(db, user, submission_id, data, operation="reopen", tasks=tasks)
+
+
+def _message_mine(
+    db: Session,
+    user: User,
+    submission_id: int,
+    data: FeedbackMessageCreate,
+    *,
+    operation: Literal["reply", "reopen"],
+    tasks: BackgroundTasks,
+) -> FeedbackMineDetail:
+    with _write(db):
+        row = _own(db, user, submission_id)
+        request_hash, replay = _message_request(
+            db, row, user, data.request_id, f"submitter_{operation}", data.body
+        )
+        if not replay:
+            _require_version(row, data.version)
+            now = utcnow()
+            if operation == "reopen":
+                if row.status not in REOPEN_FROM:
+                    raise ConflictError(
+                        "FEEDBACK_CANNOT_REOPEN",
+                        "Only resolved or closed feedback can be reopened.",
+                    )
+                _set_status(db, row, "received", None, user, now)
+            elif row.status in REOPEN_FROM:
+                raise ConflictError(
+                    "FEEDBACK_NOT_OPEN",
+                    "This feedback is resolved or closed; reopen it to add a message.",
+                )
+            _event(
+                db,
+                row,
+                "submitter",
+                user,
+                now,
+                body=data.body,
+                request_id=data.request_id,
+                request_hash=request_hash,
+            )
+            if row.status == "waiting_for_reply":
+                _set_status(db, row, "received", None, user, now)
+            row.activity_at = now
+            row.owner_activity_at = _unread_activity(now, row.owner_seen_at)
+            if row.waiting_since is None:
+                row.waiting_since = now
+            row.version += 1
+    if not replay:
+        feedback_notify.notify_owners(db, row, operation, actor=user, tasks=tasks)
     return mine_detail(db, row)
 
 
-def reply_mine(db: Session, user: User, submission_id: int, body: str) -> FeedbackMineDetail:
-    row = _own(db, user, submission_id)
-    if row.status in REOPEN_FROM:
-        raise AppError(
-            "FEEDBACK_NOT_OPEN",
-            "This feedback is resolved or closed; reopen it to add a message.",
-            http_status=409,
-        )
-    now = utcnow()
-    _event(db, row, "submitter", user, now, body=body)
-    if row.status == "waiting_for_reply":
-        _set_status(db, row, "received", None, user, now)
-    row.activity_at = row.owner_activity_at = row.submitter_seen_at = now
-    db.commit()
-    feedback_notify.notify_owners(db, row, "reply", actor=user)
+def withdraw_mine(
+    db: Session, user: User, submission_id: int, version: int | None, *, tasks: BackgroundTasks
+) -> FeedbackMineDetail:
+    with _write(db):
+        row = _own(db, user, submission_id)
+        _require_version(row, version)
+        if row.status not in WITHDRAW_FROM:
+            raise ConflictError(
+                "FEEDBACK_CANNOT_WITHDRAW",
+                "Only feedback that is received, waiting for your reply or planned can be withdrawn.",
+            )
+        now = utcnow()
+        _set_status(db, row, "closed", SUBMITTER_CLOSURE_REASON, user, now)
+        row.activity_at = now
+        row.version += 1
+    feedback_notify.notify_owners(db, row, "withdraw", actor=user, tasks=tasks)
     return mine_detail(db, row)
 
 
-def withdraw_mine(db: Session, user: User, submission_id: int) -> FeedbackMineDetail:
-    row = _own(db, user, submission_id)
-    if row.status not in WITHDRAW_FROM:
-        raise AppError(
-            "FEEDBACK_CANNOT_WITHDRAW",
-            "Only feedback that is received, waiting for your reply or planned can be withdrawn.",
-            http_status=409,
-        )
-    now = utcnow()
-    _set_status(db, row, "closed", SUBMITTER_CLOSURE_REASON, user, now)
-    row.activity_at = row.submitter_seen_at = now
-    db.commit()
-    feedback_notify.notify_owners(db, row, "withdraw", actor=user)
-    return mine_detail(db, row)
-
-
-def reopen_mine(db: Session, user: User, submission_id: int, body: str) -> FeedbackMineDetail:
-    row = _own(db, user, submission_id)
-    if row.status not in REOPEN_FROM:
-        raise AppError(
-            "FEEDBACK_CANNOT_REOPEN",
-            "Only resolved or closed feedback can be reopened.",
-            http_status=409,
-        )
-    now = utcnow()
-    _set_status(db, row, "received", None, user, now)
-    _event(db, row, "submitter", user, now, body=body)
-    row.activity_at = row.owner_activity_at = row.submitter_seen_at = now
-    db.commit()
-    feedback_notify.notify_owners(db, row, "reopen", actor=user)
+def confirm_mine(
+    db: Session, user: User, submission_id: int, version: int, *, tasks: BackgroundTasks
+) -> FeedbackMineDetail:
+    with _write(db):
+        row = _own(db, user, submission_id)
+        _require_version(row, version)
+        if row.status != "resolved":
+            raise ConflictError(
+                "FEEDBACK_CANNOT_CONFIRM", "Only resolved feedback can be confirmed."
+            )
+        if row.confirmed_at is None:
+            now = utcnow()
+            row.confirmed_at = row.activity_at = now
+            row.version += 1
     return mine_detail(db, row)
 
 
@@ -300,6 +499,9 @@ def _mine_item(row: FeedbackSubmission, *, tracked: bool) -> FeedbackMineItem:
         activity_at=row.activity_at,
         unread=_mine_unread(row),
         tracked_with_related=tracked,
+        category=row.category,
+        version=row.version,
+        confirmed_at=row.confirmed_at,
     )
 
 
@@ -314,6 +516,7 @@ def mine_detail(db: Session, row: FeedbackSubmission) -> FeedbackMineDetail:
     return FeedbackMineDetail(
         **item.model_dump(),
         body=row.body,
+        images=_images(row),
         events=[
             FeedbackMineEvent(
                 id=event.id,
@@ -351,42 +554,72 @@ def list_inbox(
     unread: bool | None = None,
     q: str | None = None,
     route: str | None = None,
+    priority: FeedbackPriority | None = None,
+    category: FeedbackCategory | None = None,
+    queue: FeedbackQueue | None = None,
     limit: int = 200,
     offset: int = 0,
 ) -> FeedbackInboxPage:
-    """Every submission, unread first, then newest activity."""
-    stmt = select(_S)
+    """Exact Ref first, then unread and newest. Overview counts ignore filters."""
+    buckets = {
+        "new": _S.status == "received",
+        "awaiting_response": _S.waiting_since.is_not(None),
+        "overdue": _S.waiting_since <= utcnow() - timedelta(hours=24),
+        "resolved": _S.status == "resolved",
+    }
+    counts = (
+        db.execute(
+            select(
+                *(func.count().filter(clause).label(name) for name, clause in buckets.items())
+            ).select_from(_S)
+        )
+        .mappings()
+        .one()
+    )
+    filters: list[ColumnElement[bool]] = []
     if status is not None:
-        stmt = stmt.where(_S.status == status)
+        filters.append(_S.status == status)
     if kind is not None:
-        stmt = stmt.where(_S.kind == kind)
+        filters.append(_S.kind == kind)
     if unread is not None:
         clause = owner_unread_clause()
-        stmt = stmt.where(clause if unread else ~clause)
+        filters.append(clause if unread else ~clause)
     if route:
-        stmt = stmt.where(_S.route_pattern == route)
+        filters.append(_S.route_pattern == route)
+    if priority is not None:
+        filters.append(_S.priority == priority)
+    if category is not None:
+        filters.append(_S.category == category)
+    if queue is not None:
+        filters.append(buckets[queue])
+    exact = None
     text = (q or "").strip()
     if text:
-        matches = [
+        matches: list[ColumnElement[bool]] = [
             _S.summary.icontains(text, autoescape=True),
             _S.body.icontains(text, autoescape=True),
         ]
-        ref = _REF.match(text)
-        if ref is not None:
-            matches.append(_S.id == int(ref.group(1)))
-        stmt = stmt.where(or_(*matches))
-    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        ref = _REF.fullmatch(text)
+        if ref is not None and (ref_id := int(ref.group(1))) <= 2**63 - 1:
+            exact = _S.id == ref_id
+            matches.append(exact)
+        filters.append(or_(*matches))
+    total = db.scalar(select(func.count()).select_from(_S).where(*filters)) or 0
+    unread_first = case((owner_unread_clause(), 0), else_=1)
+    stmt = select(_S).where(*filters)
+    if exact is not None:
+        stmt = stmt.order_by(case((exact, 0), else_=1))
     rows = db.scalars(
-        stmt.order_by(
-            case((owner_unread_clause(), 0), else_=1), _S.activity_at.desc(), _S.id.desc()
-        )
-        .limit(limit)
-        .offset(offset)
+        stmt.order_by(unread_first, _S.activity_at.desc(), _S.id.desc()).limit(limit).offset(offset)
     ).all()
     user_ids = {row.submitter_user_id for row in rows}
     names = book_service.resolve_names_by_ids(db, user_ids)
     names_ar = book_service.resolve_names_ar_by_ids(db, user_ids)
-    return FeedbackInboxPage(items=[_inbox_item(row, names, names_ar) for row in rows], total=total)
+    return FeedbackInboxPage(
+        items=[_inbox_item(row, names, names_ar) for row in rows],
+        total=total,
+        overview=FeedbackOverview.model_validate(counts),
+    )
 
 
 def _inbox_item(
@@ -407,6 +640,12 @@ def _inbox_item(
         created_at=row.created_at,
         activity_at=row.activity_at,
         unread=_owner_unread(row),
+        category=row.category,
+        priority=row.priority,
+        version=row.version,
+        confirmed_at=row.confirmed_at,
+        first_response_at=row.first_response_at,
+        waiting_since=row.waiting_since,
     )
 
 
@@ -435,6 +674,7 @@ def inbox_detail(db: Session, row: FeedbackSubmission) -> FeedbackInboxDetail:
     return FeedbackInboxDetail(
         **_inbox_item(row, names, names_ar).model_dump(),
         body=row.body,
+        images=_images(row),
         context=FeedbackContextRead(
             route_pattern=row.route_pattern,
             ui_language=row.ui_language,
@@ -468,6 +708,7 @@ def inbox_detail(db: Session, row: FeedbackSubmission) -> FeedbackInboxDetail:
                 summary=other.summary,
                 status=other.status,
                 closure_reason=other.closure_reason,
+                version=other.version,
             )
             for other in related
         ],
@@ -476,31 +717,78 @@ def inbox_detail(db: Session, row: FeedbackSubmission) -> FeedbackInboxDetail:
 
 
 def get_inbox(db: Session, submission_id: int) -> FeedbackInboxDetail:
-    row = _any(db, submission_id)
-    row.owner_seen_at = utcnow()
-    db.commit()
-    return inbox_detail(db, row)
+    return inbox_detail(db, _any(db, submission_id))
 
 
 def owner_message(
-    db: Session, actor: User, submission_id: int, data: FeedbackOwnerMessageCreate
+    db: Session,
+    actor: User,
+    submission_id: int,
+    data: FeedbackOwnerMessageCreate,
+    *,
+    tasks: BackgroundTasks,
 ) -> FeedbackInboxDetail:
-    row = _any(db, submission_id)
-    now = utcnow()
-    _event(db, row, data.kind, actor, now, body=data.body, link_path=data.link_path)
-    if data.kind == "reply":
-        row.activity_at = row.submitter_activity_at = now
-    row.owner_seen_at = now
-    db.commit()
-    if data.kind == "reply":
-        feedback_notify.notify_submitter(db, row, "reply", actor=actor)
+    with _write(db):
+        row = _any(db, submission_id)
+        request_hash, replay = _message_request(
+            db, row, actor, data.request_id, data.kind, data.body, data.link_path
+        )
+        if not replay:
+            _require_version(row, data.version)
+            now = utcnow()
+            _event(
+                db,
+                row,
+                data.kind,
+                actor,
+                now,
+                body=data.body,
+                link_path=data.link_path,
+                request_id=data.request_id,
+                request_hash=request_hash,
+            )
+            if data.kind == "reply":
+                if row.first_response_at is None:
+                    row.first_response_at = now
+                row.waiting_since = None
+                _owner_update(row, actor, now)
+    if not replay and data.kind == "reply":
+        feedback_notify.notify_submitter(db, row, "reply", actor=actor, tasks=tasks)
     return inbox_detail(db, row)
 
 
+def _status_targets(
+    db: Session, row: FeedbackSubmission, data: FeedbackStatusChange
+) -> list[FeedbackSubmission]:
+    _require_version(row, data.version)
+    if not data.related:
+        return [row]
+
+    versions = {target.id: target.version for target in data.related}
+    direct = _related_ids(db, [row.id]).get(row.id, [])
+    if len(versions) != len(data.related) or not versions.keys() <= set(direct):
+        raise ConflictError(
+            "FEEDBACK_INVALID_RELATED_TARGETS", "Select distinct, directly related submissions."
+        )
+    related = db.scalars(
+        select(_S)
+        .where(_S.id.in_(versions))
+        .order_by(_S.id)
+        .execution_options(populate_existing=True)
+    ).all()
+    for other in related:
+        _require_version(other, versions[other.id])
+    return [row, *related]
+
+
 def owner_status(
-    db: Session, actor: User, submission_id: int, data: FeedbackStatusChange
+    db: Session,
+    actor: User,
+    submission_id: int,
+    data: FeedbackStatusChange,
+    *,
+    tasks: BackgroundTasks,
 ) -> FeedbackInboxDetail:
-    row = _any(db, submission_id)
     reason = data.closure_reason
     if data.status == "closed":
         if reason is None:
@@ -513,52 +801,71 @@ def owner_status(
         raise AppError(
             "FEEDBACK_CLOSURE_REASON_NOT_ALLOWED", "Only a closed status takes a closure reason."
         )
-    if data.status == row.status and reason == row.closure_reason:
-        raise AppError("FEEDBACK_STATUS_UNCHANGED", "The status is already set.", http_status=409)
-    now = utcnow()
-    _set_status(db, row, data.status, reason, actor, now)
-    row.activity_at = row.submitter_activity_at = row.owner_seen_at = now
-    db.commit()
+    with _write(db):
+        row = _any(db, submission_id)
+        targets = _status_targets(db, row, data)
+        changed = [
+            target
+            for target in targets
+            if (target.status, target.closure_reason) != (data.status, reason)
+        ]
+        if not changed:
+            raise ConflictError("FEEDBACK_STATUS_UNCHANGED", "The status is already set.")
+        now = utcnow()
+        for target in changed:
+            _set_status(db, target, data.status, reason, actor, now)
+            _owner_update(target, actor, now)
     if data.status in SUBMITTER_PUSH_STATUSES:
-        feedback_notify.notify_submitter(db, row, "status", actor=actor)
+        for target in changed:
+            feedback_notify.notify_submitter(db, target, "status", actor=actor, tasks=tasks)
+    return inbox_detail(db, row)
+
+
+def triage(db: Session, submission_id: int, data: FeedbackTriage) -> FeedbackInboxDetail:
+    with _write(db):
+        row = _any(db, submission_id)
+        _require_version(row, data.version)
+        if (row.category, row.priority) != (data.category, data.priority):
+            row.category, row.priority = data.category, data.priority
+            row.version += 1
     return inbox_detail(db, row)
 
 
 def link_related(
     db: Session, actor: User, submission_id: int, other_id: int
 ) -> FeedbackInboxDetail:
-    row = _any(db, submission_id)
-    if other_id == row.id:
-        raise AppError("FEEDBACK_SELF_LINK", "A submission cannot be related to itself.")
-    _any(db, other_id)
-    low, high = sorted((row.id, other_id))
-    exists = db.scalar(
-        select(FeedbackRelation.id).where(
-            FeedbackRelation.low_id == low, FeedbackRelation.high_id == high
+    with _write(db):
+        row = _any(db, submission_id)
+        if other_id == row.id:
+            raise AppError("FEEDBACK_SELF_LINK", "A submission cannot be related to itself.")
+        _any(db, other_id)
+        low, high = sorted((row.id, other_id))
+        exists = db.scalar(
+            select(FeedbackRelation.id).where(
+                FeedbackRelation.low_id == low, FeedbackRelation.high_id == high
+            )
         )
-    )
-    if exists is not None:
-        raise AppError(
-            "FEEDBACK_ALREADY_RELATED", "These submissions are already related.", http_status=409
-        )
-    db.add(FeedbackRelation(low_id=low, high_id=high, created_by_user_id=actor.id))
-    db.commit()
+        if exists is not None:
+            raise ConflictError(
+                "FEEDBACK_ALREADY_RELATED", "These submissions are already related."
+            )
+        db.add(FeedbackRelation(low_id=low, high_id=high, created_by_user_id=actor.id))
     return inbox_detail(db, row)
 
 
 def unlink_related(db: Session, submission_id: int, other_id: int) -> FeedbackInboxDetail:
-    row = _any(db, submission_id)
-    low, high = sorted((row.id, other_id))
-    removed = db.execute(
-        delete(FeedbackRelation).where(
-            FeedbackRelation.low_id == low, FeedbackRelation.high_id == high
+    with _write(db):
+        row = _any(db, submission_id)
+        low, high = sorted((row.id, other_id))
+        removed = db.execute(
+            delete(FeedbackRelation).where(
+                FeedbackRelation.low_id == low, FeedbackRelation.high_id == high
+            )
         )
-    )
-    if not getattr(removed, "rowcount", 0):
-        raise AppError(
-            "FEEDBACK_RELATION_NOT_FOUND", "These submissions are not related.", http_status=404
-        )
-    db.commit()
+        if not getattr(removed, "rowcount", 0):
+            raise AppError(
+                "FEEDBACK_RELATION_NOT_FOUND", "These submissions are not related.", http_status=404
+            )
     return inbox_detail(db, row)
 
 
@@ -566,33 +873,31 @@ def add_brief(
     db: Session, actor: User, submission_id: int, data: FeedbackBriefCreate
 ) -> FeedbackInboxDetail:
     """Record an Engineering brief link; the Feedback status never changes here."""
-    row = _any(db, submission_id)
-    exists = db.scalar(
-        select(FeedbackBrief.id).where(
-            FeedbackBrief.submission_id == row.id, FeedbackBrief.url == data.url
+    with _write(db):
+        row = _any(db, submission_id)
+        exists = db.scalar(
+            select(FeedbackBrief.id).where(
+                FeedbackBrief.submission_id == row.id, FeedbackBrief.url == data.url
+            )
         )
-    )
-    if exists is not None:
-        raise AppError(
-            "FEEDBACK_BRIEF_EXISTS", "This brief link is already recorded.", http_status=409
+        if exists is not None:
+            raise ConflictError("FEEDBACK_BRIEF_EXISTS", "This brief link is already recorded.")
+        db.add(
+            FeedbackBrief(
+                submission_id=row.id,
+                issue_number=data.issue_number,
+                url=data.url,
+                created_by_user_id=actor.id,
+            )
         )
-    db.add(
-        FeedbackBrief(
-            submission_id=row.id,
-            issue_number=data.issue_number,
-            url=data.url,
-            created_by_user_id=actor.id,
-        )
-    )
-    db.commit()
     return inbox_detail(db, row)
 
 
 def remove_brief(db: Session, submission_id: int, brief_id: int) -> FeedbackInboxDetail:
-    row = _any(db, submission_id)
-    brief = db.get(FeedbackBrief, brief_id)
-    if brief is None or brief.submission_id != row.id:
-        raise AppError("FEEDBACK_BRIEF_NOT_FOUND", "Brief link not found.", http_status=404)
-    db.delete(brief)
-    db.commit()
+    with _write(db):
+        row = _any(db, submission_id)
+        brief = db.get(FeedbackBrief, brief_id, populate_existing=True)
+        if brief is None or brief.submission_id != row.id:
+            raise AppError("FEEDBACK_BRIEF_NOT_FOUND", "Brief link not found.", http_status=404)
+        db.delete(brief)
     return inbox_detail(db, row)

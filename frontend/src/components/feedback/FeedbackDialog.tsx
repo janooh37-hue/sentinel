@@ -1,35 +1,39 @@
 /**
  * The Feedback form: a modal on desktop, a bottom sheet on phones
- * (`DialogShell`). It sends a Feedback submission with exactly the context its
- * "Technical details" preview lists, and nothing else: the route pattern (no
- * query string, hash or record ids), the UI language, the viewport and, from
- * the crash screen, the crash report id and error message.
+ * (`DialogShell`). Only confirmed image previews are attached. The technical
+ * context is limited to the route pattern (no query string, hash or record
+ * ids), language, viewport and crash details shown in the preview.
  *
  * It depends on no router, query client or auth context, so the crash screen
  * can open it outside the shell. The caller decides what success looks like.
- * A failed send keeps every field and says "Not sent"; nothing is written to
- * browser storage.
+ * An unconfirmed send keeps the draft in memory, with the same ID for retry.
  */
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, ChevronDown } from 'lucide-react'
 
 import { DialogBody, DialogFooter, DialogShell, Field } from '@/components/forms/DialogShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
-import { apiErrorMessage } from '@/lib/api'
+import { ApiError, apiErrorMessage } from '@/lib/api'
 import {
   BODY_MAX,
+  FEEDBACK_CATEGORIES,
   FEEDBACK_KINDS,
   SUMMARY_MAX,
   feedbackApi,
+  newFeedbackId,
   routePattern,
+  type FeedbackCategory,
   type FeedbackCreate,
   type FeedbackKind,
   type FeedbackMineDetail,
 } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
+
+import { FeedbackImagePicker } from './FeedbackImages'
 
 interface FeedbackDialogProps {
   open: boolean
@@ -45,7 +49,8 @@ interface FeedbackDialogProps {
 const choiceClass =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface-tinted has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring'
 /** Matches the `Field` labels: a fieldset of choices reads as one more field. */
-const legendClass = 'mb-1.5 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground'
+const legendClass =
+  'mb-1.5 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground rtl:normal-case rtl:tracking-normal'
 
 export function FeedbackDialog({
   open,
@@ -59,12 +64,17 @@ export function FeedbackDialog({
   const { t, i18n } = useTranslation()
   const ids = useId()
   const [kind, setKind] = useState<FeedbackKind>(initialKind)
+  const [category, setCategory] = useState<FeedbackCategory>('general')
   const [summary, setSummary] = useState('')
   const [body, setBody] = useState('')
   const [stopsWork, setStopsWork] = useState(false)
+  const [images, setImages] = useState<string[]>([])
+  const [imagesBusy, setImagesBusy] = useState(false)
   const [sending, setSending] = useState(false)
+  const sendInFlight = useRef(false)
+  const attempt = useRef<{ id: string; contextKey: string } | null>(null)
   const [showErrors, setShowErrors] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ message: string; uncertain: boolean } | null>(null)
   // Measured when the form opens: the screen the Submitter was looking at.
   const [viewport] = useState(() => `${window.innerWidth}x${window.innerHeight}`)
 
@@ -74,31 +84,68 @@ export function FeedbackDialog({
     viewport,
     ...(crashReportId ? { crash_report_id: crashReportId } : {}),
     ...(errorMessage ? { error_message: errorMessage } : {}),
-  } satisfies Omit<FeedbackCreate, 'kind' | 'summary' | 'body' | 'stops_work'>
+  } satisfies Pick<FeedbackCreate, 'route_pattern' | 'ui_language' | 'viewport' | 'crash_report_id' | 'error_message'>
 
   const summaryError = showErrors && !summary.trim() ? t('feedback.form.summaryRequired') : undefined
   const bodyError = showErrors && !body.trim() ? t('feedback.form.bodyRequired') : undefined
 
+  function edit<T>(set: (value: T) => void, value: T): void {
+    attempt.current = null
+    setFailure(null)
+    set(value)
+  }
+
+  function changeOpen(next: boolean): void {
+    if (!next) {
+      attempt.current = null
+      setImages([])
+    }
+    onOpenChange(next)
+  }
+
   async function send(event: React.SyntheticEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (sendInFlight.current || imagesBusy) return
     setShowErrors(true)
     if (!summary.trim() || !body.trim()) return
+
+    // The route, language or crash context can change without editing a field.
+    // Don't serialize or duplicate the images just to track the send attempt.
+    const contextKey = JSON.stringify(context)
+    if (attempt.current?.contextKey !== contextKey) attempt.current = { id: newFeedbackId(), contextKey }
+    const requestId = attempt.current.id
+
+    sendInFlight.current = true
     setSending(true)
     setFailure(null)
+    let detail: FeedbackMineDetail
     try {
-      const detail = await feedbackApi.create({
+      detail = await feedbackApi.create({
         kind,
+        category,
         summary: summary.trim(),
         body: body.trim(),
         stops_work: kind === 'problem' && stopsWork,
+        request_id: requestId,
+        ...(images.length ? { images } : {}),
         ...context,
       })
-      onSent(detail)
     } catch (err) {
-      setFailure(apiErrorMessage(err))
+      setFailure({
+        message: apiErrorMessage(err, (code) => {
+          if (code === 'FEEDBACK_IMAGE_INVALID') return 'feedback.images.invalid'
+          if (code === 'FEEDBACK_REQUEST_CONFLICT') return 'feedback.staff.requestConflict'
+        }),
+        uncertain: !(err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408),
+      })
+      return
     } finally {
+      sendInFlight.current = false
       setSending(false)
     }
+    attempt.current = null
+    setImages([])
+    onSent(detail)
   }
 
   const details: [string, string][] = [
@@ -112,7 +159,7 @@ export function FeedbackDialog({
   return (
     <DialogShell
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={changeOpen}
       title={t(`feedback.form.title_${kind}`)}
       description={t('feedback.form.description')}
       size="md"
@@ -120,7 +167,7 @@ export function FeedbackDialog({
     >
       <form noValidate onSubmit={(event) => void send(event)} className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
-          <fieldset className="flex flex-col gap-1.5">
+          <fieldset className="flex flex-col gap-1.5" disabled={sending}>
             <legend className={legendClass}>{t('feedback.form.kind')}</legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {FEEDBACK_KINDS.map((option) => (
@@ -130,7 +177,7 @@ export function FeedbackDialog({
                     name={`${ids}-kind`}
                     value={option}
                     checked={kind === option}
-                    onChange={() => setKind(option)}
+                    onChange={() => edit(setKind, option)}
                     className="h-4 w-4 shrink-0 accent-primary"
                   />
                   <span className="min-w-0 [overflow-wrap:anywhere]">{t(`feedback.kind.${option}`)}</span>
@@ -138,6 +185,20 @@ export function FeedbackDialog({
               ))}
             </div>
           </fieldset>
+
+          <Field id={`${ids}-category`} label={t('feedback.staff.category')}>
+            <select
+              id={`${ids}-category`}
+              className={cn(NATIVE_SELECT, 'h-11 w-full')}
+              value={category}
+              disabled={sending}
+              onChange={(event) => edit(setCategory, event.target.value as FeedbackCategory)}
+            >
+              {FEEDBACK_CATEGORIES.map((option) => (
+                <option key={option} value={option}>{t(`feedback.category.${option}`)}</option>
+              ))}
+            </select>
+          </Field>
 
           <Field
             id={`${ids}-summary`}
@@ -150,7 +211,8 @@ export function FeedbackDialog({
               id={`${ids}-summary`}
               value={summary}
               maxLength={SUMMARY_MAX}
-              onChange={(event) => setSummary(event.target.value)}
+              onChange={(event) => edit(setSummary, event.target.value)}
+              readOnly={sending}
               aria-invalid={summaryError ? true : undefined}
               dir="auto"
             />
@@ -168,7 +230,8 @@ export function FeedbackDialog({
               value={body}
               maxLength={BODY_MAX}
               rows={5}
-              onChange={(event) => setBody(event.target.value)}
+              onChange={(event) => edit(setBody, event.target.value)}
+              readOnly={sending}
               aria-invalid={bodyError ? true : undefined}
               dir="auto"
               className="min-h-[120px]"
@@ -176,7 +239,7 @@ export function FeedbackDialog({
           </Field>
 
           {kind === 'problem' && (
-            <fieldset>
+            <fieldset disabled={sending}>
               <legend className={legendClass}>{t('feedback.form.stopsWork')}</legend>
               <div className="flex flex-wrap gap-2">
                 {([true, false] as const).map((value) => (
@@ -185,7 +248,7 @@ export function FeedbackDialog({
                       type="radio"
                       name={`${ids}-stops`}
                       checked={stopsWork === value}
-                      onChange={() => setStopsWork(value)}
+                      onChange={() => edit(setStopsWork, value)}
                       className="h-4 w-4 shrink-0 accent-primary"
                     />
                     {t(value ? 'feedback.form.yes' : 'feedback.form.no')}
@@ -198,6 +261,12 @@ export function FeedbackDialog({
           <p className="rounded-md bg-surface-tinted px-3 py-2 text-xs leading-snug text-muted-foreground">
             {t('feedback.form.privacy')}
           </p>
+          <FeedbackImagePicker
+            images={images}
+            onChange={(next) => edit(setImages, next)}
+            disabled={sending}
+            onBusyChange={setImagesBusy}
+          />
 
           <details className="group rounded-md border border-border">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-xs font-medium text-foreground [&::-webkit-details-marker]:hidden">
@@ -231,18 +300,20 @@ export function FeedbackDialog({
             >
               <AlertTriangle aria-hidden strokeWidth={1.75} className="mt-px h-3.5 w-3.5 shrink-0" />
               <span className="flex min-w-0 flex-col gap-0.5">
-                <strong className="font-semibold">{t('feedback.form.notSent')}</strong>
-                <span dir="auto">{failure}</span>
+                <strong className="font-semibold">
+                  {t(failure.uncertain ? 'feedback.staff.sendUnconfirmed' : 'feedback.form.notSent')}
+                </strong>
+                <span dir="auto">{failure.message}</span>
                 <span>{t('feedback.form.kept')}</span>
               </span>
             </div>
           )}
         </DialogBody>
         <DialogFooter>
-          <Button type="button" variant="secondary" disabled={sending} onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="secondary" disabled={sending} onClick={() => changeOpen(false)}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" disabled={sending}>
+          <Button type="submit" disabled={sending || imagesBusy}>
             {sending ? t('feedback.form.sending') : t('feedback.form.send')}
           </Button>
         </DialogFooter>

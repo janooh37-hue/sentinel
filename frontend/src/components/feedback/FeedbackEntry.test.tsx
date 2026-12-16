@@ -53,6 +53,9 @@ const USER: SessionUser = {
 }
 
 const UNREAD_ITEM: FeedbackMineItem = {
+  version: 1,
+  category: 'general',
+  confirmed_at: null,
   id: 3,
   ref: 'FB-0003',
   kind: 'problem',

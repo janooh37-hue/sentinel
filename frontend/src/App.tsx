@@ -253,9 +253,9 @@ function Shell(): React.JSX.Element {
   const rosterOnlyCatalog = !scoped && normalizedPath === '/services' && has(FRIDAY_DUTY_MANAGE_CAP)
     && !(has('documents.generate') && has('books.view'))
 
-  // Fleet receives decision push without opening the closed counts/SSE routes.
+  // Scoped roles receive their permitted pushes without opening counts/SSE.
   useNotificationStream(status === 'authed' && !scoped, {
-    pushEnabled: status === 'authed' && role !== 'inmate_reporter',
+    pushEnabled: status === 'authed',
   })
   useReportClientErrors(status === 'authed' && !scoped)
 

@@ -7,12 +7,18 @@ request.
 
 from __future__ import annotations
 
-import re
 from typing import Final, Literal, get_args
 
 FEEDBACK_MANAGE_CAP: Final[str] = "feedback.manage"
 
 FeedbackKind = Literal["problem", "improvement", "help_question"]
+FeedbackCategory = Literal[
+    "general", "employees", "leave", "documents", "vehicles", "attendance", "permits", "other"
+]
+FeedbackPriority = Literal["normal", "high", "urgent"]
+FeedbackQueue = Literal["new", "awaiting_response", "overdue", "resolved"]
+FEEDBACK_CATEGORIES: Final[tuple[str, ...]] = get_args(FeedbackCategory)
+FEEDBACK_PRIORITIES: Final[tuple[str, ...]] = get_args(FeedbackPriority)
 FeedbackStatus = Literal[
     "received", "waiting_for_reply", "planned", "awaiting_rollout", "resolved", "closed"
 ]
@@ -43,9 +49,62 @@ PATH_MAX: Final[int] = 300
 ERROR_MESSAGE_MAX: Final[int] = 500
 USER_AGENT_MAX: Final[int] = 300
 
-_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
-_DIGIT = re.compile(r"\d")
-_ESCAPE = re.compile(r"%[0-9a-f]{2}", re.I)
+# Public brief templates may contain the pattern, never caller-supplied text.
+_PAGES = frozenset(
+    [
+        "employees",
+        "services",
+        "application",
+        "friday-duty",
+        "books",
+        "documents",
+        "scan-back",
+        "leaves",
+        "absences",
+        "permits",
+        "vehicles",
+        "holdings",
+        "ledger",
+        "settings",
+        "debug",
+        "expiry",
+        "duty-locations",
+        "intake",
+        "scan-inbox",
+        "access-requests",
+        "feedback-inbox",
+        "messages",
+        "permissions",
+        "secret-clearance",
+        "feedback",
+    ]
+)
+_STATIC_CHILDREN = {
+    "employees": {"timesheet", "attendance", "company-stats", "org-tree"},
+    "books": {"approvals", "word-templates"},
+    "vehicles": {
+        "movements",
+        "fines",
+        "fines-report",
+        "accidents",
+        "maintenance",
+        "renewals",
+        "import",
+        "edit",
+    },
+    "holdings": {"uniform", "store"},
+    "messages": {"broadcast"},
+    "holdings/store": {"items", "deliveries", "counts", "disposals", "movements"},
+    "holdings/store/deliveries": {"scan"},
+    "holdings/store/counts": {"new"},
+    "employees/:id": {"edit", "activity", "attendance"},
+    "employees/:id/activity": {"print"},
+    "employees/:id/attendance": {"print"},
+    "books/:id": {"word"},
+    "documents/:id": {"signature-placement"},
+    "vehicles/:id": {"fines-letter"},
+    "vehicles/accidents/:id": {"letter"},
+}
 
 
 def feedback_ref(submission_id: int) -> str:
@@ -54,18 +113,17 @@ def feedback_ref(submission_id: int) -> str:
 
 
 def route_pattern(path: str) -> str:
-    """Strip query and hash; replace record-id segments with ``:id``.
-
-    A segment is a record id when it is a UUID or contains a digit outside a
-    percent-escape (numeric ids and employee ids such as ``G1001``). Mirrors
-    ``routePattern`` in ``frontend/src/lib/feedback.ts``.
-    """
-    bare = path.split("#", 1)[0].split("?", 1)[0]
-    segments = [
-        ":id" if _UUID.match(segment) or _DIGIT.search(_ESCAPE.sub("", segment)) else segment
-        for segment in bare.split("/")
-    ]
-    return "/".join(segments)
+    """Keep only known literal route components, including when called directly."""
+    bare = path.split("#", 1)[0].split("?", 1)[0].strip("/")
+    if not bare:
+        return "/"
+    page, *children = bare.split("/")
+    if page not in _PAGES:
+        return "/:id"
+    pattern = page
+    for child in children[:3]:
+        pattern += "/" + (child if child in _STATIC_CHILDREN.get(pattern, ()) else ":id")
+    return "/" + pattern
 
 
 def is_in_app_path(value: str) -> bool:

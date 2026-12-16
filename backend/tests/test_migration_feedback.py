@@ -12,7 +12,13 @@ from app.db.base import Base
 ROOT = Path(__file__).resolve().parents[2]
 REVISION = "0132_feedback"
 PARENT = "0131_vehicle_movement_evidence"
-TABLES = ("feedback_submissions", "feedback_events", "feedback_relations", "feedback_briefs")
+TABLES = (
+    "feedback_submissions",
+    "feedback_events",
+    "feedback_relations",
+    "feedback_briefs",
+    "feedback_saved_replies",
+)
 
 
 def _shape(engine: Engine) -> dict[str, object]:

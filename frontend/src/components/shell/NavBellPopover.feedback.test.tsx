@@ -41,6 +41,9 @@ vi.mock('@/pages/application/statistics/useInmateRegister', () => ({
 
 function mine(id: number, unread: boolean): FeedbackMineItem {
   return {
+    version: 1,
+    category: 'general',
+    confirmed_at: null,
     id,
     ref: `FB-${String(id).padStart(4, '0')}`,
     kind: 'problem',
@@ -61,6 +64,9 @@ function LocationProbe() {
 
 function renderBell() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (!auth.scoped_role) {
+    client.setQueryData(['notifications', 'counts'], { decisions: 0, feedback_mine: 2, feedback_inbox: 4 })
+  }
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -77,7 +83,6 @@ beforeEach(async () => {
   capabilityState.allowed = new Set()
   await i18n.changeLanguage('en')
   vi.mocked(feedbackApi.listMine).mockResolvedValue([mine(1, true), mine(2, false), mine(3, true)])
-  vi.mocked(feedbackApi.listInbox).mockResolvedValue({ items: [], total: 4 })
 })
 
 it('has no Feedback inbox row or inbox request without feedback.manage', async () => {
@@ -94,7 +99,8 @@ it('counts unread inbox submissions for a feedback.manage holder and opens the F
   renderBell()
   await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 6 unread' }))
 
-  expect(feedbackApi.listInbox).toHaveBeenCalledWith({ unread: true, limit: 1 })
+  expect(feedbackApi.listMine).not.toHaveBeenCalled()
+  expect(feedbackApi.listInbox).not.toHaveBeenCalled()
   const row = screen.getByRole('button', { name: /Feedback inbox/ })
   expect(row).toHaveTextContent('4 unread submissions')
   await userEvent.click(row)

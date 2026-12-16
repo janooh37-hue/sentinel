@@ -1,4 +1,4 @@
-"""Create the App feedback tables: submissions, timeline, related links, briefs.
+"""Create the App feedback tables: submissions, timeline, related links, briefs and saved replies.
 
 Revision ID: 0132_feedback
 Revises: 0131_vehicle_movement_evidence
@@ -20,6 +20,17 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 KINDS = ("problem", "improvement", "help_question")
+CATEGORIES = (
+    "general",
+    "employees",
+    "leave",
+    "documents",
+    "vehicles",
+    "attendance",
+    "permits",
+    "other",
+)
+PRIORITIES = ("normal", "high", "urgent")
 STATUSES = ("received", "waiting_for_reply", "planned", "awaiting_rollout", "resolved", "closed")
 CLOSURE_REASONS = ("already_available", "not_planned", "not_about_the_app", "withdrawn")
 EVENT_KINDS = ("submitter", "reply", "owner_note", "status_change")
@@ -35,6 +46,16 @@ def upgrade() -> None:
     op.create_table(
         "feedback_submissions",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column("category", sa.String(16), nullable=False, server_default="general"),
+        sa.Column("priority", sa.String(12), nullable=False, server_default="normal"),
+        sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
+        sa.Column("first_response_at", sa.DateTime()),
+        sa.Column("waiting_since", sa.DateTime()),
+        sa.Column("confirmed_at", sa.DateTime()),
+        sa.Column("request_id", sa.String(36)),
+        sa.Column("request_hash", sa.String(64)),
+        sa.Column("image_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("images_json", sa.Text()),
         sa.Column(
             "submitter_user_id",
             sa.Integer(),
@@ -61,6 +82,9 @@ def upgrade() -> None:
         sa.Column("owner_activity_at", sa.DateTime(), nullable=False),
         sa.Column("owner_seen_at", sa.DateTime(), nullable=True),
         sa.CheckConstraint(_in("kind", KINDS), name="ck_feedback_submissions_kind"),
+        sa.CheckConstraint(_in("category", CATEGORIES), name="ck_feedback_submissions_category"),
+        sa.CheckConstraint(_in("priority", PRIORITIES), name="ck_feedback_submissions_priority"),
+        sa.UniqueConstraint("submitter_user_id", "request_id", name="uq_feedback_submission_send"),
         sa.CheckConstraint(_in("status", STATUSES), name="ck_feedback_submissions_status"),
         sa.CheckConstraint(
             "(status = 'closed') = (closure_reason IS NOT NULL) AND ("
@@ -83,6 +107,11 @@ def upgrade() -> None:
     op.create_table(
         "feedback_events",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column("request_id", sa.String(36)),
+        sa.Column("request_hash", sa.String(64)),
+        sa.UniqueConstraint(
+            "submission_id", "actor_user_id", "request_id", name="uq_feedback_event_send"
+        ),
         sa.Column(
             "submission_id",
             sa.Integer(),
@@ -112,6 +141,15 @@ def upgrade() -> None:
         sqlite_autoincrement=True,
     )
     op.create_index("ix_feedback_events_submission", "feedback_events", ["submission_id", "id"])
+
+    op.create_table(
+        "feedback_saved_replies",
+        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column("title", sa.String(120), nullable=False),
+        sa.Column("body_en", sa.Text(), nullable=False),
+        sa.Column("body_ar", sa.Text(), nullable=False),
+        sqlite_autoincrement=True,
+    )
 
     op.create_table(
         "feedback_relations",
@@ -164,6 +202,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_table("feedback_saved_replies")
     op.drop_table("feedback_briefs")
     op.drop_index("ix_feedback_relations_high", table_name="feedback_relations")
     op.drop_table("feedback_relations")

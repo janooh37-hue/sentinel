@@ -30,6 +30,7 @@ import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { LockTimerControl } from '@/components/shell/LockTimerControl'
 import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
+import { PushNotificationControl } from '@/components/shell/PushNotificationControl'
 import type { SessionUser } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useIdentity } from '@/lib/useIdentity'
@@ -416,6 +417,7 @@ export function AccountMenu({
               </button>
             )}
             <FeedbackEntry variant="menu" onDone={() => setOpen(false)} />
+            {user && <PushNotificationControl key={`push-${user.id}`} userId={user.id} feedbackOnly={role === 'inmate_reporter'} />}
             {onSignOut && (
               <button
                 type="button"

@@ -1,16 +1,17 @@
 /**
  * One of my Feedback submissions (`/feedback/:id`): what I sent, the
  * Submitter-visible timeline (Replies, my messages, status changes with their
- * Closure reasons) and the actions the server allows right now (`can_reply`,
- * `can_withdraw`, `can_reopen`). Opening it marks it seen. Any id that is not
- * mine answers 404 and shows the not-found page, never a partial view.
+ * Closure reasons) and the actions the server allows right now. Only visible
+ * detail is marked seen. Any id that is not mine answers 404.
  */
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, CircleDot, Link2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 
+import { FeedbackImages } from '@/components/feedback/FeedbackImages'
+import { useFeedbackSeen } from '@/components/feedback/useFeedbackSeen'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -22,6 +23,7 @@ import {
   FEEDBACK_MINE_KEY,
   feedbackApi,
   formatFeedbackTime,
+  newFeedbackId,
   type FeedbackMineDetail,
   type FeedbackMineEvent,
 } from '@/lib/feedback'
@@ -30,8 +32,6 @@ import { cn } from '@/lib/utils'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 
 import { FeedbackStatusBadge } from './FeedbackStatusBadge'
-
-const COUNTS_KEY = ['notifications', 'counts'] as const
 
 export function MyFeedbackDetailPage(): React.JSX.Element {
   const params = useParams()
@@ -46,18 +46,18 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
   const key = [...FEEDBACK_MINE_KEY, id] as const
   const query = useQuery({
     queryKey: key,
-    queryFn: async () => {
-      const detail = await feedbackApi.getMine(id)
-      // Opening it marked it seen: the list's dot and the unread counts move.
-      void qc.invalidateQueries({ queryKey: FEEDBACK_MINE_KEY, exact: true })
-      void qc.invalidateQueries({ queryKey: COUNTS_KEY })
-      return detail
-    },
-    retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
+    queryFn: () => feedbackApi.getMine(id),
+    retry: (failures, error) =>
+      !(error instanceof ApiError && [401, 403, 404].includes(error.status)) && failures < 1,
   })
+  const accessLost = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status)
+  const detail = accessLost ? undefined : query.data
+  useFeedbackSeen('mine', detail)
 
-  function settle(detail: FeedbackMineDetail): void {
-    qc.setQueryData(key, detail)
+  function settle(next: FeedbackMineDetail): void {
+    // Don't let a detail read started before the write replace its result.
+    void qc.cancelQueries({ queryKey: key, exact: true }, { revert: false })
+    qc.setQueryData<FeedbackMineDetail>(key, (current) => current && current.version > next.version ? current : next)
     void qc.invalidateQueries({ queryKey: FEEDBACK_MINE_KEY, exact: true })
   }
 
@@ -69,7 +69,8 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
       </Page>
     )
   }
-  if (query.isError) {
+  // A transient refresh failure must not unmount the conversation or its draft.
+  if (!detail) {
     if (query.error instanceof ApiError && query.error.status === 404) return <NotFoundPage />
     return (
       <Page>
@@ -83,13 +84,13 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
     )
   }
 
-  const detail = query.data
   return (
     <Page>
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.82em] text-muted-foreground">
           <bdi dir="ltr" className="font-mono text-foreground">{detail.ref}</bdi>
           <span>{t(`feedback.kind.${detail.kind}`)}</span>
+          <span>{t(`feedback.category.${detail.category}`)}</span>
           {detail.stops_work && (
             <span className="rounded-md bg-warning-soft px-1.5 py-0.5 text-[0.9em] font-medium text-warning">
               {t('feedback.mine.stopsWork')}
@@ -100,6 +101,11 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
           {detail.summary}
         </h1>
         <FeedbackStatusBadge status={detail.status} closureReason={detail.closure_reason} />
+        {detail.confirmed_at && (
+          <p role="status" className="text-[0.82em] text-muted-foreground">
+            {t('feedback.staff.confirmedAt', { date: formatFeedbackTime(detail.confirmed_at, i18n.language) })}
+          </p>
+        )}
         {detail.tracked_with_related && (
           <p className="flex items-center gap-1.5 text-[0.82em] text-muted-foreground">
             <Link2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} aria-hidden />
@@ -112,7 +118,9 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
         <h2 id="feedback-timeline" className="sr-only">{t('feedback.mine.timeline')}</h2>
         <ol className="flex flex-col gap-3">
           <li>
-            <Message author={t('feedback.mine.you')} time={formatFeedbackTime(detail.created_at, i18n.language)} body={detail.body} mine />
+            <Message author={t('feedback.mine.you')} time={formatFeedbackTime(detail.created_at, i18n.language)} body={detail.body} mine>
+              {detail.images.length > 0 && <FeedbackImages images={detail.images} />}
+            </Message>
           </li>
           {detail.events.map((event) => (
             <li key={event.id}>
@@ -122,7 +130,12 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
         </ol>
       </section>
 
-      <Actions detail={detail} onSettled={settle} />
+      <Actions
+        detail={detail}
+        onSettled={settle}
+        onRefresh={async () => (await query.refetch()).isSuccess}
+        refreshing={query.isFetching}
+      />
     </Page>
   )
 }
@@ -219,154 +232,257 @@ function TimelineEvent({ event, time }: { event: FeedbackMineEvent; time: string
   )
 }
 
+type MessageAction = 'reply' | 'reopen'
+type Action = (
+  | { kind: MessageAction; body: string; requestId: string }
+  | { kind: 'withdraw' | 'confirm' }
+) & { version: number }
+
 function Actions({
   detail,
   onSettled,
+  onRefresh,
+  refreshing,
 }: {
   detail: FeedbackMineDetail
   onSettled: (detail: FeedbackMineDetail) => void
+  onRefresh: () => Promise<boolean>
+  refreshing: boolean
 }): React.JSX.Element | null {
   const { t } = useTranslation()
   const [reply, setReply] = useState('')
-  const [reopening, setReopening] = useState(false)
   const [reopenText, setReopenText] = useState('')
-  const [confirmWithdraw, setConfirmWithdraw] = useState(false)
-  const [missing, setMissing] = useState<'reply' | 'reopen' | null>(null)
+  const [reopening, setReopening] = useState(false)
+  const [withdrawVersion, setWithdrawVersion] = useState<number | null>(null)
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  const requestIds = useRef<Partial<Record<MessageAction, string>>>({})
   const withdrawRef = useRef<HTMLButtonElement>(null)
+  const version = detail.version
 
-  const replyMutation = useMutation({
-    mutationFn: (body: string) => feedbackApi.replyMine(detail.id, body),
-    onSuccess: (next) => {
-      setReply('')
-      onSettled(next)
-      toast.success(t('feedback.mine.replySent'))
+  const mutation = useMutation({
+    mutationFn: (action: Action) => {
+      switch (action.kind) {
+        case 'reply':
+          return feedbackApi.replyMine(detail.id, action.body, action.requestId, action.version)
+        case 'reopen':
+          return feedbackApi.reopenMine(detail.id, action.body, action.requestId, action.version)
+        case 'withdraw':
+          return feedbackApi.withdrawMine(detail.id, action.version)
+        case 'confirm':
+          return feedbackApi.confirmMine(detail.id, action.version)
+      }
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
-  })
-  const withdrawMutation = useMutation({
-    mutationFn: () => feedbackApi.withdrawMine(detail.id),
-    onSuccess: (next) => {
+    onSuccess: (next, action) => {
+      if (action.kind === 'reply' || action.kind === 'reopen') delete requestIds.current[action.kind]
+      if (action.kind === 'reply') setReply('')
+      if (action.kind === 'reopen') {
+        setReopenText('')
+        setReopening(false)
+      }
       onSettled(next)
-      toast.success(t('feedback.mine.withdrawn'))
+      toast.success(t({
+        reply: 'feedback.mine.replySent',
+        reopen: 'feedback.mine.reopened',
+        withdraw: 'feedback.mine.withdrawn',
+        confirm: 'feedback.staff.confirmed',
+      }[action.kind]))
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
   })
-  const reopenMutation = useMutation({
-    mutationFn: (body: string) => feedbackApi.reopenMine(detail.id, body),
-    onSuccess: (next) => {
-      setReopenText('')
-      setReopening(false)
-      onSettled(next)
-      toast.success(t('feedback.mine.reopened'))
-    },
-    onError: (err) => toast.error(apiErrorMessage(err)),
-  })
+  const stale = mutation.error instanceof ApiError && mutation.error.code === 'FEEDBACK_VERSION_CONFLICT'
+  const busy = mutation.isPending || stale
+  const canConfirm = detail.status === 'resolved' && !detail.confirmed_at
+  const showResolution = canConfirm || detail.can_reopen
 
-  if (!detail.can_reply && !detail.can_withdraw && !detail.can_reopen) return null
+  function sendMessage(kind: MessageAction, body: string): void {
+    if (busy) return
+    const requestId = (requestIds.current[kind] ??= newFeedbackId())
+    mutation.mutate({ kind, body, requestId, version })
+  }
+
+  async function refresh(): Promise<void> {
+    setRefreshFailed(false)
+    if (await onRefresh()) mutation.reset()
+    else setRefreshFailed(true)
+  }
+
+  if (!detail.can_reply && !detail.can_withdraw && !showResolution && !reply && !reopenText && !mutation.error && withdrawVersion === null) {
+    return null
+  }
 
   return (
     <section className="mt-6 flex flex-col gap-4 border-t border-border pt-5">
-      {detail.can_reply && (
-        <form
-          noValidate
-          className="flex flex-col gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!reply.trim()) return setMissing('reply')
-            setMissing(null)
-            replyMutation.mutate(reply.trim())
-          }}
-        >
-          <label htmlFor="feedback-reply" className="text-sm font-medium text-foreground">
-            {t('feedback.mine.replyLabel')}
-          </label>
-          <Textarea
-            id="feedback-reply"
-            value={reply}
-            maxLength={BODY_MAX}
-            rows={3}
-            dir="auto"
-            onChange={(event) => setReply(event.target.value)}
-            aria-invalid={missing === 'reply' ? true : undefined}
-          />
-          {missing === 'reply' && (
-            <span role="alert" className="text-xs text-destructive">{t('feedback.mine.messageRequired')}</span>
+      {stale ? (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-sm text-destructive-text">{t('feedback.staff.stale')}</p>
+          {refreshFailed && <p role="alert" className="text-sm text-destructive-text">{t('feedback.staff.refreshFailed')}</p>}
+          <Button variant="secondary" disabled={refreshing} onClick={() => void refresh()}>
+            {t(refreshing ? 'feedback.staff.refreshing' : 'feedback.staff.refresh')}
+          </Button>
+        </div>
+      ) : mutation.error && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {apiErrorMessage(mutation.error, (code) =>
+            code === 'FEEDBACK_REQUEST_CONFLICT' ? 'feedback.staff.requestConflict' : undefined,
           )}
-          <div className="flex justify-end">
-            <Button type="submit" disabled={replyMutation.isPending}>
-              {t('feedback.mine.replySend')}
-            </Button>
-          </div>
-        </form>
+        </p>
       )}
 
-      {detail.can_reopen && (
-        reopening ? (
-          <form
-            noValidate
-            className="flex flex-col gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (!reopenText.trim()) return setMissing('reopen')
-              setMissing(null)
-              reopenMutation.mutate(reopenText.trim())
-            }}
-          >
-            <label htmlFor="feedback-reopen" className="text-sm font-medium text-foreground">
-              {t('feedback.mine.reopenLabel')}
-            </label>
-            <Textarea
-              id="feedback-reopen"
-              value={reopenText}
-              maxLength={BODY_MAX}
-              rows={3}
-              dir="auto"
-              autoFocus
-              onChange={(event) => setReopenText(event.target.value)}
-              aria-invalid={missing === 'reopen' ? true : undefined}
-            />
-            {missing === 'reopen' && (
-              <span role="alert" className="text-xs text-destructive">{t('feedback.mine.messageRequired')}</span>
-            )}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setReopening(false)}>
-                {t('common.cancel')}
-              </Button>
-              <Button type="submit" disabled={reopenMutation.isPending}>
-                {t('feedback.mine.reopenSend')}
-              </Button>
+      {detail.can_reply ? (
+        <MessageForm
+          label={t('feedback.mine.replyLabel')}
+          submitLabel={t('feedback.mine.replySend')}
+          value={reply}
+          disabled={busy}
+          sending={mutation.isPending}
+          onChange={(value) => {
+            delete requestIds.current.reply
+            setReply(value)
+          }}
+          onSend={(body) => sendMessage('reply', body)}
+        />
+      ) : reply.trim() && <UnsentMessage body={reply} />}
+
+      {showResolution && (
+        <>
+          {!reopening && (
+            <div className="flex flex-col items-start gap-2">
+              {canConfirm && <p className="text-sm font-medium text-foreground">{t('feedback.staff.solvedQuestion')}</p>}
+              <div className="flex flex-wrap gap-2">
+                {canConfirm && (
+                  <Button disabled={busy} onClick={() => mutation.mutate({ kind: 'confirm', version })}>
+                    {t('feedback.staff.confirmSolved')}
+                  </Button>
+                )}
+                {detail.can_reopen && (
+                  <Button variant="secondary" disabled={busy} onClick={() => setReopening(true)}>
+                    {t('feedback.mine.reopen')}
+                  </Button>
+                )}
+              </div>
             </div>
-          </form>
-        ) : (
-          <div>
-            <Button variant="secondary" onClick={() => setReopening(true)}>
-              {t('feedback.mine.reopen')}
-            </Button>
-          </div>
-        )
+          )}
+          {detail.can_reopen && reopening && (
+            <MessageForm
+              label={t('feedback.mine.reopenLabel')}
+              submitLabel={t('feedback.mine.reopenSend')}
+              value={reopenText}
+              disabled={busy}
+              sending={mutation.isPending}
+              onChange={(value) => {
+                delete requestIds.current.reopen
+                setReopenText(value)
+              }}
+              onSend={(body) => sendMessage('reopen', body)}
+              onCancel={() => setReopening(false)}
+            />
+          )}
+        </>
       )}
+      {!detail.can_reopen && reopenText.trim() && <UnsentMessage body={reopenText} />}
 
       {detail.can_withdraw && (
         <div>
           <Button
             ref={withdrawRef}
             variant="ghost"
-            disabled={withdrawMutation.isPending}
-            onClick={() => setConfirmWithdraw(true)}
+            disabled={busy}
+            onClick={() => setWithdrawVersion(version)}
           >
             {t('feedback.mine.withdraw')}
           </Button>
-          <ConfirmDialog
-            open={confirmWithdraw}
-            onOpenChange={setConfirmWithdraw}
-            title={t('feedback.mine.withdrawTitle')}
-            description={t('feedback.mine.withdrawBody', { reason: t('feedback.closure.withdrawn') })}
-            confirmLabel={t('feedback.mine.withdraw')}
-            onConfirm={() => withdrawMutation.mutate()}
-            returnFocusRef={withdrawRef}
-          />
         </div>
       )}
+      <ConfirmDialog
+        open={withdrawVersion !== null}
+        onOpenChange={(open) => { if (!open) setWithdrawVersion(null) }}
+        title={t('feedback.mine.withdrawTitle')}
+        description={t('feedback.mine.withdrawBody', { reason: t('feedback.closure.withdrawn') })}
+        confirmLabel={t('feedback.mine.withdraw')}
+        onConfirm={() => {
+          if (withdrawVersion !== null && !busy) mutation.mutate({ kind: 'withdraw', version: withdrawVersion })
+        }}
+        returnFocusRef={withdrawRef}
+      />
     </section>
+  )
+}
+
+function MessageForm({
+  label,
+  submitLabel,
+  value,
+  disabled,
+  sending,
+  onChange,
+  onSend,
+  onCancel,
+}: {
+  label: string
+  submitLabel: string
+  value: string
+  disabled: boolean
+  sending: boolean
+  onChange: (value: string) => void
+  onSend: (value: string) => void
+  onCancel?: () => void
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const id = useId()
+  const [missing, setMissing] = useState(false)
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (disabled) return
+        const body = value.trim()
+        setMissing(!body)
+        if (body) onSend(body)
+      }}
+    >
+      <label htmlFor={id} className="text-sm font-medium text-foreground">{label}</label>
+      <Textarea
+        id={id}
+        value={value}
+        maxLength={BODY_MAX}
+        rows={3}
+        dir="auto"
+        autoFocus={!!onCancel}
+        readOnly={sending}
+        onChange={(event) => {
+          setMissing(false)
+          onChange(event.target.value)
+        }}
+        aria-invalid={missing || undefined}
+        aria-describedby={missing ? `${id}-error` : undefined}
+      />
+      {missing && (
+        <span id={`${id}-error`} role="alert" className="text-xs text-destructive-text">
+          {t('feedback.mine.messageRequired')}
+        </span>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        {onCancel && (
+          <Button type="button" variant="secondary" disabled={sending} onClick={onCancel}>
+            {t('common.cancel')}
+          </Button>
+        )}
+        <Button type="submit" disabled={disabled}>{submitLabel}</Button>
+      </div>
+    </form>
+  )
+}
+
+function UnsentMessage({ body }: { body: string }): React.JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-sm text-muted-foreground">{t('feedback.staff.unsentDraft')}</p>
+      <p dir="auto" className="select-text whitespace-pre-wrap rounded-md border border-border bg-surface p-3 text-sm [overflow-wrap:anywhere]">
+        {body}
+      </p>
+    </div>
   )
 }

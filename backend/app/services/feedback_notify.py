@@ -8,10 +8,11 @@ Disabled users and the person who acted are never pushed.
 
 from __future__ import annotations
 
-import contextlib
+import logging
 from typing import Final, Literal
 
-from sqlalchemy import select
+from fastapi import BackgroundTasks
+from sqlalchemy import Connection, Engine, select
 from sqlalchemy.orm import Session
 
 from app.core.feedback import FEEDBACK_MANAGE_CAP, feedback_ref
@@ -20,6 +21,8 @@ from app.services import perm_service, push_service
 
 OwnerEvent = Literal["new", "reply", "reopen", "withdraw"]
 SubmitterEvent = Literal["reply", "status"]
+
+log = logging.getLogger(__name__)
 
 _TITLE: Final[str] = "GSSG Manager"
 _FIRST_STRONG_ISOLATE = "\u2068"
@@ -94,22 +97,62 @@ def active_owners(db: Session) -> list[User]:
 
 
 def _send(db: Session, user_id: int, messages: dict[str, tuple[str, str]], url: str) -> None:
-    # A push failure never undoes the committed change it announces.
-    with contextlib.suppress(Exception):
-        push_service.send_to_user(db, user_id, messages, url)
+    # A push failure must not prevent delivery to the other recipients.
+    try:
+        push_service.send_to_user(db, user_id, messages, url, feedback=True)
+    except Exception:
+        db.rollback()
+        log.warning("Feedback push failed for user %s", user_id)
 
 
-def notify_owners(db: Session, row: FeedbackSubmission, event: OwnerEvent, *, actor: User) -> None:
-    messages = owner_messages(row, event)
-    for owner in active_owners(db):
-        if owner.id != actor.id:
-            _send(db, owner.id, messages, f"/feedback-inbox/{row.id}")
+def _deliver_to_owners(
+    bind: Engine | Connection, actor_id: int, messages: dict[str, tuple[str, str]], url: str
+) -> None:
+    with Session(bind=bind, expire_on_commit=False) as db:
+        for owner in active_owners(db):
+            if owner.id != actor_id:
+                _send(db, owner.id, messages, url)
+
+
+def _deliver_to_submitter(
+    bind: Engine | Connection, submitter_id: int, messages: dict[str, tuple[str, str]], url: str
+) -> None:
+    with Session(bind=bind) as db:
+        submitter = db.get(User, submitter_id)
+        if submitter is not None and submitter.status == "active":
+            _send(db, submitter_id, messages, url)
+
+
+def notify_owners(
+    db: Session,
+    row: FeedbackSubmission,
+    event: OwnerEvent,
+    *,
+    actor: User,
+    tasks: BackgroundTasks,
+) -> None:
+    tasks.add_task(
+        _deliver_to_owners,
+        db.get_bind(),
+        actor.id,
+        owner_messages(row, event),
+        f"/feedback-inbox/{row.id}",
+    )
 
 
 def notify_submitter(
-    db: Session, row: FeedbackSubmission, event: SubmitterEvent, *, actor: User
+    db: Session,
+    row: FeedbackSubmission,
+    event: SubmitterEvent,
+    *,
+    actor: User,
+    tasks: BackgroundTasks,
 ) -> None:
-    submitter = db.get(User, row.submitter_user_id)
-    if submitter is None or submitter.status != "active" or submitter.id == actor.id:
-        return
-    _send(db, submitter.id, submitter_messages(row, event), f"/feedback/{row.id}")
+    if row.submitter_user_id != actor.id:
+        tasks.add_task(
+            _deliver_to_submitter,
+            db.get_bind(),
+            row.submitter_user_id,
+            submitter_messages(row, event),
+            f"/feedback/{row.id}",
+        )

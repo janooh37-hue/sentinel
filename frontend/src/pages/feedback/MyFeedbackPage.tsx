@@ -1,8 +1,9 @@
 /**
  * My feedback (`/feedback`): the Submitter's own Feedback submissions, newest
- * activity first (the server's order), each with its ref, kind, summary,
- * Feedback status and an unread dot. Every signed-in user, scoped roles too.
+ * activity first (the server's order), each with its ref, kind, category,
+ * summary, status and an unread dot. Every signed-in user, scoped roles too.
  */
+import { useContext } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { MessagesSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -13,15 +14,23 @@ import { FeedbackUnreadDot } from '@/components/feedback/FeedbackEntry'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
-import { apiErrorMessage } from '@/lib/api'
+import { ApiError, apiErrorMessage } from '@/lib/api'
+import { AppLockContext } from '@/lib/appLockContext'
 import { FEEDBACK_MINE_KEY, feedbackApi, formatFeedbackTime } from '@/lib/feedback'
 
 import { FeedbackStatusBadge } from './FeedbackStatusBadge'
 
 export function MyFeedbackPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const query = useQuery({ queryKey: FEEDBACK_MINE_KEY, queryFn: () => feedbackApi.listMine() })
-  const items = query.data ?? []
+  const locked = useContext(AppLockContext)
+  const query = useQuery({
+    queryKey: FEEDBACK_MINE_KEY,
+    queryFn: () => feedbackApi.listMine(),
+    enabled: !locked,
+    refetchInterval: locked ? false : 30_000,
+  })
+  const accessLost = query.error instanceof ApiError && [401, 403].includes(query.error.status)
+  const items = accessLost ? [] : (query.data ?? [])
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
@@ -45,7 +54,7 @@ export function MyFeedbackPage(): React.JSX.Element {
               <Skeleton key={row} className="h-[76px] rounded-xl" />
             ))}
           </div>
-        ) : query.isError ? (
+        ) : query.isError && (!query.data || accessLost) ? (
           <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-border bg-surface p-4 text-sm">
             <p className="text-destructive-text">{apiErrorMessage(query.error)}</p>
             <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
@@ -73,6 +82,7 @@ export function MyFeedbackPage(): React.JSX.Element {
                     {item.unread && <FeedbackUnreadDot />}
                     <bdi dir="ltr" className="font-mono text-foreground">{item.ref}</bdi>
                     <span>{t(`feedback.kind.${item.kind}`)}</span>
+                    <span>{t(`feedback.category.${item.category}`)}</span>
                     <span className="ms-auto">
                       <FeedbackStatusBadge status={item.status} closureReason={item.closure_reason} />
                     </span>
@@ -80,8 +90,9 @@ export function MyFeedbackPage(): React.JSX.Element {
                   <span dir="auto" className={`text-[0.95em] text-foreground [overflow-wrap:anywhere] ${item.unread ? 'font-semibold' : 'font-medium'}`}>
                     {item.summary}
                   </span>
-                  <span className="text-[0.75em] text-muted-foreground">
-                    {t('feedback.mine.updated', { date: formatFeedbackTime(item.activity_at, i18n.language) })}
+                  <span className="flex flex-wrap gap-x-2 gap-y-0.5 text-[0.75em] text-muted-foreground">
+                    <span>{t('feedback.mine.updated', { date: formatFeedbackTime(item.activity_at, i18n.language) })}</span>
+                    {item.confirmed_at && <span>{t('feedback.staff.confirmed')}</span>}
                   </span>
                 </Link>
               </li>

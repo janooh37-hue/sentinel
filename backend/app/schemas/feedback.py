@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -26,8 +25,10 @@ from app.core.feedback import (
     PATH_MAX,
     SUMMARY_MAX,
     ClosureReason,
+    FeedbackCategory,
     FeedbackEventKind,
     FeedbackKind,
+    FeedbackPriority,
     FeedbackStatus,
     is_in_app_path,
 )
@@ -37,6 +38,12 @@ Summary = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=SUMMARY_MAX)
 ]
 Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=BODY_MAX)]
+
+
+RequestId = Annotated[
+    str, Field(pattern=r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
+]
+Version = Annotated[int, Field(ge=1)]
 
 
 class _Strict(BaseModel):
@@ -54,6 +61,11 @@ class FeedbackCreate(_Strict):
 
     kind: FeedbackKind
     summary: Summary
+    category: FeedbackCategory = "general"
+    request_id: RequestId | None = None
+    images: list[Annotated[str, Field(max_length=2_796_227)]] = Field(
+        default_factory=list, max_length=2
+    )
     body: Body
     stops_work: bool = False
     route_pattern: Annotated[str, Field(min_length=1, max_length=PATH_MAX, pattern=r"^/")]
@@ -73,6 +85,8 @@ class FeedbackMessageCreate(_Strict):
     """A Submitter message, or the message that must accompany a reopen."""
 
     body: Body
+    request_id: RequestId | None = None
+    version: Version | None = None
 
 
 class FeedbackOwnerMessageCreate(_Strict):
@@ -80,6 +94,8 @@ class FeedbackOwnerMessageCreate(_Strict):
 
     kind: Literal["reply", "owner_note"]
     body: Body
+    request_id: RequestId | None = None
+    version: Version | None = None
     link_path: str | None = None
 
     @field_validator("link_path")
@@ -96,9 +112,36 @@ class FeedbackOwnerMessageCreate(_Strict):
         return self
 
 
-class FeedbackStatusChange(_Strict):
+class FeedbackVersion(_Strict):
+    version: Version
+
+
+class FeedbackTarget(FeedbackVersion):
+    id: Annotated[int, Field(ge=1, le=9_007_199_254_740_991)]
+
+
+class FeedbackStatusChange(FeedbackVersion):
     status: FeedbackStatus
     closure_reason: ClosureReason | None = None
+    related: list[FeedbackTarget] = Field(default_factory=list, max_length=100)
+
+
+class FeedbackTriage(FeedbackVersion):
+    priority: FeedbackPriority
+    category: FeedbackCategory
+
+
+class FeedbackSavedReplyCreate(_Strict):
+    title: Summary
+    body_en: Body
+    body_ar: Body
+
+
+class FeedbackSavedReplyRead(ORMBase):
+    id: int
+    title: str
+    body_en: str
+    body_ar: str
 
 
 class FeedbackRelatedCreate(_Strict):
@@ -108,27 +151,23 @@ class FeedbackRelatedCreate(_Strict):
 class FeedbackBriefCreate(_Strict):
     """An Engineering brief: a GitHub issue link on this repository's host."""
 
-    issue_number: Annotated[int, Field(ge=1)]
+    issue_number: Annotated[int, Field(ge=1, le=9_007_199_254_740_991)]
     url: Annotated[str, Field(max_length=PATH_MAX)]
 
-    @field_validator("url")
-    @classmethod
-    def _github(cls, value: str) -> str:
-        parts = urlsplit(value)
-        if (
-            not value.startswith("https://github.com/")
-            or parts.scheme != "https"
-            or parts.netloc != "github.com"
-            or any(ch.isspace() for ch in value)
-        ):
-            raise ValueError("url must be a https://github.com/ link")
-        return value
+    @model_validator(mode="after")
+    def _github(self) -> FeedbackBriefCreate:
+        if self.url != f"https://github.com/janooh37-hue/sentinel/issues/{self.issue_number}":
+            raise ValueError("Enter the GitHub issue URL matching this issue number")
+        return self
 
 
 # ─── Submitter responses ───────────────────────────────────────────────────────
 
 
 class FeedbackMineItem(ORMBase):
+    category: FeedbackCategory
+    version: int
+    confirmed_at: datetime | None
     id: int
     ref: str
     kind: FeedbackKind
@@ -157,6 +196,7 @@ class FeedbackMineEvent(ORMBase):
 
 
 class FeedbackMineDetail(FeedbackMineItem):
+    images: list[str]
     body: str
     events: list[FeedbackMineEvent]
     can_reply: bool
@@ -168,6 +208,12 @@ class FeedbackMineDetail(FeedbackMineItem):
 
 
 class FeedbackInboxItem(ORMBase):
+    category: FeedbackCategory
+    priority: FeedbackPriority
+    version: int
+    first_response_at: datetime | None
+    waiting_since: datetime | None
+    confirmed_at: datetime | None
     id: int
     ref: str
     kind: FeedbackKind
@@ -184,7 +230,15 @@ class FeedbackInboxItem(ORMBase):
     unread: bool
 
 
+class FeedbackOverview(BaseModel):
+    new: int
+    awaiting_response: int
+    overdue: int
+    resolved: int
+
+
 class FeedbackInboxPage(BaseModel):
+    overview: FeedbackOverview
     items: list[FeedbackInboxItem]
     total: int
 
@@ -215,6 +269,7 @@ class FeedbackInboxEvent(ORMBase):
 
 
 class FeedbackRelatedRead(BaseModel):
+    version: int
     id: int
     ref: str
     summary: str
@@ -230,6 +285,7 @@ class FeedbackBriefRead(ORMBase):
 
 
 class FeedbackInboxDetail(FeedbackInboxItem):
+    images: list[str]
     body: str
     context: FeedbackContextRead
     events: list[FeedbackInboxEvent]
