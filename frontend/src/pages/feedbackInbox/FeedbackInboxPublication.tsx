@@ -8,7 +8,7 @@ import { toast } from '@/lib/toast'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
+import { DialogBody, DialogFooter, DialogShell } from '@/components/forms/DialogShell'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
@@ -101,21 +101,20 @@ export function FeedbackInboxPublication({ id, version, resolved, solution }: {
         </div>
       )}
 
-      <DialogRoot open={draft !== null} onOpenChange={(open) => { if (!open && !mutation.isPending) setDraft(null) }}>
-        <DialogContent
-          className="max-w-2xl"
-          hideClose={mutation.isPending}
-          returnFocusRef={editorButton}
-          onPointerDownOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            editorIntro.current?.focus({ preventScroll: true })
-          }}
-        >
-          <DialogHeader className="pe-14">
-            <DialogTitle>{editLabel}</DialogTitle>
-            <DialogDescription asChild><p ref={editorIntro} tabIndex={-1}>{t('feedback.publication.editorHint')}</p></DialogDescription>
-          </DialogHeader>
+      <DialogShell
+        open={draft !== null}
+        onOpenChange={(open) => { if (!open) setDraft(null) }}
+        title={editLabel}
+        description={t('feedback.publication.editorHint')}
+        size="xl"
+        busy={mutation.isPending}
+        returnFocusRef={editorButton}
+        onPointerDownOutside={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          editorIntro.current?.focus({ preventScroll: true })
+        }}
+      >
           {draft && (
             <form
               className="flex min-h-0 flex-col"
@@ -135,8 +134,8 @@ export function FeedbackInboxPublication({ id, version, resolved, solution }: {
                 })
               }}
             >
-              <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4">
-                <p className="text-xs text-muted-foreground">
+              <DialogBody>
+                <p ref={editorIntro} tabIndex={-1} className="text-xs text-muted-foreground">
                   {t('feedback.publication.limits', { question: QUESTION_MAX, answer: ANSWER_MAX })}
                 </p>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -202,19 +201,18 @@ export function FeedbackInboxPublication({ id, version, resolved, solution }: {
                 {mutation.isError && !stale && (
                   <p role="alert" className="text-sm text-destructive-text">{inboxErrorMessage(mutation.error)}</p>
                 )}
-              </div>
-              <footer className="flex flex-none flex-wrap justify-end gap-2 border-t border-hairline px-4 py-3">
+              </DialogBody>
+              <DialogFooter>
                 <Button type="button" variant="ghost" disabled={mutation.isPending} onClick={() => setDraft(null)}>
                   {t('common.cancel')}
                 </Button>
                 <Button type="submit" disabled={!canPublish}>
                   {t(mutation.isPending ? 'feedback.publication.publishing' : solution?.published ? 'feedback.publication.save' : 'feedback.publication.publish')}
                 </Button>
-              </footer>
+              </DialogFooter>
             </form>
           )}
-        </DialogContent>
-      </DialogRoot>
+      </DialogShell>
 
       <ConfirmDialog
         open={unpublishVersion !== null}

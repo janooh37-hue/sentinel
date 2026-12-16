@@ -16,7 +16,6 @@ vi.mock('@/lib/feedback', async (importOriginal) => {
   const original = await importOriginal<typeof FeedbackModule>()
   return {
     ...original,
-    FEEDBACK_SOLUTIONS_KEY: original.FEEDBACK_SOLUTIONS_KEY ?? ['feedback', 'solutions'],
     feedbackApi: {
       listInbox: vi.fn(),
       getInbox: vi.fn(),
