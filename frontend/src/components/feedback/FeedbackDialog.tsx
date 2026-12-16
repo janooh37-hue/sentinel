@@ -8,7 +8,7 @@
  * can open it outside the shell. The caller decides what success looks like.
  * An unconfirmed send keeps the draft in memory, with the same ID for retry.
  */
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, ChevronDown } from 'lucide-react'
 
@@ -33,12 +33,14 @@ import {
 } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
 
+import { FeedbackFaq } from './FeedbackFaq'
 import { FeedbackImagePicker } from './FeedbackImages'
 
 interface FeedbackDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   initialKind: FeedbackKind
+  recordHelp?: boolean
   /** The current location's pathname; only its route pattern is sent. */
   pathname: string
   crashReportId?: string | null
@@ -56,6 +58,7 @@ export function FeedbackDialog({
   open,
   onOpenChange,
   initialKind,
+  recordHelp = false,
   pathname,
   crashReportId = null,
   errorMessage = null,
@@ -64,6 +67,25 @@ export function FeedbackDialog({
   const { t, i18n } = useTranslation()
   const ids = useId()
   const [kind, setKind] = useState<FeedbackKind>(initialKind)
+  const [browsing, setBrowsing] = useState(initialKind === 'help_question')
+  const [search, setSearch] = useState('')
+  const backLink = useRef<HTMLButtonElement>(null)
+  const kindPicker = useRef<HTMLFieldSetElement>(null)
+  const moving = useRef(false)
+
+  // Switching panels removes the focused button. Return to the top without
+  // opening the phone keyboard or interrupting arrow keys on the kind radios.
+  function switchPanel(next: boolean): void {
+    moving.current = true
+    setBrowsing(next)
+  }
+  useLayoutEffect(() => {
+    if (!moving.current) return
+    moving.current = false
+    kindPicker.current?.scrollIntoView({ block: 'start' })
+    if (browsing) kindPicker.current?.querySelector<HTMLInputElement>('input:checked')?.focus()
+    else backLink.current?.focus()
+  }, [browsing])
   const [category, setCategory] = useState<FeedbackCategory>('general')
   const [summary, setSummary] = useState('')
   const [body, setBody] = useState('')
@@ -105,7 +127,7 @@ export function FeedbackDialog({
 
   async function send(event: React.SyntheticEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (sendInFlight.current || imagesBusy) return
+    if (browsing || sendInFlight.current || imagesBusy) return
     setShowErrors(true)
     if (!summary.trim() || !body.trim()) return
 
@@ -160,14 +182,18 @@ export function FeedbackDialog({
     <DialogShell
       open={open}
       onOpenChange={changeOpen}
-      title={t(`feedback.form.title_${kind}`)}
-      description={t('feedback.form.description')}
+      title={browsing ? t('feedback.faq.title') : t(`feedback.form.title_${kind}`)}
+      description={browsing ? t('feedback.faq.hint') : t('feedback.form.description')}
       size="xl"
       busy={sending}
     >
-      <form noValidate onSubmit={(event) => void send(event)} className="flex min-h-0 flex-1 flex-col">
+      <form
+        noValidate
+        onSubmit={(event) => void send(event)}
+        className={cn('flex min-h-0 flex-1 flex-col', browsing && 'basis-[92dvh] md:basis-[35rem]')}
+      >
         <DialogBody>
-          <fieldset className="flex flex-col gap-1.5" disabled={sending}>
+          <fieldset ref={kindPicker} className="flex flex-col gap-1.5" disabled={sending}>
             <legend className={legendClass}>{t('feedback.form.kind')}</legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {FEEDBACK_KINDS.map((option) => (
@@ -177,7 +203,10 @@ export function FeedbackDialog({
                     name={`${ids}-kind`}
                     value={option}
                     checked={kind === option}
-                    onChange={() => edit(setKind, option)}
+                    onChange={() => {
+                      edit(setKind, option)
+                      setBrowsing(option === 'help_question')
+                    }}
                     className="h-4 w-4 shrink-0 accent-primary"
                   />
                   <span className="min-w-0 [overflow-wrap:anywhere]">{t(`feedback.kind.${option}`)}</span>
@@ -186,6 +215,13 @@ export function FeedbackDialog({
             </div>
           </fieldset>
 
+          {browsing && <FeedbackFaq search={search} onSearch={setSearch} recordHelp={recordHelp} />}
+          <div className={browsing ? 'hidden' : 'contents'}>
+          {kind === 'help_question' && !browsing && (
+            <button ref={backLink} type="button" disabled={sending} className="min-h-11 self-start text-sm font-medium text-primary-text underline underline-offset-4" onClick={() => switchPanel(true)}>
+              {t('feedback.faq.back')}
+            </button>
+          )}
           <div className="grid gap-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <Field id={`${ids}-category`} label={t('feedback.staff.category')}>
               <select
@@ -313,14 +349,19 @@ export function FeedbackDialog({
               </span>
             </div>
           )}
+          </div>
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="secondary" disabled={sending} onClick={() => changeOpen(false)}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" disabled={sending || imagesBusy}>
-            {sending ? t('feedback.form.sending') : t('feedback.form.send')}
-          </Button>
+          {browsing ? (
+            <Button type="button" key="ask" onClick={() => switchPanel(false)}>{t('feedback.faq.ask')}</Button>
+          ) : (
+            <Button type="submit" disabled={sending || imagesBusy}>
+              {sending ? t('feedback.form.sending') : t('feedback.form.send')}
+            </Button>
+          )}
         </DialogFooter>
       </form>
     </DialogShell>

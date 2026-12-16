@@ -7,8 +7,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 
+import { useAuth } from '@/lib/authContext'
 import { FEEDBACK_MINE_KEY } from '@/lib/feedback'
+import { scopedRoleOf } from '@/lib/scopedRole'
 import { toast } from '@/lib/toast'
+import { useCapabilities } from '@/lib/useCapabilities'
 
 import { FeedbackDialog } from './FeedbackDialog'
 import { closeFeedbackForm, useFeedbackFormState } from './feedbackFormStore'
@@ -19,6 +22,8 @@ export function FeedbackFormHost(): React.JSX.Element | null {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const { user } = useAuth()
+  const { has } = useCapabilities()
 
   if (!open) return null
   return (
@@ -29,6 +34,7 @@ export function FeedbackFormHost(): React.JSX.Element | null {
         if (!next) closeFeedbackForm()
       }}
       initialKind={kind}
+      recordHelp={!!user && !scopedRoleOf(user) && has('books.view')}
       pathname={pathname}
       onSent={(detail) => {
         closeFeedbackForm()
