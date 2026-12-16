@@ -2,7 +2,7 @@
 // languages; the caller always presents the approved answer in the UI language.
 const examples = {
   records: ['find a letter', 'look up a reference number', 'missing document', 'search records', 'وين الكتاب', 'البحث برقم المرجع', 'ابحث عن معاملة', 'مستند مفقود'],
-  send: ['send a letter', 'send a directed letter', 'forward a document', 'share a record with a colleague', 'ارسل كتاب', 'ارسل كتاب الى زميل', 'ارسل كتابا موجها', 'تحويل المعاملة لزميل', 'ارسال مستند', 'مشاركة معاملة'],
+  send: ['send a letter', 'send a directed letter', 'forward a document', 'share a record with a colleague', 'ارسل كتاب', 'ارسل كتاب الى زميل', 'ارسل كتابا موجها', 'ارسال كتاب موجه', 'تحويل المعاملة لزميل', 'ارسال مستند', 'مشاركة معاملة'],
   lock: ['auto lock', 'screen locks too soon', 'idle timer', 'change lock timeout', 'قفل الشاشة', 'الشاشة تقفل بسرعة', 'وقت القفل', 'مدة الخمول'],
   alerts: ['enable notifications', 'turn on notifications', 'enable push alerts', 'not getting alerts', 'تفعيل الاشعارات', 'افعل الاشعارات', 'تفعيل التنبيهات', 'ما توصلني تنبيهات'],
   images: ['attach a screenshot', 'include a photo', 'add pictures', 'upload an image', 'ارفق صورة', 'اضيف صورة', 'اضافة صور', 'رفع لقطة شاشة', 'سكرين شوت', 'اضيف سكرين شوت'],
@@ -20,7 +20,7 @@ export function normalizeFaq(text: string): string {
     .replace(/ة/g, 'ه')
 }
 
-const filler = new Set('how can could would should i a an the is to it my do you where please with on in me what when why and كيف ممكن وين اين هل ابغي اريد عن من في الي علي'.split(' '))
+const filler = new Set('how can could would should i a an the is to it my do you where please with on in me what when why and كيف ممكن يمكن يمكنني استطيع اقدر وين اين هل ابغي اريد عن من في الي علي'.split(' '))
 
 export function faqWords(text: string): string[] {
   const terms = normalizeFaq(text).match(/[\p{L}\p{N}]+/gu) ?? []
@@ -35,9 +35,10 @@ const training = new Map<Topic, Set<string>[]>()
 
 // Nearest neighbour on binary term vectors. Abstain on weak or ambiguous
 // questions instead of guessing. Never score outside the visible catalogue.
-export function suggestAnswer<T extends { topic?: Topic; question: string; alternate?: string }>(query: string, entries: readonly T[]): T | undefined {
+export function suggestAnswers<T extends { topic?: Topic; question: string; alternate?: string }>(query: string, entries: readonly T[]): T[] {
   const input = vector(query)
-  if (!input.size) return
+  const exact: T[] = []
+  if (!input.size) return exact
   let best: T | undefined
   let first = 0
   let second = 0
@@ -61,11 +62,15 @@ export function suggestAnswer<T extends { topic?: Topic; question: string; alter
       // status) or reverse the intent. A partial overlap is not an answer.
       if (shared === input.size) score = Math.max(score, Math.sqrt(shared / sample.size))
     }
+    if (score === 1) exact.push(entry)
     if (score > first) {
       best = entry
       second = first
       first = score
     } else second = Math.max(second, score)
   }
-  return first >= 0.6 && first - second >= 0.22 ? best : undefined
+  // A reviewed solution can match the very same question as a built-in
+  // example. Show both instead of treating the duplicate as no answer.
+  if (exact.length > 1) return exact
+  return best && first >= 0.6 && first - second >= 0.22 ? [best] : []
 }

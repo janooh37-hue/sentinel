@@ -560,6 +560,23 @@ it('publishes edits to the saved wording and retains that wording after unpublis
   expect(screen.getByRole('checkbox', { name: /only general advice/ })).not.toBeChecked()
 })
 
+it('preserves a first solution for copying when the submitter reopens mid-draft', async () => {
+  const user = userEvent.setup()
+  vi.mocked(feedbackApi.getInbox).mockResolvedValue({ ...detail, status: 'resolved', version: 2 })
+  const client = renderInbox()
+  await user.click(await screen.findByRole('button', { name: 'Write solution' }))
+  const editor = within(await screen.findByRole('dialog'))
+  const answer = editor.getByLabelText('Arabic answer')
+  fireEvent.change(answer, { target: { value: 'إجابة قيد المراجعة' } })
+  vi.mocked(feedbackApi.getInbox).mockResolvedValue({ ...detail, status: 'received', version: 3 })
+  await act(async () => { await client.refetchQueries({ queryKey: inboxDetailKey(7) }) })
+  expect(await editor.findByRole('alert')).toBeVisible()
+  expect(answer).toHaveValue('إجابة قيد المراجعة')
+  expect(editor.getByRole('button', { name: 'Publish solution' })).toBeDisabled()
+  await user.click(editor.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('region', { name: 'FAQ solution' })).not.toBeInTheDocument()
+})
+
 it.each(['refresh before save', 'conflict on save'])('keeps a stale draft from replacing newer wording: %s', async (race) => {
   const user = userEvent.setup()
   const resolved: FeedbackInboxDetail = {

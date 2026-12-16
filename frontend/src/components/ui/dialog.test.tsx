@@ -98,7 +98,9 @@ it('keeps a mobile form sheet and its submit footer above the keyboard, restorin
   expect(dialog.style.bottom).toBe('300px')
   expect(dialog.style.top).toBe('auto')
   expect(dialog.style.maxHeight).toBe('484px')
-  act(() => { viewport.height = 800; viewport.dispatchEvent(new Event('resize')) })
+  // Fractional CSS pixels at display scaling must not hide the privacy line.
+  act(() => { viewport.height = 799.75; viewport.dispatchEvent(new Event('resize')) })
+  expect(screen.getByText('Edit record')).not.toHaveClass('sr-only')
   expect(dialog.style.bottom).toBe('')
   expect(dialog.style.maxHeight).toBe('')
 })

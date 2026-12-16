@@ -182,6 +182,22 @@ describe('Feedback form', () => {
     expect(screen.queryByText(fix.answer_en)).not.toBeInTheDocument()
   })
 
+  it('keeps both exact answers when a reviewed question matches a built-in example', async () => {
+    const answer = {
+      id: 95, kind: 'help_question' as const,
+      question_ar: 'كيف يمكنني تفعيل الإشعارات؟', answer_ar: 'اسمح للمتصفح بإرسال الإشعارات.',
+      question_en: 'How can I enable notifications?', answer_en: 'Allow notifications in the browser.',
+    }
+    vi.mocked(feedbackApi.solutions).mockResolvedValue([answer])
+    renderHost('/')
+    act(() => openFeedbackForm('help_question'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.browse') }))
+    await userEvent.type(screen.getByRole('searchbox'), answer.question_ar)
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
+    expect(screen.getByText(answer.answer_en)).toBeVisible()
+    expect(screen.getByText(i18n.t('feedback.faq.alerts.a'))).toBeVisible()
+  })
+
   it('keeps built-in help searchable if published answers cannot be fetched', async () => {
     vi.mocked(feedbackApi.solutions).mockRejectedValueOnce(new Error('offline'))
     renderHost('/')

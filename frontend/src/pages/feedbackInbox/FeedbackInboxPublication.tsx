@@ -31,7 +31,7 @@ export function FeedbackInboxPublication({ id, version, resolved, solution }: {
   version: number
   resolved: boolean
   solution: FeedbackInboxDetail['solution']
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const { t } = useTranslation()
   const client = useQueryClient()
   const audienceId = useId()
@@ -51,6 +51,8 @@ export function FeedbackInboxPublication({ id, version, resolved, solution }: {
       toast.success(t(action === 'publish' ? 'feedback.publication.publishSuccess' : 'feedback.publication.unpublishSuccess'))
     },
   )
+  // Keep the first draft available to copy if a reopen arrives while editing.
+  if (!resolved && !solution && !draft) return null
   const state = solution ? (solution.published ? 'published' : 'unpublished') : 'notPublished'
   const editLabel = t(solution ? 'feedback.publication.edit' : 'feedback.publication.write')
   const stale = draft !== null && (

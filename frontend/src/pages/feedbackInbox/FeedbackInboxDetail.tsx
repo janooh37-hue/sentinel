@@ -219,7 +219,7 @@ function FeedbackInboxDetail({ id, search, drafts, updateDraft }: {
 
       <TriageControl detail={detail} />
       <StatusControl detail={detail} />
-      {(detail.kind === 'problem' || detail.kind === 'help_question') && (detail.status === 'resolved' || detail.solution) && (
+      {(detail.kind === 'problem' || detail.kind === 'help_question') && (
         <FeedbackInboxPublication
           id={detail.id}
           version={detail.version}

@@ -67,7 +67,7 @@ export function DialogShell({
   const { viewportHeight, keyboardOffset, offsetTop } = useVisualViewportInset(open)
   const isMobile = useIsMobile()
   // Safari can pan the entire keyboard gap above the viewport (bottom inset = 0).
-  const visibleHeight = keyboardOffset > 0 || offsetTop > 0 ? viewportHeight : null
+  const visibleHeight = isMobile && (keyboardOffset >= 1 || offsetTop > 0) ? viewportHeight : null
   return (
     <DialogRoot
       open={open}
@@ -78,7 +78,7 @@ export function DialogShell({
     >
       <DialogContent
         keyboardPosition={isMobile ? 'none' : 'center'}
-        style={isMobile && visibleHeight !== null ? {
+        style={visibleHeight !== null ? {
           top: 'auto', bottom: keyboardOffset, maxHeight: visibleHeight - 16,
         } : undefined}
         returnFocusRef={returnFocusRef}

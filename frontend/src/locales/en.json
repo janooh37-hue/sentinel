@@ -10848,7 +10848,7 @@
       "summary": "Summary",
       "summaryExample_problem": "Example: I can’t upload a file",
       "summaryExample_improvement": "Example: Save my usual search filters",
-      "summaryExample_help_question": "Example: Send a directed letter?",
+      "summaryExample_help_question": "Example: How do I send a letter?",
       "summaryHint": "One line, up to {{max}} characters",
       "summaryRequired": "Enter a summary.",
       "body": "Description",

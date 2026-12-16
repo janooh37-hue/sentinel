@@ -11,7 +11,7 @@ import { FEEDBACK_SOLUTIONS_KEY, feedbackApi } from '@/lib/feedback'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 
-import { faqWords, normalizeFaq, suggestAnswer } from './faqAssistant'
+import { faqWords, normalizeFaq, suggestAnswers } from './faqAssistant'
 
 const topics = ['records', 'send', 'lock', 'alerts', 'images', 'reply', 'reopen'] as const
 
@@ -66,7 +66,7 @@ export function FeedbackFaq({ search, onSearch }: {
     }
     return articles
   }, [ar, published, recordHelp, t])
-  const suggestion = assisting ? suggestAnswer(search, entries) : undefined
+  const suggestions = assisting ? suggestAnswers(search, entries) : []
   const results = !assisting && words.length
     ? entries.filter(({ index }) => words.every((word) => index.includes(word)))
     : entries
@@ -109,13 +109,13 @@ export function FeedbackFaq({ search, onSearch }: {
       )}
       {assisting ? (
         <div role="status" className="max-w-prose border-t border-border py-3 text-sm leading-relaxed">
-          {suggestion ? (
-            <>
+          {suggestions.length ? suggestions.map((suggestion) => (
+            <div key={suggestion.key} className="not-first:mt-4">
               {suggestion.label && <span className="text-xs font-medium text-primary-text">{suggestion.label}</span>}
               <h3 className="mb-2 font-medium text-foreground [overflow-wrap:anywhere]">{suggestion.question}</h3>
               <p className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{suggestion.answer}</p>
-            </>
-          ) : t(solutions.isPending ? 'feedback.faq.loading' : 'feedback.faq.unknown')}
+            </div>
+          )) : t(solutions.isPending ? 'feedback.faq.loading' : 'feedback.faq.unknown')}
         </div>
       ) : results.length === 0 ? (
         <p role="status" className="py-3 text-sm text-muted-foreground">{t(solutions.isPending ? 'feedback.faq.loading' : 'feedback.faq.empty')}</p>
