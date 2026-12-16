@@ -1141,6 +1141,32 @@ def test_first_reply_waiting_clock_and_queue_overview(
     assert _ok(owner.get(inbox, params={"queue": "overdue"}))["total"] == 0
 
 
+def test_owner_reopening_restarts_the_response_clock(
+    api_db: Session,
+    client_for: Callable[[User], TestClient],
+    pushes: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instant = datetime(2026, 1, 1, 12)
+    monkeypatch.setattr(feedback_service, "utcnow", lambda: instant)
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    sid = _create(client_for(_user(api_db, "alice@x.ae")))["id"]
+    inbox = "/api/v1/feedback/inbox"
+    _ok(_status(owner, sid, "resolved"))
+    instant += timedelta(days=2)
+    _ok(_status(owner, sid, "received"))
+    waiting = _ok(owner.get(inbox, params={"queue": "awaiting_response"}))
+    assert [item["id"] for item in waiting["items"]] == [sid]
+    assert waiting["overview"]["overdue"] == 0
+
+    instant += timedelta(hours=12)
+    _ok(_status(owner, sid, "planned"))
+    _ok(_status(owner, sid, "received"))
+    instant += timedelta(hours=12)
+    overdue = _ok(owner.get(inbox, params={"queue": "overdue"}))
+    assert [item["id"] for item in overdue["items"]] == [sid]
+
+
 def test_related_status_is_atomic_and_only_updates_selected_direct_links(
     api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
 ) -> None:

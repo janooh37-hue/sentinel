@@ -176,6 +176,32 @@ def test_delayed_push_result_leaves_the_replacement_subscription_alone(
     assert replacement.last_used_at is None
 
 
+def test_feedback_skips_a_reassigned_device_during_delivery(
+    api_db: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    previous = make_user(api_db, email="previous@example.test")
+    replacement = make_user(api_db, email="replacement@example.test")
+    _subscribe(api_db, previous.id, _FCM)
+    _subscribe(api_db, previous.id, _WNS)
+    sent: list[str] = []
+
+    def replace_other_device(endpoint: str, **kwargs: object) -> requests.Response:
+        sent.append(endpoint)
+        if len(sent) == 1:
+            with Session(api_db.get_bind()) as writer:
+                other = writer.scalars(
+                    select(PushSubscription).where(PushSubscription.endpoint != endpoint)
+                ).one()
+                other.user_id = replacement.id
+                writer.commit()
+        return _response(201)
+
+    monkeypatch.setattr(requests, "post", replace_other_device)
+    with Session(api_db.get_bind()) as delivery:
+        push_service.send_to_user(delivery, previous.id, _MESSAGES, "/feedback/42", feedback=True)
+    assert len(sent) == 1
+
+
 def test_inmate_subscription_receives_feedback_but_not_other_pushes(
     db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

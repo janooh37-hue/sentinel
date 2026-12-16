@@ -253,6 +253,8 @@ def _set_status(
     row.confirmed_at = None
     if status in REOPEN_FROM or status == "waiting_for_reply":
         row.waiting_since = None
+    elif status == "received" and row.waiting_since is None:
+        row.waiting_since = now
 
 
 def _unread_activity(now: datetime, seen: datetime | None) -> datetime:

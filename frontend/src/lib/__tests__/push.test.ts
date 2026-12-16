@@ -149,7 +149,7 @@ describe('Push on a shared browser', () => {
       finish(browserSubscription)
       await vi.advanceTimersByTimeAsync(1)
       expect(api.subscribePush).not.toHaveBeenCalled()
-      expect(localStorage.getItem('gssg.push.synced')).toBeNull()
+      expect(localStorage.getItem('gssg.push.synced')).not.toContain('7|')
     } finally {
       vi.useRealTimers()
     }
@@ -193,6 +193,23 @@ describe('Push on a shared browser', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('does not give a later account a device whose unsubscribe failed at logout', async () => {
+    permission = 'granted'
+    getSubscription.mockResolvedValue(browserSubscription)
+    await syncPushSubscription(7)
+    unsubscribe.mockResolvedValue(false)
+    await withPushDeviceLock(() => logoutWithPush(7))
+    vi.mocked(api.authMe).mockResolvedValue({ id: 8 } as SessionUser)
+    expect(await syncPushSubscription(8)).toBe(false)
+    expect(api.subscribePush).toHaveBeenCalledTimes(1)
+
+    unsubscribe.mockResolvedValue(true)
+    const next = 'https://web.push.apple.com/new-device'
+    subscribe.mockResolvedValue({ ...browserSubscription, endpoint: next })
+    expect(await syncPushSubscription(8)).toBe(true)
+    expect(api.subscribePush).toHaveBeenLastCalledWith(expect.objectContaining({ endpoint: next }), expect.any(AbortSignal))
   })
 
   it('closes displayed notifications even when the push provider is offline', async () => {

@@ -116,26 +116,37 @@ def send_to_user(
     worker can deep-link to the item. Dead endpoints (404/410) are pruned.
     Inmate reporters register only for App feedback, not other notifications.
     """
-    query = select(PushSubscription).where(PushSubscription.user_id == user_id)
+    # Snapshot values, not ORM instances: a commit after one send can expire
+    # the next instance and reload a different device under a reused row id.
+    query = select(
+        PushSubscription.id,
+        PushSubscription.locale,
+        PushSubscription.endpoint,
+        PushSubscription.p256dh,
+        PushSubscription.auth,
+    ).where(PushSubscription.user_id == user_id)
     if not feedback:
         query = query.join(User, User.id == PushSubscription.user_id).where(
             User.role != INMATE_REPORTER_ROLE
         )
-    subs = list(db.scalars(query))
+    subs = db.execute(query).all()
     delivered = 0
-    for s in subs:
-        loc = (s.locale or "en").split("-")[0].lower()
-        title, body = messages.get(loc) or messages.get("en") or next(iter(messages.values()))
-        data = json.dumps({"title": title, "body": body, "url": url})
+    for index, s in enumerate(subs):
         # Logout and re-registration can replace this row during delivery.
         # SQLite can reuse its integer id; only touch the subscription we sent.
         sent_subscription = (
             PushSubscription.id == s.id,
-            PushSubscription.user_id == s.user_id,
+            PushSubscription.user_id == user_id,
             PushSubscription.endpoint == s.endpoint,
             PushSubscription.p256dh == s.p256dh,
             PushSubscription.auth == s.auth,
         )
+        # Other devices may have signed out during a previous network call.
+        if index and db.scalar(select(PushSubscription.id).where(*sent_subscription)) is None:
+            continue
+        loc = (s.locale or "en").split("-")[0].lower()
+        title, body = messages.get(loc) or messages.get("en") or next(iter(messages.values()))
+        data = json.dumps({"title": title, "body": body, "url": url})
         try:
             webpush(
                 subscription_info={

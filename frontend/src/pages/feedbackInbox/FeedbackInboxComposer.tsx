@@ -73,14 +73,14 @@ export function FeedbackInboxComposer({ detail, drafts, updateDraft }: {
       <p className={cn('text-xs', note ? 'font-medium text-warning' : 'text-muted-foreground')}>
         {note ? t('feedback.inbox.composer.noteHint') : t('feedback.inbox.composer.replyHint')}
       </p>
-      {!note && (
+      <div hidden={note}>
         <FeedbackSavedReplies
           defaultLanguage={detail.context.ui_language}
-          draftBody={draft.body}
+          draftBody={drafts.reply.body}
           onInsert={(body) => updateDraft('reply', (current) => ({ ...current, body, requestId: undefined }))}
           disabled={mutation.isPending}
         />
-      )}
+      </div>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {

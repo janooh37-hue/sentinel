@@ -124,16 +124,14 @@ async function detachBrowserPush(
   reg: ServiceWorkerRegistration | undefined,
   sub: PushSubscription | null | undefined,
   signal: AbortSignal,
-): Promise<void> {
-  try {
-    await sub?.unsubscribe()
-  } finally {
-    // Clear notifications that have already reached this browser.
-    if (!signal.aborted) {
-      const shown = await reg?.getNotifications().catch(() => [])
-      if (!signal.aborted) shown?.forEach((entry) => entry.close())
-    }
-  }
+): Promise<boolean> {
+  const [removed] = await Promise.all([
+    sub?.unsubscribe().catch(() => false),
+    reg?.getNotifications?.().then(shown => {
+      if (!signal.aborted) shown.forEach(entry => entry.close())
+    }).catch(() => undefined),
+  ])
+  return removed === true
 }
 
 /** Reuse the subscription on login and locale changes; never prompt here. */
@@ -153,8 +151,8 @@ export async function syncPushSubscription(userId: number): Promise<boolean> {
     if (existing && synced?.endsWith(`|${existing.endpoint}`) && !synced.startsWith(`${userId}|`)) {
       // This switch did not go through normal logout. A push queued for the
       // previous account must not arrive through the new account's endpoint.
-      await detachBrowserPush(reg, existing, signal)
-      if (signal.aborted) return false
+      const removed = await detachBrowserPush(reg, existing, signal)
+      if (!removed || signal.aborted) return false
       existing = null
       writeSync(null)
     }
@@ -198,20 +196,21 @@ export async function logoutWithPush(userId: number | undefined): Promise<void> 
     const sub = await reg.pushManager?.getSubscription().catch(() => null)
     return { reg, sub }
   })
+  const endpoint = device?.sub?.endpoint ?? cachedEndpoint
   try {
     await api.logout(userId === undefined ? undefined : {
       expected_user_id: userId,
-      push_endpoint: device?.sub?.endpoint ?? cachedEndpoint,
+      push_endpoint: endpoint,
     })
   } catch (err) {
     // A stale tab must not unsubscribe the new account's browser.
     if (err instanceof ApiError && err.code === 'SESSION_CHANGED') return
     throw err
   }
-  writeSync(null)
-  if (device) {
-    await boundedPush(undefined, signal => detachBrowserPush(device.reg, device.sub, signal)).catch(() => {
-      // Server revocation succeeded even if the browser push provider is offline.
-    })
+  // A provider can still have queued messages. Never hand an unconfirmed
+  // endpoint to the next account, even when the old user signs in again.
+  if (endpoint) writeSync(`retired|${endpoint}`)
+  if (device && await boundedPush(false, signal => detachBrowserPush(device.reg, device.sub, signal))) {
+    writeSync(null)
   }
 }
