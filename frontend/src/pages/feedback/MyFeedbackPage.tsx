@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom'
 import { openFeedbackForm } from '@/components/feedback/feedbackFormStore'
 import { FeedbackUnreadDot } from '@/components/feedback/FeedbackEntry'
 import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError, apiErrorMessage } from '@/lib/api'
@@ -43,9 +44,12 @@ export function MyFeedbackPage(): React.JSX.Element {
             <h1 className="mt-1 text-[1.7em] font-bold tracking-tight text-foreground">{t('feedback.mine.title')}</h1>
             <p className="mt-1 text-[0.86em] text-muted-foreground">{t('feedback.mine.description')}</p>
           </div>
-          {items.length > 0 && (
-            <Button onClick={() => openFeedbackForm('problem')}>{t('feedback.mine.send')}</Button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            <Link to="/feedback/faq" className={buttonVariants({ variant: 'secondary' })}>{t('feedback.faq.title')}</Link>
+            {items.length > 0 && (
+              <Button onClick={() => openFeedbackForm('problem')}>{t('feedback.mine.send')}</Button>
+            )}
+          </div>
         </header>
 
         {query.isPending ? (

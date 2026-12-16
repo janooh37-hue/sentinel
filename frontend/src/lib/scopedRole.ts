@@ -28,8 +28,8 @@ export function scopedDestinations(role: ScopedRoleName, has: (cap: string) => b
  *  and the General Book only to revise one the vehicle pages filed (`?revise=`). */
 export const FLEET_REPORTER_SERVICES = ['General Book', 'Report'] as const
 
-/** My feedback (`/feedback`, `/feedback/<id>`): every signed-in user follows their own Feedback submissions. */
-const MY_FEEDBACK_PATH = /^\/feedback(?:\/\d+)?$/
+/** All signed-in users can search general help and follow their own submissions. */
+const MY_FEEDBACK_PATH = /^\/feedback(?:\/(?:faq|\d+))?$/
 
 /** Whether a scoped role may open `pathname`; everything else redirects to `/`. */
 export function scopedRouteAllowed(

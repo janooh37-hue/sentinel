@@ -51,7 +51,7 @@ describe('unchanged inmate shell', () => {
 
 describe('My feedback in both scoped shells', () => {
   it.each(['inmate_reporter', 'fleet_reporter'] as const)('allows the list and a submission for the %s', (role) => {
-    for (const path of ['/feedback', '/feedback/', '/feedback/42']) {
+    for (const path of ['/feedback', '/feedback/', '/feedback/42', '/feedback/faq']) {
       expect(scopedRouteAllowed(role, path, noCapabilities)).toBe(true)
     }
   })

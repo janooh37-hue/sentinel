@@ -104,6 +104,7 @@ describe('My feedback list', () => {
     renderAt('/feedback')
     expect(await screen.findByText("You haven't sent any feedback yet")).toBeVisible()
     expect(screen.getByText(/Help & feedback in the account menu/)).toBeVisible()
+    expect(screen.getByRole('link', { name: i18n.t('feedback.faq.title') })).toHaveAttribute('href', '/feedback/faq')
     expect(screen.getByRole('button', { name: 'Send feedback' })).toBeVisible()
   })
 })

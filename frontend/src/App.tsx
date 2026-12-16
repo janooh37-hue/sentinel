@@ -160,6 +160,7 @@ const SendToGroupPage = lazy(loadSendToGroupPage)
 const ScanBackPage = lazy(loadScanBackPage)
 const SignaturePlacementPage = lazy(loadSignaturePlacementPage)
 const MyFeedbackPage = lazy(() => import('@/pages/feedback/MyFeedbackPage').then((m) => ({ default: m.MyFeedbackPage })))
+const FeedbackFaqPage = lazy(() => import('@/pages/feedback/FeedbackFaqPage').then((m) => ({ default: m.FeedbackFaqPage })))
 const MyFeedbackDetailPage = lazy(() => import('@/pages/feedback/MyFeedbackDetailPage').then((m) => ({ default: m.MyFeedbackDetailPage })))
 
 export const DEFAULT_QUERY_STALE_TIME = 60_000
@@ -808,6 +809,7 @@ function Shell(): React.JSX.Element {
               {/* My feedback: every signed-in user's own Feedback submissions (scoped
                   shells allow it too, lib/scopedRole.ts); the API owns ownership. */}
               <Route path="/feedback" element={<MyFeedbackPage />} />
+              <Route path="/feedback/faq" element={<FeedbackFaqPage />} />
               <Route path="/feedback/:id" element={<MyFeedbackDetailPage />} />
               <Route path="*" element={<NotFoundPage />} />
               </Routes>

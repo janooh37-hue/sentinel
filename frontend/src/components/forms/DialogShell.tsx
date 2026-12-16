@@ -14,6 +14,7 @@
  */
 
 import { AlertTriangle, X } from 'lucide-react'
+import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 
 import {
   DialogContent,
@@ -27,6 +28,8 @@ import { Label } from '@/components/ui/label'
 import { useVisualViewportInset } from '@/lib/useVisualViewportInset'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
+
+const KeyboardHeight = createContext<number | null>(null)
 
 const SIZES = {
   md: 'md:max-w-lg',
@@ -46,6 +49,7 @@ interface ShellProps {
   busy?: boolean
   returnFocusRef?: React.RefObject<HTMLElement | null>
   onOpenAutoFocus?: React.ComponentPropsWithoutRef<typeof DialogContent>['onOpenAutoFocus']
+  onPointerDownOutside?: React.ComponentPropsWithoutRef<typeof DialogContent>['onPointerDownOutside']
 }
 
 export function DialogShell({
@@ -58,9 +62,12 @@ export function DialogShell({
   busy = false,
   returnFocusRef,
   onOpenAutoFocus,
+  onPointerDownOutside,
 }: ShellProps): React.JSX.Element {
-  const { viewportHeight, keyboardOffset } = useVisualViewportInset(open)
+  const { viewportHeight, keyboardOffset, offsetTop } = useVisualViewportInset(open)
   const isMobile = useIsMobile()
+  // Safari can pan the entire keyboard gap above the viewport (bottom inset = 0).
+  const visibleHeight = isMobile && (keyboardOffset >= 1 || offsetTop > 0) ? viewportHeight : null
   return (
     <DialogRoot
       open={open}
@@ -70,13 +77,16 @@ export function DialogShell({
       }}
     >
       <DialogContent
-        style={isMobile && keyboardOffset > 0 && viewportHeight !== null ? {
-          top: 'auto', bottom: keyboardOffset, maxHeight: viewportHeight - 16,
+        keyboardPosition={isMobile ? 'none' : 'center'}
+        style={visibleHeight !== null ? {
+          top: 'auto', bottom: keyboardOffset, maxHeight: visibleHeight - 16,
         } : undefined}
         returnFocusRef={returnFocusRef}
         onOpenAutoFocus={onOpenAutoFocus}
+        onPointerDownOutside={onPointerDownOutside}
+        hideClose={busy}
         className={cn(
-          'bottom-sheet w-full inset-x-0 bottom-0 top-auto max-h-[92dvh] max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl',
+          'bottom-sheet w-full inset-x-0 bottom-0 top-auto max-h-[92dvh] max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl transition-none',
           'md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[88dvh] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl',
           SIZES[size],
         )}
@@ -86,14 +96,28 @@ export function DialogShell({
           aria-hidden
           className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-hairline md:hidden"
         />
-        <DialogHeader className="pe-10 pointer-coarse:pe-16">
+        <DialogHeader className={cn('pe-10 pointer-coarse:pe-16', visibleHeight !== null && 'py-2')}>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription className={visibleHeight !== null ? 'sr-only' : undefined}>{description}</DialogDescription>
         </DialogHeader>
-        {children}
+        <KeyboardHeight.Provider value={visibleHeight}>{children}</KeyboardHeight.Provider>
       </DialogContent>
     </DialogRoot>
   )
+}
+
+// Scroll only the sheet body. scrollIntoView also pans the document on iOS.
+function revealField(body: HTMLDivElement): void {
+  const field = document.activeElement
+  if (!field?.matches('input, textarea, select, [contenteditable="true"]') || !body.contains(field)) return
+  const bounds = body.getBoundingClientRect()
+  const rect = field.getBoundingClientRect()
+  const inset = 8
+  if (rect.top < bounds.top + inset || rect.height + 2 * inset > bounds.height) {
+    body.scrollTop += rect.top - bounds.top - inset
+  } else if (rect.bottom > bounds.bottom - inset) {
+    body.scrollTop += rect.bottom - bounds.bottom + inset
+  }
 }
 
 /** The scrolling middle of a dialog. */
@@ -104,8 +128,17 @@ export function DialogBody({
   children: React.ReactNode
   className?: string
 }): React.JSX.Element {
+  const body = useRef<HTMLDivElement>(null)
+  const height = useContext(KeyboardHeight)
+  useLayoutEffect(() => {
+    if (height !== null && body.current) revealField(body.current)
+  }, [height])
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-4 py-4 last:pb-[calc(1rem+var(--safe-bottom))] md:last:pb-4 [&:has(+[data-dialog-close])]:pb-[calc(1rem+var(--safe-bottom))] md:[&:has(+[data-dialog-close])]:pb-4', className)}>
+    <div
+      ref={body}
+      onFocusCapture={height === null ? undefined : (event) => revealField(event.currentTarget)}
+      className={cn('flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-4 py-4 last:pb-[calc(1rem+var(--safe-bottom))] md:last:pb-4 [&:has(+[data-dialog-close])]:pb-[calc(1rem+var(--safe-bottom))] md:[&:has(+[data-dialog-close])]:pb-4', className)}
+    >
       {children}
     </div>
   )

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { DialogShell } from '@/components/forms/DialogShell'
+import { DialogBody, DialogShell } from '@/components/forms/DialogShell'
 import i18n from '@/lib/i18n'
 import { ConfirmDialog } from './confirm-dialog'
 import { DialogContent, DialogRoot, DialogTitle } from './dialog'
@@ -98,9 +98,32 @@ it('keeps a mobile form sheet and its submit footer above the keyboard, restorin
   expect(dialog.style.bottom).toBe('300px')
   expect(dialog.style.top).toBe('auto')
   expect(dialog.style.maxHeight).toBe('484px')
-  act(() => { viewport.height = 800; viewport.dispatchEvent(new Event('resize')) })
+  // Fractional CSS pixels at display scaling must not hide the privacy line.
+  act(() => { viewport.height = 799.75; viewport.dispatchEvent(new Event('resize')) })
+  expect(screen.getByText('Edit record')).not.toHaveClass('sr-only')
   expect(dialog.style.bottom).toBe('')
   expect(dialog.style.maxHeight).toBe('')
+})
+
+it('keeps a focused textarea inside the scrolling body after keyboard resize and a full viewport pan', () => {
+  const viewport = Object.assign(new EventTarget(), { height: 800, offsetTop: 0, scale: 1 })
+  vi.stubGlobal('visualViewport', viewport)
+  vi.stubGlobal('innerHeight', 800)
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  render(<DialogShell open onOpenChange={vi.fn()} title="Help" description="Ask">
+    <DialogBody><textarea aria-label="Question" /></DialogBody>
+  </DialogShell>)
+  const field = screen.getByRole('textbox')
+  const body = field.parentElement!
+  field.focus()
+  vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 390, 240))
+  vi.spyOn(field, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 380 - body.scrollTop, 300, 120))
+  act(() => { viewport.height = 400; viewport.dispatchEvent(new Event('resize')) })
+  expect(field.getBoundingClientRect().bottom).toBeLessThanOrEqual(340)
+  expect(field.getBoundingClientRect().top).toBeGreaterThanOrEqual(100)
+  act(() => { viewport.offsetTop = 400; viewport.dispatchEvent(new Event('scroll')) })
+  expect(screen.getByRole('dialog').style.maxHeight).toBe('384px')
+  expect(field).toHaveFocus()
 })
 
 describe('DialogContent keyboardPosition', () => {
