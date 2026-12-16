@@ -2,8 +2,9 @@
 
 Submitter routes (``/feedback``, ``/feedback/mine*``) are self-service for every
 signed-in user, both scoped roles included (``core/scoped_roles.py``): they load
-only the caller's own submissions and answer 404 for any other id. Feedback
-inbox routes (``/feedback/inbox*``) each require ``feedback.manage``.
+only the caller's own submissions and answer 404 for any other id. Published
+general advice (``/feedback/solutions``) is available to all signed-in users.
+Feedback inbox routes (``/feedback/inbox*``) each require ``feedback.manage``.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ from app.schemas.feedback import (
     FeedbackRelatedCreate,
     FeedbackSavedReplyCreate,
     FeedbackSavedReplyRead,
+    FeedbackSolutionPublish,
+    FeedbackSolutionRead,
     FeedbackStatusChange,
     FeedbackTriage,
     FeedbackVersion,
@@ -133,6 +136,14 @@ def mark_my_feedback_seen(
 ) -> Response:
     feedback_service.mark_seen(db, user, submission_id, body.version, owner=False)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/solutions", response_model=list[FeedbackSolutionRead])
+def list_feedback_solutions(
+    db: Db, response: Response, _user: Annotated[User, Depends(get_current_user)]
+) -> list[FeedbackSolutionRead]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return feedback_service.list_solutions(db)
 
 
 # ─── Feedback inbox (feedback.manage) ──────────────────────────────────────────
@@ -233,6 +244,26 @@ def get_feedback_inbox_item(
     _owner: Annotated[User, Depends(require_capability(FEEDBACK_MANAGE_CAP))],
 ) -> FeedbackInboxDetail:
     return feedback_service.get_inbox(db, submission_id)
+
+
+@router.post("/inbox/{submission_id}/solution", response_model=FeedbackInboxDetail)
+def publish_feedback_solution(
+    submission_id: int,
+    body: FeedbackSolutionPublish,
+    db: Db,
+    _owner: Annotated[User, Depends(require_capability(FEEDBACK_MANAGE_CAP))],
+) -> FeedbackInboxDetail:
+    return feedback_service.publish_solution(db, submission_id, body)
+
+
+@router.post("/inbox/{submission_id}/solution/unpublish", response_model=FeedbackInboxDetail)
+def unpublish_feedback_solution(
+    submission_id: int,
+    body: FeedbackVersion,
+    db: Db,
+    _owner: Annotated[User, Depends(require_capability(FEEDBACK_MANAGE_CAP))],
+) -> FeedbackInboxDetail:
+    return feedback_service.unpublish_solution(db, submission_id, body.version)
 
 
 @router.post("/inbox/{submission_id}/messages", response_model=FeedbackInboxDetail)

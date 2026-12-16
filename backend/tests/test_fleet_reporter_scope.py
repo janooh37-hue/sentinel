@@ -55,7 +55,7 @@ ORIGINAL_INMATE_ROUTES = frozenset(
         ("GET", "/api/v1/documents/{document_id}/download"),
     }
 )
-# The only later addition: App feedback self-service (mockups/plan/in-app-feedback.md).
+# Later additions for App feedback: self-service and published general advice.
 APP_FEEDBACK_ROUTES = frozenset(
     {
         ("GET", "/api/v1/push/vapid-public-key"),
@@ -69,6 +69,7 @@ APP_FEEDBACK_ROUTES = frozenset(
         ("POST", "/api/v1/feedback/mine/{submission_id}/reopen"),
         ("POST", "/api/v1/feedback/mine/{submission_id}/confirm"),
         ("POST", "/api/v1/feedback/mine/{submission_id}/seen"),
+        ("GET", "/api/v1/feedback/solutions"),
     }
 )
 
