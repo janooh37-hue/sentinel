@@ -35,17 +35,24 @@ const training = new Map<Topic, Set<string>[]>()
 
 // Nearest neighbour on binary term vectors. Abstain on weak or ambiguous
 // questions instead of guessing. Never score outside the visible catalogue.
-export function suggestAnswer<T extends { topic: Topic }>(query: string, entries: readonly T[]): T | undefined {
+export function suggestAnswers<T extends { topic?: Topic; question: string; alternate?: string }>(query: string, entries: readonly T[]): T[] {
   const input = vector(query)
-  if (!input.size) return
+  const exact: T[] = []
+  if (!input.size) return exact
   let best: T | undefined
   let first = 0
   let second = 0
   for (const entry of entries) {
-    let samples = training.get(entry.topic)
-    if (!samples) {
-      samples = examples[entry.topic].map(vector)
-      training.set(entry.topic, samples)
+    let samples: Set<string>[]
+    if (entry.topic) {
+      const cached = training.get(entry.topic)
+      samples = cached ?? examples[entry.topic].map(vector)
+      if (!cached) training.set(entry.topic, samples)
+    } else {
+      // Only use the visible, published question — never learn from a private
+      // submission or keep unpublished answers in the training cache.
+      samples = [vector(entry.question)]
+      if (entry.alternate) samples.push(vector(entry.alternate))
     }
     let score = 0
     for (const sample of samples) {
@@ -55,11 +62,15 @@ export function suggestAnswer<T extends { topic: Topic }>(query: string, entries
       // status) or reverse the intent. A partial overlap is not an answer.
       if (shared === input.size) score = Math.max(score, Math.sqrt(shared / sample.size))
     }
+    if (score === 1) exact.push(entry)
     if (score > first) {
       best = entry
       second = first
       first = score
     } else second = Math.max(second, score)
   }
-  return first >= 0.6 && first - second >= 0.22 ? best : undefined
+  // A more specific question must not suppress an exact match. Use the
+  // ambiguity margin only when all matches are approximate.
+  if (exact.length) return exact
+  return best && first >= 0.6 && first - second >= 0.22 ? [best] : []
 }

@@ -102,6 +102,7 @@ beforeEach(async () => {
   capabilities.held = new Set()
   vi.spyOn(api, 'getEmailAccount').mockResolvedValue(null)
   vi.spyOn(feedbackApi, 'listMine').mockResolvedValue([])
+  vi.spyOn(feedbackApi, 'solutions').mockResolvedValue([])
 })
 afterEach(() => {
   closeFeedbackForm()

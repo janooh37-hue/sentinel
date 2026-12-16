@@ -25,6 +25,8 @@ describe('feedback labels', () => {
 describe('routePattern', () => {
   it.each([
     ['/leaves', '/leaves'],
+    ['/feedback/faq?q=private', '/feedback/faq'],
+    ['/feedback/42', '/feedback/:id'],
     ['/', '/'],
     ['/books/123?tab=versions#v2', '/books/:id'],
     ['/books/42/word', '/books/:id/word'],

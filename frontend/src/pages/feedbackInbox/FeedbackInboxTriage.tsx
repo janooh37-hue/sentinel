@@ -6,6 +6,7 @@ import { ArrowRight } from 'lucide-react'
 import {
   FEEDBACK_CATEGORIES,
   FEEDBACK_PRIORITIES,
+  FEEDBACK_SOLUTIONS_KEY,
   FEEDBACK_STATUSES,
   OWNER_CLOSURE_REASONS,
   feedbackApi,
@@ -103,6 +104,7 @@ export function StatusControl({ detail }: { detail: FeedbackInboxDetail }): Reac
       for (const target of payload.related ?? []) {
         void client.invalidateQueries({ queryKey: inboxDetailKey(target.id), exact: true })
       }
+      void client.invalidateQueries({ queryKey: FEEDBACK_SOLUTIONS_KEY })
       setStatus(null)
       setReason(null)
       setSelected([])

@@ -24,6 +24,8 @@ export type FeedbackRelated = Schemas['FeedbackRelatedRead']
 export type FeedbackBrief = Schemas['FeedbackBriefRead']
 export type FeedbackKind = FeedbackCreate['kind']
 export type FeedbackSavedReply = Schemas['FeedbackSavedReplyRead']
+export type FeedbackSolution = Schemas['FeedbackSolutionRead']
+export type FeedbackSolutionPublish = Schemas['FeedbackSolutionPublish']
 export type FeedbackCategory = FeedbackMineItem['category']
 export type FeedbackPriority = FeedbackInboxItem['priority']
 export type FeedbackQueue = keyof Schemas['FeedbackOverview']
@@ -64,6 +66,7 @@ export const ERROR_MESSAGE_MAX = 500
 /** Query keys; the bell counts refetch these when `feedback_mine` / `feedback_inbox` change. */
 export const FEEDBACK_MINE_KEY = ['feedback', 'mine'] as const
 export const FEEDBACK_INBOX_KEY = ['feedback', 'inbox'] as const
+export const FEEDBACK_SOLUTIONS_KEY = ['feedback', 'solutions'] as const
 
 /** getRandomValues also works on the office LAN without HTTPS. */
 export function newFeedbackId(): string {
@@ -77,6 +80,7 @@ export function newFeedbackId(): string {
 
 const pages = 'employees services application friday-duty books documents scan-back leaves absences permits vehicles holdings ledger settings debug expiry duty-locations intake scan-inbox access-requests feedback-inbox messages permissions secret-clearance feedback'.split(' ')
 const staticChildren: Record<string, readonly string[]> = {
+  feedback: ['faq'],
   employees: ['timesheet', 'attendance', 'company-stats', 'org-tree'],
   books: ['approvals', 'word-templates'],
   vehicles: ['movements', 'fines', 'fines-report', 'accidents', 'maintenance', 'renewals', 'import', 'edit'],
@@ -129,6 +133,7 @@ function inboxQuery(filters: FeedbackInboxFilters): string {
 }
 
 export const feedbackApi = {
+  solutions: () => request<FeedbackSolution[]>('GET', '/feedback/solutions'),
   // Submitter: own submissions only; any other id answers 404.
   create: (body: FeedbackCreate) => request<FeedbackMineDetail>('POST', '/feedback', body),
   listMine: () => request<FeedbackMineItem[]>('GET', '/feedback/mine'),
@@ -145,6 +150,10 @@ export const feedbackApi = {
     request<void>('POST', `/feedback/${view}/${id}/seen`, { version }),
 
   // Feedback inbox (FEEDBACK_MANAGE_CAP).
+  publishSolution: (id: number, body: FeedbackSolutionPublish) =>
+    request<FeedbackInboxDetail>('POST', `/feedback/inbox/${id}/solution`, body),
+  unpublishSolution: (id: number, version: number) =>
+    request<FeedbackInboxDetail>('POST', `/feedback/inbox/${id}/solution/unpublish`, { version }),
   listInbox: (filters: FeedbackInboxFilters = {}) =>
     request<FeedbackInboxPage>('GET', `/feedback/inbox${inboxQuery(filters)}`),
   getInbox: (id: number) => request<FeedbackInboxDetail>('GET', `/feedback/inbox/${id}`),

@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/lib/api'
-import { feedbackApi, type FeedbackMineDetail } from '@/lib/feedback'
+import { FEEDBACK_SOLUTIONS_KEY, feedbackApi, type FeedbackMineDetail } from '@/lib/feedback'
 import i18n from '@/lib/i18n'
 import { toast } from '@/lib/toast'
 
@@ -44,7 +44,7 @@ function Location(): React.JSX.Element {
   return <output data-testid="location">{location.pathname + location.search}</output>
 }
 
-function renderHost(entry: string): void {
+function renderHost(entry: string): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -54,6 +54,7 @@ function renderHost(entry: string): void {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 async function fill(summary: string, body: string): Promise<void> {
@@ -64,6 +65,7 @@ async function fill(summary: string, body: string): Promise<void> {
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   vi.mocked(toast.success).mockReset()
+  vi.spyOn(feedbackApi, 'solutions').mockResolvedValue([])
   localStorage.clear()
   sessionStorage.clear()
 })
@@ -154,6 +156,74 @@ describe('Feedback form', () => {
     expect(create).toHaveBeenCalledOnce()
     expect(create.mock.calls[0][0]).toMatchObject({ summary: 'مسودتي', body: 'سؤالي', kind: 'help_question' })
     expect(JSON.stringify(create.mock.calls[0][0])).not.toContain('xyz')
+  })
+
+  it('searches approved fixes in either language and drops a withdrawn suggestion on refresh', async () => {
+    const fix = {
+      id: 91, kind: 'problem' as const,
+      question_ar: 'لماذا اختفى زر الطباعة؟', answer_ar: 'أعد ضبط تكبير المتصفح.',
+      question_en: 'Why is the print button missing?', answer_en: 'Reset browser zoom.',
+    }
+    vi.mocked(feedbackApi.solutions).mockResolvedValueOnce([fix])
+    const client = renderHost('/')
+    act(() => openFeedbackForm('help_question'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.browse') }))
+    const search = screen.getByRole('searchbox')
+    await userEvent.type(search, 'تكبير المتصفح')
+    expect(await screen.findByText(i18n.t('feedback.faq.solved'))).toBeVisible()
+    await userEvent.click(screen.getByText(fix.question_en))
+    expect(screen.getByText(fix.answer_en)).toBeVisible()
+    await userEvent.clear(search)
+    await userEvent.type(search, fix.question_ar)
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
+    expect(screen.getByRole('heading', { name: fix.question_en })).toBeVisible()
+    await act(() => client.invalidateQueries({ queryKey: FEEDBACK_SOLUTIONS_KEY }))
+    expect(await screen.findByText(i18n.t('feedback.faq.unknown'))).toBeVisible()
+    expect(screen.queryByText(fix.answer_en)).not.toBeInTheDocument()
+  })
+
+  it('keeps an exact answer when a published question adds a device qualifier', async () => {
+    const mobile = {
+      id: 96, kind: 'help_question' as const,
+      question_ar: 'كيف أفعّل الإشعارات على هاتفي؟', answer_ar: 'افتح إعدادات الهاتف.',
+      question_en: 'How can I enable notifications on my phone?', answer_en: 'Open phone settings.',
+    }
+    vi.mocked(feedbackApi.solutions).mockResolvedValue([mobile])
+    renderHost('/')
+    act(() => openFeedbackForm('help_question'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.browse') }))
+    await screen.findByText(mobile.question_en)
+    await userEvent.type(screen.getByRole('searchbox'), 'enable notifications')
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
+    expect(screen.getByText(i18n.t('feedback.faq.alerts.a'))).toBeVisible()
+    expect(screen.queryByText(mobile.answer_en)).not.toBeInTheDocument()
+  })
+
+  it('keeps both exact answers when a reviewed question matches a built-in example', async () => {
+    const answer = {
+      id: 95, kind: 'help_question' as const,
+      question_ar: 'كيف يمكنني تفعيل الإشعارات؟', answer_ar: 'اسمح للمتصفح بإرسال الإشعارات.',
+      question_en: 'How can I enable notifications?', answer_en: 'Allow notifications in the browser.',
+    }
+    vi.mocked(feedbackApi.solutions).mockResolvedValue([answer])
+    renderHost('/')
+    act(() => openFeedbackForm('help_question'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.browse') }))
+    await userEvent.type(screen.getByRole('searchbox'), answer.question_ar)
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
+    expect(screen.getByText(answer.answer_en)).toBeVisible()
+    expect(screen.getByText(i18n.t('feedback.faq.alerts.a'))).toBeVisible()
+  })
+
+  it('keeps built-in help searchable if published answers cannot be fetched', async () => {
+    vi.mocked(feedbackApi.solutions).mockRejectedValueOnce(new Error('offline'))
+    renderHost('/')
+    act(() => openFeedbackForm('help_question'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.browse') }))
+    expect(await screen.findByText(i18n.t('feedback.faq.unavailable'))).toBeVisible()
+    await userEvent.type(screen.getByRole('searchbox'), 'notifications')
+    await userEvent.click(screen.getByText(i18n.t('feedback.faq.alerts.q')))
+    expect(screen.getByText(i18n.t('feedback.faq.alerts.a'))).toBeVisible()
   })
 
   it('suggests only visible answers, including for Arabic phrasing in English, and drops stale matches', async () => {
