@@ -10759,8 +10759,12 @@
     "faq": {
       "title": "Frequently asked questions",
       "hint": "Search on this device. Only a question you choose to send goes to the admin.",
-      "search": "Search questions and answers",
-      "empty": "No matching answers. Try another keyword or ask an admin.",
+      "search": "Search or type your question",
+      "empty": "No direct matches. Try the assistant or ask an admin.",
+      "assist": "Ask assistant",
+      "local": "The assistant looks for a related FAQ on this device. It only shows existing answers.",
+      "results": "Back to search",
+      "unknown": "No close match. Try rephrasing your question or ask an admin.",
       "ask": "Ask an admin",
       "back": "Back to FAQs",
       "records": {

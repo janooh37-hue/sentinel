@@ -148,6 +148,30 @@ describe('Feedback form', () => {
     expect(JSON.stringify(create.mock.calls[0][0])).not.toContain('xyz')
   })
 
+  it('suggests only visible answers, including for Arabic phrasing in English, and drops stale matches', async () => {
+    const create = vi.spyOn(feedbackApi, 'create')
+    renderHost('/')
+    act(() => openFeedbackForm('help_question'))
+    const search = screen.getByRole('searchbox')
+    const ask = async (words: string) => {
+      await userEvent.clear(search)
+      await userEvent.type(search, words)
+      await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
+    }
+    await ask('ابغي اضيف سكرين شوت')
+    expect(screen.getByText(i18n.t('feedback.faq.images.a'))).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.results') }))
+    expect(search).toHaveValue('ابغي اضيف سكرين شوت')
+    await ask('how can I forward a document')
+    expect(screen.getByText(i18n.t('feedback.faq.unknown'))).toBeVisible()
+    await ask('my issue is unresolved')
+    expect(screen.getByText(i18n.t('feedback.faq.reopen.a'))).toBeVisible()
+    await ask('lock notifications')
+    expect(screen.getByText(i18n.t('feedback.faq.unknown'))).toBeVisible()
+    expect(screen.queryByText(i18n.t('feedback.faq.reopen.a'))).not.toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('keeps the draft and retries an unconfirmed send with the same ID, rotating it only after an edit', async () => {
     const create = vi.spyOn(feedbackApi, 'create').mockRejectedValue(new TypeError('Failed to fetch'))
     renderHost('/leaves')
