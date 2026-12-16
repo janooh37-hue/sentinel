@@ -1,3 +1,5 @@
+import { coarseWeatherCoordinates, type WeatherCoordinates } from './weatherLocation'
+
 export type WeatherCategory = 'clear' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm' | 'unknown'
 
 export interface LockWeather {
@@ -8,6 +10,9 @@ export interface LockWeather {
   humidity: number
   weatherCode: number
   isDay: boolean
+  sunriseMs?: number
+  sunsetMs?: number
+  coordinates?: WeatherCoordinates
 }
 
 interface LocationResponse {
@@ -27,24 +32,56 @@ interface ForecastResponse {
   daily?: {
     temperature_2m_max?: unknown
     temperature_2m_min?: unknown
+    sunrise?: unknown
+    sunset?: unknown
   }
 }
+
+interface AirQualityResponse {
+  current?: { dust?: unknown }
+}
+
+// The haze is a visual cue, not an air-quality rating.
+const DUST_HAZE_THRESHOLD_UG_M3 = 100
 
 function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+function firstDailyNumber(values: unknown): number | null {
+  return Array.isArray(values) ? finiteNumber(values[0]) : null
+}
+
+async function fetchJson<T>(url: URL, signal?: AbortSignal): Promise<T | null> {
+  signal?.throwIfAborted()
   try {
-    const response = await fetch(url, {
+    const response = await fetch(url.toString(), {
       headers: { Accept: 'application/json' },
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
       signal,
     })
     if (!response.ok || !response.headers.get('content-type')?.includes('json')) return null
     return (await response.json()) as T
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error
     return null
   }
+}
+
+function fetchPlace(
+  locale: 'en' | 'ar',
+  signal?: AbortSignal,
+  coordinates?: WeatherCoordinates,
+): Promise<LocationResponse | null> {
+  const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client')
+  url.searchParams.set('localityLanguage', locale)
+  if (coordinates) {
+    url.searchParams.set('latitude', String(coordinates.latitude))
+    url.searchParams.set('longitude', String(coordinates.longitude))
+  }
+  return fetchJson<LocationResponse>(url, signal)
 }
 
 export function weatherCategory(code: number): WeatherCategory {
@@ -60,15 +97,16 @@ export function weatherCategory(code: number): WeatherCategory {
 export async function loadLockWeather(
   locale: 'en' | 'ar',
   signal?: AbortSignal,
+  coordinates: WeatherCoordinates | null = null,
 ): Promise<LockWeather | null> {
-  const locationUrl = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client')
-  locationUrl.searchParams.set('localityLanguage', locale)
-  const location = await fetchJson<LocationResponse>(locationUrl.toString(), signal)
-  if (!location) return null
+  const device = coordinates && coarseWeatherCoordinates(coordinates.latitude, coordinates.longitude)
+  if (coordinates && !device) return null
 
-  const latitude = finiteNumber(location.latitude)
-  const longitude = finiteNumber(location.longitude)
-  if (latitude === null || longitude === null) return null
+  const networkPlace = device ? null : await fetchPlace(locale, signal)
+  const latitude = device?.latitude ?? networkPlace?.latitude
+  const longitude = device?.longitude ?? networkPlace?.longitude
+  const dustCoordinates = device ?? coarseWeatherCoordinates(latitude, longitude)
+  if (!dustCoordinates) return null
 
   const forecastUrl = new URL('https://api.open-meteo.com/v1/forecast')
   forecastUrl.searchParams.set('latitude', String(latitude))
@@ -77,19 +115,16 @@ export async function loadLockWeather(
     'current',
     'temperature_2m,relative_humidity_2m,weather_code,is_day',
   )
-  forecastUrl.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min')
+  forecastUrl.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,sunrise,sunset')
   forecastUrl.searchParams.set('timezone', 'auto')
+  forecastUrl.searchParams.set('timeformat', 'unixtime')
   forecastUrl.searchParams.set('forecast_days', '1')
 
-  const forecast = await fetchJson<ForecastResponse>(forecastUrl.toString(), signal)
+  const forecast = await fetchJson<ForecastResponse>(forecastUrl, signal)
   const current = forecast?.current
   const daily = forecast?.daily
-  const high = Array.isArray(daily?.temperature_2m_max)
-    ? finiteNumber(daily.temperature_2m_max[0])
-    : null
-  const low = Array.isArray(daily?.temperature_2m_min)
-    ? finiteNumber(daily.temperature_2m_min[0])
-    : null
+  const high = firstDailyNumber(daily?.temperature_2m_max)
+  const low = firstDailyNumber(daily?.temperature_2m_min)
   const temperature = finiteNumber(current?.temperature_2m)
   const humidity = finiteNumber(current?.relative_humidity_2m)
   const weatherCode = finiteNumber(current?.weather_code)
@@ -105,15 +140,36 @@ export async function loadLockWeather(
     return null
   }
 
-  const locality = typeof location.locality === 'string' ? location.locality.trim() : ''
-  const city = typeof location.city === 'string' ? location.city.trim() : ''
-  return {
-    location: locality || city,
+  // A device lookup only needs a place label once there is a forecast to show.
+  const place = device ? await fetchPlace(locale, signal, device) : networkPlace
+  const locality = typeof place?.locality === 'string' ? place.locality.trim() : ''
+  const city = typeof place?.city === 'string' ? place.city.trim() : ''
+  const weather: LockWeather = {
+    location: device ? city || locality : locality || city,
     temperatureC: temperature,
     highC: high,
     lowC: low,
     humidity,
     weatherCode,
     isDay: isDay === 1,
+    coordinates: dustCoordinates,
   }
+  const sunrise = firstDailyNumber(daily?.sunrise)
+  const sunset = firstDailyNumber(daily?.sunset)
+  if (sunrise !== null) weather.sunriseMs = sunrise * 1_000
+  if (sunset !== null) weather.sunsetMs = sunset * 1_000
+  return weather
+}
+
+export async function loadLockDust(
+  { latitude, longitude }: WeatherCoordinates,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const url = new URL('https://air-quality-api.open-meteo.com/v1/air-quality')
+  url.searchParams.set('latitude', String(latitude))
+  url.searchParams.set('longitude', String(longitude))
+  url.searchParams.set('current', 'dust')
+  const quality = await fetchJson<AirQualityResponse>(url, signal)
+  const dust = finiteNumber(quality?.current?.dust)
+  return dust !== null && dust >= DUST_HAZE_THRESHOLD_UG_M3
 }

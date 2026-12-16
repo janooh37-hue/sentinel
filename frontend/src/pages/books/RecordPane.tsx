@@ -37,16 +37,8 @@ import { useQuery } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 
 import { api, type BookRead } from '@/lib/api'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { RecordScanInput } from './RecordScanInput'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
@@ -70,11 +62,12 @@ import { useInlineReason } from '@/lib/useInlineReason'
 import { cn } from '@/lib/utils'
 
 import {
+  canFileSignedCopy,
   scopedReporterActionFor,
   sendForApprovalLabelKey,
   shouldShowSendForApproval,
 } from '@/components/books/book-detail-drawer-utils'
-import { isApproverAssignee, myPendingReviewerStep } from '@/components/books/reviewers'
+import { myPendingReviewerStep } from '@/components/books/reviewers'
 import { BookStatusChips } from '@/components/books/BookStatusChips'
 import { RecordActionDialogs, type RecordDialogKind } from '@/components/books/RecordActionDialogs'
 import { RecordRecipientsPanel } from '@/components/books/RecordRecipientsPanel'
@@ -174,11 +167,10 @@ export function RecordPane({
   const navigate = useNavigate()
   const serviceLabel = useServiceLabel()
   const { has } = useCapabilities()
-  const canEdit = has('books.edit') && !!book?.can_write
-  const canScanCap = has('documents.scan') && !!book?.can_write
-  const canScan = canScanCap && canEdit
-  // State (not a ref): the workflow buttons built during render click it.
+  const isMobile = useIsMobile()
+  // The workflow model builds its callbacks during render, without reading refs.
   const [fileInput, setFileInput] = useState<HTMLInputElement | null>(null)
+  const pickScan = () => fileInput?.click()
   const replaceRef = useRef<HTMLInputElement | null>(null)
   const closeRef = useRef<HTMLButtonElement | null>(null)
   const addScan = useAddScan(book?.id ?? null)
@@ -200,11 +192,6 @@ export function RecordPane({
   const isScopedRole = scopedRoleOf(user) !== null
   const [includedPapersOpen, setIncludedPapersOpen] = useState(false)
   const includedBookId = book?.id ?? null
-  const includedDetail = useQuery({
-    queryKey: ['books', 'detail', includedBookId],
-    queryFn: () => api.getBook(includedBookId!),
-    enabled: !isScopedRole && includedPapersOpen && includedBookId !== null,
-  })
 
   // The list row can lack approver names; the detail (same cache entry the
   // record page and the included-papers dialog use) carries them.
@@ -213,7 +200,7 @@ export function RecordPane({
     queryFn: () => api.getBook(includedBookId!),
     enabled: includedBookId !== null,
   })
-  const actionBook = book && statusDetail.data?.id === book.id ? { ...book, ...statusDetail.data } : book
+  const actionBook = statusDetail.data?.id === book?.id ? statusDetail.data ?? book : book
   const versions = actionBook?.versions ?? []
   const liveVersion = versions.length ? versions[versions.length - 1] : undefined
   const currentVersion =
@@ -225,20 +212,19 @@ export function RecordPane({
   // Papers: signed → generated → imported → scans (shared with the record page
   // and the full-preview overlay, which receives this exact list).
   const papers = useMemo(
-    () => (book ? papersOf(book, { isScopedRole }) : []),
-    [book, isScopedRole],
+    () => actionBook ? papersOf(actionBook, { isScopedRole }) : [],
+    [actionBook, isScopedRole],
   )
 
   // The record's default paper (signed once filed, else the first non-signed).
   // An explicit pick is kept by key and falls back to the default if it
   // vanishes; a different record, state or paper set re-picks the default.
-  const defaultKey = book ? defaultPaperKey(book, papers) : null
+  const defaultKey = actionBook ? defaultPaperKey(actionBook, papers) : null
   const [pickedKey, setPickedKey] = useState<PaperKey | null>(null)
   const selectedKey =
     pickedKey !== null && papers.some((p) => paperKey(p) === pickedKey) ? pickedKey : defaultKey
   const selectedPaper = papers.find((p) => paperKey(p) === selectedKey)
   const [fullOpen, setFullOpen] = useState(false)
-  const [draftScan, setDraftScan] = useState<File | null>(null)
   // The full-preview overlay is a hand-rolled portal (not Radix Dialog), so it
   // needs explicit focus management to honour its aria-modal claim: move focus
   // in on open, trap Tab inside, restore to the trigger on close (UI-01).
@@ -392,19 +378,23 @@ export function RecordPane({
   // Word-authored books and an inmate's own report never get "Continue editing":
   // `recordNextStep` leaves it out (BookWordActions carries the Word actions).
   const isLiveCurrent = currentVersion != null && currentVersion.version_no === liveVersion?.version_no
-  const canMutateCurrent = actionBook.can_write && actionBook.access_scope !== 'assigned_revision' && isLiveCurrent
+  const canMutateCurrent = actionBook.can_write && actionBook.access_scope === 'full' && isLiveCurrent
+  const canEdit = has('books.edit') && actionBook.can_write
+  const canScan = !isScopedRole && canEdit && has('documents.scan') && !actionBook.voided_at &&
+    actionBook.access_scope === 'full' && (isLiveCurrent || !versions.length)
   const reporterAction = scopedReporterActionFor(actionBook, user?.id)
   const isInmateReport =
     scopedRoleOf(user) === 'inmate_reporter' && book.ref_number.startsWith('REPORT-') && reporterAction !== 'read-only'
   const canEditScopedWord = isScopedRole && has('documents.generate') && reporterAction !== 'read-only' &&
     (isInmateReport || book.is_word_book || book.service_id === 'Report')
   const steps = currentVersion?.approval_steps ?? book.approval_steps ?? []
-  const hasDocument = currentBookDocId(book) !== undefined || Boolean(book.imported_doc?.pdf_url)
+  const hasDocument = currentBookDocId(actionBook) !== undefined || Boolean(actionBook.imported_doc?.pdf_url)
   const canManageIncludedPapers =
     !isScopedRole &&
     canMutateCurrent &&
     currentVersion?.document_id != null &&
-    isIncludedPapersOwner(book, user?.id)
+    !actionBook.voided_at &&
+    isIncludedPapersOwner(actionBook, user?.id)
   const ns: NextStep = recordNextStep(actionBook, {
     has,
     canEdit,
@@ -413,8 +403,10 @@ export function RecordPane({
     isScopedRole,
     isInmateReport,
     reporterAction: reporterAction,
-    isAssignee: isLiveCurrent && isApproverAssignee(steps, user?.id),
-    isReviewer: isLiveCurrent && myPendingReviewerStep(steps, user?.id) != null,
+    // The server's flags decide; a pending-looking step on the last visible
+    // revision is not authority (see BookRecordPage).
+    isAssignee: isLiveCurrent && actionBook.can_sign === true,
+    isReviewer: isLiveCurrent && actionBook.can_review === true && myPendingReviewerStep(steps, user?.id) != null,
     hasDocument,
     canManageIncludedPapers,
     now,
@@ -452,7 +444,7 @@ export function RecordPane({
       case 'revise':
         return { ...base, label: t('books.pane.revise'), icon: <CornerUpLeft className="h-3.5 w-3.5 -scale-x-100" aria-hidden />, onClick: openFull }
       case 'scanSigned':
-        return { ...base, disabled: addScan.busy, label: t('books.pane.scanSignedCopy'), icon: <Upload className="h-3.5 w-3.5" aria-hidden />, onClick: () => fileInput?.click() }
+        return { ...base, disabled: addScan.busy, label: t('books.pane.scanSignedCopy'), icon: <Upload className="h-3.5 w-3.5" aria-hidden />, onClick: pickScan }
       case 'downloadSigned':
         return signedPaper
           ? { ...base, label: t('books.record.downloadSigned'), icon: <Download className="h-3.5 w-3.5" aria-hidden />, onClick: () => downloadPaper(signedPaper) }
@@ -480,8 +472,8 @@ export function RecordPane({
   // must stay mounted for the whole record: the reopen response flips `edit_session`
   // active before a deferred handoff is presented after unlock.
   const hasWordReopen = !isScopedRole || canEditScopedWord
-  const showScanSignedInMenu = ns.overflow.includes('scanSigned') && !scanSignedShown
-  const showAddToPdf = canManageIncludedPapers
+  const showScanSignedInMenu = !scanSignedShown && canFileSignedCopy(state, { canEdit, canScan })
+  const editPaper = selectedPaper?.kind === 'generated' || selectedPaper?.kind === 'signed'
   const showBasket = !isScopedRole && ns.overflow.includes('email')
   const emailReason = reasonOf('email')
   const canOverrideState = has('books.override_state') && !!actionBook.can_write
@@ -496,6 +488,14 @@ export function RecordPane({
     review,
   })
   const downloadPdf = pickDownloadPdf(actionBook, papers)
+  const includedDocumentId = statusDetail.data ? currentBookDocId(statusDetail.data) : undefined
+  // Supporting pages are added from the preview's own bar, and only while the
+  // record's document (never an uploaded scan) is the paper shown; More then
+  // drops its copy. Word revisions belong to the full record; here they stay in More.
+  const addToPdf =
+    editPaper && !isScopedRole && canManageIncludedPapers && has('documents.generate') && includedDocumentId != null
+      ? () => setIncludedPapersOpen(true)
+      : undefined
   const moreGroups = buildRecordMenu({
     surface: 'pane',
     book: actionBook,
@@ -510,8 +510,8 @@ export function RecordPane({
     canManageRevisionAccess,
     creatorG,
     downloadPdf,
-    canManageIncludedPapers: showAddToPdf,
-    addToPdfPending: includedDetail.isFetching,
+    canManageIncludedPapers: canManageIncludedPapers && statusDetail.data != null,
+    addToPdfPending: statusDetail.isFetching,
     canScanSigned: showScanSignedInMenu,
     scanBusy: addScan.busy,
     showSendForApproval,
@@ -524,7 +524,7 @@ export function RecordPane({
     inboxActions,
     replyActions: reply.actions,
     onPrint: downloadPdf ? () => openRecordPrint(book.id, downloadPdf, navigate) : undefined,
-    onAddToPdf: () => setIncludedPapersOpen(true),
+    onAddToPdf: addToPdf ? undefined : () => setIncludedPapersOpen(true),
     onSend: () => setDialog('send'),
     onTrackDelivery: () => setDialog('delivery'),
     onLink: () => setDialog('link'),
@@ -532,14 +532,12 @@ export function RecordPane({
     onFileInFolder: () => setDialog('folder'),
     onChangeLevel: () => setDialog('level'),
     onSendForApproval: () => onSubmit(book.id),
-    onScanSigned: () => fileInput?.click(),
+    onScanSigned: pickScan,
     onOverrideState: () => setDialog('override'),
     onRevisionAccess: () => setDialog('revision-access'),
     onDelete: () => setDialog('delete'),
   })
   const hasMoreItems = moreGroups.some((g) => g.items.length > 0)
-
-  const includedDocumentId = includedDetail.data ? currentBookDocId(includedDetail.data) : undefined
 
   const emptyState = (() => {
     if (!isScopedRole && book.imported_doc) {
@@ -721,12 +719,18 @@ export function RecordPane({
             <BookStatusChips book={book} />
           </div>
         )}
-        {book.edit_session?.state === 'active' && (
+        {actionBook.edit_session?.state === 'active' && (
           <div className="px-3.5 pt-2">
-            <WordSessionBanner book={book} compact live={false} />
+            <WordSessionBanner book={actionBook} compact live={false} />
           </div>
         )}
         <RecordRecipientsPanel bookId={book.id} bookRef={book.ref_number} className="mt-2 border-t border-hairline" />
+        {statusDetail.isError && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 px-3.5 pt-2 text-xs text-muted-foreground">
+            {t('books.record.loadError')}
+            <Button type="button" variant="outline" size="sm" onClick={() => void statusDetail.refetch()}>{t('common.retry')}</Button>
+          </div>
+        )}
         <div className="flex min-h-[20rem] flex-col pt-2">
           <Suspense fallback={<DocumentState kind="loading" />}>
             <RecordPaperViewer
@@ -735,8 +739,9 @@ export function RecordPane({
               onSelectKey={setPickedKey}
               mode="pane"
               onOpenFull={() => setFullOpen(true)}
-              onUpload={!isScopedRole && canScan ? () => fileInput?.click() : undefined}
+              onUpload={canScan && !scanSignedShown && !showScanSignedInMenu ? pickScan : undefined}
               uploadBusy={addScan.busy}
+              onAddToPdf={addToPdf}
               emptySlot={emptyState}
               {...paperHandlers}
             />
@@ -748,7 +753,9 @@ export function RecordPane({
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-hairline px-3 py-2.5">
         {(!isScopedRole || canEditScopedWord) && (
           <WordSessionActions
-            book={book}
+            book={actionBook}
+            isMobile={isMobile}
+            scopedWord={canEditScopedWord}
             onFinished={canEditScopedWord ? () => onSubmit(book.id) : undefined}
           />
         )}
@@ -808,10 +815,11 @@ export function RecordPane({
         onDeleted={onDeleted}
       />
 
-      {/* Owns the "Edit in Word" mutation + inmate-reporter handoff dialog; the trigger renders in More. */}
       {hasWordReopen && (
         <WordReopenButton
-          book={book}
+          book={actionBook}
+          isMobile={isMobile}
+          scopedWord={canEditScopedWord}
           hideTrigger
           onTriggerChange={setWordTrigger}
           onFinished={canEditScopedWord ? () => onSubmit(book.id) : undefined}
@@ -825,33 +833,23 @@ export function RecordPane({
         />
       )}
 
-      {includedDetail.data && includedDocumentId !== undefined && (
+      {canManageIncludedPapers && statusDetail.data && includedDocumentId !== undefined && (
         <IncludedPapersDialog
           open={includedPapersOpen}
           onOpenChange={setIncludedPapersOpen}
-          book={includedDetail.data}
+          book={statusDetail.data}
           currentPdfUrl={api.documentDownloadUrl(includedDocumentId, 'pdf')}
         />
       )}
 
-      <input
-        ref={setFileInput}
-        type="file"
-        accept="application/pdf,image/*"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0]
-          if (f) {
-            // awaiting_scan: target is unambiguous — file the signed copy straight.
-            // none/pending: ask whether this is the signed copy or just an attachment.
-            // other (resolved) states: route by OCR'd ref.
-            if (state === 'awaiting_scan') void addScan.fileSignedCopy(f, book.ref_number)
-            else if (state === 'none' || state === 'pending') setDraftScan(f)
-            else void addScan.submit(f)
-          }
-          e.target.value = ''
-        }}
-      />
+      {canScan && (
+        <RecordScanInput
+          key={`${book.id}:${currentVersion?.id}:${state}`}
+          inputRef={setFileInput}
+          book={actionBook}
+          scan={addScan}
+        />
+      )}
 
       <ConfirmDialog
         open={addScan.otherMatch !== null}
@@ -944,40 +942,6 @@ export function RecordPane({
         }}
       />
 
-      <AlertDialog open={draftScan !== null} onOpenChange={(o) => { if (!o) setDraftScan(null) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('books.pane.signedCopyTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('books.pane.signedCopyBody', { ref: bidi(book.ref_number) })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setDraftScan(null)}>
-              {t('common.cancel')}
-            </AlertDialogCancel>
-            <Button
-              variant="outline"
-              onClick={() => {
-                const f = draftScan
-                setDraftScan(null)
-                if (f) void addScan.fileToCurrent(f, book.ref_number)
-              }}
-            >
-              {t('books.pane.justAttach')}
-            </Button>
-            <AlertDialogAction
-              onClick={() => {
-                const f = draftScan
-                setDraftScan(null)
-                if (f) void addScan.fileSignedCopy(f, book.ref_number)
-              }}
-            >
-              {t('books.pane.approveSignedCopy')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       {fullOpen && selectedPaper
         ? createPortal(

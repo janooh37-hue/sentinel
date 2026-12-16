@@ -16,12 +16,15 @@ entrypoints are a separate, not-yet-implemented follow-on (plan §§6-9).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import json
+import logging
 import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
@@ -34,6 +37,11 @@ from app.core import signature_layout
 from app.core.roles import ADMIN_ROLE
 from app.core.signature_layout import inspect_signature_drawings
 from app.db.models import AuditLog, Book, BookVersion, Document, SignatureArtifactRevision, User
+
+if TYPE_CHECKING:
+    from app.services.included_papers_service import PublishedPackageResult
+
+log = logging.getLogger(__name__)
 
 # source_kind values (BookVersion signing pipeline that produced the artifact).
 SOURCE_KIND_AUTO_MANAGER = "auto_manager"
@@ -698,6 +706,133 @@ def identify_signature(
     return describe_editor(db, document_id, user=user)
 
 
+@dataclass(slots=True)
+class _CorrectionAttempt:
+    """The files one move/reassign attempt creates after its Word run: the
+    uuid-named retained directory and, once published, its package files.
+    Failure cleanup removes these and nothing else."""
+
+    book_id: int
+    version_id: int
+    dest_dir: Path
+    destination_docx: Path
+    package: PublishedPackageResult | None = None
+
+
+def _publish_correction(
+    db: Session,
+    attempt: _CorrectionAttempt,
+    *,
+    book: Book,
+    version: BookVersion,
+    document: Document,
+    active: SignatureArtifactRevision,
+    signature_revision: int,
+    package_revision: int,
+    after_pdf: Path,
+) -> tuple[Path | None, Path]:
+    """Compare-and-set both counters, publish *after_pdf* as the record's
+    package, and retain it beside the corrected DOCX. Returns
+    ``(published_abs, retained_pdf)``. Never advances either counter twice:
+    the publish call passes its already-performed CAS through as
+    ``advance_revision=False`` / ``invalidate_revision=False``. Records the
+    package files it creates on *attempt*; the caller owns cleanup."""
+    from app.services import included_papers_service
+
+    next_revision = active.revision + 1
+    sig_update = cast(
+        CursorResult[Any],
+        db.execute(
+            update(BookVersion)
+            .where(
+                BookVersion.id == version.id,
+                BookVersion.signature_revision == signature_revision,
+            )
+            .values(signature_revision=next_revision)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    if sig_update.rowcount != 1:
+        raise ConflictError("SIGNATURE_REVISION_CONFLICT", "Another correction was just published")
+    pkg_update = cast(
+        CursorResult[Any],
+        db.execute(
+            update(Book)
+            .where(Book.id == book.id, Book.included_papers_revision == package_revision)
+            .values(included_papers_revision=package_revision + 1)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    if pkg_update.rowcount != 1:
+        raise ConflictError(
+            "SIGNATURE_REVISION_CONFLICT", "Included papers changed; reload and retry"
+        )
+    set_committed_value(version, "signature_revision", next_revision)
+    set_committed_value(book, "included_papers_revision", package_revision + 1)
+
+    settings = get_settings()
+    if active.source_kind == SOURCE_KIND_APPROVAL:
+        published_rel = included_papers_service.publish_signed_package(
+            db, book, version, after_pdf, physical_scan=False, advance_revision=False
+        )
+        # Not a physical scan, so the publish wrote a fresh signed base too.
+        assert version.signed_base_pdf_path is not None
+        attempt.package = included_papers_service.PublishedPackageResult(
+            published_rel,
+            (settings.data_dir / version.signed_base_pdf_path, settings.data_dir / published_rel),
+        )
+        published_abs: Path | None = settings.data_dir / published_rel
+    else:
+        attempt.package = included_papers_service.publish_generated_package(
+            db, book, version, document, after_pdf, invalidate_revision=False
+        )
+        published_abs = (
+            settings.data_dir / attempt.package.published_path
+            if attempt.package.published_path
+            else None
+        )
+
+    retained_pdf = attempt.dest_dir / after_pdf.name
+    if after_pdf.resolve() != retained_pdf.resolve():
+        shutil.copy2(after_pdf, retained_pdf)
+    return published_abs, retained_pdf
+
+
+def _abandon_correction(db: Session, attempt: _CorrectionAttempt) -> None:
+    """Roll back a failed correction and delete only *attempt*'s files.
+
+    A commit that raised may still have landed, so the files go only once a
+    fresh read shows no revision row references this attempt's DOCX. If that
+    read fails too, they stay: an orphaned file is harmless, a committed
+    revision without its files is not. Earlier revisions, the original and a
+    concurrent winner live under their own uuid-named paths and are never
+    touched."""
+    from app.services import included_papers_service
+
+    try:
+        db.rollback()
+        landed = db.scalar(
+            select(SignatureArtifactRevision.id).where(
+                SignatureArtifactRevision.version_id == attempt.version_id,
+                SignatureArtifactRevision.docx_path == _rel(attempt.destination_docx),
+            )
+        )
+    except Exception:
+        log.warning(
+            "signature correction outcome unreadable; keeping %s", attempt.dest_dir, exc_info=True
+        )
+        return
+    if landed is not None:
+        return
+    if attempt.package is not None:
+        with contextlib.suppress(OSError):
+            included_papers_service.cleanup_published_package(
+                attempt.package,
+                allowed_root=get_settings().data_dir / "book_packages" / str(attempt.book_id),
+            )
+    shutil.rmtree(attempt.dest_dir, ignore_errors=True)
+
+
 def move_signature(
     db: Session,
     document_id: int,
@@ -722,7 +857,7 @@ def move_signature(
     *width_pt* resizes the signature (aspect locked) in the same correction;
     omitted, its size is unchanged.
     """
-    from app.services import _pdf_executor, included_papers_service
+    from app.services import _pdf_executor
 
     version, book, document = _resolve_version_book_document(db, document_id)
     if not _is_latest_version(book, version):
@@ -800,117 +935,86 @@ def move_signature(
         shutil.rmtree(dest_dir, ignore_errors=True)
         raise
 
-    sig_update = cast(
-        CursorResult[Any],
-        db.execute(
-            update(BookVersion)
-            .where(
-                BookVersion.id == version.id,
-                BookVersion.signature_revision == signature_revision,
-            )
-            .values(signature_revision=next_revision)
-            .execution_options(synchronize_session=False)
-        ),
+    attempt = _CorrectionAttempt(
+        book_id=book.id, version_id=version.id, dest_dir=dest_dir, destination_docx=destination_docx
     )
-    if sig_update.rowcount != 1:
-        shutil.rmtree(dest_dir, ignore_errors=True)
-        db.rollback()
-        raise ConflictError("SIGNATURE_REVISION_CONFLICT", "Another correction was just published")
-    pkg_update = cast(
-        CursorResult[Any],
-        db.execute(
-            update(Book)
-            .where(Book.id == book.id, Book.included_papers_revision == package_revision)
-            .values(included_papers_revision=package_revision + 1)
-            .execution_options(synchronize_session=False)
-        ),
-    )
-    if pkg_update.rowcount != 1:
-        shutil.rmtree(dest_dir, ignore_errors=True)
-        db.rollback()
-        raise ConflictError(
-            "SIGNATURE_REVISION_CONFLICT", "Included papers changed; reload and retry"
-        )
-    set_committed_value(version, "signature_revision", next_revision)
-    set_committed_value(book, "included_papers_revision", package_revision + 1)
-
     try:
-        if active.source_kind == SOURCE_KIND_APPROVAL:
-            published_rel = included_papers_service.publish_signed_package(
-                db, book, version, after_pdf, physical_scan=False, advance_revision=False
-            )
-            published_abs: Path | None = settings.data_dir / published_rel
-        else:
-            result = included_papers_service.publish_generated_package(
-                db, book, version, document, after_pdf, invalidate_revision=False
-            )
-            published_abs = (
-                settings.data_dir / result.published_path if result.published_path else None
-            )
-    except Exception:
-        db.rollback()
-        shutil.rmtree(dest_dir, ignore_errors=True)
-        raise
-
-    retained_pdf = dest_dir / after_pdf.name
-    if after_pdf.resolve() != retained_pdf.resolve():
-        shutil.copy2(after_pdf, retained_pdf)
-    after_geometry = after_layout.drawings.get(signature_id)
-    after_width_pt = (
-        after_geometry.width_pt
-        if after_geometry is not None
-        else (width_pt if width_pt is not None else before_geometry.width_pt)
-    )
-    row = SignatureArtifactRevision(
-        version_id=version.id,
-        revision=next_revision,
-        source_kind=active.source_kind,
-        signer_user_id=active.signer_user_id,
-        docx_path=_rel(destination_docx),
-        primary_pdf_path=_rel(retained_pdf),
-        published_pdf_path=_rel(published_abs) if published_abs is not None else None,
-        previous_published_pdf_path=active.published_pdf_path,
-        docx_sha256=_sha256_file(destination_docx),
-        manifest=[],
-        action=ACTION_MOVE,
-        signature_id=signature_id,
-        before_geometry={
-            "page": before_geometry.page,
-            "x": before_geometry.x,
-            "y": before_geometry.y,
-            "width_pt": before_geometry.width_pt,
-            "height_pt": before_geometry.height_pt,
-        },
-        after_geometry=(
-            {
-                "page": after_geometry.page,
-                "x": after_geometry.x,
-                "y": after_geometry.y,
-                "width_pt": after_geometry.width_pt,
-                "height_pt": after_geometry.height_pt,
-            }
-            if after_geometry is not None
-            else None
-        ),
-        actor_user_id=user.id,
-    )
-    db.add(row)
-    db.add(
-        AuditLog(
-            actor=user.employee_id,
-            action="signature.position_changed",
-            entity_type="document",
-            entity_id=str(document_id),
-            payload=(
-                f'{{"version_id": {version.id}, "signature_id": "{signature_id}", '
-                f'"actor_user_id": {user.id}, "revision": {next_revision}, '
-                f'"before_page": {before_geometry.page}, "after_page": {page}, '
-                f'"before_width_pt": {round(before_geometry.width_pt, 2)}, '
-                f'"after_width_pt": {round(after_width_pt, 2)}}}'
-            ),
+        published_abs, retained_pdf = _publish_correction(
+            db,
+            attempt,
+            book=book,
+            version=version,
+            document=document,
+            active=active,
+            signature_revision=signature_revision,
+            package_revision=package_revision,
+            after_pdf=after_pdf,
         )
-    )
-    db.commit()
+        after_geometry = after_layout.drawings.get(signature_id)
+        after_width_pt = (
+            after_geometry.width_pt
+            if after_geometry is not None
+            else (width_pt if width_pt is not None else before_geometry.width_pt)
+        )
+        row = SignatureArtifactRevision(
+            version_id=version.id,
+            revision=next_revision,
+            source_kind=active.source_kind,
+            signer_user_id=active.signer_user_id,
+            docx_path=_rel(destination_docx),
+            primary_pdf_path=_rel(retained_pdf),
+            published_pdf_path=_rel(published_abs) if published_abs is not None else None,
+            previous_published_pdf_path=active.published_pdf_path,
+            docx_sha256=_sha256_file(destination_docx),
+            manifest=[],
+            action=ACTION_MOVE,
+            signature_id=signature_id,
+            before_geometry={
+                "page": before_geometry.page,
+                "x": before_geometry.x,
+                "y": before_geometry.y,
+                "width_pt": before_geometry.width_pt,
+                "height_pt": before_geometry.height_pt,
+            },
+            after_geometry=(
+                {
+                    "page": after_geometry.page,
+                    "x": after_geometry.x,
+                    "y": after_geometry.y,
+                    "width_pt": after_geometry.width_pt,
+                    "height_pt": after_geometry.height_pt,
+                }
+                if after_geometry is not None
+                else None
+            ),
+            actor_user_id=user.id,
+        )
+        db.add(row)
+        db.add(
+            AuditLog(
+                actor=user.employee_id,
+                action="signature.position_changed",
+                entity_type="document",
+                entity_id=str(document_id),
+                payload=json.dumps(
+                    {
+                        "version_id": version.id,
+                        "signature_id": signature_id,
+                        "actor_user_id": user.id,
+                        "revision": next_revision,
+                        "before_page": before_geometry.page,
+                        "after_page": page,
+                        "before_width_pt": round(before_geometry.width_pt, 2),
+                        "after_width_pt": round(after_width_pt, 2),
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+        )
+        db.commit()
+    except Exception:
+        _abandon_correction(db, attempt)
+        raise
     return describe_editor(db, document_id, user=user)
 
 
@@ -934,7 +1038,7 @@ def reassign_signature(
     """
     from app.core import signature as signature_core
     from app.db.models import Employee
-    from app.services import _pdf_executor, included_papers_service
+    from app.services import _pdf_executor
 
     if user.role != ADMIN_ROLE:
         raise AppError(
@@ -1009,104 +1113,74 @@ def reassign_signature(
         shutil.rmtree(dest_dir, ignore_errors=True)
         raise
 
-    sig_update = cast(
-        CursorResult[Any],
-        db.execute(
-            update(BookVersion)
-            .where(
-                BookVersion.id == version.id,
-                BookVersion.signature_revision == signature_revision,
-            )
-            .values(signature_revision=next_revision)
-            .execution_options(synchronize_session=False)
-        ),
+    attempt = _CorrectionAttempt(
+        book_id=book.id, version_id=version.id, dest_dir=dest_dir, destination_docx=destination_docx
     )
-    if sig_update.rowcount != 1:
-        shutil.rmtree(dest_dir, ignore_errors=True)
-        db.rollback()
-        raise ConflictError("SIGNATURE_REVISION_CONFLICT", "Another correction was just published")
-    pkg_update = cast(
-        CursorResult[Any],
-        db.execute(
-            update(Book)
-            .where(Book.id == book.id, Book.included_papers_revision == package_revision)
-            .values(included_papers_revision=package_revision + 1)
-            .execution_options(synchronize_session=False)
-        ),
-    )
-    if pkg_update.rowcount != 1:
-        shutil.rmtree(dest_dir, ignore_errors=True)
-        db.rollback()
-        raise ConflictError(
-            "SIGNATURE_REVISION_CONFLICT", "Included papers changed; reload and retry"
-        )
-    set_committed_value(version, "signature_revision", next_revision)
-    set_committed_value(book, "included_papers_revision", package_revision + 1)
-
     try:
-        if active.source_kind == SOURCE_KIND_APPROVAL:
-            published_rel = included_papers_service.publish_signed_package(
-                db, book, version, after_pdf, physical_scan=False, advance_revision=False
-            )
-            published_abs: Path | None = settings.data_dir / published_rel
-        else:
-            result = included_papers_service.publish_generated_package(
-                db, book, version, document, after_pdf, invalidate_revision=False
-            )
-            published_abs = (
-                settings.data_dir / result.published_path if result.published_path else None
-            )
-    except Exception:
-        db.rollback()
-        shutil.rmtree(dest_dir, ignore_errors=True)
-        raise
-
-    retained_pdf = dest_dir / after_pdf.name
-    if after_pdf.resolve() != retained_pdf.resolve():
-        shutil.copy2(after_pdf, retained_pdf)
-    row = SignatureArtifactRevision(
-        version_id=version.id,
-        revision=next_revision,
-        source_kind=active.source_kind,
-        # The new signer is now the recorded account, so a later correction
-        # by that employee's own linked user (if any) still routes through
-        # the ordinary `can_correct` check rather than staying admin-only.
-        signer_user_id=(
-            db.execute(select(User.id).where(User.employee_id == employee_id)).scalar_one_or_none()
-        ),
-        docx_path=_rel(destination_docx),
-        primary_pdf_path=_rel(retained_pdf),
-        published_pdf_path=_rel(published_abs) if published_abs is not None else None,
-        previous_published_pdf_path=active.published_pdf_path,
-        docx_sha256=_sha256_file(destination_docx),
-        manifest=[],
-        action=ACTION_REASSIGN,
-        signature_id=signature_id,
-        before_geometry={
-            "page": before_geometry.page,
-            "x": before_geometry.x,
-            "y": before_geometry.y,
-        },
-        after_geometry={
-            "page": before_geometry.page,
-            "x": before_geometry.x,
-            "y": before_geometry.y,
-        },
-        actor_user_id=user.id,
-    )
-    db.add(row)
-    db.add(
-        AuditLog(
-            actor=user.employee_id,
-            action="signature.reassigned",
-            entity_type="document",
-            entity_id=str(document_id),
-            payload=(
-                f'{{"version_id": {version.id}, "signature_id": "{signature_id}", '
-                f'"actor_user_id": {user.id}, "revision": {next_revision}, '
-                f'"employee_id": "{employee_id}"}}'
-            ),
+        published_abs, retained_pdf = _publish_correction(
+            db,
+            attempt,
+            book=book,
+            version=version,
+            document=document,
+            active=active,
+            signature_revision=signature_revision,
+            package_revision=package_revision,
+            after_pdf=after_pdf,
         )
-    )
-    db.commit()
+        row = SignatureArtifactRevision(
+            version_id=version.id,
+            revision=next_revision,
+            source_kind=active.source_kind,
+            # The new signer is now the recorded account, so a later correction
+            # by that employee's own linked user (if any) still routes through
+            # the ordinary `can_correct` check rather than staying admin-only.
+            signer_user_id=(
+                db.execute(
+                    select(User.id).where(User.employee_id == employee_id)
+                ).scalar_one_or_none()
+            ),
+            docx_path=_rel(destination_docx),
+            primary_pdf_path=_rel(retained_pdf),
+            published_pdf_path=_rel(published_abs) if published_abs is not None else None,
+            previous_published_pdf_path=active.published_pdf_path,
+            docx_sha256=_sha256_file(destination_docx),
+            manifest=[],
+            action=ACTION_REASSIGN,
+            signature_id=signature_id,
+            before_geometry={
+                "page": before_geometry.page,
+                "x": before_geometry.x,
+                "y": before_geometry.y,
+            },
+            after_geometry={
+                "page": before_geometry.page,
+                "x": before_geometry.x,
+                "y": before_geometry.y,
+            },
+            actor_user_id=user.id,
+        )
+        db.add(row)
+        db.add(
+            AuditLog(
+                actor=user.employee_id,
+                action="signature.reassigned",
+                entity_type="document",
+                entity_id=str(document_id),
+                payload=json.dumps(
+                    {
+                        "version_id": version.id,
+                        "signature_id": signature_id,
+                        "actor_user_id": user.id,
+                        "revision": next_revision,
+                        "employee_id": employee_id,
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+        )
+        db.commit()
+    except Exception:
+        _abandon_correction(db, attempt)
+        raise
     return describe_editor(db, document_id, user=user)

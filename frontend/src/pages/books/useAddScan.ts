@@ -21,7 +21,7 @@ export interface OtherMatch {
   file: File
 }
 
-export function useAddScan(currentBookId: number | null): {
+export interface AddScan {
   busy: boolean
   otherMatch: OtherMatch | null
   clearOtherMatch: () => void
@@ -29,7 +29,9 @@ export function useAddScan(currentBookId: number | null): {
   submit: (file: File) => Promise<void>
   fileSignedCopy: (file: File, ref: string) => Promise<void>
   fileToCurrent: (file: File, ref: string) => Promise<void>
-} {
+}
+
+export function useAddScan(currentBookId: number | null): AddScan {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()

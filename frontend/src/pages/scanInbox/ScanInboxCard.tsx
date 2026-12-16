@@ -4,11 +4,12 @@
  * Expands in place to show the scanned document + what the OCR read, so the
  * operator can verify before acting. Actions scale to state:
  *  - awaiting_confirmation → File-to-proposal chip + Match… + Dismiss
- *  - unrouted / error      → candidate chips (if any) + Match… + Dismiss
- *  - auto_filed            → destination deep-link + Undo + Wrong? Re-match
+ *  - unrouted              → candidate chips (if any) + Match… + Dismiss
+ *  - error                 → inspect + Dismiss (the API refuses routing)
+ *  - auto_filed            → destination deep-link + confirmed Undo
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
@@ -18,15 +19,18 @@ import { api, apiErrorMessage } from '@/lib/api'
 import type { ScanInboxItem } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { scanTargets } from './scanTargets'
 import { ScanMatchDialog } from './ScanMatchDialog'
 import { ScanPreview } from './ScanPreview'
 
 function formatIsoDate(iso: string, locale: string): string {
   const date = new Date(`${iso}T00:00:00`)
   if (Number.isNaN(date.getTime())) return iso
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', numberingSystem: 'latn' })
     .format(date)
     .replace(/[\u200e\u200f]/g, '')
 }
@@ -36,6 +40,11 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
   const qc = useQueryClient()
   const [expanded, setExpanded] = useState(item.state === 'awaiting_confirmation')
   const [matchOpen, setMatchOpen] = useState(false)
+  const [undoOpen, setUndoOpen] = useState(false)
+  const undoTrigger = useRef<HTMLButtonElement>(null)
+  const matchTrigger = useRef<HTMLButtonElement>(null)
+  const { has } = useCapabilities()
+  const { fileBook, fileEmployee, searchBooks, searchEmployees } = scanTargets(has)
 
   const empName =
     item.proposed_employee_name_en !== null
@@ -73,10 +82,9 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
   const undo = useMutation({
     mutationFn: () => api.undoScanItem(item.id),
     onMutate: () => toast.loading(t('common.saving')),
-    onSuccess: (_data, silent: boolean, id) => {
+    onSuccess: (_data, _vars, id) => {
       invalidate()
-      if (silent) toast.dismiss(id)
-      else toast.success(t('scanInbox.toast.undone'), { id, ...destination })
+      toast.success(t('scanInbox.toast.undone'), { id, ...destination })
     },
     onError: (e, _vars, id) => onErr(e, id),
   })
@@ -96,9 +104,9 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
   const destLabel =
     item.proposed_route === 'book_attach' ? item.proposed_ref ?? '' : empName
   const destHref =
-    item.proposed_route === 'book_attach' && item.proposed_book_id !== null
+    item.proposed_route === 'book_attach' && item.proposed_book_id !== null && has('books.view')
       ? `/books/${item.proposed_book_id}`
-      : item.proposed_employee_id !== null
+      : item.proposed_route === 'employee_doc' && item.proposed_employee_id !== null && has('employees.view')
         ? `/employees/${encodeURIComponent(item.proposed_employee_id)}`
         : null
 
@@ -115,10 +123,12 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
     return t('scanInbox.manual')
   })()
 
-  const canConfirm =
-    (item.state === 'awaiting_confirmation' || item.state === 'unrouted') &&
-    item.confidence_tier !== 'manual' &&
-    (item.proposed_route === 'book_attach' || item.proposed_route === 'employee_doc')
+  const routable = item.state === 'awaiting_confirmation' || item.state === 'unrouted'
+  const canMatch = routable && (searchBooks || searchEmployees)
+  const canFileTarget = (item.proposed_route === 'book_attach' && fileBook) ||
+    (item.proposed_route === 'employee_doc' && fileEmployee)
+  const canConfirm = routable && item.confidence_tier !== 'manual' && canFileTarget
+  const busy = confirm.isPending || dismiss.isPending || chipRoute.isPending || undo.isPending
 
   const barcodeDateMismatch = item.fields?.barcode_date_mismatch
   const mismatchDate = barcodeDateMismatch
@@ -130,10 +140,11 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
   const url = api.scanDocumentUrl(item.id)
 
   return (
-    <div className="rounded-xl border border-border bg-surface p-4">
+    <article className="rounded-lg border border-border bg-surface p-3 sm:p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[0.78em] text-muted-foreground" dir="auto">
+          <p className="text-sm font-semibold text-foreground [overflow-wrap:anywhere]" dir="auto">{headline}</p>
+          <div className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]" dir="auto">
             {item.email_sender ? t('scanInbox.fromEmail', { sender: item.email_sender }) : item.filename}
           </div>
           {item.email_subject && (
@@ -141,7 +152,6 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
               {item.email_subject}
             </div>
           )}
-          <p className="mt-2 text-[0.95em] text-foreground" dir="auto">{headline}</p>
           {((item.confidence_tier === 'auto' || item.confidence_tier === 'confirm') || mismatchDate) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {(item.confidence_tier === 'auto' || item.confidence_tier === 'confirm') && (
@@ -170,28 +180,31 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-label={t(expanded ? 'scanInbox.hideDetails' : 'scanInbox.showDetails')}
-          className="flex-none rounded-md p-1 text-muted-foreground hover:bg-surface-tinted"
+          aria-expanded={expanded}
+          className="grid size-11 flex-none place-items-center rounded-md text-muted-foreground hover:bg-surface-tinted"
         >
           {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
         </button>
       </div>
 
       {expanded && (
-        <div className="mt-3 grid gap-3 rounded-lg border border-hairline bg-surface-raised p-3 sm:grid-cols-[minmax(0,240px)_1fr]">
-          <ScanPreview itemId={item.id} filename={item.filename} variant="card" />
-          <div className="min-w-0 text-[0.82em]">
+        <div className="mt-3 grid gap-4 border-t border-hairline pt-3 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
+          <div className="mx-auto w-full max-w-[240px]">
+            <ScanPreview itemId={item.id} filename={item.filename} variant="card" />
+          </div>
+          <div className="min-w-0 text-sm">
             {item.state !== 'error' && fieldEntries.length > 0 && (
               <>
-                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-faint">
+                <div className="mb-2 text-sm font-medium">
                   {t('scanInbox.ocrRead')}
                 </div>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+                <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-2 [overflow-wrap:anywhere]">
                   {fieldEntries.map(([k, v]) => (
                     <div key={k} className="contents">
                       <dt className="text-muted-foreground">
                         {t(`scanInbox.ocrField.${k}`, { defaultValue: k })}
                       </dt>
-                      <dd className="truncate text-foreground" dir="auto">{v}</dd>
+                      <dd className="font-medium text-foreground" dir="auto">{v}</dd>
                     </div>
                   ))}
                 </dl>
@@ -204,7 +217,7 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
               onClick={(e) => {
                 interceptPwaFileClick(e, url, item.filename || `scan-${item.id}.pdf`)
               }}
-              className="mt-2 inline-flex items-center gap-1 text-[0.9em] text-muted-foreground hover:text-foreground"
+              className="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary-text hover:underline"
             >
               {t('scanInbox.openFullDoc')}
               <ExternalLink className="h-3 w-3" aria-hidden />
@@ -213,10 +226,9 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
         </div>
       )}
 
-      {/* Candidate chips (unrouted / couldn't-read) */}
-      {item.state !== 'auto_filed' && item.candidates.length > 0 && (
+      {routable && fileEmployee && item.candidates.length > 0 && (
         <div className="mt-3">
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-faint">
+          <div className="mb-1 text-xs font-medium text-muted-foreground">
             {t('scanInbox.bestGuesses')}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -225,12 +237,12 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
                 key={c.employee_id}
                 type="button"
                 dir="auto"
-                disabled={chipRoute.isPending}
+                disabled={busy}
                 onClick={() => chipRoute.mutate({
                   employeeId: c.employee_id,
                   name: pickEmployeeName({ name_en: c.name_en, name_ar: c.name_ar }, i18n.language),
                 })}
-                className="rounded-full border border-primary/40 bg-primary-soft px-3 py-1 text-[0.8em] font-medium text-primary hover:bg-primary/10"
+                className="min-h-11 rounded-md bg-primary-soft px-3 py-1 text-sm font-medium text-primary-text hover:underline"
               >
                 {t('scanInbox.fileTo', { dest: pickEmployeeName({ name_en: c.name_en, name_ar: c.name_ar }, i18n.language) })}
               </button>
@@ -246,47 +258,49 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
             {destHref && (
               <a
                 href={destHref}
-                className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-[0.8em] font-medium text-primary hover:bg-surface-tinted"
+                className="inline-flex min-h-9 items-center gap-1 rounded-md border border-border px-3 text-sm font-medium text-primary-text hover:bg-surface-tinted pointer-coarse:min-h-11"
               >
                 {t('scanInbox.openInFile')}
                 <ExternalLink className="h-3 w-3" aria-hidden />
               </a>
             )}
-            <Button variant="outline" size="sm" onClick={() => undo.mutate(false)} disabled={undo.isPending}>
-              {t('scanInbox.actions.undo')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={undo.isPending}
-              onClick={async () => {
-                try {
-                  await undo.mutateAsync(true)
-                  setMatchOpen(true)
-                } catch { /* toast already shown */ }
-              }}
-            >
-              {t('scanInbox.reMatch')}
-            </Button>
+            {canFileTarget && <>
+              <Button ref={undoTrigger} variant="ghost" onClick={() => setUndoOpen(true)} disabled={busy}>
+                {t('scanInbox.actions.undo')}
+              </Button>
+              <ConfirmDialog
+                open={undoOpen}
+                onOpenChange={setUndoOpen}
+                returnFocusRef={undoTrigger}
+                title={t('scanInbox.undoTitle')}
+                description={<>
+                  <p className="font-medium text-foreground [overflow-wrap:anywhere]"><bdi>{item.filename}</bdi> · <bdi>{destLabel}</bdi></p>
+                  <p>{t('scanInbox.undoDescription')}</p>
+                </>}
+                confirmLabel={t('scanInbox.undoConfirm')}
+                destructive
+                onConfirm={() => undo.mutate()}
+              />
+            </>}
           </>
         ) : (
           <>
             {canConfirm && (
-              <Button size="sm" onClick={() => confirm.mutate()} disabled={confirm.isPending}>
+              <Button className="h-auto min-h-9 whitespace-normal py-2 leading-snug" onClick={() => confirm.mutate()} disabled={busy}>
                 {t('scanInbox.fileTo', { dest: destLabel })}
               </Button>
             )}
-            <Button variant="outline" size="sm" onClick={() => setMatchOpen(true)}>
+            {canMatch && <Button ref={matchTrigger} variant={canConfirm ? 'outline' : 'default'} disabled={busy} onClick={() => setMatchOpen(true)}>
               {t('scanInbox.actions.match')}
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => dismiss.mutate()} disabled={dismiss.isPending}>
+            </Button>}
+            <Button variant="ghost" onClick={() => dismiss.mutate()} disabled={busy}>
               {t('scanInbox.actions.dismiss')}
             </Button>
           </>
         )}
       </div>
 
-      {matchOpen && <ScanMatchDialog item={item} onClose={() => setMatchOpen(false)} />}
-    </div>
+      {canMatch && matchOpen && <ScanMatchDialog item={item} returnFocusRef={matchTrigger} onClose={() => setMatchOpen(false)} />}
+    </article>
   )
 }

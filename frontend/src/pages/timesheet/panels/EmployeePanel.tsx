@@ -24,6 +24,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
+import { searchText } from '../timesheetPhoneModel'
 
 import type { TimesheetRow, TimesheetVariant } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -54,6 +55,7 @@ export interface EmployeePanelProps {
   }) => void
   /** One call carrying every day to block, roster edges already excluded. */
   onFillRedBlock: (employeeId: string, days: number[]) => void
+  onShowWeek?: (employeeId: string) => void
 }
 
 /** The `-` code prints as a hyphen but reads as an en dash on screen. */
@@ -72,8 +74,10 @@ export function EmployeePanel({
   onSelect,
   onEmployeeDownload,
   onFillRedBlock,
+  onShowWeek,
 }: EmployeePanelProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
+  const phone = onShowWeek !== undefined
   const [cursor, setCursor] = useState(0)
   /**
    * The raw field, not a number. Parsing on every keystroke and writing the
@@ -86,7 +90,7 @@ export function EmployeePanel({
   const statistics = variant === 'statistics'
 
   const found = useMemo(() => {
-    const needle = query.trim().toLowerCase()
+    const needle = phone ? searchText(query) : query.trim().toLowerCase()
     if (!needle) return rows
     // `g7141` and `7141` both mean the same G-number; the digits are matched
     // from the start so `41` does not find every row ending in it.
@@ -96,12 +100,12 @@ export function EmployeePanel({
       return (
         id.includes(needle) ||
         id.replace(/^g/, '').startsWith(digits) ||
-        row.name_en.toLowerCase().includes(needle) ||
-        (row.designation_en ?? '').toLowerCase().includes(needle) ||
-        (row.designation_ar ?? '').includes(needle)
+        (phone ? searchText(row.name_en) : row.name_en.toLowerCase()).includes(needle) ||
+        (phone ? searchText(row.designation_en ?? '') : (row.designation_en ?? '').toLowerCase()).includes(needle) ||
+        (phone ? searchText(row.designation_ar ?? '') : row.designation_ar ?? '').includes(needle)
       )
     })
-  }, [query, rows])
+  }, [phone, query, rows])
 
   const at = found.length === 0 ? 0 : Math.min(cursor, found.length - 1)
   /**
@@ -110,8 +114,8 @@ export function EmployeePanel({
    * the cursor is what makes the arrow keys preview as they move.
    */
   const target = useMemo(
-    () => rows.find((row) => row.employee_id === selected) ?? found[at] ?? null,
-    [at, found, rows, selected],
+    () => (phone ? found : rows).find((row) => row.employee_id === selected) ?? found[at] ?? null,
+    [at, found, phone, rows, selected],
   )
 
   // The billing day belongs to this preview, not to the panel lifetime. Re-seat
@@ -123,8 +127,9 @@ export function EmployeePanel({
     setBillRaw('')
   }
 
+  const arabicDesignation = phone ? i18n.language.startsWith('ar') : statistics
   const designationOf = (row: TimesheetRow): string =>
-    (statistics ? row.designation_ar : row.designation_en) ?? ''
+    (arabicDesignation ? row.designation_ar : row.designation_en) ?? ''
 
   /** The code array in play: `codes` on the attendance sheet, `stat_codes` on the other. */
   const targetCodes: readonly (string | null)[] | null =
@@ -208,7 +213,7 @@ export function EmployeePanel({
   }
 
   return (
-    <div className="grid gap-3.5 md:grid-cols-[minmax(17rem,1fr)_minmax(19rem,1fr)]">
+    <div className={cn('grid gap-3.5', !phone && 'md:grid-cols-[minmax(17rem,1fr)_minmax(19rem,1fr)]')}>
       <div className="flex min-w-0 flex-col gap-2">
         <label className="sr-only" htmlFor="ts-picker-q">
           {t('timesheet.searchLabel')}
@@ -220,12 +225,26 @@ export function EmployeePanel({
           placeholder={t('timesheet.employee.placeholder')}
           onChange={(event) => {
             setCursor(0)
+            if (phone && selected !== null) onSelect(null)
             onQuery(event.target.value)
           }}
-          onKeyDown={onKeyDown}
+          onKeyDown={phone ? undefined : onKeyDown}
           className="rounded-full border border-border-strong bg-surface px-3 py-1.5 text-[0.8em] text-foreground placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
-        <div
+        {phone ? (
+          <label className="grid min-w-0 gap-1 text-[0.8em] font-semibold">
+            {t('timesheet.employee.results')}
+            <select
+              value={target?.employee_id ?? ''}
+              onChange={(event) => onSelect(event.target.value)}
+              disabled={found.length === 0}
+              className="w-full min-w-0 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 font-normal text-foreground"
+            >
+              {found.length === 0 && <option value="">{t('timesheet.employee.noMatch')}</option>}
+              {found.map((row) => <option key={row.employee_id} value={row.employee_id} dir="ltr">{`${row.employee_id} — ${row.name_en}`}</option>)}
+            </select>
+          </label>
+        ) : <div
           role="listbox"
           aria-label={t('timesheet.employee.results')}
           className="max-h-[18rem] min-h-0 overflow-auto rounded-lg border border-hairline bg-surface"
@@ -274,7 +293,7 @@ export function EmployeePanel({
               )
             })
           )}
-        </div>
+        </div>}
         {/* Locked rule 8: adding an employee is NOT owned here. The mockup's
             inline create form is a demonstration of the trigger; in the app the
             create flow is local dialog state inside `EmployeeLookupPage` with no
@@ -368,10 +387,10 @@ export function EmployeePanel({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onSelect(target.employee_id)}
+              onClick={() => (onShowWeek ?? onSelect)(target.employee_id)}
               className="rounded-full border border-border-strong bg-surface px-3 py-1 text-[0.75em] font-semibold text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {t('timesheet.employee.showInGrid')}
+              {t(phone ? 'timesheet.phone.showWeek' : 'timesheet.employee.showInGrid')}
             </button>
             {/* The per-employee export needs only `timesheet.view`: it freezes
                 nothing. `download()` never rejects, so no `.catch` here. */}

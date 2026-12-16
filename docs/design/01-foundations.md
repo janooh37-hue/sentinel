@@ -18,10 +18,10 @@ variable and the alias.**
 
 | Tailwind class            | CSS var                | Light       | Dark        | Purpose                                                 |
 | ------------------------- | ---------------------- | ----------- | ----------- | ------------------------------------------------------- |
-| `bg-background`           | `--bg`                 | `#f5f4f1`   | `#0a0e18`   | Page background behind all surfaces (cream / near-black) |
+| `bg-background`           | `--bg`                 | `#f1f5f8`   | `#0a0e18`   | Page background behind all surfaces (fog / near-black) |
 | `bg-surface`              | `--surface`            | `#ffffff`   | `#131826`   | Card and panel background                                |
-| `bg-surface-raised`       | `--surface-raised`     | `#fafaf6`   | `#1a2034`   | Slightly elevated row in lists, dialog body items        |
-| `bg-surface-tinted`       | `--surface-tinted`     | `#f0eee8`   | `#1f263b`   | Hover wash for rows + interactive surfaces               |
+| `bg-surface-raised`       | `--surface-raised`     | `#f8fafc`   | `#1a2034`   | Slightly elevated row in lists, dialog body items        |
+| `bg-surface-tinted`       | `--surface-tinted`     | `#eaf0f5`   | `#1f263b`   | Hover wash for rows + interactive surfaces               |
 | `bg-store-art-surface`    | `--store-art-surface`   | `#fafaf6`   | `#fafaf6`   | Fixed light backing for Store item artwork previews, not text/UI surfaces |
 
 Store item Picture pickers use `bg-store-art-surface` behind the large preview
@@ -33,10 +33,11 @@ selection rings/checkmarks and surrounding form controls remain theme-aware.
 
 | Tailwind class                | CSS var               | Light       | Dark        | Purpose                                          |
 | ----------------------------- | --------------------- | ----------- | ----------- | ------------------------------------------------ |
-| `bg-primary`, `text-primary`  | `--primary`           | `#0d2845`   | `#5778cf`   | Brand color. Buttons, active nav, action arrows. |
-| `bg-primary-hover`            | `--primary-hover`     | `#1d3a5e`   | `#7491db`   | One step lighter; hover state on primary buttons |
-| `bg-primary-soft`             | `--primary-soft`      | `#e8edf3`   | `#1c2849`   | Tinted background for primary-tone chips & avatars |
-| `text-primary-text`           | `--primary-text`      | `#0d2845`   | `#8aa4e8`   | Primary-tone **text** (links, selected chip label/count, inline figures). ≥ 4.5:1 on surface, raised, tinted and `primary-soft` in both themes; dark `--primary` is only 3.4:1 on `primary-soft`. |
+| `bg-primary`, `text-primary`  | `--primary`           | `#0d2845`   | `#8daff1`   | Brand color. Buttons, focus outlines, action arrows. |
+| `bg-primary-hover`            | `--primary-hover`     | `#1d3a5e`   | `#abc8ff`   | Hover state on primary buttons |
+| `bg-primary-soft`             | `--primary-soft`      | `#ddeff0`   | `#15373e`   | Selected destinations and chips |
+| `text-primary-on-soft`        | `--primary-on-soft`   | `#0a5159`   | `#9de0de`   | Text on the selected background |
+| `text-primary-text`           | `--primary-text`      | `#0d2845`   | `#aac8ff`   | Links and inline figures |
 | `text-primary-foreground`     | `--on-primary`        | `#ffffff`   | `#0a0e18`   | Foreground when on primary bg. **Dark theme flips to dark text** (because primary is now light blue). |
 
 > Primary becomes mid-blue in dark mode. Use `text-primary-foreground`, not literal white, on a primary fill.
@@ -75,17 +76,17 @@ errors on a destructive/accent tint (≥ 5.3:1 light, ≥ 8:1 dark); plain
 
 | Tailwind class           | CSS var          | Light     | Dark      | Use                                      |
 | ------------------------ | ---------------- | --------- | --------- | ---------------------------------------- |
-| `text-foreground`        | `--text`         | `#1c1f24` | `#e6e9f2` | Default text. Card titles, big numbers.  |
-| `text-muted-foreground`  | `--text-muted`   | `#5a6068` | `#8a93a7` | Secondary text, captions, meta lines.    |
-| `text-faint`             | `--text-faint`   | `#8b9098` | `#5f6678` | Tertiary — chevron icons in card corners |
+| `text-foreground`        | `--text`         | `#152a3b` | `#e6e9f2` | Default text and titles |
+| `text-muted-foreground`  | `--text-muted`   | `#475d70` | `#b5c1d4` | Secondary text, captions, meta lines |
+| `text-faint`             | `--text-faint`   | `#586978` | `#9baac1` | Tertiary labels and icons |
 
 #### 1.1.6 Borders & rules
 
 | Tailwind class       | CSS var            | Light     | Dark      | Use                                          |
 | -------------------- | ------------------ | --------- | --------- | -------------------------------------------- |
-| `border-border`      | `--border`         | `#e6e4dd` | `#2a3148` | Default global border (`* { border-color }`) |
-| `border-border-strong` | `--border-strong` | `#d4d1c8` | `#3a4360` | Slider track. Rarely used.                   |
-| `border-hairline`    | `--hairline`       | `#efece5` | `#1f263b` | Internal card dividers (header→body, breakdown→action) |
+| `border-border`      | `--border`         | `#d8e1e9` | `#2a3148` | Default global border |
+| `border-border-strong` | `--border-strong` | `#a6b6c5` | `#3a4360` | Stronger control boundaries |
+| `border-hairline`    | `--hairline`       | `#e7edf2` | `#1f263b` | Internal dividers |
 
 #### 1.1.7 Composite tokens
 
@@ -234,10 +235,7 @@ uses `mb-3.5`. The board and Add widgets panel sit in
 `flex flex-col items-start gap-4 lg:flex-row`.
 
 **Chrome (TopNav):** `pb-3.5 pt-[max(0.875rem, safe-top + 0.75rem)]`.
-At 1960px and up the header uses `px-8` and `gap-7`, with `ms-5` on the
-destination strip. Below 1960px the header gap is `0.5rem` and the strip
-adds `0.75rem` at inline-start. The right cluster uses `ms-auto`; see
-§3.1 for the compact and large-text rules.
+Keep the section picker and account controls in view. Scroll the destination links independently (§3.1).
 
 ---
 
@@ -247,9 +245,9 @@ The system declares four radii in `@theme inline`:
 
 | Class           | CSS var          | Value  | Use                                                  |
 | --------------- | ---------------- | ------ | ---------------------------------------------------- |
-| `rounded-sm`    | `--radius-sm`    | `8px`  | Small interactive surfaces (NavLink, dialog row containers) |
-| `rounded-md`    | `--radius-md`    | `12px` | Medium surfaces (shadcn Button, AaSlider buttons, icon-button tiles) |
-| `rounded-lg`    | `--radius-lg`    | `16px` | Larger pills (TopNav nav-link, password input)       |
+| `rounded-sm`    | `--radius-sm`    | `4px`  | Small interactive surfaces |
+| `rounded-md`    | `--radius-md`    | `7px`  | Buttons, fields and selected links |
+| `rounded-lg`    | `--radius-lg`    | `10px` | Larger controls and panels |
 | `rounded-pill` | `--radius-pill` | `99px` | Named pill radius; `rounded-full` is the Tailwind utility for fully rounded ends. |
 
 The Dashboard uses Tailwind's default `rounded-2xl` (1rem) for Hero,
@@ -259,8 +257,6 @@ WidgetEditDialog body. This is a project convention rather than a named token.
 
 Other radii used inline:
 - `rounded-md` for record-widget links; `rounded-lg` for people-widget links
-- `rounded-[30px]` for the ThemeToggle track (hard-coded inside the component)
-- `rounded` (4px) for the active-nav underline pseudo-element
 
 ---
 

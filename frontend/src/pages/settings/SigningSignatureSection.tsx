@@ -18,15 +18,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import SignatureCanvas from 'react-signature-canvas'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
-import { Loader2, FileSignature } from 'lucide-react'
+import { Loader2, FileSignature, ScanLine } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { AppSettingsRead, AppSettingsUpdate } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { invalidateSignatures } from '@/lib/globalRefresh'
 import { RangeSlider } from '@/components/ui/range-slider'
 import { CapabilityGate } from '@/components/shell/CapabilityGate'
+import { ScanSignatureDialog } from '@/components/signature/ScanSignatureDialog'
 import {
   BOLDNESS_LABELS,
   SIG_BOLDNESS_DEFAULT,
@@ -68,16 +69,25 @@ function AppearanceBlock({
     settings.signature_boldness ?? SIG_BOLDNESS_DEFAULT,
   )
 
-  // Debounce the PATCH so rapid slider drags don't flood the network (~400ms).
-  const patchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Both sliders share a debounce window. Keep every changed field in the write.
+  const patchTimer = useRef<number | undefined>(undefined)
+  const pending = useRef<AppSettingsUpdate>({})
+  const flush = useRef<(() => void) | null>(null)
+  useEffect(() => () => {
+    window.clearTimeout(patchTimer.current)
+    flush.current?.()
+  }, [])
 
   const schedulePatch = useCallback(
     (patch: AppSettingsUpdate) => {
-      if (patchTimer.current !== null) clearTimeout(patchTimer.current)
-      patchTimer.current = setTimeout(() => {
-        onUpdate(patch)
-        patchTimer.current = null
-      }, 400)
+      window.clearTimeout(patchTimer.current)
+      Object.assign(pending.current, patch)
+      flush.current = () => {
+        onUpdate(pending.current)
+        pending.current = {}
+        flush.current = null
+      }
+      patchTimer.current = window.setTimeout(flush.current, 400)
     },
     [onUpdate],
   )
@@ -98,47 +108,26 @@ function AppearanceBlock({
     [schedulePatch],
   )
 
-  // Clean up any pending timer on unmount.
-  useEffect(() => {
-    return () => {
-      if (patchTimer.current !== null) clearTimeout(patchTimer.current)
-    }
-  }, [])
-
-  // ---- Live preview via api.previewSignature (debounced ~250ms) ----
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewMissing, setPreviewMissing] = useState(false)
-  const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const schedulePreview = useCallback((size: number, bold: number) => {
-    if (previewTimer.current !== null) clearTimeout(previewTimer.current)
-    previewTimer.current = setTimeout(() => {
-      void api
-        .previewSignature({ size_mm: size, boldness: bold })
-        .then((res) => {
-          previewTimer.current = null
-          setPreviewUrl(res.data_url)
-          setPreviewMissing(false)
-        })
-        .catch((err: unknown) => {
-          previewTimer.current = null
-          const status = (err as { status?: number }).status
-          if (status === 404) {
-            setPreviewUrl(null)
-            setPreviewMissing(true)
-          }
-          // Other errors: leave the last preview intact (network blip).
-        })
-    }, 250)
-  }, [])
-
-  // Initial preview load + update whenever sliders change.
   useEffect(() => {
-    schedulePreview(sizeMm, boldness)
+    let current = true
+    const timer = setTimeout(() => {
+      void api.previewSignature({ size_mm: sizeMm, boldness }).then((res) => {
+        if (!current) return
+        setPreviewUrl(res.data_url)
+        setPreviewMissing(false)
+      }).catch((err: unknown) => {
+        if (!current || !(err instanceof ApiError) || err.status !== 404) return
+        setPreviewUrl(null)
+        setPreviewMissing(true)
+      })
+    }, 250)
     return () => {
-      if (previewTimer.current !== null) clearTimeout(previewTimer.current)
+      current = false
+      clearTimeout(timer)
     }
-  }, [sizeMm, boldness, refreshKey, schedulePreview])
+  }, [sizeMm, boldness, refreshKey])
 
   return (
     <div className="mt-6 border-t border-hairline pt-6">
@@ -252,9 +241,11 @@ export function SigningSignatureSection({
 
   const wrapRef = useRef<HTMLDivElement>(null)
   const padRef = useRef<SignatureCanvas | null>(null)
+  const scanTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [width, setWidth] = useState(0)
   const [busy, setBusy] = useState(false)
   const [sigVersion, setSigVersion] = useState(0)
+  const [scanOpen, setScanOpen] = useState(false)
   // Show the drawing pad immediately when there's no signature; otherwise the
   // operator opts in to replacing the existing one.
   const [editing, setEditing] = useState(!hasSignature)
@@ -275,25 +266,36 @@ export function SigningSignatureSection({
     padRef.current?.clear()
   }, [])
 
+  const uploadDataUrl = useCallback(
+    async (dataUrl: string) => {
+      setBusy(true)
+      try {
+        const blob = await (await fetch(dataUrl)).blob()
+        await api.uploadMySignature(blob)
+        await refetch()
+        setSigVersion((version) => version + 1)
+        invalidateSignatures(qc)
+        toast.success(t('settings.signingSignature.saved'))
+        setEditing(false)
+      } catch (err) {
+        toast.error(apiErrorMessage(err))
+        throw err
+      } finally {
+        setBusy(false)
+      }
+    },
+    [qc, refetch, t],
+  )
+
   const save = useCallback(async () => {
     const pad = padRef.current
     if (!pad || pad.isEmpty()) return
-    setBusy(true)
     try {
-      const dataUrl = pad.getCanvas().toDataURL('image/png')
-      const blob = await (await fetch(dataUrl)).blob()
-      await api.uploadMySignature(blob)
-      await refetch()
-      setSigVersion((version) => version + 1)
-      invalidateSignatures(qc)
-      toast.success(t('settings.signingSignature.saved'))
-      setEditing(false)
-    } catch (err) {
-      toast.error(apiErrorMessage(err))
-    } finally {
-      setBusy(false)
+      await uploadDataUrl(pad.getCanvas().toDataURL('image/png'))
+    } catch {
+      // uploadDataUrl already displayed the error toast.
     }
-  }, [qc, refetch, t])
+  }, [uploadDataUrl])
 
   const remove = useCallback(async () => {
     setBusy(true)
@@ -370,37 +372,56 @@ export function SigningSignatureSection({
               />
             )}
           </div>
-          <div className="flex items-center justify-end gap-2">
-            {hasSignature && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              ref={scanTriggerRef}
+              type="button"
+              onClick={() => setScanOpen(true)}
+              disabled={busy}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-hairline bg-surface px-4 py-2 text-[0.82em] font-medium text-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
+            >
+              <ScanLine className="h-3.5 w-3.5 text-primary" aria-hidden />
+              {t('empSig.upload')}
+            </button>
+            <div className="ms-auto flex flex-wrap items-center gap-2">
+              {hasSignature && (
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  disabled={busy}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-hairline bg-surface px-4 py-2 text-[0.82em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
+                >
+                  {t('common.cancel')}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setEditing(false)}
+                onClick={clear}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-4 py-2 text-[0.82em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-hairline bg-surface px-4 py-2 text-[0.82em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
               >
-                {t('common.cancel')}
+                {t('settings.signingSignature.clear')}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={clear}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-4 py-2 text-[0.82em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t('settings.signingSignature.clear')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-5 py-2 text-[0.85em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {t('settings.signingSignature.save')}
-            </button>
+              <button
+                type="button"
+                onClick={() => void save()}
+                disabled={busy}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary px-5 py-2 text-[0.85em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
+              >
+                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {t('settings.signingSignature.save')}
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      <ScanSignatureDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        returnFocusRef={scanTriggerRef}
+        onUse={uploadDataUrl}
+      />
 
       {/* Appearance block — only rendered when settings are available */}
       <CapabilityGate cap="settings.edit">

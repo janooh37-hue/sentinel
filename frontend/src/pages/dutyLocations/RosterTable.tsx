@@ -28,6 +28,7 @@ export interface RosterTableProps {
   onAssign: (employee: EmployeeLookupItem) => void
   /** The rows are a departed group, keyed by employee status. */
   departed?: boolean
+  searching: boolean
 }
 
 export function RosterTable({
@@ -36,6 +37,7 @@ export function RosterTable({
   onToggle,
   onAssign,
   departed = false,
+  searching,
 }: RosterTableProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isMobile = useIsMobile()
@@ -46,7 +48,7 @@ export function RosterTable({
   if (isEmpty) {
     return (
       <p className="px-5 py-12 text-center text-sm text-muted-foreground">
-        {t(departed ? 'dutyLocations.roster.noMatch' : 'dutyLocations.roster.empty')}
+        {t(departed || searching ? 'dutyLocations.roster.noMatch' : 'dutyLocations.roster.empty')}
       </p>
     )
   }
@@ -58,20 +60,13 @@ export function RosterTable({
         if (rows.length === 0) return null
         return (
           <div key={post || '__none__'} className="pb-1">
-            <div className="flex items-center gap-2.5 px-4 pb-1.5 pt-2.5 md:px-5">
-              <span
-                className={cn(
-                  'h-[7px] w-[7px] shrink-0 rounded-full',
-                  departed ? 'bg-muted-foreground' : 'bg-accent',
-                )}
-                aria-hidden
-              />
+            <div className="flex items-center gap-2.5 bg-surface-tinted px-4 py-2 md:px-5">
               <span className="text-[0.84em] font-bold" dir="auto">
                 {departed
                   ? t(`employees.status.${post}`, { defaultValue: post })
                   : post || t('dutyLocations.roster.noPost')}
               </span>
-              <span className="font-mono text-[0.72em] text-faint">{rows.length}</span>
+              <span className="text-xs tabular-nums text-muted-foreground">{rows.length}</span>
             </div>
 
             {isMobile ? (

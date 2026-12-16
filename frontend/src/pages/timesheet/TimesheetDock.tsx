@@ -60,6 +60,7 @@ export interface TimesheetDockProps {
   index: TimesheetCodeIndex
   /** Roster edit owns the sheet; filtering is unavailable while it is active. */
   filterDisabled?: boolean
+  rosterStaged?: boolean
   ui: TimesheetUiState
   onOpenPanel: (panel: Panel) => void
   /** Activates a code filter in the page. */
@@ -78,6 +79,8 @@ export interface TimesheetDockProps {
   onFillRedBlock: (employeeId: string, days: number[]) => void
   onClose: () => void
   onReopen: () => void
+  /** On a phone, render the selected panel in the workspace instead of a dock. */
+  onShowWeek?: (employeeId: string) => void
 }
 
 /** The `-` code prints as a hyphen but reads as an en dash on screen. */
@@ -90,6 +93,7 @@ export function TimesheetDock({
   canEdit,
   index,
   filterDisabled = false,
+  rosterStaged = false,
   ui,
   onOpenPanel,
   onFilterCode,
@@ -101,14 +105,16 @@ export function TimesheetDock({
   onFillRedBlock,
   onClose,
   onReopen,
+  onShowWeek,
 }: TimesheetDockProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const open = ui.panel
+  const phone = onShowWeek !== undefined
+  const open = rosterStaged && ui.panel === 'release' ? null : ui.panel
   const closed = grid.closed_at !== null
   const blocked = grid.blocking.length > 0 && !closed
   const daysInMonth = grid.days_in_month
   type DraftPeriod = Pick<TimesheetGridResponse, 'year' | 'month' | 'sheet'>
-  const draftScope = canEdit && !closed ? `${grid.year}/${grid.month}/${grid.sheet}` : null
+  const draftScope = canEdit && !closed && !rosterStaged ? `${grid.year}/${grid.month}/${grid.sheet}` : null
   const [previousDraftScope, setPreviousDraftScope] = useState(draftScope)
   const [draftOffer, setDraftOffer] = useState<number | null>(null)
   if (draftScope !== previousDraftScope) {
@@ -145,14 +151,14 @@ export function TimesheetDock({
    * the cell picker).
    */
   useEffect(() => {
-    if (open === null) return
+    if (phone || open === null) return
     const shut = (event: KeyboardEvent): void => {
       // Radix handles Escape in capture when a confirmation dialog is open.
       if (event.key === 'Escape' && !event.defaultPrevented) onOpenPanel(null)
     }
     document.addEventListener('keydown', shut)
     return () => document.removeEventListener('keydown', shut)
-  }, [onOpenPanel, open])
+  }, [onOpenPanel, open, phone])
 
   /**
    * Where focus goes when the panel closes — but ONLY when it was inside.
@@ -184,6 +190,7 @@ export function TimesheetDock({
    */
   const trigger = useRef<HTMLElement | null>(null)
   useEffect(() => {
+    if (phone) return
     if (open !== null) {
       trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
       return
@@ -191,7 +198,7 @@ export function TimesheetDock({
     const back = trigger.current
     trigger.current = null
     if (document.activeElement === document.body) back?.focus()
-  }, [open])
+  }, [open, phone])
 
 
   /**
@@ -261,14 +268,7 @@ export function TimesheetDock({
         : open === 'employee'
           ? t('timesheet.employee.hint')
           : open === 'release'
-            ? // `PENDING_MONTH` carries year 0, and `new Date(0, 0, 1)` is
-              // 1 January **1900** under the two-digit-year rule — so this read
-              // "January 0", and not only in the ~200ms before the month lands:
-              // on a load failure the placeholder persists while the dock still
-              // renders. The other subtitles degrade to a zero or an empty
-              // count, which are honest; a month that does not exist is not. No
-              // month, no month line.
-              grid.year > 0
+            ? grid.year > 0
               ? `${new Intl.DateTimeFormat(i18n.language, { month: 'long' }).format(
                   new Date(grid.year, grid.month - 1, 1),
                 )} ${grid.year}`
@@ -279,9 +279,9 @@ export function TimesheetDock({
     <div
       ref={ref}
       data-testid="timesheet-dock"
-      className="ts-panelhost shrink-0 border-t border-border bg-surface"
+      className={phone ? 'ts-phone-shared rounded-xl border border-border bg-surface p-3' : 'ts-panelhost shrink-0 border-t border-border bg-surface'}
     >
-      <div className="flex min-h-[54px] flex-wrap items-center gap-2 px-4 py-2 md:px-6">
+      {!phone && <div className="flex min-h-[54px] flex-wrap items-center gap-2 px-4 py-2 md:px-6">
         <button
           type="button"
           aria-expanded={open === 'posts'}
@@ -386,7 +386,11 @@ export function TimesheetDock({
           </span>
         </button>
 
-        <span className="ms-auto flex flex-wrap items-center gap-2">
+        {rosterStaged ? (
+          <p role="status" className="ms-auto max-w-sm text-sm text-muted-foreground">
+            {t('timesheet.rosterEdit.beforeRelease')}
+          </p>
+        ) : <span className="ms-auto flex flex-wrap items-center gap-2">
           {closed && (
             <span
               data-testid="dock-seal"
@@ -453,12 +457,12 @@ export function TimesheetDock({
               ▲
             </span>
           </button>
-        </span>
-      </div>
+        </span>}
+      </div>}
 
       {open !== null && !(filterDisabled && open === 'codes') && (
-        <div role="region" aria-label={title} className="ts-panel">
-          <header className="mb-2.5 flex items-start gap-3">
+        <div role="region" aria-label={title} className={phone ? undefined : 'ts-panel'}>
+          {!phone && <header className="mb-2.5 flex items-start gap-3">
             <div className="min-w-0">
               <h2 className="text-[0.92em] font-semibold">{title}</h2>
               {subtitle && (
@@ -473,7 +477,7 @@ export function TimesheetDock({
             >
               ✕
             </button>
-          </header>
+          </header>}
 
           {open === 'posts' && (
             <PostsPanel
@@ -499,7 +503,7 @@ export function TimesheetDock({
               year={grid.year}
               month={grid.month}
               closed={closed}
-              canEdit={canEdit}
+              canEdit={canEdit && !(phone && filterDisabled)}
               variant={ui.variant}
               selected={ui.selected}
               query={ui.query}
@@ -507,6 +511,7 @@ export function TimesheetDock({
               onSelect={onSelect}
               onEmployeeDownload={onEmployeeDownload}
               onFillRedBlock={onFillRedBlock}
+              onShowWeek={onShowWeek}
             />
           )}
           {open === 'release' && (

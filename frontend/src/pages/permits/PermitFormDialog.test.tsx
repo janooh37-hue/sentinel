@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { toast } from '@/lib/toast'
 
 import { api, type PermitRead } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { PermitFormDialog } from './PermitFormDialog'
 
 vi.mock('@/lib/useCapabilities', () => ({
@@ -279,6 +280,21 @@ describe('PermitFormDialog', () => {
     await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({
       validity: { value: 2, unit: 'month' },
     })))
+  })
+
+  it.each(['pending', 'approved'])('warns before replacing a %s letter and reports a failed restart', async (approval_state) => {
+    const permit = {
+      ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+      approval_state, book_ref: '1/5/7',
+    }
+    vi.mocked(api.updatePermit).mockResolvedValue({ ...permit, approval_state: 'none' })
+    vi.mocked(toast.warning).mockClear()
+    renderForm(permit)
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(i18n.t('permits.form.editRestart'))
+    await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
+      i18n.t('permits.form.restartFailed'), { reference: permit.book_ref },
+    ))
   })
 
   it('round-trips validity when editing a permit without writing an end date', async () => {

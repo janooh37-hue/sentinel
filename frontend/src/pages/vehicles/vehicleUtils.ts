@@ -14,8 +14,21 @@ import vehicleClassCatalog from '../../../../backend/templates/vehicle_classes.j
 
 import type { BadgeProps } from '@/components/ui/badge'
 import { apiErrorMessage } from '@/lib/api'
-import type { VehicleAccidentInsurance, VehicleAccidentRead, VehicleFileRead } from '@/lib/api'
+import type {
+  VehicleAccidentInsurance,
+  VehicleAccidentRead,
+  VehicleAvailabilityStatus,
+  VehicleCleanliness,
+  VehicleConditionStatus,
+  VehicleDamageZone,
+  VehicleFileRead,
+  VehicleFuelLevel,
+  VehicleListItem,
+  VehicleMovementStatus,
+  VehicleSiteRead,
+} from '@/lib/api'
 import { formatNumber, isArabic, localized } from '@/lib/language'
+import { parseUtcMs } from '@/lib/time'
 import { normalizeDigits } from '@/lib/utils'
 
 /** The Badge tones this module may use — derived from the design system so a
@@ -36,6 +49,37 @@ export const CLAIM_STATUSES: readonly ClaimStatus[] = [
   'settled',
 ]
 export const COST_PAYERS: readonly CostPayer[] = ['insurer', 'company', 'driver']
+
+export const FUEL_LEVELS: readonly VehicleFuelLevel[] = [
+  'empty',
+  'quarter',
+  'half',
+  'three_quarters',
+  'full',
+]
+export const CLEANLINESS_LEVELS: readonly VehicleCleanliness[] = [
+  'clean',
+  'acceptable',
+  'dirty',
+]
+export const CONDITION_STATUSES: readonly VehicleConditionStatus[] = ['no_damage', 'damaged']
+export const DAMAGE_ZONES: readonly VehicleDamageZone[] = [
+  'front_bumper',
+  'hood',
+  'windshield',
+  'roof',
+  'rear_window',
+  'trunk',
+  'rear_bumper',
+  'left_front_fender',
+  'left_front_door',
+  'left_rear_door',
+  'left_rear_quarter',
+  'right_front_fender',
+  'right_front_door',
+  'right_rear_door',
+  'right_rear_quarter',
+]
 
 /** The narrow `t` shape the helpers need — assignable from i18next's `t`. */
 export type Translate = (key: string, options?: Record<string, unknown>) => string
@@ -98,6 +142,25 @@ export function claimTone(status: ClaimStatus): VehicleTone {
       return 'warning'
     case 'settled':
       return 'active'
+  }
+}
+
+export function movementTone(status: VehicleMovementStatus | VehicleAvailabilityStatus): VehicleTone {
+  return status === 'out' ? 'warning' : 'active'
+}
+
+export function conditionTone(status: VehicleConditionStatus): VehicleTone {
+  return status === 'damaged' ? 'danger' : 'active'
+}
+
+export function cleanlinessTone(level: VehicleCleanliness): VehicleTone {
+  switch (level) {
+    case 'clean':
+      return 'active'
+    case 'acceptable':
+      return 'info'
+    case 'dirty':
+      return 'warning'
   }
 }
 
@@ -319,6 +382,74 @@ export function nowTime(): string {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
 }
 
+/** Format a local Date as `YYYY-MM-DDTHH:MM` for `<input type="datetime-local">`. */
+export function toLocalDateTimeInput(date: Date = new Date()): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mm = String(date.getMinutes()).padStart(2, '0')
+  return `${y}-${m}-${d}T${hh}:${mm}`
+}
+
+/** Convert an API UTC ISO timestamp into local `YYYY-MM-DDTHH:MM` for editing or comparison. */
+export function isoToLocalDateTimeInput(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const ms = parseUtcMs(iso)
+  if (!Number.isFinite(ms)) return ''
+  return toLocalDateTimeInput(new Date(ms))
+}
+
+/** Parse a `datetime-local` value (`YYYY-MM-DDTHH:MM`) in local time into an explicit UTC ISO string. */
+export function localDateTimeInputToIso(value: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim())
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = match[6] ? Number(match[6]) : 0
+  const local = new Date(year, month - 1, day, hour, minute, second, 0)
+  if (
+    Number.isNaN(local.getTime()) ||
+    local.getFullYear() !== year ||
+    local.getMonth() !== month - 1 ||
+    local.getDate() !== day ||
+    local.getHours() !== hour ||
+    local.getMinutes() !== minute
+  ) {
+    return null
+  }
+  return local.toISOString()
+}
+
+/** Localized timestamp display in Western digits (`numberingSystem: 'latn'`) for movements. */
+export function formatMovementDateTime(iso: string | null | undefined, language: string): string {
+  if (!iso) return EMPTY_VALUE
+  const ms = parseUtcMs(iso)
+  if (!Number.isFinite(ms)) return EMPTY_VALUE
+  const locale = isArabic(language) ? 'ar-AE' : 'en-GB'
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    numberingSystem: 'latn',
+  }).format(new Date(ms))
+}
+
+/** Parse an integer odometer reading, normalizing Arabic-Indic digits. */
+export function parseOdometerKm(raw: string): number | null {
+  const sanitized = normalizeDigits(raw).replace(/[\s,\u066c]/g, '').trim()
+  if (!/^\d{1,7}$/.test(sanitized)) return null
+  const parsed = Number(sanitized)
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 9_999_999) return null
+  return parsed
+}
+
 /** `yyyy-mm-dd` shifted by whole days (UTC arithmetic on a date-only value). */
 export function addDaysIso(iso: string, days: number): string {
   const parsed = parseIso(iso)
@@ -372,6 +503,178 @@ export function parsePlate(
   return { plate_code: match[1] ?? null, plate_number: match[2] }
 }
 
+const PLATE_SEPARATORS = /[\s\\/\-_،,]+/g
+
+function stripLeadingZeros(value: string): string {
+  return value.replace(/^0+(?=\d)/, '')
+}
+
+function plateTokenMatches(candidate: string, query: string): 'exact' | 'prefix' | 'contains' | null {
+  if (!candidate || !query) return null
+  const cRaw = candidate.toLowerCase()
+  const qRaw = query.toLowerCase()
+  const cNoZero = stripLeadingZeros(cRaw)
+  const qNoZero = stripLeadingZeros(qRaw)
+  if (cRaw === qRaw || cNoZero === qNoZero) return 'exact'
+  if (cRaw.startsWith(qRaw) || cNoZero.startsWith(qNoZero)) return 'prefix'
+  if (cRaw.includes(qRaw) || cNoZero.includes(qNoZero)) return 'contains'
+  return null
+}
+
+/**
+ * Plate-first fleet matcher for the quick check-out/return counter.
+ *
+ * Accepts:
+ * - Arabic-Indic (`٠-٩`) and Persian/Extended Arabic-Indic (`۰-۹`) digits
+ * - bare plate numbers (`58216`, `421`)
+ * - full code + number with separators (`14 \ 58216`, `14/58216`, `14-58216`, `14 58216`)
+ * - full code + number without separators (`1458216`, `5421`, `0500421`)
+ * - leading zeroes in code or number (`05 / 00421` matched by `5/421`, `0421`, `421`)
+ * - duplicate bare plate numbers across different codes/types/sites (all returned)
+ * - vehicle type / site / active custodian text when non-digit letters are typed
+ */
+export function matchFleetVehiclesByPlate(
+  vehicles: readonly VehicleListItem[],
+  rawQuery: string,
+  sitesById?: ReadonlyMap<number, VehicleSiteRead>,
+): VehicleListItem[] {
+  const normalized = normalizeDigits(rawQuery).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[–—−|／＼⁄]/g, '/').trim()
+  if (!normalized) return []
+
+  const lower = normalized.toLowerCase()
+  const tokens = normalized
+    .split(PLATE_SEPARATORS)
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean)
+  const compact = normalized.replace(PLATE_SEPARATORS, '').toLowerCase()
+  const compactNoZero = stripLeadingZeros(compact)
+  const hasLetters = /[^\d\s\\/\-_،,.]/.test(normalized)
+
+  const scored: { vehicle: VehicleListItem; score: number }[] = []
+
+  for (const vehicle of vehicles) {
+    const code = normalizeDigits(vehicle.plate_code ?? '').trim().toLowerCase()
+    const number = normalizeDigits(vehicle.plate_number).trim().toLowerCase()
+    const codeNoZero = stripLeadingZeros(code)
+    const numberNoZero = stripLeadingZeros(number)
+    const labelCompact = normalizeDigits(vehicle.plate_label || plateLabel(vehicle))
+      .replace(PLATE_SEPARATORS, '')
+      .toLowerCase()
+
+    const compactForms = Array.from(
+      new Set(
+        [
+          `${code}${number}`,
+          `${codeNoZero}${number}`,
+          `${code}${numberNoZero}`,
+          `${codeNoZero}${numberNoZero}`,
+          labelCompact,
+        ].filter(Boolean),
+      ),
+    )
+
+    let bestScore = 0
+
+    // 1. Two-part code + number query (with separator, e.g. `14/58216`, `05 421`, `14 582`)
+    if (tokens.length === 2) {
+      const [first, second] = tokens
+      const codeExact = Boolean(code) && (code === first || codeNoZero === stripLeadingZeros(first))
+      const numMatch = plateTokenMatches(number, second)
+      if (codeExact && numMatch === 'exact') {
+        bestScore = Math.max(bestScore, 100)
+      } else if (codeExact && numMatch === 'prefix') {
+        bestScore = Math.max(bestScore, 78)
+      } else if (codeExact && numMatch === 'contains') {
+        bestScore = Math.max(bestScore, 55)
+      }
+
+      // Tolerate RTL reversed input (`58216 14`) when code and number are distinct.
+      if (bestScore === 0 && code) {
+        const revCodeExact = code === second || codeNoZero === stripLeadingZeros(second)
+        const revNumMatch = plateTokenMatches(number, first)
+        if (revCodeExact && revNumMatch === 'exact') {
+          bestScore = Math.max(bestScore, 85)
+        } else if (revCodeExact && revNumMatch === 'prefix') {
+          bestScore = Math.max(bestScore, 65)
+        }
+      }
+    }
+
+    // 2. Single-token / compact queries (bare plate number or concatenated code+number)
+    if (tokens.length <= 1 && compact) {
+      // Exact full concatenated code+number (only counts as full when vehicle actually has a code)
+      if (code && compactForms.some((form) => form === compact || stripLeadingZeros(form) === compactNoZero)) {
+        bestScore = Math.max(bestScore, 100)
+      }
+
+      // Bare plate number match (exact / prefix / contains, leading-zero tolerant)
+      const numMatch = plateTokenMatches(number, compact)
+      if (numMatch === 'exact') {
+        bestScore = Math.max(bestScore, 90)
+      } else if (numMatch === 'prefix') {
+        bestScore = Math.max(bestScore, 62)
+      } else if (numMatch === 'contains') {
+        bestScore = Math.max(bestScore, 45)
+      }
+
+      // Exact plate code match (e.g. searching `14` finds vehicles with code `14`)
+      if (code && (code === compact || codeNoZero === compactNoZero)) {
+        bestScore = Math.max(bestScore, 48)
+      }
+
+      // Concatenated prefix/substring (e.g. `14582` -> `14 \ 58216`)
+      if (code && compact.length >= 2) {
+        if (compactForms.some((form) => form.startsWith(compact) || stripLeadingZeros(form).startsWith(compactNoZero))) {
+          bestScore = Math.max(bestScore, 60)
+        } else if (compactForms.some((form) => form.includes(compact))) {
+          bestScore = Math.max(bestScore, 30)
+        }
+      }
+    }
+
+    // 3. Secondary text search (vehicle type, site, active custodian) when non-digit letters are typed
+    if (bestScore === 0 && hasLetters) {
+      const site = sitesById?.get(vehicle.site_id)
+      const haystack = [
+        vehicle.type_en,
+        vehicle.type_ar,
+        vehicle.class_en,
+        vehicle.class_ar,
+        site?.name_en,
+        site?.name_ar,
+        vehicle.active_movement_employee_id,
+        vehicle.active_movement_employee_name_en,
+        vehicle.active_movement_employee_name_ar,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (haystack.includes(lower)) {
+        bestScore = 15
+      }
+    }
+
+    if (bestScore > 0) {
+      scored.push({ vehicle, score: bestScore })
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    const numCmp = a.vehicle.plate_number.localeCompare(b.vehicle.plate_number, 'en', {
+      numeric: true,
+    })
+    if (numCmp !== 0) return numCmp
+    const codeCmp = (a.vehicle.plate_code ?? '').localeCompare(b.vehicle.plate_code ?? '', 'en', {
+      numeric: true,
+    })
+    if (codeCmp !== 0) return codeCmp
+    return a.vehicle.id - b.vehicle.id
+  })
+
+  return scored.map((entry) => entry.vehicle)
+}
+
 // ── Fixed option lists ──────────────────────────────────────────────────────
 
 interface VehicleClassCatalog {
@@ -403,6 +706,7 @@ export const MAINTENANCE_TYPES: readonly MaintenanceType[] = [
  *  `vehicle_service._ALLOWED_EXTENSIONS`, so the picker cannot offer a file the
  *  API will reject. */
 export const IMAGE_ACCEPT = '.png,.jpg,.jpeg,.webp'
+export const MAX_DAMAGE_PHOTO_BYTES = 20 * 1024 * 1024
 export const DOCUMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp'
 
 /** A fine receipt — PDF/PNG/JPEG only, no WebP. Narrower than
@@ -432,9 +736,12 @@ export const VEHICLE_QUERY_KEYS = {
   accidents: ['vehicle-accidents'] as const,
   maintenance: (month?: string) => month ? ['vehicle-maintenance', month] as const : ['vehicle-maintenance'] as const,
   odometer: (month?: string) => month ? ['vehicle-odometer', month] as const : ['vehicle-odometer'] as const,
+  movements: (params?: Record<string, unknown>) =>
+    params ? (['vehicle-movements', params] as const) : (['vehicle-movements'] as const),
+  movement: (movementId: number) => ['vehicle-movement', movementId] as const,
 }
 
-export type VehicleRegister = 'fines' | 'accidents' | 'maintenance' | 'sites' | 'odometer'
+export type VehicleRegister = 'fines' | 'accidents' | 'maintenance' | 'sites' | 'odometer' | 'movements'
 
 /**
  * The invalidation fan-out every vehicle mutation performs: the hub summary,
@@ -458,6 +765,9 @@ export function invalidateVehicleQueries(
   }
   if (options.registers?.includes('maintenance')) {
     void queryClient.invalidateQueries({ queryKey: VEHICLE_QUERY_KEYS.odometer() })
+  }
+  if (options.registers?.includes('movements')) {
+    void queryClient.invalidateQueries({ queryKey: ['vehicle-movement'] })
   }
 }
 
@@ -501,8 +811,143 @@ const ERROR_MESSAGE_KEYS: Record<string, string> = {
   VEHICLE_FINE_RECEIPT_BAD_FORMAT: 'vehicles.fines.errors.receiptBadFormat',
   VEHICLE_FINE_REQUIRED_FIELD: 'vehicles.fines.errors.requiredField',
   VEHICLE_FINE_NOT_FOUND: 'vehicles.fines.errors.notFound',
+  VEHICLE_ARCHIVED: 'vehicles.movements.errors.vehicleArchived',
+  VEHICLE_CHECKED_OUT: 'vehicles.movements.errors.cannotArchiveOut',
+  VEHICLE_ALREADY_CHECKED_OUT: 'vehicles.movements.errors.alreadyOut',
+  VEHICLE_MOVEMENT_ALREADY_RETURNED: 'vehicles.movements.errors.alreadyReturned',
+  VEHICLE_MOVEMENT_NOT_FOUND: 'vehicles.movements.errors.notFound',
+  VEHICLE_MOVEMENT_TIME_OVERLAP: 'vehicles.movements.errors.timeOverlap',
+  VEHICLE_MOVEMENT_RETURN_BEFORE_CHECKOUT: 'vehicles.movements.errors.returnBeforeCheckout',
+  VEHICLE_MOVEMENT_ODOMETER_REGRESSION: 'vehicles.movements.errors.odometerRegression',
+  VEHICLE_MOVEMENT_FUTURE_TIMESTAMP: 'vehicles.movements.errors.futureTimestamp',
+  VEHICLE_MOVEMENT_INVALID_TIMESTAMP: 'vehicles.movements.errors.invalidTimestamp',
+  VEHICLE_MOVEMENT_CONFLICT: 'vehicles.movements.errors.conflict',
+  VEHICLE_MOVEMENT_NOT_RETURNED: 'vehicles.movements.errors.notReturned',
+  VEHICLE_MOVEMENT_NOT_DAMAGED: 'vehicles.movements.errors.notDamaged',
+  VEHICLE_MOVEMENT_VEHICLE_MISMATCH: 'vehicles.movements.errors.vehicleMismatch',
+  VEHICLE_MOVEMENT_ACCIDENT_EXISTS: 'vehicles.movements.errors.accidentExists',
+  VEHICLE_MOVEMENT_PHOTO_LIMIT: 'vehicles.movements.errors.photoLimit',
+  VEHICLE_FILE_BAD_EXTENSION: 'vehicles.certificateErrors.invalid',
+  VEHICLE_FILE_MEDIA_MISMATCH: 'vehicles.certificateErrors.invalid',
+  VEHICLE_FILE_EMPTY: 'vehicles.certificateErrors.invalid',
+  VEHICLE_FILE_TOO_LARGE: 'vehicles.certificateErrors.tooLarge',
+  EMPLOYEE_NOT_FOUND: 'vehicles.movements.errors.employeeNotFound',
+}
+
+/**
+ * Build an editable, factual description for an accident report started from a
+ * damaged vehicle return. Explicitly frames the return timestamp as when damage
+ * was observed — never asserting driver fault, incident location, or true
+ * incident time.
+ */
+export function buildMovementAccidentDescription(
+  movement: Pick<
+    import('@/lib/api').VehicleMovementRead,
+    | 'checked_out_at'
+    | 'returned_at'
+    | 'checkout_odometer_km'
+    | 'return_odometer_km'
+    | 'distance_km'
+    | 'damage_zones'
+    | 'return_notes'
+  >,
+  t: (key: string, options?: Record<string, unknown>) => string,
+  language: string,
+): string {
+  const lines: string[] = []
+  const observedAt = movement.returned_at
+    ? formatMovementDateTime(movement.returned_at, language)
+    : EMPTY_VALUE
+  lines.push(t('vehicles.movements.accidentDraft.observedLine', { time: observedAt }))
+
+  const zones = (movement.damage_zones ?? []).map((zone) =>
+    t(`vehicles.movements.zones.${zone}`),
+  )
+  if (zones.length > 0) {
+    const separator = isArabic(language) ? '، ' : ', '
+    lines.push(
+      t('vehicles.movements.accidentDraft.zonesLine', {
+        zones: zones.join(separator),
+      }),
+    )
+  }
+
+  const note = movement.return_notes?.trim()
+  if (note) {
+    lines.push(t('vehicles.movements.accidentDraft.returnNoteLine', { note }))
+  }
+
+  const checkoutAt = formatMovementDateTime(movement.checked_out_at, language)
+  const startKm = formatCount(movement.checkout_odometer_km)
+  const endKm =
+    movement.return_odometer_km != null ? formatCount(movement.return_odometer_km) : EMPTY_VALUE
+  const distanceKm =
+    movement.distance_km != null ? formatCount(movement.distance_km) : null
+  lines.push(
+    distanceKm != null
+      ? t('vehicles.movements.accidentDraft.tripLineWithDistance', {
+          checkoutAt,
+          startKm,
+          endKm,
+          distanceKm,
+        })
+      : t('vehicles.movements.accidentDraft.tripLine', {
+          checkoutAt,
+          startKm,
+          endKm,
+        }),
+  )
+
+  return lines.join('\n')
 }
 
 export function vehicleErrorMessage(err: unknown): string {
   return apiErrorMessage(err, (code) => Object.hasOwn(ERROR_MESSAGE_KEYS, code) ? ERROR_MESSAGE_KEYS[code] : null)
+}
+
+
+export interface QueuedDamagePhoto {
+  localId: string
+  file: File
+  previewUrl: string | null
+  status: 'queued' | 'uploading' | 'failed'
+  error: string | null
+}
+
+let nextLocalDamagePhotoId = 1
+
+export function createQueuedDamagePhoto(file: File): QueuedDamagePhoto {
+  let previewUrl: string | null = null
+  if (
+    typeof URL !== 'undefined' &&
+    typeof URL.createObjectURL === 'function' &&
+    file.type.startsWith('image/')
+  ) {
+    try {
+      previewUrl = URL.createObjectURL(file)
+    } catch {
+      previewUrl = null
+    }
+  }
+  return {
+    localId: `damage-photo-${nextLocalDamagePhotoId++}`,
+    file,
+    previewUrl,
+    status: 'queued',
+    error: null,
+  }
+}
+
+export function revokeQueuedPhotoUrl(item: Pick<QueuedDamagePhoto, 'previewUrl'>): void {
+  if (
+    item.previewUrl &&
+    typeof URL !== 'undefined' &&
+    typeof URL.revokeObjectURL === 'function'
+  ) {
+    try {
+      URL.revokeObjectURL(item.previewUrl)
+    } catch {
+      // ignore cleanup failures
+    }
+  }
 }

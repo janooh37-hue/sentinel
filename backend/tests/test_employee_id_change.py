@@ -29,6 +29,9 @@ from app.db.models import (
     Document,
     Employee,
     EmployeeFormerId,
+    FridayEntry,
+    FridayMember,
+    FridayRoster,
     InmateViolationWorkflow,
     Leave,
     OutboundMessage,
@@ -259,6 +262,26 @@ def test_preview_statuses_and_all_impact_counts(setup):
 def test_rename_moves_live_references_paths_folder_and_preserves_history(setup):
     db, user, settings, client = setup
     _seed_linked(db, user, settings)
+    db.add_all(
+        [
+            FridayMember(employee_id="G100", group_code="A", ordinal=0),
+            FridayRoster(
+                id=1, day=date(2026, 12, 11), revision=1, finalized=True, saved_by="operator"
+            ),
+        ]
+    )
+    db.flush()
+    db.add(
+        FridayEntry(
+            roster_id=1,
+            employee_id="G100",
+            ordinal=0,
+            status="work",
+            cover=False,
+            snapshot={"employee_id": "G100", "edit": {"employee_id": "G100"}},
+        )
+    )
+    db.commit()
     statements = []
 
     def record(_connection, _cursor, statement, _parameters, _context, _many):
@@ -313,6 +336,13 @@ def test_rename_moves_live_references_paths_folder_and_preserves_history(setup):
     assert not (settings.vault_dir / "G100").exists()
     assert (settings.vault_dir / "G300/issued.docx").read_bytes() == b"Issued to G100"
     assert db.scalar(select(TimesheetSnapshotRow.employee_id)) == "G100"
+    member = db.get(FridayMember, "G300")
+    assert member is not None and member.group_code == "A"
+    entry = db.get(FridayEntry, (1, "G300"))
+    assert entry is not None and entry.snapshot == {
+        "employee_id": "G100",
+        "edit": {"employee_id": "G100"},
+    }
     old_audit = db.scalar(select(AuditLog).where(AuditLog.action == "old"))
     assert old_audit.entity_id == "G100" and json.loads(old_audit.payload)["employee_id"] == "G100"
     history = db.scalar(select(EmployeeFormerId))

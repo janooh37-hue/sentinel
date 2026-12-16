@@ -15,6 +15,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { vi, test, expect, beforeEach } from 'vitest'
 
 const updateEmployee = vi.fn().mockResolvedValue({})
+const uploadVaultFile = vi.fn().mockResolvedValue({ filename: 'Certificate.pdf' })
 const hasCapability = vi.fn<(cap: string) => boolean>()
 
 vi.mock('@tanstack/react-query', () => ({
@@ -39,7 +40,11 @@ vi.mock('react-i18next', () => ({
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/api', () => ({
-  api: { updateEmployee: (...args: unknown[]) => updateEmployee(...args), getVault: vi.fn() },
+  api: {
+    updateEmployee: (...args: unknown[]) => updateEmployee(...args),
+    uploadVaultFile: (...args: unknown[]) => uploadVaultFile(...args),
+    getVault: vi.fn(),
+  },
   apiErrorMessage: (e: unknown) => String(e),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
@@ -80,6 +85,32 @@ const baseEmployee = {
   passport_expiry: null,
   iban: null,
 } as unknown as EmployeeRead
+
+test('vault managers can file a batch from the profile with prefilled names without edit or document generation', async () => {
+  hasCapability.mockImplementation((cap) => cap === 'employees.vault.manage' || cap === 'employees.view')
+  render(<ProfileTab employee={baseEmployee} missing={[]} />)
+  expect(screen.getByText('employee.docs.upload.destinationNote')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'employee.docs.upload.button' }))
+  expect(await screen.findByRole('dialog')).toHaveTextContent('G100')
+  const first = new File(['pdf'], 'Certificate.pdf', { type: 'application/pdf' })
+  const second = new File(['pdf'], 'شهادة تدريب.pdf', { type: 'application/pdf' })
+  fireEvent.change(screen.getByLabelText('employee.docs.upload.choose'), { target: { files: [first, second] } })
+  expect(screen.getByDisplayValue('Certificate')).toBeInTheDocument()
+  expect(screen.getByDisplayValue('شهادة تدريب')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'employee.docs.upload.submit' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(uploadVaultFile.mock.calls).toEqual([
+    ['G100', 'profile_pdfs', first, first.name],
+    ['G100', 'profile_pdfs', second, second.name],
+  ])
+})
+
+test('editing a profile does not grant PDF filing', () => {
+  hasCapability.mockImplementation((cap) => cap !== 'employees.vault.manage')
+  render(<ProfileTab employee={baseEmployee} missing={[]} />)
+  expect(screen.queryByRole('button', { name: 'employee.docs.upload.button' })).not.toBeInTheDocument()
+  expect(screen.queryByText('employee.docs.upload.profileTitle')).not.toBeInTheDocument()
+})
 
 test('renders duty unit and post values', () => {
   const employee = {

@@ -90,6 +90,7 @@ const SUMMARY: VehiclesSummary = {
   notify_days: 30,
   maintenance_contractor_id: null,
   maintenance_contractor_name: null,
+  vehicles_out: 1,
 }
 
 const SITES: VehicleSiteRead[] = [
@@ -133,6 +134,7 @@ const VEHICLES: VehicleListItem[] = [
     photo_url: '/api/v1/vehicles/photo-library/1/image/preview',
     photo_thumbnail_url: '/api/v1/vehicles/photo-library/1/image/thumbnail',
     photo_full_url: '/api/v1/vehicles/photo-library/1/image/full',
+    availability_status: 'available',
   },
   {
     id: 102,
@@ -157,6 +159,7 @@ const VEHICLES: VehicleListItem[] = [
     photo_url: null,
     photo_thumbnail_url: null,
     photo_full_url: null,
+    availability_status: 'available',
   },
   {
     id: 103,
@@ -181,6 +184,7 @@ const VEHICLES: VehicleListItem[] = [
     photo_url: null,
     photo_thumbnail_url: null,
     photo_full_url: null,
+    availability_status: 'available',
   },
 ]
 
@@ -529,6 +533,40 @@ describe('VehiclesHubPage', () => {
     expect(screen.getByRole('button', { name: 'Copy table' })).toBeDisabled()
   })
 
+  it.each([false, true])('keeps vehicle actions reachable on the phone (archived=%s)', async (archived) => {
+    mobileViewport.value = true
+    const user = userEvent.setup()
+    const vehicle = {
+      ...VEHICLES[0],
+      plate_label: '12345678901234567890 \\ 98765432109876543210',
+      archived_at: archived ? '2026-09-07T00:00:00' : null,
+    }
+    vi.mocked(api.listVehicles).mockResolvedValue([vehicle])
+    renderPage(`/vehicles?state=${archived ? 'archived' : 'active'}`)
+
+    const card = (await within(liveView()).findByText(vehicle.plate_label)).closest('article')
+    if (!card) throw new Error('Mobile vehicle card not found')
+    const actions = within(card)
+    expect(actions.getByRole('link', { name: /^Open/ })).toHaveAttribute('href', '/vehicles/101')
+    if (archived) expect(actions.queryByRole('button', { name: /^Renew/ })).not.toBeInTheDocument()
+    else expect(actions.getByRole('button', { name: /^Renew/ })).toBeEnabled()
+
+    await user.click(actions.getByRole('button', { name: /More actions/ }))
+    const menu = within(await screen.findByRole('menu'))
+    if (archived) {
+      expect(menu.queryByRole('menuitem', { name: 'Edit vehicle' })).not.toBeInTheDocument()
+      expect(menu.queryByRole('menuitem', { name: 'Archive vehicle' })).not.toBeInTheDocument()
+    } else {
+      expect(menu.getByRole('menuitem', { name: 'Edit vehicle' })).toHaveAttribute('href', '/vehicles/edit/101')
+      expect(menu.queryByRole('menuitem', { name: 'Restore vehicle' })).not.toBeInTheDocument()
+    }
+    const action = archived ? 'Restore vehicle' : 'Archive vehicle'
+    await user.click(menu.getByRole('menuitem', { name: action }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: action }))
+    await waitFor(() => expect(archived ? api.restoreVehicle : api.archiveVehicle).toHaveBeenCalledWith(101))
+  })
+
   it('switches the ledger to archived vehicles and offers Restore instead of Archive', async () => {
     const user = userEvent.setup()
     vi.mocked(api.listVehicles).mockImplementation(async (params = {}) => {
@@ -578,5 +616,18 @@ describe('VehiclesHubPage', () => {
       expect(current).toBe('/vehicles?q=Coaster&site=1&expiry=attention&state=active'),
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('places Movements as the first service door linking to /vehicles/movements and routes its quick action to plate lookup', async () => {
+    const user = userEvent.setup()
+    let current = ''
+    renderPage('/vehicles', (location) => { current = location })
+    const doors = await screen.findByRole('region', { name: 'Vehicle Services' })
+    const links = within(doors).getAllByRole('link')
+    expect(links[0]).toHaveAttribute('href', '/vehicles/movements')
+    expect(links[0]).toHaveTextContent(/Movements/)
+
+    await user.click(within(doors).getByRole('button', { name: i18n.t('vehicles.movements.quickAction') }))
+    await waitFor(() => expect(current).toBe('/vehicles/movements?focus=plate'))
   })
 })

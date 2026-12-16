@@ -15,7 +15,6 @@ export type DotState = RowState | 'off'
 
 const TONE: Record<DotState, string> = {
   verified: 'bg-success',
-  grace: 'bg-caution',
   late: 'bg-warning',
   unpaired: 'bg-destructive',
   absent: 'bg-accent',
@@ -27,7 +26,6 @@ const TONE: Record<DotState, string> = {
 
 const HALO: Partial<Record<DotState, string>> = {
   verified: 'shadow-[0_0_0_3px_var(--success-soft)]',
-  grace: 'shadow-[0_0_0_3px_var(--caution-soft)]',
   late: 'shadow-[0_0_0_3px_var(--warning-soft)]',
 }
 

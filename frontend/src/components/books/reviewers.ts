@@ -28,10 +28,6 @@ export function myPendingReviewerStep(
   if (userId == null) return undefined
   return steps.find((s) => isReviewerKind(s) && s.assignee_user_id === userId && s.state === 'pending')
 }
-export function isApproverAssignee(steps: BookApprovalStepRead[], userId: number | undefined): boolean {
-  const a = approverStep(steps)
-  return a != null && a.state === 'pending' && a.assignee_user_id === userId
-}
 export function changesRequestedCount(steps: BookApprovalStepRead[]): number {
   return reviewerSteps(steps).filter((s) => s.state === 'changes_requested').length
 }

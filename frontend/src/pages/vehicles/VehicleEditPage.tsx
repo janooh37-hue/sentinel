@@ -124,7 +124,7 @@ function VehicleEditSelector(): React.JSX.Element {
         ) : results.length === 0 ? (
           <EmptyState message={t('vehicles.noVehicles')} description={t('vehicles.adjustFilters')} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="max-w-3xl divide-y divide-hairline overflow-hidden rounded-lg border border-border bg-surface">
             {results.map((vehicle) => (
               <li key={vehicle.id}>
                 <SelectorRow vehicle={vehicle} />
@@ -142,7 +142,7 @@ function SelectorRow({ vehicle }: { vehicle: VehicleListItem }): React.JSX.Eleme
   return (
     <Link
       to={`/vehicles/edit/${vehicle.id}`}
-      className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3 transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+      className="flex min-h-11 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <span className="flex items-center gap-3">
         <PlateChip plate={vehicle.plate_label || vehicle.plate_number} />
@@ -187,14 +187,23 @@ function VehicleEditEditor({ vehicleId }: { vehicleId: number }): React.JSX.Elem
       </div>
     )
   }
-  if (vehicleQuery.isError) {
+  // A transient site refresh must not unmount an editor with unsaved work.
+  const sitesDenied = sitesQuery.error instanceof ApiError &&
+    (sitesQuery.error.status === 401 || sitesQuery.error.status === 403)
+  if (vehicleQuery.isError || (sitesQuery.isError && (!sites || sitesDenied))) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-background p-6">
         <EmptyState
-          message={t('common.loadError')}
+          message={vehicleQuery.isError ? t('common.loadError') : t('vehicles.import.sitesLoadError')}
           actionLabel={t('vehicles.retry')}
-          onAction={() => void vehicleQuery.refetch()}
+          onAction={() => {
+            if (vehicleQuery.isError) void vehicleQuery.refetch()
+            if (sitesQuery.isError) void sitesQuery.refetch()
+          }}
         />
+        <Link to="/vehicles/edit" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+          {t('vehicles.selectVehicleToEdit')}
+        </Link>
       </div>
     )
   }

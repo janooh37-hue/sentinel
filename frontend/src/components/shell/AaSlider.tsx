@@ -12,6 +12,7 @@
  */
 
 import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { FONT_SCALE_STOPS, snapFontScale } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -22,6 +23,7 @@ export interface AaSliderProps {
 }
 
 export function AaSlider({ value, onChange }: AaSliderProps): React.JSX.Element {
+  const { t } = useTranslation()
   const stops = FONT_SCALE_STOPS as readonly number[]
   const snapped = snapFontScale(value)
   const index = Math.max(0, stops.indexOf(snapped))
@@ -54,7 +56,8 @@ export function AaSlider({ value, onChange }: AaSliderProps): React.JSX.Element 
         type="button"
         onClick={decrement}
         disabled={atMin}
-        aria-label="Decrease text size"
+        aria-label={t('nav.sizeDown')}
+        title={t('nav.sizeDown')}
         className={cn(
           'rounded-md px-1 py-0.5 text-[0.78em] font-semibold leading-none text-muted-foreground transition-colors',
           'pointer-coarse:grid pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:place-items-center',
@@ -72,7 +75,7 @@ export function AaSlider({ value, onChange }: AaSliderProps): React.JSX.Element 
         step={1}
         value={index}
         onChange={handle}
-        aria-label="Text size"
+        aria-label={t('nav.textSize')}
         aria-valuemin={stops[0]}
         aria-valuemax={stops[maxIndex]}
         aria-valuenow={snapped}
@@ -83,7 +86,8 @@ export function AaSlider({ value, onChange }: AaSliderProps): React.JSX.Element 
         type="button"
         onClick={increment}
         disabled={atMax}
-        aria-label="Increase text size"
+        aria-label={t('nav.sizeUp')}
+        title={t('nav.sizeUp')}
         className={cn(
           'rounded-md px-1 py-0.5 text-[1.15em] font-bold leading-none text-foreground transition-colors',
           'pointer-coarse:grid pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:place-items-center',

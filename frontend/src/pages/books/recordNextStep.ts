@@ -284,7 +284,10 @@ function buildNextStep(book: BookRead, ctx: NextStepContext): NextStep {
     ctx.canMutateCurrent && ctx.has('vehicles.edit') && ctx.has('books.submit')
 
   // Gates mirrored from BookRecordPage so the model and the page agree.
-  const canWord = book.can_write && ctx.canMutateCurrent && (!scoped || canEditScopedWord)
+  // A newly reserved Word draft has no revision until the first Finish.
+  const canWord = book.can_write && book.access_scope === 'full' &&
+    (ctx.canMutateCurrent || (!current && book.selected_version_id == null)) &&
+    (scoped ? canEditScopedWord : ctx.canEdit)
   const canSend =
     canSubmitBook &&
     ctx.canMutateCurrent &&

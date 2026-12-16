@@ -4,7 +4,7 @@
  * Listed under the "Permission requests" tab on AccessRequestsPage.
  * Each row shows requester name, capability label + description, relative time
  * of the request, and three action buttons:
- *   - Grant once (with a 2h / today / this week window picker)
+ *   - Grant temporary access for the chosen duration
  *   - Grant permanent
  *   - Refuse (optional note)
  *
@@ -16,7 +16,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
-import { BadgeCheck, Check, Clock, Inbox, X } from 'lucide-react'
+import { Check, Clock, Inbox, X } from 'lucide-react'
 
 import { api, type PermissionRequestRead, apiErrorMessage } from '@/lib/api'
 import {
@@ -42,7 +42,7 @@ function relativeTime(iso: string | null, locale: string): string {
   if (Number.isNaN(then)) return ''
   const diffMs = then - Date.now()
   const abs = Math.abs(diffMs)
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const rtf = new Intl.RelativeTimeFormat(new Intl.Locale(locale, { numberingSystem: 'latn' }), { numeric: 'auto' })
   const min = 60_000
   const hr = 60 * min
   const day = 24 * hr
@@ -50,7 +50,7 @@ function relativeTime(iso: string | null, locale: string): string {
   if (abs < hr) return rtf.format(Math.round(diffMs / min), 'minute')
   if (abs < day) return rtf.format(Math.round(diffMs / hr), 'hour')
   if (abs < 30 * day) return rtf.format(Math.round(diffMs / day), 'day')
-  return new Date(then).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' })
+  return new Date(then).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric', numberingSystem: 'latn' })
 }
 
 // ---------------------------------------------------------------------------
@@ -83,63 +83,45 @@ function PermissionRequestCard({
 
   const windows: { id: Window; label: string }[] = [
     { id: '2h', label: t('access.permReq.window2h') },
+    // The API's "today" expires at 23:59:59 UTC (03:59:59 locally), not local midnight.
     { id: 'today', label: t('access.permReq.windowToday') },
     { id: 'week', label: t('access.permReq.windowWeek') },
   ]
 
   return (
-    <div
-      className={`rounded-2xl border p-4 transition-colors sm:p-5 ${
-        deciding
-          ? 'border-success/40 bg-success-soft/40'
-          : 'border-hairline bg-surface hover:border-border'
-      }`}
-    >
-      {/* Header row */}
-      <div className="flex flex-wrap items-start gap-3">
-        {/* Capability badge */}
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
-          <BadgeCheck className="h-5 w-5" strokeWidth={1.8} />
-        </span>
-
-        {/* Info */}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[0.95em] font-semibold text-foreground" dir="auto">
-              {req.requester_name ?? `#${req.user_id}`}
-            </span>
-            <span className="rounded-full bg-surface-tinted px-2 py-0.5 text-[0.72em] font-medium text-muted-foreground">
-              <bdi dir="auto">{capabilityText.label}</bdi>
-            </span>
-          </div>
-          {capabilityText.description && (
-            <p className="mt-1 text-[0.82em] leading-snug text-muted-foreground">
-              <bdi dir="auto">{capabilityText.description}</bdi>
-            </p>
-          )}
-          <div className="mt-1.5 flex items-center gap-1 text-[0.78em] text-muted-foreground">
-            <Clock className="h-3 w-3 shrink-0" strokeWidth={1.8} />
-            <span>
-              {t('access.permReq.asked')} {relativeTime(req.created_at, locale)}
-            </span>
-          </div>
+    <div className="p-4 sm:px-5" aria-busy={deciding}>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <bdi className="text-sm font-semibold">{req.requester_name}</bdi>{' '}
+          <bdi dir="ltr" className="text-xs tabular-nums text-muted-foreground">#{req.user_id}</bdi>
+        </div>
+        <div className="flex items-center gap-1 text-xs text-muted-foreground">
+          <Clock className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+          <span>
+            {t('access.permReq.asked')} {relativeTime(req.created_at, locale)}
+          </span>
         </div>
       </div>
+      <bdi dir="auto" className="mt-1 block font-medium [overflow-wrap:anywhere]">{capabilityText.label}</bdi>
+      {capabilityText.description && (
+        <p className="mt-1 max-w-prose text-sm leading-relaxed text-muted-foreground">
+          <bdi>{capabilityText.description}</bdi>
+        </p>
+      )}
 
-      {/* Action row */}
       {!refuseOpen ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-dashed border-hairline pt-3">
-          {/* Grant once — window picker + button */}
-          <div className="flex items-center rounded-full border border-hairline bg-surface shadow-sm">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div role="group" aria-label={t('access.permReq.duration')} className="flex items-center gap-1 rounded-lg border border-border p-0.5">
             {windows.map((w) => (
               <button
                 key={w.id}
                 type="button"
                 disabled={deciding}
+                aria-pressed={grantWindow === w.id}
                 onClick={() => setGrantWindow(w.id)}
-                className={`rounded-full px-2.5 py-1 text-[0.75em] font-medium transition-colors ${
+                className={`min-h-8 rounded-md px-2.5 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11 ${
                   grantWindow === w.id
-                    ? 'bg-primary text-primary-foreground'
+                    ? 'bg-primary-soft font-semibold text-primary'
                     : 'text-muted-foreground hover:text-foreground'
                 } disabled:opacity-50`}
               >
@@ -151,7 +133,7 @@ function PermissionRequestCard({
             type="button"
             disabled={deciding}
             onClick={() => onDecide(req.id, 'once', { window: grantWindow })}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-60"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60 pointer-coarse:min-h-11"
           >
             {deciding ? (
               <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -166,9 +148,8 @@ function PermissionRequestCard({
             type="button"
             disabled={deciding}
             onClick={() => onDecide(req.id, 'permanent')}
-            className="inline-flex items-center gap-1.5 rounded-full border border-success/40 bg-success-soft px-3.5 py-1.5 text-[0.82em] font-semibold text-success transition-colors hover:bg-success-soft/80 disabled:opacity-60"
+            className="inline-flex min-h-10 items-center rounded-lg border border-border px-3.5 text-sm font-medium hover:bg-surface-tinted disabled:opacity-60 pointer-coarse:min-h-11 sm:ms-auto"
           >
-            <BadgeCheck className="h-3.5 w-3.5" strokeWidth={2} />
             {t('access.permReq.grantPermanent')}
           </button>
 
@@ -177,7 +158,7 @@ function PermissionRequestCard({
             type="button"
             disabled={deciding}
             onClick={() => setRefuseOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3.5 py-1.5 text-[0.82em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground disabled:opacity-50"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium text-muted-foreground hover:bg-surface-tinted hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
           >
             <X className="h-3.5 w-3.5" strokeWidth={2} />
             {t('access.permReq.refuse')}
@@ -191,6 +172,7 @@ function PermissionRequestCard({
             type="text"
             value={refuseNote}
             onChange={(e) => setRefuseNote(e.target.value)}
+            aria-label={t('access.permReq.refuseNotePlaceholder')}
             placeholder={t('access.permReq.refuseNotePlaceholder')}
             className="rounded-lg border border-border bg-surface px-3 py-2 text-[0.88em] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/15"
           />
@@ -292,7 +274,10 @@ export function PermissionRequestsTab(): React.JSX.Element {
   }
 
   if (requestsQuery.isError) {
-    return <EmptyState icon={Inbox} message={t('access.loadError')} className="py-12" />
+    return (
+      <EmptyState icon={Inbox} message={t('access.permReq.loadError')} className="py-12"
+        actionLabel={t('common.retry')} onAction={() => void requestsQuery.refetch()} />
+    )
   }
 
   if (pending.length === 0) {
@@ -306,7 +291,7 @@ export function PermissionRequestsTab(): React.JSX.Element {
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="divide-y divide-hairline rounded-xl border border-hairline bg-surface">
       {pending.map((req: PermissionRequestRead) => (
         <PermissionRequestCard
           key={req.id}

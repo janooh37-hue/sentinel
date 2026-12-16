@@ -1,0 +1,369 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import i18n from 'i18next'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { FridayGroupsWrite, FridayPerson, FridaySummary, FridayWeek, FridayWrite } from '@/lib/fridayDutyApi'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
+import ar from '@/locales/ar.json'
+import { FridayDutyPage } from './FridayDutyPage'
+
+vi.mock('@/lib/pwaFileTransfer', () => ({ saveOrShareBlob: vi.fn() }))
+vi.mock('@/pages/application/DocPdfCanvas', () => ({ default: () => <div role="img" aria-label="Test paper canvas" /> }))
+
+const day = '2026-12-18'
+const next = '2026-12-25'
+const ids = { working: 'G9901', cover: 'G9902', conflict: 'G9903', annual: 'G9904', rest: 'G9905' }
+const t = (key: string, args?: Record<string, unknown>) => i18n.t(`fridayDuty.${key}`, args)
+
+function person(employee_id: string, name_en: string, extra: Partial<FridayPerson> = {}): FridayPerson {
+  return {
+    employee_id, name_en, name_ar: 'موظف تجريبي', position_en: 'Fixture clerk', position_ar: 'كاتب تجريبي',
+    department: 'Fixture branch', duty_post: 'Fixture office', group: 'B', group_branch: null,
+    branch: 'Fixture branch', post: 'Fixture office', status: 'work', cover: false, recent_count: 2,
+    changes: [], edit: { employee_id, working: null, branch: null, post: null }, ...extra,
+  }
+}
+
+function proposal(extra: Partial<FridayWeek> = {}): FridayWeek {
+  return {
+    day, group: 'B', state: 'proposal', revision: 1, editable: true, holiday: false, token: 'source-token',
+    saved_at: null, saved_by: null, removed_ids: ['G9998'],
+    rows: [
+      person(ids.working, 'Fixture North', { name_ar: 'موظف شمال', changes: ['location'] }),
+      person(ids.cover, 'Fixture South', { name_ar: 'موظف جنوب', group: 'A', status: 'off' }),
+      person(ids.conflict, 'Fixture East', { group: 'A', status: 'off', changes: ['assignment'] }),
+      person(ids.annual, 'Fixture Annual', { status: 'annual' }),
+      person(ids.rest, 'Fixture Rest', { group: 'A', status: 'rest' }),
+    ],
+    ...extra,
+  }
+}
+
+const fetchStub = vi.fn<typeof fetch>()
+
+function testPage(handler: (url: URL, request: RequestInit) => Response, entry = `/friday-duty?day=${day}`) {
+  fetchStub.mockImplementation(async (input, request = {}) => handler(new URL(String(input), 'http://fixture.test'), request))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const router = createMemoryRouter([{ path: '/friday-duty', element: <FridayDutyPage /> }], { initialEntries: [entry] })
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+  return { user: userEvent.setup(), router, client }
+}
+
+function pdfResponse() {
+  return new Response('fixture file bytes', { headers: { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename=fixture.pdf' } })
+}
+
+function noUnexpectedRequest(url: URL, request: RequestInit): never {
+  throw new Error(`Unexpected ${request.method} ${url.pathname}${url.search}`)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.stubGlobal('fetch', fetchStub)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('Friday Duty', () => {
+  it('pastes employee numbers, bulk-assigns searched staff and saves the full group list with branch choices', async () => {
+    const base = proposal({ rows: proposal().rows.map((row) => ({ ...row, group: null, status: 'unassigned' })) })
+    const writes: FridayGroupsWrite[] = []
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(base)
+      if (url.pathname.endsWith('/groups') && request.method === 'PUT') {
+        writes.push(JSON.parse(String(request.body)))
+        return Response.json({ ...base, token: 'groups-written' })
+      }
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('groupsTitle') }))
+    const modal = screen.getByRole('dialog')
+    await user.click(within(modal).getByLabelText(t('pasteIds')))
+    await user.paste('g ٩٩٠٢، G-9902; G9999')
+    await user.click(within(modal).getByRole('button', { name: t('assignPasted') }))
+    expect(within(modal).getByText('G9999')).toBeVisible()
+    await user.selectOptions(within(modal).getByLabelText(t('assignTo')), 'B')
+    await user.type(within(modal).getByRole('searchbox'), 'Fixture North')
+    await user.click(within(modal).getByRole('button', { name: t('selectVisible') }))
+    await user.click(within(modal).getByRole('button', { name: t('assignSelected', { total: '1' }) }))
+    await user.type(within(modal).getByLabelText(t('branchFor', { name: 'Fixture North' })), 'Alternate branch')
+    await user.click(within(modal).getByRole('button', { name: t('saveGroups') }))
+    await screen.findByText(t('groupsSaved'))
+    expect(writes).toEqual([{ token: base.token, members: [
+      { employee_id: ids.working, group: 'B', branch: 'Alternate branch' },
+      { employee_id: ids.cover, group: 'A', branch: null },
+      ...base.rows.slice(2).map((row) => ({ employee_id: row.employee_id, group: null, branch: null })),
+    ] }])
+  })
+
+  it('assigns just the clicked employee and reopens their saved rotation without changing a namesake', async () => {
+    const other = person(ids.cover, 'Same name', { group: 'A', group_branch: 'West', status: 'off' })
+    const employee = person(ids.working, 'Same name', { group: null, status: 'unassigned' })
+    const writes: FridayGroupsWrite[] = []
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(proposal({ rows: [other, employee] }))
+      if (url.pathname.endsWith('/groups') && request.method === 'PUT') {
+        writes.push(JSON.parse(String(request.body)))
+        return Response.json(proposal({ token: 'assigned', rows: [other, {
+          ...employee, group: 'B', group_branch: 'East', branch: 'East', status: 'work',
+        }] }))
+      }
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByText(t('status.unassigned')))
+    const editor = within(screen.getByRole('dialog'))
+    expect(editor.getByText(ids.working)).toBeVisible()
+    expect(editor.queryByText(ids.cover)).not.toBeInTheDocument()
+    await user.selectOptions(editor.getByRole('combobox'), 'B')
+    await user.type(editor.getByRole('textbox'), 'East')
+    await user.click(editor.getByRole('button', { name: i18n.t('common.save') }))
+    await screen.findByText(t('assignmentSaved'))
+    expect(writes).toEqual([{ token: 'source-token', members: [
+      { employee_id: ids.cover, group: 'A', branch: 'West' },
+      { employee_id: ids.working, group: 'B', branch: 'East' },
+    ] }])
+    await user.click(screen.getByText(ids.working))
+    const reopened = within(screen.getByRole('dialog'))
+    expect(reopened.getByRole('combobox')).toHaveValue('B')
+    expect(reopened.getByRole('textbox')).toHaveValue('East')
+    await user.selectOptions(reopened.getByRole('combobox'), 'A')
+    await user.keyboard('{Escape}')
+    await user.click(reopened.getByRole('button', { name: t('discard') }))
+    expect(writes).toHaveLength(1)
+    expect(screen.getByRole('button', { name: /G9901/ })).toHaveTextContent(t('group', { group: 'B' }))
+  })
+
+  it('keeps leave, rest and conflict out of the cover pool and previews the edited order before saving', async () => {
+    const base = proposal()
+    const submitted: { path: string; body: FridayWrite }[] = []
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week') && request.method === 'GET') return Response.json(base)
+      if (url.pathname.endsWith('/preview') && request.method === 'POST') {
+        submitted.push({ path: url.pathname, body: JSON.parse(String(request.body)) })
+        return pdfResponse()
+      }
+      if (url.pathname.endsWith('/week') && request.method === 'PUT') {
+        submitted.push({ path: url.pathname, body: JSON.parse(String(request.body)) })
+        return Response.json({ ...base, state: 'draft', token: 'draft-token' })
+      }
+      return noUnexpectedRequest(url, request)
+    })
+    await screen.findByText('Fixture North')
+    expect(screen.queryByText('Fixture South')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('filters.off') }))
+    expect(screen.getByText('Fixture South')).toBeVisible()
+    expect(screen.queryByText('Fixture East')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('filters.exceptions') }))
+    expect(screen.getByText(t('status.conflict'))).toBeVisible()
+    expect(screen.getByText(t('status.rest'))).toBeVisible()
+    expect(screen.getByText(t('status.annual'))).toBeVisible()
+    expect(screen.queryByRole('button', { name: /add .* as cover/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('filters.all') }))
+    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
+    expect(screen.getByText(t('coverPending'))).toBeVisible()
+    await user.click(screen.getByRole('button', { name: t('editPerson', { name: 'Fixture South' }) }))
+    const modal = screen.getByRole('dialog')
+    await user.type(within(modal).getByLabelText(t('weekPost'), { exact: false }), 'Coverage desk')
+    await user.type(within(modal).getByLabelText(t('weekBranch'), { exact: false }), 'Coverage branch')
+    await user.click(within(modal).getByRole('button', { name: t('apply') }))
+    await user.click(screen.getByRole('button', { name: t('reorder') }))
+    await user.click(screen.getByRole('button', { name: t('moveUp', { name: 'Fixture Rest' }) }))
+    await user.click(screen.getByRole('button', { name: t('preview') }))
+    const paper = await screen.findByRole('dialog')
+    expect(await within(paper).findByRole('img', { name: 'Test paper canvas' })).toBeVisible()
+    expect(submitted).toHaveLength(1)
+    const rows = submitted[0].body.rows
+    expect(rows.map((row) => row.employee_id)).toEqual([ids.working, ids.cover, ids.conflict, ids.rest, ids.annual])
+    expect(rows[1]).toEqual({ employee_id: ids.cover, working: true, post: 'Coverage desk', branch: 'Coverage branch' })
+    await user.click(within(paper).getByRole('button', { name: i18n.t('common.close') }))
+    await user.click(screen.getByRole('button', { name: t('saveDraft') }))
+    await screen.findByText(t('draftSaved'))
+    expect(submitted[1]).toEqual({ path: '/api/v1/friday-duty/week', body: { token: base.token, finalize: false, rows } })
+  })
+
+  it('guards Back and unload before weekly edits are applied, then allows explicit discard', async () => {
+    const { user, router } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(proposal({ day: url.searchParams.get('day')! }))
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('nextFriday') }))
+    await waitFor(() => expect(screen.getByRole('time')).toHaveAttribute('datetime', next))
+    await user.click(screen.getByRole('button', { name: t('editPerson', { name: 'Fixture North' }) }))
+    const post = screen.getByLabelText(t('weekPost'), { exact: false })
+    await user.type(post, 'Coverage desk')
+    await act(async () => { await router.navigate(-1) })
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('keepEditing') }))
+    expect(router.state.location.search).toBe(`?day=${next}`)
+    expect(post).toHaveValue('Coverage desk')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+    await act(async () => { await router.navigate(-1) })
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('discard') }))
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(`?day=${day}`)
+      expect(screen.getByRole('time')).toHaveAttribute('datetime', day)
+      expect(post).not.toBeInTheDocument()
+      expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+    })
+  })
+
+  it('guards unsaved navigation and labels a closed office Friday in the calendar and roster', async () => {
+    const weeks: FridaySummary[] = [
+      { day, group: 'B', state: 'proposal', revision: 1, holiday: false, working: 1, annual: 1, saved_by: null, saved_at: null },
+      { day: next, group: 'A', state: 'proposal', revision: 1, holiday: true, working: 0, annual: 0, saved_by: null, saved_at: null },
+    ]
+    const { user, router } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(url.searchParams.get('day') === next
+        ? proposal({ day: next, group: 'A', editable: false, holiday: true, rows: [], token: 'closed-week' }) : proposal())
+      if (url.pathname.endsWith('/overview')) return Response.json({ today: '2026-12-17', upcoming: day, weeks, assignments: [] })
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('filters.all') }))
+    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
+    await user.click(screen.getByRole('button', { name: t('nextFriday') }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('keepEditing') }))
+    expect(router.state.location.search).toBe(`?day=${day}`)
+    expect(screen.getByText(t('coverPending'))).toBeVisible()
+    await user.click(screen.getByRole('button', { name: t('calendar') }))
+    const calendar = await screen.findByRole('dialog')
+    await user.click(await within(calendar).findByRole('button', { name: /office holiday/i }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('discard') }))
+    expect(await screen.findByText(t('holiday'))).toBeVisible()
+    expect(screen.queryByRole('button', { name: t('saveDraft') })).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe(`?day=${next}`)
+  })
+
+  it('revises against the proposal token and downloads the exact immutable version chosen in Archive', async () => {
+    const issued = proposal({ state: 'final', token: 'issued-token' })
+    const revision = proposal({ revision: 2, token: 'revise-token' })
+    const archive: FridaySummary = { day, group: 'B', state: 'final', revision: 1, holiday: false, working: 1, annual: 1, saved_by: null, saved_at: null }
+    const writePayloads: FridayWrite[] = []
+    const exports: string[] = []
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/history')) return Response.json([archive])
+      if (url.pathname.endsWith('/export/xlsx')) {
+        exports.push(`${url.pathname}${url.search}`)
+        return new Response('fixture workbook bytes', { headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition': 'attachment; filename=fixture.xlsx',
+        } })
+      }
+      if (url.pathname.endsWith('/week')) {
+        if (request.method === 'PUT') {
+          writePayloads.push(JSON.parse(String(request.body)))
+          return Response.json({ ...revision, state: 'final', token: 'new-issued-token' })
+        }
+        if (url.searchParams.get('revision') === '1') return Response.json({ ...issued, editable: false })
+        if (url.searchParams.get('revise') === 'true') return Response.json(revision)
+        return Response.json(issued)
+      }
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('revise') }))
+    await user.click(await screen.findByRole('button', { name: t('finalize') }))
+    expect(writePayloads).toHaveLength(0)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('finalize') }))
+    await screen.findByText(t('finalized'))
+    expect(writePayloads).toMatchObject([{ token: revision.token, finalize: true }])
+    await user.click(screen.getByRole('button', { name: t('archive') }))
+    await user.click(await within(screen.getByRole('dialog')).findByRole('button', { name: /revision 1/i }))
+    await user.click(await screen.findByRole('button', { name: t('downloadExcel') }))
+    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(expect.any(Blob), 'fixture.xlsx'))
+    expect(exports).toEqual([`/api/v1/friday-duty/export/xlsx?day=${day}&revision=1`])
+    expect(screen.queryByRole('button', { name: t('revise') })).not.toBeInTheDocument()
+  })
+
+  it('keeps unsaved changes after a stale write and requires a reload before another write', async () => {
+    let attempted = false
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week') && request.method === 'GET') {
+        return Response.json(proposal(attempted ? { token: 'fresh-token' } : {}))
+      }
+      if (url.pathname.endsWith('/week') && request.method === 'PUT') {
+        attempted = true
+        return Response.json({ error: { code: 'FRIDAY_STALE', message: 'stale test token' } }, { status: 409 })
+      }
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('filters.all') }))
+    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
+    await user.click(screen.getByRole('button', { name: t('saveDraft') }))
+    expect(await screen.findByText(t('errors.stale'))).toBeVisible()
+    expect(screen.getByText(t('coverPending'))).toBeVisible()
+    expect(screen.queryByRole('button', { name: t('saveDraft') })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('reload') }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('discard') }))
+    expect(await screen.findByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) })).toBeVisible()
+    expect(screen.queryByText(t('coverPending'))).not.toBeInTheDocument()
+  })
+
+  it('keeps a revision open across a group save and a background fetch of the issued week', async () => {
+    const issued = proposal({ state: 'final', token: 'issued' })
+    const { user, client } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(url.searchParams.has('revise')
+        ? proposal({ revision: 2, token: 'revision' }) : issued)
+      if (url.pathname.endsWith('/groups')) return Response.json(proposal({ revision: 2, token: 'new-groups' }))
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('revise') }))
+    await user.click(await screen.findByRole('button', { name: t('groupsTitle') }))
+    const modal = screen.getByRole('dialog')
+    await user.type(within(modal).getByLabelText(t('branchFor', { name: 'Fixture North' })), 'West')
+    await user.click(within(modal).getByRole('button', { name: t('saveGroups') }))
+    await screen.findByText(t('groupsSaved'))
+    await user.click(screen.getByRole('button', { name: t('filters.all') }))
+    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
+    await client.refetchQueries({ queryKey: ['friday-duty', 'week'] })
+    await user.click(screen.getByRole('button', { name: t('filters.work') }))
+    expect(screen.getByText(t('coverPending'))).toBeVisible()
+    expect(screen.getByRole('button', { name: t('saveDraft') })).toBeEnabled()
+  })
+
+  it('duplicates into editable rows without writing first or carrying cover onto protected staff', async () => {
+    const issued = proposal({ state: 'final', rows: [
+      person(ids.cover, 'Fixture South', { group: 'A', cover: true, edit: { employee_id: ids.cover, working: true } }),
+      ...proposal().rows.filter((row) => row.employee_id !== ids.cover),
+    ] })
+    const destination = proposal({ day: next, group: 'A', token: 'destination-token', rows: [
+      person(ids.working, 'Fixture North', { group: 'A' }),
+      person(ids.cover, 'Fixture South', { group: 'B', status: 'rest' }),
+    ] })
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week') && request.method === 'GET') return Response.json(url.searchParams.get('day') === next ? destination : issued)
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('duplicate') }))
+    const copy = screen.getByRole('dialog')
+    fireEvent.change(within(copy).getByLabelText(t('destinationFriday')), { target: { value: next } })
+    await user.click(within(copy).getByRole('checkbox', { name: t('copyOverrides') }))
+    await user.click(within(copy).getByRole('button', { name: t('reviewCopy') }))
+    expect(await screen.findByText(t('copyReady'))).toBeVisible()
+    await user.click(screen.getByRole('button', { name: t('filters.all') }))
+    expect(screen.getByText(t('status.rest'))).toBeVisible()
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Fixture South')
+    expect(fetchStub.mock.calls.every(([, request]) => request?.method === 'GET')).toBe(true)
+  })
+
+  it('renders Arabic names and controls without changing G-number direction', async () => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage('ar')
+    document.documentElement.dir = 'rtl'
+    try {
+      const { user } = testPage(() => Response.json(proposal()))
+      await user.type(await screen.findByRole('searchbox', { name: t('searchPeople') }), '٩٩٠١')
+      expect(screen.getByText('موظف شمال')).toBeVisible()
+      expect(screen.getByText(ids.working)).toHaveAttribute('dir', 'ltr')
+      expect(screen.queryByText('موظف جنوب')).not.toBeInTheDocument()
+    } finally {
+      cleanup()
+      document.documentElement.dir = ''
+      await i18n.changeLanguage('en')
+      i18n.removeResourceBundle('ar', 'translation')
+    }
+  })
+})

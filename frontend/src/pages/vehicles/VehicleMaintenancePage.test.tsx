@@ -87,6 +87,41 @@ describe('monthly vehicle maintenance', () => {
     await waitFor(() => expect(api.saveVehicleOdometer).toHaveBeenCalledWith(42, '2026-10', { opening_km: 1000, closing_km: 1300 }))
   })
 
+  it.each([false, true])('keeps a newer opening while saving, including a change back to the original (mobile=%s)', async (mobile) => {
+    state.mobile = mobile
+    const user = userEvent.setup()
+    let finish!: (saved: OdometerMonthRead['rows'][number]) => void
+    vi.mocked(api.saveVehicleOdometer).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    renderPage()
+    const opening = await screen.findByRole('spinbutton', { name: /Start-of-month reading.*58216/ })
+    await user.clear(opening)
+    await user.type(opening, '1100{Enter}')
+    await screen.findByText(i18n.t('vehicles.odometerSaving'))
+    await user.clear(opening)
+    await user.type(opening, '1000{Enter}')
+    expect(api.saveVehicleOdometer).toHaveBeenCalledOnce()
+    finish({ ...MONTH.rows[0], opening_km: 1100 })
+    await waitFor(() => expect(api.saveVehicleOdometer).toHaveBeenLastCalledWith(
+      42, '2026-10', { opening_km: 1000, closing_km: 1200 },
+    ))
+    await waitFor(() => expect(screen.queryByText(i18n.t('vehicles.odometerSaving'))).not.toBeInTheDocument())
+    expect(opening).toHaveValue(1000)
+  })
+
+  it('keeps a failed closing available for retry without sending the carried opening', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.saveVehicleOdometer).mockRejectedValueOnce(new Error('Unavailable'))
+    renderPage()
+    const closing = await screen.findByRole('spinbutton', { name: /end-of-month reading.*36348/ })
+    await user.type(closing, '2500{Enter}')
+    const retry = await screen.findByRole('button', { name: /Retry.*36348/ })
+    expect(closing).toHaveValue(2500)
+    await user.click(retry)
+    await waitFor(() => expect(api.saveVehicleOdometer).toHaveBeenCalledTimes(2))
+    expect(api.saveVehicleOdometer).toHaveBeenLastCalledWith(43, '2026-10', { closing_km: 2500 })
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Retry.*36348/ })).not.toBeInTheDocument())
+  })
+
   it('saves a start-of-month reading on its own', async () => {
     const empty = { ...MONTH.rows[0], opening_km: null, closing_km: null, km_driven: null }
     vi.spyOn(api, 'getVehicleOdometer').mockResolvedValue({ ...MONTH, rows: [empty] })

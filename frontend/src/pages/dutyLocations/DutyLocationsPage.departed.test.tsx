@@ -21,6 +21,11 @@ vi.mock('./AssignPopover', () => ({ AssignPopover: () => null }))
 vi.mock('./SupervisorDesignations', () => ({ SupervisorDesignations: () => <div data-testid="supervisors" /> }))
 vi.mock('./LeaveDigestPanel', () => ({ LeaveDigestPanel: () => <div data-testid="leave-digest" /> }))
 vi.mock('./TransferDialog', () => ({ TransferDialog: () => null }))
+// The section tabs read the session's capabilities; they have their own suite.
+vi.mock('@/components/employees/EmployeesSectionTabs', () => ({ EmployeesSectionTabs: () => null }))
+vi.mock('@/components/employees/useAttendanceAttention', () => ({
+  useAttendanceAttention: () => ({ attention: null }),
+}))
 
 const UNIT = 'السرية الأولى'
 const ROSTER = [
@@ -57,7 +62,7 @@ function renderPage(): void {
 }
 
 function railLabels(): string[] {
-  return within(screen.getByRole('navigation'))
+  return within(screen.getByRole('navigation', { name: /^(Units|الوحدات)$/ }))
     .getAllByRole('button')
     .map((button) => button.textContent ?? '')
 }

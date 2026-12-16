@@ -256,14 +256,11 @@ export function VehicleFinesPage(): React.JSX.Element {
     [filtered],
   )
 
-  const reportHref = useMemo(() => {
-    const params = new URLSearchParams()
-    if (siteId !== null) params.set('site_id', String(siteId))
-    if (dateFrom) params.set('date_from', dateFrom)
-    if (dateTo) params.set('date_to', dateTo)
-    const qs = params.toString()
-    return qs ? `/vehicles/fines-report?${qs}` : '/vehicles/fines-report'
-  }, [siteId, dateFrom, dateTo])
+  // Keep even malformed bounds for the report to reject, never silently widen them.
+  const reportParams = new URLSearchParams()
+  searchParams.forEach((value, key) => {
+    if (key === 'site_id' || key === 'date_from' || key === 'date_to') reportParams.append(key, value)
+  })
 
   const highlightCreated = useCallback(
     (fine: VehicleFineRead) => {
@@ -358,6 +355,7 @@ export function VehicleFinesPage(): React.JSX.Element {
   }
 
   const searchId = useId()
+  const reportScopeId = useId()
   const siteFieldId = useId()
   const fromFieldId = useId()
   const toFieldId = useId()
@@ -373,7 +371,22 @@ export function VehicleFinesPage(): React.JSX.Element {
         back: { to: '/vehicles', label: t('vehicles.backHub') },
         title: t('vehicles.finesLedgerTitle'),
         description: t('vehicles.finesLedgerDesc'),
-        actions: <Link to={reportHref} className={BAND_BUTTON}><FileText className="h-3.5 w-3.5" aria-hidden />{t('vehicles.finesReport')}</Link>,
+        actions: (
+          <div className="flex max-w-sm flex-col items-start gap-1 md:items-end md:text-end">
+            <Link
+              to={{ pathname: '/vehicles/fines-report', search: reportParams.toString() }}
+              state={{ finesSearch: searchParams.toString() }}
+              aria-describedby={reportScopeId}
+              className={cn(BAND_BUTTON, 'min-h-11 md:min-h-9')}
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden />
+              {t('vehicles.finesReport')}
+            </Link>
+            <span id={reportScopeId} className="text-xs leading-snug text-primary-foreground/90">
+              {t('vehicles.fines.reportScope')}
+            </span>
+          </div>
+        ),
       }}
       counter={canEdit ? (
         <ServiceCounter artwork="vehicle-fines" title={t('vehicles.start.fine')}

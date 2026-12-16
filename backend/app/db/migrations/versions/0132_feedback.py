@@ -1,7 +1,7 @@
 """Create the App feedback tables: submissions, timeline, related links, briefs.
 
-Revision ID: 0128_feedback
-Revises: 0127_drop_timesheet_stat_fillers
+Revision ID: 0132_feedback
+Revises: 0131_vehicle_movement_evidence
 
 Plan: ``mockups/plan/in-app-feedback.md``; ADR 0012. New tables only, so the
 downgrade drops them (and every Feedback submission with them).
@@ -14,8 +14,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0128_feedback"
-down_revision: str | Sequence[str] | None = "0127_drop_timesheet_stat_fillers"
+revision: str = "0132_feedback"
+down_revision: str | Sequence[str] | None = "0131_vehicle_movement_evidence"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

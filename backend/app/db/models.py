@@ -182,6 +182,64 @@ class EmployeeStatusEvent(Base):
     )
 
 
+class FridayMember(Base):
+    """An employee's standing Friday group and optional branch override."""
+
+    __tablename__ = "friday_members"
+
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id"), primary_key=True
+    )
+    group_code: Mapped[str] = mapped_column(String(1), nullable=False)
+    branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (CheckConstraint("group_code IN ('A', 'B')", name="ck_friday_members_group"),)
+
+
+class FridayRoster(Base):
+    """One editable draft or immutable issued revision of a Friday roster."""
+
+    __tablename__ = "friday_rosters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    finalized: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    saved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    saved_by: Mapped[str] = mapped_column(String(256), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("day", "revision", name="uq_friday_rosters_day_revision"),
+        CheckConstraint("revision >= 1", name="ck_friday_rosters_revision"),
+    )
+
+
+class FridayEntry(Base):
+    """An ordered roster row with a live employee link and captured person data."""
+
+    __tablename__ = "friday_entries"
+
+    roster_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("friday_rosters.id"), primary_key=True
+    )
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id"), primary_key=True
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    cover: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # The employee FK follows number corrections; the issued JSON does not.
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('work', 'off', 'rest', 'annual', 'leave', 'unassigned')",
+            name="ck_friday_entries_status",
+        ),
+    )
+
+
 class BookCategory(Base):
     __tablename__ = "book_categories"
 
@@ -899,6 +957,9 @@ class Vehicle(Base):
     odometer_readings: Mapped[list[VehicleOdometerReading]] = relationship(
         back_populates="vehicle", cascade="all, delete-orphan"
     )
+    movements: Mapped[list[VehicleMovement]] = relationship(
+        back_populates="vehicle", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         Index("uq_vehicles_plate", "plate_code", "plate_number", unique=True),
@@ -1036,6 +1097,9 @@ class VehicleAccident(Base):
         JSON, nullable=False, default=list, server_default="[]"
     )
     letter_book_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Optional 1:1 link back to a returned damaged VehicleMovement; service-owned
+    # (no SQL FK in SQLite batch ALTER), enforced unique when non-null.
+    movement_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -1044,6 +1108,12 @@ class VehicleAccident(Base):
 
     __table_args__ = (
         Index("ix_vehicle_accidents_vehicle", "vehicle_id"),
+        Index(
+            "uq_vehicle_accidents_movement",
+            "movement_id",
+            unique=True,
+            sqlite_where=text("movement_id IS NOT NULL"),
+        ),
         CheckConstraint(
             "claim_status IS NULL OR claim_status IN "
             "('not_submitted', 'submitted', 'under_repair', 'settled')",
@@ -1143,6 +1213,160 @@ class VehicleOdometerReading(Base):
             name="ck_vehicle_odometer_has_reading",
         ),
         UniqueConstraint("vehicle_id", "month", name="uq_vehicle_odometer_month"),
+    )
+
+
+class VehicleMovement(Base):
+    """Operational vehicle check-out and return movement register.
+
+    Kept independent of ``VehicleOdometerReading`` (the monthly mileage sheet).
+    At most one row per vehicle may have ``status = 'out'``, enforced by the
+    SQLite partial unique index ``uq_vehicle_movements_open_vehicle``.
+    """
+
+    __tablename__ = "vehicle_movements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    vehicle_id: Mapped[int] = mapped_column(
+        ForeignKey("vehicles.id", ondelete="CASCADE"), nullable=False
+    )
+    employee_id: Mapped[str] = mapped_column(String(16), ForeignKey("employees.id"), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="out", server_default="out"
+    )
+    checked_out_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    checkout_odometer_km: Mapped[int] = mapped_column(Integer, nullable=False)
+    checkout_fuel_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    checkout_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checked_out_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    checked_out_by_actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    return_odometer_km: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    distance_km: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fuel_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    cleanliness: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    condition_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    damage_zones: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    return_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    returned_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    returned_by_actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    vehicle: Mapped[Vehicle] = relationship(back_populates="movements")
+    employee: Mapped[Employee] = relationship()
+    damage_photo_links: Mapped[list[VehicleMovementPhoto]] = relationship(
+        back_populates="movement",
+        cascade="all, delete-orphan",
+        order_by="VehicleMovementPhoto.id",
+    )
+    accident: Mapped[VehicleAccident | None] = relationship(
+        primaryjoin=lambda: foreign(VehicleAccident.movement_id) == VehicleMovement.id,
+        uselist=False,
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('out', 'returned')",
+            name="ck_vehicle_movements_status",
+        ),
+        CheckConstraint(
+            "checkout_odometer_km >= 0",
+            name="ck_vehicle_movements_checkout_km",
+        ),
+        CheckConstraint(
+            "return_odometer_km IS NULL OR return_odometer_km >= checkout_odometer_km",
+            name="ck_vehicle_movements_return_km",
+        ),
+        CheckConstraint(
+            "distance_km IS NULL OR distance_km = return_odometer_km - checkout_odometer_km",
+            name="ck_vehicle_movements_distance_km",
+        ),
+        CheckConstraint(
+            "returned_at IS NULL OR returned_at >= checked_out_at",
+            name="ck_vehicle_movements_return_time",
+        ),
+        CheckConstraint(
+            "checkout_fuel_level IS NULL OR checkout_fuel_level IN "
+            "('empty', 'quarter', 'half', 'three_quarters', 'full')",
+            name="ck_vehicle_movements_checkout_fuel_level",
+        ),
+        CheckConstraint(
+            "fuel_level IS NULL OR fuel_level IN "
+            "('empty', 'quarter', 'half', 'three_quarters', 'full')",
+            name="ck_vehicle_movements_fuel_level",
+        ),
+        CheckConstraint(
+            "cleanliness IS NULL OR cleanliness IN ('clean', 'acceptable', 'dirty')",
+            name="ck_vehicle_movements_cleanliness",
+        ),
+        CheckConstraint(
+            "condition_status IS NULL OR condition_status IN ('no_damage', 'damaged')",
+            name="ck_vehicle_movements_condition",
+        ),
+        CheckConstraint(
+            "(status = 'out' AND returned_at IS NULL AND return_odometer_km IS NULL "
+            "AND distance_km IS NULL AND fuel_level IS NULL AND cleanliness IS NULL "
+            "AND condition_status IS NULL) OR "
+            "(status = 'returned' AND returned_at IS NOT NULL AND return_odometer_km IS NOT NULL "
+            "AND distance_km IS NOT NULL AND fuel_level IS NOT NULL AND cleanliness IS NOT NULL "
+            "AND condition_status IS NOT NULL)",
+            name="ck_vehicle_movements_state_fields",
+        ),
+        Index(
+            "uq_vehicle_movements_open_vehicle",
+            "vehicle_id",
+            unique=True,
+            sqlite_where=text("status = 'out'"),
+        ),
+        Index(
+            "ix_vehicle_movements_vehicle_checked_out",
+            "vehicle_id",
+            "checked_out_at",
+        ),
+        Index(
+            "ix_vehicle_movements_status_checked_out",
+            "status",
+            "checked_out_at",
+        ),
+        Index("ix_vehicle_movements_employee", "employee_id"),
+    )
+
+
+class VehicleMovementPhoto(Base):
+    """Damage photograph attached to a specific returned damaged vehicle movement."""
+
+    __tablename__ = "vehicle_movement_photos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    movement_id: Mapped[int] = mapped_column(
+        ForeignKey("vehicle_movements.id", ondelete="CASCADE"), nullable=False
+    )
+    file_id: Mapped[int] = mapped_column(
+        ForeignKey("vehicle_files.id", ondelete="CASCADE"), nullable=False
+    )
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    movement: Mapped[VehicleMovement] = relationship(back_populates="damage_photo_links")
+    file: Mapped[VehicleFile] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint(
+            "movement_id",
+            "file_id",
+            name="uq_vehicle_movement_photos_movement_file",
+        ),
+        UniqueConstraint(
+            "movement_id",
+            "content_hash",
+            name="uq_vehicle_movement_photos_movement_hash",
+        ),
+        Index("ix_vehicle_movement_photos_movement", "movement_id", "id"),
+        Index("ix_vehicle_movement_photos_file", "file_id"),
     )
 
 
@@ -3990,7 +4214,7 @@ class ArmoryDecision(Base):
 
 
 class FeedbackSubmission(Base):
-    """A Feedback submission: a Submitter's Problem, Improvement or Help question (0128).
+    """A Feedback submission: a Submitter's Problem, Improvement or Help question (0132).
 
     The office server is its only home (ADR 0012). ``closure_reason`` is set
     exactly when ``status`` is ``closed``. Context columns hold only what
@@ -4052,7 +4276,7 @@ class FeedbackSubmission(Base):
 
 
 class FeedbackEvent(Base):
-    """One timeline entry on a Feedback submission (0128).
+    """One timeline entry on a Feedback submission (0132).
 
     ``submitter`` (the Submitter's words), ``reply`` (owner to Submitter, with
     an optional in-app ``link_path``), ``owner_note`` (never shown to the
@@ -4091,7 +4315,7 @@ class FeedbackEvent(Base):
 
 
 class FeedbackRelation(Base):
-    """A Related submission link (0128): symmetric, stored once as ``low_id < high_id``."""
+    """A Related submission link (0132): symmetric, stored once as ``low_id < high_id``."""
 
     __tablename__ = "feedback_relations"
 
@@ -4115,7 +4339,7 @@ class FeedbackRelation(Base):
 
 
 class FeedbackBrief(Base):
-    """An Engineering brief link (a GitHub issue) recorded on a submission (0128)."""
+    """An Engineering brief link (a GitHub issue) recorded on a submission (0132)."""
 
     __tablename__ = "feedback_briefs"
 
@@ -4195,6 +4419,9 @@ __all__ = [
     "FeedbackEvent",
     "FeedbackRelation",
     "FeedbackSubmission",
+    "FridayEntry",
+    "FridayMember",
+    "FridayRoster",
     "GeneralBookRecipient",
     "InmateViolationManualRow",
     "InmateViolationPeriod",

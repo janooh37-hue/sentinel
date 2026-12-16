@@ -17,6 +17,8 @@ from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluation,
 )
+from app.services.attendance_roster_query import attendance_case_duty
+from app.services.office_holidays import HOLIDAY_REASON
 from app.services.workforce_access_service import forbid_outside_scope
 from app.services.workforce_etag import etag_for, require_if_match
 from app.services.workforce_scope_service import WorkforceScope
@@ -123,6 +125,8 @@ def overlay(
     values = dict(automatic)
     if correction is None:
         return values
+    if values.get("reason_code") == HOLIDAY_REASON:
+        values["reason_code"] = "ATTENDANCE_ADJUSTMENT_CHANGED"
     values.update(
         {
             "presence_state": correction.replacement_presence_state,
@@ -228,12 +232,13 @@ def correct(
     case = db.get(AttendanceCase, case_id)
     if case is None:
         raise NotFoundError("ATTENDANCE_CASE_NOT_FOUND", "Attendance case was not found.")
+    duty = attendance_case_duty(db, case)
     forbid_outside_scope(
         scope,
         employee_id=case.employee_id,
-        department=case.department_snapshot,
-        duty_unit=case.duty_unit_snapshot,
-        duty_post=case.duty_post_snapshot,
+        department=duty.department,
+        duty_unit=duty.unit,
+        duty_post=duty.post,
         message="Attendance case is outside workforce scope.",
     )
     current = _active_correction(db, case_id)
@@ -288,12 +293,13 @@ def revoke(
     case = db.get(AttendanceCase, case_id)
     if case is None:
         raise NotFoundError("ATTENDANCE_CASE_NOT_FOUND", "Attendance case was not found.")
+    duty = attendance_case_duty(db, case)
     forbid_outside_scope(
         scope,
         employee_id=case.employee_id,
-        department=case.department_snapshot,
-        duty_unit=case.duty_unit_snapshot,
-        duty_post=case.duty_post_snapshot,
+        department=duty.department,
+        duty_unit=duty.unit,
+        duty_post=duty.post,
         message="Attendance case is outside workforce scope.",
     )
     correction = db.get(AttendanceAdjustment, adjustment_id)

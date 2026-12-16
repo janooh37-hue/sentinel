@@ -39,7 +39,7 @@ export function CodeRibbon({ brush, onArm, readOnly = false }: CodeRibbonProps):
     <div className="flex flex-wrap items-center gap-1.5">
       <span
         data-ts-caps
-        className="text-[0.62rem] font-semibold uppercase tracking-[0.14em] text-faint"
+        className="text-xs font-medium text-foreground"
       >
         {t('timesheet.codesLabel')}
       </span>

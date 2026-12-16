@@ -73,8 +73,9 @@ export function useInmateNationalities() {
 }
 
 /** Ended months the current caller can act on. */
-export function useInmateAwaitingClose() {
+export function useInmateAwaitingClose(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: inmateAwaitingCloseKey,
     queryFn: () => api.getInmateRegisterAwaitingClose(),
     staleTime: 60_000,

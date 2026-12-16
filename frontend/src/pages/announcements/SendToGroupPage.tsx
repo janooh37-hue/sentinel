@@ -78,12 +78,12 @@ export function SendToGroupPage(): React.JSX.Element {
 
   // Attachment
   const [attachMode, setAttachMode] = useState<AttachMode>('none')
-  const [bookId, setBookId] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const [hasFile, setHasFile] = useState(false)
   const [fileName, setFileName] = useState<string | null>(null)
   const [fileSize, setFileSize] = useState<number | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const pickerTrigger = useRef<HTMLButtonElement>(null)
   const [pickedBook, setPickedBook] = useState<PickedBook | null>(null)
 
   // Confirmation dialog
@@ -112,14 +112,14 @@ export function SendToGroupPage(): React.JSX.Element {
   const hasRecipient = hasGroup || hasDirect
   const hasContent =
     message.trim().length > 0 ||
-    (attachMode === 'book' && bookId.trim().length > 0) ||
+    (attachMode === 'book' && pickedBook !== null) ||
     (attachMode === 'upload' && hasFile)
   const canSubmit = isConnected && hasRecipient && hasContent
 
   const unfulfilled: UnfulfilledAttachment =
     attachMode === 'upload' && !hasFile
       ? 'upload'
-      : attachMode === 'book' && !bookId.trim()
+      : attachMode === 'book' && !pickedBook
         ? 'book'
         : null
 
@@ -143,8 +143,9 @@ export function SendToGroupPage(): React.JSX.Element {
       for (const n of applied.numbers) {
         form.append('mentions', n)
       }
-      if (attachMode === 'book' && bookId.trim()) {
-        form.append('book_id', bookId.trim())
+      if (attachMode === 'book' && pickedBook) {
+        form.append('book_id', String(pickedBook.id))
+        form.append('expected_document_id', String(pickedBook.documentId))
       }
       if (attachMode === 'upload' && fileRef.current?.files?.[0]) {
         form.append('file', fileRef.current.files[0])
@@ -155,7 +156,13 @@ export function SendToGroupPage(): React.JSX.Element {
       setResult(data)
       toast.success(t('sendToGroup.sendComplete'), { id: toastId })
     },
-    onError: (_err, _vars, toastId) => {
+    onError: (error, _vars, toastId) => {
+      if ('status' in error && error.status === 409 && attachMode === 'book') {
+        setPickedBook(null)
+        void qc.invalidateQueries({ queryKey: ['announce-record-picker'] })
+        toast.error(t('sendToGroup.recordChanged'), { id: toastId })
+        return
+      }
       toast.error(t('sendToGroup.sendError'), { id: toastId })
     },
   })
@@ -285,9 +292,9 @@ export function SendToGroupPage(): React.JSX.Element {
 
       {/* ── Connected status row (admin only) ── */}
       {isConnected && isAdmin && (
-        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface/60 px-4 py-3">
-          <span className="inline-flex items-center gap-2 text-[0.85em] font-semibold text-green-700 dark:text-green-400">
-            <span className="h-2 w-2 rounded-full bg-green-500" aria-hidden />
+        <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-hairline pb-3">
+          <span className="inline-flex items-center gap-2 text-sm font-medium text-success">
+            <span className="h-2 w-2 rounded-full bg-success" aria-hidden />
             {t('sendToGroup.connectedTitle')}
           </span>
           <div className="ms-auto flex items-center gap-2">
@@ -315,11 +322,11 @@ export function SendToGroupPage(): React.JSX.Element {
       {showBanner && (
         <div
           role="alert"
-          className="mb-6 flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+          className="mb-4 flex flex-col gap-3 rounded-lg bg-warning-soft px-4 py-4 text-foreground"
         >
           <div className="flex items-start gap-3">
             <AlertTriangle
-              className="mt-0.5 h-5 w-5 shrink-0 text-amber-500"
+              className="mt-0.5 h-5 w-5 shrink-0 text-warning"
               aria-hidden
             />
             <div className="space-y-1">
@@ -329,7 +336,7 @@ export function SendToGroupPage(): React.JSX.Element {
               <p className="text-[0.85em]" dir="auto">
                 {t(bannerMessageKey())}
               </p>
-              <p className="text-[0.82em] text-amber-700 dark:text-amber-300" dir="auto">
+              <p className="text-sm text-foreground" dir="auto">
                 {t('sendToGroup.blockedGroupsHint')}
               </p>
             </div>
@@ -341,14 +348,14 @@ export function SendToGroupPage(): React.JSX.Element {
               {isAdmin ? (
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-[0.82em] font-semibold text-white hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover pointer-coarse:min-h-11"
                   onClick={() => setQrOpen(true)}
                 >
                   <MessageCircle className="h-3.5 w-3.5" aria-hidden />
                   {t('sendToGroup.reconnect')}
                 </button>
               ) : (
-                <p className="text-[0.82em] text-amber-700 dark:text-amber-300" dir="auto">
+                <p className="text-sm text-foreground" dir="auto">
                   {t('sendToGroup.askAdmin')}
                 </p>
               )}
@@ -359,15 +366,14 @@ export function SendToGroupPage(): React.JSX.Element {
 
       <form onSubmit={handleSubmit}>
         <div
-          className={`grid items-start gap-4 transition-[grid-template-columns] duration-500 motion-reduce:transition-none max-lg:[grid-template-columns:1fr] ${
+          className={`grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(260px,300px)_minmax(0,1fr)] ${
             view === 'extended'
-              ? '[grid-template-columns:minmax(280px,340px)_1fr_0px]'
-              : '[grid-template-columns:minmax(280px,340px)_1fr_320px]'
+              ? ''
+              : 'xl:grid-cols-[minmax(280px,320px)_minmax(0,1fr)_320px]'
           }`}
         >
-          {/* ── Column 1: Recipients rail + reach meter ── */}
-          <aside className="min-w-0 space-y-4">
-            <div className="rounded-xl border border-border bg-surface/60 p-4">
+          <aside className="min-w-0 divide-y divide-hairline rounded-lg border border-hairline bg-surface">
+            <div className="p-4">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <p className="text-[0.9em] font-semibold text-foreground">
                   {t('sendToGroup.recipients')}
@@ -414,25 +420,19 @@ export function SendToGroupPage(): React.JSX.Element {
                     </span>
                   </label>
 
-                  <ul className="space-y-1.5">
+                  <ul className="max-h-[min(36dvh,22rem)] divide-y divide-hairline overflow-y-auto">
                     {filteredGroups.map((g) => {
                       const checked = selectedIds.has(g.id)
                       return (
                         <li key={g.id}>
-                          <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-surface px-2.5 py-2 hover:bg-surface-tinted">
+                          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 px-2.5 py-2 hover:bg-surface-tinted has-checked:bg-primary-soft">
                             <input
                               type="checkbox"
                               checked={checked}
                               onChange={() => toggleGroup(g.id)}
                               className="h-4 w-4 accent-primary"
                             />
-                            <span
-                              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#25d366] to-[#128c4b] text-[0.72em] font-bold text-white"
-                              aria-hidden
-                            >
-                              {g.name.slice(0, 2).toUpperCase()}
-                            </span>
-                            <span className="truncate text-[0.85em] text-foreground" dir="auto">
+                            <span className="min-w-0 text-sm text-foreground [overflow-wrap:anywhere]" dir="auto">
                               {g.name}
                             </span>
                           </label>
@@ -450,41 +450,25 @@ export function SendToGroupPage(): React.JSX.Element {
               onRemove={(id) => setDirectEmps((prev) => prev.filter((p) => p.id !== id))}
             />
 
-            {/* Reach meter — selected-groups + direct-employee counts */}
-            <div className="rounded-xl bg-gradient-to-br from-primary to-primary-hover p-4 text-primary-foreground">
-              <div className="flex items-center gap-4">
-                <div>
-                  <div className="text-[2.2em] font-bold leading-none">{selectedIds.size}</div>
-                  <div className="mt-1 text-[0.8em] opacity-90">
-                    {t('sendToGroup.reach.groups', { count: selectedIds.size })}
-                  </div>
-                </div>
-                <div className="h-8 w-px bg-white/20" aria-hidden />
-                <div>
-                  <div className="text-[2.2em] font-bold leading-none">{directEmps.length}</div>
-                  <div className="mt-1 text-[0.8em] opacity-90">{t('sendToGroup.direct.reach')}</div>
-                </div>
-              </div>
-            </div>
           </aside>
 
           {/* ── Column 2: Composer ── */}
-          <div className="min-w-0 rounded-xl border border-border bg-surface/60 p-4">
+          <div className="min-w-0 rounded-lg border border-hairline bg-surface p-4 sm:p-5">
             {/* Header: message label + Normal/Extended view switch */}
-            <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[0.9em] font-semibold text-foreground">
                 {t('sendToGroup.message')}
               </p>
-              <div className="inline-flex rounded-full border border-border bg-surface p-0.5">
+              <div className="inline-flex rounded-md bg-surface-tinted p-1">
                 {(['normal', 'extended'] as const).map((v) => (
                   <button
                     key={v}
                     type="button"
                     aria-pressed={view === v}
                     onClick={() => setView(v)}
-                    className={`rounded-full px-2.5 py-1 text-[0.78em] font-semibold transition-colors motion-reduce:transition-none ${
+                    className={`rounded px-2.5 py-1.5 text-xs font-semibold transition-colors pointer-coarse:min-h-11 motion-reduce:transition-none ${
                       view === v
-                        ? 'bg-primary text-primary-foreground'
+                        ? 'bg-surface text-primary'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -564,15 +548,13 @@ export function SendToGroupPage(): React.JSX.Element {
             <EmployeeMentionField onInsert={insertMention} />
 
             {/* Attachment section */}
-            <section className="mt-4">
-              <p className="mb-2 text-[0.9em] font-semibold text-foreground">
-                {t('sendToGroup.attachment')}
-              </p>
-              <div className="flex flex-wrap gap-4">
+            <fieldset className="mt-4 min-w-0">
+              <legend className="mb-2 text-sm font-semibold text-foreground">{t('sendToGroup.attachment')}</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
                 {(['none', 'book', 'upload'] as const).map((mode) => (
                   <label
                     key={mode}
-                    className="flex cursor-pointer items-center gap-2 text-[0.88em] text-foreground"
+                    className="flex cursor-pointer items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11"
                   >
                     <input
                       type="radio"
@@ -597,8 +579,8 @@ export function SendToGroupPage(): React.JSX.Element {
               {attachMode === 'book' && (
                 <div className="mt-3">
                   {pickedBook ? (
-                    <div className="flex items-center gap-3 rounded-md border border-border bg-surface/60 px-3 py-2">
-                      <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-3 rounded-md bg-surface-tinted px-3 py-2">
+                      <div className="min-w-0 flex-[1_1_10rem]">
                         <p className="truncate text-[0.85em] font-medium text-foreground" dir="auto">
                           {pickedBook.ref}
                         </p>
@@ -609,6 +591,7 @@ export function SendToGroupPage(): React.JSX.Element {
                       <div className="ms-auto flex gap-2">
                         <button
                           type="button"
+                          ref={pickerTrigger}
                           onClick={() => setPickerOpen(true)}
                           className="rounded-md border border-border px-3 py-1.5 text-[0.8em] font-medium text-foreground hover:bg-surface-tinted"
                         >
@@ -618,7 +601,6 @@ export function SendToGroupPage(): React.JSX.Element {
                           type="button"
                           onClick={() => {
                             setPickedBook(null)
-                            setBookId('')
                           }}
                           className="rounded-md border border-accent/40 px-3 py-1.5 text-[0.8em] font-medium text-accent hover:bg-accent/10"
                         >
@@ -648,10 +630,14 @@ export function SendToGroupPage(): React.JSX.Element {
                   onClear={handleFileClear}
                 />
               )}
-            </section>
+            </fieldset>
 
-            {/* Confirm + submit */}
-            <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-4">
+            {/* Keep the actual audience next to the action, even on phones. */}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
+              <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium tabular-nums">
+                <span>{t('sendToGroup.reach.groups', { count: selectedIds.size })}</span>
+                <span>{t('sendToGroup.confirmSend.directPill', { count: directEmps.length })}</span>
+              </div>
               <button
                 type="submit"
                 disabled={!canSubmit || sendMut.isPending}
@@ -659,11 +645,6 @@ export function SendToGroupPage(): React.JSX.Element {
               >
                 {sendMut.isPending ? t('sendToGroup.sending') : t('sendToGroup.send')}
               </button>
-              {selectedIds.size > 0 && (
-                <span className="text-[0.82em] text-muted-foreground">
-                  {t('sendToGroup.confirm', { count: selectedIds.size })}
-                </span>
-              )}
             </div>
 
             {/* Validation hints */}
@@ -692,15 +673,15 @@ export function SendToGroupPage(): React.JSX.Element {
             data-testid="phone-column"
             className={`min-w-0 overflow-hidden transition-all duration-400 motion-reduce:transition-none ${
               view === 'extended'
-                ? 'pointer-events-none translate-x-4 opacity-0 rtl:-translate-x-4 max-lg:hidden'
-                : ''
+                ? 'pointer-events-none hidden'
+                : 'lg:col-start-2 xl:col-start-3'
             }`}
           >
             {/* Pill centered above the phone; long hint tucked below it —
                 matches the approved mockup instead of a cramped inline row. */}
             <div className="mb-2.5 flex justify-center">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-green-500/10 px-2.5 py-1 text-[0.72em] font-semibold text-green-700 dark:text-green-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-green-500" aria-hidden />
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
                 {t('sendToGroup.preview.live')}
               </span>
             </div>
@@ -722,10 +703,10 @@ export function SendToGroupPage(): React.JSX.Element {
 
       <RecordAnnouncePicker
         open={pickerOpen}
+        returnFocusRef={pickerTrigger}
         onClose={() => setPickerOpen(false)}
         onPick={(b) => {
           setPickedBook(b)
-          setBookId(String(b.id))
           setPickerOpen(false)
         }}
       />

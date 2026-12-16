@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -105,6 +105,14 @@ describe('Material Request paper language tab', () => {
       __attachments: expect.anything(),
     })
     expect(saveDraft).toHaveBeenCalledWith(EN, expect.objectContaining({ motivation: 'Stock' }))
+  })
+
+  it('keeps the current paper when the interface language changes mid-form', async () => {
+    renderServices('/services/material_request')
+    await screen.findByRole('tab', { name: 'English' })
+    await act(async () => { await i18n.changeLanguage('ar') })
+    expect(screen.getByRole('tab', { name: 'English' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/services\/material_request$/)
   })
 
   it('keeps the English paper in the Arabic UI when the link asks for it', async () => {

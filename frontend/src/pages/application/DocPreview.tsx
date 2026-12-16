@@ -59,13 +59,12 @@ export function DocPreview({ documents }: DocPreviewProps): React.JSX.Element {
   return (
     <div className="flex h-full flex-col">
       {/* Header row: ref + doc info + optional pill */}
-      <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="font-mono">{doc.ref_number}</span>
-        <span className="text-border">·</span>
-        <span>doc #{doc.document_id}</span>
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <bdi dir="ltr" className="break-all font-mono">{doc.ref_number}</bdi>
+        <span>{t('application.documentId')} <bdi dir="ltr">#{doc.document_id}</bdi></span>
         {doc.role === 'companion' && (
           <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-            companion
+            {t('application.companion')}
           </span>
         )}
 
@@ -76,18 +75,18 @@ export function DocPreview({ documents }: DocPreviewProps): React.JSX.Element {
               onClick={prev}
               disabled={index === 0}
               aria-label={t('application.prevDoc')}
-              className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+              className="grid size-11 place-items-center rounded hover:bg-surface-tinted disabled:opacity-40"
             >
               <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" />
             </button>
-            <span className="select-none px-1 font-mono text-xs">
+            <span dir="ltr" className="select-none px-1 font-mono text-xs">
               {index + 1} / {documents.length}
             </span>
             <button
               onClick={next}
               disabled={index === documents.length - 1}
               aria-label={t('application.nextDoc')}
-              className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+              className="grid size-11 place-items-center rounded hover:bg-surface-tinted disabled:opacity-40"
             >
               <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
             </button>

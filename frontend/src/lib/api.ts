@@ -17,7 +17,6 @@ import i18n from 'i18next'
 
 import type { components, paths } from './api.types'
 import type { ExtractedFieldOut } from './extraction'
-import type { LockLayout } from './useLockState'
 // Employee-file statements (Activity statement view, Activity / Attendance prints).
 export type ActivityStatement = components['schemas']['ActivityStatementRead']
 export type ActivityStatementItem = components['schemas']['ActivityStatementItemRead']
@@ -41,6 +40,9 @@ export type CompletenessSummaryOut = components['schemas']['CompletenessSummaryO
 export type AttendanceDayRow = components['schemas']['AttendanceDayRowRead']
 export type AttendanceDayPage = components['schemas']['CursorPage_AttendanceDayRowRead_']
 export type EmployeeAttendanceRange = components['schemas']['EmployeeAttendanceRangeRead']
+export type OfficeHolidayCalendarRead = components['schemas']['OfficeHolidayCalendarRead']
+export type OfficeHolidayCalendarWrite = components['schemas']['OfficeHolidayCalendarWrite']
+export type OfficeHolidayEntry = components['schemas']['OfficeHolidayEntry']
 export type EmployeeAttendanceDay = components['schemas']['EmployeeAttendanceDayRead']
 export type CompanyStats = components['schemas']['CompanyStatsRead']
 export type CompanyStatsRow = components['schemas']['CompanyStatsRow']
@@ -358,6 +360,15 @@ export type VehicleMaintenanceRead = components['schemas']['VehicleMaintenanceRe
 export type VehicleMaintenanceRequestCreate = components['schemas']['VehicleMaintenanceRequestCreate']
 export type VehicleMaintenanceRequestRead = components['schemas']['VehicleMaintenanceRequestRead']
 export type VehicleMaintenanceRequestResult = components['schemas']['VehicleMaintenanceRequestResult']
+export type VehicleMovementCheckOutCreate = components['schemas']['VehicleMovementCheckOutCreate']
+export type VehicleMovementReturnCreate = components['schemas']['VehicleMovementReturnCreate']
+export type VehicleMovementRead = components['schemas']['VehicleMovementRead']
+export type VehicleAvailabilityStatus = NonNullable<VehicleListItem['availability_status']>
+export type VehicleMovementStatus = VehicleMovementRead['status']
+export type VehicleFuelLevel = NonNullable<VehicleMovementRead['fuel_level']>
+export type VehicleCleanliness = NonNullable<VehicleMovementRead['cleanliness']>
+export type VehicleConditionStatus = NonNullable<VehicleMovementRead['condition_status']>
+export type VehicleDamageZone = NonNullable<VehicleMovementRead['damage_zones']>[number]
 export type OdometerMonthRead = components['schemas']['OdometerMonthRead']
 export type OdometerRowRead = components['schemas']['OdometerRowRead']
 export type OdometerUpsert = components['schemas']['OdometerUpsert']
@@ -1271,6 +1282,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   ACCOUNT_DISABLED: 'auth.errDisabled',
   ACCOUNT_LOCKED: 'auth.errLocked',
   DOCX_LOCKED_AFTER_SIGNING: 'errors.forbidden.docxLockedAfterSigning',
+  TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   SECRET_CLEARANCE_REQUIRED: 'errors.forbidden.secretClearance',
   RECORD_TYPE_FORBIDDEN: 'errors.forbidden.recordType',
   INCLUDED_PAPERS_CREATOR_ONLY: 'errors.forbidden.includedPapersCreatorOnly',
@@ -1383,10 +1395,11 @@ async function unwrap<T>(res: Response): Promise<T> {
   return parsed as T
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   // `same-origin` carries the httpOnly `gssg_session` cookie through the Vite
   // proxy (dev) and the pywebview origin (packaged) so auth survives requests.
   const init: RequestInit = { method, cache: 'no-store', credentials: 'same-origin' }
+  if (signal) init.signal = signal
   if (body !== undefined) {
     init.headers = { 'content-type': 'application/json' }
     init.body = JSON.stringify(body)
@@ -1534,8 +1547,8 @@ function filenameFrom(header: string | null): string | null {
  * to be saved with its own name, and the name lives in `content-disposition` —
  * readable here only because the request is same-origin.
  */
-async function fetchAttachmentResponse(path: string): Promise<Response> {
-  const res = await fetch(`${BASE}${path}`, { cache: 'no-store', credentials: 'same-origin' })
+async function fetchAttachmentResponse(path: string, options?: RequestInit): Promise<Response> {
+  const res = await fetch(`${BASE}${path}`, { ...options, cache: 'no-store', credentials: 'same-origin' })
   if (!res.ok) {
     // An error body is the usual JSON envelope, not a workbook.
     const text = await res.text().catch(() => '')
@@ -1564,6 +1577,21 @@ async function readAttachment(res: Response, fallbackName: string): Promise<Down
 
 async function fetchAttachment(path: string, fallbackName: string): Promise<DownloadedFile> {
   return readAttachment(await fetchAttachmentResponse(path), fallbackName)
+}
+
+/** Binary response with the same authenticated transport and error envelope as JSON requests. */
+export async function requestFile(
+  path: string,
+  fallbackName: string,
+  { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+): Promise<DownloadedFile> {
+  const response = await fetchAttachmentResponse(path, body === undefined ? { signal } : {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  return readAttachment(response, fallbackName)
 }
 
 export interface ListEmployeesParams {
@@ -1653,6 +1681,15 @@ export const api = {
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance${qs({ ...params })}`,
     ),
+  getOfficeHolidayCalendar: (year: number) =>
+    requestVersioned<OfficeHolidayCalendarRead>('GET', `/workforce/office-holidays/${year}`),
+  updateOfficeHolidayCalendar: async (year: number, etag: string, payload: OfficeHolidayCalendarWrite) =>
+    requestVersioned<OfficeHolidayCalendarRead>(
+      'PUT',
+      `/workforce/office-holidays/${year}`,
+      payload,
+      requireEtag(etag),
+    ),
   getWorkforceIntegrationStatus: () =>
     request<WorkforceIntegrationStatus>('GET', '/workforce/integration/status'),
   getWorkforceAccess: () => request<WorkforceAccess>('GET', '/workforce/access/me'),
@@ -1671,7 +1708,7 @@ export const api = {
     request<MyDocumentActivity>('GET', '/documents/activity/me'),
   getWorkforceCoverage: (params: WorkforceCoverageParams) =>
     request<WorkforceCoveragePage>('GET', `/workforce/dashboard/coverage${qs({ ...params })}`),
-  getEmployeeAttendanceHistory: (employeeId: string, params: EmployeeAttendanceParams) =>
+  getEmployeeAttendanceHistory: (employeeId: string, params: EmployeeAttendanceParams & { detail?: boolean }) =>
     request<EmployeeAttendanceHistory>(
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance/history${qs({ ...params })}`,
@@ -1759,7 +1796,7 @@ export const api = {
     include_deleted?: boolean
     limit?: number
     offset?: number
-  } = {}) => request<LeaveListResponse>('GET', `/leaves${qs({ ...params })}`),
+  } = {}, signal?: AbortSignal) => request<LeaveListResponse>('GET', `/leaves${qs({ ...params })}`, undefined, signal),
   getLeaveAwaitingReturnCount: () =>
     request<LeaveAwaitingReturnCount>('GET', '/leaves/awaiting-return/count'),
   getLeave: (id: number) => request<LeaveRead>('GET', `/leaves/${id}`),
@@ -2097,6 +2134,28 @@ export const api = {
     request<VehicleMaintenanceRead>('POST', '/vehicles/maintenance', body),
   deleteVehicleMaintenance: (vehicleId: number, maintenanceId: number) =>
     request<void>('DELETE', `/vehicles/${vehicleId}/maintenance/${maintenanceId}`),
+  listVehicleMovements: (
+    params: { status?: 'all' | 'out' | 'returned'; vehicle_id?: number; q?: string } = {},
+  ) => request<VehicleMovementRead[]>('GET', `/vehicles/movements${qs({ ...params })}`),
+  getVehicleMovement: (movementId: number) =>
+    request<VehicleMovementRead>('GET', `/vehicles/movements/${movementId}`),
+  listSingleVehicleMovements: (vehicleId: number) =>
+    request<VehicleMovementRead[]>('GET', `/vehicles/${vehicleId}/movements`),
+  checkoutVehicle: (body: VehicleMovementCheckOutCreate) =>
+    request<VehicleMovementRead>('POST', '/vehicles/movements/checkout', body),
+  returnVehicleMovement: (movementId: number, body: VehicleMovementReturnCreate) =>
+    request<VehicleMovementRead>('POST', `/vehicles/movements/${movementId}/return`, body),
+  uploadVehicleMovementPhoto: (
+    movementId: number,
+    file: File,
+    options: { label_ar?: string; label_en?: string } = {},
+  ) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (options.label_ar !== undefined) form.append('label_ar', options.label_ar)
+    if (options.label_en !== undefined) form.append('label_en', options.label_en)
+    return multipart<VehicleFileRead>(`/vehicles/movements/${movementId}/photos`, form)
+  },
   // --- assets: store ---
   listStoreCategories: () => request<StoreCategoryRead[]>('GET', '/store/categories'),
   createStoreCategory: (body: StoreCategoryCreate) =>
@@ -3274,10 +3333,6 @@ export const api = {
   updateLockTimer: (idleLockSeconds: number) =>
     request<SessionUser>('PATCH', '/auth/me/lock-timer', {
       idle_lock_seconds: idleLockSeconds,
-    }),
-  updateLockLayout: (lockLayout: LockLayout) =>
-    request<SessionUser>('PATCH', '/auth/me/lock-layout', {
-      lock_layout: lockLayout,
     }),
   listAuthUsers: () => request<AdminUserRead[]>('GET', '/auth/users'),
   /** Admin-issued account. Response carries a one-time temporary password —

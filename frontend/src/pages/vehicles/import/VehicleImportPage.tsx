@@ -263,7 +263,7 @@ export function VehicleImportPage(): React.JSX.Element {
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
       <ImportPageHeader
         step={step}
-        showReset={Boolean(inspection && !result)}
+        busy={previewMutation.isPending || scanMutation.isPending || confirmMutation.isPending}
         onReset={reset}
       />
 

@@ -1,4 +1,4 @@
-"""Migration 0128 creates the App feedback tables exactly as the models declare them."""
+"""Migration 0132 creates the App feedback tables exactly as the models declare them."""
 
 from pathlib import Path
 
@@ -10,8 +10,8 @@ from sqlalchemy.engine import Engine
 from app.db.base import Base
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = "0128_feedback"
-PARENT = "0127_drop_timesheet_stat_fillers"
+REVISION = "0132_feedback"
+PARENT = "0131_vehicle_movement_evidence"
 TABLES = ("feedback_submissions", "feedback_events", "feedback_relations", "feedback_briefs")
 
 

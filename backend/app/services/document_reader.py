@@ -4,7 +4,12 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
-from app.core.extraction import ocr
+from PIL import Image
+
+from app.core.extraction import ocr, passport_scan
+from app.core.extraction.classifier import classify
+from app.core.extraction.passport_mrz import validated_td3_texts
+from app.core.extraction.types import DocType
 from app.core.qr import Decoded
 
 TextSource = Literal["pdf_text", "ocr", "unavailable"]
@@ -46,19 +51,28 @@ def read_document(raw: bytes) -> DocumentRead:
                     codes=codes,
                 )
         pages: list[OcrPageEvidence] = []
+        strips: set[str] = set()
+
+        def read_page(index: int, image: Image.Image) -> None:
+            result = ocr.extract_text(image)
+            pages.append(OcrPageEvidence(index, result.text, result.confidence, result.language))
+            if qr_refs or codes or index >= passport_scan.MAX_PAGES or len(strips) > 1:
+                return
+            kind, _, _ = classify(result.text)
+            if kind not in (DocType.UNKNOWN, DocType.PASSPORT):
+                return
+            pairs = set(validated_td3_texts(result.text))
+            strips.update(pairs or passport_scan.read_passport_strips(image))
+
         try:
             if raw.startswith(b"%PDF"):
                 with closing(ocr.pdf_to_images(raw)) as images:
                     for index, image in enumerate(images):
                         with closing(image):
-                            result = ocr.extract_text(image)
-                        pages.append(
-                            OcrPageEvidence(index, result.text, result.confidence, result.language)
-                        )
+                            read_page(index, image)
             else:
                 with closing(ocr.load_image(raw)) as image:
-                    result = ocr.extract_text(image)
-                pages.append(OcrPageEvidence(0, result.text, result.confidence, result.language))
+                    read_page(0, image)
         except ocr.OcrUnavailableError as exc:
             return DocumentRead(
                 text="",
@@ -67,8 +81,15 @@ def read_document(raw: bytes) -> DocumentRead:
                 codes=codes,
                 unavailable_reason=str(exc),
             )
+        text = "\n".join(page.text for page in pages)
+        # Keep literal page evidence. Only supplement an unambiguous passport;
+        # a different document type in the packet must keep its existing route.
+        if len(strips) == 1 and len(pages) <= passport_scan.MAX_PAGES:
+            pair = strips.pop()
+            if pair not in text and classify(text)[0] in (DocType.UNKNOWN, DocType.PASSPORT):
+                text = f"{text}\n{pair}"
         return DocumentRead(
-            text="\n".join(page.text for page in pages),
+            text=text,
             text_source="ocr",
             qr_refs=qr_refs,
             codes=codes,

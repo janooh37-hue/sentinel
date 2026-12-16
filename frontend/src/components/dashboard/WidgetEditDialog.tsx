@@ -148,7 +148,7 @@ function DialogBody<T extends string>({
   }
 
   return (
-    <Dialog.Content className="modal-centered fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-surface p-6 shadow-xl focus:outline-none">
+    <Dialog.Content className="modal-centered fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[calc(100%-1rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-lg bg-surface p-4 shadow-xl focus:outline-none sm:p-5">
       <div className="mb-4 border-b border-hairline pb-4">
         <Dialog.Title className="text-[1.05em] font-semibold tracking-tight text-foreground">
           {title}
@@ -169,13 +169,13 @@ function DialogBody<T extends string>({
         )}
       </div>
 
-      <ul className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
+      <ul className="min-h-24 divide-y overflow-y-auto px-1">
         {draft.map((item, index) => (
           <li
             key={item.id}
-            className="flex items-center gap-2.5 rounded-lg border border-hairline bg-surface-raised px-3 py-2.5"
+            className="flex items-center gap-1 py-1"
           >
-            <span className="flex-1 text-[0.9em] font-medium text-foreground">
+            <span className="min-w-0 flex-1 text-[0.9em] font-medium text-foreground [overflow-wrap:anywhere]">
               {labels[item.id]}
             </span>
 
@@ -185,7 +185,7 @@ function DialogBody<T extends string>({
                 onClick={() => move(index, -1)}
                 disabled={index === 0}
                 aria-label={t('dashboard.editWidgets.moveUp')}
-                className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
+                className="grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronUp className="h-4 w-4" strokeWidth={1.8} />
               </button>
@@ -194,7 +194,7 @@ function DialogBody<T extends string>({
                 onClick={() => move(index, 1)}
                 disabled={index === draft.length - 1}
                 aria-label={t('dashboard.editWidgets.moveDown')}
-                className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
+                className="grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronDown className="h-4 w-4" strokeWidth={1.8} />
               </button>
@@ -215,7 +215,7 @@ function DialogBody<T extends string>({
         ))}
       </ul>
 
-      <div className="mt-5 flex items-center justify-between border-t border-hairline pt-4">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
         <button
           type="button"
           onClick={handleReset}
@@ -276,23 +276,16 @@ function VisibilitySwitch({
       aria-label={ariaLabel}
       onClick={onChange}
       disabled={disabled}
-      className={
-        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ' +
-        (checked
-          ? 'border-primary bg-primary'
-          : 'border-hairline bg-surface-tinted')
-      }
+      className="inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-surface-tinted disabled:cursor-not-allowed disabled:opacity-50"
     >
       <span
         aria-hidden
-        className={
-          // Thumb is absolutely anchored to the leading ("start") edge so the
-          // hand-tuned translate offsets work identically in LTR and RTL —
-          // we mirror the X sign in RTL via the `rtl:` variant.
-          'absolute start-[2px] inline-block h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform ' +
-          (checked ? 'translate-x-4 rtl:-translate-x-4' : 'translate-x-0')
-        }
-      />
+        className={`relative inline-flex h-5 w-9 items-center rounded-full border transition-colors ${checked ? 'bg-primary' : 'bg-surface-tinted'}`}
+      >
+        <span className={`absolute start-[2px] size-3.5 rounded-full motion-safe:transition-transform ${
+          checked ? 'translate-x-4 bg-primary-foreground rtl:-translate-x-4' : 'bg-muted-foreground'
+        }`} />
+      </span>
     </button>
   )
 }

@@ -29,6 +29,7 @@ vi.mock('@/lib/api', async (orig) => {
       getBook: vi.fn(),
       getBookThread: vi.fn().mockResolvedValue([]),
       signBook: vi.fn(),
+      decideBook: vi.fn(),
       getBookVersionFields: vi.fn().mockResolvedValue({ fields: {} }),
       getEmployee: vi.fn().mockResolvedValue({ name_en: 'SAEED ALYAHYAEE', name_ar: 'سعيد' }),
       listBookAnnotations: vi.fn().mockResolvedValue([]),
@@ -81,6 +82,8 @@ function pendingFixture(overrides: Record<string, unknown> = {}): unknown {
     created_at: '2026-08-01T09:00:00Z',
     access_scope: 'full',
     can_write: true,
+    can_sign: (overrides.approval_state ?? 'pending') === 'pending',
+    can_review: false,
     approval_steps: [
       { id: 1, step_order: 1, stage_label: 'Manager', assignee_user_id: 7, state: 'pending', note: null, decided_at: null, kind: 'approver' },
     ],
@@ -150,5 +153,34 @@ describe('BookRecordPage — unified sign confirmation (mobile)', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Branch Manager notes/ }), 'Branch consent')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
     await waitFor(() => expect(api.signBook).toHaveBeenCalledExactlyOnceWith(48, 5, 'Branch consent'))
+  })
+
+  it('closes the inline Return form and drops its reason when another signable revision lands', async () => {
+    const qc = makeQc()
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
+    renderRecord(qc)
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Return for changes' }))[0]!)
+    await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), 'Missing dates')
+
+    const v2 = { id: 6, version_no: 2, status: 'pending', template_id: 'General Book', document_id: 901, created_at: '2026-08-02T09:00:00Z', approval_steps: [{ id: 2, step_order: 1, stage_label: 'Manager', assignee_user_id: 7, state: 'pending', note: null, kind: 'approver' }] }
+    qc.setQueryData(['books', 'detail', 48, null], pendingFixture({ versions: [v2] }))
+
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument())
+    expect(api.decideBook).not.toHaveBeenCalled()
+  })
+
+  it('offers neither the inline nor the dock sign control when the server grants no decision', async () => {
+    // v1 is the last revision this reader can see and its step still looks
+    // pending; a newer revision it cannot read supersedes it.
+    vi.mocked(api.getBook).mockResolvedValue(pendingFixture({
+      access_scope: 'assigned_revision',
+      can_write: false,
+      can_sign: false,
+      selected_version_id: 5,
+    }) as never)
+    renderRecord(makeQc())
+    expect(await screen.findByText('Test book subject')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
   })
 })

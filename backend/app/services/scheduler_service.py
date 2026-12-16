@@ -49,6 +49,8 @@ from app.services import (
     digest_service,
     email_service,
     employee_service,
+    friday_attendance,
+    holiday_announcements,
     notification_service,
     notify_dispatch,
     openwa_client,
@@ -237,6 +239,24 @@ def _materialize_scheduled_cases(
                 evaluation_start_at=configuration.evaluation_start_at,
             )
         created += len(cases)
+        if commit_each:
+            session.commit()
+    # Friday duty is issued as a dated override and may not have any crew
+    # membership. Wait for its start so a pre-shift revision cannot leave a
+    # stale case or move evidence to another employee.
+    for case in friday_attendance.materialize_started_fridays(
+        session,
+        now=now,
+        evaluation_start_at=configuration.evaluation_start_at,
+        retain_since=now - timedelta(days=configuration.attendance_retention_days),
+    ):
+        attendance_evaluation_service.evaluate_case(
+            session,
+            case.id,
+            evaluated_at=now,
+            evaluation_start_at=configuration.evaluation_start_at,
+        )
+        created += 1
         if commit_each:
             session.commit()
     return created
@@ -1087,6 +1107,14 @@ def start() -> None:
                 replace_existing=True,
             )
             log.info("scheduler: workforce leave excusal reconciliation once at start")
+            if not get_settings().dev_mode:
+                _scheduler.add_job(
+                    holiday_announcements.refresh_scheduled,
+                    trigger=IntervalTrigger(hours=12),
+                    next_run_time=datetime.now(UTC),
+                    id="workforce-uae-holiday-news",
+                    replace_existing=True,
+                )
             _scheduler.add_job(
                 _run_scan_drain,
                 trigger=IntervalTrigger(minutes=_SCAN_DRAIN_INTERVAL_MINUTES),

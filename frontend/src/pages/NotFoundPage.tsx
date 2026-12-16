@@ -4,13 +4,15 @@
  */
 import { SearchX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import { useCapabilities } from '@/lib/useCapabilities'
 
 export function NotFoundPage(): React.JSX.Element {
   const { t } = useTranslation()
   const { has } = useCapabilities()
+  const { pathname } = useLocation()
+  const directory = pathname.startsWith('/employees/') && has('employees.view')
   return (
     <div className="flex flex-1 items-center justify-center p-4 sm:p-8">
       <div className="flex max-w-sm flex-col items-center gap-4 rounded-2xl border border-hairline bg-surface p-4 text-center shadow-sm sm:p-8">
@@ -19,12 +21,12 @@ export function NotFoundPage(): React.JSX.Element {
         <p className="text-sm text-muted-foreground">{t('notFound.body')}</p>
         <div className="flex flex-wrap justify-center gap-2">
           <Link
-            to="/"
+            to={directory ? '/employees' : '/'}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {t('nav.dashboard')}
+            {t(directory ? 'employees.sectionTabs.directory' : 'nav.dashboard')}
           </Link>
-          {has('documents.generate') ? (
+          {has('documents.generate') && has('books.view') ? (
             <Link
               to="/services"
               className="rounded-md border border-hairline px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

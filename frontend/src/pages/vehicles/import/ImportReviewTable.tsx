@@ -106,7 +106,7 @@ export function ImportReviewTable({
               })}
             </p>
           </div>
-          {preview ? <ImportPreviewCounts counts={preview.counts} /> : null}
+          {previewIsCurrent && preview ? <ImportPreviewCounts counts={preview.counts} /> : null}
         </CardHeader>
         <CardContent className="space-y-4">
           <section>
@@ -279,16 +279,16 @@ export function ImportReviewTable({
         )
       })}
 
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface/95 px-4 py-3 shadow-lg backdrop-blur-sm">
-        <p className="text-xs text-muted-foreground">
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-3 py-3 md:px-4">
+        <p role="status" className="text-sm text-muted-foreground">
           {previewIsCurrent
             ? t('vehicles.import.selectedRows', {
                 count: isolateBidi(String(selectedRowIds.size)),
               })
             : t('vehicles.import.previewRequired')}
         </p>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" onClick={onPreview} disabled={!previewAllowed || isPreviewing || isConfirming}>
+        <div className="ms-auto flex flex-wrap justify-end gap-2">
+          <Button type="button" variant={previewIsCurrent ? 'secondary' : 'default'} onClick={onPreview} disabled={!previewAllowed || isPreviewing || isConfirming}>
             {isPreviewing ? (
               <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
             ) : (
@@ -298,6 +298,7 @@ export function ImportReviewTable({
           </Button>
           <Button
             type="button"
+            variant={previewIsCurrent ? 'default' : 'secondary'}
             onClick={onConfirm}
             disabled={!previewIsCurrent || selectedRowIds.size === 0 || isPreviewing || isConfirming}
           >

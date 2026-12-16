@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { createContext, type ComponentProps } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import i18n from 'i18next'
 import { z } from 'zod'
 import type { UseFormReturn } from 'react-hook-form'
@@ -11,12 +12,13 @@ import { toast } from '@/lib/toast'
 
 import en from '@/locales/en.json'
 import type * as ApiModule from '@/lib/api'
+import type * as EmployeeHeaderModule from './EmployeeHeader'
 import type { JobStatusResponse } from '@/lib/api'
 import { api, ApiError } from '@/lib/api'
 import { ApplicationPage } from './ApplicationPage'
 import { messageTemplatesApi } from '@/lib/messageTemplates'
 import type * as MessageTemplatesModule from '@/lib/messageTemplates'
-import { clearDraft } from '@/lib/formDrafts'
+import { clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
 
 const jobStatusState = vi.hoisted(() => ({
   handlers: new Map<string, (job: JobStatusResponse) => void>(),
@@ -62,6 +64,9 @@ vi.mock('@/lib/messageTemplates', async (importOriginal) => {
     },
   }
 })
+vi.mock('@/lib/authContext', () => ({
+  AuthContext: createContext({ user: { id: 8, role: 'operator' } }),
+}))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ capabilities: new Set(), isLoading: false, has: () => true }),
 }))
@@ -69,11 +74,19 @@ vi.mock('@/lib/applicationFormSchema', () => ({
   buildZodSchema: () => z.object({}).passthrough(),
 }))
 vi.mock('./JobStatus', () => ({
-  JobStatus: ({ jobId, onDone, onFailed, onPollingStopped }: { jobId: string; onDone: (job: JobStatusResponse) => void; onFailed: (job: JobStatusResponse) => void; onPollingStopped: () => void }) => {
+  JobStatus: ({ jobId, onDone, onFailed, onPollingStopped, onExitPreview }: {
+    jobId: string
+    onDone: (job: JobStatusResponse) => void
+    onFailed: (job: JobStatusResponse) => void
+    onPollingStopped: () => void
+    onExitPreview?: () => void
+  }) => {
     jobStatusState.handlers.set(jobId, onDone)
     jobStatusState.failures.set(jobId, onFailed)
     jobStatusState.stopped.set(jobId, onPollingStopped)
-    return <div data-testid={`job-status-${jobId}`} />
+    return <div data-testid={`job-status-${jobId}`}>
+      {onExitPreview && <button onClick={onExitPreview}>Stop waiting for preview</button>}
+    </div>
   },
 }))
 vi.mock('@/components/application/TemplateForm', () => ({
@@ -81,6 +94,7 @@ vi.mock('@/components/application/TemplateForm', () => ({
     return (
       <div data-testid="template-form">
         {['General Book', 'Report'].includes(templateId) && <input aria-label="Subject" {...form.register('subject')} />}
+        {templateId === 'Demo' && <input aria-label="Notes" {...form.register('notes')} />}
         <button type="button" onClick={() => onClassificationChange('5/1')}>Set classification</button>
       </div>
     )
@@ -99,9 +113,17 @@ vi.mock('@/components/application/AttachmentsBlock', () => ({
     </button>
   ),
 }))
-vi.mock('./EmployeeHeader', () => ({
-  EmployeeHeader: () => <div data-testid="employee-header" />,
-}))
+const mobile = vi.hoisted(() => ({ value: false }))
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => mobile.value }))
+
+vi.mock('./EmployeeHeader', async (importOriginal) => {
+  const { EmployeeHeader } = await importOriginal<typeof EmployeeHeaderModule>()
+  return {
+    EmployeeHeader: (props: ComponentProps<typeof EmployeeHeader>) => props.onSelect ? (
+      <button type="button" onClick={() => props.onSelect?.('G2')}>Switch employee</button>
+    ) : <EmployeeHeader {...props} />,
+  }
+})
 vi.mock('@/lib/formDrafts', () => ({
   clearAllDrafts: vi.fn(),
   clearDraft: vi.fn(),
@@ -168,6 +190,7 @@ async function startPendingSave(user: UserEvent) {
 }
 
 beforeEach(async () => {
+  mobile.value = false
   await i18n.addResourceBundle('en', 'translation', en, true, true)
   await i18n.changeLanguage('en')
   jobStatusState.handlers.clear()
@@ -215,6 +238,104 @@ afterEach(() => {
 })
 
 describe('ApplicationPage generated handoff reset', () => {
+  it('keeps the employee identified while reviewing a generated form on the phone', async () => {
+    mobile.value = true
+    mockedApi.getEmployeeLookup.mockImplementation(async (id) => ({
+      id,
+      name_en: id === 'G1' ? 'Salim Rashid Al Nuaimi' : 'Salim Rashid Al Mazrouei',
+      name_ar: null,
+    } as never))
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('textbox', { name: 'Notes' })
+    await user.click(screen.getByRole('button', { name: 'Switch employee' }))
+    const preview = screen.getAllByRole('button', { name: 'Preview' }).find((b) => b.getAttribute('type') === 'submit')!
+    await user.click(preview)
+
+    expect(await screen.findByText('Salim Rashid Al Mazrouei')).toBeVisible()
+    expect(screen.getByText('G2')).toBeVisible()
+    expect(screen.queryByText('Salim Rashid Al Nuaimi')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
+  })
+
+  it('returns from an unreachable preview without losing fields or submitting again', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Keep this')
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((b) => b.getAttribute('type') === 'submit')!)
+    await user.click(await screen.findByRole('button', { name: 'Stop waiting for preview' }))
+    expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Keep this')
+    expect(mockedApi.generateDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['pending', 'saved'])('resumes the first employee selected after entering notes (%s autosave)', async (state) => {
+    const page = renderPage('/services/demo')
+    const notes = await screen.findByRole('textbox', { name: 'Notes' })
+    fireEvent.change(notes, { target: { value: 'Check dates' } })
+    if (state === 'saved') {
+      await waitFor(() => expect(saveDraft).toHaveBeenCalledWith('Demo', expect.objectContaining({ notes: 'Check dates' })))
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Switch employee' }))
+    const saved = vi.mocked(saveDraft).mock.lastCall?.[1]
+    page.unmount()
+    vi.mocked(loadDraft).mockReturnValueOnce(saved ?? null)
+    renderPage('/services/demo')
+    expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Check dates')
+    const preview = screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!
+    expect(preview).toBeEnabled()
+    await userEvent.click(preview)
+    await waitFor(() => expect(mockedApi.generateDocument).toHaveBeenCalledWith(expect.objectContaining({ employee_id: 'G2' })))
+  })
+
+  it.each([
+    ['/services/demo', 8, true],
+    ['/services/demo', 11, false],
+    ['/services/demo?employee_id=G1', 8, false],
+  ] as const)('resumes the picker selection only for its operator and employee (%s, %s)', async (route, owner, resume) => {
+    vi.mocked(loadDraft).mockReturnValueOnce({
+      __ownerId: owner, __employeeId: 'G2', notes: 'In progress',
+      __attachments: { slots: {}, extras: [{ kind: 'staged', token: 'upload-token', filename: 'work.pdf', size: 42 }] },
+    })
+    renderPage(route)
+    expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue(resume ? 'In progress' : '')
+    expect(screen.getByRole('button', { name: `Add test attachment (${resume ? 1 : 0})` })).toBeVisible()
+    if (resume) {
+      await userEvent.click(screen.getAllByRole('button', { name: 'Preview' }).find((b) => b.getAttribute('type') === 'submit')!)
+      await waitFor(() => expect(mockedApi.generateDocument).toHaveBeenCalledWith(expect.objectContaining({ employee_id: 'G2' })))
+      expect(mockedApi.generateDocument.mock.calls[0][0].fields).not.toHaveProperty('__ownerId')
+    }
+  })
+
+  it.each(['fields', 'attachment', 'employee', 'new form'])('does not save the old preview after changing %s', async (change) => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Private details')
+    await user.click(screen.getByRole('button', { name: 'Add test attachment (0)' }))
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!)
+    await waitFor(() => expect(jobStatusState.handlers.has('job-1')).toBe(true))
+    await act(async () => jobStatusState.handlers.get('job-1')?.(completedPreviewJob('job-1')))
+    expect(await screen.findByText('evidence.pdf')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: change === 'new form' ? 'New form' : 'Edit fields' }))
+    if (change === 'fields') await user.type(screen.getByRole('textbox', { name: 'Notes' }), ' updated')
+    if (change === 'attachment') await user.click(screen.getByRole('button', { name: 'Add test attachment (1)' }))
+    if (change === 'employee') await user.click(screen.getByRole('button', { name: 'Switch employee' }))
+    if (change === 'new form' || change === 'employee') {
+      expect(await screen.findByRole('button', { name: 'Add test attachment (0)' })).toBeVisible()
+      expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('')
+    }
+    expect(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'button')).toBeDisabled()
+    expect(mockedApi.generateDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries a failed form schema in place', async () => {
+    mockedApi.getTemplateFields.mockRejectedValueOnce(new Error('Offline'))
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: i18n.t('common.retry') }))
+    expect(await screen.findByTestId('template-form')).toBeVisible()
+    expect(mockedApi.getTemplateFields).toHaveBeenCalledTimes(2)
+  })
+
   it('includes staged attachments in Preview and reuses the same specs on Save', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -252,7 +373,7 @@ describe('ApplicationPage generated handoff reset', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Subject' }), 'Package subject')
     await user.click(screen.getByRole('button', { name: 'Set classification' }))
     await user.click(screen.getByRole('button', { name: 'Add test attachment (0)' }))
-    await user.click(screen.getByRole('button', { name: en.books.word.createAndOpen }))
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
 
     await waitFor(() => expect(mockedApi.createWordBook).toHaveBeenCalledWith(expect.objectContaining({
       subject: 'Package subject',
@@ -280,7 +401,7 @@ describe('ApplicationPage generated handoff reset', () => {
     renderPage(`/services/${templateId === 'Report' ? 'report' : 'general_book'}`)
     await user.type(await screen.findByRole('textbox', { name: 'Subject' }), 'Package subject')
     await user.click(screen.getByRole('button', { name: 'Set classification' }))
-    await user.click(screen.getByRole('button', { name: en.books.word.createAndOpen }))
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
 
     expect(mockedApi.createWordBook).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith(i18n.t('application.attachments.requiredHint', { slot: 'Proof' }))
@@ -469,29 +590,132 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(screen.queryByTestId('saved-actions')).not.toBeInTheDocument()
   })
 
-  it('settles the same save toast with a network warning when polling gives up', async () => {
+  it('retains the pending save through an interruption and settles without regenerating', async () => {
     const user = userEvent.setup()
     renderPage()
     await startPendingSave(user)
 
     await act(async () => jobStatusState.stopped.get('job-2')?.())
+    expect(screen.queryByRole('button', { name: 'Stop waiting for preview' })).toBeNull()
 
-    expect(toast.warning).toHaveBeenCalledWith(en.errors.network, { id: 'loading-toast' })
-    expect(toast.error).not.toHaveBeenCalled()
-    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith(en.application.jobStatus.unknown, { id: 'loading-toast' })
     expect(clearDraft).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Fields' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'New form' })).toBeNull()
+    await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
+    expect(await screen.findByTestId('saved-actions')).toHaveTextContent('saved:42')
+    expect(mockedApi.generateDocument).toHaveBeenCalledTimes(2)
+    expect(clearDraft).toHaveBeenCalledWith('Demo')
   })
 
-  it.each(['edit fields', 'new form', 'unmount'])('dismisses the pending save toast on %s', async (action) => {
+  it('dismisses the pending save toast on unmount', async () => {
     const user = userEvent.setup()
     const view = renderPage()
     await startPendingSave(user)
 
-    if (action === 'unmount') view.unmount()
-    else await user.click(screen.getByRole('button', { name: action === 'edit fields' ? /^Edit fields$/ : /^New form$/ }))
+    view.unmount()
 
     expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith('loading-toast')
     expect(toast.error).not.toHaveBeenCalled()
     expect(toast.success).not.toHaveBeenCalled()
+  })
+})
+
+describe('ApplicationPage New book from the Ledger Books desk', () => {
+  const fromFolder = { booksLedgerReturn: { scope: 'incoming', folder: 3, sort: '-date' } }
+
+  function HistoryProbe(): React.JSX.Element {
+    const location = useLocation()
+    const navigate = useNavigate()
+    return (
+      <>
+        <output aria-label="location">{location.pathname}{location.search}</output>
+        <output aria-label="router state">{JSON.stringify(location.state)}</output>
+        <button type="button" onClick={() => navigate(-1)}>browser back</button>
+      </>
+    )
+  }
+
+  /** The desk entry sits under the service form, as after pressing New book. */
+  function openService(templateId: string, state?: unknown): void {
+    mockedApi.listTemplates.mockResolvedValue({
+      items: [{ id: templateId, name_en: templateId, name_ar: templateId, category: 'admin' }],
+    } as never)
+    mockedApi.getTemplateFields.mockResolvedValue({
+      meta: {},
+      fields: templateId === 'Report' ? [] : [{ id: 'body', type: 'arabic_rich_full' }],
+      attachment_slots: [],
+    } as never)
+    mockedApi.createWordBook.mockResolvedValue({ book_id: 99 } as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter
+          initialEntries={['/ledger?tab=books&folder=3&sort=-date', { pathname: `/services/${templateId === 'Report' ? 'report' : 'general_book'}`, state }]}
+          initialIndex={1}
+        >
+          <Routes>
+            <Route path="/services/:slug?" element={<ApplicationPage />} />
+            <Route path="*" element={null} />
+          </Routes>
+          <HistoryProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  async function reserve(user: UserEvent): Promise<void> {
+    await user.type(await screen.findByRole('textbox', { name: 'Subject' }), 'Package subject')
+    await user.click(screen.getByRole('button', { name: 'Set classification' }))
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+    await waitFor(() => expect(screen.getByLabelText('location')).toHaveTextContent('/books/99/word'))
+  }
+
+  it('hands the desk place to the Word session and leaves no form behind it', async () => {
+    const user = userEvent.setup()
+    openService('General Book', fromFolder)
+    await reserve(user)
+    expect(JSON.parse(screen.getByLabelText('router state').textContent ?? '')).toEqual(fromFolder)
+    await user.click(screen.getByRole('button', { name: 'browser back' }))
+    expect(screen.getByLabelText('location')).toHaveTextContent('/ledger?tab=books&folder=3')
+  })
+
+  it('cancels back to the desk place from the form', async () => {
+    const user = userEvent.setup()
+    openService('General Book', fromFolder)
+    await user.click(await screen.findByRole('button', { name: en.ledger.booksDesk.backToList }))
+    expect(screen.getByLabelText('location')).toHaveTextContent(/^\/ledger\?tab=books&folder=3$/)
+    expect(mockedApi.createWordBook).not.toHaveBeenCalled()
+  })
+
+  it('cancels onto the desk entry already in history instead of adding a second one', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState({ idx: 1 }, '')
+    try {
+      openService('General Book', fromFolder)
+      await user.click(await screen.findByRole('button', { name: en.ledger.booksDesk.backToList }))
+      expect(screen.getByLabelText('location')).toHaveTextContent(/^\/ledger\?tab=books&folder=3&sort=-date$/)
+    } finally {
+      window.history.replaceState(null, '')
+    }
+  })
+
+  it('opens a standalone General Book with no return', async () => {
+    const user = userEvent.setup()
+    openService('General Book')
+    expect(await screen.findByRole('button', { name: en.application.servicesTitle })).toBeVisible()
+    expect(screen.queryByRole('button', { name: en.ledger.booksDesk.backToList })).not.toBeInTheDocument()
+    await reserve(user)
+    expect(screen.getByLabelText('router state')).toHaveTextContent('null')
+    await user.click(screen.getByRole('button', { name: 'browser back' }))
+    expect(screen.getByLabelText('location')).toHaveTextContent('/services/general_book')
+  })
+
+  it('never carries the desk place into another service', async () => {
+    const user = userEvent.setup()
+    openService('Report', fromFolder)
+    expect(await screen.findByRole('button', { name: en.application.servicesTitle })).toBeVisible()
+    expect(screen.queryByRole('button', { name: en.ledger.booksDesk.backToList })).not.toBeInTheDocument()
+    await reserve(user)
+    expect(screen.getByLabelText('router state')).toHaveTextContent('null')
   })
 })

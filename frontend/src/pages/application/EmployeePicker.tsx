@@ -102,6 +102,12 @@ export function EmployeePicker({
 
   const rows: EmployeePickerRow[] = data?.items ?? []
 
+  useEffect(() => {
+    if (open && activeIndex >= 0) {
+      document.getElementById(`${listboxId}-opt-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' })
+    }
+  }, [activeIndex, listboxId, open])
+
   function displayName(item: EmployeePickerRow): string {
     return pickEmployeeName(item, i18n.language)
   }
@@ -203,7 +209,7 @@ export function EmployeePicker({
             setActiveIndex(-1)
           }}
           onKeyDown={onKeyDown}
-          className="flex-1 bg-transparent text-[0.86em] text-foreground placeholder:text-muted-foreground focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
         />
         {selectedId && !open && (
           <button
@@ -259,7 +265,7 @@ export function EmployeePicker({
                 dir="auto"
                 className={cn(
                   'flex w-full cursor-pointer flex-col px-3 py-2 text-start text-[0.86em] hover:bg-surface-tinted',
-                  row.id === selectedId && 'bg-primary-soft text-primary',
+                  row.id === selectedId && 'bg-primary-soft text-primary-text',
                   index === activeIndex && 'bg-surface-tinted',
                 )}
                 onMouseEnter={() => setActiveIndex(index)}

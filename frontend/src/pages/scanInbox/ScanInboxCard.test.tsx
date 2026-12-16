@@ -8,6 +8,8 @@ import * as apiMod from '../../lib/api'
 import { toast } from '@/lib/toast'
 
 const localeState = vi.hoisted(() => ({ language: 'en' }))
+const denied = new Set<string>()
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !denied.has(cap) }) }))
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -47,6 +49,7 @@ function renderCard(item: ScanInboxItem) {
 describe('ScanInboxCard', () => {
   beforeEach(() => {
     localeState.language = 'en'
+    denied.clear()
     vi.restoreAllMocks()
     vi.clearAllMocks()
     vi.spyOn(apiMod.api, 'scanDocumentUrl').mockReturnValue('/x')
@@ -80,25 +83,34 @@ describe('ScanInboxCard', () => {
       proposed_ref: 'GS-0410', proposed_book_id: 42,
     }))
     fireEvent.click(screen.getByRole('button', { name: 'scanInbox.actions.undo' }))
+    expect(undo).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'scanInbox.undoConfirm' }))
     await waitFor(() => expect(undo).toHaveBeenCalledWith(1))
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('scanInbox.toast.undone', {
       id: 'scan-job', reference: 'GS-0410',
     }))
   })
 
-  it('re-match: undo is called then ScanMatchDialog opens', async () => {
-    const undo = vi.spyOn(apiMod.api, 'undoScanItem').mockResolvedValue({} as never)
-    vi.spyOn(apiMod.api, 'lookupEmployees').mockResolvedValue({ items: [], total: 0 } as never)
-    vi.spyOn(apiMod.api, 'listBooks').mockResolvedValue({ items: [], total: 0 } as never)
+  it('leaves the scan filed when the operator cancels Undo', () => {
+    const undo = vi.spyOn(apiMod.api, 'undoScanItem')
+    const route = vi.spyOn(apiMod.api, 'routeScanItem')
     renderCard(base({
       state: 'auto_filed', proposed_route: 'employee_doc',
       proposed_employee_id: 'G5', proposed_employee_name_en: 'Sara Omar',
     }))
-    fireEvent.click(screen.getByText('scanInbox.reMatch'))
-    await waitFor(() => expect(undo).toHaveBeenCalledWith(1))
-    await screen.findByPlaceholderText('scanInbox.match.searchPlaceholder')
-    expect(toast.success).not.toHaveBeenCalled()
-    expect(toast.dismiss).toHaveBeenCalledWith('scan-job')
+    fireEvent.click(screen.getByRole('button', { name: 'scanInbox.actions.undo' }))
+    expect(screen.getByText('Sara Omar')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/employees/G5')
+    expect(undo).not.toHaveBeenCalled()
+    expect(route).not.toHaveBeenCalled()
+  })
+
+  it('does not offer to unfile an employee document without vault management', () => {
+    denied.add('employees.vault.manage')
+    renderCard(base({ state: 'auto_filed', proposed_route: 'employee_doc', proposed_employee_id: 'G5' }))
+    expect(screen.queryByRole('button', { name: 'scanInbox.actions.undo' })).toBeNull()
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/employees/G5')
   })
 
   it('auto-expands an awaiting_confirmation item (preview visible without a click)', () => {

@@ -178,11 +178,22 @@ describe('AdvancedPermissionsPanel', () => {
     expect(screen.queryByRole('group', { name: /\u2068|\u2069/ })).not.toBeInTheDocument()
   })
 
-  it('applies a domain-wide deny in one bulk request', async () => {
-    renderPanel()
-
+  it('reveals the account and full scope of a filtered bulk change before writing', async () => {
+    renderPanel(perms({ 'books.edit': 'grant' }))
+    await userEvent.type(screen.getByPlaceholderText('Search permissions…'), 'books.view')
+    expect(screen.queryByText('books.edit')).not.toBeInTheDocument()
     const bulkToggle = screen.getByRole('group', { name: 'Apply to all Books' })
-    await userEvent.click(within(bulkToggle).getByRole('button', { name: 'Deny' }))
+    expect(within(bulkToggle).queryByRole('button', { pressed: true })).toBeNull()
+    const deny = within(bulkToggle).getByRole('button', { name: 'Deny' })
+    await userEvent.click(deny)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveAccessibleName(/Books.*2/)
+    expect(dialog).toHaveTextContent(user.email)
+    expect(dialog).toHaveTextContent(/1 hidden/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
+    await userEvent.click(deny)
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply to all' }))
 
     await waitFor(() =>
       expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(user.id, [

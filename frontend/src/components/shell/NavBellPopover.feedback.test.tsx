@@ -34,7 +34,7 @@ vi.mock('@/pages/leaves/useAwaitingReturnCount', () => ({ useAwaitingReturnCount
 vi.mock('@/pages/ledger/outlook/useFlagCount', () => ({ useFlagCount: () => 0 }))
 vi.mock('@/pages/scanBack/useScanBack', () => ({ useScanBack: () => ({ count: 0 }) }))
 vi.mock('@/pages/scanInbox/useScanInboxCount', () => ({ useScanInboxCount: () => 0 }))
-vi.mock('@/pages/books/useInboxCount', () => ({ useInboxCount: () => 0 }))
+vi.mock('@/pages/books/useInboxCount', () => ({ useInboxSummary: () => ({ data: { unread: 0 } }) }))
 vi.mock('@/pages/application/statistics/useInmateRegister', () => ({
   useInmateAwaitingClose: () => ({ data: { count: 0, months: [] } }),
 }))

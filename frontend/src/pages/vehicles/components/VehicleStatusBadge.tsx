@@ -18,18 +18,21 @@
  * and a call site that passes neither behaves exactly as before.
  */
 
-import { AlertTriangle, CalendarClock, CheckCircle2, CircleDot, Clock } from 'lucide-react'
+import { AlertTriangle, CalendarClock, CheckCircle2, CircleDot, Clock, ArrowUpRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
 import { badgeVariants } from '@/components/ui/badge-variants'
 import { cn } from '@/lib/utils'
 
+import type { VehicleAvailabilityStatus, VehicleMovementStatus } from '@/lib/api'
+
 import {
   accidentTone,
   claimTone,
   dueTone,
   expiryTone,
+  movementTone,
   paymentTone,
   type AccidentStatus,
   type ClaimStatus,
@@ -45,6 +48,8 @@ type Family =
   | { family: 'accident'; status: AccidentStatus }
   | { family: 'payment'; status: PaymentStatus }
   | { family: 'claim'; status: ClaimStatus }
+  | { family: 'movement'; status: VehicleMovementStatus }
+  | { family: 'availability'; status: VehicleAvailabilityStatus }
 
 type Props = Family & {
   className?: string
@@ -79,6 +84,9 @@ const ICONS = {
   submitted: Clock,
   under_repair: Clock,
   settled: CheckCircle2,
+  out: ArrowUpRight,
+  returned: CheckCircle2,
+  available: CheckCircle2,
 } as const
 
 export function VehicleStatusBadge(props: Props): React.JSX.Element {
@@ -94,7 +102,9 @@ export function VehicleStatusBadge(props: Props): React.JSX.Element {
           ? accidentTone(props.status)
           : props.family === 'claim'
             ? claimTone(props.status)
-            : paymentTone(props.status)
+            : props.family === 'movement' || props.family === 'availability'
+              ? movementTone(props.status)
+              : paymentTone(props.status)
 
   // `valid | expired | overdue | scheduled` are their own locale keys; the
   // accident and payment pairs are named differently — a maintenance date
@@ -108,15 +118,19 @@ export function VehicleStatusBadge(props: Props): React.JSX.Element {
         ? t(`vehicles.fines.status.${props.status}`)
         : props.family === 'claim'
           ? t(`vehicles.insurance.claimStatuses.${props.status}`)
-          : props.family === 'due' && props.status === 'due'
-            ? t('vehicles.dueSoon')
-            : t(`vehicles.${props.status}`)
+          : props.family === 'movement'
+            ? t(`vehicles.movements.status.${props.status}`)
+            : props.family === 'availability'
+              ? t(`vehicles.movements.availability.${props.status}`)
+              : props.family === 'due' && props.status === 'due'
+                ? t('vehicles.dueSoon')
+                : t(`vehicles.${props.status}`)
 
 
   const Icon = ICONS[props.status]
   const content = (
     <>
-      <Icon aria-hidden strokeWidth={2} className="h-3 w-3 shrink-0" />
+      <Icon aria-hidden strokeWidth={2} className={cn('h-3 w-3 shrink-0', props.status === 'out' && 'rtl:-scale-x-100')} />
       {label}
     </>
   )

@@ -58,7 +58,7 @@ interface UrgencyConfig {
 }
 
 const URGENCY_CONFIG: Record<ExpiryItem['bucket'], UrgencyConfig> = {
-  expired: { icon: AlertOctagon, colorClass: 'text-destructive' },
+  expired: { icon: AlertOctagon, colorClass: 'text-destructive-text' },
   critical: { icon: AlertTriangle, colorClass: 'text-warning' },
   soon: { icon: Clock, colorClass: 'text-muted-foreground' },
 }
@@ -81,33 +81,24 @@ function ExpiryRow({ item, language, onClick }: ExpiryRowProps): React.JSX.Eleme
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-[44px] w-full items-center gap-3 px-3 py-2.5 text-start transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4 sm:py-3"
+      className="grid min-h-11 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-3 text-start transition-colors hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4 md:grid-cols-[auto_minmax(0,1fr)_9rem_8rem_10rem] md:py-2"
     >
-      {/* Urgency icon */}
-      <Icon className={cn('h-4 w-4 shrink-0', colorClass)} aria-hidden />
-
-      {/* Name + id */}
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[0.88em] font-semibold text-foreground">
-          {pickEmployeeName(item, language)}
-        </div>
-        <div className="mt-0.5 font-mono text-[0.74em] text-muted-foreground">
-          {item.employee_id}
-        </div>
-      </div>
-
-      {/* Doc-type chip */}
-      <span className="shrink-0 rounded-md bg-surface-tinted px-1.5 py-0.5 text-[0.72em] font-medium text-foreground">
+      <Icon className={cn('row-span-2 size-4 md:row-span-1', colorClass)} aria-hidden />
+      <span className="min-w-0">
+        <bdi className="block truncate text-sm font-semibold">{pickEmployeeName(item, language)}</bdi>
+        <bdi dir="ltr" className="block w-fit font-mono text-xs text-muted-foreground">{item.employee_id}</bdi>
+      </span>
+      <span className="col-start-2 row-start-2 text-xs text-muted-foreground md:col-auto md:row-auto md:text-sm">
         {t(`expiry.docType.${item.doc_type}`)}
       </span>
-
-      {/* Expiry date */}
-      <span className="hidden shrink-0 font-mono text-[0.74em] text-muted-foreground md:inline">
+      <time
+        dateTime={item.expiry_date}
+        dir="ltr"
+        className="col-start-3 row-start-2 justify-self-end font-mono text-xs tabular-nums md:col-auto md:row-auto"
+      >
         {item.expiry_date}
-      </span>
-
-      {/* Urgency label */}
-      <span className={cn('shrink-0 text-[0.78em] font-medium', colorClass)}>
+      </time>
+      <span className={cn('col-start-3 row-start-1 text-end text-xs font-semibold tabular-nums md:col-auto md:row-auto md:text-sm', colorClass)}>
         {urgencyLabel}
       </span>
     </button>
@@ -155,32 +146,31 @@ export function ExpiryPage(): React.JSX.Element {
       <div className="mx-auto w-full max-w-[1180px] flex-1 px-3 pb-10 pt-3 sm:px-6 sm:pt-6 md:px-8">
         {/* ───── Header ───── */}
         <header className="mb-3 sm:mb-5">
-          <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:block">
-            {t('expiry.eyebrow')}
-          </div>
-          <h2 className="text-[1.3em] font-bold tracking-tight text-foreground sm:mt-1 sm:text-[1.7em]">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-[1.7em]">
             {t('expiry.title')}
-          </h2>
+          </h1>
           <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
             {t('expiry.subtitle')}
           </div>
         </header>
 
         {/* ───── Filter bar ───── */}
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           {/* Search */}
           <Input
+            type="search"
+            aria-label={t('expiry.filters.searchPlaceholder')}
             placeholder={t('expiry.filters.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-9 min-w-[10rem] flex-1 border-0 bg-transparent shadow-none pointer-coarse:min-h-[44px] focus-visible:ring-0 md:max-w-xs md:flex-none"
+            className="h-11 min-w-0 basis-full bg-surface text-base sm:h-9 sm:min-w-44 sm:flex-1 sm:text-sm"
           />
 
           {/* Document type */}
           <Select value={docType} onValueChange={(v) => setDocType(v as DocTypeFilter)}>
             <SelectTrigger
               aria-label={t('expiry.filters.type')}
-              className="h-8 min-w-[130px] flex-1 text-[0.82em] pointer-coarse:min-h-[44px] sm:w-[160px] sm:flex-none"
+              className="min-w-36 flex-1 sm:w-44 sm:flex-none"
             >
               <SelectValue />
             </SelectTrigger>
@@ -195,7 +185,7 @@ export function ExpiryPage(): React.JSX.Element {
           <Select value={windowKey} onValueChange={setWindowKey}>
             <SelectTrigger
               aria-label={t('expiry.filters.window')}
-              className="h-8 min-w-[150px] flex-1 text-[0.82em] pointer-coarse:min-h-[44px] sm:w-[200px] sm:flex-none"
+              className="h-auto min-h-9 min-w-56 flex-1 py-2 text-start sm:w-64 sm:flex-none"
             >
               <SelectValue />
             </SelectTrigger>
@@ -209,15 +199,15 @@ export function ExpiryPage(): React.JSX.Element {
           </Select>
 
           {/* Result count */}
-          {!query.isPending && (
-            <div className="ms-auto font-mono text-[0.75em] text-muted-foreground">
-              {rows.length}
-            </div>
+          {query.isSuccess && (
+            <span role="status" className="ms-auto px-1 text-sm tabular-nums text-muted-foreground">
+              {t('expiry.filters.results', { total: rows.length })}
+            </span>
           )}
         </div>
 
         {/* ───── List ───── */}
-        <div className="overflow-hidden rounded-2xl border border-hairline bg-surface">
+        <div className="overflow-hidden rounded-lg border border-hairline bg-surface">
           {query.isPending ? (
             <div className="flex flex-col">
               {Array.from({ length: 6 }).map((_, i) => (

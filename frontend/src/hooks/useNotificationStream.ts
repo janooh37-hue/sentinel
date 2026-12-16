@@ -15,7 +15,7 @@
  */
 
 import { useContext, useEffect, useRef } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { api, type NotificationCounts } from '@/lib/api'
@@ -24,8 +24,13 @@ import { FEEDBACK_INBOX_KEY, FEEDBACK_MINE_KEY } from '@/lib/feedback'
 import { subscribeToPush } from '@/lib/push'
 
 const STREAM_URL = '/api/v1/notifications/stream'
-const COUNTS_KEY = ['notifications', 'counts'] as const
 const SAFETY_POLL_MS = 5 * 60_000 // fallback only; stream is the live path
+
+export const notificationCountsOptions = queryOptions({
+  queryKey: ['notifications', 'counts'],
+  queryFn: () => api.getNotificationCounts(),
+  staleTime: SAFETY_POLL_MS,
+})
 
 type Key = keyof NotificationCounts
 
@@ -75,10 +80,8 @@ export function useNotificationStream(enabled = true, { pushEnabled = enabled }:
 
   // Safety poll — low frequency; stream does the real-time work.
   const { data: counts } = useQuery({
-    queryKey: COUNTS_KEY,
-    queryFn: () => api.getNotificationCounts(),
+    ...notificationCountsOptions,
     refetchInterval: SAFETY_POLL_MS,
-    staleTime: SAFETY_POLL_MS,
     enabled,
   })
 
@@ -144,7 +147,7 @@ export function useNotificationStream(enabled = true, { pushEnabled = enabled }:
           const next = JSON.parse(e.data as string) as NotificationCounts
           // Structural sharing keeps the old reference for an identical
           // frame, so the diff effect above only runs on a real change.
-          qc.setQueryData(COUNTS_KEY, next)
+          qc.setQueryData(notificationCountsOptions.queryKey, next)
         } catch {
           // Malformed SSE frame — ignore and wait for the next.
         }

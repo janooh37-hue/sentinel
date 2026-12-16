@@ -50,7 +50,7 @@ export function StatusChip({ item }: { item: ApprovalLogItem }): React.JSX.Eleme
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[0.72em] font-semibold uppercase tracking-[0.06em]',
+        'inline-flex shrink-0 items-center rounded-md px-2 py-1 text-xs font-semibold',
         variants[item.status] ?? 'bg-surface-tinted text-muted-foreground',
       )}
     >
@@ -140,7 +140,7 @@ export function ApprovalPreviewDialog({ item, triggerRef, onClose, context }: Pr
               {/* A flex chain, not `h-full`: the dialog only has a max-height, so a
                   percentage height here resolves to auto, the viewer grows to the
                   whole document and its scroll area never overflows. */}
-              <div className="flex h-[70dvh] min-h-0 shrink flex-col overflow-hidden bg-[rgba(10,14,24,0.78)] px-2 py-3 md:px-5 md:py-5">
+              <div className="flex h-[70dvh] min-h-0 shrink flex-col overflow-hidden bg-[#0f131b] p-2 md:p-4">
                 <div className="relative mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col">
                   {papers.length > 0 ? (
                     <Suspense fallback={<DocumentState kind="loading" className="text-white/80" />}>
@@ -157,19 +157,11 @@ export function ApprovalPreviewDialog({ item, triggerRef, onClose, context }: Pr
                   )}
                 </div>
               </div>
-              {context.tab === 'received' && context.kind === 'sign' && status === 'pending' && (
-                <ApprovalPreviewActions key={`${item.book_id}:${item.version_id}`} item={item} onClose={onClose} />
+              {context.tab === 'received' && status === 'pending' && (
+                <ApprovalPreviewActions key={`${item.book_id}:${item.version_id}`} item={item} reviewOnly={context.kind === 'review'} onClose={onClose} />
               )}
 
-              <footer className="flex items-center justify-end gap-2.5 border-t border-hairline px-5 py-4">
-                <Dialog.Close asChild>
-                  <button
-                    type="button"
-                    className="inline-flex min-h-11 items-center rounded-lg border border-hairline px-3 text-[0.82em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:h-9 md:min-h-0"
-                  >
-                    {t('common.close')}
-                  </button>
-                </Dialog.Close>
+              <footer className="flex items-center justify-end border-t border-hairline px-4 py-2">
                 <button
                   type="button"
                   onClick={() => {

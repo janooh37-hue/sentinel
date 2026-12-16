@@ -90,6 +90,8 @@ function record(id: number, overrides: Record<string, unknown> = {}, signed = fa
     created_at: '2026-08-01T09:00:00Z',
     access_scope: 'full',
     can_write: true,
+    can_sign: !signed,
+    can_review: false,
     approval_steps: signed ? [] : [STEP],
     sms: [],
     imported_doc: null,

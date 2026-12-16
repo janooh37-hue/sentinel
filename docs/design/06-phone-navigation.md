@@ -26,7 +26,7 @@ At widths up to 767 CSS px the shell uses [MobileTopBar](../../frontend/src/comp
 - Landscape phones (844x390, 932x430) and tablets get `TopNav`: its side padding is `max(1rem, --safe-left/--safe-right)`
   per side, its top padding clears the top inset (see §3.1), and the destination strip scrolls sideways on touch
   when 44px targets do not all fit. A strip with destinations hidden past one physical edge paints a soft
-  scroll-shadow on that edge only (`index.css`, `@media (pointer: coarse)`): nothing shows when it fits and the
+  scroll-shadow on that edge only, on both touch and mouse: nothing shows when it fits and the
   shadow moves to the other edge once scrolled, in RTL too.
 - Popover panels are anchored to the header, height-capped to the viewport below the header and scroll inside
   themselves (see §3.6); the placement follows the bar that renders (`phone` prop), never an `md:` variant,

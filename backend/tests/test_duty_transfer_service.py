@@ -1,13 +1,18 @@
 # backend/tests/test_duty_transfer_service.py
 import types
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from app.api.errors import AppError, ValidationFailedError
 from app.db.models import BookCategory, Employee
+from app.db.workforce_models import AttendanceCase, DutyAssignmentEvent
 from app.schemas.duty import DutyTransferMove
-from app.services import duty_service, perm_service
+from app.schemas.employee import EmployeeUpdate
+from app.services import attendance_roster_query, duty_service, employee_service, perm_service
 from tests.conftest import make_user
+from tests.factories.attendance import build_attendance_day
 
 
 def _seed(db, **kw):
@@ -64,6 +69,88 @@ def test_transfer_forwards_letter_metadata_and_moves(db_session, admin_user, mon
     moved = db_session.get(Employee, "G3309")
     assert moved.duty_unit == "السرية الثانية" and moved.duty_post == "ليوان"
     assert result.book_id == 7 and result.moved == ["G3309"]
+
+
+def test_dated_baseline_direct_edit_and_transfer_keep_their_own_duty_windows(
+    db_session, monkeypatch
+):
+    day = date(2026, 8, 19)
+    fixture = build_attendance_day(db_session, operational_date=day, posts=[("Gate 1", 1)])
+    (employee,) = fixture.employees
+    later, before_edit, earlier = db_session.scalars(
+        select(AttendanceCase)
+        .where(AttendanceCase.employee_id == employee.id)
+        .order_by(AttendanceCase.scheduled_start_at.desc())
+        .limit(3)
+    ).all()
+    baseline = DutyAssignmentEvent(
+        employee_id=employee.id,
+        event_type="baseline",
+        to_department=employee.department,
+        to_unit=employee.duty_unit,
+        to_post=employee.duty_post,
+        effective_at=earlier.scheduled_start_at - timedelta(days=1),
+    )
+    db_session.add(baseline)
+    db_session.add(BookCategory(id="GS", prefix="GS"))
+
+    # Legacy direct edits left no effective assignment date. Do not use today's
+    # row to move a historical case into a different hierarchy.
+    employee.duty_unit = "Legacy direct unit"
+    employee.updated_at = before_edit.scheduled_start_at - timedelta(minutes=1)
+    db_session.commit()
+
+    def roster_hierarchies():
+        return [
+            (case.id, tuple(duty))
+            for case, duty in attendance_roster_query.attendance_roster_rows(
+                db_session,
+                select(AttendanceCase)
+                .where(AttendanceCase.id.in_((earlier.id, before_edit.id, later.id)))
+                .order_by(AttendanceCase.scheduled_start_at),
+            )
+        ]
+
+    baseline_hierarchy = ("الأمن", "السرية الثانية", "Gate 1")
+    old_duties = [(earlier.id, baseline_hierarchy), (before_edit.id, baseline_hierarchy)]
+    assert roster_hierarchies() == [*old_duties, (later.id, baseline_hierarchy)]
+
+    # A new edit dates the complete assignment; a later transfer can supersede it.
+    monkeypatch.setattr(
+        employee_service, "utcnow", lambda: before_edit.scheduled_start_at + timedelta(minutes=1)
+    )
+    employee_service.update_employee(
+        db_session,
+        employee.id,
+        EmployeeUpdate(department="Operations"),
+        actor_user_id=fixture.admin.id,
+    )
+
+    assert roster_hierarchies() == [
+        *old_duties,
+        (later.id, ("Operations", "Legacy direct unit", "Gate 1")),
+    ]
+
+    transfer_at = later.scheduled_start_at - timedelta(minutes=1)
+
+    class TransferClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return transfer_at.replace(tzinfo=UTC).astimezone(tz) if tz else transfer_at
+
+    def generate(db, **_):
+        db.commit()
+        return types.SimpleNamespace(book_id=7, ref_number="1/12/GSSG/106", document_id=9)
+
+    monkeypatch.setattr(duty_service, "datetime", TransferClock)
+    monkeypatch.setattr(duty_service.document_service, "generate_document", generate)
+    duty_service.transfer(
+        db_session,
+        moves=[DutyTransferMove(employee_id=employee.id, to_unit="Reception")],
+        current_user=fixture.admin,
+    )
+
+    assert roster_hierarchies() == [*old_duties, (later.id, ("Operations", "Reception", None))]
 
 
 def test_transfer_all_unassigned_skips_book(db_session, admin_user, monkeypatch):

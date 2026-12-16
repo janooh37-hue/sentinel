@@ -139,7 +139,7 @@ describe('LookupHeroCards', () => {
     expect(screen.queryByText(/nationality/)).not.toBeInTheDocument() // raw key
     expect(screen.queryByText(/\biban\b/)).not.toBeInTheDocument()   // raw key
 
-    const cta = screen.getByRole('button', { name: /Start completing files/ })
+    const cta = screen.getByRole('button', { name: /Open incomplete file/ })
     await userEvent.click(cta)
     expect(onOpenProfile).toHaveBeenCalledWith('G3190')
     expect(onSelectRecent).not.toHaveBeenCalled()

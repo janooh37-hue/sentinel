@@ -1672,6 +1672,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/friday-duty/week": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Week */
+        get: operations["week_api_v1_friday_duty_week_get"];
+        /** Save Week */
+        put: operations["save_week_api_v1_friday_duty_week_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Groups */
+        put: operations["set_groups_api_v1_friday_duty_groups_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History */
+        get: operations["history_api_v1_friday_duty_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_v1_friday_duty_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/export/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export */
+        get: operations["export_api_v1_friday_duty_export__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friday-duty/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_friday_duty_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inmate-violations/nationalities": {
         parameters: {
             query?: never;
@@ -6109,6 +6212,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Vehicle Movements */
+        get: operations["list_vehicle_movements_api_v1_vehicles_movements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/movements/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Checkout Vehicle */
+        post: operations["checkout_vehicle_api_v1_vehicles_movements_checkout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/movements/{movement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vehicle Movement */
+        get: operations["get_vehicle_movement_api_v1_vehicles_movements__movement_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/movements/{movement_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return Vehicle Movement */
+        post: operations["return_vehicle_movement_api_v1_vehicles_movements__movement_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/movements/{movement_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Vehicle Movement Photo */
+        post: operations["upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/odometer": {
         parameters: {
             query?: never;
@@ -6602,6 +6790,23 @@ export interface paths {
         get?: never;
         /** Update Vehicle Accident Insurance */
         put: operations["update_vehicle_accident_insurance_api_v1_vehicles__vehicle_id__accidents__accident_id__insurance_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Single Vehicle Movements */
+        get: operations["list_single_vehicle_movements_api_v1_vehicles__vehicle_id__movements_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -8378,6 +8583,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workforce/office-holidays/{year}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Office Holidays */
+        get: operations["get_office_holidays_api_v1_workforce_office_holidays__year__get"];
+        /** Update Office Holidays */
+        put: operations["update_office_holidays_api_v1_workforce_office_holidays__year__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workforce/access/me": {
         parameters: {
             query?: never;
@@ -8560,12 +8783,7 @@ export interface paths {
         };
         /**
          * Get Employee Attendance History
-         * @description One employee's punch history, read from the provider on request.
-         *
-         *     The provider owns years the roster does not cover, so this answers "when was
-         *     this person seen" without importing anything and without pretending the days
-         *     before the schedule existed can be judged. Same two doors as
-         *     ``get_employee_attendance``, plus the caller's resolved scope.
+         * @description Calendar sightings, optionally including each scan. No shift verdicts.
          */
         get: operations["get_employee_attendance_history_api_v1_workforce_employees__employee_id__attendance_history_get"];
         put?: never;
@@ -11369,6 +11587,8 @@ export interface components {
              * Format: date-time
              */
             scheduled_end_at: string;
+            /** Early Exit Grace Minutes */
+            early_exit_grace_minutes?: number | null;
             /** Department Snapshot */
             department_snapshot?: string | null;
             /** Duty Unit Snapshot */
@@ -11381,6 +11601,7 @@ export interface components {
             crew_name_snapshot?: string | null;
             /** Shift Code Snapshot */
             shift_code_snapshot: string;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Organization Snapshot State */
             organization_snapshot_state: string;
             /** Punches */
@@ -11414,6 +11635,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -11444,10 +11666,17 @@ export interface components {
             judgment_due_at?: string | null;
             /** Absence Due At */
             absence_due_at?: string | null;
+            /**
+             * Absence Verifiable
+             * @default false
+             */
+            absence_verifiable: boolean;
             /** Grace Minutes */
             grace_minutes?: number | null;
             /** Final Out At */
             final_out_at?: string | null;
+            /** Early Exit Minutes */
+            early_exit_minutes?: number | null;
             /** Leave Kind */
             leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
             /** Leave Label */
@@ -11506,6 +11735,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -11834,6 +12064,8 @@ export interface components {
             text: string;
             /** Book Id */
             book_id?: number | null;
+            /** Expected Document Id */
+            expected_document_id?: number | null;
             /** File */
             file?: string | null;
             /** Mentions */
@@ -11953,6 +12185,18 @@ export interface components {
             no_expiry: boolean;
             /** Replaces File Id */
             replaces_file_id?: number | null;
+        };
+        /** Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post */
+        Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /** Label Ar */
+            label_ar?: string | null;
+            /** Label En */
+            label_en?: string | null;
         };
         /** Body_upload_vehicle_photo_library_item_api_v1_vehicles_photo_library_post */
         Body_upload_vehicle_photo_library_item_api_v1_vehicles_photo_library_post: {
@@ -14356,6 +14600,7 @@ export interface components {
             case_id?: number | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Scheduled Start At */
             scheduled_start_at?: string | null;
             /** Scheduled End At */
@@ -14373,6 +14618,11 @@ export interface components {
             punch_count: number;
             /** Absence Due At */
             absence_due_at?: string | null;
+            /**
+             * Absence Verifiable
+             * @default false
+             */
+            absence_verifiable: boolean;
             /** Judgment Due At */
             judgment_due_at?: string | null;
             /** Grace Minutes */
@@ -14385,6 +14635,10 @@ export interface components {
             leave_label?: string | null;
             /** First In At */
             first_in_at?: string | null;
+            /** Final Out At */
+            final_out_at?: string | null;
+            /** Early Exit Minutes */
+            early_exit_minutes?: number | null;
             /**
              * Corrected
              * @default false
@@ -14414,11 +14668,7 @@ export interface components {
         };
         /**
          * EmployeeAttendanceHistoryDayRead
-         * @description One local calendar day of provider punches, with no verdict attached.
-         *
-         *     ``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:
-         *     this build reports no punch direction, and days before the roster existed
-         *     have no shift to judge them against.
+         * @description Calendar sightings, not a check-in pair. Detail includes every transaction.
          */
         EmployeeAttendanceHistoryDayRead: {
             /**
@@ -14440,20 +14690,23 @@ export interface components {
             punch_count: number;
             /** Devices */
             devices?: string[];
+            /** Punches */
+            punches?: components["schemas"]["EmployeeHistoryPunchRead"][] | null;
         };
         /**
          * EmployeeAttendanceHistoryRead
-         * @description Provider-held punch history, read on request and never stored here.
-         *
-         *     ``linked`` is false when the employee has no verified provider identity, in
-         *     which case there is nothing to ask the provider for. ``truncated`` says the
-         *     bounded read stopped before the range was exhausted.
+         * @description Verified device evidence. Partial reads retain all available transactions.
          */
         EmployeeAttendanceHistoryRead: {
             /** Employee Id */
             employee_id: string;
             /** Provider Code */
-            provider_code: string;
+            provider_code: string | null;
+            /**
+             * Provider Unavailable
+             * @default false
+             */
+            provider_unavailable: boolean;
             /** External Employee Code */
             external_employee_code?: string | null;
             /**
@@ -14510,6 +14763,12 @@ export interface components {
             days: components["schemas"]["EmployeeAttendanceDayRead"][];
             /** Habits */
             habits?: components["schemas"]["EmployeeAttendanceHabitRead"][];
+            /** Office Holidays */
+            office_holidays?: {
+                [key: string]: components["schemas"]["OfficeHolidayName"];
+            };
+            /** Holiday Announcements */
+            holiday_announcements?: components["schemas"]["HolidayAnnouncementRead"][];
         };
         /** EmployeeCandidate */
         EmployeeCandidate: {
@@ -14604,6 +14863,24 @@ export interface components {
             /** Missing Fields */
             missing_fields: string[];
             completeness: components["schemas"]["CompletenessRead"];
+        };
+        /**
+         * EmployeeHistoryPunchRead
+         * @description One device transaction. Never infer a direction from its position.
+         */
+        EmployeeHistoryPunchRead: {
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out" | "unknown";
+            /** Device Name */
+            device_name?: string | null;
         };
         /** EmployeeIdChangeImpactRead */
         EmployeeIdChangeImpactRead: {
@@ -15646,6 +15923,190 @@ export interface components {
             /** Due */
             due?: string | null;
         };
+        /** FridayEdit */
+        FridayEdit: {
+            /** Employee Id */
+            employee_id: string;
+            /** Working */
+            working?: boolean | null;
+            /** Post */
+            post?: string | null;
+            /** Branch */
+            branch?: string | null;
+        };
+        /** FridayGroupsWrite */
+        FridayGroupsWrite: {
+            /** Token */
+            token: string;
+            /** Members */
+            members: components["schemas"]["FridayMemberWrite"][];
+        };
+        /** FridayMemberWrite */
+        FridayMemberWrite: {
+            /** Employee Id */
+            employee_id: string;
+            /** Group */
+            group: ("A" | "B") | null;
+            /** Branch */
+            branch?: string | null;
+        };
+        /** FridayOverview */
+        FridayOverview: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /**
+             * Upcoming
+             * Format: date
+             */
+            upcoming: string;
+            /** Weeks */
+            weeks: components["schemas"]["FridaySummary"][];
+            /** Assignments */
+            assignments: components["schemas"]["FridaySchedule"][];
+        };
+        /** FridayPerson */
+        FridayPerson: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name Ar */
+            name_ar: string;
+            /** Name En */
+            name_en: string;
+            /** Position Ar */
+            position_ar: string;
+            /** Position En */
+            position_en: string;
+            /** Department */
+            department: string;
+            /** Duty Post */
+            duty_post: string;
+            /** Group */
+            group: ("A" | "B") | null;
+            /** Group Branch */
+            group_branch: string | null;
+            /** Branch */
+            branch: string;
+            /** Post */
+            post: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "work" | "off" | "annual" | "leave" | "rest" | "unassigned";
+            /** Cover */
+            cover: boolean;
+            /** Recent Count */
+            recent_count: number;
+            /** Changes */
+            changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment")[];
+            edit: components["schemas"]["FridayEdit"];
+        };
+        /** FridaySchedule */
+        FridaySchedule: {
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "work" | "off" | "annual" | "leave" | "rest" | "unassigned";
+            /** Cover */
+            cover: boolean;
+            /** Post */
+            post: string;
+            /** Finalized */
+            finalized: boolean;
+        };
+        /** FridaySummary */
+        FridaySummary: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "A" | "B";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposal" | "draft" | "final";
+            /** Revision */
+            revision: number;
+            /** Working */
+            working: number;
+            /** Annual */
+            annual: number;
+            /**
+             * Holiday
+             * @default false
+             */
+            holiday: boolean;
+            /** Saved By */
+            saved_by: string | null;
+            /** Saved At */
+            saved_at: string | null;
+        };
+        /** FridayWeek */
+        FridayWeek: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "A" | "B";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposal" | "draft" | "final";
+            /** Revision */
+            revision: number;
+            /** Token */
+            token: string;
+            /** Editable */
+            editable: boolean;
+            /** Saved By */
+            saved_by: string | null;
+            /** Saved At */
+            saved_at: string | null;
+            /** Rows */
+            rows: components["schemas"]["FridayPerson"][];
+            /** Removed Ids */
+            removed_ids: string[];
+            /**
+             * Holiday
+             * @default false
+             */
+            holiday: boolean;
+        };
+        /** FridayWrite */
+        FridayWrite: {
+            /** Token */
+            token: string;
+            /** Rows */
+            rows: components["schemas"]["FridayEdit"][];
+            /**
+             * Finalize
+             * @default false
+             */
+            finalize: boolean;
+        };
         /** GatewayQrOut */
         GatewayQrOut: {
             /** Qr */
@@ -15727,6 +16188,25 @@ export interface components {
             last_success_at?: string | null;
             /** Last Error Code */
             last_error_code?: string | null;
+        };
+        /**
+         * HolidayAnnouncementRead
+         * @description Public WAM articles. Only the app chooses the link origin.
+         */
+        HolidayAnnouncementRead: {
+            /**
+             * Published
+             * Format: date
+             */
+            published: string;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Slug Ar */
+            slug_ar?: string | null;
+            /** Title Ar */
+            title_ar?: string | null;
         };
         /**
          * IdentityRead
@@ -17323,6 +17803,55 @@ export interface components {
             /** Opening Km */
             opening_km?: number | null;
         };
+        /** OfficeHolidayCalendarRead */
+        OfficeHolidayCalendarRead: {
+            /** Year */
+            year: number;
+            /** Entries */
+            entries: components["schemas"]["OfficeHolidayEntry"][];
+            /** Announcements */
+            announcements: components["schemas"]["HolidayAnnouncementRead"][];
+        };
+        /** OfficeHolidayCalendarWrite */
+        OfficeHolidayCalendarWrite: {
+            /** Changes */
+            changes: components["schemas"]["OfficeHolidayChange"][];
+        };
+        /** OfficeHolidayChange */
+        OfficeHolidayChange: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            name: components["schemas"]["OfficeHolidayName"] | null;
+            /**
+             * Reset
+             * @default false
+             */
+            reset: boolean;
+        };
+        /** OfficeHolidayEntry */
+        OfficeHolidayEntry: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            name: components["schemas"]["OfficeHolidayName"];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "official" | "statutory" | "manual" | "estimated" | "conditional" | "removed";
+        };
+        /** OfficeHolidayName */
+        OfficeHolidayName: {
+            /** En */
+            en: string;
+            /** Ar */
+            ar: string;
+        };
         /** OrgNode */
         OrgNode: {
             /** Id */
@@ -18299,6 +18828,7 @@ export interface components {
             crew_code?: string | null;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -18444,6 +18974,7 @@ export interface components {
             employee_id: string;
             /** Shift Code */
             shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Presence State */
             presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
             /** Reason Code */
@@ -18458,6 +18989,12 @@ export interface components {
             last_punch_at?: string | null;
             /** Final Out At */
             final_out_at?: string | null;
+            /** Late Minutes */
+            late_minutes?: number | null;
+            /** Grace Minutes */
+            grace_minutes?: number | null;
+            /** Early Exit Minutes */
+            early_exit_minutes?: number | null;
             /** First In At */
             first_in_at?: string | null;
             /**
@@ -21152,6 +21689,8 @@ export interface components {
             police_ref?: string | null;
             /** Photo File Ids */
             photo_file_ids?: number[];
+            /** Movement Id */
+            movement_id?: number | null;
         };
         /**
          * VehicleAccidentInsurance
@@ -21220,6 +21759,8 @@ export interface components {
             photos?: components["schemas"]["VehicleFileRead"][];
             /** Letter Book Id */
             letter_book_id: number | null;
+            /** Movement Id */
+            movement_id?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -21373,7 +21914,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "photo" | "license" | "gallery" | "accident" | "receipt" | "certificate";
+            kind: "photo" | "license" | "gallery" | "accident" | "damage" | "receipt" | "certificate";
             /** Label Ar */
             label_ar: string | null;
             /** Label En */
@@ -21890,6 +22431,28 @@ export interface components {
             days_to_insurance_expiry?: number | null;
             /** Archived At */
             archived_at?: string | null;
+            /**
+             * Availability Status
+             * @default available
+             * @enum {string}
+             */
+            availability_status: "available" | "out";
+            /** Active Movement Id */
+            active_movement_id?: number | null;
+            /** Active Movement Employee Id */
+            active_movement_employee_id?: string | null;
+            /** Active Movement Employee Name Ar */
+            active_movement_employee_name_ar?: string | null;
+            /** Active Movement Employee Name En */
+            active_movement_employee_name_en?: string | null;
+            /** Active Movement Checked Out At */
+            active_movement_checked_out_at?: string | null;
+            /** Active Movement Odometer Km */
+            active_movement_odometer_km?: number | null;
+            /** Active Movement Checkout Fuel Level */
+            active_movement_checkout_fuel_level?: ("empty" | "quarter" | "half" | "three_quarters" | "full") | null;
+            /** Last Movement Odometer Km */
+            last_movement_odometer_km?: number | null;
         };
         /** VehicleMaintenanceCreate */
         VehicleMaintenanceCreate: {
@@ -22032,6 +22595,141 @@ export interface components {
         VehicleMaintenanceRequestResult: {
             request: components["schemas"]["VehicleMaintenanceRequestRead"];
             letter: components["schemas"]["LetterResult"];
+        };
+        /** VehicleMovementCheckOutCreate */
+        VehicleMovementCheckOutCreate: {
+            /** Vehicle Id */
+            vehicle_id: number;
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Checked Out At
+             * Format: date-time
+             */
+            checked_out_at: string;
+            /** Checkout Odometer Km */
+            checkout_odometer_km: number;
+            /**
+             * Checkout Fuel Level
+             * @enum {string}
+             */
+            checkout_fuel_level: "empty" | "quarter" | "half" | "three_quarters" | "full";
+            /** Checkout Notes */
+            checkout_notes?: string | null;
+        };
+        /** VehicleMovementRead */
+        VehicleMovementRead: {
+            /** Id */
+            id: number;
+            /** Vehicle Id */
+            vehicle_id: number;
+            /** Employee Id */
+            employee_id: string;
+            /** Employee Name Ar */
+            employee_name_ar?: string | null;
+            /** Employee Name En */
+            employee_name_en?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "out" | "returned";
+            /**
+             * Checked Out At
+             * Format: date-time
+             */
+            checked_out_at: string;
+            /** Checkout Odometer Km */
+            checkout_odometer_km: number;
+            /** Checkout Fuel Level */
+            checkout_fuel_level?: ("empty" | "quarter" | "half" | "three_quarters" | "full") | null;
+            /** Checkout Notes */
+            checkout_notes?: string | null;
+            /** Checked Out By Actor */
+            checked_out_by_actor?: string | null;
+            /** Returned At */
+            returned_at?: string | null;
+            /** Return Odometer Km */
+            return_odometer_km?: number | null;
+            /** Distance Km */
+            distance_km?: number | null;
+            /** Fuel Level */
+            fuel_level?: ("empty" | "quarter" | "half" | "three_quarters" | "full") | null;
+            /** Cleanliness */
+            cleanliness?: ("clean" | "acceptable" | "dirty") | null;
+            /** Condition Status */
+            condition_status?: ("no_damage" | "damaged") | null;
+            /** Damage Zones */
+            damage_zones?: ("front_bumper" | "hood" | "windshield" | "roof" | "rear_window" | "trunk" | "rear_bumper" | "left_front_fender" | "left_front_door" | "left_rear_door" | "left_rear_quarter" | "right_front_fender" | "right_front_door" | "right_rear_door" | "right_rear_quarter")[];
+            /** Damage Photos */
+            damage_photos?: components["schemas"]["VehicleFileRead"][];
+            /** Accident Id */
+            accident_id?: number | null;
+            /** Return Notes */
+            return_notes?: string | null;
+            /** Returned By Actor */
+            returned_by_actor?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Vehicle Plate Label
+             * @default
+             */
+            vehicle_plate_label: string;
+            /**
+             * Vehicle Type Ar
+             * @default
+             */
+            vehicle_type_ar: string;
+            /**
+             * Vehicle Type En
+             * @default
+             */
+            vehicle_type_en: string;
+            /**
+             * Vehicle Site Id
+             * @default 0
+             */
+            vehicle_site_id: number;
+            /**
+             * Vehicle Archived
+             * @default false
+             */
+            vehicle_archived: boolean;
+        };
+        /** VehicleMovementReturnCreate */
+        VehicleMovementReturnCreate: {
+            /**
+             * Returned At
+             * Format: date-time
+             */
+            returned_at: string;
+            /** Return Odometer Km */
+            return_odometer_km: number;
+            /**
+             * Fuel Level
+             * @enum {string}
+             */
+            fuel_level: "empty" | "quarter" | "half" | "three_quarters" | "full";
+            /**
+             * Cleanliness
+             * @enum {string}
+             */
+            cleanliness: "clean" | "acceptable" | "dirty";
+            /**
+             * Condition Status
+             * @enum {string}
+             */
+            condition_status: "no_damage" | "damaged";
+            /** Damage Zones */
+            damage_zones?: ("front_bumper" | "hood" | "windshield" | "roof" | "rear_window" | "trunk" | "rear_bumper" | "left_front_fender" | "left_front_door" | "left_rear_door" | "left_rear_quarter" | "right_front_fender" | "right_front_door" | "right_rear_door" | "right_rear_quarter")[];
+            /** Return Notes */
+            return_notes?: string | null;
         };
         /** VehiclePhotoRead */
         VehiclePhotoRead: {
@@ -22182,6 +22880,28 @@ export interface components {
             days_to_insurance_expiry?: number | null;
             /** Archived At */
             archived_at?: string | null;
+            /**
+             * Availability Status
+             * @default available
+             * @enum {string}
+             */
+            availability_status: "available" | "out";
+            /** Active Movement Id */
+            active_movement_id?: number | null;
+            /** Active Movement Employee Id */
+            active_movement_employee_id?: string | null;
+            /** Active Movement Employee Name Ar */
+            active_movement_employee_name_ar?: string | null;
+            /** Active Movement Employee Name En */
+            active_movement_employee_name_en?: string | null;
+            /** Active Movement Checked Out At */
+            active_movement_checked_out_at?: string | null;
+            /** Active Movement Odometer Km */
+            active_movement_odometer_km?: number | null;
+            /** Active Movement Checkout Fuel Level */
+            active_movement_checkout_fuel_level?: ("empty" | "quarter" | "half" | "three_quarters" | "full") | null;
+            /** Last Movement Odometer Km */
+            last_movement_odometer_km?: number | null;
             /** Contract Note Ar */
             contract_note_ar: string | null;
             /** Contract Note En */
@@ -22196,6 +22916,8 @@ export interface components {
             accidents?: components["schemas"]["VehicleAccidentRead"][];
             /** Maintenance */
             maintenance?: components["schemas"]["VehicleMaintenanceRead"][];
+            /** Movements */
+            movements?: components["schemas"]["VehicleMovementRead"][];
             /** Photos */
             photos?: components["schemas"]["VehicleFileRead"][];
             /** Inmate Capacity */
@@ -22332,6 +23054,11 @@ export interface components {
             maintenance_contractor_id?: number | null;
             /** Maintenance Contractor Name */
             maintenance_contractor_name?: string | null;
+            /**
+             * Vehicles Out
+             * @default 0
+             */
+            vehicles_out: number;
         };
         /** VerifyPasswordRequest */
         VerifyPasswordRequest: {
@@ -26714,6 +27441,253 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    week_api_v1_friday_duty_week_get: {
+        parameters: {
+            query?: {
+                day?: string | null;
+                revision?: number | null;
+                revise?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridayWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_week_api_v1_friday_duty_week_put: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FridayWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridayWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_groups_api_v1_friday_duty_groups_put: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FridayGroupsWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridayWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_api_v1_friday_duty_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridaySummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_api_v1_friday_duty_overview_get: {
+        parameters: {
+            query?: {
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FridayOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_friday_duty_export__kind__get: {
+        parameters: {
+            query: {
+                day: string;
+                revision?: number | null;
+            };
+            header?: never;
+            path: {
+                kind: "xlsx" | "pdf";
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_friday_duty_preview_post: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FridayWrite"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -36809,6 +37783,183 @@ export interface operations {
             };
         };
     };
+    list_vehicle_movements_api_v1_vehicles_movements_get: {
+        parameters: {
+            query?: {
+                status?: string;
+                vehicle_id?: number | null;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    checkout_vehicle_api_v1_vehicles_movements_checkout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleMovementCheckOutCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vehicle_movement_api_v1_vehicles_movements__movement_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                movement_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_vehicle_movement_api_v1_vehicles_movements__movement_id__return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                movement_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleMovementReturnCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                movement_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleFileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_vehicle_odometer_month_api_v1_vehicles_odometer_get: {
         parameters: {
             query: {
@@ -38070,6 +39221,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VehicleAccidentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_single_vehicle_movements_api_v1_vehicles__vehicle_id__movements_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vehicle_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleMovementRead"][];
                 };
             };
             /** @description Validation Error */
@@ -42421,6 +43605,78 @@ export interface operations {
             };
         };
     };
+    get_office_holidays_api_v1_workforce_office_holidays__year__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                year: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeHolidayCalendarRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_office_holidays_api_v1_workforce_office_holidays__year__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                year: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficeHolidayCalendarWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeHolidayCalendarRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_my_workforce_access_api_v1_workforce_access_me_get: {
         parameters: {
             query?: never;
@@ -42780,6 +44036,7 @@ export interface operations {
             query: {
                 from_date: string;
                 to_date: string;
+                detail?: boolean;
             };
             header?: never;
             path: {

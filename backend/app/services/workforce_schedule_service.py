@@ -53,6 +53,8 @@ _ORGANIZATION_SCHEDULE_MESSAGE = (
     "Organization workforce scope is required for crew and anchor changes."
 )
 
+FRIDAY_ROSTER_CORRELATION_PREFIX = "friday-duty:"
+
 
 def _shift_boundary_times(db: Session) -> frozenset[time]:
     """Valid roster boundaries are exactly the configured shift start times.
@@ -163,7 +165,7 @@ def _validate_window(starts_at: datetime, ends_at: datetime | None, *, label: st
         raise ValueError(f"{label} effective window must be half-open and non-empty")
 
 
-def _is_shift_boundary(db: Session, value: datetime, timezone: str = "Asia/Dubai") -> bool:
+def is_shift_boundary(db: Session, value: datetime, timezone: str = "Asia/Dubai") -> bool:
     local = _utc_aware(value).astimezone(ZoneInfo(timezone))
     if local.second or local.microsecond:
         return False
@@ -310,8 +312,8 @@ def _validate_schedule_alignment(
     effective_from: datetime,
     effective_to: datetime | None,
 ) -> None:
-    if not _is_shift_boundary(db, effective_from, pattern.timezone) or (
-        effective_to is not None and not _is_shift_boundary(db, effective_to, pattern.timezone)
+    if not is_shift_boundary(db, effective_from, pattern.timezone) or (
+        effective_to is not None and not is_shift_boundary(db, effective_to, pattern.timezone)
     ):
         raise ValueError("schedule effective boundaries must be Dubai shift boundaries")
     offset_zero_steps = [
@@ -742,9 +744,7 @@ def create_crew_membership(
     starts = _utc_naive(effective_from)
     ends = _utc_naive(effective_to) if effective_to is not None else None
     _validate_window(starts, ends, label="membership")
-    if not _is_shift_boundary(db, starts) or (
-        ends is not None and not _is_shift_boundary(db, ends)
-    ):
+    if not is_shift_boundary(db, starts) or (ends is not None and not is_shift_boundary(db, ends)):
         raise ValueError("membership changes must use Dubai shift boundaries")
     existing = list(
         db.scalars(select(WorkCrewMembership).where(WorkCrewMembership.employee_id == employee_id))
@@ -809,7 +809,7 @@ def end_crew_membership(
     employee_in_scope(db, scope=scope, employee_id=membership.employee_id)
     require_if_match(if_match, row_etag(membership))
     boundary = _utc_naive(effective_to)
-    if boundary <= membership.effective_from or not _is_shift_boundary(db, boundary):
+    if boundary <= membership.effective_from or not is_shift_boundary(db, boundary):
         raise ValueError("membership end must be a later Dubai shift boundary")
     if membership.effective_to is not None and boundary > membership.effective_to:
         raise ValueError("membership is already closed earlier")
@@ -1276,6 +1276,7 @@ def cancel_shift_override(
     current_user: User | None = None,
     actor_user_id: int | None = None,
     now: datetime | None = None,
+    friday_roster_revision: bool = False,
 ) -> WorkShiftOverride:
     """Audit-cancel an override; never remove a historical row."""
 
@@ -1284,6 +1285,13 @@ def cancel_shift_override(
         raise NotFoundError("WORKFORCE_OVERRIDE_NOT_FOUND", "Shift override was not found.")
     employee_in_scope(db, scope=scope, employee_id=override.employee_id)
     require_if_match(if_match, row_etag(override))
+    if not friday_roster_revision and (override.correlation_id or "").startswith(
+        FRIDAY_ROSTER_CORRELATION_PREFIX
+    ):
+        raise ConflictError(
+            "FRIDAY_ATTENDANCE_CONFLICT",
+            "Revise the issued Friday roster to change this shift.",
+        )
     if override.cancelled_at is not None:
         raise ValueError("shift override is already cancelled")
     cancelled = _utc_naive(now) if now is not None else _now()
@@ -1521,6 +1529,14 @@ def resolve_assignment(db: Session, *, employee_id: str, at: datetime) -> Assign
     if phase is None:
         return AssignmentResolution("off", None, "CREW_SCHEDULE_OFF")
     starts_at, ends_at, shift = phase
+    from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday
+    from app.services.workforce_seed_service import SHIFT_OFFICE
+
+    if shift.code == SHIFT_OFFICE:
+        day = _utc_aware(starts_at).astimezone(ZoneInfo(pattern.timezone)).date()
+        crew = db.get(WorkCrew, membership.crew_id)
+        if crew is not None and is_office_holiday(db, day, shift.code, crew.code):
+            return AssignmentResolution("off", None, HOLIDAY_REASON)
     occurrence = db.scalar(
         select(WorkShiftOccurrence).where(
             WorkShiftOccurrence.crew_id == membership.crew_id,
@@ -1548,6 +1564,7 @@ __all__ = [
     "crew_schedule_collection_etag",
     "end_crew_membership",
     "generate_occurrences",
+    "is_shift_boundary",
     "reconcile_duty_crew_membership",
     "replace_crew_schedule",
     "resolve_assignment",

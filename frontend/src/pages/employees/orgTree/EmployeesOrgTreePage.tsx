@@ -26,6 +26,7 @@ import { useSearchParams } from 'react-router-dom'
 
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
 import { useAttendanceAttention } from '@/components/employees/useAttendanceAttention'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type EmployeeListItem } from '@/lib/api'
 import { UNASSIGNED, departedGroup, groupByUnit, unitTallies } from '@/lib/dutyUnits'
@@ -33,6 +34,16 @@ import { useIsMobile } from '@/lib/useIsMobile'
 import { UnitRail } from '@/pages/dutyLocations/UnitRail'
 import { MobileOrgList } from './MobileOrgList'
 import { OrgTreeView } from './OrgTreeView'
+
+async function loadRoster(): Promise<EmployeeListItem[]> {
+  const { items: rows, total } = await api.listEmployees({ limit: 500, offset: 0 })
+  while (rows.length < total) {
+    const page = await api.listEmployees({ limit: 500, offset: rows.length })
+    if (!page.items.length) break
+    rows.push(...page.items)
+  }
+  return rows
+}
 
 export function EmployeesOrgTreePage(): React.JSX.Element {
   const { t } = useTranslation()
@@ -42,19 +53,15 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
   const [mobileMode, setMobileMode] = useState<'list' | 'canvas'>('list')
 
   const employeesQuery = useQuery({
-    queryKey: ['employees', { limit: 500 }],
-    queryFn: () => api.listEmployees({ limit: 500 }),
+    queryKey: ['employees', 'org-tree-roster'],
+    queryFn: loadRoster,
   })
 
-  const employees = useMemo<EmployeeListItem[]>(
-    () => employeesQuery.data?.items ?? [],
-    [employeesQuery.data],
-  )
   // Resigned, Terminated and Transferred staff are out of the unit structure,
   // so neither the rail nor the totals count them.
   const workingEmployees = useMemo(
-    () => employees.filter((e) => departedGroup(e.status) === null),
-    [employees],
+    () => employeesQuery.data?.filter((e) => departedGroup(e.status) === null) ?? [],
+    [employeesQuery.data],
   )
   const grouped = useMemo(() => groupByUnit(workingEmployees), [workingEmployees])
 
@@ -79,6 +86,7 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
 
   const totalEmployees = workingEmployees.length
   const totalAssigned = railItems.reduce((total, item) => total + item.count, 0)
+  const unassignedCount = totalEmployees - totalAssigned
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
@@ -88,20 +96,8 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
         className="relative shrink-0 overflow-hidden pt-[18px] text-white"
         style={{ background: 'var(--hero-grad)' }}
       >
-        <div
-          aria-hidden
-          className="absolute -end-[60px] -top-[130px] h-[300px] w-[300px] rounded-full bg-white/[.05]"
-        />
         <div className="relative mx-auto max-w-[1400px] px-3 sm:px-6 md:px-8">
-          <div className="text-[0.7em] font-semibold uppercase tracking-[.2em] opacity-[.62]">
-            {t('employees.lookup.eyebrow')}
-          </div>
-          <h1 className="mt-1.5 flex items-baseline gap-2.5 text-[1.45em] font-bold tracking-[-0.01em]">
-            {t('employees.orgTree.title')}
-            <span dir="rtl" className="isolate-bidi text-[0.74em] font-normal opacity-[.72]">
-              {t('employees.orgTree.titleAr')}
-            </span>
-          </h1>
+          <h1 className="text-xl font-semibold md:text-2xl">{t('employees.orgTree.title')}</h1>
           <p className="mt-1 hidden text-[0.8em] opacity-[.76] sm:block">{t('employees.orgTree.subtitle')}</p>
         </div>
         <div className="mt-3.5">
@@ -111,7 +107,10 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
 
       <div className="mx-auto w-full max-w-[1400px] flex-1 px-3 pb-10 pt-4 sm:px-6 md:px-8">
         {employeesQuery.isError ? (
-          <p className="py-12 text-center text-sm text-accent">{t('employees.orgTree.loadError')}</p>
+          <div role="alert" className="flex flex-wrap items-center gap-3 py-4 text-sm text-destructive-text">
+            {t('employees.orgTree.loadError')}
+            <Button variant="secondary" onClick={() => void employeesQuery.refetch()}>{t('common.retry')}</Button>
+          </div>
         ) : employeesQuery.isLoading ? (
           <Skeleton className="h-[520px] w-full rounded-2xl" />
         ) : isMobile ? (
@@ -168,7 +167,7 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
                   activeKey={activeKey}
                   totalAssigned={totalAssigned}
                   totalEmployees={totalEmployees}
-                  unassignedCount={0}
+                  unassignedCount={unassignedCount}
                   onSelect={selectUnit}
                 />
                 <section className="flex min-h-[480px] flex-col">
@@ -187,7 +186,7 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
               activeKey={activeKey}
               totalAssigned={totalAssigned}
               totalEmployees={totalEmployees}
-              unassignedCount={0}
+              unassignedCount={unassignedCount}
               onSelect={selectUnit}
             />
             <section className="flex min-h-[520px] flex-col">

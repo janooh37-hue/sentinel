@@ -75,6 +75,10 @@ export const loadVehicleMaintenancePage = () =>
   import('@/pages/vehicles/VehicleMaintenancePage').then((m) => ({
     default: m.VehicleMaintenancePage,
   }))
+export const loadVehicleMovementsPage = () =>
+  import('@/pages/vehicles/VehicleMovementsPage').then((m) => ({
+    default: m.VehicleMovementsPage,
+  }))
 export const loadVehicleRenewalsPage = () =>
   import('@/pages/vehicles/VehicleRenewalsPage').then((m) => ({
     default: m.VehicleRenewalsPage,
@@ -127,6 +131,8 @@ export const loadDutyLocationsPage = () =>
   import('@/pages/dutyLocations/DutyLocationsPage').then((m) => ({
     default: m.DutyLocationsPage,
   }))
+export const loadFridayDutyPage = () =>
+  import('@/pages/fridayDuty/FridayDutyPage').then((m) => ({ default: m.FridayDutyPage }))
 export const loadScanInboxPage = () =>
   import('@/pages/scanInbox/ScanInboxPage').then((m) => ({ default: m.ScanInboxPage }))
 export const loadSendToGroupPage = () =>

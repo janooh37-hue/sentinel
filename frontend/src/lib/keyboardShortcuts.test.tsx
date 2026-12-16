@@ -404,13 +404,15 @@ describe('help', () => {
         <HelpState />
         <ShortcutsHelpDialog />
         <Probe action="escape" handler={esc} />
+        <Probe action="recordNext" handler={vi.fn()} />
       </KeyboardShortcutsProvider>,
     )
     expect(screen.getByTestId('help')).toHaveTextContent('closed')
     press({ key: '?', code: 'Slash', shiftKey: true })
     expect(screen.getByTestId('help')).toHaveTextContent('open')
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    // Records section is listed.
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    expect(screen.queryByText('Focus search')).not.toBeInTheDocument()
     expect(screen.getByText('Records')).toBeInTheDocument()
     expect(screen.getByText('Next record')).toBeInTheDocument()
     press({ key: 'Escape', code: 'Escape' })

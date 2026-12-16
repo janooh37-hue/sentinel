@@ -10,14 +10,21 @@ import type * as ApiModule from '@/lib/api'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
 import * as weather from '@/lib/lockWeather'
 import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
-import { DEFAULT_LAYOUT } from '@/lib/dashboardLayout'
+import { DEFAULT_LAYOUT, type WidgetId } from '@/lib/dashboardLayout'
+import { approvalQueueUrl } from '@/lib/approvals'
 import { DashboardPage } from './DashboardPage'
 import { widgetRegistry } from './widgetRegistry'
+
+vi.mock('@/lib/lockWeather', async (importOriginal) => ({
+  ...await importOriginal<typeof weather>(),
+  loadLockWeather: vi.fn(),
+}))
 
 const state = vi.hoisted(() => ({
   user: { id: 1 } as { id: number; employee_id?: string } | null,
   denied: new Set<string>(),
   received: ['approver'],
+  assignments: { signature: 0, review: 0, returned: 0 },
 }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>()
@@ -41,7 +48,14 @@ vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ status: state.user ? 'au
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !state.denied.has(cap), isLoading: false }) }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ identity: null }) }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => false }))
-vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: () => ({ data: { available_received_kinds: state.received } }) }))
+vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: () => ({ data: {
+  available_received_kinds: state.received,
+  can_view_sent: !state.denied.has('books.view'),
+  signature: { count: state.assignments.signature },
+  review: { count: state.assignments.review },
+  returned_count: state.assignments.returned,
+  actionable_count: state.assignments.signature + state.assignments.review,
+} }) }))
 vi.mock('./widgets/WorkforceWidget', () => ({ WorkforceWidget: () => <div data-testid="body-workspace" /> }))
 vi.mock('./widgets/OnLeaveTodayWidget', () => ({ OnLeaveTodayWidget: () => <div data-testid="body-on_leave_today" /> }))
 vi.mock('./widgets/ReturningWidget', () => ({ ReturningWidget: () => <div data-testid="body-upcoming_leave" /> }))
@@ -114,10 +128,12 @@ const LOCAL_WEATHER = {
 describe('packed per-user dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(weather.loadLockWeather).mockResolvedValue(LOCAL_WEATHER)
     localStorage.clear()
     state.user = { id: 1 }
     state.denied.clear()
     state.received = ['approver']
+    state.assignments = { signature: 0, review: 0, returned: 0 }
     mockedApi.getDashboardLayout.mockResolvedValue(null)
     mockedApi.updateDashboardLayout.mockImplementation(async (layout) => layout)
     mockedApi.getWorkforceAccess.mockResolvedValue({
@@ -135,6 +151,70 @@ describe('packed per-user dashboard', () => {
       former_open_count: 0,
     })
   })
+  it('links actionable queues separately and respects hidden widgets on a saved Home', async () => {
+    state.received = ['approver', 'reviewer']
+    state.assignments = { signature: 3, review: 2, returned: 4 }
+    const { queryClient } = renderPage()
+    const pending = { tab: 'received', status: 'pending', sort: 'newest', page: 1 } as const
+    expect(await screen.findByRole('link', { name: 'To sign 3' })).toHaveAttribute('href', approvalQueueUrl({ ...pending, kind: 'sign' }))
+    expect(screen.getByRole('link', { name: 'To review 2' })).toHaveAttribute('href', approvalQueueUrl({ ...pending, kind: 'review' }))
+    expect(screen.getByRole('link', { name: 'Returned for changes 4' })).toHaveAttribute('href', approvalQueueUrl({ tab: 'sent', status: 'returned', sort: 'newest', page: 1 }))
+    expect(boardIds()[0]).toBe('quick_actions')
+
+    await act(() => {
+      queryClient.setQueryData(['dashboard-layout', 1], {
+        ...DEFAULT_LAYOUT,
+        widgets: DEFAULT_LAYOUT.widgets.map((item) => ({ ...item, visible: ['pending', 'quick_actions'].includes(item.id) })),
+      })
+    })
+    await waitFor(() => expect(boardIds()).toEqual(['pending', 'quick_actions']))
+    expect(screen.queryByRole('link', { name: /To sign|To review|Returned for changes/ })).not.toBeInTheDocument()
+  })
+
+  it('groups a new Home into named sections and says when nothing waits', async () => {
+    renderPage()
+    expect(await screen.findByText('Nothing is waiting for you.')).toBeVisible()
+    await waitFor(() => expect(boardIds()[0]).toBe('quick_actions'))
+    const work = screen.getByRole('region', { name: 'Your work' })
+    expect(Array.from(work.querySelectorAll('[data-widget-id]'), (node) => node.getAttribute('data-widget-id')))
+      .toEqual(['waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'drafts', 'violation_months'])
+    expect(within(screen.getByRole('region', { name: 'People and attendance' })).getByRole('article', { name: i18n.t('dashboard.widgets.workspace.title') })).toBeInTheDocument()
+    expect(boardIds().indexOf('armory_exceptions')).toBe(boardIds().length - 1)
+
+    await customize()
+    expect(screen.queryByRole('region', { name: 'Your work' })).not.toBeInTheDocument()
+    expect(boardIds().slice(0, 3)).toEqual(['quick_actions', 'waiting_approvals', 'pending'])
+  })
+
+  it('keeps saved order without repeating headings for interleaved widgets', async () => {
+    const order: WidgetId[] = ['pending', 'inbox', 'workspace', 'on_leave_today', 'drafts', 'expiring_soon', 'ledger']
+    mockedApi.getDashboardLayout.mockResolvedValue({
+      ...DEFAULT_LAYOUT,
+      widgets: [
+        ...order.map((id, index) => ({ id, visible: true, order: index, size: 'S' as const })),
+        ...DEFAULT_LAYOUT.widgets.filter((item) => !order.includes(item.id)).map((item, index) => ({ ...item, visible: false, order: order.length + index })),
+      ],
+    })
+    renderPage()
+    await waitFor(() => expect(boardIds()).toEqual(order))
+    expect(screen.getByRole('region', { name: 'People and attendance' })).toBeInTheDocument()
+    expect(screen.getAllByRole('region', { name: 'Your work' })).toHaveLength(1)
+    const more = screen.getByRole('region', { name: i18n.t('dashboard.groups.more') })
+    expect(more).toContainElement(widget('drafts'))
+    expect(more).toContainElement(widget('expiring_soon'))
+    expect(more).toContainElement(widget('ledger'))
+  })
+
+  it('does not replace a failed private layout with defaults or let them overwrite it', async () => {
+    mockedApi.getDashboardLayout.mockRejectedValueOnce(new Error('unavailable'))
+    renderPage()
+    const alert = await screen.findByRole('alert')
+    expect(boardIds()).toEqual([])
+    expect(screen.getByRole('button', { name: 'Customize' })).toBeDisabled()
+    await userEvent.click(within(alert).getByRole('button', { name: i18n.t('common.retry') }))
+    await waitFor(() => expect(boardIds()).toContain('quick_actions'))
+  })
+
   it('repacks a workforce widget when its access query resolves', async () => {
     let resolveAccess!: (access: WorkforceAccess) => void
     mockedApi.getWorkforceAccess.mockReturnValue(new Promise((resolve) => {
@@ -204,7 +284,7 @@ describe('packed per-user dashboard', () => {
     })
     renderPage()
 
-    expect(await screen.findByText('No on-duty company in your scope')).toBeVisible()
+    expect(await screen.findByText(i18n.t('dashboard.hero.onDuty.empty'))).toBeVisible()
     expect(screen.queryByText('Other Company')).not.toBeInTheDocument()
     expect(screen.queryByText('Morning', { exact: true })).not.toBeInTheDocument()
   })
@@ -292,81 +372,50 @@ describe('packed per-user dashboard', () => {
     expect(screen.queryByText('First Company')).not.toBeInTheDocument()
   })
 
-  it('requests weather only after consent, remembers it per account, and supports opting out', async () => {
+  it('shows weather by default and keeps an opt-out across reloads only for its owner', async () => {
     state.denied.add('workforce.dashboard.view')
     state.denied.add('workforce.self.view')
-    const loadWeather = vi.spyOn(weather, 'loadLockWeather').mockResolvedValue(LOCAL_WEATHER)
-    try {
-      const first = renderPage(undefined, true)
-      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
-      expect(screen.getByText(/BigDataCloud.*IP address.*Open-Meteo/)).toBeVisible()
-      expect(loadWeather).not.toHaveBeenCalled()
-      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-      expect(loadWeather).not.toHaveBeenCalled()
-      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
-      await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
-      expect(await screen.findByText('28°')).toBeVisible()
-      expect(screen.getByText('Al Wathba')).toBeVisible()
-      first.unmount()
+    const first = renderPage(undefined, true)
+    expect(await screen.findByText('28°')).toBeVisible()
+    expect(screen.getByText('Al Wathba')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Weather' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hide weather' }))
+    expect(screen.queryByText('28°')).not.toBeInTheDocument()
+    first.unmount()
 
-      state.user = { id: 2 }
-      const second = renderPage(first.queryClient, true)
-      expect(screen.getByRole('button', { name: /Show local weather/ })).toBeVisible()
-      expect(screen.queryByText('28°')).not.toBeInTheDocument()
-      expect(loadWeather).toHaveBeenCalledTimes(1)
-      second.unmount()
+    const reloaded = renderPage(first.queryClient)
+    expect(screen.queryByText('28°')).not.toBeInTheDocument()
+    expect(weather.loadLockWeather).toHaveBeenCalledTimes(1)
+    reloaded.unmount()
 
-      state.user = { id: 1 }
-      const reloaded = renderPage(undefined, true)
-      expect(await screen.findByText('28°')).toBeVisible()
-      await userEvent.click(screen.getByRole('button', { name: /Hide local weather/ }))
-      expect(screen.queryByText('28°')).not.toBeInTheDocument()
-      reloaded.unmount()
-      renderPage()
-      expect(screen.queryByRole('button', { name: /local weather/ })).not.toBeInTheDocument()
-      expect(screen.queryByText('28°')).not.toBeInTheDocument()
-      expect(loadWeather).toHaveBeenCalledTimes(2)
-    } finally {
-      loadWeather.mockRestore()
-    }
+    state.user = { id: 2 }
+    vi.mocked(weather.loadLockWeather).mockResolvedValue({ ...LOCAL_WEATHER, location: 'Fujairah' })
+    renderPage(first.queryClient)
+    expect(screen.queryByText('Al Wathba')).not.toBeInTheDocument()
+    expect(await screen.findByText('Fujairah')).toBeVisible()
   })
 
-  it('cancels a pending weather lookup when Dashboard consent is withdrawn', async () => {
+  it('cancels a pending weather lookup when the user hides it', async () => {
     const aborted = vi.fn()
-    const loadWeather = vi.spyOn(weather, 'loadLockWeather').mockImplementation((_locale, signal) =>
+    vi.mocked(weather.loadLockWeather).mockImplementation((_locale, signal) =>
       new Promise((resolve) => signal?.addEventListener('abort', () => {
         aborted()
         resolve(null)
       }, { once: true })),
     )
-    try {
-      renderPage(undefined, true)
-      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
-      await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
-      await waitFor(() => expect(loadWeather).toHaveBeenCalledTimes(1))
-      await userEvent.click(screen.getByRole('button', { name: /Hide local weather/ }))
-
-      expect(aborted).toHaveBeenCalledTimes(1)
-      expect(screen.getByRole('button', { name: /Show local weather/ })).toHaveFocus()
-    } finally {
-      loadWeather.mockRestore()
-    }
+    renderPage(undefined, true)
+    await waitFor(() => expect(weather.loadLockWeather).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Weather' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hide weather' }))
+    expect(aborted).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves the on-duty companies usable when the opted-in weather providers are unavailable', async () => {
+  it('leaves on-duty companies usable when weather providers are unavailable', async () => {
     mockedApi.getWorkforceAccess.mockResolvedValue({ workforce_access_tier: 'organization', scopes: [] })
-    const loadWeather = vi.spyOn(weather, 'loadLockWeather').mockResolvedValue(null)
-    try {
-      renderPage(undefined, true)
-      await userEvent.click(screen.getByRole('button', { name: /Show local weather/ }))
-      await userEvent.click(screen.getByRole('button', { name: 'Enable weather' }))
-
-      expect(await screen.findByText('Weather unavailable')).toBeVisible()
-      expect(await screen.findByText('First Company')).toBeVisible()
-      expect(screen.getByRole('button', { name: /Hide local weather/ })).toBeVisible()
-    } finally {
-      loadWeather.mockRestore()
-    }
+    vi.mocked(weather.loadLockWeather).mockResolvedValue(null)
+    renderPage()
+    expect(await screen.findByText('Weather unavailable')).toBeVisible()
+    expect(await screen.findByText('First Company')).toBeVisible()
   })
 
   it('removes unavailable entries before packing and from the add catalog', async () => {
@@ -426,6 +475,7 @@ describe('packed per-user dashboard', () => {
     }
   })
   it('edits width, size, order and visibility in place, retaining focus after moves', async () => {
+    mockedApi.getDashboardLayout.mockResolvedValue(DEFAULT_LAYOUT)
     renderPage()
     await customize()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -522,7 +572,10 @@ describe('packed per-user dashboard', () => {
     await customize()
     expect(boardIds()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
-    expect(boardIds()).toEqual(DEFAULT_LAYOUT.widgets.filter((item) => item.visible).map((item) => item.id))
+    expect(boardIds()).toEqual([
+      'quick_actions', 'waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'drafts', 'violation_months',
+      'workspace', 'on_leave_today', 'upcoming_leave', 'expiring_soon', 'armory_exceptions',
+    ])
     expect(screen.getByTestId('widget-grid')).toHaveAttribute('data-columns', '4')
     fireEvent.click(screen.getByRole('button', { name: 'Save layout' }))
     await waitFor(() => expect(mockedApi.updateDashboardLayout).toHaveBeenCalledTimes(1))
@@ -538,7 +591,7 @@ describe('packed per-user dashboard', () => {
     state.user = { id: 2 }
     rerender(<QueryClientProvider client={queryClient}><MemoryRouter><DashboardPage onNavigate={vi.fn()} /></MemoryRouter></QueryClientProvider>)
     await waitFor(() => expect(mockedApi.getDashboardLayout).toHaveBeenCalledTimes(2))
-    expect(boardIds()).toContain('pending')
+    await waitFor(() => expect(boardIds()).toContain('pending'))
     expect(screen.getByTestId('widget-grid')).toHaveAttribute('data-columns', '4')
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
     expect(mockedApi.updateDashboardLayout).not.toHaveBeenCalled()

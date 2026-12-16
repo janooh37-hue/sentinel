@@ -37,7 +37,11 @@ def _seed_case(
     db_session, *, employee_id: str = "G-ATT-1", status: str = "Active"
 ) -> AttendanceCase:
     employee = Employee(
-        id=employee_id, name_en="Attendance Tester", name_ar="مختبر الحضور", status=status
+        id=employee_id,
+        name_en="Attendance Tester",
+        name_ar="مختبر الحضور",
+        status=status,
+        duty_unit="Gate 1",
     )
     actor = User(
         email=f"{employee_id.lower()}@attendance.test",
@@ -125,6 +129,7 @@ def _seed_case(
         crew_code_snapshot=crew.code,
         crew_name_snapshot="Alpha",
         shift_code_snapshot=shift.code,
+        duty_unit_snapshot=employee.duty_unit,
         scheduled_start_at=SHIFT_START,
         scheduled_end_at=SHIFT_END,
         operational_date=date(2026, 8, 17),
@@ -210,6 +215,50 @@ def test_late_arrival_and_missing_checkout_coexist_with_completed_presence(db_se
     assert evaluated.late_minutes == 1
     assert evaluated.missing_checkout is True
     assert evaluated.early_exit_minutes is None
+
+
+def test_no_punch_needs_the_shift_end_on_both_clock_and_watermark(db_session):
+    case = _seed_case(db_session)
+    sync = db_session.get(AttendanceSyncState, ("biotime", "punches"))
+    assert sync is not None
+    just_before_end = SHIFT_END - timedelta(microseconds=1)
+    sync.fresh_through = SHIFT_END
+    pending = evaluate_case(db_session, case.id, evaluated_at=just_before_end)
+    assert pending is not None and pending.presence_state == "scheduled"
+
+    sync.fresh_through = just_before_end
+    stale = evaluate_case(db_session, case.id, evaluated_at=SHIFT_END)
+    assert stale is not None and (stale.presence_state, stale.reason_code) == (
+        "unknown",
+        "SYNC_STALE",
+    )
+    sync.fresh_through = SHIFT_END
+    absent = evaluate_case(db_session, case.id, evaluated_at=SHIFT_END)
+    assert absent is not None and absent.presence_state == "absent"
+
+
+def test_earliest_in_stays_when_a_later_in_reopens_the_duty(db_session):
+    case = _seed_case(db_session)
+    first_in = SHIFT_START + timedelta(minutes=10, seconds=1)
+    for label, at, direction in (
+        ("out-before-in", SHIFT_START + timedelta(minutes=5), "out"),
+        ("first-in", first_in, "in"),
+        ("first-out", SHIFT_START + timedelta(hours=2), "out"),
+        ("second-in", SHIFT_START + timedelta(hours=3), "in"),
+    ):
+        _punch(db_session, case, event_id=label, at=at, direction=direction)
+
+    active = evaluate_case(db_session, case.id, evaluated_at=SHIFT_START + timedelta(hours=4))
+    assert active is not None and active.presence_state == "on_duty"
+    assert active.first_in_at == first_in.replace(tzinfo=None)
+    assert active.final_out_at is None
+    assert active.late_minutes == 0
+
+    _punch(db_session, case, event_id="final-out", at=SHIFT_END, direction="out")
+    completed = evaluate_case(db_session, case.id, evaluated_at=SHIFT_END)
+    assert completed is not None and completed.presence_state == "completed"
+    assert completed.first_in_at == active.first_in_at
+    assert completed.final_out_at == SHIFT_END.replace(tzinfo=None)
 
 
 def test_evaluation_start_cutoff_leaves_pre_go_live_occurrence_without_case_or_revision(db_session):
@@ -333,18 +382,31 @@ def test_unchanged_fingerprint_returns_existing_revision_and_changed_source_appe
 
 
 @pytest.mark.parametrize(
-    ("leave_type", "reason_code"),
-    [("Annual Leave", "LEAVE_ANNUAL"), ("Duty Leave", "LEAVE_DUTY")],
+    ("leave_type", "status"),
+    [
+        ("Annual Leave", "Approved"),
+        ("Sick Leave", "Approved"),
+        ("National Service", "Pending"),
+        ("National Service", "Completed"),
+        ("Duty Leave", "Approved"),
+        ("Compassionate Leave", "Approved"),
+        ("Administrative Leave", "Approved"),
+        ("Hajj Leave", "Approved"),
+        ("Emergency Leave", "Approved"),
+        ("Others", "Approved"),
+        ("Maternity Leave", "Approved"),
+        ("Unpaid Leave", "Approved"),
+    ],
 )
-def test_approved_leave_wins_precedence_and_stores_canonical_source_links(
-    db_session, leave_type, reason_code
+def test_arrival_during_excusing_leave_keeps_both_canonical_source_links(
+    db_session, leave_type, status
 ):
     case = _seed_case(db_session)
     punch = _punch(
         db_session,
         case,
         event_id="source-in",
-        at=SHIFT_START + timedelta(minutes=1),
+        at=SHIFT_START + timedelta(minutes=51),
         direction="in",
     )
     leave = Leave(
@@ -353,18 +415,37 @@ def test_approved_leave_wins_precedence_and_stores_canonical_source_links(
         start_date=date(2026, 8, 17),
         end_date=date(2026, 8, 17),
         days=1,
-        status="Approved",
+        status=status,
     )
     db_session.add(leave)
     db_session.flush()
 
-    evaluated = evaluate_case(db_session, case.id, evaluated_at=UTC_NOW)
-    assert evaluated.presence_state == "excused_leave"
-    assert evaluated.reason_code == reason_code
+    evaluated = evaluate_case(db_session, case.id, evaluated_at=SHIFT_START + timedelta(hours=1))
+    assert (evaluated.presence_state, evaluated.reason_code) == ("on_duty", "PUNCH_ON_DAY_OFF")
+    assert evaluated.first_in_at == punch.occurred_at.replace(tzinfo=None)
+    assert evaluated.late_minutes is None
     assert [(link.punch_id, link.ordinal) for link in evaluated.punch_sources] == [(punch.id, 1)]
     assert [(link.leave_id, link.is_primary) for link in evaluated.leave_sources] == [
         (leave.id, True)
     ]
+
+
+@pytest.mark.parametrize("leave_type", ["Annual Leave", "Sick Leave"])
+def test_lone_directionless_departure_is_not_a_leave_clock_in(db_session, leave_type):
+    case = _seed_case(db_session)
+    db_session.add(
+        Leave(
+            employee_id=case.employee_id,
+            leave_type=leave_type,
+            start_date=case.operational_date,
+            end_date=case.operational_date,
+            days=1,
+            status="Approved",
+        )
+    )
+    _punch(db_session, case, event_id="closing", at=SHIFT_END, direction="unknown")
+    result = evaluate_case(db_session, case.id, evaluated_at=SHIFT_END)
+    assert result.presence_state == "excused_leave" and result.first_in_at is None
 
 
 def test_overlapping_annual_and_duty_leave_keep_annual_as_primary_source(db_session):
@@ -392,14 +473,15 @@ def test_overlapping_annual_and_duty_leave_keep_annual_as_primary_source(db_sess
     }
 
 
-def test_approved_leave_permit_does_not_change_attendance_verdict(db_session):
+@pytest.mark.parametrize("leave_type", ["Leave Permit", "Passport Release", "Duty Resumption"])
+def test_non_excusing_record_does_not_change_attendance_verdict(db_session, leave_type):
     case = _seed_case(db_session)
     baseline = evaluate_case(db_session, case.id, evaluated_at=UTC_NOW)
     assert baseline.presence_state == "absent"
     db_session.add(
         Leave(
             employee_id=case.employee_id,
-            leave_type="Leave Permit",
+            leave_type=leave_type,
             start_date=case.operational_date,
             end_date=case.operational_date,
             days=1,
@@ -415,6 +497,10 @@ def test_approved_leave_permit_does_not_change_attendance_verdict(db_session):
         baseline.reason_code,
     )
     assert evaluated.leave_sources == []
+    _punch(db_session, case, event_id="late", at=SHIFT_START + timedelta(hours=1), direction="in")
+    worked = evaluate_case(db_session, case.id, evaluated_at=SHIFT_END + timedelta(hours=1))
+    assert worked.late_minutes == 50 and worked.missing_checkout
+    assert worked.leave_sources == []
 
 
 def test_adjustments_have_one_effective_leaf_reject_stale_versions_and_preserve_raw_evidence(

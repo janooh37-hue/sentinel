@@ -1,0 +1,372 @@
+.lock-overlay.lock-overlay--phone {
+  /* An opaque cover keeps the app private even outside the visual viewport. */
+  background: var(--rail);
+}
+
+.phone-lock-viewport {
+  position: absolute;
+  inset: 0;
+  container: phone-lock / size;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: calc(var(--safe-top) + 8px) calc(var(--safe-bottom) + 8px);
+}
+
+.phone-lock-screen {
+  --lock-gutter: max(clamp(16px, 6cqi, 32px), var(--safe-left), var(--safe-right));
+  display: grid;
+  grid-template-rows: minmax(min-content, 1fr) auto;
+  min-block-size: 100%;
+}
+
+.phone-lock-face {
+  --horizon: clamp(66px, min(35cqi, 18cqb), 180px);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-inline-size: 0;
+  padding-block: calc(var(--safe-top) + 1rem) var(--horizon);
+  color: white;
+}
+
+.phone-lock-horizon {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.phone-lock-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-inline: var(--lock-gutter);
+}
+
+.phone-lock-wordmark {
+  inline-size: min(96px, 100%);
+}
+
+.phone-lock-status {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  min-inline-size: 0;
+  color: var(--rail-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.phone-lock-status svg {
+  flex: none;
+}
+
+.phone-lock-almanac {
+  align-self: center;
+  min-inline-size: 0;
+  padding: 1rem var(--lock-gutter);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.phone-lock-clock {
+  font-size: min(29cqi, 7rem);
+  font-weight: 720;
+  line-height: 1;
+}
+
+.phone-lock-weather {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.45rem;
+  margin-block-start: 1rem;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.phone-lock-almanac .lock-company {
+  justify-content: center;
+  margin-block-start: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.phone-lock-weather strong {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-lock-weather bdi[dir="ltr"] {
+  font-family: var(--font-sans);
+  white-space: nowrap;
+}
+
+.phone-lock-weather svg {
+  color: #ffdf99;
+}
+
+.phone-lock-dates {
+  display: grid;
+  gap: 0.25rem;
+  margin-block-start: 0.75rem;
+  color: white;
+  font-size: 1rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.phone-lock-dates span + span {
+  color: #d5e8f5;
+  font-size: 0.925em;
+}
+
+.phone-lock-access {
+  display: grid;
+  align-content: center;
+  min-inline-size: 0;
+  padding: 0.75rem var(--lock-gutter) calc(var(--safe-bottom) + 1rem);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.phone-lock-unlock {
+  display: grid;
+  gap: 0.5rem;
+  inline-size: min(100%, 25rem);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.phone-lock-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-block-end: 0.65rem;
+  font-size: 1.15rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.phone-lock-account bdi {
+  flex: 1 1 6rem;
+  min-inline-size: 0;
+}
+
+.phone-lock-account-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: max(44px, 2.5rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--surface-tinted);
+  color: var(--primary-text);
+}
+
+.phone-lock-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.phone-lock-field {
+  position: relative;
+}
+
+.phone-lock-field input {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 52px;
+  padding: 0.6em 0.8em;
+  padding-inline-end: 52px;
+  border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface));
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: max(16px, 1rem);
+}
+
+.phone-lock-field input:disabled {
+  opacity: 0.7;
+}
+
+.phone-lock-eye {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-end: 4px;
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+}
+
+.phone-lock-eye svg,
+.phone-lock-submit svg {
+  inline-size: 1em;
+  block-size: 1em;
+}
+
+.phone-lock-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  margin-block-start: 0.25rem;
+  min-block-size: 48px;
+  padding: 0.6em 0.8em;
+  border-radius: var(--radius-lg);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 650;
+}
+
+.phone-lock-submit:disabled {
+  background: var(--primary-soft);
+  color: var(--primary-on-soft);
+  cursor: not-allowed;
+}
+
+.phone-lock-error {
+  color: var(--destructive-text);
+  font-size: 0.875rem;
+}
+
+.phone-lock-idle {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.phone-lock-signout {
+  justify-self: start;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  border-radius: var(--radius-md);
+  color: var(--primary-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+@media (hover: hover) {
+  .phone-lock-eye:hover,
+  .phone-lock-signout:hover {
+    background: var(--surface-tinted);
+  }
+
+  .phone-lock-submit:enabled:hover {
+    background: var(--primary-hover);
+  }
+}
+
+.phone-lock-eye:active,
+.phone-lock-signout:active {
+  background: var(--surface-tinted);
+}
+
+.phone-lock-submit:enabled:active {
+  background: var(--primary-hover);
+}
+
+/* In landscape the clock moves beside the form. One scrollport still owns the
+   whole lock, including the error and sign-out, when the keyboard takes space. */
+@media (orientation: landscape) and (min-width: 540px) {
+  .phone-lock-screen {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    grid-template-rows: 1fr;
+  }
+
+  .phone-lock-face {
+    --horizon: 0px;
+    padding-block: calc(var(--safe-top) + 12px) calc(var(--safe-bottom) + 12px);
+  }
+
+  .phone-lock-clock {
+    font-size: min(9cqi, max(40px, 16cqb), 5rem);
+  }
+
+  .phone-lock-almanac {
+    padding: 8px 12px;
+    padding-inline-start: max(12px, var(--safe-left), var(--safe-right));
+  }
+
+  .phone-lock-dates {
+    margin-block-start: 8px;
+    gap: 2px;
+  }
+
+  .phone-lock-almanac .lock-company {
+    margin-block-start: 6px;
+    line-height: 1.4;
+  }
+
+  .phone-lock-weather {
+    margin-block-start: 0.5rem;
+  }
+
+  .phone-lock-face .lock-skyline {
+    block-size: 23%;
+    opacity: 0.16;
+  }
+
+  .phone-lock-horizon {
+    display: none;
+  }
+
+  .phone-lock-access {
+    padding-block: calc(var(--safe-top) + 12px) calc(var(--safe-bottom) + 12px);
+  }
+
+  .phone-lock-unlock {
+    gap: 0.25rem;
+  }
+
+  .phone-lock-account {
+    margin-block-end: 0.25rem;
+  }
+
+  .phone-lock-account-icon {
+    inline-size: 44px;
+  }
+}
+
+/* Container height follows the visual viewport rather than the layout viewport,
+   which does not shrink for the iOS keyboard. Keep the clock and date readable. */
+@container phone-lock ((max-height: 560px) and (max-width: 539px)) or (max-height: 300px) {
+  .phone-lock-almanac {
+    padding-block: 0.5rem;
+  }
+
+  .phone-lock-weather {
+    margin-block-start: 0.25rem;
+  }
+
+  .phone-lock-face {
+    --horizon: 0px;
+  }
+
+  .phone-lock-horizon,
+  .phone-lock-wordmark {
+    display: none;
+  }
+
+  .phone-lock-clock {
+    font-size: min(27cqi, 2.5rem);
+  }
+
+  .phone-lock-dates {
+    margin-block-start: 0.25rem;
+  }
+
+  .phone-lock-access {
+    padding-block-start: calc(var(--safe-top) + 0.75rem);
+  }
+}

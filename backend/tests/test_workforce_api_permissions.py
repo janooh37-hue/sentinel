@@ -11,11 +11,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core import clock
 from app.db.models import Employee, User, UserWorkforceScope
 from app.db.session import get_db
-from app.db.workforce_models import AttendanceEvaluationQueue, WorkCrew
+from app.db.workforce_models import AttendanceEvaluationQueue, AttendanceSyncState, WorkCrew
 from app.main import create_app
-from app.services import attendance_sync_service, perm_service, scheduler_service, settings_service
+from app.services import (
+    attendance_evaluation_service,
+    attendance_sync_service,
+    perm_service,
+    scheduler_service,
+    settings_service,
+)
 from tests.factories.attendance import build_attendance_day
 
 
@@ -316,7 +323,9 @@ def test_department_manager_integration_actions_keep_queue_retry_organization_sc
     } == retried_state
 
 
-def test_double_shift_attendance_responses_publish_exact_case_ids(api_db: Session) -> None:
+def test_double_shift_attendance_responses_publish_exact_case_ids(
+    api_db: Session, monkeypatch
+) -> None:
     operational_date = date(2026, 8, 19)
     fixture = build_attendance_day(
         api_db, operational_date=operational_date, posts=[("البوابة الرئيسية", 1)]
@@ -341,6 +350,24 @@ def test_double_shift_attendance_responses_publish_exact_case_ids(api_db: Sessio
         if row["employee_id"] == employee.id
     }
     assert day_case_ids == expected
+
+    # The factory stops at 23:59 while the overnight assignment is still open.
+    night_end = max(case.scheduled_end_at for case in fixture.cases)
+    monkeypatch.setattr(clock, "utcnow", lambda: night_end - timedelta(seconds=1))
+    pending = client.get(
+        "/api/v1/workforce/attendance/exceptions",
+        params={"operational_date": operational_date.isoformat()},
+    )
+    assert [item["case_id"] for item in pending.json()["items"]] == [expected["morning"]]
+    sync = api_db.scalar(select(AttendanceSyncState).where(AttendanceSyncState.stream == "punches"))
+    assert sync is not None
+    sync.fresh_through = night_end
+    monkeypatch.setattr(clock, "utcnow", lambda: night_end)
+    api_db.flush()
+    attendance_evaluation_service.evaluate_case(
+        api_db, expected["night"], evaluated_at=night_end.replace(tzinfo=UTC)
+    )
+    api_db.commit()
 
     exceptions = client.get(
         "/api/v1/workforce/attendance/exceptions",

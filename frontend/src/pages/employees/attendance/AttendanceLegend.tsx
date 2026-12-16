@@ -22,7 +22,7 @@ interface Entry {
 const ENTRIES: readonly Entry[] = [
   { state: 'verified', onSite: true, labelKey: 'attendance.state.onSite' },
   { state: 'verified', labelKey: 'attendance.state.left' },
-  { state: 'grace', labelKey: 'attendance.state.grace' },
+  { state: 'verified', labelKey: 'attendance.state.verified' },
   { state: 'late', labelKey: 'attendance.state.late' },
   { state: 'unpaired', labelKey: 'attendance.state.unpaired' },
   { state: 'absent', labelKey: 'attendance.state.absent' },

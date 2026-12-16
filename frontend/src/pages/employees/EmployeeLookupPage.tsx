@@ -30,6 +30,7 @@ import { recordRecentEmployee } from '@/lib/employeeRecents'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { EmployeeCreate, ListEmployeesParams } from '@/lib/api'
 import type { ExtractionResponse } from '@/lib/extraction'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { useUrlOverlay } from '@/lib/urlState'
 
@@ -57,8 +58,8 @@ export function EmployeeLookupPage(): React.JSX.Element {
     enabled: requestedId !== null,
     staleTime: (query) => query.state.data ? 30_000 : 0,
   })
-  const employee = selectionQuery.data ?? null
-  const employeeNotFound = requestedId !== null && selectionQuery.data === null && !selectionQuery.isFetching
+  const employee = selectionQuery.isError ? null : selectionQuery.data ?? null
+  const employeeNotFound = requestedId !== null && selectionQuery.isSuccess && selectionQuery.data === null && !selectionQuery.isFetching
 
   useEffect(() => {
     pendingParams.current = null
@@ -131,9 +132,17 @@ export function EmployeeLookupPage(): React.JSX.Element {
   // Intake keeps its large extraction payload in history state, not the URL.
   const intakeState = location.state as {
     injectedExtraction?: ExtractionResponse
+    focusEmployeeSearch?: boolean
   } | null
+  const { has, isLoading: capabilitiesLoading } = useCapabilities()
+  const canCreate = has('employees.create')
   const overlay = useUrlOverlay('create')
-  const creating = overlay.value === '1'
+  const creating = canCreate && overlay.value === '1'
+  useEffect(() => {
+    if (!capabilitiesLoading && !canCreate && overlay.value === '1') {
+      updateParams((next) => next.delete('create'), true)
+    }
+  }, [canCreate, capabilitiesLoading, overlay.value, updateParams])
   const [createError, setCreateError] = useState<string | null>(null)
   const [createInjection, setCreateInjection] = useState<
     ExtractionResponse | undefined
@@ -185,10 +194,11 @@ export function EmployeeLookupPage(): React.JSX.Element {
     },
   })
 
-  useShortcutAction(
-    'newItem',
-    useCallback(() => overlay.open('1'), [overlay.open]),
-  )
+  const handleCreate = canCreate && !creating ? () => {
+    overlay.open('1')
+    setCreateError(null)
+  } : undefined
+  useShortcutAction('newItem', handleCreate ?? null)
 
   const submitCreate = async (values: EmployeeFormOutput): Promise<void> => {
     // `effective_date` is the write-only reactivation return date — update only.
@@ -212,15 +222,35 @@ export function EmployeeLookupPage(): React.JSX.Element {
     next.delete('kind')
   })
 
-  const handleCreate = useCallback(() => {
-    overlay.open('1')
-    setCreateError(null)
-  }, [overlay.open])
+  if (creating) {
+    const cancel = () => {
+      overlay.close()
+      setCreateError(null)
+      setCreateInjection(undefined)
+    }
+    return (
+      <div className="flex-1 overflow-auto bg-background">
+        <div ref={createFormRef} className="mx-auto w-full max-w-[1240px] px-4 pb-10 pt-5 md:px-8">
+          <h1 className="mb-4 text-xl font-semibold">{t('employees.lookup.newEmployee')}</h1>
+          {createError && (
+            <div role="alert" className="mb-4 text-sm text-destructive-text">{createError}</div>
+          )}
+          <EmployeeForm
+            mode="create"
+            initialExtraction={createInjection}
+            onSubmit={submitCreate}
+            onCancel={cancel}
+            submitting={createMutation.isPending}
+          />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div ref={pageRef} className="flex flex-1 flex-col overflow-auto bg-background">
-      {/* ───── Navy hero band (always visible) ───── */}
       <EmployeeSearchHero
+        focusOnMount={intakeState?.focusEmployeeSearch}
         onSelect={handleSelect}
         onCreate={handleCreate}
         onLeaveIds={onLeaveIds}
@@ -235,8 +265,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
               onOpenProfile={(id) => navigate(`/employees/${encodeURIComponent(id)}`)}
               extraCard={<AttendanceHeroCard onOpen={() => navigate('/employees/attendance')} />}
             />
-            {/* The lookup band is centre-composed, so the strip sits on its axis. */}
-            <div className="mt-4 flex justify-center md:mt-7">
+            <div className="mt-3">
               <EmployeesSectionTabs attentionCount={attendance.attention} />
             </div>
           </>
@@ -287,32 +316,6 @@ export function EmployeeLookupPage(): React.JSX.Element {
           onKindChange={handleKindChange}
           onClearFilters={clearActivityFilters}
         />
-      )}
-
-      {creating && (
-        <div ref={createFormRef} className="mx-auto w-full max-w-[1180px] flex-1 px-4 pb-10 pt-6 md:px-8">
-          <div className="rounded-2xl border border-hairline bg-surface p-6">
-            {createError && (
-              <div
-                role="alert"
-                className="mb-4 rounded-md border border-accent/30 bg-accent-soft px-3 py-2 text-xs text-accent"
-              >
-                {createError}
-              </div>
-            )}
-            <EmployeeForm
-              mode="create"
-              initialExtraction={createInjection}
-              onSubmit={submitCreate}
-              onCancel={() => {
-                overlay.close()
-                setCreateError(null)
-                setCreateInjection(undefined)
-              }}
-              submitting={createMutation.isPending}
-            />
-          </div>
-        </div>
       )}
     </div>
   )

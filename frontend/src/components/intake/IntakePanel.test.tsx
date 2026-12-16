@@ -41,9 +41,27 @@ describe('IntakePanel toast lifecycle', () => {
     }
   })
 
+  it.each([true, false])('explains the signed-copy consequence only to authorized filers (allowed=%s)', async allowed => {
+    has.mockReturnValue(allowed)
+    const attach = vi.spyOn(api, 'addBookAttachment').mockResolvedValue({ approval_state: 'approved' } as never)
+    render(<MemoryRouter><QueryClientProvider client={new QueryClient()}>
+      <ReturnedFormCard result={{ ...result, approval_state: 'awaiting_scan' }} file={file} onDismiss={vi.fn()} />
+    </QueryClientProvider></MemoryRouter>)
+    expect(screen.queryByRole('button', { name: 'intake.returnedForm.justAttach' })).toBeNull()
+    if (allowed) {
+      expect(screen.getByText('intake.returnedForm.signedHint')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'intake.returnedForm.approve' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('intake.returnedForm.approved')
+      expect(attach).toHaveBeenCalledWith(42, file, false)
+    } else {
+      expect(screen.queryByRole('button', { name: 'intake.returnedForm.approve' })).toBeNull()
+      expect(attach).not.toHaveBeenCalled()
+    }
+  })
+
   it.each([true, false])('keeps the returned record reference on completion (success=%s)', async (success) => {
     const attach = vi.spyOn(api, 'addBookAttachment')
-    if (success) attach.mockResolvedValue({} as never)
+    if (success) attach.mockResolvedValue({ approval_state: 'approved' } as never)
     else attach.mockRejectedValue(new ApiError(422, 'MISMATCH', 'Barcode mismatch'))
     const qc = new QueryClient()
     render(

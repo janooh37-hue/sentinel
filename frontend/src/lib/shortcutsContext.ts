@@ -70,6 +70,7 @@ export type Handler = () => boolean | void
 /** Help-sheet state. Changes when the sheet toggles; action registration lives in `ShortcutRegisterContext`. */
 export interface ShortcutsContextValue {
   helpOpen: boolean
+  available: ReadonlySet<ShortcutAction>
   setHelpOpen: (open: boolean) => void
 }
 

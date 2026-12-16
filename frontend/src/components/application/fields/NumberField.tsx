@@ -35,6 +35,10 @@ export function NumberField({
           <Input
             id={name}
             type="number"
+            ref={field.ref}
+            onBlur={field.onBlur}
+            dir="ltr"
+            aria-required={required} aria-invalid={!!error} aria-describedby={error ? `${name}-error` : undefined}
             value={
               field.value == null || Number.isNaN(field.value as number)
                 ? ''
@@ -52,7 +56,7 @@ export function NumberField({
         )}
       />
       {error && (
-        <span role="alert" className="text-xs text-destructive">
+        <span id={`${name}-error`} role="alert" className="text-xs text-destructive-text">
           {error}
         </span>
       )}

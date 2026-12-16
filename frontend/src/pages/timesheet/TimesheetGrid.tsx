@@ -302,7 +302,7 @@ const GridRow = memo(function GridRow({
           title: strings.startedOn(row.joined_day),
           tone: row.start_confirmed
             ? 'bg-surface-tinted text-muted-foreground'
-            : 'bg-warning-soft text-warning-foreground',
+            : 'bg-warning-soft text-warning',
         }
       : row.left_day !== null
         ? {
@@ -317,7 +317,7 @@ const GridRow = memo(function GridRow({
       role="img"
       title={blocked}
       aria-label={blocked}
-      className="ms-1.5 inline-grid h-[0.95rem] w-[0.95rem] place-items-center rounded-full bg-accent font-mono text-[0.62rem] font-bold text-on-primary align-text-bottom"
+      className="ms-1.5 inline-grid size-4 place-items-center rounded-full bg-destructive font-mono text-xs font-bold text-destructive-foreground align-text-bottom"
     >
       !
     </span>

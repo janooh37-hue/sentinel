@@ -43,7 +43,7 @@ export function DirectEmployeesField({
     (ar ? e.name_ar : e.name_en) || e.name_en || e.name_ar || e.id
 
   return (
-    <div className="rounded-xl border border-border bg-surface/60 p-4">
+    <div className="p-4">
       <p className="mb-2 text-[0.9em] font-semibold text-foreground">
         {t('sendToGroup.direct.title')}
       </p>

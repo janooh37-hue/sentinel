@@ -1,6 +1,7 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Link } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const capabilityState = vi.hoisted(() => ({
@@ -108,7 +109,12 @@ vi.mock('@/pages/assets/uniform/UniformPage', () => ({
 }))
 vi.mock('@/lib/routeLoaders', () => ({
   loadAccessRequestsPage: () => Promise.resolve({ default: () => <div>access-page</div> }),
-  loadApplicationPage: () => Promise.resolve({ default: () => <div>application-page</div> }),
+  loadApplicationPage: () => Promise.resolve({ default: () => <>
+    <div>application-page</div>
+    <input aria-label="Service draft" />
+    <Link to="/services">Catalog</Link>
+    <Link to="/services/general_book">General Book</Link>
+  </> }),
   loadApprovalsPage: () => Promise.resolve({ default: () => <div>approvals-page</div> }),
   loadAttendancePage: () => Promise.resolve({ default: () => <div>attendance-page</div> }),
   loadCompanyStatsPage: () => Promise.resolve({ default: () => <div>company-stats-page</div> }),
@@ -117,6 +123,7 @@ vi.mock('@/lib/routeLoaders', () => ({
   loadBooksPage: () => Promise.resolve({ default: () => <div>books-page</div> }),
   loadDashboardPage: () => Promise.resolve({ default: () => <div>dashboard-page</div> }),
   loadDutyLocationsPage: () => Promise.resolve({ default: () => <div>duty-page</div> }),
+  loadFridayDutyPage: () => Promise.resolve({ default: () => <div>friday-duty-page</div> }),
   loadEmployeeDetailPage: () => Promise.resolve({ default: () => <div>employee-detail-page</div> }),
   loadEmployeeEditPage: () => Promise.resolve({ default: () => <div>employee-edit-page</div> }),
   loadActivityPrintPage: () => Promise.resolve({ default: () => <div>activity-print-page</div> }),
@@ -138,6 +145,7 @@ vi.mock('@/lib/routeLoaders', () => ({
   loadVehicleFinesPage: () => Promise.resolve({ default: () => <div>vehicle-fines-page</div> }),
   loadVehicleFinesReportPage: () => Promise.resolve({ default: () => <div>vehicle-fines-report-page</div> }),
   loadVehicleMaintenancePage: () => Promise.resolve({ default: () => <div>vehicle-maintenance-page</div> }),
+  loadVehicleMovementsPage: () => Promise.resolve({ default: () => <div>vehicle-movements-page</div> }),
   loadVehicleRenewalsPage: () => Promise.resolve({ default: () => <div>vehicle-renewals-page</div> }),
   loadVehiclesHubPage: () => Promise.resolve({ default: () => <div>vehicles-hub-page</div> }),
   loadStoreDashboardPage: () => Promise.resolve({ default: () => <div>store-dashboard-page</div> }),
@@ -171,6 +179,7 @@ const routes = [
   ['/employees/G100/edit', ['employees.change_id'], 'employee-edit-page'],
   ['/services', ['documents.generate', 'books.view'], 'application-page'],
   ['/services/general_book', ['documents.generate', 'books.view'], 'application-page'],
+  ['/friday-duty?day=2026-12-18', ['friday_duty.manage'], 'friday-duty-page'],
   ['/books', ['books.view'], 'books-page'],
   ['/books/42/word', ['books.edit'], 'word-session-page'],
   ['/books/word-templates/17', ['books.templates'], 'word-template-session-page'],
@@ -189,6 +198,7 @@ const routes = [
   ['/vehicles/accidents', ['vehicles.view'], 'vehicle-accidents-page'],
   ['/vehicles/accidents/17/letter', ['vehicles.view'], 'vehicle-accident-letter-page'],
   ['/vehicles/maintenance', ['vehicles.view'], 'vehicle-maintenance-page'],
+  ['/vehicles/movements', ['vehicles.view'], 'vehicle-movements-page'],
   ['/vehicles/renewals', ['vehicles.view'], 'vehicle-renewals-page'],
   ['/vehicles/42', ['vehicles.view'], 'vehicle-detail-page'],
   ['/vehicles/42/fines-letter', ['vehicles.view'], 'vehicle-fines-letter-page'],
@@ -252,6 +262,40 @@ describe('App route capability gates', () => {
     render(<App />)
 
     expect(await screen.findByText(pageText)).toBeVisible()
+  })
+
+  it('preserves in-progress service input across the catalog for Friday managers with document access', async () => {
+    capabilityState.allowed = new Set(['friday_duty.manage', 'documents.generate', 'books.view'])
+    window.history.pushState({}, '', '/services/general_book')
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(await screen.findByLabelText('Service draft'), 'In progress')
+    await user.click(screen.getByRole('link', { name: 'Catalog' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/services'))
+    await user.click(screen.getByRole('link', { name: 'General Book' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/services/general_book'))
+    expect(screen.getByLabelText('Service draft')).toHaveValue('In progress')
+  })
+
+  it.each(['fleet_reporter', 'inmate_reporter'] as const)('ignores a stale Friday grant on the %s catalog', async (role) => {
+    sessionState.scoped_role = role
+    capabilityState.allowed = new Set(['friday_duty.manage'])
+    window.history.pushState({}, '', '/services')
+    render(<App />)
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(screen.queryByText('application-page')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['/services?group=leave', true],
+    ['/services/general_book', false],
+  ] as const)('lets the roster-only grant enter the catalog, not document forms (%s)', async (path, allowed) => {
+    capabilityState.allowed = new Set(['friday_duty.manage'])
+    window.history.pushState({}, '', path)
+    render(<App />)
+
+    if (allowed) expect(await screen.findByText('application-page')).toBeVisible()
+    else expect(await screen.findByText("You don't have access to this page")).toBeVisible()
   })
 
   it.each(['workforce.people.view', 'workforce.attendance.review'])(

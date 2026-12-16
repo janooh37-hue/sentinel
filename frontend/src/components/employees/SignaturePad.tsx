@@ -54,6 +54,7 @@ export function SignaturePad({
       onSaved?.()
     } catch (err) {
       toast.error(apiErrorMessage(err), { id: toastId })
+      throw err
     } finally {
       setBusy(false)
     }
@@ -85,7 +86,7 @@ export function SignaturePad({
     <>
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-md:flex-wrap">
             <CardTitle>{t('vault.signature.title')}</CardTitle>
             {pill}
           </div>
@@ -114,7 +115,7 @@ export function SignaturePad({
                   : t('empSig.justNow')}
               </p>
               {canEdit && (
-                <div className="flex gap-2">
+                <div className="flex gap-2 max-md:flex-wrap max-md:[&>button]:min-h-11">
                   <Button
                     type="button"
                     variant="secondary"
@@ -139,7 +140,7 @@ export function SignaturePad({
             // None OR replacing → draw panel
             <SignatureDrawPanel
               showSaveToProfile={false}
-              onUse={(d) => void save(d)}
+              onUse={(d) => save(d)}
               onCancel={replacing ? () => setReplacing(false) : undefined}
               busy={busy}
             />

@@ -13,6 +13,7 @@ import employeeOvertimeArtwork from '@/assets/service-icons/employee-overtime.we
 import employmentApplicationArtwork from '@/assets/service-icons/employment-application.webp'
 import employmentOfferArtwork from '@/assets/service-icons/employment-offer.webp'
 import expenseClaimArtwork from '@/assets/service-icons/expense-claim.webp'
+import fridayDutyArtwork from '@/assets/service-icons/friday-duty.webp'
 import generalBookArtwork from '@/assets/service-icons/general-book.webp'
 import hrRequestArtwork from '@/assets/service-icons/hr-request.webp'
 import inmateApprovedUploadArtwork from '@/assets/service-icons/inmate-approved-upload.webp'
@@ -67,6 +68,7 @@ export type ServiceArtworkId =
   | 'employment-application'
   | 'employment-offer'
   | 'expense-claim'
+  | 'friday-duty'
   | 'general-book'
   | 'hr-request'
   | 'inmate-approved-upload'
@@ -141,6 +143,7 @@ const ARTWORK_SRC: Record<ServiceArtworkId, string> = {
   'employment-application': employmentApplicationArtwork,
   'employment-offer': employmentOfferArtwork,
   'expense-claim': expenseClaimArtwork,
+  'friday-duty': fridayDutyArtwork,
   'general-book': generalBookArtwork,
   'hr-request': hrRequestArtwork,
   'inmate-approved-upload': inmateApprovedUploadArtwork,

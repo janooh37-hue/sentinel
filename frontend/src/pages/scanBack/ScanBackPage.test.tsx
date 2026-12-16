@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { api, ApiError } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import i18n from '@/lib/i18n'
@@ -36,17 +37,52 @@ vi.mock('@/lib/api', async (orig) => ({
   apiErrorMessage: (e: unknown) => String(e),
 }))
 
-function renderPage(): void {
+function renderPage(): QueryClient {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter><ScanBackPage /></MemoryRouter>
     </QueryClientProvider>,
   )
+  return qc
 }
 
 describe('ScanBackPage', () => {
   beforeEach(async () => { await i18n.changeLanguage('en') })
+
+  it('retries an initial 503 instead of reporting an empty queue', async () => {
+    vi.mocked(api.listAwaitingScanBooks).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Offline'))
+    renderPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('scanBack.loadError'))
+    expect(screen.queryByText(i18n.t('scanBack.empty'))).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
+    expect(await screen.findByText('GS-0410')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([503, 403])('only shows stale records on a temporary failure (%s)', async status => {
+    const client = renderPage()
+    await screen.findByText('GS-0410')
+    vi.mocked(api.listAwaitingScanBooks).mockRejectedValueOnce(new ApiError(status, 'FAILED', 'Failed'))
+    await act(async () => { await client.invalidateQueries({ queryKey: ['books'] }) })
+    await screen.findByRole('alert')
+    if (status === 503) {
+      expect(screen.getByText('GS-0410')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('scanBack.refreshError'))
+      for (const button of screen.getAllByRole('button', { name: i18n.t('scanBack.drop') })) expect(button).toBeDisabled()
+    } else {
+      expect(screen.queryByText('GS-0410')).toBeNull()
+    }
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getByText('GS-0410')).toBeInTheDocument()
+  })
+
+  it('reverses age groups as well as individual rows when sorting', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('scanBack.sort.oldest') }))
+    expect(screen.getAllByRole('article')[0]).toHaveTextContent('NAT-0642')
+  })
 
   it('lists stranded records grouped by age', async () => {
     renderPage()

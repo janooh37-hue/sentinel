@@ -19,6 +19,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type { ScanInboxItem } from '@/lib/api'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScanInboxCard } from './ScanInboxCard'
 
@@ -44,19 +45,19 @@ export function ScanInboxPage(): React.JSX.Element {
     <div className="flex flex-1 flex-col overflow-auto bg-background">
       <div className="mx-auto w-full max-w-[820px] flex-1 px-3 pb-10 pt-3 sm:px-6 sm:pt-6 md:px-8">
         <header className="mb-3 sm:mb-6">
-          <div className="hidden text-[0.75em] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:block">
-            {t('scanInbox.eyebrow')}
-          </div>
-          <h2 className="text-[1.3em] font-bold tracking-tight text-foreground sm:mt-1 sm:text-[1.7em]">
+          <h1 className="text-xl font-bold tracking-tight text-foreground rtl:tracking-normal sm:text-2xl">
             {t('scanInbox.pageTitle')}
-          </h2>
+          </h1>
           <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
             {t('scanInbox.pageSubtitle')}
           </div>
         </header>
 
         {query.isError ? (
-          <p className="py-12 text-center text-sm text-accent">{t('scanInbox.loadError')}</p>
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-y py-4 text-sm text-destructive-text">
+            {t('scanInbox.loadError')}
+            <Button variant="secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>{t('common.retry')}</Button>
+          </div>
         ) : query.isLoading ? (
           <Skeleton className="h-[320px] w-full rounded-2xl" />
         ) : items.length === 0 ? (
@@ -70,9 +71,9 @@ export function ScanInboxPage(): React.JSX.Element {
               if (group.length === 0) return null
               return (
                 <section key={key}>
-                  <h3 className="mb-2 text-[0.8em] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {t(`scanInbox.sections.${key}`)} ({group.length})
-                  </h3>
+                  <h2 className="mb-2 font-semibold">
+                    {t(`scanInbox.sections.${key}`)} <span className="ms-1 text-sm tabular-nums text-muted-foreground">{group.length}</span>
+                  </h2>
                   <div className="flex flex-col gap-3">
                     {group.map((i) => (
                       <ScanInboxCard key={i.id} item={i} />

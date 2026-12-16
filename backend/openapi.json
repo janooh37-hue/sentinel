@@ -7042,6 +7042,523 @@
         }
       }
     },
+    "/api/v1/friday-duty/week": {
+      "get": {
+        "tags": [
+          "friday-duty"
+        ],
+        "summary": "Week",
+        "operationId": "week_api_v1_friday_duty_week_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          {
+            "name": "revise",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Revise"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FridayWeek"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "friday-duty"
+        ],
+        "summary": "Save Week",
+        "operationId": "save_week_api_v1_friday_duty_week_put",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FridayWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FridayWeek"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/friday-duty/groups": {
+      "put": {
+        "tags": [
+          "friday-duty"
+        ],
+        "summary": "Set Groups",
+        "operationId": "set_groups_api_v1_friday_duty_groups_put",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FridayGroupsWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FridayWeek"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/friday-duty/history": {
+      "get": {
+        "tags": [
+          "friday-duty"
+        ],
+        "summary": "History",
+        "operationId": "history_api_v1_friday_duty_history_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FridaySummary"
+                  },
+                  "title": "Response History Api V1 Friday Duty History Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/friday-duty/overview": {
+      "get": {
+        "tags": [
+          "friday-duty"
+        ],
+        "summary": "Overview",
+        "operationId": "overview_api_v1_friday_duty_overview_get",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FridayOverview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/friday-duty/export/{kind}": {
+      "get": {
+        "tags": [
+          "friday-duty"
+        ],
+        "summary": "Export",
+        "operationId": "export_api_v1_friday_duty_export__kind__get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "xlsx",
+                "pdf"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/friday-duty/preview": {
+      "post": {
+        "tags": [
+          "friday-duty"
+        ],
+        "summary": "Preview",
+        "operationId": "preview_api_v1_friday_duty_preview_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FridayWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inmate-violations/nationalities": {
       "get": {
         "tags": [
@@ -26529,6 +27046,356 @@
         }
       }
     },
+    "/api/v1/vehicles/movements": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "List Vehicle Movements",
+        "operationId": "list_vehicle_movements_api_v1_vehicles_movements_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:all|out|returned)$",
+              "default": "all",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "vehicle_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vehicle Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleMovementRead"
+                  },
+                  "title": "Response List Vehicle Movements Api V1 Vehicles Movements Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/movements/checkout": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Checkout Vehicle",
+        "operationId": "checkout_vehicle_api_v1_vehicles_movements_checkout_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleMovementCheckOutCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleMovementRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/movements/{movement_id}": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Get Vehicle Movement",
+        "operationId": "get_vehicle_movement_api_v1_vehicles_movements__movement_id__get",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movement Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleMovementRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/movements/{movement_id}/return": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Return Vehicle Movement",
+        "operationId": "return_vehicle_movement_api_v1_vehicles_movements__movement_id__return_post",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movement Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleMovementReturnCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleMovementRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/movements/{movement_id}/photos": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Upload Vehicle Movement Photo",
+        "operationId": "upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movement Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleFileRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/odometer": {
       "get": {
         "tags": [
@@ -28975,6 +29842,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VehicleAccidentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/movements": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "List Single Vehicle Movements",
+        "operationId": "list_single_vehicle_movements_api_v1_vehicles__vehicle_id__movements_get",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Vehicle Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleMovementRead"
+                  },
+                  "title": "Response List Single Vehicle Movements Api V1 Vehicles  Vehicle Id  Movements Get"
                 }
               }
             }
@@ -37473,6 +38402,150 @@
         }
       }
     },
+    "/api/v1/workforce/office-holidays/{year}": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Get Office Holidays",
+        "operationId": "get_office_holidays_api_v1_workforce_office_holidays__year__get",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2099,
+              "minimum": 2025,
+              "title": "Year"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeHolidayCalendarRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Update Office Holidays",
+        "operationId": "update_office_holidays_api_v1_workforce_office_holidays__year__put",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2099,
+              "minimum": 2025,
+              "title": "Year"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfficeHolidayCalendarWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeHolidayCalendarRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workforce/access/me": {
       "get": {
         "tags": [
@@ -38352,7 +39425,7 @@
           "workforce"
         ],
         "summary": "Get Employee Attendance History",
-        "description": "One employee's punch history, read from the provider on request.\n\nThe provider owns years the roster does not cover, so this answers \"when was\nthis person seen\" without importing anything and without pretending the days\nbefore the schedule existed can be judged. Same two doors as\n``get_employee_attendance``, plus the caller's resolved scope.",
+        "description": "Calendar sightings, optionally including each scan. No shift verdicts.",
         "operationId": "get_employee_attendance_history_api_v1_workforce_employees__employee_id__attendance_history_get",
         "parameters": [
           {
@@ -38382,6 +39455,16 @@
               "type": "string",
               "format": "date",
               "title": "To Date"
+            }
+          },
+          {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Detail"
             }
           },
           {
@@ -49381,6 +50464,18 @@
             "format": "date-time",
             "title": "Scheduled End At"
           },
+          "early_exit_grace_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Exit Grace Minutes"
+          },
           "department_snapshot": {
             "anyOf": [
               {
@@ -49439,6 +50534,16 @@
           "shift_code_snapshot": {
             "type": "string",
             "title": "Shift Code Snapshot"
+          },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "organization_snapshot_state": {
             "type": "string",
@@ -49575,6 +50680,16 @@
             ],
             "title": "Shift Code"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "presence_state": {
             "anyOf": [
               {
@@ -49705,6 +50820,11 @@
             ],
             "title": "Absence Due At"
           },
+          "absence_verifiable": {
+            "type": "boolean",
+            "title": "Absence Verifiable",
+            "default": false
+          },
           "grace_minutes": {
             "anyOf": [
               {
@@ -49728,6 +50848,18 @@
               }
             ],
             "title": "Final Out At"
+          },
+          "early_exit_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Exit Minutes"
           },
           "leave_kind": {
             "anyOf": [
@@ -49984,6 +51116,16 @@
               }
             ],
             "title": "Shift Code"
+          },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "presence_state": {
             "anyOf": [
@@ -50836,6 +51978,17 @@
             ],
             "title": "Book Id"
           },
+          "expected_document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Document Id"
+          },
           "file": {
             "anyOf": [
               {
@@ -51104,6 +52257,42 @@
           "file"
         ],
         "title": "Body_upload_vehicle_file_api_v1_vehicles__vehicle_id__files_post"
+      },
+      "Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          },
+          "label_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Ar"
+          },
+          "label_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_vehicle_movement_photo_api_v1_vehicles_movements__movement_id__photos_post"
       },
       "Body_upload_vehicle_photo_library_item_api_v1_vehicles_photo_library_post": {
         "properties": {
@@ -58502,6 +59691,16 @@
             ],
             "title": "Shift Code"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scheduled_start_at": {
             "anyOf": [
               {
@@ -58587,6 +59786,11 @@
             ],
             "title": "Absence Due At"
           },
+          "absence_verifiable": {
+            "type": "boolean",
+            "title": "Absence Verifiable",
+            "default": false
+          },
           "judgment_due_at": {
             "anyOf": [
               {
@@ -58658,6 +59862,30 @@
               }
             ],
             "title": "First In At"
+          },
+          "final_out_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Out At"
+          },
+          "early_exit_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Exit Minutes"
           },
           "corrected": {
             "type": "boolean",
@@ -58747,6 +59975,20 @@
             },
             "type": "array",
             "title": "Devices"
+          },
+          "punches": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeeHistoryPunchRead"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Punches"
           }
         },
         "additionalProperties": false,
@@ -58758,7 +60000,7 @@
           "punch_count"
         ],
         "title": "EmployeeAttendanceHistoryDayRead",
-        "description": "One local calendar day of provider punches, with no verdict attached.\n\n``first_seen_at`` and ``last_seen_at`` are sightings, not a check-in pair:\nthis build reports no punch direction, and days before the roster existed\nhave no shift to judge them against."
+        "description": "Calendar sightings, not a check-in pair. Detail includes every transaction."
       },
       "EmployeeAttendanceHistoryRead": {
         "properties": {
@@ -58767,8 +60009,20 @@
             "title": "Employee Id"
           },
           "provider_code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Provider Code"
+          },
+          "provider_unavailable": {
+            "type": "boolean",
+            "title": "Provider Unavailable",
+            "default": false
           },
           "external_employee_code": {
             "anyOf": [
@@ -58818,7 +60072,7 @@
           "truncated"
         ],
         "title": "EmployeeAttendanceHistoryRead",
-        "description": "Provider-held punch history, read on request and never stored here.\n\n``linked`` is false when the employee has no verified provider identity, in\nwhich case there is nothing to ask the provider for. ``truncated`` says the\nbounded read stopped before the range was exhausted."
+        "description": "Verified device evidence. Partial reads retain all available transactions."
       },
       "EmployeeAttendancePunchRead": {
         "properties": {
@@ -58876,6 +60130,23 @@
             },
             "type": "array",
             "title": "Habits"
+          },
+          "office_holidays": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OfficeHolidayName"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "title": "Office Holidays"
+          },
+          "holiday_announcements": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayAnnouncementRead"
+            },
+            "type": "array",
+            "title": "Holiday Announcements"
           }
         },
         "additionalProperties": false,
@@ -59300,6 +60571,42 @@
           "completeness"
         ],
         "title": "EmployeeDetailRead"
+      },
+      "EmployeeHistoryPunchRead": {
+        "properties": {
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out",
+              "unknown"
+            ],
+            "title": "Direction"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurred_at",
+          "direction"
+        ],
+        "title": "EmployeeHistoryPunchRead",
+        "description": "One device transaction. Never infer a direction from its position."
       },
       "EmployeeIdChangeImpactRead": {
         "properties": {
@@ -62729,6 +64036,528 @@
         "type": "object",
         "title": "FlagRequest"
       },
+      "FridayEdit": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Employee Id"
+          },
+          "working": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Working"
+          },
+          "post": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "employee_id"
+        ],
+        "title": "FridayEdit"
+      },
+      "FridayGroupsWrite": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/FridayMemberWrite"
+            },
+            "type": "array",
+            "title": "Members"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "members"
+        ],
+        "title": "FridayGroupsWrite"
+      },
+      "FridayMemberWrite": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Employee Id"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "employee_id",
+          "group"
+        ],
+        "title": "FridayMemberWrite"
+      },
+      "FridayOverview": {
+        "properties": {
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "upcoming": {
+            "type": "string",
+            "format": "date",
+            "title": "Upcoming"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/FridaySummary"
+            },
+            "type": "array",
+            "title": "Weeks"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/FridaySchedule"
+            },
+            "type": "array",
+            "title": "Assignments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "today",
+          "upcoming",
+          "weeks",
+          "assignments"
+        ],
+        "title": "FridayOverview"
+      },
+      "FridayPerson": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "name_ar": {
+            "type": "string",
+            "title": "Name Ar"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "position_ar": {
+            "type": "string",
+            "title": "Position Ar"
+          },
+          "position_en": {
+            "type": "string",
+            "title": "Position En"
+          },
+          "department": {
+            "type": "string",
+            "title": "Department"
+          },
+          "duty_post": {
+            "type": "string",
+            "title": "Duty Post"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "group_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Branch"
+          },
+          "branch": {
+            "type": "string",
+            "title": "Branch"
+          },
+          "post": {
+            "type": "string",
+            "title": "Post"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "work",
+              "off",
+              "annual",
+              "leave",
+              "rest",
+              "unassigned"
+            ],
+            "title": "Status"
+          },
+          "cover": {
+            "type": "boolean",
+            "title": "Cover"
+          },
+          "recent_count": {
+            "type": "integer",
+            "title": "Recent Count"
+          },
+          "changes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "new",
+                "location",
+                "leave",
+                "returned",
+                "consecutive",
+                "override",
+                "assignment"
+              ]
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "edit": {
+            "$ref": "#/components/schemas/FridayEdit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "name_ar",
+          "name_en",
+          "position_ar",
+          "position_en",
+          "department",
+          "duty_post",
+          "group",
+          "group_branch",
+          "branch",
+          "post",
+          "status",
+          "cover",
+          "recent_count",
+          "changes",
+          "edit"
+        ],
+        "title": "FridayPerson"
+      },
+      "FridaySchedule": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "work",
+              "off",
+              "annual",
+              "leave",
+              "rest",
+              "unassigned"
+            ],
+            "title": "Status"
+          },
+          "cover": {
+            "type": "boolean",
+            "title": "Cover"
+          },
+          "post": {
+            "type": "string",
+            "title": "Post"
+          },
+          "finalized": {
+            "type": "boolean",
+            "title": "Finalized"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "day",
+          "status",
+          "cover",
+          "post",
+          "finalized"
+        ],
+        "title": "FridaySchedule"
+      },
+      "FridaySummary": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Group"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "proposal",
+              "draft",
+              "final"
+            ],
+            "title": "State"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "working": {
+            "type": "integer",
+            "title": "Working"
+          },
+          "annual": {
+            "type": "integer",
+            "title": "Annual"
+          },
+          "holiday": {
+            "type": "boolean",
+            "title": "Holiday",
+            "default": false
+          },
+          "saved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved By"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "group",
+          "state",
+          "revision",
+          "working",
+          "annual",
+          "saved_by",
+          "saved_at"
+        ],
+        "title": "FridaySummary"
+      },
+      "FridayWeek": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Group"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "proposal",
+              "draft",
+              "final"
+            ],
+            "title": "State"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable"
+          },
+          "saved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved By"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/FridayPerson"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "removed_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Removed Ids"
+          },
+          "holiday": {
+            "type": "boolean",
+            "title": "Holiday",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "group",
+          "state",
+          "revision",
+          "token",
+          "editable",
+          "saved_by",
+          "saved_at",
+          "rows",
+          "removed_ids"
+        ],
+        "title": "FridayWeek"
+      },
+      "FridayWrite": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/FridayEdit"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "finalize": {
+            "type": "boolean",
+            "title": "Finalize",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "rows"
+        ],
+        "title": "FridayWrite"
+      },
       "GatewayQrOut": {
         "properties": {
           "qr": {
@@ -62992,6 +64821,61 @@
           "state"
         ],
         "title": "HealthStreamRead"
+      },
+      "HolidayAnnouncementRead": {
+        "properties": {
+          "published": {
+            "type": "string",
+            "format": "date",
+            "title": "Published"
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^[a-z0-9]+-[^/?#\\\\]+$",
+            "title": "Slug"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "slug_ar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "pattern": "^[a-z0-9]+-[^/?#\\\\]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug Ar"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "published",
+          "slug",
+          "title"
+        ],
+        "title": "HolidayAnnouncementRead",
+        "description": "Public WAM articles. Only the app chooses the link origin."
       },
       "IdentityRead": {
         "properties": {
@@ -67723,6 +69607,137 @@
         "type": "object",
         "title": "OdometerUpsert"
       },
+      "OfficeHolidayCalendarRead": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/OfficeHolidayEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "announcements": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayAnnouncementRead"
+            },
+            "type": "array",
+            "title": "Announcements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "entries",
+          "announcements"
+        ],
+        "title": "OfficeHolidayCalendarRead"
+      },
+      "OfficeHolidayCalendarWrite": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/OfficeHolidayChange"
+            },
+            "type": "array",
+            "maxItems": 366,
+            "minItems": 1,
+            "title": "Changes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "title": "OfficeHolidayCalendarWrite"
+      },
+      "OfficeHolidayChange": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reset": {
+            "type": "boolean",
+            "title": "Reset",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "day",
+          "name"
+        ],
+        "title": "OfficeHolidayChange"
+      },
+      "OfficeHolidayEntry": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OfficeHolidayName"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "official",
+              "statutory",
+              "manual",
+              "estimated",
+              "conditional",
+              "removed"
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "name",
+          "source"
+        ],
+        "title": "OfficeHolidayEntry"
+      },
+      "OfficeHolidayName": {
+        "properties": {
+          "en": {
+            "type": "string",
+            "minLength": 1,
+            "title": "En"
+          },
+          "ar": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ar"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "en",
+          "ar"
+        ],
+        "title": "OfficeHolidayName"
+      },
       "OrgNode": {
         "properties": {
           "id": {
@@ -70730,6 +72745,16 @@
             ],
             "title": "Shift Code"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "presence_state": {
             "anyOf": [
               {
@@ -71239,6 +73264,16 @@
             ],
             "title": "Shift Code"
           },
+          "holiday_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficeHolidayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "presence_state": {
             "anyOf": [
               {
@@ -71329,6 +73364,42 @@
               }
             ],
             "title": "Final Out At"
+          },
+          "late_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Minutes"
+          },
+          "grace_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grace Minutes"
+          },
+          "early_exit_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Exit Minutes"
           },
           "first_in_at": {
             "anyOf": [
@@ -80397,6 +82468,18 @@
             },
             "type": "array",
             "title": "Photo File Ids"
+          },
+          "movement_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movement Id"
           }
         },
         "type": "object",
@@ -80696,6 +82779,17 @@
               }
             ],
             "title": "Letter Book Id"
+          },
+          "movement_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movement Id"
           },
           "created_at": {
             "type": "string",
@@ -81164,6 +83258,7 @@
               "license",
               "gallery",
               "accident",
+              "damage",
               "receipt",
               "certificate"
             ],
@@ -82721,6 +84816,111 @@
               }
             ],
             "title": "Archived At"
+          },
+          "availability_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "out"
+            ],
+            "title": "Availability Status",
+            "default": "available"
+          },
+          "active_movement_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Id"
+          },
+          "active_movement_employee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Id"
+          },
+          "active_movement_employee_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Name Ar"
+          },
+          "active_movement_employee_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Name En"
+          },
+          "active_movement_checked_out_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checked Out At"
+          },
+          "active_movement_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Odometer Km"
+          },
+          "active_movement_checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checkout Fuel Level"
+          },
+          "last_movement_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Movement Odometer Km"
           }
         },
         "type": "object",
@@ -83189,6 +85389,447 @@
           "letter"
         ],
         "title": "VehicleMaintenanceRequestResult"
+      },
+      "VehicleMovementCheckOutCreate": {
+        "properties": {
+          "vehicle_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Vehicle Id"
+          },
+          "employee_id": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Employee Id"
+          },
+          "checked_out_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked Out At"
+          },
+          "checkout_odometer_km": {
+            "type": "integer",
+            "maximum": 9999999.0,
+            "minimum": 0.0,
+            "title": "Checkout Odometer Km"
+          },
+          "checkout_fuel_level": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "quarter",
+              "half",
+              "three_quarters",
+              "full"
+            ],
+            "title": "Checkout Fuel Level"
+          },
+          "checkout_notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vehicle_id",
+          "employee_id",
+          "checked_out_at",
+          "checkout_odometer_km",
+          "checkout_fuel_level"
+        ],
+        "title": "VehicleMovementCheckOutCreate"
+      },
+      "VehicleMovementRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "title": "Vehicle Id"
+          },
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "employee_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Name Ar"
+          },
+          "employee_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Name En"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "out",
+              "returned"
+            ],
+            "title": "Status"
+          },
+          "checked_out_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked Out At"
+          },
+          "checkout_odometer_km": {
+            "type": "integer",
+            "title": "Checkout Odometer Km"
+          },
+          "checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Fuel Level"
+          },
+          "checkout_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Notes"
+          },
+          "checked_out_by_actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Out By Actor"
+          },
+          "returned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned At"
+          },
+          "return_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Odometer Km"
+          },
+          "distance_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Km"
+          },
+          "fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fuel Level"
+          },
+          "cleanliness": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clean",
+                  "acceptable",
+                  "dirty"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleanliness"
+          },
+          "condition_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_damage",
+                  "damaged"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Status"
+          },
+          "damage_zones": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "front_bumper",
+                "hood",
+                "windshield",
+                "roof",
+                "rear_window",
+                "trunk",
+                "rear_bumper",
+                "left_front_fender",
+                "left_front_door",
+                "left_rear_door",
+                "left_rear_quarter",
+                "right_front_fender",
+                "right_front_door",
+                "right_rear_door",
+                "right_rear_quarter"
+              ]
+            },
+            "type": "array",
+            "title": "Damage Zones"
+          },
+          "damage_photos": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleFileRead"
+            },
+            "type": "array",
+            "title": "Damage Photos"
+          },
+          "accident_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accident Id"
+          },
+          "return_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Notes"
+          },
+          "returned_by_actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned By Actor"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "vehicle_plate_label": {
+            "type": "string",
+            "title": "Vehicle Plate Label",
+            "default": ""
+          },
+          "vehicle_type_ar": {
+            "type": "string",
+            "title": "Vehicle Type Ar",
+            "default": ""
+          },
+          "vehicle_type_en": {
+            "type": "string",
+            "title": "Vehicle Type En",
+            "default": ""
+          },
+          "vehicle_site_id": {
+            "type": "integer",
+            "title": "Vehicle Site Id",
+            "default": 0
+          },
+          "vehicle_archived": {
+            "type": "boolean",
+            "title": "Vehicle Archived",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vehicle_id",
+          "employee_id",
+          "status",
+          "checked_out_at",
+          "checkout_odometer_km",
+          "created_at"
+        ],
+        "title": "VehicleMovementRead"
+      },
+      "VehicleMovementReturnCreate": {
+        "properties": {
+          "returned_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Returned At"
+          },
+          "return_odometer_km": {
+            "type": "integer",
+            "maximum": 9999999.0,
+            "minimum": 0.0,
+            "title": "Return Odometer Km"
+          },
+          "fuel_level": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "quarter",
+              "half",
+              "three_quarters",
+              "full"
+            ],
+            "title": "Fuel Level"
+          },
+          "cleanliness": {
+            "type": "string",
+            "enum": [
+              "clean",
+              "acceptable",
+              "dirty"
+            ],
+            "title": "Cleanliness"
+          },
+          "condition_status": {
+            "type": "string",
+            "enum": [
+              "no_damage",
+              "damaged"
+            ],
+            "title": "Condition Status"
+          },
+          "damage_zones": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "front_bumper",
+                "hood",
+                "windshield",
+                "roof",
+                "rear_window",
+                "trunk",
+                "rear_bumper",
+                "left_front_fender",
+                "left_front_door",
+                "left_rear_door",
+                "left_rear_quarter",
+                "right_front_fender",
+                "right_front_door",
+                "right_rear_door",
+                "right_rear_quarter"
+              ]
+            },
+            "type": "array",
+            "title": "Damage Zones"
+          },
+          "return_notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "returned_at",
+          "return_odometer_km",
+          "fuel_level",
+          "cleanliness",
+          "condition_status"
+        ],
+        "title": "VehicleMovementReturnCreate"
       },
       "VehiclePhotoRead": {
         "properties": {
@@ -83709,6 +86350,111 @@
             ],
             "title": "Archived At"
           },
+          "availability_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "out"
+            ],
+            "title": "Availability Status",
+            "default": "available"
+          },
+          "active_movement_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Id"
+          },
+          "active_movement_employee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Id"
+          },
+          "active_movement_employee_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Name Ar"
+          },
+          "active_movement_employee_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Employee Name En"
+          },
+          "active_movement_checked_out_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checked Out At"
+          },
+          "active_movement_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Odometer Km"
+          },
+          "active_movement_checkout_fuel_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "quarter",
+                  "half",
+                  "three_quarters",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Movement Checkout Fuel Level"
+          },
+          "last_movement_odometer_km": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Movement Odometer Km"
+          },
           "contract_note_ar": {
             "anyOf": [
               {
@@ -83769,6 +86515,13 @@
             },
             "type": "array",
             "title": "Maintenance"
+          },
+          "movements": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleMovementRead"
+            },
+            "type": "array",
+            "title": "Movements"
           },
           "photos": {
             "items": {
@@ -84369,6 +87122,11 @@
               }
             ],
             "title": "Maintenance Contractor Name"
+          },
+          "vehicles_out": {
+            "type": "integer",
+            "title": "Vehicles Out",
+            "default": 0
           }
         },
         "type": "object",

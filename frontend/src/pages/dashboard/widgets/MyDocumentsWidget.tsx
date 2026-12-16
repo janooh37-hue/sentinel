@@ -40,11 +40,11 @@ export function MyDocumentsWidget({ tier, rows }: WidgetProps): React.JSX.Elemen
     <WidgetFrame title={title} viewAllTo={to} compact={tier === 'glance'}>
       {query.isPending || query.isError || !records ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : (
         <>
-          <Link to={to!} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}>
+          {total > 0 && <Link to={to!} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}>
             <bdi dir="ltr" className={BIG_NUMBER}>{records.approved}</bdi>
             {' '}
             <span className="min-w-0 text-[0.75em] text-muted-foreground" title={t('dashboard.widgets.pending.approved')}>{t('dashboard.widgets.pending.approved')}</span>
-          </Link>
+          </Link>}
           {total === 0 ? <WidgetEmpty message={t('dashboard.widgets.pending.empty')} to={has('documents.generate') ? '/services' : '/books?mine=1'} action={t(has('documents.generate') ? 'dashboard.widgets.pending.emptyAction' : 'dashboard.widgets.recordsAction')} /> : tier === 'glance' ? (
             <div className="flex min-w-0 shrink-0 gap-x-2 pt-2 text-[0.75em] text-muted-foreground">
               {shownParts.map(([state]) => <Link key={state} to={stateUrl(state)} title={`${records[state]} ${t(`dashboard.widgets.pending.${state}`)}`} className={`${INLINE_LINK} min-w-0 flex-1 truncate`}>{records[state]} {t(`dashboard.widgets.pending.${state}`)}</Link>)}
@@ -64,7 +64,7 @@ export function MyDocumentsWidget({ tier, rows }: WidgetProps): React.JSX.Elemen
           {list && records.approved > 0 && <>
             <ul ref={listRef} className="min-h-0 flex-1 overflow-hidden divide-y divide-hairline">
               {visible.map((row) => <li key={row.book_id}><Link to={`/books?open=${row.book_id}`} className={RECORD_ROW}>
-                <span className="min-w-0 flex-1"><span className="block truncate" dir="auto"><bdi dir="ltr" className="font-mono text-primary">{row.ref_number}</bdi> · {row.subject}</span><span className="block truncate text-muted-foreground" dir="auto">{(isAr ? row.employee_name_ar || row.employee_name_en : row.employee_name_en) || t('dashboard.widgets.pending.general')}</span></span>
+                <span className="min-w-0 flex-1"><span className="block font-medium" dir="auto"><bdi dir="ltr" className="font-mono text-primary-text">{row.ref_number}</bdi> · {row.subject}</span><bdi className="block text-muted-foreground">{(isAr ? row.employee_name_ar || row.employee_name_en : row.employee_name_en) || t('dashboard.widgets.pending.general')}</bdi></span>
                 <span className="flex shrink-0 flex-col items-end gap-0.5"><span className="text-success">{t('dashboard.widgets.pending.approved')}</span><bdi dir="ltr" className="font-mono text-muted-foreground">{formatDmy(row.created_at.slice(0, 10))}</bdi></span>
               </Link></li>)}
             </ul>

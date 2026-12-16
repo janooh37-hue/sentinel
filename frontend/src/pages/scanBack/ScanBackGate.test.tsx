@@ -152,13 +152,20 @@ describe('ScanBackGate', () => {
     render(<MemoryRouter initialEntries={['/']}><NavHarness /></MemoryRouter>)
     expect(screen.getByText(/records are waiting/i)).toBeInTheDocument()
 
-    // Browser Back into a /scan-back history entry (or "View all"'s own nav).
-    await userEvent.click(screen.getByText('go-scan-back'))
+    // Simulate browser history changing from outside the modal focus trap.
+    fireEvent.click(screen.getByText('go-scan-back'))
     expect(screen.queryByText(/records are waiting/i)).not.toBeInTheDocument()
 
     // Forward/Back off /scan-back again — must not reopen.
     await userEvent.click(screen.getByText('go-home'))
     expect(screen.queryByText(/records are waiting/i)).not.toBeInTheDocument()
+  })
+
+  it('can be put away with Escape without selecting a file', async () => {
+    renderGate()
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('stays hidden when already shown today', () => {
@@ -185,8 +192,9 @@ describe('ScanBackGate', () => {
     expect(screen.getByText(/بانتظار نسختها الموقّعة/)).toBeInTheDocument()
   })
 
-  it('renders nothing on the scan-back page itself', () => {
-    renderGate('/scan-back')
+  it.each(['/scan-back', '/books/42', '/services/general_book', '/books/approvals'])('does not interrupt or mark the reminder seen on %s', (path) => {
+    renderGate(path)
+    expect(localStorage.getItem(dismissKeyFor(42))).toBeNull()
     expect(screen.queryByText(/records are waiting/i)).not.toBeInTheDocument()
   })
 

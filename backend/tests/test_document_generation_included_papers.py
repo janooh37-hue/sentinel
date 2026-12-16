@@ -1,22 +1,26 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pymupdf
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError
 from app.config import Settings, get_settings
 from app.db.models import (
+    Absence,
     Book,
     BookCategory,
     BookEditSession,
     ClassifiedRefSequence,
     Document,
     Employee,
+    Leave,
     User,
+    Violation,
 )
 from app.schemas.book import GenerateAttachmentSpec
 from app.services import document_service, staging_service, word_book_service
@@ -204,6 +208,37 @@ def test_sick_leave_application_uses_sick_classified_ref(
     assert book is not None
     assert book.ref_number == document.ref_number
     assert book.classification_code == "4/1"
+
+
+@pytest.mark.parametrize("template", ["Leave Application Form", "Violation Form", "Warning Form"])
+def test_document_review_leaves_employee_registers_untouched(generation_env, template):
+    db, _settings, creator = generation_env
+    employee = "G-1001"
+    absence = Absence(employee_id=employee, date=date(2026, 8, 10))
+    db.add(absence)
+    db.commit()
+    fields = (
+        {
+            "leave_type": "Sick Leave",
+            "start_date": "10/08/2026",
+            "end_date": "11/08/2026",
+            "total_days": 2,
+        }
+        if template == "Leave Application Form"
+        else {"date": "10/08/2026", "violation_type": "Late arrival"}
+    )
+    preview = document_service.generate_document(
+        db,
+        employee_id=employee,
+        template_id=template,
+        fields=fields,
+        commit=False,
+        current_user=creator,
+    )
+    assert _texts(preview.documents[0].pdf_path) == ["FORM"]
+    assert db.scalar(select(Leave).filter_by(employee_id=employee)) is None
+    assert db.scalar(select(Violation).filter_by(employee_id=employee)) is None
+    assert db.scalar(select(Absence).filter_by(employee_id=employee)) is absence
 
 
 def test_preview_includes_staged_papers_without_consuming_them(generation_env, tmp_path):

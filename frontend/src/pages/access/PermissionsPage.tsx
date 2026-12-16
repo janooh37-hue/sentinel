@@ -600,14 +600,14 @@ function RequestStrip({
                   {formatter.format(new Date(request.created_at))}
                 </span>
               </span>
-              <span className="flex gap-2">
+              <span className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={decidingId !== null}
                   onClick={() => onDecide(request.id, request.user_id, 'permanent')}
                   className="min-h-11 rounded-full bg-primary px-4 text-[0.78em] font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                 >
-                  {t('access.permissions.mirror.approve')}
+                  {t('access.permReq.grantPermanent')}
                 </button>
                 <button
                   type="button"
@@ -1459,6 +1459,7 @@ export function PermissionsPage(): React.JSX.Element {
           capabilityCatalog.status !== 'error' ? (
             <aside className="min-w-0 min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:self-start">
               <AdvancedPermissionsPanel
+                key={selectedUser.id}
                 user={selectedUser}
                 perms={permissions}
                 capabilities={capabilityCatalog.entries}

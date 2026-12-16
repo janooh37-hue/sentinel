@@ -229,10 +229,10 @@ export function BooksRail({ scope, folderId, switcher, onSelectScope, onSelectFo
         return (
           <section key={String(team)} aria-label={title} className="mb-3 space-y-0.5">
             <div className="flex min-h-8 items-center justify-between gap-2 px-2">
-              <h3 className="text-[0.7em] font-semibold text-rail-faint">{title}</h3>
+              <h3 className="text-xs font-semibold text-rail-text">{title}</h3>
               {!team || canCreateTeam ? <button
                 type="button"
-                className={ACTION_CLASS}
+                className={cn(ACTION_CLASS, 'h-auto w-auto gap-1 px-1 py-1.5 pointer-coarse:min-h-11')}
                 aria-label={t(`${KEY}.${team ? 'addTeam' : 'addPersonal'}`)}
                 title={t(`${KEY}.${team ? 'addTeam' : 'addPersonal'}`)}
                 disabled={pending}
@@ -240,7 +240,7 @@ export function BooksRail({ scope, folderId, switcher, onSelectScope, onSelectFo
                   editorReturnRef.current = event.currentTarget
                   setEditor({ id: null, name: '', team })
                 }}
-              ><Plus className="h-4 w-4" strokeWidth={1.8} aria-hidden /></button> : null}
+              ><Plus className="h-4 w-4" strokeWidth={1.8} aria-hidden /><span className="text-xs">{t(`${KEY}.new`)}</span></button> : null}
             </div>
             {editor?.id === null && editor.team === team ? renderEditor() : null}
             {folders.isPending ? <div className="space-y-2 px-2 py-2" aria-label={t('common.loading')} aria-busy="true"><Skeleton className="h-5 w-4/5 bg-rail-2" /><Skeleton className="h-5 w-3/5 bg-rail-2" /></div> : null}

@@ -1,7 +1,7 @@
 /**
  * Vehicle Services — the module's hub at `/vehicles`.
  *
- * Request-first order: navy band, four service doors, fleet administration,
+ * Request-first order: navy band, five service doors, fleet administration,
  * then the register grouped by operating site. Each service door links to its
  * register and, for operators with `vehicles.edit`, starts its own request.
  *
@@ -19,15 +19,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Car, ChevronRight, ClipboardCopy, DownloadCloud, Plus, Printer, Search } from 'lucide-react'
+import { ArrowLeftRight, Car, ChevronRight, ClipboardCopy, DownloadCloud, Ellipsis, Plus, Printer, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { SkeletonRow } from '@/components/ui/skeleton'
@@ -53,6 +54,7 @@ import { ServiceArtwork, type ServiceArtworkId } from '@/components/ui/service-a
 import {
   EMPTY_VALUE,
   VEHICLE_QUERY_KEYS,
+  employeeLabel,
   formatCount,
   formatIsoDate,
   invalidateVehicleQueries,
@@ -119,6 +121,7 @@ interface VehiclePrintOutput {
 export function VehiclesHubPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { has, isLoading: capabilityLoading } = useCapabilities()
   const canEdit = has('vehicles.edit')
@@ -188,8 +191,13 @@ export function VehiclesHubPage(): React.JSX.Element {
   useEffect(() => {
     const action = actionOverlay.value
     if (!action || capabilityLoading) return
+    if (action === 'checkout') {
+      if (canEdit) navigate('/vehicles/movements?focus=plate', { replace: true })
+      else actionOverlay.close()
+      return
+    }
     if (!canEdit || !['add', 'sites', 'evg', 'fine', 'renew', 'accident', 'maintenance'].includes(action)) actionOverlay.close()
-  }, [actionOverlay.close, actionOverlay.value, canEdit, capabilityLoading])
+  }, [actionOverlay.close, actionOverlay.value, canEdit, capabilityLoading, navigate])
 
   useEffect(() => {
     if (!renewOverlay.value || capabilityLoading || listQuery.isFetching) return
@@ -410,14 +418,16 @@ export function VehiclesHubPage(): React.JSX.Element {
     unit: string
     action: string
     label: string
+    navigateTo?: string
   }[] = [
+    { artwork: 'vehicle-register', title: t('vehicles.movements.serviceTitle'), to: '/vehicles/movements', count: summary?.vehicles_out, unit: t('vehicles.movements.outUnit'), action: 'movements', label: t('vehicles.movements.quickAction'), navigateTo: '/vehicles/movements?focus=plate' },
     { artwork: 'vehicle-fines', title: t('vehicles.finesService'), to: '/vehicles/fines', count: summary?.fines_count, unit: t('vehicles.fines.status.unpaid'), action: 'fine', label: t('vehicles.addFine') },
     { artwork: 'vehicle-licence-renewal', title: t('vehicles.renewService'), to: '/vehicles/renewals', count: summary?.license_attention, unit: t('vehicles.attention'), action: 'renew', label: t('vehicles.renew') },
     { artwork: 'vehicle-accident', title: t('vehicles.accidentService'), to: '/vehicles/accidents', count: summary?.open_accidents, unit: t('vehicles.openStatus'), action: 'accident', label: t('vehicles.newReport') },
     { artwork: 'vehicle-maintenance', title: t('vehicles.maintenanceService'), to: '/vehicles/maintenance', count: summary?.maintenance_due, unit: t('vehicles.dueSoon'), action: 'maintenance', label: t('vehicles.addMaintenance') },
   ]
   const doors = (
-    <section aria-label={t('vehicles.heroTitle')} className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+    <section aria-label={t('vehicles.heroTitle')} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 md:grid-cols-3 md:gap-3 xl:grid-cols-5 max-md:[&>*:first-child]:col-span-full">
       {services.map((service) => (
         <div key={service.action} className={cn('grid min-w-0 grid-rows-[1fr_auto] gap-2 rounded-md border border-border bg-surface p-2.5 md:gap-3 md:p-4', SERVICE_LIFT)}>
           <Link to={service.to} className="group grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-3">
@@ -434,8 +444,17 @@ export function VehiclesHubPage(): React.JSX.Element {
             <ChevronRight className="hidden h-4 w-4 text-faint rtl:rotate-180 md:block" aria-hidden />
           </Link>
           {canEdit && (
-            <Button type="button" size="lg" className="h-auto min-h-11 whitespace-normal px-2 text-[0.78rem] md:px-4 md:text-sm" onClick={() => actionOverlay.open(service.action)}>
-              <Plus className="h-4 w-4 shrink-0" aria-hidden />
+            <Button
+              type="button"
+              size="lg"
+              className="h-auto min-h-11 whitespace-normal px-2 text-[0.78rem] md:px-4 md:text-sm"
+              onClick={() => (service.navigateTo ? navigate(service.navigateTo) : actionOverlay.open(service.action))}
+            >
+              {service.navigateTo ? (
+                <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden />
+              ) : (
+                <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              )}
               {service.label}
             </Button>
           )}
@@ -551,7 +570,7 @@ export function VehiclesHubPage(): React.JSX.Element {
                 {t('vehicles.output.copy')}
               </Button>
               {canEdit && (
-                <Button type="button" variant="secondary" size="sm" onClick={() => actionOverlay.open('evg')}>
+                <Button type="button" variant="secondary" size="sm" className="max-md:h-auto max-md:min-h-11 max-md:max-w-full max-md:whitespace-normal" onClick={() => actionOverlay.open('evg')}>
                   <DownloadCloud className="h-3.5 w-3.5" aria-hidden />
                   {t('vehicles.importFines')}
                 </Button>
@@ -928,6 +947,7 @@ function VehicleActions({
   onRenew,
   onArchive,
   onRestore,
+  compact = false,
 }: {
   vehicle: VehicleListItem
   canEdit: boolean
@@ -936,24 +956,32 @@ function VehicleActions({
   onRenew: () => void
   onArchive: () => void
   onRestore: () => void
+  compact?: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
   const plate = vehicle.plate_label || vehicle.plate_number
   const archived = state === 'archived'
+  const allowEdit = !archived && canEdit
+  const allowRenew = allowEdit && vehicle.expiry_status !== 'valid'
+  const stateActionLabel = t(archived ? 'vehicles.restoreVehicle' : 'vehicles.archiveVehicle')
+  const onStateAction = archived ? onRestore : onArchive
+  const compactButton = compact ? 'h-auto min-h-11 max-w-full whitespace-normal py-2 leading-snug' : undefined
+
   return (
-    <div className="flex flex-wrap items-center justify-end gap-1.5">
-      {!archived && canEdit && vehicle.expiry_status !== 'valid' && (
+    <div className={cn('flex flex-wrap items-center gap-1.5', compact ? 'w-full' : 'justify-end')}>
+      {allowRenew && (
         <Button
           type="button"
-          variant="secondary"
+          variant={compact ? 'default' : 'secondary'}
           size="sm"
+          className={compactButton}
           onClick={onRenew}
           aria-label={`${t('vehicles.renew')} · ${plate}`}
         >
           {t('vehicles.renew')}
         </Button>
       )}
-      {!archived && canEdit && (
+      {!compact && allowEdit && (
         <Link
           to={`/vehicles/edit/${vehicle.id}`}
           aria-label={`${t('vehicles.editVehicle')} · ${plate}`}
@@ -965,31 +993,47 @@ function VehicleActions({
       <Link
         to={`/vehicles/${vehicle.id}`}
         aria-label={`${t('vehicles.open')} · ${plate}`}
-        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+        className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), compactButton)}
       >
         {t('vehicles.open')}
       </Link>
-      {canDelete && !archived && (
+      {!compact && canDelete && (
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          onClick={onArchive}
-          aria-label={`${t('vehicles.archiveVehicle')} · ${plate}`}
+          onClick={onStateAction}
+          aria-label={`${stateActionLabel} · ${plate}`}
         >
-          {t('vehicles.archiveVehicle')}
+          {stateActionLabel}
         </Button>
       )}
-      {canDelete && archived && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onRestore}
-          aria-label={`${t('vehicles.restoreVehicle')} · ${plate}`}
-        >
-          {t('vehicles.restoreVehicle')}
-        </Button>
+      {compact && (allowEdit || canDelete) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="min-h-11 min-w-11"
+              aria-label={t('vehicles.moreActions', { plate: isolateBidi(plate) })}
+            >
+              <Ellipsis className="h-4 w-4" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {allowEdit && (
+              <DropdownMenuItem asChild>
+                <Link to={`/vehicles/edit/${vehicle.id}`}>{t('vehicles.editVehicle')}</Link>
+              </DropdownMenuItem>
+            )}
+            {canDelete && (
+              <DropdownMenuItem variant={archived ? 'default' : 'danger'} onSelect={onStateAction}>
+                {stateActionLabel}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   )
@@ -1070,8 +1114,29 @@ function VehicleRow({
         <VehiclePhoto vehicle={vehicle} />
       </TableCell>
       <TableCell>
-        <span className="flex flex-col gap-1">
+        <span className="flex flex-col items-start gap-1">
           <PlateChip plate={vehicle.plate_label || vehicle.plate_number} />
+          {!vehicle.archived_at && (
+            <span className="flex flex-wrap items-center gap-1">
+              <VehicleStatusBadge
+                family="availability"
+                status={vehicle.availability_status ?? 'available'}
+              />
+              {vehicle.availability_status === 'out' && vehicle.active_movement_employee_id && (
+                <span className="text-[0.66rem] text-muted-foreground" dir="auto">
+                  {employeeLabel(
+                    {
+                      employee_id: vehicle.active_movement_employee_id,
+                      employee_name_ar: vehicle.active_movement_employee_name_ar,
+                      employee_name_en: vehicle.active_movement_employee_name_en,
+                    },
+                    lang,
+                    vehicle.active_movement_employee_id,
+                  )}
+                </span>
+              )}
+            </span>
+          )}
           {vehicle.archived_at && (
             <span className="text-[0.66rem] font-medium text-muted-foreground">
               {t('vehicles.archivedStatus')}
@@ -1148,7 +1213,7 @@ function VehicleCard({
   return (
     <article
       className={cn(
-        'rounded-xl border border-border p-3',
+        'min-w-0 rounded-xl border border-border p-3',
         selected ? 'bg-primary-soft' : 'bg-surface-raised',
       )}
     >
@@ -1160,15 +1225,36 @@ function VehicleCard({
           })}
           onChange={onToggle}
         />
-        <div className="min-w-0">
-          <span className="flex items-center gap-1.5">
-            <PlateChip plate={vehicle.plate_label || vehicle.plate_number} size="sm" />
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span className="flex flex-wrap items-center gap-1.5">
+            <PlateChip plate={vehicle.plate_label || vehicle.plate_number} size="sm" className="min-w-0 max-w-full" />
+            {!vehicle.archived_at && (
+              <VehicleStatusBadge
+                family="availability"
+                status={vehicle.availability_status ?? 'available'}
+              />
+            )}
             {vehicle.archived_at && (
               <span className="text-[0.64rem] font-medium text-muted-foreground">
                 {t('vehicles.archivedStatus')}
               </span>
             )}
           </span>
+          {!vehicle.archived_at &&
+            vehicle.availability_status === 'out' &&
+            vehicle.active_movement_employee_id && (
+              <p className="mt-1 text-[0.68rem] text-muted-foreground" dir="auto">
+                {employeeLabel(
+                  {
+                    employee_id: vehicle.active_movement_employee_id,
+                    employee_name_ar: vehicle.active_movement_employee_name_ar,
+                    employee_name_en: vehicle.active_movement_employee_name_en,
+                  },
+                  lang,
+                  vehicle.active_movement_employee_id,
+                )}
+              </p>
+            )}
           <h4 className="mt-1.5 text-[0.82rem] font-semibold text-foreground" dir="auto">
             {localized(vehicle.type_ar, vehicle.type_en, lang)}
           </h4>
@@ -1202,9 +1288,10 @@ function VehicleCard({
         <InsuranceStatus vehicle={vehicle} />
       </div>
 
-      <div className="flex items-center justify-between gap-2">
-        <VehicleStatusBadge family="expiry" status={vehicle.expiry_status} />
+      <div className="flex min-w-0 flex-col items-start gap-2">
+        <VehicleStatusBadge family="expiry" status={vehicle.expiry_status} className="max-w-full whitespace-normal" />
         <VehicleActions
+          compact
           vehicle={vehicle}
           canEdit={canEdit}
           canDelete={canDelete}

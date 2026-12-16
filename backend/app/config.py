@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sys
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -41,6 +42,22 @@ def _default_templates_dir() -> Path:
 def _csv_set(raw: str) -> frozenset[str]:
     """Parse a comma-separated env value into a trimmed, non-empty set."""
     return frozenset(token.strip() for token in raw.split(",") if token.strip())
+
+
+def _holiday_date(value: object) -> date:
+    # Do not accept timestamps or compact numbers as calendar dates.
+    if isinstance(value, str) and len(value) == 10:
+        day = date.fromisoformat(value)
+        if day.isoformat() == value:
+            return day
+    raise ValueError("Office holidays must be YYYY-MM-DD dates")
+
+
+class OfficeHolidayName(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True, str_strip_whitespace=True)
+
+    en: str = Field(min_length=1)
+    ar: str = Field(min_length=1)
 
 
 class Settings(BaseSettings):
@@ -91,6 +108,11 @@ class Settings(BaseSettings):
     openwa_api_key: str = ""  # X-API-Key for the gateway (secret)
     openwa_session: str = "default"  # OpenWA sessionId holding the logged-in number
     openwa_country_code: str = "971"  # default CC for normalizing contact
+
+    # Additional confirmed dates, not recurring rules. See .env.example.
+    extra_office_holidays: dict[
+        Annotated[date, BeforeValidator(_holiday_date)], OfficeHolidayName
+    ] = Field(default_factory=dict)
 
     # --- Attendance provider: installed ZKTeco BioTime -----------------------
     # All GSSG_BIOTIME_* env vars. Disabled by default: the scheduler resolves

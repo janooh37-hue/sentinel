@@ -8,12 +8,14 @@ import warnings
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final
 
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 from PIL.Image import Resampling
 
 from app.api.errors import ValidationFailedError
+from app.core.uploads import normalize_media_type, safe_filename
 
 MAX_UPLOAD_BYTES: Final[int] = 20 * 1024 * 1024
 MAX_DIMENSION: Final[int] = 12_000
@@ -289,6 +291,85 @@ def _normalized_photo(
         raise _invalid_photo() from exc
 
 
+_FORMAT_SPEC: Final[dict[str, tuple[str, str, frozenset[str], frozenset[str]]]] = {
+    "PNG": ("image/png", ".png", frozenset({".png"}), frozenset({"image/png"})),
+    "JPEG": (
+        "image/jpeg",
+        ".jpg",
+        frozenset({".jpg", ".jpeg"}),
+        frozenset({"image/jpeg", "image/jpg"}),
+    ),
+    "WEBP": ("image/webp", ".webp", frozenset({".webp"}), frozenset({"image/webp"})),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedImage:
+    """Result of full-decode validation for a safe raster image upload."""
+
+    safe_name: str
+    format: str
+    media_type: str
+    extension: str
+    content_hash: str
+    width: int
+    height: int
+
+
+def validate_image_upload(
+    data: bytes,
+    *,
+    filename: str,
+    media_type: str = "",
+    fallback_name: str = "damage-photo",
+) -> ValidatedImage:
+    """Validate bounded image bytes by full Pillow decode and pixel hashing.
+
+    Rejects empty payloads, oversized files, fake/corrupt images, animated
+    images, unsafe/unsupported formats, decompression bombs, and mismatched
+    filename extensions or declared media types. Extensionless mobile camera
+    uploads receive the canonical extension for their decoded format.
+    """
+    with _normalized_photo(data) as (_, normalized, image_format, _, _):
+        canonical_media, canonical_ext, allowed_exts, allowed_media = _FORMAT_SPEC[image_format]
+        cleaned_name = safe_filename(filename, fallback=fallback_name)
+        ext = Path(cleaned_name).suffix.lower()
+        if not ext:
+            cleaned_name = f"{cleaned_name}{canonical_ext}"
+            ext = canonical_ext
+        elif ext not in allowed_exts:
+            raise ValidationFailedError(
+                "VEHICLE_PHOTO_INVALID",
+                f"File extension {ext!r} does not match the decoded {image_format} image.",
+                extension=ext,
+                format=image_format,
+                allowed=sorted(allowed_exts),
+            )
+
+        normalized_media = normalize_media_type(media_type)
+        if (
+            normalized_media
+            and normalized_media != "application/octet-stream"
+            and normalized_media not in allowed_media
+        ):
+            raise ValidationFailedError(
+                "VEHICLE_PHOTO_INVALID",
+                "The upload media type does not match the image format.",
+                media_type=media_type,
+                format=image_format,
+            )
+
+        return ValidatedImage(
+            safe_name=cleaned_name,
+            format=image_format,
+            media_type=canonical_media,
+            extension=ext,
+            content_hash=_pixel_hash(normalized),
+            width=normalized.width,
+            height=normalized.height,
+        )
+
+
 def photo_content_hash(data: bytes) -> str:
     """Return the exact normalized-pixel identity without encoding variants."""
     with _normalized_photo(data) as (_, normalized, _, _, _):
@@ -340,6 +421,8 @@ __all__ = [
     "PREVIEW_LONGEST_EDGE",
     "THUMBNAIL_LONGEST_EDGE",
     "ProcessedPhoto",
+    "ValidatedImage",
     "photo_content_hash",
     "process_photo",
+    "validate_image_upload",
 ]

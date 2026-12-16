@@ -16,6 +16,7 @@ import type { LeaveBalanceRead } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { todayIso } from '@/lib/leaveDateMath'
 import { splitBilingualMessage } from '@/lib/bilingualValue'
+import { Button } from '@/components/ui/button'
 import { LeaveEmployeePicker } from './LeaveEmployeePicker'
 
 // Progress bar: filled portion = taken / total, remainder = remaining
@@ -178,10 +179,11 @@ export function TabBalance(): React.JSX.Element {
           onSelect={setEmployeeId}
         />
         <div className="flex items-center gap-2">
-          <label className="text-[0.7em] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          <label htmlFor="leave-balance-date" className="text-xs font-medium text-muted-foreground">
             {t('leaves.balance.asOf')}
           </label>
           <input
+            id="leave-balance-date"
             type="date"
             value={asOf}
             onChange={(e) => setAsOf(e.target.value || todayIso())}
@@ -195,10 +197,15 @@ export function TabBalance(): React.JSX.Element {
         <p className="rounded-2xl border border-hairline bg-surface px-4 py-8 text-center text-sm text-muted-foreground">
           {t('leaves.balance.selectEmployee')}
         </p>
-      ) : balanceQuery.isLoading ? (
-        <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
+      ) : balanceQuery.isPending ? (
+        <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>
       ) : balanceQuery.isError ? (
-        <p className="text-sm text-accent">{t('errors.generic')}</p>
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+          <p>{t('leaves.balance.loadError')}</p>
+          <Button size="sm" variant="secondary" onClick={() => void balanceQuery.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </div>
       ) : balanceQuery.data ? (
         <BalanceCard balance={balanceQuery.data} />
       ) : null}
