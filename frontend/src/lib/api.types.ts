@@ -15900,7 +15900,7 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
             /** Version */
-            version?: number | null;
+            version: number;
         };
         /** FeedbackMineDetail */
         FeedbackMineDetail: {
@@ -16059,7 +16059,7 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
             /** Version */
-            version?: number | null;
+            version: number;
             /** Link Path */
             link_path?: string | null;
         };
@@ -43090,9 +43090,9 @@ export interface operations {
                 gssg_session?: string | null;
             };
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["FeedbackVersion"] | null;
+                "application/json": components["schemas"]["FeedbackVersion"];
             };
         };
         responses: {

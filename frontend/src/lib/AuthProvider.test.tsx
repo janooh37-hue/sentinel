@@ -202,7 +202,7 @@ describe('AuthProvider login activity', () => {
       })
 
       expect(await screen.findByText(nextUser.email)).toBeVisible()
-      expect(api.unsubscribePush).toHaveBeenCalledWith(endpoint)
+      expect(api.unsubscribePush).toHaveBeenCalledWith(endpoint, expect.any(AbortSignal))
       expect(unsubscribe).toHaveBeenCalledBefore(vi.mocked(api.logout))
       expect(api.unsubscribePush).toHaveBeenCalledBefore(vi.mocked(api.logout))
       expect(api.logout).toHaveBeenCalledBefore(vi.mocked(api.login))

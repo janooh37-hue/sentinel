@@ -63,7 +63,7 @@ describe('Web Push activation', () => {
     expect(await pending).toBe('enabled')
     expect(api.subscribePush).toHaveBeenCalledWith({
       endpoint: ENDPOINT, keys: { p256dh: 'p', auth: 'a' }, locale: 'en',
-    })
+    }, expect.any(AbortSignal))
   })
 
   it('waits for the worker to activate on a fresh install', async () => {
@@ -91,7 +91,7 @@ describe('Web Push activation', () => {
     await syncPushSubscription(7)
 
     expect(api.subscribePush).toHaveBeenCalledTimes(2)
-    expect(api.subscribePush).toHaveBeenLastCalledWith(expect.objectContaining({ endpoint: ENDPOINT, locale: 'ar' }))
+    expect(api.subscribePush).toHaveBeenLastCalledWith(expect.objectContaining({ endpoint: ENDPOINT, locale: 'ar' }), expect.any(AbortSignal))
     expect(requestPermission).not.toHaveBeenCalled()
     expect(api.getVapidPublicKey).not.toHaveBeenCalled()
     expect(subscribe).not.toHaveBeenCalled()
@@ -106,6 +106,34 @@ describe('Web Push activation', () => {
 })
 
 describe('Push on a shared browser', () => {
+  it('releases sign-out when both device operations stall and ignores a late registration', async () => {
+    vi.useFakeTimers()
+    try {
+      permission = 'granted'
+      let finish!: (value: typeof browserSubscription) => void
+      subscribe.mockReturnValue(new Promise<typeof browserSubscription>(resolve => { finish = resolve }))
+      const syncing = syncPushSubscription(7)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(subscribe).toHaveBeenCalledOnce()
+      getSubscription.mockResolvedValue(browserSubscription)
+      unsubscribe.mockReturnValue(new Promise<boolean>(() => {}))
+      const revoke = vi.spyOn(api, 'logout').mockResolvedValue(undefined)
+      const logout = withPushDeviceLock(async () => {
+        if (await detachPushForLogout(7)) await api.logout()
+      })
+      await vi.advanceTimersByTimeAsync(6100)
+      expect(unsubscribe).toHaveBeenCalledOnce()
+      expect(revoke).toHaveBeenCalledOnce()
+      expect(await syncing).toBe(false)
+      await logout
+      finish(browserSubscription)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(api.subscribePush).not.toHaveBeenCalled()
+      expect(localStorage.getItem('gssg.push.synced')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('ignores an old tab after the cookie changes and keeps the new owner attached', async () => {
     getSubscription.mockResolvedValue(browserSubscription)
     permission = 'granted'
@@ -116,7 +144,7 @@ describe('Push on a shared browser', () => {
     subscribe.mockResolvedValue(nextSubscription)
     await syncPushSubscription(8)
     expect(unsubscribe).toHaveBeenCalledOnce()
-    expect(api.subscribePush).toHaveBeenLastCalledWith(expect.objectContaining({ endpoint: nextEndpoint }))
+    expect(api.subscribePush).toHaveBeenLastCalledWith(expect.objectContaining({ endpoint: nextEndpoint }), expect.any(AbortSignal))
     getSubscription.mockResolvedValue(nextSubscription)
     await i18n.changeLanguage('ar')
 
@@ -138,7 +166,7 @@ describe('Push on a shared browser', () => {
       pushManager: { getSubscription }, getNotifications: () => Promise.resolve([{ close }]),
     })
     expect(await withPushDeviceLock(() => detachPushForLogout(7))).toBe(true)
-    expect(api.unsubscribePush).toHaveBeenCalledWith(ENDPOINT)
+    expect(api.unsubscribePush).toHaveBeenCalledWith(ENDPOINT, expect.any(AbortSignal))
     expect(unsubscribe).toHaveBeenCalledOnce()
     expect(close).toHaveBeenCalledOnce()
   })

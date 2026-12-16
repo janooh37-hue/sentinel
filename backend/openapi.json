@@ -36902,18 +36902,11 @@
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/FeedbackVersion"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/FeedbackVersion"
               }
             }
           }
@@ -64209,22 +64202,16 @@
             "title": "Request Id"
           },
           "version": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "integer",
+            "minimum": 1.0,
             "title": "Version"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "body"
+          "body",
+          "version"
         ],
         "title": "FeedbackMessageCreate",
         "description": "A Submitter message, or the message that must accompany a reopen."
@@ -64686,15 +64673,8 @@
             "title": "Request Id"
           },
           "version": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "integer",
+            "minimum": 1.0,
             "title": "Version"
           },
           "link_path": {
@@ -64713,7 +64693,8 @@
         "type": "object",
         "required": [
           "kind",
-          "body"
+          "body",
+          "version"
         ],
         "title": "FeedbackOwnerMessageCreate",
         "description": "A Reply (optionally with an in-app link) or an Owner note."

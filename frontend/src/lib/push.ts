@@ -98,16 +98,37 @@ function applicationServerKey(base64: string): ArrayBuffer {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0)).buffer
 }
 
+// PushManager promises cannot be cancelled. Release the cookie lock on timeout,
+// abort fetches, and fence late browser callbacks before they can write anything.
+async function boundedPush(onTimeout: boolean, work: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
+  const controller = new AbortController()
+  let timer: number | undefined
+  const deadline = new Promise<boolean>(resolve => {
+    timer = window.setTimeout(() => {
+      resolve(onTimeout)
+      controller.abort()
+    }, 3000)
+  })
+  try {
+    return await Promise.race([work(controller.signal), deadline])
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 async function detachBrowserPush(
   reg: ServiceWorkerRegistration | undefined,
   sub: PushSubscription | null | undefined,
+  signal: AbortSignal,
 ): Promise<void> {
   try {
     await sub?.unsubscribe()
   } finally {
     // Clear notifications that have already reached this browser.
-    const shown = await reg?.getNotifications().catch(() => [])
-    shown?.forEach((entry) => entry.close())
+    if (!signal.aborted) {
+      const shown = await reg?.getNotifications().catch(() => [])
+      if (!signal.aborted) shown?.forEach((entry) => entry.close())
+    }
   }
 }
 
@@ -116,31 +137,40 @@ export async function syncPushSubscription(userId: number): Promise<boolean> {
   if (permission() !== 'granted') return false
   const reg = await activePushRegistration()
   if (!reg) return false
-  return withPushDeviceLock(async () => {
+  return withPushDeviceLock(() => boundedPush(false, async signal => {
     let existing = await reg.pushManager.getSubscription()
+    if (signal.aborted) return false
     const locale = i18n.language.startsWith('ar') ? 'ar' : 'en'
     const synced = readSync()
     if (existing && synced === `${userId}|${locale}|${existing.endpoint}`) return true
     // Another tab can switch the shared cookie while this tab still renders
     // the old user. Check under the same lock as login and logout.
-    if ((await api.authMe()).id !== userId) return false
+    if ((await api.authMe(signal)).id !== userId || signal.aborted) return false
     if (existing && synced?.endsWith(`|${existing.endpoint}`) && !synced.startsWith(`${userId}|`)) {
       // This switch did not go through normal logout. A push queued for the
       // previous account must not arrive through the new account's endpoint.
-      await detachBrowserPush(reg, existing)
+      await detachBrowserPush(reg, existing, signal)
+      if (signal.aborted) return false
       existing = null
       writeSync(null)
     }
-    const sub = existing ?? await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: applicationServerKey((await api.getVapidPublicKey()).public_key),
-    })
-    const keys = sub.toJSON().keys
+    if (!existing) {
+      const vapid = await api.getVapidPublicKey(signal)
+      if (signal.aborted) return false
+      existing = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: applicationServerKey(vapid.public_key),
+      })
+    }
+    if (signal.aborted) return false
+    const { endpoint } = existing
+    const keys = existing.toJSON().keys
     if (!keys?.p256dh || !keys.auth) return false
-    await api.subscribePush({ endpoint: sub.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, locale })
-    writeSync(`${userId}|${locale}|${sub.endpoint}`)
+    await api.subscribePush({ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, locale }, signal)
+    if (signal.aborted) return false
+    writeSync(`${userId}|${locale}|${endpoint}`)
     return true
-  })
+  }))
 }
 
 /** Called directly by the button, before awaiting the worker or the server. */
@@ -155,22 +185,21 @@ export async function enablePush(userId: number): Promise<'enabled' | 'denied' |
 /** With the device lock held, detach while the old cookie still works. */
 export async function detachPushForLogout(userId: number | undefined): Promise<boolean> {
   if (!navigator.serviceWorker) return true
-  const current = await api.authMe().catch(() => null)
-  if (current && current.id !== userId) return false
   const saved = readSync()
-  // If verification is unavailable, do not detach a device whose last known
-  // owner is another account. A normal re-login claims the endpoint on sync.
-  if (!current && saved && !saved.startsWith(`${userId}|`)) return false
-  const reg = await navigator.serviceWorker.getRegistration('/').catch(() => undefined)
-  const sub = await reg?.pushManager?.getSubscription().catch(() => null)
   const prefix = `${userId}|`
-  const endpoint = sub?.endpoint ?? (saved?.startsWith(prefix) ? saved.slice(saved.indexOf('|', prefix.length) + 1) : null)
-  writeSync(null)
-  // Either removal can succeed when the other fails. Start both while the
-  // old cookie is still current, then let logout revoke it.
-  await Promise.allSettled([
-    endpoint ? api.unsubscribePush(endpoint) : undefined,
-    detachBrowserPush(reg, sub),
-  ])
-  return true
+  const sameDeviceOwner = !saved || saved.startsWith(prefix)
+  return boundedPush(sameDeviceOwner, async signal => {
+    const current = await api.authMe(signal).catch(() => null)
+    if (signal.aborted || (current ? current.id !== userId : !sameDeviceOwner)) return false
+    const reg = await navigator.serviceWorker.getRegistration('/').catch(() => undefined)
+    const sub = await reg?.pushManager?.getSubscription().catch(() => null)
+    if (signal.aborted) return false
+    const endpoint = sub?.endpoint ?? (saved?.startsWith(prefix) ? saved.slice(saved.indexOf('|', prefix.length) + 1) : null)
+    writeSync(null)
+    await Promise.allSettled([
+      endpoint ? api.unsubscribePush(endpoint, signal) : undefined,
+      detachBrowserPush(reg, sub, signal),
+    ])
+    return true
+  })
 }

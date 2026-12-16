@@ -99,6 +99,11 @@ def _create(client: TestClient, **overrides: Any) -> dict[str, Any]:
     return _ok(client.post("/api/v1/feedback", json=_payload(**overrides)), 201)
 
 
+def _post_current(client: TestClient, path: str, body: dict[str, Any] | None = None) -> Response:
+    version = _ok(client.get(path.rsplit("/", 1)[0]))["version"]
+    return client.post(path, json={"version": version, **(body or {})})
+
+
 def _status(client: TestClient, sid: int, status: str, reason: str | None = None) -> Response:
     version = _ok(client.get(f"/api/v1/feedback/inbox/{sid}"))["version"]
     return client.post(
@@ -128,15 +133,17 @@ def test_submitter_never_sees_owner_notes_briefs_or_related_content(
     owner = client_for(admin)
 
     _ok(
-        owner.post(
+        _post_current(
+            owner,
             f"/api/v1/feedback/inbox/{mine['id']}/messages",
-            json={"kind": "owner_note", "body": SECRET_NOTE},
+            {"kind": "owner_note", "body": SECRET_NOTE},
         )
     )
     _ok(
-        owner.post(
+        _post_current(
+            owner,
             f"/api/v1/feedback/inbox/{mine['id']}/messages",
-            json={"kind": "reply", "body": "It is under Leaves.", "link_path": "/leaves"},
+            {"kind": "reply", "body": "It is under Leaves.", "link_path": "/leaves"},
         )
     )
     _ok(owner.post(f"/api/v1/feedback/inbox/{mine['id']}/related", json={"other_id": other["id"]}))
@@ -155,8 +162,8 @@ def test_submitter_never_sees_owner_notes_briefs_or_related_content(
     responses = [
         client.get("/api/v1/feedback/mine"),
         client.get(f"/api/v1/feedback/mine/{mine['id']}"),
-        client.post(f"/api/v1/feedback/mine/{mine['id']}/messages", json={"body": "Thanks"}),
-        client.post(f"/api/v1/feedback/mine/{mine['id']}/withdraw"),
+        _post_current(client, f"/api/v1/feedback/mine/{mine['id']}/messages", {"body": "Thanks"}),
+        _post_current(client, f"/api/v1/feedback/mine/{mine['id']}/withdraw"),
     ]
     for response in responses:
         assert response.status_code == 200, response.text
@@ -187,9 +194,9 @@ def test_submitter_never_sees_owner_notes_briefs_or_related_content(
     ("method", "suffix", "body"),
     [
         ("GET", "", None),
-        ("POST", "/messages", {"body": "hello"}),
-        ("POST", "/withdraw", None),
-        ("POST", "/reopen", {"body": "still broken"}),
+        ("POST", "/messages", {"body": "hello", "version": 1}),
+        ("POST", "/withdraw", {"version": 1}),
+        ("POST", "/reopen", {"body": "still broken", "version": 1}),
         ("POST", "/confirm", {"version": 1}),
         ("POST", "/seen", {"version": 1}),
     ],
@@ -221,7 +228,7 @@ def test_foreign_and_unknown_ids_are_404_on_submitter_routes(
 INBOX_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/v1/feedback/inbox", None),
     ("GET", "/api/v1/feedback/inbox/{id}", None),
-    ("POST", "/api/v1/feedback/inbox/{id}/messages", {"kind": "reply", "body": "Hi"}),
+    ("POST", "/api/v1/feedback/inbox/{id}/messages", {"kind": "reply", "body": "Hi", "version": 1}),
     ("POST", "/api/v1/feedback/inbox/{id}/status", {"status": "planned", "version": 1}),
     ("POST", "/api/v1/feedback/inbox/{id}/seen", {"version": 1}),
     (
@@ -310,10 +317,10 @@ def test_scoped_roles_use_their_own_feedback(
     sid = created["id"]
     assert [item["id"] for item in _ok(client.get("/api/v1/feedback/mine"))] == [sid]
     _ok(client.get(f"/api/v1/feedback/mine/{sid}"))
-    _ok(client.post(f"/api/v1/feedback/mine/{sid}/messages", json={"body": "More detail"}))
-    withdrawn = _ok(client.post(f"/api/v1/feedback/mine/{sid}/withdraw"))
+    _ok(_post_current(client, f"/api/v1/feedback/mine/{sid}/messages", {"body": "More detail"}))
+    withdrawn = _ok(_post_current(client, f"/api/v1/feedback/mine/{sid}/withdraw"))
     assert (withdrawn["status"], withdrawn["closure_reason"]) == ("closed", "withdrawn")
-    reopened = _ok(client.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "Still"}))
+    reopened = _ok(_post_current(client, f"/api/v1/feedback/mine/{sid}/reopen", {"body": "Still"}))
     assert reopened["status"] == "received"
     resolved = _ok(_status(client_for(admin), sid, "resolved"))
     visible = _ok(client.get(f"/api/v1/feedback/mine/{sid}"))
@@ -323,7 +330,7 @@ def test_scoped_roles_use_their_own_feedback(
         client.post(f"/api/v1/feedback/mine/{sid}/confirm", json={"version": resolved["version"]})
     )
     assert confirmed["confirmed_at"] is not None
-    reopened = _ok(client.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "No"}))
+    reopened = _ok(_post_current(client, f"/api/v1/feedback/mine/{sid}/reopen", {"body": "No"}))
     assert reopened["status"] == "received"
     prefix = "INMATE_REPORTER" if role == "inmate_reporter" else "SCOPED_ROLE"
     _error(client.get("/api/v1/feedback/inbox"), 403, f"{prefix}_ROUTE_FORBIDDEN")
@@ -387,7 +394,7 @@ def test_submitter_withdraw_only_from_open_statuses(
     sid = _create(client_for(alice))["id"]
     if status != "received":
         _ok(_status(client_for(admin), sid, status, reason))
-    response = client_for(alice).post(f"/api/v1/feedback/mine/{sid}/withdraw")
+    response = _post_current(client_for(alice), f"/api/v1/feedback/mine/{sid}/withdraw")
     if allowed:
         body = _ok(response)
         assert (body["status"], body["closure_reason"]) == ("closed", "withdrawn")
@@ -422,11 +429,12 @@ def test_submitter_reopen_only_from_resolved_or_closed(
         _ok(_status(client_for(admin), sid, status, reason))
     client = client_for(alice)
     # A reopen always needs the Submitter's message.
-    assert client.post(f"/api/v1/feedback/mine/{sid}/reopen", json={}).status_code == 422
+    assert _post_current(client, f"/api/v1/feedback/mine/{sid}/reopen", {}).status_code == 422
     assert (
-        client.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "   "}).status_code == 422
+        _post_current(client, f"/api/v1/feedback/mine/{sid}/reopen", {"body": "   "}).status_code
+        == 422
     )
-    response = client.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "Not fixed"})
+    response = _post_current(client, f"/api/v1/feedback/mine/{sid}/reopen", {"body": "Not fixed"})
     if allowed:
         body = _ok(response)
         assert (body["status"], body["closure_reason"]) == ("received", None)
@@ -445,11 +453,11 @@ def test_submitter_reply_returns_waiting_for_reply_to_received(
     sid = _create(client)["id"]
     _ok(_status(client_for(admin), sid, "planned"))
     assert (
-        _ok(client.post(f"/api/v1/feedback/mine/{sid}/messages", json={"body": "a"}))["status"]
+        _ok(_post_current(client, f"/api/v1/feedback/mine/{sid}/messages", {"body": "a"}))["status"]
         == "planned"
     )
     _ok(_status(client_for(admin), sid, "waiting_for_reply"))
-    body = _ok(client.post(f"/api/v1/feedback/mine/{sid}/messages", json={"body": "b"}))
+    body = _ok(_post_current(client, f"/api/v1/feedback/mine/{sid}/messages", {"body": "b"}))
     assert body["status"] == "received"
     last = body["events"][-1]
     assert (last["kind"], last["from_status"], last["to_status"], last["by_submitter"]) == (
@@ -460,7 +468,7 @@ def test_submitter_reply_returns_waiting_for_reply_to_received(
     )
     _ok(_status(client_for(admin), sid, "resolved"))
     _error(
-        client.post(f"/api/v1/feedback/mine/{sid}/messages", json={"body": "c"}),
+        _post_current(client, f"/api/v1/feedback/mine/{sid}/messages", {"body": "c"}),
         409,
         "FEEDBACK_NOT_OPEN",
     )
@@ -493,9 +501,10 @@ def test_reply_link_path_must_be_an_in_app_path(
     alice = _user(api_db, "alice@x.ae")
     admin = _user(api_db, "admin@x.ae", role="admin")
     sid = _create(client_for(alice))["id"]
-    response = client_for(admin).post(
+    response = _post_current(
+        client_for(admin),
         f"/api/v1/feedback/inbox/{sid}/messages",
-        json={"kind": "reply", "body": "See here", "link_path": link_path},
+        {"kind": "reply", "body": "See here", "link_path": link_path},
     )
     assert response.status_code == (200 if ok else 422), response.text
 
@@ -506,9 +515,10 @@ def test_owner_note_cannot_carry_a_link(
     alice = _user(api_db, "alice@x.ae")
     admin = _user(api_db, "admin@x.ae", role="admin")
     sid = _create(client_for(alice))["id"]
-    response = client_for(admin).post(
+    response = _post_current(
+        client_for(admin),
         f"/api/v1/feedback/inbox/{sid}/messages",
-        json={"kind": "owner_note", "body": "x", "link_path": "/leaves"},
+        {"kind": "owner_note", "body": "x", "link_path": "/leaves"},
     )
     assert response.status_code == 422
 
@@ -714,12 +724,16 @@ def test_unread_flags_and_bell_counts(
     assert _counts(api_db, admin) == (0, 0)
 
     _ok(
-        owner.post(
-            f"/api/v1/feedback/inbox/{sid}/messages", json={"kind": "owner_note", "body": "n"}
+        _post_current(
+            owner, f"/api/v1/feedback/inbox/{sid}/messages", {"kind": "owner_note", "body": "n"}
         )
     )
     assert _counts(api_db, alice) == (0, 0)  # an Owner note is invisible, so never unread
-    _ok(owner.post(f"/api/v1/feedback/inbox/{sid}/messages", json={"kind": "reply", "body": "r"}))
+    _ok(
+        _post_current(
+            owner, f"/api/v1/feedback/inbox/{sid}/messages", {"kind": "reply", "body": "r"}
+        )
+    )
     assert _counts(api_db, alice) == (1, 0)
     assert _ok(submitter.get("/api/v1/feedback/mine"))[0]["unread"] is True
     reply = _ok(submitter.get(f"/api/v1/feedback/mine/{sid}"))
@@ -732,12 +746,12 @@ def test_unread_flags_and_bell_counts(
     assert _counts(api_db, alice) == (1, 0)
     _see(submitter, "mine", planned)
 
-    _ok(submitter.post(f"/api/v1/feedback/mine/{sid}/messages", json={"body": "more"}))
+    _ok(_post_current(submitter, f"/api/v1/feedback/mine/{sid}/messages", {"body": "more"}))
     assert _counts(api_db, admin) == (0, 1)
     _see(owner, "inbox", _ok(owner.get(f"/api/v1/feedback/inbox/{sid}")))
-    _ok(submitter.post(f"/api/v1/feedback/mine/{sid}/withdraw"))
+    _ok(_post_current(submitter, f"/api/v1/feedback/mine/{sid}/withdraw"))
     assert _counts(api_db, admin) == (0, 0)  # a withdrawal is pushed, not unread
-    _ok(submitter.post(f"/api/v1/feedback/mine/{sid}/reopen", json={"body": "back"}))
+    _ok(_post_current(submitter, f"/api/v1/feedback/mine/{sid}/reopen", {"body": "back"}))
     assert _counts(api_db, admin) == (0, 1)
     assert _counts(api_db, alice) == (0, 0)  # own actions never make one's own item unread
 
@@ -787,14 +801,16 @@ def test_pushes_reach_the_right_users_with_no_submission_text(
     pushes.clear()
 
     _ok(
-        owner.post(
-            f"/api/v1/feedback/inbox/{sid}/messages", json={"kind": "owner_note", "body": "n"}
+        _post_current(
+            owner, f"/api/v1/feedback/inbox/{sid}/messages", {"kind": "owner_note", "body": "n"}
         )
     )
     _ok(_status(owner, sid, "waiting_for_reply"))
     _ok(
-        owner.post(
-            f"/api/v1/feedback/inbox/{sid}/messages", json={"kind": "reply", "body": "SECRET-REPLY"}
+        _post_current(
+            owner,
+            f"/api/v1/feedback/inbox/{sid}/messages",
+            {"kind": "reply", "body": "SECRET-REPLY"},
         )
     )
     assert [(uid, url) for uid, _m, url in pushes] == [
@@ -810,7 +826,7 @@ def test_pushes_reach_the_right_users_with_no_submission_text(
         (f"/api/v1/feedback/mine/{sid}/withdraw", None),
         (f"/api/v1/feedback/mine/{sid}/reopen", {"body": "SECRET-REOPEN"}),
     ):
-        _ok(submitter.post(path, json=body))
+        _ok(_post_current(submitter, path, body))
     assert sorted(uid for uid, _m, _u in pushes) == sorted([admin.id, second_admin.id] * 3)
 
     # The owner's own submissions never push the owner, and disabled Submitters get nothing.
@@ -820,7 +836,11 @@ def test_pushes_reach_the_right_users_with_no_submission_text(
     pushes.clear()
     alice.status = "disabled"
     api_db.commit()
-    _ok(owner.post(f"/api/v1/feedback/inbox/{sid}/messages", json={"kind": "reply", "body": "x"}))
+    _ok(
+        _post_current(
+            owner, f"/api/v1/feedback/inbox/{sid}/messages", {"kind": "reply", "body": "x"}
+        )
+    )
     _ok(_status(owner, sid, "planned"))
     assert pushes == []
     assert own
@@ -890,6 +910,17 @@ def test_message_idempotency_precedes_version_and_status_and_keeps_actors_separa
     mine = f"/api/v1/feedback/mine/{sid}"
     inbox = f"/api/v1/feedback/inbox/{sid}"
     request_id = "00000000-0000-4000-8000-000000000001"
+    for action in ("messages", "withdraw", "reopen"):
+        assert (
+            submitter.post(
+                f"{mine}/{action}", json={"body": "No version"} if action != "withdraw" else {}
+            ).status_code
+            == 422
+        )
+    assert (
+        owner.post(f"{inbox}/messages", json={"kind": "reply", "body": "No version"}).status_code
+        == 422
+    )
     body = {"body": "Still happening", "request_id": request_id, "version": created["version"]}
     reply = _ok(submitter.post(f"{mine}/messages", json=body))
     assert reply["version"] == created["version"] + 1
@@ -1040,7 +1071,11 @@ def test_first_reply_waiting_clock_and_queue_overview(
     old = _create(submitter, category="leave")
     old_id = old["id"]
     instant += timedelta(hours=1)
-    _ok(submitter.post(f"/api/v1/feedback/mine/{old_id}/messages", json={"body": "Still waiting"}))
+    _ok(
+        _post_current(
+            submitter, f"/api/v1/feedback/mine/{old_id}/messages", {"body": "Still waiting"}
+        )
+    )
     assert _ok(owner.get(f"{inbox}/{old_id}"))["waiting_since"] == old["created_at"]
 
     instant += timedelta(hours=23)
@@ -1068,8 +1103,8 @@ def test_first_reply_waiting_clock_and_queue_overview(
     assert staff_triaged["category"] == "vehicles"
     assert "priority" not in staff_triaged
     first = _ok(
-        owner.post(
-            f"{inbox}/{sid}/messages", json={"kind": "reply", "body": "We are looking at it"}
+        _post_current(
+            owner, f"{inbox}/{sid}/messages", {"kind": "reply", "body": "We are looking at it"}
         )
     )
     assert first["first_response_at"] == first["events"][-1]["created_at"]
@@ -1092,12 +1127,14 @@ def test_first_reply_waiting_clock_and_queue_overview(
     )
 
     instant += timedelta(minutes=1)
-    second = _ok(owner.post(f"{inbox}/{sid}/messages", json={"kind": "reply", "body": "An update"}))
+    second = _ok(
+        _post_current(owner, f"{inbox}/{sid}/messages", {"kind": "reply", "body": "An update"})
+    )
     assert second["first_response_at"] == first["first_response_at"]
     waiting = _ok(_status(owner, old_id, "waiting_for_reply"))
     assert waiting["waiting_since"] is None
     staff_reply = _ok(
-        submitter.post(f"/api/v1/feedback/mine/{old_id}/messages", json={"body": "Here it is"})
+        _post_current(submitter, f"/api/v1/feedback/mine/{old_id}/messages", {"body": "Here it is"})
     )
     detail = _ok(owner.get(f"{inbox}/{old_id}"))
     assert detail["waiting_since"] == staff_reply["events"][-1]["created_at"]

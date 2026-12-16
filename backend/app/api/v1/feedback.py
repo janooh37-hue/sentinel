@@ -97,11 +97,9 @@ def withdraw_my_feedback(
     db: Db,
     user: Annotated[User, Depends(get_current_user)],
     tasks: BackgroundTasks,
-    body: FeedbackVersion | None = None,
+    body: FeedbackVersion,
 ) -> FeedbackMineDetail:
-    return feedback_service.withdraw_mine(
-        db, user, submission_id, body.version if body else None, tasks=tasks
-    )
+    return feedback_service.withdraw_mine(db, user, submission_id, body.version, tasks=tasks)
 
 
 @router.post("/mine/{submission_id}/reopen", response_model=FeedbackMineDetail)

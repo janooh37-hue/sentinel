@@ -86,7 +86,7 @@ class FeedbackMessageCreate(_Strict):
 
     body: Body
     request_id: RequestId | None = None
-    version: Version | None = None
+    version: Version
 
 
 class FeedbackOwnerMessageCreate(_Strict):
@@ -95,7 +95,7 @@ class FeedbackOwnerMessageCreate(_Strict):
     kind: Literal["reply", "owner_note"]
     body: Body
     request_id: RequestId | None = None
-    version: Version | None = None
+    version: Version
     link_path: str | None = None
 
     @field_validator("link_path")

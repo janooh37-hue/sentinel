@@ -95,8 +95,8 @@ def _write(db: Session) -> Iterator[None]:
         raise
 
 
-def _require_version(row: FeedbackSubmission, version: int | None) -> None:
-    if version is not None and row.version != version:
+def _require_version(row: FeedbackSubmission, version: int) -> None:
+    if row.version != version:
         raise ConflictError("FEEDBACK_VERSION_CONFLICT", "Feedback changed. Refresh and try again.")
 
 
@@ -451,7 +451,7 @@ def _message_mine(
 
 
 def withdraw_mine(
-    db: Session, user: User, submission_id: int, version: int | None, *, tasks: BackgroundTasks
+    db: Session, user: User, submission_id: int, version: int, *, tasks: BackgroundTasks
 ) -> FeedbackMineDetail:
     with _write(db):
         row = _own(db, user, submission_id)
