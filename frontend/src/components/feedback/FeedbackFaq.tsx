@@ -5,8 +5,17 @@ import { Input } from '@/components/ui/input'
 
 const topics = ['records', 'send', 'lock', 'alerts', 'images', 'reply', 'reopen'] as const
 
-function normalize(text: string): string {
-  return text.toLowerCase().replace(/ـ|\p{M}/gu, '').replace(/[أإآٱ]/g, 'ا')
+function normalizeFaq(text: string): string {
+  return text.toLowerCase()
+    .replace(/ـ|\p{M}/gu, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+}
+
+function faqWords(text: string): string[] {
+  const terms = normalizeFaq(text).match(/[\p{L}\p{N}]+/gu) ?? []
+  return terms.map((term) => term.replace(/^(?:[وفبك]?ال|لل)(?=\p{Script=Arabic}{2})/u, ''))
 }
 
 export function FeedbackFaq({ search, onSearch, recordHelp }: {
@@ -15,12 +24,12 @@ export function FeedbackFaq({ search, onSearch, recordHelp }: {
   recordHelp: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
-  const words = normalize(search).match(/[\p{L}\p{N}]+/gu) ?? []
+  const words = faqWords(search).map((word) => word.length > 3 ? word.replace(/ه$/, '') : word)
   const entries = topics
     .filter((topic) => recordHelp || (topic !== 'records' && topic !== 'send'))
     .map((topic) => ({ topic, question: t(`feedback.faq.${topic}.q`), answer: t(`feedback.faq.${topic}.a`) }))
   const results = words.length ? entries.filter(({ question, answer }) => {
-    const text = normalize(`${question} ${answer}`)
+    const text = normalizeFaq(`${question} ${answer}`)
     return words.every((word) => text.includes(word))
   }) : entries
 
@@ -32,7 +41,8 @@ export function FeedbackFaq({ search, onSearch, recordHelp }: {
           type="search"
           aria-label={t('feedback.faq.search')}
           placeholder={t('feedback.faq.search')}
-          className="h-11 ps-10"
+          dir={search ? 'auto' : undefined}
+          className="h-11 px-10"
           autoComplete="off"
           spellCheck={false}
           maxLength={240}

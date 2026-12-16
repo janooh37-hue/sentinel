@@ -10765,7 +10765,7 @@
       "back": "Back to FAQs",
       "records": {
         "q": "How do I find a record or letter?",
-        "a": "Open Records and search by reference, form, employee name or G-number. If it’s missing, clear the filters and try again."
+        "a": "Open “Records” and search by reference, form, employee name or G-number. If it’s missing, clear the filters and try again."
       },
       "send": {
         "q": "How do I send an existing record to a colleague?",
@@ -10773,23 +10773,23 @@
       },
       "lock": {
         "q": "How do I change when my screen locks?",
-        "a": "Open the account menu and adjust Screen lock timer. To lock immediately without signing out, choose Lock app."
+        "a": "Open the account menu and adjust “Screen lock timer”. To lock immediately without signing out, choose “Lock app”."
       },
       "alerts": {
         "q": "How do I turn on notifications?",
-        "a": "Open the account menu on this device. If you see Enable notifications or Enable feedback notifications, select it and allow notifications in your browser. If blocked, check the device and browser permissions."
+        "a": "In the account menu, choose “Enable notifications” or “Enable feedback notifications” if available. Allow notifications in your browser. If blocked, check the device and browser permissions."
       },
       "images": {
         "q": "How do I attach a screenshot to my question?",
-        "a": "In the form, choose up to two still images (JPG, PNG or WebP). Preview each one, confirm it contains no private information and select Attach selected images."
+        "a": "Select “Ask an admin”, then “Choose images”. Pick up to two still images (JPG, PNG or WebP). Preview each one, confirm it contains no private information and select “Attach selected images”."
       },
       "reply": {
         "q": "Where can I see a reply or check the status?",
-        "a": "In the account menu, open Help & feedback, then My feedback. Select your question to see updates. If a reply is needed, write it there and select Send reply."
+        "a": "In the account menu, open “Help & feedback”, then “My feedback”. Select your question to see updates. If a reply is needed, write it there and select “Send reply”."
       },
       "reopen": {
         "q": "What if my problem isn’t solved?",
-        "a": "Open the conversation in My feedback. If “This doesn't solve my problem” is available, select it, explain what still goes wrong and choose Reopen."
+        "a": "Open the conversation in “My feedback”. If “This doesn't solve my problem” is available, select it, explain what still goes wrong and choose “Reopen”."
       }
     },
     "form": {
