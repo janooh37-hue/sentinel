@@ -12,6 +12,7 @@ from typing import Final, Literal, get_args
 FEEDBACK_MANAGE_CAP: Final[str] = "feedback.manage"
 
 FeedbackKind = Literal["problem", "improvement", "help_question"]
+FeedbackSolutionKind = Literal["problem", "help_question"]
 FeedbackCategory = Literal[
     "general", "employees", "leave", "documents", "vehicles", "attendance", "permits", "other"
 ]
@@ -27,6 +28,7 @@ ClosureReason = Literal["already_available", "not_planned", "not_about_the_app",
 FeedbackEventKind = Literal["submitter", "reply", "owner_note", "status_change"]
 
 FEEDBACK_KINDS: Final[tuple[str, ...]] = get_args(FeedbackKind)
+FEEDBACK_SOLUTION_KINDS: Final[tuple[str, ...]] = get_args(FeedbackSolutionKind)
 FEEDBACK_STATUSES: Final[tuple[str, ...]] = get_args(FeedbackStatus)
 CLOSURE_REASONS: Final[tuple[str, ...]] = get_args(ClosureReason)
 FEEDBACK_EVENT_KINDS: Final[tuple[str, ...]] = get_args(FeedbackEventKind)
@@ -45,6 +47,8 @@ SUBMITTER_PUSH_STATUSES: Final[frozenset[str]] = frozenset(
 
 SUMMARY_MAX: Final[int] = 120
 BODY_MAX: Final[int] = 4000
+SOLUTION_QUESTION_MAX: Final[int] = 180
+SOLUTION_ANSWER_MAX: Final[int] = 2000
 PATH_MAX: Final[int] = 300
 ERROR_MESSAGE_MAX: Final[int] = 500
 USER_AGENT_MAX: Final[int] = 300
@@ -80,6 +84,7 @@ _PAGES = frozenset(
     ]
 )
 _STATIC_CHILDREN = {
+    "feedback": {"faq"},
     "employees": {"timesheet", "attendance", "company-stats", "org-tree"},
     "books": {"approvals", "word-templates"},
     "vehicles": {

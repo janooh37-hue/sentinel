@@ -337,6 +337,195 @@ def test_scoped_roles_use_their_own_feedback(
     _error(client.get(f"/api/v1/feedback/inbox/{sid}"), 403, f"{prefix}_ROUTE_FORBIDDEN")
 
 
+# ─── Published general advice ──────────────────────────────────────────────────
+
+_SOLUTIONS_PATH = "/api/v1/feedback/solutions"
+_ADVICE = {
+    "question_en": "Where can I find a saved request?",
+    "question_ar": "أين أجد الطلب المحفوظ؟",
+    "answer_en": "Open the requests list and filter for drafts.",
+    "answer_ar": "افتح قائمة الطلبات واختر تصفية المسودات.",
+}
+
+
+def _solution_path(sid: int) -> str:
+    return f"/api/v1/feedback/inbox/{sid}/solution"
+
+
+def _solutions(client: TestClient) -> list[dict[str, Any]]:
+    response = client.get(_SOLUTIONS_PATH)
+    assert response.status_code == 200, response.text
+    result: list[dict[str, Any]] = response.json()
+    return result
+
+
+def test_only_authored_general_advice_is_shared_with_all_signed_in_roles(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
+) -> None:
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    sid = _create(submitter, kind="help_question")["id"]
+    inbox = f"/api/v1/feedback/inbox/{sid}"
+    for kind, text in (("reply", "Private reply"), ("owner_note", SECRET_NOTE)):
+        _ok(_post_current(owner, f"{inbox}/messages", {"kind": kind, "body": text}))
+    resolved = _ok(_status(owner, sid, "resolved"))
+    assert resolved["solution"] is None
+    assert _solutions(submitter) == []
+
+    mine_path = f"/api/v1/feedback/mine/{sid}"
+    _see(submitter, "mine", _ok(submitter.get(mine_path)))
+    mine_before = _ok(submitter.get(mine_path))
+    pushes.clear()
+    path = _solution_path(sid)
+    authored = _ADVICE | {"question_en": f"  {_ADVICE['question_en']}  "}
+    published = _ok(_post_current(owner, path, authored | {"confirmed": True}))
+    assert published == resolved | {
+        "version": resolved["version"] + 1,
+        "solution": _ADVICE | {"published": True},
+    }
+
+    [item] = _solutions(owner)
+    assert 0 < item["id"] <= 2**53 - 1
+    assert item["id"] != sid
+    expected = _ADVICE | {"id": item["id"], "kind": "help_question"}
+    assert item == expected
+
+    anon = create_app()
+    anon.dependency_overrides[get_db] = lambda: api_db
+    _error(TestClient(anon).get(_SOLUTIONS_PATH), 401, "NOT_AUTHENTICATED")
+    for role in ("manager", "inmate_reporter", "fleet_reporter", "operator"):
+        staff = client_for(_user(api_db, f"{role}@x.ae", role=role))
+        assert _solutions(staff) == [expected]
+        body = {"version": published["version"]}
+        assert staff.post(path, json=body | _ADVICE | {"confirmed": True}).status_code == 403
+        assert staff.post(f"{path}/unpublish", json=body).status_code == 403
+    assert _ok(owner.get(inbox)) == published
+
+    revised = _ADVICE | {"answer_en": "Open Requests and select Drafts."}
+    _error(
+        owner.post(path, json=revised | {"version": resolved["version"], "confirmed": True}),
+        409,
+        "FEEDBACK_VERSION_CONFLICT",
+    )
+    assert _solutions(submitter) == [expected]
+    edited = _ok(_post_current(owner, path, revised | {"confirmed": True}))
+    assert edited == published | {
+        "version": published["version"] + 1,
+        "solution": revised | {"published": True},
+    }
+    assert _solutions(submitter) == [expected | revised]
+
+    unpublish = f"{path}/unpublish"
+    _error(
+        owner.post(unpublish, json={"version": published["version"]}),
+        409,
+        "FEEDBACK_VERSION_CONFLICT",
+    )
+    assert _solutions(submitter) == [expected | revised]
+    removed = _ok(owner.post(unpublish, json={"version": edited["version"]}))
+    assert removed == edited | {
+        "version": edited["version"] + 1,
+        "solution": revised | {"published": False},
+    }
+    assert _solutions(submitter) == []
+    _error(
+        owner.post(unpublish, json={"version": removed["version"]}),
+        409,
+        "FEEDBACK_SOLUTION_NOT_PUBLISHED",
+    )
+    assert _ok(owner.get(inbox)) == removed
+    assert _ok(submitter.get(mine_path)) == mine_before | {"version": removed["version"]}
+    assert pushes == []
+
+
+def test_solution_rejects_unconfirmed_blank_and_overlong_publications(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
+) -> None:
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    sid = _create(submitter)["id"]
+    _ok(_status(owner, sid, "resolved"))
+    path = _solution_path(sid)
+    limits = {
+        "question_en": "Q" * 180,
+        "question_ar": "س" * 180,
+        "answer_en": "A" * 2000,
+        "answer_ar": "ب" * 2000,
+    }
+    published = _ok(_post_current(owner, path, limits | {"confirmed": True}))
+    before = _solutions(submitter)
+    assert len(before) == 1 and before[0]["kind"] == "problem"
+    body = _ADVICE | {"version": published["version"]}
+    invalid = [
+        body,
+        body | {"confirmed": False},
+        body | {"confirmed": 1},
+        body | {"confirmed": "true"},
+        body | {"confirmed": True, "submission_id": sid},
+    ]
+    confirmed = body | {"confirmed": True}
+    for key, at_limit in limits.items():
+        invalid.extend([confirmed | {key: "\t \n"}, confirmed | {key: at_limit + "x"}])
+    for payload in invalid:
+        response = owner.post(path, json=payload)
+        assert response.status_code == 422, response.text
+    assert _ok(owner.get(f"/api/v1/feedback/inbox/{sid}")) == published
+    assert _solutions(submitter) == before
+
+
+def test_solution_publication_requires_a_resolved_problem_or_help_question(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any]
+) -> None:
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    problem = _create(submitter)
+    improvement = _create(submitter, kind="improvement")
+    _ok(_status(owner, improvement["id"], "resolved"))
+    for sid in (problem["id"], improvement["id"]):
+        path = _solution_path(sid)
+        inbox = f"/api/v1/feedback/inbox/{sid}"
+        before = _ok(owner.get(inbox))
+        _error(
+            _post_current(owner, path, _ADVICE | {"confirmed": True}),
+            409,
+            "FEEDBACK_SOLUTION_INELIGIBLE",
+        )
+        assert _ok(owner.get(inbox)) == before
+    assert _solutions(submitter) == []
+
+
+@pytest.mark.parametrize("reopened_by", ["owner", "submitter"])
+def test_reopen_unpublishes_and_resolving_again_does_not_publish(
+    api_db: Session, client_for: Callable[[User], TestClient], pushes: list[Any], reopened_by: str
+) -> None:
+    submitter = client_for(_user(api_db, "alice@x.ae"))
+    owner = client_for(_user(api_db, "admin@x.ae", role="admin"))
+    sid = _create(submitter)["id"]
+    _ok(_status(owner, sid, "resolved"))
+    path = _solution_path(sid)
+    publish_body = _ADVICE | {"confirmed": True}
+    _ok(_post_current(owner, path, publish_body))
+    [item] = _solutions(submitter)
+
+    if reopened_by == "owner":
+        _ok(_status(owner, sid, "received"))
+    else:
+        reopened = _ok(
+            _post_current(
+                submitter, f"/api/v1/feedback/mine/{sid}/reopen", {"body": "Still broken"}
+            )
+        )
+        assert reopened["status"] == "received"
+        assert "solution" not in reopened
+    assert _solutions(submitter) == []
+
+    resolved_again = _ok(_status(owner, sid, "resolved"))
+    assert resolved_again["solution"] == _ADVICE | {"published": False}
+    assert _solutions(submitter) == []
+    _ok(_post_current(owner, path, publish_body))
+    assert _solutions(submitter) == [item]
+
+
 # ─── Status rules ──────────────────────────────────────────────────────────────
 
 
@@ -686,6 +875,8 @@ def test_context_capture_stores_only_the_listed_fields(
     ("path", "pattern"),
     [
         ("/leaves", "/leaves"),
+        ("/feedback/faq?q=private", "/feedback/faq"),
+        ("/feedback/42", "/feedback/:id"),
         ("/books/123?x=1#y", "/books/:id"),
         ("/books/word-templates/3f2b9c1e-8d4a-4b6e-9f0a-1c2d3e4f5a6b", "/books/word-templates/:id"),
         ("/employees/G1001", "/employees/:id"),
@@ -1218,3 +1409,33 @@ def test_related_status_is_atomic_and_only_updates_selected_direct_links(
     assert related[d["id"]]["status"] == "received"
     assert _ok(owner.get(f"{inbox}/{c['id']}"))["status"] == "received"
     assert {url for _, _, url in pushes} == {f"/feedback/{a['id']}", f"/feedback/{b['id']}"}
+
+    _ok(_status(owner, d["id"], "resolved"))
+    a, b, d = (
+        _ok(
+            _post_current(
+                owner,
+                _solution_path(target["id"]),
+                _ADVICE | {"question_en": question, "confirmed": True},
+            )
+        )
+        for target, question in ((a, "First solution"), (b, "Second solution"), (d, "Keep visible"))
+    )
+    previously_published = _solutions(submitter)
+    before_rejected = [_ok(owner.get(f"{inbox}/{target['id']}")) for target in (a, b)]
+    close = {"status": "closed", "closure_reason": "not_planned", "version": a["version"]}
+    _error(
+        owner.post(path, json=close | {"related": [{"id": b["id"], "version": b["version"] - 1}]}),
+        409,
+        "FEEDBACK_VERSION_CONFLICT",
+    )
+    assert _solutions(submitter) == previously_published
+    assert [_ok(owner.get(f"{inbox}/{target['id']}")) for target in (a, b)] == before_rejected
+
+    _ok(owner.post(path, json=close | {"related": [{"id": b["id"], "version": b["version"]}]}))
+    [still_published] = _solutions(submitter)
+    assert still_published["question_en"] == d["solution"]["question_en"]
+    for target in (a, b):
+        resolved = _ok(_status(owner, target["id"], "resolved"))
+        assert resolved["solution"] == target["solution"] | {"published": False}
+    assert _solutions(submitter) == [still_published]
