@@ -67,7 +67,7 @@ export function FeedbackDialog({
   const { t, i18n } = useTranslation()
   const ids = useId()
   const [kind, setKind] = useState<FeedbackKind>(initialKind)
-  const [browsing, setBrowsing] = useState(initialKind === 'help_question')
+  const [browsing, setBrowsing] = useState(false)
   const [search, setSearch] = useState('')
   const backLink = useRef<HTMLButtonElement>(null)
   const kindPicker = useRef<HTMLFieldSetElement>(null)
@@ -82,9 +82,10 @@ export function FeedbackDialog({
   useLayoutEffect(() => {
     if (!moving.current) return
     moving.current = false
-    kindPicker.current?.scrollIntoView({ block: 'start' })
-    if (browsing) kindPicker.current?.querySelector<HTMLInputElement>('input:checked')?.focus()
-    else backLink.current?.focus()
+    const picker = kindPicker.current
+    if (picker?.parentElement) picker.parentElement.scrollTop = 0
+    const target = browsing ? picker?.querySelector<HTMLInputElement>('input:checked') : backLink.current
+    target?.focus({ preventScroll: true })
   }, [browsing])
   const [category, setCategory] = useState<FeedbackCategory>('general')
   const [summary, setSummary] = useState('')
@@ -195,9 +196,9 @@ export function FeedbackDialog({
         <DialogBody>
           <fieldset ref={kindPicker} className="flex flex-col gap-1.5" disabled={sending}>
             <legend className={legendClass}>{t('feedback.form.kind')}</legend>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.25rem),1fr))] gap-1.5 sm:grid-cols-3 sm:gap-2">
               {FEEDBACK_KINDS.map((option) => (
-                <label key={option} className={choiceClass}>
+                <label key={option} className={cn(choiceClass, 'min-w-0 justify-center gap-1 px-1 text-center sm:justify-start sm:gap-2 sm:px-3 sm:text-start', kind === option && 'border-primary bg-primary-soft')}>
                   <input
                     type="radio"
                     name={`${ids}-kind`}
@@ -205,11 +206,11 @@ export function FeedbackDialog({
                     checked={kind === option}
                     onChange={() => {
                       edit(setKind, option)
-                      setBrowsing(option === 'help_question')
+                      setBrowsing(false)
                     }}
                     className="h-4 w-4 shrink-0 accent-primary"
                   />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{t(`feedback.kind.${option}`)}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{option === 'improvement' ? t('feedback.form.idea') : t(`feedback.kind.${option}`)}</span>
                 </label>
               ))}
             </div>
@@ -218,8 +219,8 @@ export function FeedbackDialog({
           {browsing && <FeedbackFaq search={search} onSearch={setSearch} recordHelp={recordHelp} />}
           <div className={browsing ? 'hidden' : 'contents'}>
           {kind === 'help_question' && !browsing && (
-            <button ref={backLink} type="button" disabled={sending} className="min-h-11 self-start text-sm font-medium text-primary-text underline underline-offset-4" onClick={() => switchPanel(true)}>
-              {t('feedback.faq.back')}
+            <button ref={backLink} type="button" disabled={sending} className="inline-flex min-h-11 items-center gap-2 self-start rounded-md bg-primary-soft px-3 text-sm font-medium text-primary-text" onClick={() => switchPanel(true)}>
+              {t('feedback.faq.browse')}
             </button>
           )}
           <div className="grid gap-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">

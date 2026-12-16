@@ -128,7 +128,7 @@ describe.each(ROLES)('Help & feedback for $label', ({ scoped_role }) => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Suggest an improvement' }))
     expect(await screen.findByRole('dialog', { name: 'Suggest an improvement' })).toBeVisible()
-    expect(screen.getByRole('radio', { name: 'Improvement' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: i18n.t('feedback.form.idea') })).toBeChecked()
   })
 
   it('limits record suggestions to the full shell even with Records access', async () => {
@@ -137,6 +137,8 @@ describe.each(ROLES)('Help & feedback for $label', ({ scoped_role }) => {
     await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.entry.title') }))
     await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.entry.helpQuestion') }))
+    expect(screen.getByRole('textbox', { name: /Summary/ })).toHaveAttribute('placeholder', i18n.t('feedback.form.summaryExample_help_question'))
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.browse') }))
     await userEvent.type(await screen.findByRole('searchbox'), 'كيف أرسل كتاب إلى زميل')
     await userEvent.click(screen.getByRole('button', { name: i18n.t('feedback.faq.assist') }))
     const answer = screen.queryByText(i18n.t('feedback.faq.send.a'))

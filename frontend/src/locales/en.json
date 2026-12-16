@@ -10766,7 +10766,7 @@
       "results": "Back to search",
       "unknown": "No close match. Try rephrasing your question or ask an admin.",
       "ask": "Ask an admin",
-      "back": "Back to FAQs",
+      "browse": "Browse FAQs",
       "records": {
         "q": "How do I find a record or letter?",
         "a": "Open “Records” and search by reference, form, employee name or G-number. If it’s missing, clear the filters and try again."
@@ -10800,6 +10800,7 @@
       "title_problem": "Report a problem",
       "title_improvement": "Suggest an improvement",
       "title_help_question": "Ask how to do something",
+      "idea": "Idea",
       "description": "Only you and the app's owner can read it.",
       "kind": "Kind",
       "summary": "Summary",
