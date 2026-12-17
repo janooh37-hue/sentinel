@@ -187,6 +187,7 @@ beforeEach(async () => {
   capabilityState.caps = new Set(['vehicles.view', 'vehicles.edit'])
   await i18n.changeLanguage('en')
   vi.spyOn(api, 'listVehicles').mockResolvedValue([VEHICLE_OUT])
+  vi.spyOn(api, 'getVehicle').mockResolvedValue(VEHICLE_DETAIL_OUT)
   vi.spyOn(api, 'listVehicleSites').mockResolvedValue([SITE])
   vi.spyOn(api, 'listVehicleMovements').mockResolvedValue([OPEN_MOVEMENT])
   vi.spyOn(api, 'getVehicleMovement').mockResolvedValue(OPEN_MOVEMENT)

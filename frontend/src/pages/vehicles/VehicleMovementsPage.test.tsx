@@ -56,6 +56,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
       listVehicles: vi.fn(),
       listVehicleSites: vi.fn(),
       listVehicleMovements: vi.fn(),
+      getVehicle: vi.fn(),
       getVehicleMovement: vi.fn(),
       checkoutVehicle: vi.fn(),
       returnVehicleMovement: vi.fn(),
@@ -251,6 +252,10 @@ beforeEach(async () => {
   capabilities.edit = true
   await i18n.changeLanguage('en')
   vi.mocked(api.listVehicles).mockResolvedValue(VEHICLES)
+  vi.mocked(api.getVehicle).mockResolvedValue({
+    ...VEHICLES[0], contract_note_ar: null, contract_note_en: null,
+    movements: [OPEN_MOVEMENT],
+  })
   vi.mocked(api.listVehicleSites).mockResolvedValue(SITES)
   vi.mocked(api.listVehicleMovements).mockResolvedValue([OPEN_MOVEMENT, RETURNED_LEGACY_MOVEMENT])
   vi.mocked(api.getVehicleMovement).mockImplementation(async (id) =>
@@ -499,6 +504,44 @@ describe('VehicleMovementsPage', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(matches.getByRole('button', { name: /Details/ })).toHaveFocus())
     expect(input).toHaveValue('58216')
+  })
+
+  it('compares the selected handover with the previous return, excluding newer trips from employee usage', async () => {
+    const user = userEvent.setup()
+    const selected = RETURNED_LEGACY_MOVEMENT
+    const earlier = { ...selected, id: 8, return_notes: 'Older trip' }
+    const previous = {
+      ...selected, id: 9, employee_id: 'G1042', employee_name_en: 'Rashid Salem',
+      return_notes: 'Scuff below headlight', return_odometer_km: 21980,
+    }
+    vi.mocked(api.getVehicle).mockResolvedValue({
+      ...VEHICLES[1], model_year: 2024, colour: 'Silver', contract_note_ar: null, contract_note_en: null,
+      movements: [{ ...selected, id: 21, return_notes: 'Newer trip' }, selected, previous, earlier],
+    })
+    renderMovementsPage()
+    await user.click(await screen.findByText('Salem Mohamed'))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('Rashid Salem')).toBeVisible()
+    expect(dialog.getByText('G1042')).toBeVisible()
+    expect(dialog.getByText('Silver')).toBeVisible()
+    expect(dialog.getByText('Scuff below headlight')).toBeVisible()
+    expect(dialog.getByText('21,980')).toBeVisible()
+    expect(dialog.getByText('1')).toBeVisible()
+    expect(dialog.queryByText(/Newer trip|Older trip/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the check-out usable if the vehicle file fails and retries without treating missing history as a first trip', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getVehicle).mockRejectedValueOnce(new Error('unavailable'))
+    renderMovementsPage()
+    await user.click(await screen.findByText('Ahmed Ali'))
+    const dialog = within(await screen.findByRole('dialog'))
+    const retry = await dialog.findByRole('button', { name: i18n.t('common.retry') })
+    expect(dialog.queryByText(i18n.t('vehicles.movements.firstUse'))).not.toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: /Record return/i })).toBeEnabled()
+    await user.click(retry)
+    expect(await dialog.findByText(i18n.t('vehicles.movements.noPreviousReturn'))).toBeVisible()
+    expect(dialog.getByText(i18n.t('vehicles.movements.firstUse'))).toBeVisible()
   })
 
   it.each([false, true])('opens the active record from its driver, then hands off to return (mobile=%s)', async (mobile) => {

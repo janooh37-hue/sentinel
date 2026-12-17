@@ -49,7 +49,7 @@ export function MovementActions({
         aria-label={`${view} · ${label}`}
         aria-haspopup="dialog"
         onClick={(event) => {
-          // Touch browsers do not always focus a tapped button before opening a sheet.
+          // Touch browsers do not always focus a tapped button before opening a dialog.
           event.currentTarget.focus({ preventScroll: true })
           onInspect()
         }}
