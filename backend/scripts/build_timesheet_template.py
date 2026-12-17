@@ -53,7 +53,7 @@ def _apply_protect_brand(sheet: Worksheet, logo_path: Path) -> None:
     sheet.add_image(logo)
 
     sheet["D1"] = "PROTECT SECURITY VITAL INSTALLATIONS — MONTHLY TIME SHEET"
-    sheet["Q3"] = "PSVI-HR-300-015"
+    sheet["Q3"] = "PSVI-HR"  # The monthly sheet has no form number.
     sheet["AJ1"] = "Date of Issue"
     sheet["AJ3"] = "Revision"
     for address in ("D1", "D2", "Q2", "D3", "Q3", "D4", "AJ1", "AJ2", "AJ3"):

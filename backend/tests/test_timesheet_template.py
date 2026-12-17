@@ -29,7 +29,7 @@ def test_official_protect_logo_prints_at_its_original_proportions(workbook):
 def test_protect_masthead_preserves_the_data_headers(workbook):
     sheet = workbook["Sheet1"]
     assert sheet["D1"].value == "PROTECT SECURITY VITAL INSTALLATIONS — MONTHLY TIME SHEET"
-    assert sheet["Q3"].value == "PSVI-HR-300-015"
+    assert sheet["Q3"].value == "PSVI-HR"
     assert sheet["Q2"].value == " Site Name :   JD 908"
     assert sheet["D3"].value == "Clent Code : P0331_JD_PRN_908EXT"
     assert sheet["E5"].value == "Desigantion"  # misspelled in the circulating sheets
