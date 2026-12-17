@@ -13,6 +13,7 @@ export interface RenewalRow {
   kind: Kind
   item?: ExpiryItem
   issue?: Issue
+  saveIssue?: Issue
   review?: { digest: string; today: string; date: string; passportNo: string | null; included: boolean }
   saved?: boolean
 }

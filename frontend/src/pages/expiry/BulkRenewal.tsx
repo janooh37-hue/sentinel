@@ -61,7 +61,7 @@ function ready(review: Review) {
 
 function isSelected(row: RenewalRow): row is RenewalRow & Required<Pick<RenewalRow, 'item' | 'review'>> {
   const { item, review, issue, saved } = row
-  return !!item && !issue && !saved && !!review?.included && ready(review)
+  return !!item && !issue && row.saveIssue !== 'changed' && !saved && !!review?.included && ready(review)
 }
 
 function RenewalDialog({ close }: { close: () => void }) {
@@ -135,9 +135,14 @@ function RenewalDialog({ close }: { close: () => void }) {
       try {
         const { date, digest, passportNo } = row.review
         await api.renewDocument(row.item, row.file, date, digest, passportNo?.trim().toUpperCase() ?? null)
-        results[index] = { ...row, saved: true }
+        results[index] = { ...row, saved: true, saveIssue: undefined }
       } catch (error) {
-        results[index] = { ...row, issue: renewalIssue(error, 'saveFailed') }
+        // The server may have committed before the response was lost. Never auto-retry.
+        results[index] = {
+          ...row,
+          review: { ...row.review, included: false },
+          saveIssue: renewalIssue(error, 'saveFailed'),
+        }
       }
       done++
     }
@@ -154,7 +159,8 @@ function RenewalDialog({ close }: { close: () => void }) {
     setRows(current => current.map((row, i) => {
       if (i !== index || !row.review) return row
       const review = { ...row.review, ...patch }
-      review.included = ready(review) && (patch.included ?? (!ready(row.review) || row.review.included))
+      const newlyReady = !row.saveIssue && !ready(row.review)
+      review.included = ready(review) && (patch.included ?? (newlyReady || row.review.included))
       return { ...row, review }
     }))
   }
@@ -188,7 +194,8 @@ function RenewalDialog({ close }: { close: () => void }) {
           {same && <p role="alert" className="mt-2 text-destructive-text">{t('expiry.bulk.same')}</p>}
           {expired.isError && <p role="alert">{t('common.loadError')} <Button variant="link" onClick={() => void expired.refetch()}>{t('common.retry')}</Button></p>}
         </div> : <ul className="divide-y divide-hairline px-4">
-          {rows.slice(0, limit).map(({ file, kind, issue, item, review, saved }, index) => {
+          {rows.slice(0, limit).map(({ file, kind, issue, item, review, saved, saveIssue }, index) => {
+            const stale = saveIssue === 'changed'
             const label = `${t(`expiry.docType.${kind}`)} · ${item?.employee_id ?? ''}`
             const invalid = review && (review.date <= review.today || review.date.length !== 10)
             const invalidNumber = review && needsNumber(review)
@@ -198,18 +205,18 @@ function RenewalDialog({ close }: { close: () => void }) {
                 <div>{t(`expiry.docType.${kind}`)} {item && <bdi dir="ltr" className="ms-1 tabular-nums">{item.expiry_date}</bdi>}</div>
                 <bdi dir="ltr" className="text-xs text-muted-foreground">{file.webkitRelativePath || file.name}</bdi>
                 {review && <Button variant="link" size="sm" onClick={() => preview(file)}>{t('common.preview')}</Button>}
-                {issue && <p className="text-destructive-text">{t(`expiry.bulk.${issue}`)}</p>}
+                {(issue || saveIssue) && <p className="text-destructive-text">{t(`expiry.bulk.${issue ?? saveIssue}`)}</p>}
               </div>
               {saved && <span className="font-semibold">{t('expiry.bulk.saved')} <bdi dir="ltr">{review?.date}</bdi></span>}
               {review && !issue && !saved && <div className="flex flex-wrap items-center gap-2">
                 <label className="flex min-h-11 items-center gap-2">
                   <input type="checkbox" className="size-4 accent-primary" aria-label={`${t('expiry.bulk.select')} · ${label}`}
-                    disabled={!ready(review)} checked={review.included} onChange={event => edit(index, { included: event.target.checked })} />
+                    disabled={stale || !ready(review)} checked={review.included} onChange={event => edit(index, { included: event.target.checked })} />
                   {t('expiry.bulk.select')}
                 </label>
                 {review.passportNo !== null && <label className="grid w-44 max-w-full gap-1 text-xs text-muted-foreground">
                   {t('expiry.bulk.passportNumber')}
-                  <Input dir="ltr" autoComplete="off" spellCheck={false} maxLength={64} className="min-w-0 font-mono"
+                  <Input dir="ltr" readOnly={stale} autoComplete="off" spellCheck={false} maxLength={64} className="min-w-0 font-mono"
                     aria-label={`${t('expiry.bulk.passportNumber')} · ${label}`} aria-invalid={invalidNumber}
                     aria-describedby={invalidNumber ? `renewal-number-${index}` : undefined}
                     value={review.passportNo} onChange={event => edit(index, { passportNo: normalizeDigits(event.target.value) })} />
@@ -217,7 +224,7 @@ function RenewalDialog({ close }: { close: () => void }) {
                 </label>}
                 <label className="grid gap-1 text-xs text-muted-foreground">
                   {t('expiry.bulk.newDate')}
-                  <Input type="date" dir="ltr" className="min-w-0 max-w-48" aria-label={`${t('expiry.bulk.newDate')} · ${label}`}
+                  <Input type="date" readOnly={stale} dir="ltr" className="min-w-0 max-w-48" aria-label={`${t('expiry.bulk.newDate')} · ${label}`}
                     aria-invalid={invalid} aria-describedby={invalid ? `renewal-date-${index}` : undefined}
                     value={review.date} onChange={event => edit(index, { date: event.target.value })} />
                   {invalid && <span id={`renewal-date-${index}`} className="text-destructive-text">{t('expiry.bulk.future')}</span>}

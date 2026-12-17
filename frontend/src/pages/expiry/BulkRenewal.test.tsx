@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { api, type ExpiryItem } from '@/lib/api'
+import { api, ApiError, type ExpiryItem } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { ExpiryPage } from './ExpiryPage'
 import { matchFiles } from './renewalFiles'
@@ -73,4 +73,38 @@ it('reviews both folders independent of report filters and saves only confirmed 
   expect(screen.getByRole('checkbox')).toBeChecked()
   await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.confirm', { total: 1 }) }))
   expect(save).toHaveBeenLastCalledWith(passport, pp, '2030-12-14', 'passport', 'B023456')
+})
+
+it('keeps manual corrections after a failed save and retries only on explicit selection', async () => {
+  vi.spyOn(api, 'getExpiry').mockResolvedValue([passport])
+  const scan = vi.spyOn(api, 'reviewRenewal').mockResolvedValue({
+    expiry: null, passport_no: null, digest: 'review', today: '2026-01-15',
+  })
+  const save = vi.spyOn(api, 'renewDocument')
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockRejectedValueOnce(new ApiError(409, 'RENEWAL_STALE', 'changed'))
+  const user = userEvent.setup()
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ExpiryPage /></MemoryRouter></QueryClientProvider>)
+  await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.title') }))
+  const pp = file('Passports/G0123.pdf')
+  fireEvent.change(document.querySelector('input[webkitdirectory]')!, { target: { files: [pp] } })
+  await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.review') }))
+  const number = new RegExp(i18n.t('expiry.bulk.passportNumber'))
+  const expiry = new RegExp(i18n.t('expiry.bulk.newDate'))
+  const confirm = { name: i18n.t('expiry.bulk.confirm', { total: 1 }) }
+  await user.type(await screen.findByLabelText(number), 'B023456')
+  fireEvent.change(screen.getByLabelText(expiry), { target: { value: '2031-12-23' } })
+  await user.click(screen.getByRole('button', confirm))
+  await screen.findByText(i18n.t('expiry.bulk.saveFailed'))
+  expect(screen.getByLabelText(number)).toHaveValue('B023456')
+  expect(screen.getByLabelText(expiry)).toHaveValue('2031-12-23')
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
+  await user.click(screen.getByRole('checkbox'))
+  await user.click(screen.getByRole('button', confirm))
+  await screen.findByText(i18n.t('expiry.bulk.changed'))
+  expect(scan).toHaveBeenCalledTimes(1)
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(save).toHaveBeenLastCalledWith(passport, pp, '2031-12-23', 'review', 'B023456')
+  expect(screen.getByLabelText(number)).toHaveValue('B023456')
+  expect(screen.getByRole('checkbox')).toBeDisabled()
 })
