@@ -48,7 +48,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { NavBell } from './NavBell'
 import { headerPopoverStyle } from './headerPopover'
 import { usePopoverFocus } from './usePopoverFocus'
-import { useBellDismissals, visiblePreview } from './useBellDismissals'
+import { useBellDismissals } from './useBellDismissals'
 
 function initialsOf(name: string | null | undefined, fallback: string): string {
   const source = (name ?? '').trim() || fallback
@@ -249,7 +249,8 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feedbackReady = decisionsOnly
     ? qc.getQueryData(FEEDBACK_MINE_KEY) !== undefined
     : countsQuery.isSuccess
-  const { visible, cleared, clear, restore } = useBellDismissals(user?.id, {
+  const mail = canViewLedger ? recentQuery.data : undefined
+  const { visible, cleared, clear, restore, mailPreview, decisionPreview } = useBellDismissals(user?.id, {
     access: String(signals?.pendingRequests),
     register: JSON.stringify(violationMonths?.map(month => [month.year, month.month]) ?? []),
     expiry: `${signals?.expiryUrgent}:${signals?.expired}`,
@@ -261,9 +262,17 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     feedback: String(signals?.feedbackInbox),
     mine: String(mine),
     approvals: `${signals?.awaitingApproval}:${approvalSummary?.signature?.oldest?.book_id}:${approvalSummary?.review?.oldest?.book_id}`,
-  }, !signals?.feeds.some(feed => feed.isLoading || feed.isError), feedbackReady,
-  canViewLedger ? unreadCount.data?.count : undefined,
-  decisionsQuery.data || countsQuery.data !== undefined ? decisionBadge : undefined)
+  }, !signals?.feeds.some(feed => feed.isLoading || feed.isError), feedbackReady, {
+    items: mail?.items ?? [],
+    total: mail?.total_unread,
+    badge: canViewLedger ? unreadCount.data?.count : undefined,
+    key: item => String(item.id).padStart(16, '0'),
+  }, {
+    items: rawDecisions,
+    total: decisionsQuery.data?.total,
+    badge: decisionsQuery.data || countsQuery.data !== undefined ? decisionBadge : undefined,
+    key: decisionKey,
+  })
   const pendingRequests = visible('access', signals?.pendingRequests)
   const awaitingViolationMonths = visible('register', signals?.awaitingViolationMonths)
   const expiryUrgent = visible('expiry', signals?.expiryUrgent)
@@ -275,8 +284,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feedbackInbox = visible('feedback', signals?.feedbackInbox)
   const feedbackMine = visible('mine', mine)
   const awaitingApproval = visible('approvals', signals?.awaitingApproval)
-  const { items: decisions, total: decisionTotal, badge: decisionBadgeCount, snapshot: decisionSnapshot } =
-    visiblePreview(rawDecisions, rawDecisionTotal, decisionBadge, decisionKey, cleared?.decisions)
+  const { items: decisions, total: decisionTotal, badge: decisionBadgeCount } = decisionPreview
   const moreDecisions = Math.max(0, decisionTotal - decisions.length)
 
   const openDecision = (item: (typeof decisions)[number]): void => {
@@ -335,12 +343,8 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   usePopoverFocus(open, rootRef, panelRef)
 
   const newestViolationMonth = open && violationMonths ? newestAwaitingMonth(violationMonths) : null
-  const rawItems = canViewLedger ? (recentQuery.data?.items ?? []) : []
-  const rawUnread = canViewLedger ? (recentQuery.data?.total_unread ?? 0) : 0
-  const mailBadge = canViewLedger ? (unreadCount.data?.count ?? rawUnread) : 0
-  const mailKey = (item: (typeof rawItems)[number]) => String(item.id).padStart(16, '0')
-  const { items, total: previewUnread, badge: totalUnread, snapshot: mailSnapshot } =
-    visiblePreview(rawItems, rawUnread, mailBadge, mailKey, cleared?.mail)
+  const rawUnread = mail?.total_unread ?? 0
+  const { items, total: previewUnread, badge: totalUnread } = mailPreview
   const moreCount = Math.max(0, previewUnread - items.length)
   const reminders = pendingRequests + expiryUrgent + awaitingReturn + scanInbox + awaitingApproval +
     followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine
@@ -395,7 +399,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                   className="text-xs font-semibold text-primary hover:underline disabled:opacity-60 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
                   onClick={() => {
                     panelRef.current?.focus({ preventScroll: true })
-                    clear(mailSnapshot(), decisionSnapshot())
+                    clear()
                   }}
                 >
                   {t('appBar.clearAll')}

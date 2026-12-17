@@ -237,6 +237,35 @@ it('shows a backdated arrival above cleared overflow when mail IDs cross a digit
   expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible()
 })
 
+it('counts arrivals beyond the preview after cleared mail is read among new arrivals', async () => {
+  const newest = (id: number) => Array.from({ length: 5 }, (_, i) => ({
+    id: id - i, subject: `Mail ${id - i}`, counterparty: 'HR', counterparty_name: null,
+    entry_date: '2026-10-27', preview: '', attachment_count: 0,
+  }))
+  vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 7 })
+  vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: newest(7), total_unread: 7 })
+  vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [], total: 0 })
+  const qc = renderBell(false, 0)
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 7 unread' }))
+  await screen.findByText('Mail 7')
+  await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+  const refresh = (id: number, count: number) => act(() => {
+    qc.setQueryData(['ledger-unread-count'], { count })
+    const items = newest(id)
+    items[0].subject = `Mail ${id} of ${count}`
+    qc.setQueryData(['ledger', 'unread-recent'], { items, total_unread: count })
+  })
+  refresh(8, 8)
+  expect(await screen.findByText('Mail 8 of 8')).toBeVisible()
+  refresh(8, 6) // Messages 1 and 2 were read, not the new arrival.
+  expect(await screen.findByText('Mail 8 of 6')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible()
+  refresh(13, 11)
+  expect(await screen.findByText('+ 1 more unread')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Notifications, 6 unread' })).toBeVisible()
+  expect(screen.queryByText('Mail 7')).not.toBeInTheDocument()
+})
+
 it('does not revive older overflow or silence new arrivals after reading cleared mail elsewhere', async () => {
   const mail = (id: number) => ({
     id, subject: `Mail ${id}`, counterparty: 'HR', counterparty_name: null,
