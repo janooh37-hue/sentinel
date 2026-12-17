@@ -352,6 +352,55 @@ def test_legacy_library_stationery_is_updated_in_the_new_copy_only(tmp_path):
             assert image.get(qn("r:embed")) in footer.part.related_parts
 
 
+@pytest.mark.parametrize("landscape_first", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_linked_contact_strip_follows_each_page_height(tmp_path, landscape_first, legacy):
+    from docx import Document
+    from docx.enum.section import WD_ORIENT
+    from docx.oxml.ns import qn
+    from docx.shared import Mm
+
+    master = Document(TEMPLATES_DIR / "GSSG-GS_300-003_General_Book.docx")
+    doc = Document() if legacy else master
+    section = doc.sections[0]
+    section.different_first_page_header_footer = False
+    if legacy:
+        section.footer.add_paragraph("info@gss-group.net {{ submitter_g }}")
+    else:
+        section.footer.add_paragraph("Operator note")
+    for i in range(3):
+        if i:
+            section = doc.add_section()
+        landscape = landscape_first != bool(i % 2)
+        section.orientation = WD_ORIENT.LANDSCAPE if landscape else WD_ORIENT.PORTRAIT
+        section.page_width = Mm(297 if landscape else 210)
+        section.page_height = Mm(210 if landscape else 297)
+        doc.add_paragraph(f"Page {i + 1}")
+    blank = doc.add_section()
+    blank.footer.is_linked_to_previous = False
+    saved, out = tmp_path / "mixed.docx", tmp_path / "printed.docx"
+    doc.save(saved)
+    DocxEngine(TEMPLATES_DIR).fill_general_book_path(saved, _BASE_DATA, out, sandboxed=True)
+    printed = Document(out)
+    for section in printed.sections[:3]:
+        footer = section.footer
+        anchors = list(footer._element.iter(qn("wp:anchor")))
+        assert len(anchors) == 3
+        for anchor in anchors:
+            top = int(anchor.find(f"{qn('wp:positionV')}/{qn('wp:posOffset')}").text)
+            assert Mm(18) < section.page_height - top < Mm(20)
+            if anchor.find(qn("wp:docPr")).get("name") == "PROTECT site":
+                left = int(anchor.find(f"{qn('wp:positionH')}/{qn('wp:posOffset')}").text)
+                assert left > section.page_width / 2 + Mm(20)
+                assert left + Mm(36) <= section.page_width
+            for image in anchor.iter(qn("a:blip")):
+                assert image.get(qn("r:embed")) in footer.part.related_parts
+        assert "G-1234" in footer._element.xml
+        if not legacy:
+            assert "Operator note" in footer._element.xml
+    assert "PROTECT email" not in printed.sections[-1].footer._element.xml
+
+
 def test_saved_letter_with_only_a_legacy_header_keeps_custom_art_and_footer(tmp_path, monkeypatch):
     from io import BytesIO
 
