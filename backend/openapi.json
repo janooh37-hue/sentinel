@@ -4308,6 +4308,76 @@
         }
       }
     },
+    "/api/v1/employees/{employee_id}/vault/profile_pdfs/{filename}": {
+      "patch": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Rename Profile Pdf",
+        "operationId": "rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch",
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Employee Id"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Filename"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/employees/{employee_id}/vault/{kind}/{filename}": {
       "delete": {
         "tags": [
@@ -52665,6 +52735,20 @@
         },
         "type": "object",
         "title": "Body_record_vehicle_fine_payment_api_v1_vehicles__vehicle_id__fines__fine_id__payment_post"
+      },
+      "Body_rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch": {
+        "properties": {
+          "document_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Document Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_name"
+        ],
+        "title": "Body_rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch"
       },
       "Body_renew_document_api_v1_expiry_renew_post": {
         "properties": {

@@ -7048,6 +7048,13 @@
       "emptyUploaded": "لا توجد ملفات PDF مرفوعة بعد.",
       "emptyGenerated": "لا توجد مستندات مُنشأة بعد.",
       "vaultLoadError": "تعذّر تحميل ملفات PDF المرفوعة. أعد المحاولة للتحقق مجددًا.",
+      "rename": "إعادة تسمية",
+      "renameTitle": "إعادة تسمية ملف PDF",
+      "deleteTitle": "حذف ملف PDF؟",
+      "deleteWarning": "سيُحذف ملف PDF نهائيًا من ملف الموظف.",
+      "nameTaken": "يوجد ملف PDF آخر بهذا الاسم. اختر اسمًا مختلفًا.",
+      "fileMissing": "لم يعد هذا الملف متاحًا. حدّث قائمة مستندات الموظف.",
+      "renameFailed": "تعذّرت إعادة تسمية ملف PDF. أغلق الملف وحاول مجددًا.",
       "showingRecentBooks": "عرض أحدث {{shown}} من أصل {{total}} مستند مُنشأ",
       "provenance": {
         "uploaded": "مرفوع"

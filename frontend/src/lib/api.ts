@@ -1323,6 +1323,9 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   VAULT_INVALID_PDF: 'employee.docs.errors.invalidPdf',
   VAULT_BAD_FILENAME: 'employee.docs.errors.badFilename',
   VAULT_FILENAME_TOO_LONG: 'employee.docs.errors.filenameTooLong',
+  VAULT_NAME_TAKEN: 'employee.docs.nameTaken',
+  VAULT_FILE_NOT_FOUND: 'employee.docs.fileMissing',
+  VAULT_RENAME_FAILED: 'employee.docs.renameFailed',
   DUTY_EMPLOYEE_DEPARTED: 'dutyLocations.transfer.departedError',
   EMAIL_RECIPIENT_REQUIRED: 'compose.toRequired',
   EMAIL_SUBJECT_REQUIRED: 'compose.subjectRequired',
@@ -2415,6 +2418,12 @@ export const api = {
     }
     return multipart<VaultEntry>(`/employees/${encodeURIComponent(employeeId)}/vault/upload`, form)
   },
+  renameProfilePdf: (employeeId: string, filename: string, documentName: string) =>
+    request<void>(
+      'PATCH',
+      `/employees/${encodeURIComponent(employeeId)}/vault/profile_pdfs/${encodeURIComponent(filename)}`,
+      { document_name: documentName },
+    ),
   deleteVaultFile: (employeeId: string, kind: VaultKind, filename: string) =>
     request<void>(
       'DELETE',

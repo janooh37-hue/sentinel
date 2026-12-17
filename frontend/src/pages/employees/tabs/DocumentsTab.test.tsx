@@ -8,7 +8,9 @@ import type { RecentDocumentRead, VaultEntry, VaultTree } from '@/lib/api'
 import { DocumentsTab } from './DocumentsTab'
 import { eligibleFiledPdfs, hasInvalidPathTokens, resolveFiledPdfName } from './profilePdfNaming'
 
-const { mockHasCapability, mockUploadVaultFile } = vi.hoisted(() => ({
+const { mockHasCapability, mockUploadVaultFile, rename, remove } = vi.hoisted(() => ({
+  rename: vi.fn(),
+  remove: vi.fn(),
   mockHasCapability: vi.fn<(cap: string) => boolean>(() => true),
   mockUploadVaultFile: vi.fn(),
 }))
@@ -32,6 +34,8 @@ vi.mock('react-i18next', () => ({
 vi.mock('@/lib/api', () => ({
   api: {
     uploadVaultFile: (...args: unknown[]) => mockUploadVaultFile(...args),
+    renameProfilePdf: rename,
+    deleteVaultFile: remove,
     vaultBase64Url: (empId: string, kind: string, filename: string) =>
       `/api/v1/employees/${empId}/vault/${kind}/${encodeURIComponent(filename)}/download?encoding=base64`,
     vaultDownloadUrl: (empId: string, kind: string, filename: string) =>
@@ -114,6 +118,8 @@ beforeEach(() => {
   mockHasCapability.mockReset()
   mockHasCapability.mockReturnValue(true)
   mockUploadVaultFile.mockReset()
+  rename.mockReset()
+  remove.mockReset()
 })
 
 describe('profilePdfNaming helpers', () => {
@@ -199,6 +205,8 @@ describe('DocumentsTab', () => {
     })
 
     expect(screen.queryByRole('button', { name: 'employee.docs.upload.button' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'employee.docs.rename' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.delete' })).not.toBeInTheDocument()
 
     // Filter Uploaded shows only the filed PDF with neutral Uploaded provenance.
     fireEvent.click(screen.getByRole('button', { name: 'employee.docs.filters.uploaded' }))
@@ -219,6 +227,39 @@ describe('DocumentsTab', () => {
       'data-download',
       '/api/v1/employees/G100/vault/profile_pdfs/Training%20certificate.pdf/download',
     )
+  })
+
+  it('renames only an uploaded PDF and keeps the edit open on a name conflict', async () => {
+    rename.mockRejectedValueOnce(new Error('Duplicate name')).mockResolvedValueOnce(undefined)
+    renderTab({ filedPdfs: [sampleUploadedPdf] })
+    fireEvent.click(screen.getByRole('button', { name: 'employee.docs.rename' }))
+    const input = screen.getByRole('textbox')
+    const save = screen.getByRole('button', { name: 'common.save' })
+    expect(input).toHaveValue('Training certificate')
+    expect(save).toBeDisabled()
+    fireEvent.change(input, { target: { value: '../other' } })
+    expect(save).toBeDisabled()
+    fireEvent.change(input, { target: { value: 'Diploma' } })
+    fireEvent.click(save)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Duplicate name')
+    fireEvent.change(input, { target: { value: 'شهادة.pdf' } })
+    fireEvent.click(save)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(rename).toHaveBeenLastCalledWith('G100', sampleUploadedPdf.filename, 'شهادة.pdf')
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('requires confirmation for the named PDF and leaves generated documents alone', async () => {
+    renderTab({ filedPdfs: [sampleUploadedPdf] })
+    const button = screen.getByRole('button', { name: 'common.delete' })
+    fireEvent.click(button)
+    expect(screen.getByRole('dialog')).toHaveTextContent(sampleUploadedPdf.filename)
+    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+    expect(remove).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.delete' }))
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('G100', 'profile_pdfs', sampleUploadedPdf.filename))
+    expect(screen.getByRole('button', { name: /REF-41/ })).toBeVisible()
   })
 
   it('shows recent-books hint only in views showing books and never truncates uploaded PDFs', () => {
