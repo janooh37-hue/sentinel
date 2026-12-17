@@ -18877,6 +18877,24 @@
             "description": "mine (default) | all (admin only)"
           },
           {
+            "name": "after_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Id"
+            }
+          },
+          {
             "name": "gssg_session",
             "in": "cookie",
             "required": false,

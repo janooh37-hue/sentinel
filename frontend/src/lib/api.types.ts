@@ -33860,6 +33860,7 @@ export interface operations {
             query?: {
                 /** @description mine (default) | all (admin only) */
                 scope?: string;
+                after_id?: number | null;
             };
             header?: never;
             path?: never;

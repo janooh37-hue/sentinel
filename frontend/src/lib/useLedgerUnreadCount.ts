@@ -6,11 +6,13 @@ import { api } from '@/lib/api'
 // separate cache so it can stay inactive until opened.
 export const ledgerUnreadCountKey = ['ledger-unread-count'] as const
 
-export function useLedgerUnreadCount(enabled: boolean) {
+export function useLedgerUnreadCount(enabled: boolean, afterId?: number) {
   return useQuery({
-    queryKey: ledgerUnreadCountKey,
-    queryFn: () => api.getLedgerUnreadCount(),
+    queryKey: afterId === undefined ? ledgerUnreadCountKey : [...ledgerUnreadCountKey, 'after', afterId],
+    queryFn: () => api.getLedgerUnreadCount(undefined, afterId),
     enabled,
+    // A read and an arrival can cancel out in the unfiltered SSE count.
+    refetchInterval: afterId === undefined ? false : 60_000,
     staleTime: 15_000,
   })
 }

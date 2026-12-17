@@ -217,7 +217,6 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   } = signals ?? {}
   const { user } = useAuth()
   const mine = useFeedbackMineUnread(user)
-  const unreadCount = useLedgerUnreadCount(canViewLedger)
   const recentQuery = useQuery({
     queryKey: ['ledger', 'unread-recent'],
     queryFn: () => api.getLedgerUnreadRecent(5),
@@ -231,12 +230,6 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     select: selectDecisionCount,
   })
   const decisionsQuery = useDecisionNotices(open || decisionsOnly)
-  const feeds = open ? [
-    ...(signals?.feeds ?? []),
-    ...(canViewLedger ? [recentQuery] : []),
-    decisionsQuery,
-  ] : []
-  const failed = feeds.filter(feed => feed.isError)
   const rawDecisions = decisionsQuery.data?.items ?? []
   const rawDecisionTotal = decisionsQuery.data?.total ?? 0
   const decisionKey = (item: (typeof rawDecisions)[number]) =>
@@ -250,7 +243,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     ? qc.getQueryData(FEEDBACK_MINE_KEY) !== undefined
     : countsQuery.isSuccess
   const mail = canViewLedger ? recentQuery.data : undefined
-  const { visible, cleared, clear, restore, mailPreview, decisionPreview } = useBellDismissals(user?.id, {
+  const { visible, cleared, clear, restore, decisionPreview } = useBellDismissals(user?.id, {
     access: String(signals?.pendingRequests),
     register: JSON.stringify(violationMonths?.map(month => [month.year, month.month]) ?? []),
     expiry: `${signals?.expiryUrgent}:${signals?.expired}`,
@@ -262,17 +255,20 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     feedback: String(signals?.feedbackInbox),
     mine: String(mine),
     approvals: `${signals?.awaitingApproval}:${approvalSummary?.signature?.oldest?.book_id}:${approvalSummary?.review?.oldest?.book_id}`,
-  }, !signals?.feeds.some(feed => feed.isLoading || feed.isError), feedbackReady, {
-    items: mail?.items ?? [],
-    total: mail?.total_unread,
-    badge: canViewLedger ? unreadCount.data?.count : undefined,
-    key: item => String(item.id).padStart(16, '0'),
-  }, {
+  }, !signals?.feeds.some(feed => feed.isLoading || feed.isError), feedbackReady, mail?.items[0]?.id, {
     items: rawDecisions,
     total: decisionsQuery.data?.total,
     badge: decisionsQuery.data || countsQuery.data !== undefined ? decisionBadge : undefined,
     key: decisionKey,
   })
+  const afterId = cleared?.mailAfterId
+  const unreadCount = useLedgerUnreadCount(canViewLedger, afterId)
+  const feeds = open ? [
+    ...(signals?.feeds ?? []),
+    ...(canViewLedger ? [recentQuery, unreadCount] : []),
+    decisionsQuery,
+  ] : []
+  const failed = feeds.filter(feed => feed.isError)
   const pendingRequests = visible('access', signals?.pendingRequests)
   const awaitingViolationMonths = visible('register', signals?.awaitingViolationMonths)
   const expiryUrgent = visible('expiry', signals?.expiryUrgent)
@@ -344,7 +340,11 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
 
   const newestViolationMonth = open && violationMonths ? newestAwaitingMonth(violationMonths) : null
   const rawUnread = mail?.total_unread ?? 0
-  const { items, total: previewUnread, badge: totalUnread } = mailPreview
+  // The server counts *all* arrivals after Clear, even if dismissed messages
+  // were read while the popover was closed and the five-row preview was idle.
+  const items = afterId === undefined ? mail?.items ?? [] : mail?.items.filter(item => item.id > afterId) ?? []
+  const totalUnread = canViewLedger ? unreadCount.data?.count ?? items.length : 0
+  const previewUnread = afterId === undefined ? rawUnread : Math.max(items.length, totalUnread)
   const moreCount = Math.max(0, previewUnread - items.length)
   const reminders = pendingRequests + expiryUrgent + awaitingReturn + scanInbox + awaitingApproval +
     followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine
@@ -395,7 +395,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
               {!hasNothing && (
                 <button
                   type="button"
-                  disabled={markAllMutation.isPending || feeds.some(feed => feed.isLoading)}
+                  disabled={markAllMutation.isPending || failed.length > 0 || feeds.some(feed => feed.isLoading)}
                   className="text-xs font-semibold text-primary hover:underline disabled:opacity-60 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
                   onClick={() => {
                     panelRef.current?.focus({ preventScroll: true })

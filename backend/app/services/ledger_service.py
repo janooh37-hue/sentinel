@@ -667,7 +667,9 @@ def unread_email_clause(owner_user_id: int | None = None) -> ColumnElement[bool]
     return clause
 
 
-def unread_email_count(db: Session, owner_user_id: int | None = None) -> int:
+def unread_email_count(
+    db: Session, owner_user_id: int | None = None, *, after_id: int | None = None
+) -> int:
     """Count un-opened received emails — drives the numeric NavBell badge.
 
     Filter: channel='email', direction IN ('incoming','internal'), read_at IS
@@ -676,6 +678,8 @@ def unread_email_count(db: Session, owner_user_id: int | None = None) -> int:
     so this won't count internal-sent. Drafts are 'outgoing' so can't match.
     """
     stmt = select(func.count(LedgerEntry.id)).where(unread_email_clause(owner_user_id))
+    if after_id is not None:
+        stmt = stmt.where(LedgerEntry.id > after_id)
     return int(db.execute(stmt).scalar_one())
 
 

@@ -3198,8 +3198,8 @@ export const api = {
   deleteCorrespondenceRule: (id: number) =>
     request<void>('DELETE', `/correspondence/rules/${id}`),
   /** Unread count for the personal mailbox (drives the Inbox folder badge). */
-  getLedgerUnreadCount: (scope?: 'mine' | 'all') =>
-    request<UnreadCountResponse>('GET', `/ledger/unread-count${qs({ scope })}`),
+  getLedgerUnreadCount: (scope?: 'mine' | 'all', afterId?: number) =>
+    request<UnreadCountResponse>('GET', `/ledger/unread-count${qs({ scope, after_id: afterId })}`),
   /** Read-only auto-log record for a Correspondence-Log row. */
   getLedgerLogRecord: (id: number) =>
     request<CorrespondenceLogRecord>('GET', `/ledger/log/${id}`),

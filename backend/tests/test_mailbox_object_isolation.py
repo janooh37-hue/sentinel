@@ -99,6 +99,27 @@ def test_bell_includes_backdated_arrivals_only_for_their_owner(api_db: Session, 
     assert preview["items"][0]["id"] == arrival.id
 
 
+def test_bell_count_ignores_reads_below_the_arrival_watermark(api_db: Session, data_dir: Path):
+    owner = _user(api_db, "recipient")
+    client = _client(api_db, owner)
+    cleared = [_mail(api_db, data_dir, owner) for _ in range(7)]
+    url = f"/api/v1/ledger/unread-count?after_id={cleared[-1].id}"
+    assert client.get(url).json()["count"] == 0
+    first = _mail(api_db, data_dir, owner, entry_date=date(2026, 10, 21))
+    assert client.get(url).json()["count"] == 1
+    for _ in range(7):
+        _mail(api_db, data_dir, owner)
+    _mail(api_db, data_dir, _user(api_db, "other"))
+    for row in cleared[:2]:
+        row.read_at = datetime(2026, 10, 24)
+    api_db.commit()
+    assert client.get(url).json()["count"] == 8
+    assert client.get("/api/v1/ledger/unread-count").json()["count"] == 13
+    first.read_at = datetime(2026, 10, 24)
+    api_db.commit()
+    assert client.get(url).json()["count"] == 7
+
+
 def _snapshot(db: Session, root: Path) -> dict[str, object]:
     """Capture every column, not only the fields an operation normally changes."""
     db.expire_all()

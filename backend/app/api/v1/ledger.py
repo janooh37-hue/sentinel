@@ -321,6 +321,7 @@ def get_unread_count(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_capability("ledger.view"))],
     scope: str = Query("mine", description="mine (default) | all (admin only)"),
+    after_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
 ) -> UnreadCountResponse:
     """Number of un-opened incoming email entries — drives the NavBell badge.
 
@@ -329,7 +330,7 @@ def get_unread_count(
     """
     return UnreadCountResponse(
         count=ledger_service.unread_email_count(
-            db, owner_user_id=resolve_mail_scope(current_user, scope)
+            db, owner_user_id=resolve_mail_scope(current_user, scope), after_id=after_id
         )
     )
 

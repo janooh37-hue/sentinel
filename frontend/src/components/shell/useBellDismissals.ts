@@ -12,7 +12,7 @@ interface PreviewSnapshot {
 interface BellSnapshot {
   day: string
   summaries: Record<string, string>
-  mail: PreviewSnapshot
+  mailAfterId?: number
   decisions: PreviewSnapshot
 }
 
@@ -52,9 +52,9 @@ function visiblePreview<T>(feed: PreviewFeed<T>, cleared?: PreviewSnapshot) {
   }
 }
 
-export function useBellDismissals<M, D>(
+export function useBellDismissals<D>(
   userId: number | undefined, summaries: Record<string, string>, ready: boolean,
-  feedbackReady: boolean, mailFeed: PreviewFeed<M>, decisionFeed: PreviewFeed<D>,
+  feedbackReady: boolean, latestMailId: number | undefined, decisionFeed: PreviewFeed<D>,
 ) {
   const [saved, setSaved] = useLocalStorage<BellSnapshot | null>(`bell-cleared:${userId}`, null)
   // Count-only feeds cannot distinguish two different sets of tasks with the same
@@ -64,32 +64,31 @@ export function useBellDismissals<M, D>(
   const hidden = cleared?.summaries
   const visible = (name: string, count = 0) => hidden?.[name] === summaries[name] ? 0 : count
 
-  const mailPreview = visiblePreview(mailFeed, cleared?.mail)
   const decisionPreview = visiblePreview(decisionFeed, cleared?.decisions)
-  const mail = mailPreview.remaining
   const decisions = decisionPreview.remaining
 
-  // A drop in the live total retires dismissed items, even with the panel closed.
-  // Otherwise reading seven cleared messages would silence the next seven arrivals.
+  // Retire changed summaries and acknowledged decisions, even while closed.
   useEffect(() => {
     if (!cleared || !hidden) return
     const changed = Object.keys(hidden).filter(name => {
       const loaded = name === 'mine' || name === 'feedback' ? feedbackReady : ready
       return loaded && summaries[name] !== hidden[name]
     })
-    if (!changed.length && mail === cleared.mail.total && decisions === cleared.decisions.total) return
+    if (!changed.length && decisions === cleared.decisions.total) return
     const remaining = { ...hidden }
     for (const name of changed) delete remaining[name]
     setSaved({
       ...cleared, summaries: remaining,
-      mail: { ...cleared.mail, total: mail },
       decisions: { ...cleared.decisions, total: decisions },
     })
-  }, [ready, feedbackReady, mail, decisions, cleared, hidden, summaries, setSaved])
+  }, [ready, feedbackReady, decisions, cleared, hidden, summaries, setSaved])
 
   return {
-    cleared, visible, mailPreview, decisionPreview,
-    clear: () => setSaved({ day, summaries, mail: mailPreview.snapshot(), decisions: decisionPreview.snapshot() }),
+    cleared, visible, decisionPreview,
+    clear: () => setSaved({
+      day, summaries, decisions: decisionPreview.snapshot(),
+      mailAfterId: Math.max(latestMailId ?? 0, cleared?.mailAfterId ?? 0) || undefined,
+    }),
     restore: () => setSaved(null),
   }
 }
