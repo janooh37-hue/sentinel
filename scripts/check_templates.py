@@ -1,9 +1,10 @@
 """Guard backend/templates against accidental edits, including stale branch copies.
 
-Run from the repo root. After reviewing an intentional change in Word or Excel,
-run `python scripts/check_templates.py --record backend/templates/<file>` before
-committing. Name both paths for a rename. Commit the lock with the templates.
-CI compares the merge result to its first parent, not to the feature branch.
+Fetch origin/main and bring your feature branch up to date. After reviewing a
+change in Word or Excel, run `python scripts/check_templates.py --record
+backend/templates/<file>` from the repo root. Name both paths for a rename.
+Commit the lock with the templates. Re-record corrections against the same
+approved main, not against intermediate drafts on the feature branch.
 """
 
 import argparse
@@ -110,16 +111,19 @@ def check(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default="HEAD", help="parent revision, e.g. origin/main")
+    parser.add_argument(
+        "--base", help="approved revision (origin/main for --record, HEAD otherwise)"
+    )
     parser.add_argument("--record", nargs="+", type=Path, default=[], metavar="FILE")
     args = parser.parse_args()
+    base = args.base or ("origin/main" if args.record else "HEAD")
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
     errors = check(
-        base_files(args.base),
+        base_files(base),
         working_files(),
         lock,
         {p.as_posix() for p in args.record},
-        approved_lock(args.base),
+        approved_lock(base),
     )
     if errors:
         for error in errors:

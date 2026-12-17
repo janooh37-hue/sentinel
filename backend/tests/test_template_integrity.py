@@ -1,13 +1,17 @@
 """Only a deliberate transition from the current main template may land."""
 
+import json
+import os
 import runpy
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check_templates.py"))[
-    "check"
-]
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/check_templates.py"
+check = runpy.run_path(str(SCRIPT))["check"]
 BOOK = "backend/templates/General Book.docx"
 SHEET = "backend/templates/sheet.xlsx"
 
@@ -71,6 +75,55 @@ def test_only_explicitly_recorded_changes_pass_merge_and_later_pushes(old, new):
     assert not check(old, new, lock, old.keys() | new.keys(), old)
     assert not check(old, new, lock, set(), old)
     assert not check(new, new, lock, set(), lock)
+
+
+def test_corrected_draft_merges_against_main_and_keeps_retired_history(tmp_path, monkeypatch):
+    # A hook may have exported the caller's Git directory or index.
+    for key in list(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    def guard(*args):
+        return subprocess.run(
+            [sys.executable, str(script), *args], cwd=tmp_path, capture_output=True, text=True
+        )
+
+    git("init", "-q")
+    git("config", "user.name", "Template test")
+    git("config", "user.email", "template@example.invalid")
+    git("config", "commit.gpgSign", "false")
+    script = tmp_path / "scripts" / SCRIPT.name
+    script.parent.mkdir()
+    shutil.copyfile(SCRIPT, script)
+    book = tmp_path / BOOK
+    book.parent.mkdir(parents=True)
+    book.write_bytes(b"retired")
+    retired = git("hash-object", BOOK)
+    book.write_bytes(b"approved")
+    approved = git("hash-object", BOOK)
+    lock = script.with_name("templates.lock.json")
+    lock.write_text(json.dumps({BOOK: f"{retired} -> {approved}"}), encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "approved")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    for draft in (b"first revision", b"corrected revision"):
+        book.write_bytes(draft)
+        assert guard().returncode == 1
+        recorded = guard("--record", BOOK)
+        assert recorded.returncode == 0, recorded.stderr
+        git("commit", "-qam", "reviewed revision")
+        assert guard().returncode == 0
+        merge = guard("--base", "origin/main")
+        assert merge.returncode == 0, merge.stderr
+
+    book.write_bytes(b"retired")
+    assert guard("--record", BOOK).returncode == 1
 
 
 def test_reviewing_one_file_does_not_accept_an_unrelated_resave():
