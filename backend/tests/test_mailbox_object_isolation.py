@@ -85,6 +85,20 @@ def _mail(db: Session, root: Path, owner: User | None, **fields) -> LedgerEntry:
     return entry
 
 
+def test_bell_includes_backdated_arrivals_only_for_their_owner(api_db: Session, data_dir: Path):
+    owner = _user(api_db, "recipient")
+    for _ in range(7):
+        _mail(api_db, data_dir, owner)
+    arrival = _mail(api_db, data_dir, owner, entry_date=date(2026, 10, 22))
+    _mail(api_db, data_dir, _user(api_db, "other"))
+
+    response = _client(api_db, owner).get("/api/v1/ledger/unread-recent?limit=5")
+    assert response.status_code == 200
+    preview = response.json()
+    assert preview["total_unread"] == 8
+    assert preview["items"][0]["id"] == arrival.id
+
+
 def _snapshot(db: Session, root: Path) -> dict[str, object]:
     """Capture every column, not only the fields an operation normally changes."""
     db.expire_all()

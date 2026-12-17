@@ -216,6 +216,27 @@ it('clears mail, decisions and overflow without marking read, then shows a repla
   expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible()
 })
 
+it('shows a backdated arrival above cleared overflow when mail IDs cross a digit boundary', async () => {
+  const mail = (id: number) => ({
+    id, subject: `Mail ${id}`, counterparty: 'HR', counterparty_name: null,
+    entry_date: id === 10 ? '2026-10-26' : '2026-10-27', preview: '', attachment_count: 0,
+  })
+  vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 7 })
+  vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [9, 8, 7, 6, 5].map(mail), total_unread: 7 })
+  vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [], total: 0 })
+  const qc = renderBell(false, 0)
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 7 unread' }))
+  await screen.findByText('Mail 9')
+  await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+  act(() => {
+    qc.setQueryData(['ledger-unread-count'], { count: 8 })
+    qc.setQueryData(['ledger', 'unread-recent'], { items: [10, 9, 8, 7, 6].map(mail), total_unread: 8 })
+  })
+  expect(await screen.findByText('Mail 10')).toBeVisible()
+  expect(screen.queryByText('Mail 9')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible()
+})
+
 it('does not revive older overflow or silence new arrivals after reading cleared mail elsewhere', async () => {
   const mail = (id: number) => ({
     id, subject: `Mail ${id}`, counterparty: 'HR', counterparty_name: null,

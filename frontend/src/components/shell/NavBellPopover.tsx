@@ -338,7 +338,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const rawItems = canViewLedger ? (recentQuery.data?.items ?? []) : []
   const rawUnread = canViewLedger ? (recentQuery.data?.total_unread ?? 0) : 0
   const mailBadge = canViewLedger ? (unreadCount.data?.count ?? rawUnread) : 0
-  const mailKey = (item: (typeof rawItems)[number]) => `${item.entry_date}:${String(item.id).padStart(16, '0')}`
+  const mailKey = (item: (typeof rawItems)[number]) => String(item.id).padStart(16, '0')
   const { items, total: previewUnread, badge: totalUnread, snapshot: mailSnapshot } =
     visiblePreview(rawItems, rawUnread, mailBadge, mailKey, cleared?.mail)
   const moreCount = Math.max(0, previewUnread - items.length)
