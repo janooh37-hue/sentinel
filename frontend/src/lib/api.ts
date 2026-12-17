@@ -2573,7 +2573,8 @@ export const api = {
   deleteManagerSignature: (id: number) => request<void>('DELETE', `/managers/${id}/signature`),
 
   // --- duty supervisors (Phase 2a OpenWA) ---
-  listDutySupervisors: () => request<DutySupervisorRead[]>('GET', '/duty-supervisors/'),
+  listDutySupervisors: (signal?: AbortSignal) =>
+    request<DutySupervisorRead[]>('GET', '/duty-supervisors/', undefined, signal),
   addDutySupervisor: (body: DutySupervisorCreate) =>
     request<DutySupervisorRead>('POST', '/duty-supervisors/', body),
   deleteDutySupervisor: (id: number) => request<void>('DELETE', `/duty-supervisors/${id}`),

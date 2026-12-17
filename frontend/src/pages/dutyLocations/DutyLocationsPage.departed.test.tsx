@@ -5,6 +5,7 @@
  *
  * Uses the real English and Arabic bundles.
  */
+import type { ReactNode } from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -17,6 +18,11 @@ import { api } from '@/lib/api'
 import { DutyLocationsPage } from './DutyLocationsPage'
 
 vi.mock('@/lib/api', () => ({ api: { lookupEmployees: vi.fn() } }))
+const grants = new Set<string>()
+vi.mock('@/components/shell/CapabilityGate', () => ({
+  CapabilityGate: ({ cap, children }: { cap: string; children: ReactNode }) =>
+    grants.has(cap) ? children : null,
+}))
 vi.mock('./AssignPopover', () => ({ AssignPopover: () => null }))
 vi.mock('./SupervisorDesignations', () => ({ SupervisorDesignations: () => <div data-testid="supervisors" /> }))
 vi.mock('./LeaveDigestPanel', () => ({ LeaveDigestPanel: () => <div data-testid="leave-digest" /> }))
@@ -39,6 +45,7 @@ const ROSTER = [
 ]
 
 beforeEach(async () => {
+  grants.add('settings.edit')
   await i18n.addResourceBundle('ar', 'translation', ar, true, true)
   await i18n.changeLanguage('en')
   vi.mocked(api.lookupEmployees).mockResolvedValue({ items: ROSTER, total: ROSTER.length } as never)
@@ -78,10 +85,19 @@ test('departed staff get their own groups after Unassigned and leave the tallies
   expect(screen.getByText('Unassigned: 1')).toBeInTheDocument()
 })
 
+test('a duty operator without settings access sees the roster but not supervisor settings', async () => {
+  grants.clear()
+  renderPage()
+  await screen.findByLabelText('Select Working One')
+  expect(screen.getByTestId('leave-digest')).toBeInTheDocument()
+  expect(screen.queryByTestId('supervisors')).not.toBeInTheDocument()
+})
+
 test('a departed group is read-only and has no unit panels', async () => {
   const user = userEvent.setup()
   renderPage()
 
+  expect(await screen.findByTestId('supervisors')).toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: /Ended service/ }))
   expect(screen.getByText('Resigned Four')).toBeInTheDocument()
   expect(screen.getByText('Terminated Five')).toBeInTheDocument()

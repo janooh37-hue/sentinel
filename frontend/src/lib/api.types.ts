@@ -14359,11 +14359,8 @@ export interface components {
             duty_unit: string;
             /** Recipient Duty Post */
             recipient_duty_post: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
+            /** Created At */
+            created_at: string | null;
         };
         /**
          * DutyTransferMove

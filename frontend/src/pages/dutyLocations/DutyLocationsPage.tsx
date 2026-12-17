@@ -27,6 +27,7 @@ import { useTranslation } from 'react-i18next'
 import { Search } from 'lucide-react'
 
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
+import { CapabilityGate } from '@/components/shell/CapabilityGate'
 import { useAttendanceAttention } from '@/components/employees/useAttendanceAttention'
 import { api, type DutyTransferResult, type EmployeeLookupItem } from '@/lib/api'
 import {
@@ -271,10 +272,12 @@ export function DutyLocationsPage(): React.JSX.Element {
                 {/* Supervisor designation editor — only for real units, not
                     Unassigned or the departed groups */}
                 {resolvedActiveKey && resolvedActiveKey !== UNASSIGNED && !activeIsDeparted && (
-                  <SupervisorDesignations
-                    unit={resolvedActiveKey}
-                    posts={postsForUnit(workingEmployees, resolvedActiveKey)}
-                  />
+                  <CapabilityGate cap="settings.edit">
+                    <SupervisorDesignations
+                      unit={resolvedActiveKey}
+                      posts={postsForUnit(workingEmployees, resolvedActiveKey)}
+                    />
+                  </CapabilityGate>
                 )}
 
                 {/* Leave digest preview + send — only for real units */}

@@ -8556,6 +8556,7 @@
     "add": "Add",
     "remove": "Remove",
     "empty": "No supervisor designations for this unit yet.",
+    "loadError": "Could not load the latest supervisor designations.",
     "addError": "Could not add the designation. Please try again.",
     "removeError": "Could not remove the designation. Please try again."
   },
