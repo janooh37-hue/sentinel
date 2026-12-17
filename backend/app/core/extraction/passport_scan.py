@@ -12,6 +12,7 @@ import logging
 import math
 import re
 import subprocess
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import islice
@@ -22,6 +23,7 @@ from PIL import Image, ImageChops
 
 from app.core.extraction.ocr import (
     OCR_GATE,
+    OcrTimeoutError,
     OcrUnavailableError,
     _resolve_tesseract_cmd,
     extract_text,
@@ -287,7 +289,7 @@ def _mrz_crops(
         yield from islice(coarse, 1)
 
 
-def _ocrb_pass(crop: Image.Image) -> str:
+def _ocrb_pass(crop: Image.Image, *, timeout: float = 10) -> str:
     """Keep the specialist language local to this crop, not global TESSDATA_PREFIX."""
     cmd = _resolve_tesseract_cmd()
     if cmd is None:
@@ -311,7 +313,7 @@ def _ocrb_pass(crop: Image.Image) -> str:
             input=data.getvalue(),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=10,
+            timeout=timeout,
             check=True,
         )
     return result.stdout.decode("utf-8", errors="replace")
@@ -334,7 +336,7 @@ def _cropped_mrz_ocr(image: Image.Image) -> Iterator[str]:
                 log.debug("cropped MRZ OCR failed")
 
 
-def read_passport_strips(image: Image.Image) -> set[str]:
+def read_passport_strips(image: Image.Image, *, deadline: float | None = None) -> set[str]:
     """Supplement generic OCR while the document reader owns OCR_GATE.
 
     Only OCR-B on localized strips. Never re-enter the shared semaphore or
@@ -347,8 +349,17 @@ def read_passport_strips(image: Image.Image) -> set[str]:
                 for reverse in (False, True):
                     oriented = crop.transpose(Image.Transpose.ROTATE_180) if reverse else crop
                     try:
-                        pairs = set(validated_td3_texts(_ocrb_pass(oriented)))
+                        if deadline is None:
+                            text = _ocrb_pass(oriented)
+                        else:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise OcrTimeoutError("Passport scan budget exhausted.")
+                            text = _ocrb_pass(oriented, timeout=remaining)
+                        pairs = set(validated_td3_texts(text))
                     except subprocess.SubprocessError:
+                        if deadline is not None and time.monotonic() >= deadline:
+                            raise OcrTimeoutError("Passport scan budget exhausted.") from None
                         # A failed crop says nothing about other strips on this page.
                         break
                     except (OSError, OcrUnavailableError):
