@@ -1051,8 +1051,8 @@ def _log_job_timing(event: JobExecutionEvent) -> None:
         "scheduler_job_timing",
         extra={
             "job": event.job_id,
-            "ok": event.exception is None
-            and not (event.job_id == _EMAIL_SYNC_JOB_ID and event.retval is False),
+            # A handled failure returns False. None and zero counts are not failures.
+            "ok": event.exception is None and event.retval is not False,
             "run_ms": round(
                 (datetime.now(UTC) - event.scheduled_run_time).total_seconds() * 1000, 1
             ),
