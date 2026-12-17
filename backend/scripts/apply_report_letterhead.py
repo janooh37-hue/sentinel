@@ -1,19 +1,18 @@
 """Spread the Report paper's letterhead to the rest of the report templates.
 
 The operator redesigns the letterhead in Word on the Report template's FIRST
-page (``header2.xml`` = logo + date + title + rule, ``footer3.xml`` = contact
+page (``header2.xml`` = logo + date + title + rail, ``footer3.xml`` = contact
 strip). This script then:
 
 * Report — adds the ``{{ submitter_g }}`` G-number to the footer (right margin,
   on the contact row) if it's missing, and rebuilds the continuation-page
   header (``header1.xml``) as the first-page header minus its text, so pages
-  2+ carry the same logo and rule without repeating the date/title.
+  2+ carry the same logo and rail without repeating the date/title.
 * Inmate Conduct Violations — takes the same footer, the same continuation
-  header, and a first-page header made of the Report's logo line and rule
-  followed by the inmate paper's own addressee/subject/opening lines (the old
-  letterhead table is dropped).
+  header, and the same page-anchored graphics without moving the inmate
+  paper's own addressee/subject/opening lines.
 
-Pages 2+ get the first-page footer at render time (``syncs_general_book_footer``).
+Both papers carry the contact strip on pages 2+ even when opened directly in Word.
 
 Run after editing the Report letterhead, then review both papers in Word and
 commit the two templates:
@@ -43,11 +42,6 @@ W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 PKG_R = "http://schemas.openxmlformats.org/package/2006/relationships"
 NS = {"w": W}
-
-#: The inmate paper's own first-page lines start at this header paragraph text.
-INMATE_FIRST_LINE = "رئيس قسم شؤون النزلاء"
-#: Space between the logo's bottom edge and the rule on the inmate paper.
-RULE_GAP_EMU = 8 * 12700  # 8pt
 
 
 def w(tag: str) -> str:
@@ -143,49 +137,18 @@ def ensure_styles(src: dict[str, bytes], dst: dict[str, bytes], part: bytes) -> 
     dst["word/styles.xml"] = dump(dst_styles)
 
 
-def inmate_first_header(report_h2: bytes, inmate_h2: bytes, top_emu: int) -> bytes:
-    """Report logo line + rule, then the inmate paper's own lines.
-
-    The inmate paper has no title under the logo, so the Report's trailing
-    blank title line is dropped and the rule is lifted to just under the logo
-    (logo bottom = header top + its paragraph offset + its height).
-    """
+def inmate_first_header(report_h2: bytes, inmate_h2: bytes) -> bytes:
+    """Transfer the dedicated artwork paragraph, preserving the Arabic introduction."""
     report, inmate = xml(report_h2), xml(inmate_h2)
-    paras = report.findall("w:p", NS)
-    if not list(paras[-1].iter(f"{{{WP}}}anchor")):
-        paras = paras[:-1]
-    logo_block = []
-    for p in paras:
-        clone = copy.deepcopy(p)
-        strip_text(clone)
-        logo_block.append(clone)
-
-    def offset(anchor: etree._Element) -> etree._Element:
-        return anchor.find(f"{{{WP}}}positionV/{{{WP}}}posOffset")
-
-    anchors = [a for p in logo_block for a in p.iter(f"{{{WP}}}anchor")]
-    by_frame = {a.find(f"{{{WP}}}positionV").get("relativeFrom"): a for a in anchors}
-    logo, rule = by_frame["paragraph"], by_frame["page"]
-    extent = int(logo.find(f"{{{WP}}}extent").get("cy"))
-    logo_bottom = top_emu + int(offset(logo).text) + extent
-    offset(rule).text = str(logo_bottom + RULE_GAP_EMU)
-
-    body = inmate.findall("w:p", NS)
-    start = next(
-        i
-        for i, p in enumerate(body)
-        if INMATE_FIRST_LINE in "".join(t.text or "" for t in p.iter(w("t")))
-    )
-    for child in list(inmate):
-        inmate.remove(child)
-    for p in logo_block + body[start:]:
-        inmate.append(p)
+    for p in list(inmate.findall("w:p", NS)):
+        if p.find(f".//{{{WP}}}anchor") is not None:
+            inmate.remove(p)
+    for p in report.findall("w:p", NS):
+        if p.find(f".//{{{WP}}}anchor") is not None:
+            graphic = copy.deepcopy(p)
+            strip_text(graphic)
+            inmate.append(graphic)
     return dump(inmate)
-
-
-def header_top_emu(parts: dict[str, bytes]) -> int:
-    sect = xml(parts["word/document.xml"]).findall(".//w:body/w:sectPr", NS)[-1]
-    return int(sect.find("w:pgMar", NS).get(w("header"))) * 635
 
 
 def main() -> None:
@@ -199,12 +162,16 @@ def main() -> None:
     inmate["word/footer3.xml"] = footer
     copy_part_with_rels(report, inmate, "word/footer3.xml", "word/footer3.xml")
     inmate["word/header2.xml"] = inmate_first_header(
-        report["word/header2.xml"], inmate["word/header2.xml"], header_top_emu(inmate)
+        report["word/header2.xml"], inmate["word/header2.xml"]
     )
     copy_part_with_rels(report, inmate, "word/header2.xml", "word/header2.xml")
     inmate["word/header1.xml"] = continuation_header(report["word/header2.xml"])
     copy_part_with_rels(report, inmate, "word/header2.xml", "word/header1.xml")
     ensure_styles(report, inmate, inmate["word/footer3.xml"] + inmate["word/header2.xml"])
+
+    for paper in (report, inmate):
+        paper["word/footer2.xml"] = paper["word/footer3.xml"]
+        paper[rels_name("word/footer2.xml")] = paper[rels_name("word/footer3.xml")]
 
     write(REPORT, report)
     write(INMATE, inmate)

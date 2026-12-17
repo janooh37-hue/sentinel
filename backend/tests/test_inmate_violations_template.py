@@ -130,5 +130,11 @@ def test_footer_renders_submitter_g(rendered: Document) -> None:
     footer = _footer_text(rendered)
     assert "G-0312" in footer
     assert "submitter_id" not in footer
-    # The sibling paragraph in the same footer cell must survive the rewrite.
-    assert "www.gss-group.net" in footer
+    continuation = rendered.sections[0].footer
+    assert "protectsecurity.ae" in {
+        node.get("descr") for node in continuation._element.iter(qn("wp:docPr"))
+    }
+    assert "".join(t.text or "" for t in continuation._element.iter(qn("w:t"))) == footer
+    icons = list(continuation._element.iter(qn("a:blip")))
+    assert icons
+    assert all(icon.get(qn("r:embed")) in continuation.part.related_parts for icon in icons)

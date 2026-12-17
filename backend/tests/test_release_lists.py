@@ -6,7 +6,6 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from itertools import pairwise
 from pathlib import Path
 
 import pymupdf
@@ -62,8 +61,7 @@ def test_paginated_roster_preserves_employees_and_receipts(
     assert not document.settings.odd_and_even_pages_header_footer
     masthead = section.header._element
     assert masthead.xpath(".//w:drawing")
-    assert "GLOBAL SECURITY SERVICES GROUP" in masthead.xpath(".//w:t/text()")
-    assert "المجموعة العالمية للخدمات الأمنية" in masthead.xpath(".//w:t/text()")
+    assert "PROTECT SECURITY VITAL INSTALLATIONS" in masthead.xpath(".//w:t/text()")
     footer_labels = [
         [" ".join("".join(tc.xpath(".//w:t/text()")).split()) for tc in row._tr.tc_lst]
         for row in section.footer.tables[0].rows
@@ -164,40 +162,42 @@ def word_converter(request: pytest.FixtureRequest) -> Callable[[Path], Path | No
 
 
 def _assert_printed_masthead(page: pymupdf.Page) -> None:
-    """Check visible ink: Word can clip an image even when its PDF bbox is intact."""
+    """Check the ink, not just the image boxes: Word can clip anchored art."""
+    images = page.get_image_info()
     (logo,) = [
         pymupdf.Rect(image["bbox"])
-        for image in page.get_image_info()
-        if image["width"] > 4 * image["height"]
+        for image in images
+        if 0.74 < image["width"] / image["height"] < 0.85
+        and image["bbox"][3] < page.rect.height / 4
     ]
-    # On the source artwork the red ribbon reaches the top and grey lettering
-    # reaches the bottom. Check both edges on paper, not just the image metadata.
-    for y, red in ((logo.y0 + 1, True), (logo.y1 - 1, False)):
-        strip = page.get_pixmap(clip=pymupdf.Rect(logo.x0, y - 0.5, logo.x1, y + 0.5))
-        pixels = iter(strip.samples)
-        ink = sum(
-            (r > 100 and g < r // 2 and b < r // 2) if red else (max(r, g, b) < 150)
-            for r, g, b in zip(pixels, pixels, pixels, strict=True)
-        )
-        assert ink > strip.width // 4, "the GSSG logo was clipped"
+    (rail,) = [
+        pymupdf.Rect(image["bbox"]) for image in images if image["height"] > 20 * image["width"]
+    ]
+    (brand,) = page.search_for("PROTECT SECURITY VITAL INSTALLATIONS")
+    assert rail.x1 < logo.x0 < logo.x1 < brand.x0
 
-    # Exclude the red title row: its top edge is not the masthead divider.
-    red_rects = [
-        path["rect"]
-        for path in page.get_drawings()
-        if path["fill"]
-        and path["fill"][0] > 0.6
-        and max(path["fill"][1:]) < 0.1
-        and path["rect"].y0 > logo.y1
-    ]
-    title = min(
-        (r for r in red_rects if r.width > page.rect.width * 0.8 and r.height > 8),
-        key=lambda r: r.y0,
-    )
-    rules = sorted((r for r in red_rects if r.y1 < title.y0), key=lambda r: r.x0)
-    assert rules and max(r.y0 for r in rules) - min(r.y0 for r in rules) < 0.5
-    assert all(right.x0 <= left.x1 + 0.5 for left, right in pairwise(rules))
-    assert rules[0].x0 <= title.x0 + 1 and rules[-1].x1 >= title.x1 - 1
+    # The logo has a red top and black lettering at the lower right. The
+    # separate rail has visible grey and red blocks at opposite ends.
+    for rect, x_start, y_at, color in (
+        (logo, 0.05, 0.06, "red"),
+        (logo, 0.34, 0.93, "black"),
+        (rail, 0.1, 0.06, "grey"),
+        (rail, 0.1, 0.96, "red"),
+    ):
+        y = rect.y0 + y_at * rect.height
+        clip = pymupdf.Rect(rect.x0 + x_start * rect.width, y - 0.7, rect.x1 - 1, y + 0.7)
+        strip = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), clip=clip)
+        pixels = iter(strip.samples)
+        rgb = zip(pixels, pixels, pixels, strict=True)
+        if color == "red":
+            ink = sum(r > 100 and g < 0.55 * r and b < 0.55 * r for r, g, b in rgb)
+        elif color == "black":
+            ink = sum(max(r, g, b) < 95 for r, g, b in rgb)
+        else:
+            ink = sum(
+                95 < max(r, g, b) < 175 and max(r, g, b) - min(r, g, b) < 20 for r, g, b in rgb
+            )
+        assert ink > strip.width * strip.height / 4, f"{color} PROTECT artwork was clipped"
 
 
 @pytest.mark.skipif(
@@ -243,12 +243,13 @@ def test_word_release_pages(
             text = page.get_text()
             employees = re.findall(r"G71\d{3}", text)
             assert employees, "a physical sheet contains no employee IDs"
-            assert "GLOBAL SECURITY SERVICES GROUP" in text and reference in text
+            assert reference in text
             assert re.search(rf"(?<!\d){number}\s*/\s*{len(pdf)}(?!\d)", text)
             assert text.count("المذكور") == 2
             assert text.count("التوقيع") >= 2
             if long_name and items[8]["employee_id"] in employees:
-                assert text.count("W") == 256, "printed name was split or truncated"
+                printed_name = "".join(re.findall(r"\bW+\b", text))
+                assert printed_name == items[8]["name"], "printed name was split or truncated"
             printed.append(employees)
     assert [gid for sheet in printed for gid in sheet] == [item["employee_id"] for item in items]
     if not long_name:

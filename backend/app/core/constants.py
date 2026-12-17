@@ -116,8 +116,8 @@ TEMPLATE_FILES: Final[Mapping[str, str]] = MappingProxyType(
 #:
 #: ``General Book`` and ``Security Permit`` (the 1/5 permit letter, on its own
 #: ``.docx`` so it can be edited without touching every other 1/x letter) also
-#: render the whole body from HTML via ``docx_engine._pp_general_book`` and sync
-#: ``footer2`` from ``footer3`` so page 2+ keeps the letterhead.
+#: render the whole body from HTML via ``docx_engine._pp_general_book``.
+#: Only the permit needs its first-page footer copied to continuation pages.
 #: ``Vehicle Mileage Log`` (1/11) is a landscape docxtpl table with its own
 #: header barcode block and keeps its original footers.
 #:
