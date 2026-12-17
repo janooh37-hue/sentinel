@@ -20,6 +20,19 @@
 	}
 }
 
+# Opt in only after a trusted certificate has been issued. The private
+# directory contains a single generated "import office_https <cert base>".
+(office_https) {
+	https://gssg.app {
+		tls {args[0]}.crt {args[0]}.key
+		@outside not remote_ip 192.168.15.0/24 127.0.0.1 ::1
+		respond @outside 403
+		reverse_proxy 127.0.0.1:8765
+	}
+}
+
+import C:/Users/Admin/GSSG-DNS/active/*.caddy
+
 # LAN HTTPS via Caddy's internal CA. uvicorn stays on loopback:8765.
 # Served under several names so devices need NO DNS/router config:
 #   * gssgit.local — resolves on phones/Macs (and Win10+) via mDNS, zero setup
