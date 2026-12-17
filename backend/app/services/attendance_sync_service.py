@@ -1,18 +1,18 @@
 """Page-atomic import of normalized attendance provider facts.
 
-The importer has no network knowledge and never commits its caller's transaction.  A
-production provider is deliberately not resolved here; callers must supply a verified
-adapter implementing :class:`AttendanceProvider`.
+Callers supply the provider and own the transaction. The only retry is inside the
+provider read; the importer applies a fetched page once.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from typing import TypeVar
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.workforce_models import (
@@ -20,6 +20,7 @@ from app.db.workforce_models import (
     AttendancePunch,
     AttendanceSyncState,
 )
+from app.services.attendance_biotime_provider import BioTimeContractError
 from app.services.attendance_provider import (
     AttendanceProvider,
     ProviderPage,
@@ -27,32 +28,38 @@ from app.services.attendance_provider import (
     ProviderPunch,
 )
 
-T = TypeVar("T")
-
 
 class ProviderContractDriftError(RuntimeError):
     """A supposedly immutable provider event changed under its stable identity."""
 
     code = "PROVIDER_CONTRACT_DRIFT"
+    category = "contract"
+    phase = "import"
+    http_status: int | None = None
+    state_recorded = False
 
     def __init__(self) -> None:
         super().__init__("Provider contract drift detected for an immutable event")
 
 
 class ProviderSyncFailedError(RuntimeError):
-    """A provider transport/protocol failure, stripped of vendor detail.
-
-    The original exception is deliberately NOT chained: HTTP client errors
-    embed the request URL (and often the response body) in their message, and
-    the caller logs failures with a traceback. Raising this instead keeps the
-    provider endpoint and any URL- or body-borne secret out of the log sink,
-    matching the sanitized summary already written to the sync-state row.
-    """
+    """A sync failure with only safe diagnostics, not vendor or database text."""
 
     code = "PROVIDER_SYNC_FAILED"
 
-    def __init__(self, stream: str) -> None:
+    def __init__(
+        self,
+        stream: str,
+        *,
+        category: str = "provider",
+        phase: str = "read",
+        http_status: int | None = None,
+    ) -> None:
         self.stream = stream
+        self.category = category
+        self.phase = phase
+        self.http_status = http_status
+        self.state_recorded = False
         super().__init__(f"Provider {stream} page import failed")
 
 
@@ -69,7 +76,7 @@ def _naive_utc(value: datetime) -> datetime:
 def _state(db: Session, *, provider: str, stream: str) -> AttendanceSyncState:
     state = db.get(AttendanceSyncState, {"provider": provider, "stream": stream})
     if state is None:
-        state = AttendanceSyncState(provider=provider, stream=stream)
+        state = AttendanceSyncState(provider=provider, stream=stream, consecutive_failures=0)
         db.add(state)
     return state
 
@@ -119,10 +126,26 @@ def _finish_success(state: AttendanceSyncState, *, now: datetime, imported_count
     state.consecutive_failures = 0
 
 
-def _record_failure(state: AttendanceSyncState, *, code: str, summary: str) -> None:
-    state.last_error_code = code
-    state.last_error_summary = summary
-    state.consecutive_failures += 1
+def _record_failure(
+    db: Session,
+    state: AttendanceSyncState,
+    error: ProviderSyncFailedError | ProviderContractDriftError,
+    *,
+    stream: str,
+) -> None:
+    if db.is_active:
+        try:
+            state.last_error_code = error.code
+            state.last_error_summary = str(error)
+            state.consecutive_failures += 1
+            db.flush()
+        except SQLAlchemyError:
+            # There is no failure update to commit if the transaction itself broke.
+            pass
+        else:
+            error.state_recorded = True
+            return
+    raise ProviderSyncFailedError(stream, category="persistence", phase="record_failure") from None
 
 
 def _validate_page[T](page: ProviderPage[T]) -> None:
@@ -132,6 +155,22 @@ def _validate_page[T](page: ProviderPage[T]) -> None:
         raise ValueError("Provider page marked exhausted with a next cursor")
     if not page.exhausted and page.next_cursor is None:
         raise ValueError("Provider page is not exhausted but has no next cursor")
+
+
+def _read_page[T](read: Callable[[], ProviderPage[T]], *, stream: str) -> ProviderPage[T]:
+    try:
+        page = read()
+    except BioTimeContractError as exc:
+        raise ProviderSyncFailedError(
+            stream, category=exc.category, phase=exc.phase, http_status=exc.http_status
+        ) from None
+    except Exception:
+        raise ProviderSyncFailedError(stream) from None
+    try:
+        _validate_page(page)
+    except ValueError:
+        raise ProviderSyncFailedError(stream, category="contract") from None
+    return page
 
 
 def _upsert_person(
@@ -223,8 +262,8 @@ def sync_people(db: Session, *, provider: AttendanceProvider, now: datetime) -> 
     state.last_attempt_at = persisted_now
     cursor = state.cursor
     try:
-        page = provider.list_people(cursor=cursor)
-        _validate_page(page)
+        # No flush or import savepoint before the read and any transport retry.
+        page = _read_page(lambda: provider.list_people(cursor=cursor), stream="people")
         with db.begin_nested():
             for person in page.items:
                 _upsert_person(db, provider=provider_code, person=person, seen_at=persisted_now)
@@ -232,18 +271,13 @@ def sync_people(db: Session, *, provider: AttendanceProvider, now: datetime) -> 
             _advance_fresh_through(state, page.fresh_through)
             _finish_success(state, now=now, imported_count=len(page.items))
             db.flush()
-    except ProviderContractDriftError:
+    except ProviderSyncFailedError as exc:
+        _record_failure(db, state, exc, stream="people")
         raise
     except Exception:
-        _record_failure(
-            state,
-            code="PROVIDER_SYNC_FAILED",
-            summary="Provider people page import failed",
-        )
-        db.flush()
-        # `from None` on purpose: the vendor exception may carry the provider
-        # URL or response body, and the caller logs with a traceback.
-        raise ProviderSyncFailedError("people") from None
+        failure = ProviderSyncFailedError("people", category="import", phase="import")
+        _record_failure(db, state, failure, stream="people")
+        raise failure from None
     return len(page.items)
 
 
@@ -306,9 +340,14 @@ def sync_punches(
         return 0
     since, until = window
     cursor = state.cursor
+    phase = "import"
     try:
-        page = provider.list_punches(cursor=cursor, since=since, until=until)
-        _validate_page(page)
+        # The ORM has staged the frozen window but has not flushed it. Only
+        # open the page savepoint after the provider has finished reading.
+        page = _read_page(
+            lambda: provider.list_punches(cursor=cursor, since=since, until=until),
+            stream="punches",
+        )
         with db.begin_nested():
             imported_count = 0
             imported_punches: list[AttendancePunch] = []
@@ -364,6 +403,7 @@ def sync_punches(
                 state.window_since = None
                 state.window_until = None
             _finish_success(state, now=now, imported_count=imported_count)
+            phase = "enqueue"
             for punch in imported_punches:
                 _enqueue_imported_punch(db, punch=punch, now=now)
             if page.exhausted:
@@ -377,24 +417,17 @@ def sync_punches(
                     fresh_through=fresh_through,
                     now=now,
                 )
+            phase = "import"
             db.flush()
-    except ProviderContractDriftError:
-        # The nested page is rolled back first, then the safe error state is recorded outside it.
-        _record_failure(
-            state,
-            code=ProviderContractDriftError.code,
-            summary="Provider contract drift detected for an immutable event",
-        )
-        db.flush()
+    except (ProviderSyncFailedError, ProviderContractDriftError) as exc:
+        # The nested page is rolled back first; only the frozen window and
+        # sanitized failure metadata survive outside the savepoint.
+        _record_failure(db, state, exc, stream="punches")
         raise
     except Exception:
-        _record_failure(
-            state,
-            code="PROVIDER_SYNC_FAILED",
-            summary="Provider punch page import failed",
+        failure = ProviderSyncFailedError(
+            "punches", category="evaluation" if phase == "enqueue" else "import", phase=phase
         )
-        db.flush()
-        # `from None` on purpose: the vendor exception may carry the provider
-        # URL or response body, and the caller logs with a traceback.
-        raise ProviderSyncFailedError("punches") from None
+        _record_failure(db, state, failure, stream="punches")
+        raise failure from None
     return imported_count
