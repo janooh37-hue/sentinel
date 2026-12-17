@@ -7,11 +7,16 @@ envelope, `punch_state` 255, naive local timestamps, and `emp` as the join key.
 
 from __future__ import annotations
 
+import errno
+import logging
+import socket
+import ssl
 from datetime import UTC, datetime
 
 import httpx
 import pytest
 
+from app.services import attendance_biotime_provider
 from app.services.attendance_biotime_provider import (
     BioTimeAttendanceProvider,
     BioTimeContractError,
@@ -72,9 +77,7 @@ def _person_row(**overrides) -> dict:
 
 
 def _provider(handler, **kwargs) -> BioTimeAttendanceProvider:
-    client = httpx.Client(
-        base_url="http://biotime.test", transport=httpx.MockTransport(handler)
-    )
+    client = httpx.Client(base_url="http://biotime.test", transport=httpx.MockTransport(handler))
     return BioTimeAttendanceProvider(
         base_url="http://biotime.test",
         username="probe",
@@ -102,7 +105,9 @@ def test_authenticates_with_jwt_scheme_and_reads_punches():
         return httpx.Response(200, json=_envelope([_punch_row()]))
 
     page = _provider(handler).list_punches(
-        cursor=None, since=datetime(2026, 8, 18, 0, 0, tzinfo=UTC), until=datetime(2026, 8, 18, 6, 0, tzinfo=UTC)
+        cursor=None,
+        since=datetime(2026, 8, 18, 0, 0, tzinfo=UTC),
+        until=datetime(2026, 8, 18, 6, 0, tzinfo=UTC),
     )
 
     assert seen["authorization"] == "JWT tok"
@@ -203,9 +208,7 @@ def test_fresh_through_only_advances_on_the_final_page():
             return auth
         page = request.url.params.get("page")
         if page == "1":
-            return httpx.Response(
-                200, json=_envelope([_punch_row()], count=2, next_url="?page=2")
-            )
+            return httpx.Response(200, json=_envelope([_punch_row()], count=2, next_url="?page=2"))
         return httpx.Response(200, json=_envelope([_punch_row(id=5002)], count=2))
 
     provider = _provider(handler)
@@ -329,9 +332,9 @@ def test_people_outside_the_department_scope_are_dropped():
             ),
         )
 
-    page = _provider(
-        handler, scope=SiteScope(department_ids=frozenset({"4"}))
-    ).list_people(cursor=None)
+    page = _provider(handler, scope=SiteScope(department_ids=frozenset({"4"}))).list_people(
+        cursor=None
+    )
 
     assert [item.external_person_id for item in page.items] == ["1"]
 
@@ -379,17 +382,25 @@ def test_expired_token_is_refreshed_once_without_operator_action():
     assert calls.count("auth") == 2
 
 
-def test_persistent_denial_raises_rather_than_reporting_an_empty_window():
+def test_persistent_denial_raises_rather_than_reporting_an_empty_window(monkeypatch):
+    delays = []
+    monkeypatch.setattr(attendance_biotime_provider, "sleep", delays.append)
+    methods = []
+
     def handler(request: httpx.Request) -> httpx.Response:
+        methods.append(request.method)
         auth = _auth_ok(request)
         if auth is not None:
             return auth
         return httpx.Response(403, json={"detail": "You do not have permission."})
 
-    with pytest.raises(BioTimeContractError):
-        _provider(handler).list_punches(
+    with pytest.raises(BioTimeContractError) as failed:
+        _provider(handler, retry_transient_reads=True).list_punches(
             cursor=None, since=None, until=datetime(2026, 8, 18, 12, 0, tzinfo=UTC)
         )
+    assert (failed.value.category, failed.value.http_status) == ("auth", 403)
+    assert methods == ["POST", "GET", "POST", "GET"]
+    assert not delays
 
 
 def test_unexpected_envelope_is_rejected():
@@ -435,3 +446,201 @@ def test_malformed_cursor_is_rejected():
 
     with pytest.raises(BioTimeContractError):
         _provider(handler).list_people(cursor="not-a-page")
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        httpx.ReadTimeout("fixture timeout"),
+        httpx.RemoteProtocolError("Server disconnected without sending a response."),
+    ],
+)
+def test_transient_read_retries_the_same_page_after_a_short_backoff(monkeypatch, fault):
+    delays = []
+    monkeypatch.setattr(attendance_biotime_provider, "sleep", delays.append)
+    reads = []
+
+    def handler(request):
+        if auth := _auth_ok(request):
+            return auth
+        reads.append((request.url, request.headers["authorization"], request.extensions["timeout"]))
+        if len(reads) == 1:
+            raise fault
+        return httpx.Response(200, json=_envelope([_punch_row()]))
+
+    with httpx.Client(
+        base_url="http://biotime.test", timeout=30, transport=httpx.MockTransport(handler)
+    ) as client:
+        provider = BioTimeAttendanceProvider(
+            base_url="http://biotime.test",
+            username="probe",
+            password="fixture-password",
+            client=client,
+            retry_transient_reads=True,
+        )
+        page = provider.list_punches(
+            cursor="2",
+            since=datetime(2026, 8, 18, 4, tzinfo=UTC),
+            until=datetime(2026, 8, 18, 12, tzinfo=UTC),
+        )
+
+    assert len(page.items) == 1
+    first, second = reads
+    assert first[:2] == second[:2]
+    assert second[2]["read"] < first[2]["read"]
+    assert len(delays) == 1 and 0 < delays[0] < 1
+
+
+def test_initial_auth_can_reconnect_but_does_not_get_a_second_read_retry(monkeypatch):
+    delays = []
+    monkeypatch.setattr(attendance_biotime_provider, "sleep", delays.append)
+    methods = []
+
+    def handler(request):
+        methods.append(request.method)
+        if len(methods) == 1:
+            raise httpx.ConnectError("fixture connect failed") from OSError(
+                errno.ETIMEDOUT, "fixture"
+            )
+        if auth := _auth_ok(request):
+            return auth
+        raise httpx.ReadTimeout("fixture timeout")
+
+    with pytest.raises(BioTimeContractError) as failed:
+        _provider(handler, retry_transient_reads=True).list_people(cursor=None)
+
+    assert (failed.value.category, failed.value.phase) == ("timeout", "read")
+    assert methods == ["POST", "POST", "GET"]
+    assert len(delays) == 1
+
+
+def test_token_refresh_does_not_reset_transport_retry_budget(monkeypatch):
+    delays = []
+    monkeypatch.setattr(attendance_biotime_provider, "sleep", delays.append)
+    methods = []
+
+    def handler(request):
+        methods.append(request.method)
+        if auth := _auth_ok(request):
+            return auth
+        if methods.count("GET") == 2:
+            return httpx.Response(401)
+        raise httpx.ReadTimeout("fixture timeout")
+
+    with pytest.raises(BioTimeContractError) as failed:
+        _provider(handler, retry_transient_reads=True).list_people(cursor=None)
+
+    assert (failed.value.category, failed.value.phase) == ("timeout", "read")
+    assert methods == ["POST", "GET", "GET", "POST", "GET"]
+    assert len(delays) == 1
+
+
+@pytest.mark.parametrize("failure", ["ambiguous-login", "refresh-connect"])
+def test_no_resend_of_ambiguous_login_or_failed_refresh(monkeypatch, failure):
+    delays = []
+    monkeypatch.setattr(attendance_biotime_provider, "sleep", delays.append)
+    methods = []
+
+    def handler(request):
+        methods.append(request.method)
+        if failure == "ambiguous-login":
+            raise httpx.ReadTimeout("fixture login timeout")
+        if len(methods) == 1:
+            return httpx.Response(200, json={"token": "fixture-token"})
+        if request.method == "GET":
+            return httpx.Response(403)
+        raise httpx.ConnectTimeout("fixture refresh timeout")
+
+    with pytest.raises(BioTimeContractError) as failed:
+        _provider(handler, retry_transient_reads=True).list_people(cursor=None)
+
+    assert (failed.value.category, failed.value.phase) == ("timeout", "auth")
+    assert methods == (["POST"] if failure == "ambiguous-login" else ["POST", "GET", "POST"])
+    assert not delays
+
+
+@pytest.mark.parametrize(
+    ("fault", "enabled", "category", "status"),
+    [
+        ("timeout", False, "timeout", None),
+        ("certificate", True, "transport", None),
+        ("dns", True, "transport", None),
+        ("malformed-http", True, "transport", None),
+        ("unavailable", True, "http", 503),
+        ("rate-limited", True, "http", 429),
+        ("soft-denial", True, "contract", None),
+    ],
+)
+def test_permanent_and_non_opted_in_reads_are_never_retried(
+    monkeypatch, fault, enabled, category, status
+):
+    delays = []
+    monkeypatch.setattr(attendance_biotime_provider, "sleep", delays.append)
+    reads = []
+
+    def handler(request):
+        if auth := _auth_ok(request):
+            return auth
+        reads.append(request.url)
+        if fault == "timeout":
+            raise httpx.ReadTimeout("fixture timeout")
+        if fault == "certificate":
+            raise httpx.ConnectError("fixture TLS error") from ssl.SSLCertVerificationError(
+                "fixture rejected certificate"
+            )
+        if fault == "dns":
+            raise httpx.ConnectError("fixture DNS error") from socket.gaierror(
+                socket.EAI_NONAME, "fixture DNS miss"
+            )
+        if fault == "malformed-http":
+            raise httpx.RemoteProtocolError("fixture invalid status line")
+        if fault == "soft-denial":
+            return httpx.Response(200, text=_HTML_SOFT_404)
+        return httpx.Response(status)
+
+    with pytest.raises(BioTimeContractError) as failed:
+        _provider(handler, retry_transient_reads=enabled).list_people(cursor=None)
+
+    assert (failed.value.category, failed.value.http_status) == (category, status)
+    assert len(reads) == 1
+    assert not delays
+
+
+def test_wire_logs_do_not_reveal_the_provider_or_employee_filter(caplog):
+    caplog.set_level(logging.DEBUG)
+
+    def handler(request):
+        logging.getLogger("httpcore.connection").debug(
+            "fixture trace %s %s %r", request.url, request.headers, request.content
+        )
+        if auth := _auth_ok(request):
+            return auth
+        return httpx.Response(503, json={"detail": "fixture-private-body"})
+
+    provider = _provider(handler)
+    try:
+        with pytest.raises(BioTimeContractError) as failed:
+            provider.list_person_punches(
+                external_employee_code="fixture-private-employee",
+                since=datetime(2026, 8, 18, 4, tzinfo=UTC),
+                until=datetime(2026, 8, 18, 12, tzinfo=UTC),
+                cursor=None,
+            )
+    finally:
+        provider.close()
+
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(204))) as client:
+        client.get("http://unrelated.test")
+
+    diagnostics = caplog.text + str(failed.value)
+    for token in (
+        "biotime.test",
+        "/jwt-api-token-auth/",
+        "/iclock/api/transactions/",
+        "fixture-private-employee",
+        "fixture-private-body",
+        "fixture trace",
+        "JWT tok",
+    ):
+        assert token not in diagnostics
+    assert "unrelated.test" in caplog.text
