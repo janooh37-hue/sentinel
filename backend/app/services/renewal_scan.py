@@ -26,7 +26,7 @@ class ScannerBusyError(RuntimeError):
     """No OCR slot became available within the queue limit."""
 
 
-def _pdf_source(data: bytes, kind: DocType) -> tuple[list[str], set[int]]:
+def _pdf_source(data: bytes) -> tuple[list[str], set[int]]:
     text: list[str] = []
     scans: set[int] = set()
     try:
@@ -36,16 +36,9 @@ def _pdf_source(data: bytes, kind: DocType) -> tuple[list[str], set[int]]:
             for index, page in enumerate(doc):
                 layer = page.get_text()
                 text.append(layer)
-                # A scanner footer or searchable cover says nothing about the next image.
-                if layer.strip() and not page.get_image_info():
-                    continue
-                if kind == "passport":
-                    # A searchable MRZ alone cannot rule out a different printed date.
+                # Even a complete searchable layer can disagree with the visible scan.
+                if not layer.strip() or page.get_image_info():
                     scans.add(index)
-                else:
-                    fields = extract_renewal_fields(layer, kind)
-                    if not (fields.field("uae_id_no") and fields.field("expiry")):
-                        scans.add(index)
     except (pymupdf.FileDataError, pymupdf.EmptyFileError, RuntimeError) as exc:
         raise ocr.InvalidImageError("Unreadable PDF.") from exc
     return text, scans
@@ -104,7 +97,7 @@ def _read_page(image: Image.Image, kind: DocType, deadline: float) -> str:
 
 def read_renewal(data: bytes, kind: DocType) -> Extraction:
     is_pdf = data.startswith(b"%PDF")
-    text, scans = _pdf_source(data, kind) if is_pdf else ([], set())
+    text, scans = _pdf_source(data) if is_pdf else ([], set())
     if is_pdf and not scans:
         return extract_renewal_fields("\n".join(text), kind)
 

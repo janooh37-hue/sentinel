@@ -96,6 +96,8 @@ it('reviews both folders independent of report filters and saves only confirmed 
   fireEvent.change(dates[1]!, { target: { value: '2026-01-15' } })
   expect(screen.getByRole('button', { name: i18n.t('expiry.bulk.confirm', { total: 0 }) })).toBeDisabled()
   fireEvent.change(dates[1]!, { target: { value: '2031-12-23' } })
+  expect(screen.getAllByRole('checkbox')[1]).not.toBeChecked()
+  await user.click(screen.getAllByRole('checkbox')[1]!)
   await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.confirm', { total: 1 }) }))
   expect(await screen.findByRole('status')).toHaveTextContent(i18n.t('expiry.bulk.summary', { saved: 1, remaining: 2 }))
   expect(save).toHaveBeenCalledExactlyOnceWith(id, eid, '2031-12-23', 'uae_id', null)
@@ -147,7 +149,7 @@ it('shows matched files and accepts corrections without waiting for later scans'
 
   fireEvent.change(date, { target: { value: '2031-12-23' } })
   await user.type(number, 'B٠٢٣٤٥٦')
-  await user.click(passportRow.getByRole('checkbox'))
+  expect(passportRow.getByRole('checkbox')).not.toBeChecked()
   await act(async () => later.resolve(readId))
   expect(date).toHaveValue('2031-12-23')
   expect(number).toHaveValue('B023456')
@@ -155,6 +157,26 @@ it('shows matched files and accepts corrections without waiting for later scans'
 
   await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.confirm', { total: 1 }) }))
   expect(save).toHaveBeenCalledExactlyOnceWith(id, eid, '2030-12-14', 'uae_id', null)
+})
+
+it('does not reselect a scanned passport after clearing and correcting a required field', async () => {
+  vi.spyOn(api, 'getExpiry').mockResolvedValue([passport])
+  vi.spyOn(api, 'reviewRenewal').mockResolvedValue(readPassport)
+  const user = await openBulkRenewal()
+  chooseFolder('passport', [file('Passports/G0123.pdf')])
+  await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.review') }))
+  const number = await screen.findByDisplayValue('A102030')
+  const include = screen.getByRole('checkbox')
+  expect(include).toBeChecked()
+  await user.clear(number)
+  await user.type(number, 'B023456')
+  expect(include).not.toBeChecked()
+  expect(screen.getByRole('button', { name: i18n.t('expiry.bulk.confirm', { total: 0 }) })).toBeDisabled()
+  await user.click(include)
+  const date = screen.getByLabelText(new RegExp(i18n.t('expiry.bulk.newDate')))
+  fireEvent.change(date, { target: { value: '2020-01-01' } })
+  fireEvent.change(date, { target: { value: '2035-01-01' } })
+  expect(include).not.toBeChecked()
 })
 
 it.each([
@@ -226,6 +248,7 @@ it('keeps manual corrections after a failed save and retries only on explicit se
   const confirm = { name: i18n.t('expiry.bulk.confirm', { total: 1 }) }
   await user.type(await screen.findByLabelText(number), 'B023456')
   fireEvent.change(screen.getByLabelText(expiry), { target: { value: '2031-12-23' } })
+  await user.click(screen.getByRole('checkbox'))
   await user.click(screen.getByRole('button', confirm))
   await screen.findByText(i18n.t('expiry.bulk.saveFailed'))
   expect(screen.getByLabelText(number)).toHaveValue('B023456')

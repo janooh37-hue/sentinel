@@ -65,6 +65,22 @@ def test_searchable_zone_does_not_hide_a_conflicting_printed_scan(monkeypatch):
     assert result.field("expiry") is None
 
 
+@pytest.mark.parametrize("different_number", [True, False])
+def test_searchable_id_must_agree_with_visible_scan(monkeypatch, different_number):
+    layer = "Resident Identity Card 784-1990-1234567-1\nExpiry Date: 19/09/2031"
+    raw = image_pdf(Image.new("L", (1200, 720), 255), stamp=layer)
+    visible = layer.replace("567-1", "567-2") if different_number else layer.replace("2031", "2032")
+    monkeypatch.setattr(renewal_scan, "_page_text", lambda *_: visible)
+    if different_number:
+        with pytest.raises(AppError) as exc:
+            _extract(raw, "uae_id")
+        assert exc.value.code == "RENEWAL_IDENTITY"
+    else:
+        result = _extract(raw, "uae_id")
+        assert result.field("uae_id_no").value == "784-1990-1234567-1"
+        assert result.field("expiry") is None
+
+
 def test_noisy_duplicate_strips_do_not_hide_another_passport(monkeypatch):
     other = _VALID_TD3.replace("E123456782", "E223456785")[:-1] + "8"
     readings = iter([_VALID_TD3, _VALID_TD3.replace("EXAMPLE", "EXAMPKE"), other])

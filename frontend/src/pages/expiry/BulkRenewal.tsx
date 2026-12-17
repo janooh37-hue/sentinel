@@ -166,14 +166,12 @@ function RenewalDialog() {
       let result: Pick<RenewalRow, 'review' | 'scanIssue'>
       try {
         const { digest, today, expiry, passport_no } = await api.reviewRenewal(row.item, row.file, operation.signal)
-        result = {
-          review: {
-            digest, today, date: expiry ?? '', passportNo: row.kind === 'passport' ? passport_no ?? '' : null,
-            // A changed file or employee must be explicitly reselected after review.
-            included: mode !== 'retry',
-          },
-          scanIssue: undefined,
+        const review = {
+          digest, today, date: expiry ?? '', passportNo: row.kind === 'passport' ? passport_no ?? '' : null,
+          included: false,
         }
+        review.included = mode !== 'retry' && !dateHint(review) && !numberHint(review)
+        result = { review, scanIssue: undefined }
       } catch (error) {
         result = { review: undefined, scanIssue: renewalIssue(error, 'scanFailed') }
       }
@@ -216,7 +214,12 @@ function RenewalDialog() {
   }
 
   function edit(index: number, patch: Partial<Pick<Review, 'date' | 'passportNo' | 'included'>>) {
-    changeRow(index, row => row.review ? { ...row, review: { ...row.review, ...patch } } : row)
+    changeRow(index, row => {
+      if (!row.review) return row
+      const review = { ...row.review, ...patch }
+      if (dateHint(review) || numberHint(review)) review.included = false
+      return { ...row, review }
+    })
   }
 
   return (
