@@ -292,6 +292,18 @@ function Rebuild([string[]] $Names) {
         Write-Host ("preview: {0} @ {1} ({2})" -f $n, $tip.Sha.Substring(0, 8), $tip.Remote) -ForegroundColor Cyan
         $kept += $n
     }
+    # Templates are read from disk even before restart. Reject a stale merge
+    # before changing the preview list, including for a -NoPublish rebuild.
+    git diff --quiet origin/main HEAD -- backend/templates/ scripts/templates.lock.json
+    if ($LASTEXITCODE) {
+        try {
+            Invoke-Native { & $Py scripts/check_templates.py --base origin/main }
+        } catch {
+            Assert-NothingToLose 'restoring the prior preview'
+            Invoke-Native { git reset -q --hard $before }
+            throw
+        }
+    }
     Set-Preview $kept
     # Record what this tree still needs before doing any of it. The diff below is
     # empty on the next run, so the record is what lets that run finish the job.
@@ -355,11 +367,12 @@ switch ($Command) {
         # Publishing shows the user this tree. If it holds work that is on no
         # branch, the PR will not match what they tested.
         Assert-NoStray 'the PR would not match what gets tested:'
-        $edits = @(Get-Dirty | Where-Object { $_ -notmatch 'backend/templates/.*\.docx' })
+        $edits = Get-Dirty
         if ($edits) {
             throw ("The dev worktree has edits that are on no branch, so the PR would not match what gets tested:`n  " + ($edits -join "`n  ") +
                 "`nMake them in the feature branch's worktree, commit there, then run: dev-channel.ps1 preview <branch>")
         }
+        Invoke-Native { & $Py scripts/check_templates.py --base origin/main }
         Publish
     }
     'restart' { Restart-Server }

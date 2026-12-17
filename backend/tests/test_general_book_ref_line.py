@@ -276,6 +276,51 @@ def test_classified_paper_footer_prints_submitter_g_number(tmp_path, template_id
         assert text.count("G-1234") == 1
 
 
+def test_general_book_body_stops_above_both_floating_footer_rules(tmp_path):
+    from docx import Document
+    from docx.oxml.ns import qn
+    from docx.shared import Mm
+
+    engine = DocxEngine(TEMPLATES_DIR)
+    out = tmp_path / "book.docx"
+    engine.fill("General Book", _BASE_DATA, out)
+    doc = Document(out)
+    section = doc.sections[0]
+    for footer in (section.first_page_footer, section.footer):
+        rule = next(
+            a
+            for a in footer._element.iter(qn("wp:anchor"))
+            if int(a.find(qn("wp:extent")).get("cx")) > section.page_width / 2
+        )
+        top = int(rule.find(f"{qn('wp:positionV')}/{qn('wp:posOffset')}").text)
+        assert section.page_height - section.bottom_margin + Mm(3) <= top
+
+    # A saved copy retains its original page setup. Apply clearance only to
+    # the new output, never to the operator's file or a larger chosen margin.
+    saved = tmp_path / "saved.docx"
+    master_margin = section.bottom_margin
+    for margin in (Mm(25.4), Mm(45)):
+        section.bottom_margin = margin
+        doc.save(saved)
+        engine.fill_general_book_path(saved, _BASE_DATA, out, sandboxed=True)
+        printed = Document(out).sections[0]
+        assert printed.bottom_margin.twips == max(margin, master_margin).twips
+        assert Document(saved).sections[0].bottom_margin.twips == margin.twips
+
+    # The next section has its own page setup but inherits the previous
+    # section's footer. An explicit blank replacement ends that inheritance.
+    doc.add_section().bottom_margin = Mm(25.4)
+    plain = doc.add_section()
+    plain.different_first_page_header_footer = False
+    plain.footer.is_linked_to_previous = False
+    doc.save(saved)
+    engine.fill_general_book_path(saved, _BASE_DATA, out, sandboxed=True)
+    original, linked, unlinked = Document(out).sections
+    assert original.bottom_margin.twips == Mm(45).twips
+    assert linked.bottom_margin == master_margin
+    assert unlinked.bottom_margin.twips == Mm(25.4).twips
+
+
 def test_general_book_is_the_only_top_right_form_without_aztec() -> None:
     assert aztec_corner_for("General Book") is None
     assert aztec_corner_for("Security Permit") == "top-right"

@@ -76,10 +76,25 @@ def test_signature_label_keeps_a_slot_below_it():
     assert not paras[i_sig + 1].text.strip()
 
 
-def test_footer_sync_carries_footer_relationships(tmp_path):
-    """Pages 2+ reuse the page-1 footer; its images/links must resolve there too."""
+def test_report_continuation_footer_has_contacts_and_resolvable_images(tmp_path):
+    """The template must work without a separate Word-session footer patch."""
     out = _fill(tmp_path)
+    section = Document(str(out)).sections[0]
+    text = _all_text(section.footer)
+    assert text == _all_text(section.first_page_footer)
+    assert "info@gss-group.net" in text and "G-2001" in text
+    _assert_footer_relationships(out)
+
+
+def test_permit_footer_sync_carries_footer_relationships(tmp_path):
+    """The permit still needs a copy, including the barcode image relationship."""
+    out = tmp_path / "permit.docx"
+    DocxEngine(TEMPLATE.parent).fill("Security Permit", {**DATA, "ref": "1/5/141"}, out)
     _postprocess_general_book_footer(out)
+    _assert_footer_relationships(out)
+
+
+def _assert_footer_relationships(out):
     with zipfile.ZipFile(out) as z:
         footer2 = z.read("word/footer2.xml").decode()
         rels = z.read("word/_rels/footer2.xml.rels").decode()

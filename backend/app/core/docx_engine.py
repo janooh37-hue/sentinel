@@ -59,7 +59,6 @@ from app.core._docx_helpers import (
 )
 from app.core.constants import (
     ARABIC_WEEKDAYS,
-    CLASSIFIED_BOOK_FORMS,
     DEFAULT_MANAGER_NAME,
     DEFAULT_MANAGER_TITLE,
     PROJECT_LOCATION,
@@ -110,18 +109,8 @@ def aztec_corner_for(template_id: str) -> str | None:
 
 
 def syncs_general_book_footer(template_id: str) -> bool:
-    """Whether page 1's footer (``footer3``: letterhead + submitter G-number)
-    should be copied onto pages 2+ (``footer2``).
-
-    The classified book forms and the Inmate Conduct Violations report carry it.
-    General Book is excluded: its paper already prints the letterhead and the
-    G-number in both its first-page and default footers (different part names)."""
-    if template_id == "Inmate Conduct Violations":
-        return True
-    return template_id in CLASSIFIED_BOOK_FORMS and template_id not in {
-        "General Book",
-        "Vehicle Mileage Log",
-    }
+    """Only the permit still needs its first-page footer copied at render time."""
+    return template_id == "Security Permit"
 
 
 # Forms that cannot carry a scannable page-1 code. Report is a no-ref document
@@ -1116,6 +1105,39 @@ def _pp_general_book(doc: Any, ctx: dict[str, Any]) -> None:
     _apply_manager_signing_block_keep_together(doc)
 
 
+def _pp_library_book(doc: Any, ctx: dict[str, Any]) -> None:
+    """Keep new copies of saved General Books clear of the floating footer rule."""
+    from docx.oxml.ns import qn
+    from docx.shared import Mm
+
+    _pp_general_book(doc, ctx)
+    # Older library copies predate the master template's 37 mm margin. Word
+    # paginates to the margin, ignoring the rule 33 mm from the bottom.
+    clearance = Mm(37)
+    # Word inherits each footer type separately when a new section omits it.
+    footers: dict[str, Any] = {}
+    for section in doc.sections:
+        for ref in section._sectPr.footerReference_lst:
+            footers[ref.get(qn("w:type"))] = doc.part.rels[ref.get(qn("r:id"))].target_part.element
+        height = section.page_height
+        if height is None or section.bottom_margin is None or section.bottom_margin >= clearance:
+            continue
+        for kind, footer in footers.items():
+            if kind == "first" and not section.different_first_page_header_footer:
+                continue
+            if kind == "even" and not doc.settings.odd_and_even_pages_header_footer:
+                continue
+            for anchor in footer.iter(qn("wp:anchor")):
+                if anchor.find(f".//{qn('a:srgbClr')}[@val='B92027']") is None:
+                    continue
+                offset = anchor.find(
+                    f"{qn('wp:positionV')}[@relativeFrom='page']/{qn('wp:posOffset')}"
+                )
+                if offset is not None and height - clearance < int(offset.text) < height:
+                    section.bottom_margin = clearance
+                    break
+
+
 def _apply_manager_signing_block_keep_together(doc: Any) -> None:
     """Rich General Book/Security Permit: keep the manager signature image,
     name, and title together as one visual block, using the
@@ -1223,7 +1245,7 @@ def _postprocess_general_book_footer(docx_path: str | Path) -> None:
     """Sync ``word/footer2.xml`` (default / pages 2+) with ``word/footer3.xml``
     (page 1) so the submitter G-number + letterhead repeat on every page.
 
-    The General Book template has ``<w:titlePg/>`` set, so page 1 uses
+    The Security Permit template has ``<w:titlePg/>`` set, so page 1 uses
     ``footer3.xml`` (which carries ``{{ submitter_g }}`` + letterhead) and
     pages 2+ use ``footer2.xml`` (only a page number + logo). Operators want
     the same footer on every page. We replace footer2's whole XML body with
@@ -1456,7 +1478,7 @@ class DocxEngine:
             Path(template_path),
             prepared,
             Path(output_path),
-            post_process=spec.get("post_process"),
+            post_process=_pp_library_book,
             strict=strict,
             sandboxed=sandboxed,
         )
