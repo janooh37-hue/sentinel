@@ -25,11 +25,13 @@ from __future__ import annotations
 
 import time
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC
 from typing import Annotated
 
 import anyio
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
+from pydantic import AwareDatetime
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker as _make_sm
 
@@ -96,8 +98,11 @@ def get_counts(
 def get_decisions(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
+    after: AwareDatetime | None = None,
 ) -> DecisionNoticesResponse:
-    rows = book_service.unseen_decisions(db, user, limit=5)
+    # The bell passes the original ISO timestamp, including sub-second precision.
+    cutoff = after.astimezone(UTC).replace(tzinfo=None) if after is not None else None
+    rows = book_service.unseen_decisions(db, user, limit=5, after=cutoff)
     ids = {step.assignee_user_id for _, _, step in rows}
     names = book_service.resolve_names_by_ids(db, ids)
     names_ar = book_service.resolve_names_ar_by_ids(db, ids)
@@ -118,7 +123,9 @@ def get_decisions(
                 note=step.note if step.state in ("rejected", "returned") else None,
             )
         )
-    return DecisionNoticesResponse(items=items, total=book_service.unseen_decision_count(db, user))
+    return DecisionNoticesResponse(
+        items=items, total=book_service.unseen_decision_count(db, user, after=cutoff)
+    )
 
 
 @router.post("/decisions/seen", status_code=status.HTTP_204_NO_CONTENT)

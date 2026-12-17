@@ -133,6 +133,38 @@ def test_redecided_step_pushes_the_new_verdict(
     assert len(pushes) == 2
 
 
+def test_bell_counts_every_new_decision_after_older_acknowledgements(api_db: Session):
+    submitter = _user(api_db, "submitter@x.ae", "manager")
+    decider = _user(api_db, "decider@x.ae", "manager")
+    client = _client(api_db, submitter)
+    url = "/api/v1/notifications/decisions"
+
+    def decide(n: int) -> None:
+        _submitted_book(
+            api_db,
+            book_id=n,
+            ref=f"HR-{n}",
+            submitter=submitter,
+            approver=decider,
+            state="returned",
+            approver_state="returned",
+            decided_at=datetime(2026, 10, 1, microsecond=n),
+        )
+
+    for n in range(1, 8):
+        decide(n)
+    cutoff = client.get(url).json()["items"][0]["decided_at"]
+    assert client.get(url, params={"after": cutoff}).json() == {"items": [], "total": 0}
+    for n in (1, 2):
+        assert book_service.mark_seen(api_db, n, user_id=submitter.id)
+    for n in range(8, 14):
+        decide(n)
+    body = client.get(url, params={"after": cutoff}).json()
+    assert body["total"] == 6
+    assert [row["book_id"] for row in body["items"]] == [13, 12, 11, 10, 9]
+    assert client.get(url).json()["total"] == 11
+
+
 def test_decision_list_is_newest_five_and_mark_all_is_user_scoped(api_db: Session):
     submitter = _user(api_db, "submitter@x.ae", "manager")
     other = _user(api_db, "other@x.ae", "manager")

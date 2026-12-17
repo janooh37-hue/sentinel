@@ -20,7 +20,7 @@ import { toast } from '@/lib/toast'
 import { notificationCountsOptions } from '@/hooks/useNotificationStream'
 import { api, apiErrorMessage, type ApprovalSummaryResponse, type InmateAwaitingMonth, type NotificationCounts } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
-import { FEEDBACK_MANAGE_CAP } from '@/lib/feedback'
+import { FEEDBACK_MANAGE_CAP, FEEDBACK_MINE_KEY } from '@/lib/feedback'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
@@ -48,6 +48,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { NavBell } from './NavBell'
 import { headerPopoverStyle } from './headerPopover'
 import { usePopoverFocus } from './usePopoverFocus'
+import { useBellDismissals } from './useBellDismissals'
 
 function initialsOf(name: string | null | undefined, fallback: string): string {
   const source = (name ?? '').trim() || fallback
@@ -102,6 +103,7 @@ interface BellSignals {
   violationMonths: InmateAwaitingMonth[] | undefined
   awaitingViolationMonths: number
   expiryUrgent: number
+  expired: number
   awaitingReturn: number
   scanInbox: number
   followUps: number
@@ -191,7 +193,8 @@ function useDefaultBellSignals(): BellSignals {
     ],
     canViewBooks, canEditBooks, canViewLeaves, canViewLedger, canScanDocuments,
     pendingRequests, violationMonths: register?.months, awaitingViolationMonths,
-    expiryUrgent, awaitingReturn, scanInbox, followUps, scanBackCount, inboxUnread,
+    expiryUrgent, expired: canViewExpiry ? expiryQuery.data?.expired ?? 0 : 0,
+    awaitingReturn, scanInbox, followUps, scanBackCount, inboxUnread,
     feedbackInbox, approvalSummary, awaitingApproval, approvalsAvailable,
   }
 }
@@ -210,13 +213,10 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const {
     canViewBooks = false, canEditBooks = false, canViewLeaves = false,
     canViewLedger = false, canScanDocuments = false,
-    pendingRequests = 0, violationMonths, awaitingViolationMonths = 0,
-    expiryUrgent = 0, awaitingReturn = 0, scanInbox = 0, followUps = 0,
-    scanBackCount = 0, inboxUnread = 0, feedbackInbox = 0, approvalSummary,
-    awaitingApproval = 0, approvalsAvailable = false,
+    violationMonths, approvalSummary, approvalsAvailable = false,
   } = signals ?? {}
-  const feedbackMine = useFeedbackMineUnread(useAuth().user)
-  const unreadCount = useLedgerUnreadCount(canViewLedger)
+  const { user } = useAuth()
+  const mine = useFeedbackMineUnread(user)
   const recentQuery = useQuery({
     queryKey: ['ledger', 'unread-recent'],
     queryFn: () => api.getLedgerUnreadRecent(5),
@@ -229,20 +229,57 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     enabled: false, // Observe the shell's SSE/poll cache without starting a request.
     select: selectDecisionCount,
   })
-  const decisionsQuery = useDecisionNotices(open || decisionsOnly)
-  const feeds = open ? [
-    ...(signals?.feeds ?? []),
-    ...(canViewLedger ? [recentQuery] : []),
-    decisionsQuery,
-  ] : []
-  const failed = feeds.filter(feed => feed.isError)
+  const feedbackReady = decisionsOnly
+    ? qc.getQueryData(FEEDBACK_MINE_KEY) !== undefined
+    : countsQuery.isSuccess
+  const mail = canViewLedger ? recentQuery.data : undefined
+  const { visible, cleared, clear, restore } = useBellDismissals(user?.id, {
+    access: String(signals?.pendingRequests),
+    register: JSON.stringify(violationMonths?.map(month => [month.year, month.month]) ?? []),
+    expiry: `${signals?.expiryUrgent}:${signals?.expired}`,
+    returns: String(signals?.awaitingReturn),
+    scans: String(signals?.scanInbox),
+    flags: String(signals?.followUps),
+    scanBack: String(signals?.scanBackCount),
+    inbox: String(signals?.inboxUnread),
+    feedback: String(signals?.feedbackInbox),
+    mine: String(mine),
+    approvals: `${signals?.awaitingApproval}:${approvalSummary?.signature?.oldest?.book_id}:${approvalSummary?.review?.oldest?.book_id}`,
+  }, !signals?.feeds.some(feed => feed.isLoading || feed.isError), feedbackReady)
+  // The stream only carries unfiltered totals. Once cleared, the filtered
+  // decision count must stay live while the panel is closed, too.
+  const after = cleared?.decisionsAfter
+  const allDecisions = useDecisionNotices(open || (decisionsOnly && !after))
+  const arrivals = useDecisionNotices(!!after, after)
+  const decisionsQuery = after ? arrivals : allDecisions
   const decisions = decisionsQuery.data?.items ?? []
   const decisionTotal = decisionsQuery.data?.total ?? 0
-  // An open feed (including the record page) can observe a local acknowledgement
-  // before the stream does. Use whichever matching count was refreshed last.
-  const decisionBadgeCount = decisionsOnly || decisionsQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
+  const decisionBadgeCount = after || decisionsOnly || decisionsQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
     ? decisionTotal
     : countsQuery.data ?? decisionTotal
+  const afterId = cleared?.mailAfterId
+  // Keep the lock-screen digest's shared inbox count live, never filtered.
+  const inboxCount = useLedgerUnreadCount(canViewLedger)
+  const arrivalCount = useLedgerUnreadCount(canViewLedger && afterId !== undefined, afterId)
+  const unreadCount = afterId === undefined ? inboxCount : arrivalCount
+  const feeds = open ? [
+    ...(signals?.feeds ?? []),
+    ...(canViewLedger ? [recentQuery, unreadCount] : []),
+    allDecisions,
+    ...(after ? [arrivals] : []),
+  ] : []
+  const failed = feeds.filter(feed => feed.isError)
+  const pendingRequests = visible('access', signals?.pendingRequests)
+  const awaitingViolationMonths = visible('register', signals?.awaitingViolationMonths)
+  const expiryUrgent = visible('expiry', signals?.expiryUrgent)
+  const awaitingReturn = visible('returns', signals?.awaitingReturn)
+  const scanInbox = visible('scans', signals?.scanInbox)
+  const followUps = visible('flags', signals?.followUps)
+  const scanBackCount = visible('scanBack', signals?.scanBackCount)
+  const inboxUnread = visible('inbox', signals?.inboxUnread)
+  const feedbackInbox = visible('feedback', signals?.feedbackInbox)
+  const feedbackMine = visible('mine', mine)
+  const awaitingApproval = visible('approvals', signals?.awaitingApproval)
   const moreDecisions = Math.max(0, decisionTotal - decisions.length)
 
   const openDecision = (item: (typeof decisions)[number]): void => {
@@ -301,43 +338,30 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   usePopoverFocus(open, rootRef, panelRef)
 
   const newestViolationMonth = open && violationMonths ? newestAwaitingMonth(violationMonths) : null
-  const items = canViewLedger ? (recentQuery.data?.items ?? []) : []
-  const previewUnread = canViewLedger ? (recentQuery.data?.total_unread ?? 0) : 0
-  const totalUnread = canViewLedger ? (unreadCount.data?.count ?? previewUnread) : 0
+  const rawUnread = mail?.total_unread ?? 0
+  // The server counts *all* arrivals after Clear, even if dismissed messages
+  // were read while the popover was closed and the five-row preview was idle.
+  const items = afterId === undefined ? mail?.items ?? [] : mail?.items.filter(item => item.id > afterId) ?? []
+  const totalUnread = canViewLedger ? unreadCount.data?.count ?? items.length : 0
+  const previewUnread = afterId === undefined ? rawUnread : Math.max(items.length, totalUnread)
   const moreCount = Math.max(0, previewUnread - items.length)
-  const hasNothing =
-    items.length === 0 &&
-    pendingRequests === 0 &&
-    expiryUrgent === 0 &&
-    awaitingReturn === 0 &&
-    scanInbox === 0 &&
-    awaitingApproval === 0 &&
-    decisionTotal === 0 &&
-    followUps === 0 &&
-    scanBackCount === 0 &&
-    awaitingViolationMonths === 0 &&
-    inboxUnread === 0 &&
-    feedbackInbox === 0 &&
-    feedbackMine === 0
+  const reminders = pendingRequests + expiryUrgent + awaitingReturn + scanInbox + awaitingApproval +
+    followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine
+  const hasNothing = previewUnread + decisionTotal + reminders === 0
+  const hasHidden = cleared && (
+    rawUnread > previewUnread || (after && (allDecisions.data?.total ?? 0) > decisionTotal) ||
+    mine > feedbackMine ||
+    (signals && (
+      signals.pendingRequests + signals.expiryUrgent + signals.awaitingReturn + signals.scanInbox +
+      signals.awaitingApproval + signals.followUps + signals.scanBackCount + signals.awaitingViolationMonths +
+      signals.inboxUnread + signals.feedbackInbox + mine > reminders
+    ))
+  )
 
   return (
     <div ref={rootRef} className={place.root}>
       <NavBell
-        count={
-          totalUnread +
-          pendingRequests +
-          expiryUrgent +
-          awaitingReturn +
-          scanInbox +
-          awaitingApproval +
-          decisionBadgeCount +
-          followUps +
-          scanBackCount +
-          awaitingViolationMonths +
-          inboxUnread +
-          feedbackInbox +
-          feedbackMine
-        }
+        count={totalUnread + decisionBadgeCount + reminders}
         onClick={() => setOpen((v) => !v)}
         expanded={open}
         className={phone ? 'text-foreground' : undefined}
@@ -357,16 +381,31 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
             <h3 className="min-w-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
               {t('appBar.notifications', { defaultValue: 'Notifications' })}
             </h3>
-            {!decisionsQuery.isError && !(canViewLedger && recentQuery.isError) && (previewUnread > 0 || decisionTotal > 0) && (
-              <button
-                type="button"
-                onClick={() => markAllMutation.mutate()}
-                disabled={markAllMutation.isPending}
-                className="text-xs font-medium text-primary transition-colors hover:underline disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:rounded-sm pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:items-center pointer-coarse:justify-end"
-              >
-                {t('appBar.markAllRead', { defaultValue: 'Mark all read' })}
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-x-3">
+              {!decisionsQuery.isError && !(canViewLedger && recentQuery.isError) && (previewUnread > 0 || decisionTotal > 0) && (
+                <button
+                  type="button"
+                  onClick={() => markAllMutation.mutate()}
+                  disabled={markAllMutation.isPending}
+                  className="text-xs font-medium text-primary hover:underline disabled:opacity-60 pointer-coarse:min-h-[44px]"
+                >
+                  {t('appBar.markAllRead')}
+                </button>
+              )}
+              {!hasNothing && (
+                <button
+                  type="button"
+                  disabled={markAllMutation.isPending || failed.length > 0 || feeds.some(feed => feed.isLoading)}
+                  className="text-xs font-semibold text-primary hover:underline disabled:opacity-60 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+                  onClick={() => {
+                    panelRef.current?.focus({ preventScroll: true })
+                    clear(mail?.items[0]?.id, decisions[0]?.decided_at)
+                  }}
+                >
+                  {t('appBar.clearAll')}
+                </button>
+              )}
+            </div>
           </div>
 
           {failed.length > 0 && (
@@ -768,11 +807,10 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
           ) : hasNothing && failed.length ? null : hasNothing ? (
             <EmptyState
               icon={Inbox}
-              animated
-              message={t('appBar.noNotifications', {
-                defaultValue: 'No unread notifications',
-              })}
-              className="py-10"
+              animated={!hasHidden}
+              message={t(hasHidden ? 'appBar.cleared' : 'appBar.noNotifications')}
+              description={hasHidden ? t('appBar.clearedHint') : undefined}
+              className="wrap-anywhere px-4 py-10"
             />
           ) : (
             // Phone bar and touch: only the panel scrolls. A second 360px scroller inside a panel that is already
@@ -850,6 +888,18 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
 
           {/* Footer */}
           <div className="flex flex-col border-t border-hairline">
+            {hasHidden && (
+              <button
+                type="button"
+                className="min-h-11 wrap-anywhere px-4 py-2 text-start text-sm font-medium text-primary hover:bg-surface-tinted"
+                onClick={() => {
+                  panelRef.current?.focus({ preventScroll: true })
+                  restore()
+                }}
+              >
+                {t('appBar.restore')}
+              </button>
+            )}
             {moreCount > 0 && (
               <div className="px-4 pb-1.5 pt-2 text-[0.72em] text-muted-foreground">
                 {t('appBar.moreUnread', {

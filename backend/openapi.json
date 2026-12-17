@@ -18877,6 +18877,24 @@
             "description": "mine (default) | all (admin only)"
           },
           {
+            "name": "after_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Id"
+            }
+          },
+          {
             "name": "gssg_session",
             "in": "cookie",
             "required": false,
@@ -22740,6 +22758,23 @@
         "summary": "Get Decisions",
         "operationId": "get_decisions_api_v1_notifications_decisions_get",
         "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
           {
             "name": "gssg_session",
             "in": "cookie",

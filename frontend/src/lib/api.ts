@@ -3198,8 +3198,8 @@ export const api = {
   deleteCorrespondenceRule: (id: number) =>
     request<void>('DELETE', `/correspondence/rules/${id}`),
   /** Unread count for the personal mailbox (drives the Inbox folder badge). */
-  getLedgerUnreadCount: (scope?: 'mine' | 'all') =>
-    request<UnreadCountResponse>('GET', `/ledger/unread-count${qs({ scope })}`),
+  getLedgerUnreadCount: (scope?: 'mine' | 'all', afterId?: number) =>
+    request<UnreadCountResponse>('GET', `/ledger/unread-count${qs({ scope, after_id: afterId })}`),
   /** Read-only auto-log record for a Correspondence-Log row. */
   getLedgerLogRecord: (id: number) =>
     request<CorrespondenceLogRecord>('GET', `/ledger/log/${id}`),
@@ -3723,8 +3723,8 @@ export const api = {
   /** JSON safety-poll fallback; used when EventSource is unavailable. */
   getNotificationCounts: () =>
     request<NotificationCounts>('GET', '/notifications/counts'),
-  getDecisionNotices: () =>
-    request<DecisionNoticesResponse>('GET', '/notifications/decisions'),
+  getDecisionNotices: (after?: string) =>
+    request<DecisionNoticesResponse>('GET', `/notifications/decisions${qs({ after })}`),
   markDecisionsSeen: () =>
     request<void>('POST', '/notifications/decisions/seen'),
 

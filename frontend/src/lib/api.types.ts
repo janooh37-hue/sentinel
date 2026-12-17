@@ -33860,6 +33860,7 @@ export interface operations {
             query?: {
                 /** @description mine (default) | all (admin only) */
                 scope?: string;
+                after_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -35990,7 +35991,9 @@ export interface operations {
     };
     get_decisions_api_v1_notifications_decisions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                after?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: {

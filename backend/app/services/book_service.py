@@ -3851,7 +3851,7 @@ def _worklist_names(
     return resolve_names_by_ids(db, user_ids), resolve_names_ar_by_ids(db, user_ids)
 
 
-def _unseen_decisions_query(db: Session, user: User) -> Any:
+def _unseen_decisions_query(db: Session, user: User, *, after: datetime | None = None) -> Any:
     """One SQL definition shared by the list, count and acknowledgement paths."""
     # Visibility subqueries use BookVersion themselves; keep this joined version
     # aliased so SQLAlchemy cannot correlate their FROM clause away.
@@ -3894,14 +3894,16 @@ def _unseen_decisions_query(db: Session, user: User) -> Any:
             BookApprovalStep.assignee_user_id != user.id,
         )
     )
+    if after is not None:
+        stmt = stmt.where(BookApprovalStep.decided_at > after)
     visibility = user_visibility_clause(db, user)
     return stmt.where(visibility) if visibility is not None else stmt
 
 
 def unseen_decisions(
-    db: Session, user: User, *, limit: int | None = None
+    db: Session, user: User, *, limit: int | None = None, after: datetime | None = None
 ) -> list[tuple[Book, BookVersion, BookApprovalStep]]:
-    stmt = _unseen_decisions_query(db, user).order_by(
+    stmt = _unseen_decisions_query(db, user, after=after).order_by(
         BookApprovalStep.decided_at.desc(), BookApprovalStep.id.desc()
     )
     if limit is not None:
@@ -3914,11 +3916,9 @@ def unseen_decisions(
     return list(rows)
 
 
-def unseen_decision_count(db: Session, user: User) -> int:
-    return int(
-        db.scalar(select(func.count()).select_from(_unseen_decisions_query(db, user).subquery()))
-        or 0
-    )
+def unseen_decision_count(db: Session, user: User, *, after: datetime | None = None) -> int:
+    unseen = _unseen_decisions_query(db, user, after=after)
+    return int(db.scalar(select(func.count()).select_from(unseen.subquery())) or 0)
 
 
 def mark_decisions_seen(db: Session, user: User) -> None:

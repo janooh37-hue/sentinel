@@ -321,6 +321,7 @@ def get_unread_count(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_capability("ledger.view"))],
     scope: str = Query("mine", description="mine (default) | all (admin only)"),
+    after_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
 ) -> UnreadCountResponse:
     """Number of un-opened incoming email entries — drives the NavBell badge.
 
@@ -329,7 +330,7 @@ def get_unread_count(
     """
     return UnreadCountResponse(
         count=ledger_service.unread_email_count(
-            db, owner_user_id=resolve_mail_scope(current_user, scope)
+            db, owner_user_id=resolve_mail_scope(current_user, scope), after_id=after_id
         )
     )
 
@@ -420,19 +421,11 @@ def get_unread_recent(
     total_unread = ledger_service.unread_email_count(db, owner_user_id=owner)
     stmt = (
         select(LedgerEntry)
-        .where(
-            LedgerEntry.channel == "email",
-            # Received mail = incoming + internal (intra-office); mirrors the
-            # Inbox and unread_email_count. Sent mail is born read.
-            LedgerEntry.direction.in_(("incoming", "internal")),
-            LedgerEntry.read_at.is_(None),
-            LedgerEntry.deleted_at.is_(None),
-        )
-        .order_by(LedgerEntry.entry_date.desc(), LedgerEntry.id.desc())
+        .where(ledger_service.unread_email_clause(owner))
+        # Match the bell's arrival watermark even for mail with an older entry date.
+        .order_by(LedgerEntry.id.desc())
         .limit(limit)
     )
-    if owner is not None:
-        stmt = stmt.where(LedgerEntry.owner_user_id == owner)
     rows = list(db.execute(stmt).scalars())
     items: list[UnreadRecentItem] = []
     for row in rows:

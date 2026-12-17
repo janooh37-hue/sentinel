@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const capabilityState = vi.hoisted(() => ({ allowed: new Set<string>() }))
 const awaitingReturnCount = vi.hoisted(() => vi.fn((enabled: boolean) => (enabled ? 3 : 0)))
@@ -67,6 +67,42 @@ import { NavBellPopover } from './NavBellPopover'
 beforeEach(() => {
   vi.clearAllMocks()
   capabilityState.allowed = new Set(['books.approve', 'employees.view'])
+})
+
+afterEach(() => localStorage.removeItem('bell-cleared:1'))
+
+it.each([false, true])('clears expiry and other reminders without changing their source (phone=%s)', async (phone) => {
+  capabilityState.allowed = new Set(['expiry.view', 'leaves.view', 'documents.scan'])
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const expiry = { expired: 2, critical: 1, urgent: 3 }
+  const key = ['expiry', 'summary']
+  client.setQueryData(key, expiry)
+  const mount = () => render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><NavBellPopover phone={phone} /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+  const view = mount()
+  await userEvent.click(screen.getByRole('button', { name: /Notifications/ }))
+  expect(await screen.findByText('Expiring documents')).toBeVisible()
+  expect(screen.getByText('Scan inbox')).toBeVisible()
+  const clear = screen.getByRole('button', { name: 'Clear all' })
+  await waitFor(() => expect(clear).toBeEnabled())
+  await userEvent.click(clear)
+  expect(screen.getByRole('button', { name: 'Notifications' })).toBeVisible()
+  expect(screen.queryByText('Expiring documents')).not.toBeInTheDocument()
+  expect(screen.queryByText('Scan inbox')).not.toBeInTheDocument()
+  expect(client.getQueryData(key)).toEqual(expiry)
+  view.unmount()
+  mount()
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Show cleared notifications' }))
+  expect(screen.getByText('Expiring documents')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+  act(() => { client.setQueryData(key, { expired: 3, critical: 0, urgent: 3 }) })
+  expect(await screen.findByText('Expiring documents')).toBeVisible()
+  expect(screen.queryByText('Scan inbox')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Notifications, 3 unread' })).toBeVisible()
 })
 
 it('shows assigned approvals — assignment-aware, not merely books.approve — while other denied signals stay hidden', async () => {

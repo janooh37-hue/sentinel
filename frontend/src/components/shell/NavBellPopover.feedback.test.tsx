@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -105,6 +105,24 @@ it('counts unread inbox submissions for a feedback.manage holder and opens the F
   expect(row).toHaveTextContent('4 unread submissions')
   await userEvent.click(row)
   expect(screen.getByTestId('location')).toHaveTextContent('/feedback-inbox')
+})
+
+it('keeps cleared fleet feedback hidden while a new session reloads the same list', async () => {
+  auth.scoped_role = 'fleet_reporter'
+  vi.mocked(feedbackApi.listMine).mockResolvedValue([mine(5, true)])
+  try {
+    renderBell()
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+    expect(screen.queryByText('My feedback')).not.toBeInTheDocument()
+    cleanup()
+    renderBell()
+    await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show cleared notifications' }))
+    expect(screen.getByText('My feedback')).toBeVisible()
+  } finally {
+    localStorage.removeItem('bell-cleared:7')
+  }
 })
 
 it('shows My feedback in the fleet reporter bell and opens /feedback', async () => {
