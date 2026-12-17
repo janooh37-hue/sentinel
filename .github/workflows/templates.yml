@@ -1,0 +1,22 @@
+name: template integrity
+
+# Catch accidental Word saves before a PR exists. The required backend-static
+# check separately verifies the actual merge against its main parent.
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - backend/templates/**
+      - scripts/check_templates.py
+      - scripts/templates.lock.json
+      - .github/workflows/templates.yml
+
+permissions:
+  contents: read
+
+jobs:
+  templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_templates.py

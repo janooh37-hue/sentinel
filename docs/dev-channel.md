@@ -25,6 +25,10 @@ The script starts the server through the `GSSG Dev Server` scheduled task: hidde
 
 Because the server runs elevated, every verb that restarts it (`restart`, `publish`, and `preview`, `drop`, `sync` or `open` when they publish) needs an elevated shell: SSH from dtop, or an admin PowerShell. While the server is up, a normal shell is refused before the frontend build and the migration. `status` works from a normal shell, and so does starting a stopped server once the task is registered. If the server does not come up and `.tmp\dev-server.log.err` is missing, the task never ran: usually nobody is signed in on the laptop.
 
+## Template changes
+
+Dev publication and the required `backend-static` check compare `backend/templates/` with the template lock. For an intentional change, inspect a filled copy in Word or Excel, including continuation pages. From the feature worktree root, before committing, run `python scripts/check_templates.py --record "backend/templates/filename.docx"` with the actual file name. List every reviewed path, including both names for a rename. Commit `scripts/templates.lock.json` with the files. If the changes are already committed, add `--base origin/main` after bringing the branch up to date. Never record an incidental Word save. Saved General Book library files under the data directory are separate from these shipped templates.
+
 ## Restore a backup
 
 1. On GSSGLT, confirm **C:** is protected with BitLocker in an **elevated** PowerShell window: `manage-bde -status C:`. Require `Protection Status: Protection On` and `Percentage Encrypted: 100.0%`. Stop if this cannot be confirmed. Do not transfer HR data before this check.
