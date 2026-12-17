@@ -1,6 +1,7 @@
 # backend/tests/test_timesheet_template.py
 """The template is the format contract: if it drifts, every sheet drifts."""
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -14,20 +15,21 @@ def workbook():
     return load_workbook(TEMPLATE)
 
 
-def test_logo_survives(workbook):
-    """Sheet1 uses the wide GSSG wordmark, not the retired globe or a distorted image."""
+def test_official_protect_logo_prints_at_its_original_proportions(workbook):
     assert workbook.sheetnames == ["Sheet1", "_parts"]
-    images = workbook["Sheet1"]._images
-    assert len(images) == 1
-    (image,) = images
-    assert image.width / image.height == pytest.approx(6.3, abs=0.05)
+    (image,) = workbook["Sheet1"]._images
+    assert hashlib.sha256(image.ref.getbuffer()).hexdigest() == (
+        "dcea322f40f07dcf82e6ab5cfab784b3b924216b481db2be0d5c4fb033af0672"
+    )
     extent = image.anchor.ext
-    assert extent.cx / extent.cy == pytest.approx(6.3, abs=0.05)
+    assert extent.cx / extent.cy == pytest.approx(image.width / image.height, rel=1e-5)
+    assert image.anchor.clientData.fPrintsWithSheet
 
 
-def test_header_text_is_verbatim(workbook):
+def test_protect_masthead_preserves_the_data_headers(workbook):
     sheet = workbook["Sheet1"]
-    assert sheet["D1"].value == "Global Security Service Group- MONTHLY  TIME SHEET"
+    assert sheet["D1"].value == "PROTECT SECURITY VITAL INSTALLATIONS — MONTHLY TIME SHEET"
+    assert sheet["Q3"].value == "PSVI-HR"
     assert sheet["Q2"].value == " Site Name :   JD 908"
     assert sheet["D3"].value == "Clent Code : P0331_JD_PRN_908EXT"
     assert sheet["E5"].value == "Desigantion"  # misspelled in the circulating sheets

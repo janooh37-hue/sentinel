@@ -13,65 +13,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-
-from app.core.book_template_retokenize import retokenize_general_book, validate_book_template
-from app.core.docx_engine import DocxEngine
+from app.core.base_book_template import BASE_TABLE, build_table_template
+from app.core.book_template_retokenize import validate_book_template
 
 _BACKEND = Path(__file__).resolve().parents[1]
-_NAME = "base_table.docx"
-
-
-def _build_table(path: Path) -> None:
-    DocxEngine(_BACKEND / "templates").fill(
-        "General Book",
-        {
-            "ref": "1/1/1",
-            "date": "01-01-2026",
-            "recipient_name": "",
-            "subject": "",
-            "body": "",
-            "cc": "",
-            "submitter_g": "G-0000",
-        },
-        path,
-    )
-
-    doc = Document(str(path))
-    table = doc.add_table(rows=2, cols=3)
-    table.style = "Table Grid"
-    headers = ("الرقم الوظيفي", "المسمى الوظيفي", "الاسم")
-    for cell, label in zip(table.rows[0].cells, headers, strict=True):
-        cell.text = label
-        cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-        for run in cell.paragraphs[0].runs:
-            run.bold = True
-            run.font.rtl = True
-    for cell in table.rows[1].cells:
-        cell.text = "—"
-        cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-        for run in cell.paragraphs[0].runs:
-            run.font.rtl = True
-
-    # Put the grid before the standard closing, not after the footer text.
-    closing = next((p for p in doc.paragraphs if "للتفضل بالعلم" in p.text), None)
-    if closing is not None:
-        closing._p.addprevious(table._tbl)
-    doc.save(str(path))
-
-    retokenize_general_book(path)
-    validate_book_template(path)
 
 
 def build_templates(output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
-    _build_table(output_dir / _NAME)
+    build_table_template(_BACKEND / "templates", output_dir / BASE_TABLE)
     (output_dir / "base_text.docx").unlink(missing_ok=True)
 
 
 def check_templates(output_dir: Path) -> bool:
-    path = output_dir / _NAME
+    path = output_dir / BASE_TABLE
     if not path.is_file():
         return False
     try:
@@ -96,13 +51,13 @@ def main() -> int:
 
     if args.check:
         if check_templates(out):
-            print(f"OK: {_NAME} is present and valid in {out}")
+            print(f"OK: {BASE_TABLE} is present and valid in {out}")
             return 0
-        print(f"FAIL: {_NAME} is missing or invalid in {out}", file=sys.stderr)
+        print(f"FAIL: {BASE_TABLE} is missing or invalid in {out}", file=sys.stderr)
         return 1
 
     build_templates(out)
-    print(f"Built {_NAME} in {out}")
+    print(f"Built {BASE_TABLE} in {out}")
     return 0
 
 

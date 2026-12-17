@@ -674,9 +674,7 @@ def create_report_word_book(
         template_id="Report",
         data=data,
         destination=output_path,
-        stamps=artifact_service.StampPlan(
-            level=book.confidentiality, sync_general_book_footer=True
-        ),
+        stamps=artifact_service.StampPlan(level=book.confidentiality),
         convert_pdf=False,
         collision="exact",
     )

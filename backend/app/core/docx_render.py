@@ -286,6 +286,7 @@ def render(
     data: Mapping[str, Any],
     output_path: Path | str,
     *,
+    pre_process: Callable[[Any], None] | None = None,
     post_process: Callable[[Any, dict[str, Any]], None] | None = None,
     strict: bool = False,
     sandboxed: bool = False,
@@ -297,6 +298,7 @@ def render(
         template_path: Path to a `.docx` template with ``{{ tokens }}``.
         data: Field values. Keys map 1:1 to template tokens.
         output_path: Where to write the rendered DOCX.
+        pre_process: Optional hook for the in-memory document before token substitution.
         post_process: Optional hook ``(doc, context) -> None`` called after
             Jinja rendering.
         strict: If True, raise on missing tokens (useful in tests).
@@ -320,6 +322,8 @@ def render(
         render_source = _prepare_manager_signature_bookmark(template_path)
 
     tpl = DocxTemplate(render_source if isinstance(render_source, BytesIO) else str(render_source))
+    if pre_process is not None:
+        pre_process(tpl.get_docx())
 
     context: dict[str, Any] = dict(data)
     _apply_context_defaults(context)

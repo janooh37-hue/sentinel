@@ -59,7 +59,6 @@ from app.core._docx_helpers import (
 )
 from app.core.constants import (
     ARABIC_WEEKDAYS,
-    CLASSIFIED_BOOK_FORMS,
     DEFAULT_MANAGER_NAME,
     DEFAULT_MANAGER_TITLE,
     PROJECT_LOCATION,
@@ -79,22 +78,8 @@ _ARIAL = "Arial"
 _CALIBRI = "Calibri"  # HugeRTE editor default body font
 _TODAY_FMT = "%d/%m/%Y"
 
-# Forms whose page-1 letterhead logo owns the TOP-LEFT corner, so the Aztec ref
-# code is stamped TOP-RIGHT instead (verified collision-free + decodable by the
-# 2026-06-23 placement audit — scripts/aztec_collision_audit.py). Everyone else
-# gets top-left, the proven margin spot. These also carry a distinct first-page
-# header, which is why the code is written there (see stamp_aztec_code).
-_AZTEC_TOP_RIGHT: frozenset[str] = frozenset(
-    {
-        "Security Permit",
-        "Warning Form",
-        "Administrative Leave Form",
-        "Leave Permit Form",
-        "Inmate Conduct Violations",
-        "Vehicle Fines",
-        "Vehicle Accident Report",
-    }
-)
+# PROTECT occupies the top-left on forms as well as correspondence. The
+# following letters already carry their reference block at the top-right.
 _AZTEC_BOTTOM_RIGHT: frozenset[str] = frozenset(
     {"Resignation Letter", "Resignation Declaration", "Leave Undertaking"}
 )
@@ -106,22 +91,12 @@ def aztec_corner_for(template_id: str) -> str | None:
         return None
     if template_id in _AZTEC_BOTTOM_RIGHT:
         return "bottom-right"
-    return "top-right" if template_id in _AZTEC_TOP_RIGHT else "top-left"
+    return "top-right"
 
 
 def syncs_general_book_footer(template_id: str) -> bool:
-    """Whether page 1's footer (``footer3``: letterhead + submitter G-number)
-    should be copied onto pages 2+ (``footer2``).
-
-    The classified book forms and the Inmate Conduct Violations report carry it.
-    General Book is excluded: its paper already prints the letterhead and the
-    G-number in both its first-page and default footers (different part names)."""
-    if template_id == "Inmate Conduct Violations":
-        return True
-    return template_id in CLASSIFIED_BOOK_FORMS and template_id not in {
-        "General Book",
-        "Vehicle Mileage Log",
-    }
+    """Only the permit still needs its first-page footer copied at render time."""
+    return template_id == "Security Permit"
 
 
 # Forms that cannot carry a scannable page-1 code. Report is a no-ref document
@@ -1223,7 +1198,7 @@ def _postprocess_general_book_footer(docx_path: str | Path) -> None:
     """Sync ``word/footer2.xml`` (default / pages 2+) with ``word/footer3.xml``
     (page 1) so the submitter G-number + letterhead repeat on every page.
 
-    The General Book template has ``<w:titlePg/>`` set, so page 1 uses
+    The Security Permit template has ``<w:titlePg/>`` set, so page 1 uses
     ``footer3.xml`` (which carries ``{{ submitter_g }}`` + letterhead) and
     pages 2+ use ``footer2.xml`` (only a page number + logo). Operators want
     the same footer on every page. We replace footer2's whole XML body with
@@ -1447,6 +1422,10 @@ class DocxEngine:
         """Render an arbitrary docx through the General Book adapter +
         post-process — for library boilerplate templates (untrusted; render
         sandboxed). Raises FileNotFoundError if the file is gone."""
+        from functools import partial
+
+        from app.core.book_stationery import refresh_book_stationery
+
         if not Path(template_path).exists():
             raise FileNotFoundError(template_path)
         spec = self._REGISTRY["General Book"]
@@ -1456,7 +1435,11 @@ class DocxEngine:
             Path(template_path),
             prepared,
             Path(output_path),
-            post_process=spec.get("post_process"),
+            pre_process=partial(
+                refresh_book_stationery,
+                master_path=self.templates_dir / TEMPLATE_FILES["General Book"],
+            ),
+            post_process=_pp_general_book,
             strict=strict,
             sandboxed=sandboxed,
         )
