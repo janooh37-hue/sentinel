@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
@@ -87,6 +87,33 @@ def test_create_list_delete_mapping(admin_client):
     r = admin_client.delete(f"/api/v1/duty-supervisors/{mid}")
     assert r.status_code == 204
     assert all(m["id"] != mid for m in admin_client.get("/api/v1/duty-supervisors/").json())
+
+
+def test_legacy_designations_can_be_listed_and_readded(api_db, admin_client):
+    # Reproduce the original migration's insert without the ORM timestamp default.
+    api_db.execute(
+        text("INSERT INTO duty_supervisors (duty_unit, recipient_duty_post) VALUES ('A', 'Lead')")
+    )
+    api_db.commit()
+    path = "/api/v1/duty-supervisors/"
+    added = admin_client.post(path, json={"duty_unit": "B", "recipient_duty_post": "Lead"})
+    assert added.status_code == 201
+    assert added.json()["created_at"] is not None
+
+    response = admin_client.get(path)
+    assert response.status_code == 200
+    legacy, current = response.json()
+    assert legacy["duty_unit"] == "A"
+    assert legacy["created_at"] is None
+    assert current == added.json()
+
+    repeated = admin_client.post(path, json={"duty_unit": "A", "recipient_duty_post": "Lead"})
+    assert repeated.status_code == 201
+    assert repeated.json() == legacy
+
+
+def test_list_requires_settings_edit(client):
+    assert client.get("/api/v1/duty-supervisors/").status_code == 403
 
 
 def test_create_requires_settings_edit(client):
