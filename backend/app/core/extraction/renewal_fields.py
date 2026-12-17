@@ -97,7 +97,7 @@ def _td1_candidates(text: str) -> Iterator[str]:
         if not _TD1_ROW.fullmatch(line):
             first = second = ""
             continue
-        if first.startswith(("IDARE", "I<ARE")):
+        if re.match(r"I[A-Z<]ARE", first):
             yield "\n".join((first, second, line))
         first, second = second, line
 

@@ -160,6 +160,7 @@ it('shows matched files and accepts corrections without waiting for later scans'
 it.each([
   { error: new TypeError('offline'), failure: 'scanFailed' },
   { error: new ApiError(503, 'RENEWAL_BUSY', 'busy'), failure: 'scanBusy' },
+  { error: new ApiError(503, 'RENEWAL_INCOMPLETE', 'timeout'), failure: 'incomplete' },
 ])('keeps earlier results on Stop and retries $failure only on request', async ({ error, failure }) => {
   const pendingId = { ...id, employee_id: 'G0456' }
   vi.spyOn(api, 'getExpiry').mockResolvedValue([passport, id, pendingId])
@@ -232,10 +233,31 @@ it('keeps manual corrections after a failed save and retries only on explicit se
   expect(screen.getByRole('checkbox')).not.toBeChecked()
   await user.click(screen.getByRole('checkbox'))
   await user.click(screen.getByRole('button', confirm))
-  await screen.findByText(i18n.t('expiry.bulk.changed'))
+  await screen.findByText(i18n.t('expiry.bulk.stale'))
   expect(scan).toHaveBeenCalledTimes(1)
   expect(save).toHaveBeenCalledTimes(2)
   expect(save).toHaveBeenLastCalledWith(passport, pp, '2031-12-23', 'review', 'B023456')
   expect(screen.getByLabelText(number)).toHaveValue('B023456')
   expect(screen.getByRole('checkbox')).toBeDisabled()
+})
+
+it('rescans a changed record without automatically approving the replacement details', async () => {
+  vi.spyOn(api, 'getExpiry').mockResolvedValue([passport])
+  vi.spyOn(api, 'reviewRenewal').mockResolvedValueOnce(readPassport)
+    .mockResolvedValueOnce({ ...readPassport, passport_no: 'B123456', digest: 'new-review' })
+  const save = vi.spyOn(api, 'renewDocument')
+    .mockRejectedValueOnce(new ApiError(409, 'RENEWAL_CHANGED', 'changed'))
+    .mockResolvedValueOnce(savedId)
+  const user = await openBulkRenewal()
+  const pp = file('Passports/G0123.pdf')
+  chooseFolder('passport', [pp])
+  await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.review') }))
+  const confirm = { name: i18n.t('expiry.bulk.confirm', { total: 1 }) }
+  await user.click(await screen.findByRole('button', confirm))
+  await user.click(await screen.findByRole('button', { name: i18n.t('expiry.bulk.retryScans', { total: 1 }) }))
+  expect(await screen.findByDisplayValue('B123456')).not.toHaveAttribute('readonly')
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
+  await user.click(screen.getByRole('checkbox'))
+  await user.click(screen.getByRole('button', confirm))
+  expect(save).toHaveBeenLastCalledWith(passport, pp, '2030-12-14', 'new-review', 'B123456')
 })

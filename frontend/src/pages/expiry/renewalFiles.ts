@@ -6,7 +6,7 @@ export type Folders = Record<Kind, File[]>
 export const kinds = ['passport', 'uae_id'] as const
 
 type Issue = 'invalid' | 'noId' | 'ambiguous' | 'unmatched' | 'duplicate' | 'wrongKind'
-  | 'identity' | 'changed' | 'scanBusy' | 'scanFailed' | 'saveFailed' | 'future' | 'numberRequired'
+  | 'identity' | 'changed' | 'stale' | 'scanBusy' | 'incomplete' | 'scanFailed' | 'saveFailed' | 'future' | 'numberRequired'
 
 export interface RenewalRow {
   file: File
@@ -15,7 +15,7 @@ export interface RenewalRow {
   issue?: Issue
   scanIssue?: Issue
   saveIssue?: Issue
-  review?: { digest: string; today: string; date: string; passportNo: string | null; included?: boolean }
+  review?: { digest: string; today: string; date: string; passportNo: string | null; included: boolean }
   saved?: boolean
 }
 
@@ -61,8 +61,9 @@ export function renewalIssue(error: unknown, fallback: 'scanFailed' | 'saveFaile
     case 'RENEWAL_IDENTITY': return 'identity'
     case 'RENEWAL_DATE': return 'future'
     case 'RENEWAL_NUMBER': return 'numberRequired'
-    case 'RENEWAL_BUSY': return fallback === 'scanFailed' ? 'scanBusy' : fallback
-    case 'RENEWAL_STALE':
+    case 'RENEWAL_BUSY': return 'scanBusy'
+    case 'RENEWAL_INCOMPLETE': return 'incomplete'
+    case 'RENEWAL_STALE': return 'stale'
     case 'RENEWAL_CHANGED': return 'changed'
     default: return fallback
   }

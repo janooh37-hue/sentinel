@@ -73,13 +73,14 @@ function isPending(row: RenewalRow) {
 }
 
 function canRetryScan(row: RenewalRow) {
-  return row.scanIssue === 'scanBusy' || row.scanIssue === 'scanFailed'
+  return row.scanIssue === 'scanBusy' || row.scanIssue === 'scanFailed' ||
+    row.scanIssue === 'incomplete' || row.saveIssue === 'changed'
 }
 
 function isSelected(row: RenewalRow): row is RenewalRow & Required<Pick<RenewalRow, 'item' | 'review'>> {
   const { item, review, issue, saved } = row
-  return !!item && !issue && row.saveIssue !== 'changed' && !saved &&
-    !!review && review.included !== false && !dateHint(review) && !numberHint(review)
+  return !!item && !issue && row.saveIssue !== 'changed' && row.saveIssue !== 'stale' && !saved &&
+    !!review?.included && !dateHint(review) && !numberHint(review)
 }
 
 function RenewalDialog() {
@@ -166,14 +167,18 @@ function RenewalDialog() {
       try {
         const { digest, today, expiry, passport_no } = await api.reviewRenewal(row.item, row.file, operation.signal)
         result = {
-          review: { digest, today, date: expiry ?? '', passportNo: row.kind === 'passport' ? passport_no ?? '' : null },
+          review: {
+            digest, today, date: expiry ?? '', passportNo: row.kind === 'passport' ? passport_no ?? '' : null,
+            // A changed file or employee must be explicitly reselected after review.
+            included: mode !== 'retry',
+          },
           scanIssue: undefined,
         }
       } catch (error) {
-        result = { scanIssue: renewalIssue(error, 'scanFailed') }
+        result = { review: undefined, scanIssue: renewalIssue(error, 'scanFailed') }
       }
       if (operation.signal.aborted) break
-      changeRow(index, current => ({ ...current, ...result }))
+      changeRow(index, current => ({ ...current, saveIssue: undefined, ...result }))
       done++
     }
     finishOperation(operation)
@@ -242,7 +247,7 @@ function RenewalDialog() {
         </div> : <ul className="divide-y divide-hairline px-4">
           {rows.slice(0, limit).map((row, index) => {
             const { file, kind, issue, item, review, saved, scanIssue, saveIssue } = row
-            const locked = saving || saveIssue === 'changed'
+            const locked = saving || saveIssue === 'changed' || saveIssue === 'stale'
             const label = `${t(`expiry.docType.${kind}`)} · ${item?.employee_id ?? ''}`
             const dateMessage = review && dateHint(review)
             const numberMessage = review && numberHint(review)
@@ -267,14 +272,14 @@ function RenewalDialog() {
                 {problem && <p className="text-destructive-text">{t(`expiry.bulk.${problem}`)}</p>}
               </div>
               {saved && <span className="font-semibold">{t('expiry.bulk.saved')} <bdi dir="ltr">{review?.date}</bdi></span>}
-              {review && !issue && !saved && <div className="flex w-full min-w-0 flex-wrap items-start gap-2 sm:w-auto">
+              {review && !issue && !saved && <div className="flex w-full min-w-0 flex-wrap items-start gap-2 sm:w-auto sm:flex-nowrap">
                 <label className="flex min-h-11 basis-full items-center gap-2 sm:basis-auto">
                   <input type="checkbox" className="size-4 accent-primary" aria-label={`${t('expiry.bulk.select')} · ${label}`}
-                    disabled={locked || incomplete} checked={!incomplete && review.included !== false}
+                    disabled={locked || incomplete} checked={!incomplete && review.included}
                     onChange={event => edit(index, { included: event.target.checked })} />
                   {t('expiry.bulk.select')}
                 </label>
-                {review.passportNo !== null && <label className="grid min-w-0 grow basis-36 content-start gap-1 text-xs text-muted-foreground sm:grow-0 sm:basis-44">
+                {review.passportNo !== null && <label className="grid min-w-0 grow basis-36 content-start gap-1 text-xs text-muted-foreground sm:w-44 sm:flex-none">
                   {t('expiry.bulk.passportNumber')}
                   <Input dir="ltr" readOnly={locked} autoComplete="off" spellCheck={false} maxLength={64} className="min-w-0 font-mono"
                     aria-label={`${t('expiry.bulk.passportNumber')} · ${label}`} aria-invalid={numberMessage === 'numberRequired'}
@@ -284,7 +289,7 @@ function RenewalDialog() {
                     {t(`expiry.bulk.${numberMessage}`)}
                   </span>}
                 </label>}
-                <label className="grid min-w-0 grow basis-36 content-start gap-1 text-xs text-muted-foreground sm:grow-0 sm:basis-40">
+                <label className="grid min-w-0 grow basis-36 content-start gap-1 text-xs text-muted-foreground sm:w-40 sm:flex-none">
                   {t('expiry.bulk.newDate')}
                   <Input type="date" readOnly={locked} dir="ltr" className="min-w-0" aria-label={`${t('expiry.bulk.newDate')} · ${label}`}
                     aria-invalid={dateMessage === 'future'} aria-describedby={dateMessage && `renewal-date-${index}`}

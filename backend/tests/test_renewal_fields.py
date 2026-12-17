@@ -180,8 +180,9 @@ def test_wrong_kind_is_not_treated_as_a_renewal_of_expected_kind():
     assert extraction.field("expiry") is None
 
 
-def test_checked_emirates_td1_recovers_dates_without_using_the_card_serial_as_id():
-    mrz = _td1().replace("\n", "\n\n")
+@pytest.mark.parametrize("prefix", ["ID", "IL", "I<"])
+def test_checked_emirates_td1_recovers_dates_without_using_the_card_serial_as_id(prefix):
+    mrz = _td1().replace("IDARE", prefix + "ARE").replace("\n", "\n\n")
     extraction = extract_renewal_fields(f"{mrz}\n{mrz}", "uae_id")
 
     assert extraction.doc_type is DocType.EMIRATES_ID

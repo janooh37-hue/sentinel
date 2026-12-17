@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import AppError, ConflictError, ValidationFailedError
 from app.core.clock import organization_today
 from app.core.constants import ALLOWED_DOC_EXTS
-from app.core.extraction.ocr import InvalidImageError, OcrTimeoutError
+from app.core.extraction.ocr import InvalidImageError, OcrTimeoutError, OcrUnavailableError
 from app.core.extraction.renewal_fields import ConflictingIdentityError
 from app.core.extraction.types import DocType as ScanType
 from app.core.extraction.types import Extraction
@@ -26,7 +26,7 @@ from app.schemas.vault_file import VaultEntry
 from app.services import vault_service
 from app.services.expiry_service import DocType
 from app.services.passport_ocr_service import MRZ_AUTOWRITE_CONFIDENCE
-from app.services.renewal_scan import read_renewal
+from app.services.renewal_scan import ScannerBusyError, read_renewal
 
 
 def _fingerprint(
@@ -78,8 +78,10 @@ def _check_id_owner(db: Session, employee_id: str, number: str) -> None:
 def _extract(data: bytes, kind: DocType) -> Extraction:
     try:
         return read_renewal(data, kind)
-    except OcrTimeoutError as exc:
+    except ScannerBusyError as exc:
         raise AppError("RENEWAL_BUSY", "All scan workers are busy.", http_status=503) from exc
+    except (OcrTimeoutError, OcrUnavailableError) as exc:
+        raise AppError("RENEWAL_INCOMPLETE", "Scan did not finish.", http_status=503) from exc
     except ConflictingIdentityError as exc:
         raise ValidationFailedError("RENEWAL_IDENTITY", "Conflicting identities.") from exc
     except InvalidImageError as exc:

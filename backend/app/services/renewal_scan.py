@@ -7,7 +7,6 @@ import os
 import subprocess
 import time
 from contextlib import closing
-from dataclasses import replace
 
 import pymupdf
 from PIL import Image
@@ -21,6 +20,11 @@ from app.services.expiry_service import DocType
 
 # Shared across all pages, orientations and Tesseract calls in a single review.
 _OCR_SECONDS = 8.0
+_QUEUE_SECONDS = 1.0
+
+
+class ScannerBusyError(RuntimeError):
+    """No OCR slot became available within the queue limit."""
 
 
 def _pdf_source(data: bytes, kind: DocType) -> tuple[list[str], set[int]]:
@@ -98,10 +102,12 @@ def read_renewal(data: bytes, kind: DocType) -> Extraction:
     if is_pdf and not scans:
         return extract_renewal_fields("\n".join(text), kind)
 
-    deadline = time.monotonic() + _OCR_SECONDS
-    if not ocr.OCR_GATE.acquire(timeout=_OCR_SECONDS):
-        raise ocr.OcrTimeoutError("No OCR worker available.")
+    if not ocr.OCR_GATE.acquire(timeout=_QUEUE_SECONDS):
+        raise ScannerBusyError("No OCR worker available.")
+    # Only a completed read can authorize filing. A partial one may miss conflicting
+    # identities or produce a different ID on the second check during confirmation.
     try:
+        deadline = time.monotonic() + _OCR_SECONDS
         if is_pdf:
             with closing(ocr.pdf_to_images(data, page_indices=scans)) as images:
                 for image in images:
@@ -110,10 +116,6 @@ def read_renewal(data: bytes, kind: DocType) -> Extraction:
         else:
             with closing(ocr.load_image(data)) as image:
                 text.append(_read_page(image, kind, deadline))
-    except (ocr.OcrTimeoutError, ocr.OcrUnavailableError):
-        # Preserve identity checks, but don't select an incomplete read for filing.
-        partial = extract_renewal_fields("\n".join(text), kind)
-        return replace(partial, fields=[f for f in partial.fields if f.key != "expiry"])
     finally:
         ocr.OCR_GATE.release()
     return extract_renewal_fields("\n".join(text), kind)

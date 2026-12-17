@@ -80,13 +80,13 @@ def test_file_shares_one_ocr_deadline_and_does_not_suggest_incomplete_expiry(mon
         return "Resident Identity Card 784-1990-1234567-1\nExpiry Date: 19/09/2031"
 
     monkeypatch.setattr(renewal_scan, "_page_text", read)
-    result = _extract(raw, "uae_id")
+    with pytest.raises(AppError) as exc:
+        _extract(raw, "uae_id")
     assert len(deadlines) == 2 and deadlines[0] == deadlines[1]
-    assert result.field("uae_id_no").value.replace("-", "") == "784199012345671"
-    assert result.field("expiry") is None
+    assert exc.value.code == "RENEWAL_INCOMPLETE"
 
 
-def test_timed_out_ocr_returns_manual_fields_without_retrying_or_leaking_capacity(monkeypatch):
+def test_timed_out_ocr_blocks_filing_without_retrying_or_leaking_capacity(monkeypatch):
     from threading import BoundedSemaphore
 
     gate = BoundedSemaphore(1)
@@ -100,9 +100,10 @@ def test_timed_out_ocr_returns_manual_fields_without_retrying_or_leaking_capacit
 
     monkeypatch.setattr(subprocess, "run", timeout)
     raw = image_pdf(Image.new("L", (400, 300), 255))
-    result = _extract(raw, "uae_id")
+    with pytest.raises(AppError) as exc:
+        _extract(raw, "uae_id")
     assert len(calls) == 1 and 0 < calls[0] <= renewal_scan._OCR_SECONDS
-    assert result.field("expiry") is None
+    assert exc.value.code == "RENEWAL_INCOMPLETE"
     assert gate.acquire(blocking=False)
 
 
@@ -111,7 +112,7 @@ def test_busy_scanner_is_retryable_not_an_unvalidated_manual_review(monkeypatch)
 
     gate = BoundedSemaphore(1)
     monkeypatch.setattr(ocr, "OCR_GATE", gate)
-    monkeypatch.setattr(renewal_scan, "_OCR_SECONDS", 0.0)
+    monkeypatch.setattr(renewal_scan, "_QUEUE_SECONDS", 0.0)
     raw = image_pdf(Image.new("L", (400, 300), 255))
     with gate, pytest.raises(AppError) as exc:
         _extract(raw, "passport")
