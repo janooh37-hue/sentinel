@@ -29,6 +29,8 @@ Because the server runs elevated, every verb that restarts it (`restart`, `publi
 
 Dev publication and the required `backend-static` check compare `backend/templates/` with the template lock. For an intentional change, inspect a filled copy in Word or Excel, including continuation pages. From the feature worktree root, before committing, run `python scripts/check_templates.py --record "backend/templates/filename.docx"` with the actual file name. List every reviewed path, including both names for a rename. Commit `scripts/templates.lock.json` with the files. If the changes are already committed, add `--base origin/main` after bringing the branch up to date. Never record an incidental Word save. Saved General Book library files under the data directory are separate from these shipped templates.
 
+Start an edit from the current master. The lock keeps previous Word and Excel versions as well as the current one. A retired file cannot be approved again with `--record`, even under a different name. To restore part of an old layout, apply that change to the current master and review the new printout.
+
 ## Restore a backup
 
 1. On GSSGLT, confirm **C:** is protected with BitLocker in an **elevated** PowerShell window: `manage-bde -status C:`. Require `Protection Status: Protection On` and `Percentage Encrypted: 100.0%`. Stop if this cannot be confirmed. Do not transfer HR data before this check.

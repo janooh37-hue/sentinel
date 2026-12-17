@@ -294,7 +294,7 @@ function Rebuild([string[]] $Names) {
     }
     # Templates are read from disk even before restart. Reject a stale merge
     # before changing the preview list, including for a -NoPublish rebuild.
-    git diff --quiet origin/main HEAD -- backend/templates/ scripts/templates.lock.json
+    git diff --quiet --no-textconv --no-ext-diff origin/main HEAD -- backend/templates/ scripts/templates.lock.json
     if ($LASTEXITCODE) {
         try {
             Invoke-Native { & $Py scripts/check_templates.py --base origin/main }

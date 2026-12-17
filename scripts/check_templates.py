@@ -29,6 +29,15 @@ def base_files(base: str) -> dict[str, str]:
     return files
 
 
+def approved_lock(base: str) -> dict[str, str]:
+    path = LOCK.relative_to(ROOT).as_posix()
+    # Only the first rollout has no lock on main. A failed Git read must not
+    # silently turn a later update into another first rollout.
+    if not git("ls-tree", base, "--", path):
+        return {}
+    return dict(json.loads(git("show", f"{base}:{path}")))
+
+
 def working_files() -> dict[str, str]:
     # Hash the actual files (including unstaged edits). Git applies the same
     # text normalization on Windows as it does when committing the catalog.
@@ -51,12 +60,40 @@ def working_files() -> dict[str, str]:
 
 
 def check(
-    base: dict[str, str], current: dict[str, str], lock: dict[str, str], record: set[str]
+    base: dict[str, str],
+    current: dict[str, str],
+    lock: dict[str, str],
+    record: set[str],
+    approved: dict[str, str],
 ) -> list[str]:
     errors = []
-    for path in sorted(base.keys() | current.keys() | lock.keys() | record):
+    # Keep retired Office bytes out of active service, even under a new name
+    # or if someone runs --record on a stale branch. Trust the parent, not
+    # the branch's proposed lock. A rename of a current master remains valid.
+    retired = {
+        digest
+        for path, history in approved.items()
+        if path.lower().endswith((".docx", ".xlsx"))
+        for digest in history.split(" -> ")[:-1]
+    }
+    # A moved file also appears in the history of its former path. Do not
+    # retire that version until its last active copy is replaced or deleted.
+    archive = "backend/templates/_originals/"
+    retired.update(digest for path, digest in base.items() if path.startswith(archive))
+    retired.difference_update(
+        digest for path, digest in base.items() if not path.startswith(archive)
+    )
+    retired.discard("-")
+    for path in sorted(base.keys() | current.keys() | lock.keys() | record | approved.keys()):
         old, new = base.get(path, "-"), current.get(path, "-")
-        transition = f"{old} -> {new}"
+        history = approved.get(path, old)
+        if history.split(" -> ")[-1] != old:
+            errors.append(f"{path}: base does not match its approved template lock")
+            continue
+        if new != old and new in retired and path.lower().endswith((".docx", ".xlsx")):
+            errors.append(f"{path}: retired Office template; start from the approved master")
+            continue
+        transition = f"{history} -> {new}"
         if path in record:
             if old == new:
                 errors.append(f"{path}: no change to record against the selected base")
@@ -66,7 +103,7 @@ def check(
             # Pin both ends. Reverting the binary AND its lock together must fail.
             if lock.get(path) != transition:
                 errors.append(f"{path}: unreviewed change {transition}")
-        elif lock.get(path, "").split(" -> ")[-1] != new:
+        elif lock.get(path) != history:
             errors.append(f"{path}: does not match the template lock")
     return errors
 
@@ -78,7 +115,11 @@ def main() -> int:
     args = parser.parse_args()
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
     errors = check(
-        base_files(args.base), working_files(), lock, {p.as_posix() for p in args.record}
+        base_files(args.base),
+        working_files(),
+        lock,
+        {p.as_posix() for p in args.record},
+        approved_lock(args.base),
     )
     if errors:
         for error in errors:
