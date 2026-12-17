@@ -13,7 +13,7 @@ strip). This script then:
   followed by the inmate paper's own addressee/subject/opening lines (the old
   letterhead table is dropped).
 
-Pages 2+ get the first-page footer at render time (``syncs_general_book_footer``).
+Both papers carry the contact strip on pages 2+ even when opened directly in Word.
 
 Run after editing the Report letterhead, then review both papers in Word and
 commit the two templates:
@@ -205,6 +205,10 @@ def main() -> None:
     inmate["word/header1.xml"] = continuation_header(report["word/header2.xml"])
     copy_part_with_rels(report, inmate, "word/header2.xml", "word/header1.xml")
     ensure_styles(report, inmate, inmate["word/footer3.xml"] + inmate["word/header2.xml"])
+
+    for paper in (report, inmate):
+        paper["word/footer2.xml"] = paper["word/footer3.xml"]
+        paper[rels_name("word/footer2.xml")] = paper[rels_name("word/footer3.xml")]
 
     write(REPORT, report)
     write(INMATE, inmate)
