@@ -171,9 +171,7 @@ def _assert_printed_masthead(page: pymupdf.Page) -> None:
         and image["bbox"][3] < page.rect.height / 4
     ]
     (rail,) = [
-        pymupdf.Rect(image["bbox"])
-        for image in images
-        if image["height"] > 20 * image["width"]
+        pymupdf.Rect(image["bbox"]) for image in images if image["height"] > 20 * image["width"]
     ]
     (brand,) = page.search_for("PROTECT SECURITY VITAL INSTALLATIONS")
     assert rail.x1 < logo.x0 < logo.x1 < brand.x0
@@ -197,8 +195,7 @@ def _assert_printed_masthead(page: pymupdf.Page) -> None:
             ink = sum(max(r, g, b) < 95 for r, g, b in rgb)
         else:
             ink = sum(
-                95 < max(r, g, b) < 175 and max(r, g, b) - min(r, g, b) < 20
-                for r, g, b in rgb
+                95 < max(r, g, b) < 175 and max(r, g, b) - min(r, g, b) < 20 for r, g, b in rgb
             )
         assert ink > strip.width * strip.height / 4, f"{color} PROTECT artwork was clipped"
 

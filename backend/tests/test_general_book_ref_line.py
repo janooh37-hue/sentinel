@@ -276,7 +276,7 @@ def test_classified_paper_footer_prints_submitter_g_number(tmp_path, template_id
         assert text.count("G-1234") == 1
 
 
-def test_general_book_body_stops_above_both_floating_footer_rules(tmp_path):
+def test_general_book_body_stops_above_contacts_and_has_live_page_numbers(tmp_path):
     from docx import Document
     from docx.oxml.ns import qn
     from docx.shared import Mm
@@ -287,13 +287,13 @@ def test_general_book_body_stops_above_both_floating_footer_rules(tmp_path):
     doc = Document(out)
     section = doc.sections[0]
     for footer in (section.first_page_footer, section.footer):
-        rule = next(
-            a
-            for a in footer._element.iter(qn("wp:anchor"))
-            if int(a.find(qn("wp:extent")).get("cx")) > section.page_width / 2
-        )
-        top = int(rule.find(f"{qn('wp:positionV')}/{qn('wp:posOffset')}").text)
-        assert section.page_height - section.bottom_margin + Mm(3) <= top
+        instructions = {e.text.strip() for e in footer._element.iter(qn("w:instrText"))}
+        assert {"PAGE", "NUMPAGES"} <= instructions
+        contacts = list(footer._element.iter(qn("wp:anchor")))
+        assert contacts
+        for anchor in contacts:
+            top = int(anchor.find(f"{qn('wp:positionV')}/{qn('wp:posOffset')}").text)
+            assert section.page_height - section.bottom_margin + Mm(3) <= top
 
     # A saved copy retains its original page setup. Apply clearance only to
     # the new output, never to the operator's file or a larger chosen margin.
@@ -319,6 +319,71 @@ def test_general_book_body_stops_above_both_floating_footer_rules(tmp_path):
     assert original.bottom_margin.twips == Mm(45).twips
     assert linked.bottom_margin == master_margin
     assert unlinked.bottom_margin.twips == Mm(25.4).twips
+
+
+def test_legacy_library_stationery_is_updated_in_the_new_copy_only(tmp_path):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    original = tmp_path / "legacy.docx"
+    doc = Document()
+    doc.add_paragraph("Custom body: {{ subject }}")
+    section = doc.sections[0]
+    section.different_first_page_header_footer = True
+    section.first_page_header.add_paragraph("الرقم: {{ ref }}")
+    for footer in (section.first_page_footer, section.footer):
+        footer.add_paragraph("info@gss-group.net {{ submitter_g }}")
+    doc.save(original)
+    before = original.read_bytes()
+    out = tmp_path / "printed.docx"
+    DocxEngine(TEMPLATES_DIR).fill_general_book_path(
+        original, {**_BASE_DATA, "ref": "1/5/141"}, out, sandboxed=True
+    )
+    assert original.read_bytes() == before
+    printed = Document(out)
+    assert printed.paragraphs[0].text == "Custom body: اختبار"
+    section = printed.sections[0]
+    assert "1/5/141" in section.first_page_header._element.xml
+    for footer in (section.first_page_footer, section.footer):
+        assert "gss-group.net" not in footer._element.xml
+        assert "info@protectsecurity.ae" in footer._element.xml
+        assert footer._element.xml.count("G-1234") == 1
+        for image in footer._element.iter(qn("a:blip")):
+            assert image.get(qn("r:embed")) in footer.part.related_parts
+
+
+def test_saved_letter_with_only_a_legacy_header_keeps_custom_art_and_footer(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from docx import Document
+    from docx.oxml.ns import qn
+    from docx.shared import Mm
+    from PIL import Image
+
+    from app.core import book_stationery
+
+    saved = tmp_path / "header.docx"
+    doc = Document()
+    section = doc.sections[0]
+    header = section.header
+    for color, width in (("red", 80), ("blue", 12)):
+        png = BytesIO()
+        Image.new("RGB", (80, 14), color).save(png, "PNG")
+        header.paragraphs[0].add_run().add_picture(png, width=Mm(width))
+    old_logo, custom = [p.sha1 for p in header.part.related_parts.values()]
+    monkeypatch.setattr(book_stationery, "_OLD_WORDMARK", old_logo)
+    section.footer.paragraphs[0].text = "Custom footer"
+    doc.save(saved)
+    out = tmp_path / "updated.docx"
+    DocxEngine(TEMPLATES_DIR).fill_general_book_path(saved, _BASE_DATA, out, sandboxed=True)
+    updated = Document(out).sections[0]
+    images = {
+        updated.header.part.related_parts[blip.get(qn("r:embed"))].sha1
+        for blip in updated.header._element.iter(qn("a:blip"))
+    }
+    assert old_logo not in images and custom in images
+    assert "PROTECT logo" in updated.header._element.xml
+    assert updated.footer.paragraphs[0].text == "Custom footer"
 
 
 def test_general_book_is_the_only_top_right_form_without_aztec() -> None:

@@ -78,22 +78,8 @@ _ARIAL = "Arial"
 _CALIBRI = "Calibri"  # HugeRTE editor default body font
 _TODAY_FMT = "%d/%m/%Y"
 
-# Forms whose page-1 letterhead logo owns the TOP-LEFT corner, so the Aztec ref
-# code is stamped TOP-RIGHT instead (verified collision-free + decodable by the
-# 2026-06-23 placement audit — scripts/aztec_collision_audit.py). Everyone else
-# gets top-left, the proven margin spot. These also carry a distinct first-page
-# header, which is why the code is written there (see stamp_aztec_code).
-_AZTEC_TOP_RIGHT: frozenset[str] = frozenset(
-    {
-        "Security Permit",
-        "Warning Form",
-        "Administrative Leave Form",
-        "Leave Permit Form",
-        "Inmate Conduct Violations",
-        "Vehicle Fines",
-        "Vehicle Accident Report",
-    }
-)
+# PROTECT occupies the top-left on forms as well as correspondence. The
+# following letters already carry their reference block at the top-right.
 _AZTEC_BOTTOM_RIGHT: frozenset[str] = frozenset(
     {"Resignation Letter", "Resignation Declaration", "Leave Undertaking"}
 )
@@ -105,7 +91,7 @@ def aztec_corner_for(template_id: str) -> str | None:
         return None
     if template_id in _AZTEC_BOTTOM_RIGHT:
         return "bottom-right"
-    return "top-right" if template_id in _AZTEC_TOP_RIGHT else "top-left"
+    return "top-right"
 
 
 def syncs_general_book_footer(template_id: str) -> bool:
@@ -1105,39 +1091,6 @@ def _pp_general_book(doc: Any, ctx: dict[str, Any]) -> None:
     _apply_manager_signing_block_keep_together(doc)
 
 
-def _pp_library_book(doc: Any, ctx: dict[str, Any]) -> None:
-    """Keep new copies of saved General Books clear of the floating footer rule."""
-    from docx.oxml.ns import qn
-    from docx.shared import Mm
-
-    _pp_general_book(doc, ctx)
-    # Older library copies predate the master template's 37 mm margin. Word
-    # paginates to the margin, ignoring the rule 33 mm from the bottom.
-    clearance = Mm(37)
-    # Word inherits each footer type separately when a new section omits it.
-    footers: dict[str, Any] = {}
-    for section in doc.sections:
-        for ref in section._sectPr.footerReference_lst:
-            footers[ref.get(qn("w:type"))] = doc.part.rels[ref.get(qn("r:id"))].target_part.element
-        height = section.page_height
-        if height is None or section.bottom_margin is None or section.bottom_margin >= clearance:
-            continue
-        for kind, footer in footers.items():
-            if kind == "first" and not section.different_first_page_header_footer:
-                continue
-            if kind == "even" and not doc.settings.odd_and_even_pages_header_footer:
-                continue
-            for anchor in footer.iter(qn("wp:anchor")):
-                if anchor.find(f".//{qn('a:srgbClr')}[@val='B92027']") is None:
-                    continue
-                offset = anchor.find(
-                    f"{qn('wp:positionV')}[@relativeFrom='page']/{qn('wp:posOffset')}"
-                )
-                if offset is not None and height - clearance < int(offset.text) < height:
-                    section.bottom_margin = clearance
-                    break
-
-
 def _apply_manager_signing_block_keep_together(doc: Any) -> None:
     """Rich General Book/Security Permit: keep the manager signature image,
     name, and title together as one visual block, using the
@@ -1469,6 +1422,10 @@ class DocxEngine:
         """Render an arbitrary docx through the General Book adapter +
         post-process — for library boilerplate templates (untrusted; render
         sandboxed). Raises FileNotFoundError if the file is gone."""
+        from functools import partial
+
+        from app.core.book_stationery import refresh_book_stationery
+
         if not Path(template_path).exists():
             raise FileNotFoundError(template_path)
         spec = self._REGISTRY["General Book"]
@@ -1478,7 +1435,11 @@ class DocxEngine:
             Path(template_path),
             prepared,
             Path(output_path),
-            post_process=_pp_library_book,
+            pre_process=partial(
+                refresh_book_stationery,
+                master_path=self.templates_dir / TEMPLATE_FILES["General Book"],
+            ),
+            post_process=_pp_general_book,
             strict=strict,
             sandboxed=sandboxed,
         )

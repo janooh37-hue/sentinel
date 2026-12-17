@@ -82,7 +82,11 @@ def test_report_continuation_footer_has_contacts_and_resolvable_images(tmp_path)
     section = Document(str(out)).sections[0]
     text = _all_text(section.footer)
     assert text == _all_text(section.first_page_footer)
-    assert "info@gss-group.net" in text and "G-2001" in text
+    assert "G-2001" in text
+    for footer in (section.first_page_footer, section.footer):
+        assert "info@protectsecurity.ae" in {
+            node.get("descr") for node in footer._element.iter(qn("wp:docPr"))
+        }
     _assert_footer_relationships(out)
 
 

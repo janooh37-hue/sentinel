@@ -137,7 +137,10 @@ def test_only_the_legacy_builtin_is_refreshed_and_prints_current_stationery(tmp_
     assert "*GSSG+17/12/2026+1/5/141*" in header
     for footer in (section.first_page_footer, section.footer):
         text = "".join(t.text or "" for t in footer._element.iter(qn("w:t")))
-        assert "info@gss-group.net" in text and text.count("G-1234") == 1
+        assert text.count("G-1234") == 1
+        assert "info@protectsecurity.ae" in {
+            node.get("descr") for node in footer._element.iter(qn("wp:docPr"))
+        }
 
     doc = Document(str(base))
     doc.add_paragraph("تعديل")
