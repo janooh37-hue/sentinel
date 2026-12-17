@@ -27,6 +27,8 @@ from app.db.models import (
 )
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
+from app.services import employee_id_change_service
+from app.services.auth_service import set_user_employee_link
 
 
 def _make_user(db: Session, *, role: str, email: str, capabilities: tuple[str, ...] = ()) -> User:
@@ -112,6 +114,7 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
     assert checked_out["checkout_fuel_level"] == "full"
     assert checked_out["fuel_level"] is None
     assert checked_out["checked_out_by_actor"] == "fleet-editor@test.ae"
+    assert checked_out["checkout_recorder"] is None
     assert checked_out["returned_at"] is None
     assert checked_out["distance_km"] is None
 
@@ -221,6 +224,52 @@ def test_checkout_return_roundtrip_audit_and_odometer_independence(api_db: Sessi
 
     # 7. Monthly mileage register remains strictly separate.
     assert api_db.scalars(select(VehicleOdometerReading)).all() == []
+
+
+def test_recorder_is_the_operator_at_save_not_the_driver_or_a_later_link(api_db: Session) -> None:
+    vehicle, driver = _seed_vehicle_and_employee(api_db)
+    clerk = _make_user(api_db, role="admin", email="desk@test.ae")
+    receiver = _make_user(api_db, role="admin", email="returns@test.ae")
+    for number, name in (("G3664", "Desk Clerk"), ("G1288", "Return Clerk")):
+        api_db.add(Employee(id=number, name_en=name, doj=date(2024, 1, 1)))
+    api_db.commit()
+    clerk.employee_id = "G3664"
+    receiver.employee_id = "G1288"
+    api_db.commit()
+    client = _client_for(api_db, clerk)
+    now = datetime.now(UTC)
+    checkout = client.post(
+        "/api/v1/vehicles/movements/checkout",
+        json={
+            "vehicle_id": vehicle.id,
+            "employee_id": driver.id,
+            "checked_out_at": (now - timedelta(hours=4)).isoformat(),
+            "checkout_odometer_km": 5000,
+            "checkout_fuel_level": "full",
+        },
+    )
+    assert checkout.status_code == 201, checkout.text
+    assert checkout.json()["checkout_recorder"]["id"] == "G3664"
+    path = f"/api/v1/vehicles/movements/{checkout.json()['id']}"
+    set_user_employee_link(api_db, clerk.id, employee_id=None)
+    returned = _client_for(api_db, receiver).post(
+        f"{path}/return",
+        json={
+            "returned_at": (now - timedelta(hours=1)).isoformat(),
+            "return_odometer_km": 5060,
+            "fuel_level": "full",
+            "cleanliness": "clean",
+            "condition_status": "no_damage",
+        },
+    )
+    assert returned.status_code == 200, returned.text
+    detail = client.get(path).json()
+    assert detail["employee_id"] == driver.id
+    assert detail["checkout_recorder"] == {"id": "G3664", "name_en": "Desk Clerk", "name_ar": None}
+    assert detail["return_recorder"] == {"id": "G1288", "name_en": "Return Clerk", "name_ar": None}
+
+    employee_id_change_service.change(api_db, receiver, "G3664", "G3665", "Correct number")
+    assert client.get(path).json()["checkout_recorder"]["id"] == "G3665"
 
 
 def test_movement_permissions(api_db: Session) -> None:

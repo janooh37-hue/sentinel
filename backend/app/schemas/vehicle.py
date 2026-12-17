@@ -663,6 +663,7 @@ class VehicleMovementRead(ORMBase):
     checkout_fuel_level: VehicleFuelLevel | None = None
     checkout_notes: str | None = None
     checked_out_by_actor: str | None = None
+    checkout_recorder: VehicleEmployeeItem | None = None
     returned_at: datetime | None = None
     return_odometer_km: int | None = None
     distance_km: int | None = None
@@ -674,6 +675,7 @@ class VehicleMovementRead(ORMBase):
     accident_id: int | None = None
     return_notes: str | None = None
     returned_by_actor: str | None = None
+    return_recorder: VehicleEmployeeItem | None = None
     created_at: datetime
     updated_at: datetime | None = None
     vehicle_plate_label: str = ""

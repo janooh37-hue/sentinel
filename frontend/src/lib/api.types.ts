@@ -23096,6 +23096,7 @@ export interface components {
             checkout_notes?: string | null;
             /** Checked Out By Actor */
             checked_out_by_actor?: string | null;
+            checkout_recorder?: components["schemas"]["VehicleEmployeeItem"] | null;
             /** Returned At */
             returned_at?: string | null;
             /** Return Odometer Km */
@@ -23118,6 +23119,7 @@ export interface components {
             return_notes?: string | null;
             /** Returned By Actor */
             returned_by_actor?: string | null;
+            return_recorder?: components["schemas"]["VehicleEmployeeItem"] | null;
             /**
              * Created At
              * Format: date-time

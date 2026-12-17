@@ -87171,6 +87171,16 @@
             ],
             "title": "Checked Out By Actor"
           },
+          "checkout_recorder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VehicleEmployeeItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "returned_at": {
             "anyOf": [
               {
@@ -87317,6 +87327,16 @@
               }
             ],
             "title": "Returned By Actor"
+          },
+          "return_recorder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VehicleEmployeeItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "type": "string",

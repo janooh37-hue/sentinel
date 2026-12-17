@@ -18,8 +18,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { api } from '@/lib/api'
-import type { VehicleFileRead, VehicleMovementRead } from '@/lib/api'
-import { localized } from '@/lib/language'
+import type { VehicleEmployeeItem, VehicleFileRead, VehicleMovementRead } from '@/lib/api'
+import { isArabic, localized } from '@/lib/language'
+import { parseUtcMs } from '@/lib/time'
 
 import {
   EMPTY_VALUE,
@@ -51,6 +52,42 @@ interface Props {
   onStartReturn?: (movement: VehicleMovementRead) => void
   onStartAccidentReport?: (movement: VehicleMovementRead) => void
   onViewAccident?: (accidentId: number) => void
+}
+
+const recorderClock = (locale: string) => new Intl.DateTimeFormat(locale, {
+  hour: 'numeric', minute: '2-digit', hourCycle: 'h12', numberingSystem: 'latn', timeZone: 'Asia/Dubai',
+})
+const clocks = { ar: recorderClock('ar-AE'), en: recorderClock('en-US') }
+
+function RecordedBy({ recorder, savedAt, resolved }: {
+  recorder?: VehicleEmployeeItem | null
+  savedAt?: string | null
+  resolved: boolean
+}): React.JSX.Element | null {
+  const { t, i18n } = useTranslation()
+  if (!recorder && !resolved) return null
+  const clock = isArabic(i18n.language) ? clocks.ar : clocks.en
+  return (
+    <div className="col-span-full">
+      <dt className="text-muted-foreground">{t('vehicles.movements.recordedBy')}</dt>
+      <dd className="mt-1 border-s-2 border-primary/40 ps-2.5 text-foreground">
+        <span className="flex flex-wrap items-baseline gap-x-1.5">
+          {recorder ? (
+            <bdi dir="ltr" className="font-mono font-semibold">{recorder.id}</bdi>
+          ) : (
+            <span>{t('vehicles.movements.recorderUnavailable')}</span>
+          )}{' '}
+          {savedAt && (
+            <span className="whitespace-nowrap text-muted-foreground">
+              {recorder && t('vehicles.movements.recordedAt')}{' '}
+              <time dateTime={savedAt} className="tabular-nums"><bdi>{clock.format(parseUtcMs(savedAt))}</bdi></time>
+            </span>
+          )}
+        </span>
+        {recorder && <bdi>{localized(recorder.name_ar, recorder.name_en, i18n.language)}</bdi>}
+      </dd>
+    </div>
+  )
 }
 
 function Employee({ trip }: { trip: VehicleMovementRead }): React.JSX.Element {
@@ -422,14 +459,11 @@ export function MovementDetailDialog({
                   )}
                 </dd>
               </div>
-              {liveMovement.checked_out_by_actor && (
-                <div className="col-span-full">
-                  <dt className="text-muted-foreground">{t('vehicles.movements.recordedBy')}</dt>
-                  <dd className="mt-0.5 font-mono text-foreground">
-                    <bdi dir="ltr">{liveMovement.checked_out_by_actor}</bdi>
-                  </dd>
-                </div>
-              )}
+              <RecordedBy
+                recorder={liveMovement.checkout_recorder}
+                savedAt={liveMovement.created_at}
+                resolved={detailQuery.isSuccess && detailQuery.isFetchedAfterMount}
+              />
               {liveMovement.checkout_notes && (
                 <div className="col-span-full border-t border-hairline pt-3">
                   <dt className="text-muted-foreground">{t('vehicles.movements.checkoutNoteLabel')}</dt>
@@ -486,14 +520,11 @@ export function MovementDetailDialog({
                     </dd>
                   </div>
                 </div>
-                {liveMovement.returned_by_actor && (
-                  <div>
-                    <dt className="text-muted-foreground">{t('vehicles.movements.recordedBy')}</dt>
-                    <dd className="mt-0.5 font-mono text-foreground">
-                      <bdi dir="ltr">{liveMovement.returned_by_actor}</bdi>
-                    </dd>
-                  </div>
-                )}
+                <RecordedBy
+                  recorder={liveMovement.return_recorder}
+                  savedAt={liveMovement.updated_at}
+                  resolved={detailQuery.isSuccess && detailQuery.isFetchedAfterMount}
+                />
               </dl>
             </section>
           )}
