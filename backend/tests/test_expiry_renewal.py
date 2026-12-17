@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pymupdf
 import pytest
@@ -124,6 +124,31 @@ def test_passport_number_review_rechecks_identity_and_concurrent_corrections(bat
     assert employee.passport_no == "CORRECTED"
     assert employee.passport_expiry == old
     assert not vault_service.list_tree(employee.id).folders["passport"]
+
+
+@pytest.mark.parametrize("correction", ["uae_id_no", "dob"])
+def test_identity_correction_requires_fresh_review(batch, api_db, correction):
+    client, employee, _ = batch
+    old = employee.uae_id_expiry
+    data = dict(employee_id=employee.id, kind="uae_id", previous=old.isoformat())
+    files = scan("Resident Identity Card 784-1990-1234567-1\nDate of Birth: 01/01/1990")
+    review = client.post("/api/v1/expiry/review", data=data, files=files)
+    assert review.status_code == 200
+    if correction == "uae_id_no":
+        employee.uae_id_no = "784199012345672"
+    else:
+        employee.dob = date(1991, 1, 1)
+    api_db.commit()
+    data.update(
+        digest=review.json()["digest"],
+        expiry=(organization_today() + timedelta(days=365)).isoformat(),
+    )
+    result = client.post("/api/v1/expiry/renew", data=data, files=files)
+    assert result.status_code == 409
+    assert result.json()["error"]["code"] == "RENEWAL_CHANGED"
+    api_db.refresh(employee)
+    assert employee.uae_id_expiry == old
+    assert not vault_service.list_tree(employee.id).folders["uae_id"]
 
 
 def test_reject_mismatch_and_stale_or_invalid_dates(batch, api_db):

@@ -45,10 +45,10 @@ def _fingerprint(
 
 
 def _review_digest(fingerprint: str, employee: Employee, kind: DocType) -> str:
-    # A number-only correction after review must not be overwritten by this renewal.
-    if kind == "passport":
-        return hashlib.sha256(f"{fingerprint}:{employee.passport_no or ''}".encode()).hexdigest()
-    return fingerprint
+    # Bind the identity checked at review, not unrelated edits or the other document.
+    number = employee.passport_no if kind == "passport" else employee.uae_id_no
+    identity = f"{employee.created_at}:{employee.dob}:{number or ''}"
+    return hashlib.sha256(f"{fingerprint}:{identity}".encode()).hexdigest()
 
 
 def _check_passport_owner(db: Session, employee_id: str, number: str) -> None:
