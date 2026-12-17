@@ -82,7 +82,8 @@ def _fit_footer(doc: Any, section: Any, ref: Any, master: Any) -> Any:
     return section._sectPr.add_footerReference(ref.type_, rid)
 
 
-_OLD_CONTACT = re.compile(r"(?:info@|www\.)gss-group\.net|\{\{\s*submitter_g\s*\}\}")
+_SUBMITTER = re.compile(r"\{\{\s*submitter_g\s*\}\}")
+_OLD_CONTACT = re.compile(r"(?i:(?:info@|www\.)gss-group\.net)|" + _SUBMITTER.pattern)
 
 
 def _has_footer_content(block: Any) -> bool:
@@ -110,7 +111,7 @@ def _strip_old_footer(part: Any) -> None:
         row
         for table in root.findall(qn("w:tbl"))
         for row in table.findall(qn("w:tr"))
-        if "gss-group.net" in "".join(t.text or "" for t in row.iter(qn("w:t")))
+        if "gss-group.net" in "".join(t.text or "" for t in row.iter(qn("w:t"))).lower()
     }
     for paragraph in list(root.iter(qn("w:p"))):
         for run in paragraph.findall(qn("w:r")):
@@ -207,7 +208,7 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
                     protected_footers[kind] = ref
                     continue
                 text = "".join(t.text or "" for t in part.element.iter(qn("w:t")))
-                if "gss-group.net" not in text or "{{ submitter_g }}" not in text:
+                if "gss-group.net" not in text.lower() or not _SUBMITTER.search(text):
                     continue
             if master is None:
                 master = Document(str(master_path)).sections[0]

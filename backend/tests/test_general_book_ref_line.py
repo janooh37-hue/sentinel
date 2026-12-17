@@ -321,7 +321,8 @@ def test_general_book_body_stops_above_contacts_and_has_live_page_numbers(tmp_pa
     assert unlinked.bottom_margin.twips == Mm(25.4).twips
 
 
-def test_legacy_library_stationery_is_updated_in_the_new_copy_only(tmp_path):
+@pytest.mark.parametrize("token", ["{{ submitter_g }}", "{{submitter_g}}", "{{  submitter_g  }}"])
+def test_legacy_library_stationery_is_updated_in_the_new_copy_only(tmp_path, token):
     from io import BytesIO
 
     from docx import Document
@@ -337,7 +338,7 @@ def test_legacy_library_stationery_is_updated_in_the_new_copy_only(tmp_path):
     section.first_page_header.add_paragraph("الرقم: {{ ref }}")
     for footer in (section.first_page_footer, section.footer):
         line = footer.add_paragraph("info@gss-")
-        line.add_run("group.net {{ submitter_g }}")
+        line.add_run(f"group.net {token}")
         line.add_run("Approval 8472").bold = True
         footer.add_paragraph("موافقة الإدارة")
         table = footer.add_table(rows=1, cols=2, width=Mm(80))
