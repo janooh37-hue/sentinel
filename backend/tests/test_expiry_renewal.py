@@ -126,6 +126,35 @@ def test_passport_number_review_rechecks_identity_and_concurrent_corrections(bat
     assert not vault_service.list_tree(employee.id).folders["passport"]
 
 
+@pytest.mark.parametrize("stored", [None, "784199012345671"])
+def test_emirates_id_owner_checked_again_before_filing(batch, api_db, stored):
+    client, employee, _ = batch
+    employee.uae_id_no = stored
+    api_db.commit()
+    old = employee.uae_id_expiry
+    data = dict(employee_id=employee.id, kind="uae_id", previous=old.isoformat())
+    files = scan("Resident Identity Card 784-1990-1234567-1")
+    review = client.post("/api/v1/expiry/review", data=data, files=files)
+    assert review.status_code == 200
+    api_db.add(
+        Employee(id="G2345", name_en="Other", status="Active", uae_id_no="784-1990-1234567-1")
+    )
+    api_db.commit()
+    confirm = dict(
+        **data,
+        digest=review.json()["digest"],
+        expiry=(organization_today() + timedelta(days=365)).isoformat(),
+    )
+    result = client.post("/api/v1/expiry/renew", data=confirm, files=files)
+    assert result.status_code == 422
+    assert result.json()["error"]["code"] == "RENEWAL_IDENTITY"
+    api_db.refresh(employee)
+    assert employee.uae_id_expiry == old
+    assert not vault_service.list_tree(employee.id).folders["uae_id"]
+    repeated = client.post("/api/v1/expiry/review", data=data, files=files)
+    assert repeated.json()["error"]["code"] == "RENEWAL_IDENTITY"
+
+
 @pytest.mark.parametrize("correction", ["uae_id_no", "dob"])
 def test_identity_correction_requires_fresh_review(batch, api_db, correction):
     client, employee, _ = batch

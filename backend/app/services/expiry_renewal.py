@@ -15,6 +15,7 @@ from app.core.clock import organization_today
 from app.core.constants import ALLOWED_DOC_EXTS
 from app.core.extraction.ocr import InvalidImageError
 from app.core.extraction.types import DocType as ScanType
+from app.core.extraction.types import Extraction
 from app.core.uploads import has_signature
 from app.db.models import Employee
 from app.db.repos._locking import begin_immediate_if_idle
@@ -44,10 +45,10 @@ def _fingerprint(
     return digest.hexdigest()
 
 
-def _review_digest(fingerprint: str, employee: Employee, kind: DocType) -> str:
+def _review_digest(fingerprint: str, employee: Employee, kind: DocType, scanned_id: str) -> str:
     # Bind the identity checked at review, not unrelated edits or the other document.
     number = employee.passport_no if kind == "passport" else employee.uae_id_no
-    identity = f"{employee.created_at}:{employee.dob}:{number or ''}"
+    identity = f"{employee.created_at}:{employee.dob}:{number or ''}:{scanned_id}"
     return hashlib.sha256(f"{fingerprint}:{identity}".encode()).hexdigest()
 
 
@@ -59,6 +60,28 @@ def _check_passport_owner(db: Session, employee_id: str, number: str) -> None:
     )
     if owner is not None:
         raise ValidationFailedError("RENEWAL_IDENTITY", "Number belongs to another employee.")
+
+
+def _id_digits(number: str | None) -> str:
+    return (number or "").replace("-", "").replace(" ", "")
+
+
+def _check_id_owner(db: Session, employee_id: str, number: str) -> None:
+    if not number:
+        return
+    stored = func.replace(func.replace(Employee.uae_id_no, "-", ""), " ", "")
+    owner = db.scalar(select(Employee.id).where(Employee.id != employee_id, stored == number))
+    if owner is not None:
+        raise ValidationFailedError("RENEWAL_IDENTITY", "Number belongs to another employee.")
+
+
+def _extract(data: bytes) -> Extraction:
+    try:
+        read = read_document(data)
+    except InvalidImageError as exc:
+        raise ValidationFailedError("RENEWAL_FILE", "Unreadable document.") from exc
+    # The G-number selects the employee. Never let a fuzzy OCR name redirect a file.
+    return run_pipeline(ocr_text=read.text, employees=[]).extraction
 
 
 def _target(db: Session, employee_id: str, kind: DocType, previous: date, today: date) -> Employee:
@@ -79,12 +102,7 @@ def review(
     digest = _fingerprint(employee_id, kind, previous, filename, data)
     today = organization_today()
     employee = _target(db, employee_id, kind, previous, today)
-    try:
-        read = read_document(data)
-    except InvalidImageError as exc:
-        raise ValidationFailedError("RENEWAL_FILE", "Unreadable document.") from exc
-    # The G-number selects the employee. Never let a fuzzy OCR name redirect a file.
-    scan = run_pipeline(ocr_text=read.text, employees=[]).extraction
+    scan = _extract(data)
     expected = ScanType.PASSPORT if kind == "passport" else ScanType.EMIRATES_ID
     if scan.doc_type not in (expected, ScanType.UNKNOWN):
         raise ValidationFailedError("RENEWAL_KIND", "The scan does not match the folder type.")
@@ -93,29 +111,26 @@ def review(
     if dob and employee.dob and dob.value != employee.dob.isoformat():
         raise ValidationFailedError("RENEWAL_IDENTITY", "Date of birth does not match.")
     passport_no = None
+    scanned_id = ""
     if number and number.value and kind == "passport":
         _check_passport_owner(db, employee_id, number.value)
         if number.confidence >= MRZ_AUTOWRITE_CONFIDENCE:
             passport_no = number.value
-    elif number and number.value:
-        if (
-            employee.uae_id_no
-            and number.value.replace("-", "") != employee.uae_id_no.replace("-", "").strip()
-        ):
+    elif kind == "uae_id":
+        stored_id = _id_digits(employee.uae_id_no)
+        scanned_id = _id_digits(number.value if number else None)
+        if stored_id and scanned_id and stored_id != scanned_id:
             raise ValidationFailedError("RENEWAL_IDENTITY", "Emirates ID does not match.")
-        if db.scalar(
-            select(Employee.id).where(
-                Employee.id != employee_id, Employee.uae_id_no == number.value
-            )
-        ):
-            raise ValidationFailedError("RENEWAL_IDENTITY", "Number belongs to another employee.")
+        _check_id_owner(db, employee_id, stored_id or scanned_id)
+        if stored_id:
+            scanned_id = ""
     field = scan.field("expiry")
     expiry = date.fromisoformat(field.value) if field and field.confidence >= 0.9 else None
     return ExpiryReview(
         expiry=expiry,
         passport_no=passport_no,
         today=today,
-        digest=_review_digest(digest, employee, kind),
+        digest=_review_digest(digest, employee, kind, scanned_id),
     )
 
 
@@ -132,13 +147,20 @@ def renew(
     passport_no: str | None,
 ) -> VaultEntry:
     fingerprint = _fingerprint(employee_id, kind, previous, filename, data)
+    scanned_id = ""
+    if kind == "uae_id":
+        # Only a missing record number needs another read. Do not send the ID to the browser.
+        target = _target(db, employee_id, kind, previous, organization_today())
+        if not _id_digits(target.uae_id_no):
+            field = _extract(data).field("uae_id_no")
+            scanned_id = _id_digits(field.value if field else None)
     # Serialize with G-number corrections and other renewals, never with OCR.
     begin_immediate_if_idle(db)
     entry = None
     try:
         today = organization_today()
         employee = _target(db, employee_id, kind, previous, today)
-        if digest != _review_digest(fingerprint, employee, kind):
+        if digest != _review_digest(fingerprint, employee, kind, scanned_id):
             raise ConflictError("RENEWAL_CHANGED", "Review the changed file or record again.")
         if expiry <= today:
             raise ValidationFailedError("RENEWAL_DATE", "A future expiry date is required.")
@@ -157,6 +179,7 @@ def renew(
                 raise ValidationFailedError(
                     "RENEWAL_KIND", "Unexpected passport number for Emirates ID."
                 )
+            _check_id_owner(db, employee_id, _id_digits(employee.uae_id_no) or scanned_id)
             employee.uae_id_expiry = expiry
         db.flush()
         entry = vault_service.save_upload(employee_id, kind, filename, data)
