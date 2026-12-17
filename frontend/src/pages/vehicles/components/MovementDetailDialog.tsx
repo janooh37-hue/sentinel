@@ -8,11 +8,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, ExternalLink, FileCheck2, FileWarning } from 'lucide-react'
+import { AlertCircle, ExternalLink, FileCheck2, FileWarning, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
-import { DialogBody, DialogFooter, DialogShell } from '@/components/forms/DialogShell'
+import { DialogBody, DialogFooter } from '@/components/forms/DialogShell'
+import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
@@ -35,6 +36,7 @@ import {
   type QueuedDamagePhoto,
 } from '../vehicleUtils'
 import { DamagePhotoUploader } from './DamagePhotoUploader'
+import { TimeOut } from './MovementActions'
 import { PlateChip } from './PlateChip'
 import { VehicleInspectionDiagram } from './VehicleInspectionDiagram'
 import { VehicleStatusBadge } from './VehicleStatusBadge'
@@ -42,7 +44,8 @@ import { VehicleStatusBadge } from './VehicleStatusBadge'
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
-  movement: VehicleMovementRead
+  /** Plate lookup has only the active movement ID, independent of the filtered register. */
+  movement: VehicleMovementRead | number
   canEdit?: boolean
   onStartReturn?: (movement: VehicleMovementRead) => void
   onStartAccidentReport?: (movement: VehicleMovementRead) => void
@@ -62,17 +65,30 @@ export function MovementDetailDialog({
   const lang = i18n.language
   const queryClient = useQueryClient()
 
+  const movementId = typeof movement === 'number' ? movement : movement.id
+  const wasOut = typeof movement === 'number' || movement.status === 'out'
   const detailQuery = useQuery({
-    queryKey: VEHICLE_QUERY_KEYS.movement(movement.id),
-    queryFn: () => api.getVehicleMovement(movement.id),
+    queryKey: VEHICLE_QUERY_KEYS.movement(movementId),
+    queryFn: () => api.getVehicleMovement(movementId),
     enabled: open,
-    initialData: movement,
+    initialData: typeof movement === 'number' ? undefined : movement,
     initialDataUpdatedAt: 0,
     staleTime: 0,
     retry: false,
+    refetchInterval: (query) => query.state.data?.status === 'out' && !query.state.error ? 15_000 : false,
   })
-  const liveMovement =
-    detailQuery.data && detailQuery.data.id === movement.id ? detailQuery.data : movement
+  const liveMovement = detailQuery.data?.id === movementId ? detailQuery.data : undefined
+  const returnedVehicleId = wasOut && liveMovement?.status === 'returned' ? liveMovement.vehicle_id : null
+  useEffect(() => {
+    if (returnedVehicleId == null) return
+    // Another operator completed the return. Refresh the lists without refetching this record again.
+    for (const queryKey of [
+      VEHICLE_QUERY_KEYS.list, VEHICLE_QUERY_KEYS.summary,
+      VEHICLE_QUERY_KEYS.movements(), VEHICLE_QUERY_KEYS.detail(returnedVehicleId),
+    ]) {
+      void queryClient.invalidateQueries({ queryKey })
+    }
+  }, [queryClient, returnedVehicleId])
 
   const [queuedPhotos, setQueuedPhotos] = useState<QueuedDamagePhoto[]>([])
   const [uploadingPhotos, setUploadingPhotos] = useState(false)
@@ -87,6 +103,43 @@ export function MovementDetailDialog({
       }
     }
   }, [])
+
+  const renderSheet = (content: React.ReactNode) => (
+    <Sheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && uploadingPhotos) return
+        onOpenChange(nextOpen)
+      }}
+    >
+      <SheetContent aria-describedby={undefined} className="w-full md:max-w-xl">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 pb-2 pt-[calc(var(--safe-top)+0.5rem)]">
+          <SheetTitle className="text-lg font-semibold text-primary-text">
+            {t('vehicles.movements.detailTitle')}
+          </SheetTitle>
+          <SheetClose asChild>
+            <Button type="button" variant="ghost" size="icon" className="size-11" disabled={uploadingPhotos} aria-label={t('common.close')}>
+              <X className="size-5" aria-hidden />
+            </Button>
+          </SheetClose>
+        </header>
+        {content}
+      </SheetContent>
+    </Sheet>
+  )
+  const loadError = detailQuery.isError && (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      {t('common.loadError')}
+      <Button type="button" variant="secondary" size="sm" onClick={() => void detailQuery.refetch()}>
+        {t('common.retry')}
+      </Button>
+    </div>
+  )
+  if (!liveMovement || (detailQuery.isError && liveMovement.status === 'out')) {
+    return renderSheet(
+      <DialogBody>{loadError || <p role="status">{t('common.loading')}</p>}</DialogBody>,
+    )
+  }
 
   const driverName = employeeLabel(liveMovement, lang, liveMovement.employee_id)
   const isReturned = liveMovement.status === 'returned'
@@ -171,19 +224,10 @@ export function MovementDetailDialog({
     }
   }
 
-  return (
-    <DialogShell
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && uploadingPhotos) return
-        onOpenChange(nextOpen)
-      }}
-      title={t('vehicles.movements.detailTitle')}
-      description={t('vehicles.movements.detailDesc')}
-      size="lg"
-      busy={uploadingPhotos}
-    >
-      <DialogBody>
+  return renderSheet(
+    <>
+      <DialogBody className="[overflow-wrap:anywhere]">
+        {loadError}
         {/* Header identity card */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-raised p-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -200,16 +244,21 @@ export function MovementDetailDialog({
               </p>
             </div>
           </div>
-          <VehicleStatusBadge family="movement" status={liveMovement.status} />
+          <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end sm:gap-1">
+            <span role="status">
+              <VehicleStatusBadge family="movement" status={liveMovement.status} />
+            </span>
+            {!isReturned && <TimeOut since={liveMovement.checked_out_at} />}
+          </div>
         </div>
 
         {/* Check-out & Return telemetry */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <section className="rounded-xl border border-border bg-surface p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground rtl:tracking-normal">
+        <div className={isReturned ? 'grid gap-3 sm:grid-cols-2' : ''}>
+          <section className={isReturned ? 'rounded-xl border border-border bg-surface p-3' : 'py-1'}>
+            <h3 className="mb-3 text-sm font-semibold text-primary-text">
               {t('vehicles.movements.checkoutSection')}
             </h3>
-            <dl className="flex flex-col gap-2 text-xs">
+            <dl className={isReturned ? 'flex flex-col gap-2 text-xs' : 'grid gap-4 text-sm sm:grid-cols-2'}>
               <div>
                 <dt className="text-muted-foreground">{t('vehicles.movements.checkedOutAt')}</dt>
                 <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
@@ -250,7 +299,7 @@ export function MovementDetailDialog({
                 </div>
               )}
               {liveMovement.checkout_notes && (
-                <div>
+                <div className="col-span-full border-t border-hairline pt-3">
                   <dt className="text-muted-foreground">{t('vehicles.movements.checkoutNoteLabel')}</dt>
                   <dd className="mt-0.5 whitespace-pre-wrap text-foreground" dir="auto">
                     {liveMovement.checkout_notes}
@@ -260,11 +309,11 @@ export function MovementDetailDialog({
             </dl>
           </section>
 
-          <section className="rounded-xl border border-border bg-surface p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground rtl:tracking-normal">
-              {t('vehicles.movements.returnSection')}
-            </h3>
-            {isReturned ? (
+          {isReturned && (
+            <section className="rounded-xl border border-border bg-surface p-3">
+              <h3 className="mb-3 text-sm font-semibold text-primary-text">
+                {t('vehicles.movements.returnSection')}
+              </h3>
               <dl className="flex flex-col gap-2 text-xs">
                 <div>
                   <dt className="text-muted-foreground">{t('vehicles.movements.returnedAt')}</dt>
@@ -313,12 +362,8 @@ export function MovementDetailDialog({
                   </div>
                 )}
               </dl>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {t('vehicles.movements.stillCheckedOut')}
-              </p>
-            )}
-          </section>
+            </section>
+          )}
         </div>
 
         {/* Return assessment & read-only inspection diagram */}
@@ -535,6 +580,7 @@ export function MovementDetailDialog({
         {!isReturned && canEdit && !liveMovement.vehicle_archived && onStartReturn && (
           <Button
             type="button"
+            disabled={!detailQuery.isFetchedAfterMount || detailQuery.isFetching}
             onClick={() => {
               onOpenChange(false)
               onStartReturn(liveMovement)
@@ -543,15 +589,7 @@ export function MovementDetailDialog({
             {t('vehicles.movements.recordReturn')}
           </Button>
         )}
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={uploadingPhotos}
-          onClick={() => onOpenChange(false)}
-        >
-          {t('common.close')}
-        </Button>
       </DialogFooter>
-    </DialogShell>
+    </>,
   )
 }

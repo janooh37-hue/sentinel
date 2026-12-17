@@ -5,7 +5,7 @@
  * entire active fleet (including vehicles with no prior movement history) and
  * surfaces one explicit state-directed action per matching vehicle:
  * - Available → Check out
- * - Checked out → Record return
+ * - Checked out → Preview the movement or go directly to Record return
  *
  * Safety & accessibility invariants:
  * - Typing never mutates or opens a dialog automatically.
@@ -17,7 +17,7 @@
  */
 
 import { useId, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, RotateCcw, Search, X } from 'lucide-react'
+import { ArrowUpRight, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -32,7 +32,9 @@ import {
   formatCount,
   matchFleetVehiclesByPlate,
   plateLabel,
+  previewMovementRow,
 } from '../vehicleUtils'
+import { MovementActions, TimeOut } from './MovementActions'
 import { PlateChip } from './PlateChip'
 import { SERVICE_LIFT } from './serviceStyles'
 import { VehicleStatusBadge } from './VehicleStatusBadge'
@@ -48,6 +50,7 @@ interface Props {
   onRetry: () => void
   onStartCheckout: (vehicle: VehicleListItem) => void
   onStartReturn: (vehicle: VehicleListItem) => void
+  onInspect: (movementId: number) => void
 }
 
 export function QuickHandoverCounter({
@@ -61,6 +64,7 @@ export function QuickHandoverCounter({
   onRetry,
   onStartCheckout,
   onStartReturn,
+  onInspect,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
@@ -102,10 +106,12 @@ export function QuickHandoverCounter({
     if (matches.length === 0) return
 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const buttons = Array.from(resultsRef.current?.querySelectorAll('button') ?? [])
+      // Arrows move between vehicles; Tab reaches Details without changing the fast path.
+      const buttons = Array.from(resultsRef.current?.querySelectorAll<HTMLButtonElement>('[data-handover]') ?? [])
       if (!buttons.length) return
       event.preventDefault()
-      const index = buttons.findIndex((button) => button === event.target)
+      const row = (event.target as HTMLElement).closest('li')
+      const index = row ? buttons.findIndex((button) => row.contains(button)) : -1
       const step = event.key === 'ArrowDown' ? 1 : -1
       const next = index < 0 ? (step === 1 ? 0 : buttons.length - 1) : (index + step + buttons.length) % buttons.length
       buttons[next]?.focus()
@@ -265,14 +271,17 @@ export function QuickHandoverCounter({
                           vehicle.active_movement_employee_id,
                         )
                       : null
-                  const actionLabel = isOut
-                    ? t('vehicles.movements.recordReturn')
-                    : t('vehicles.movements.checkOut')
+                  const movementId = isOut ? vehicle.active_movement_id : null
+                  const actionLabel = t(isOut ? 'vehicles.movements.recordReturn' : 'vehicles.movements.checkOut')
 
                   return (
                     <li
                       key={vehicle.id}
-                      className="flex flex-col gap-2 rounded-lg border border-border bg-surface-raised px-3 py-2.5 transition-colors hover:border-border-strong focus-within:border-primary focus-within:bg-primary-soft/60 sm:flex-row sm:items-center sm:justify-between motion-reduce:transition-none"
+                      onClick={movementId != null ? previewMovementRow : undefined}
+                      className={cn(
+                        'flex flex-col gap-2 rounded-lg border border-border bg-surface-raised px-3 py-2.5 transition-colors focus-within:border-primary focus-within:bg-primary-soft/60 md:flex-row md:items-center md:justify-between motion-reduce:transition-none',
+                        movementId != null && 'cursor-pointer hover:border-border-strong hover:bg-surface-tinted',
+                      )}
                     >
                       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                         <PlateChip plate={fullPlate} size="sm" />
@@ -295,6 +304,9 @@ export function QuickHandoverCounter({
                               </bdi>
                             </p>
                           )}
+                          {isOut && vehicle.active_movement_checked_out_at && (
+                            <TimeOut since={vehicle.active_movement_checked_out_at} />
+                          )}
                         </div>
                       </div>
 
@@ -303,23 +315,25 @@ export function QuickHandoverCounter({
                           family="availability"
                           status={isOut ? 'out' : 'available'}
                         />
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="min-w-[8.5rem] pointer-coarse:min-h-[44px]"
-                          aria-label={`${actionLabel} · ${fullPlate}`}
-                          onClick={() => triggerVehicleAction(vehicle)}
-                        >
-                          {isOut ? (
-                            <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                          ) : (
-                            <ArrowUpRight
-                              className="h-3.5 w-3.5 shrink-0 rtl:-scale-x-100"
-                              aria-hidden
-                            />
-                          )}
-                          {actionLabel}
-                        </Button>
+                        {movementId != null ? (
+                          <MovementActions
+                            plate={fullPlate}
+                            onInspect={() => onInspect(movementId)}
+                            onReturn={() => onStartReturn(vehicle)}
+                          />
+                        ) : (
+                          <Button
+                            type="button"
+                            data-handover
+                            size="sm"
+                            className="min-w-[8.5rem] pointer-coarse:min-h-11"
+                            aria-label={`${actionLabel} · ${fullPlate}`}
+                            onClick={() => triggerVehicleAction(vehicle)}
+                          >
+                            {!isOut && <ArrowUpRight className="h-3.5 w-3.5 shrink-0 rtl:-scale-x-100" aria-hidden />}
+                            {actionLabel}
+                          </Button>
+                        )}
                       </div>
                     </li>
                   )

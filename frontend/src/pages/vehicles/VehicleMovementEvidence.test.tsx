@@ -779,7 +779,7 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
     expect(await screen.findByText(/1 photo/i)).toBeInTheDocument()
     expect(screen.getByText(/Report #88/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^View$/i }))
+    await user.click(screen.getByRole('button', { name: /View · 14 \\ 58216/i }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByAltText('bumper-scratch.png')).toBeInTheDocument()
     expect(

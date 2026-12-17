@@ -253,7 +253,9 @@ beforeEach(async () => {
   vi.mocked(api.listVehicles).mockResolvedValue(VEHICLES)
   vi.mocked(api.listVehicleSites).mockResolvedValue(SITES)
   vi.mocked(api.listVehicleMovements).mockResolvedValue([OPEN_MOVEMENT, RETURNED_LEGACY_MOVEMENT])
-  vi.mocked(api.getVehicleMovement).mockResolvedValue(OPEN_MOVEMENT)
+  vi.mocked(api.getVehicleMovement).mockImplementation(async (id) =>
+    id === RETURNED_LEGACY_MOVEMENT.id ? RETURNED_LEGACY_MOVEMENT : OPEN_MOVEMENT,
+  )
   vi.mocked(api.searchVehicleEmployees).mockResolvedValue({
     items: [{ id: 'G1002', name_en: 'Salem Mohamed', name_ar: 'سالم محمد' }],
     total: 1,
@@ -478,6 +480,56 @@ describe('VehicleMovementsPage', () => {
     })
   })
 
+  it('previews the exact quick match outside filtered history and restores its keyboard target', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listVehicleMovements).mockResolvedValue([])
+    renderMovementsPage('/vehicles/movements?status=returned')
+    const input = await screen.findByLabelText(/Find vehicle by plate/i)
+    await user.type(input, '58216')
+    const matches = within(await screen.findByRole('list', { name: /Matching vehicles/i }))
+    await user.keyboard('{ArrowUp}')
+    expect(matches.getByRole('button', { name: /Record return/i })).toHaveFocus()
+    await user.click(matches.getByText('Toyota Camry'))
+    const sheet = within(await screen.findByRole('dialog'))
+    expect(await sheet.findByText(OPEN_MOVEMENT.checkout_notes!)).toBeVisible()
+    expect(sheet.getByText(OPEN_MOVEMENT.checked_out_by_actor!)).toBeVisible()
+    expect(sheet.queryByLabelText(/Return odometer/i)).not.toBeInTheDocument()
+    expect(api.getVehicleMovement).toHaveBeenCalledWith(OPEN_MOVEMENT.id)
+    expect(api.returnVehicleMovement).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(matches.getByRole('button', { name: /Details/ })).toHaveFocus())
+    expect(input).toHaveValue('58216')
+  })
+
+  it.each([false, true])('opens the active record from its driver, then hands off to return (mobile=%s)', async (mobile) => {
+    mobileViewport.value = mobile
+    const user = userEvent.setup()
+    renderMovementsPage()
+    await user.click(await screen.findByText('Ahmed Ali'))
+    const sheet = within(await screen.findByRole('dialog'))
+    expect(sheet.getByText(OPEN_MOVEMENT.checkout_notes!)).toBeVisible()
+    const startReturn = sheet.getByRole('button', { name: /Record return/i })
+    await waitFor(() => expect(startReturn).toBeEnabled())
+    await user.click(startReturn)
+    expect(await screen.findByLabelText(/Return odometer/i)).toBeVisible()
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(api.returnVehicleMovement).not.toHaveBeenCalled()
+  })
+
+  it('removes return when another operator has already returned the selected movement', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getVehicleMovement).mockResolvedValue({
+      ...OPEN_MOVEMENT, status: 'returned', returned_at: '2026-12-10T06:00:00Z',
+      return_odometer_km: 15240, distance_km: 40, return_notes: 'Received by second operator',
+    })
+    renderMovementsPage()
+    await user.click(await screen.findByRole('button', { name: /Details · 14/i }))
+    const sheet = within(await screen.findByRole('dialog'))
+    expect(await sheet.findByText('Received by second operator')).toBeVisible()
+    expect(sheet.queryByRole('button', { name: /Record return/i })).not.toBeInTheDocument()
+    await waitFor(() => expect(api.listVehicles).toHaveBeenCalledTimes(2))
+  })
+
   it('fetches active movement by ID independently of filtered history, shows checkout fuel & notes, and reveals damage diagram only when damage is reported', async () => {
     const user = userEvent.setup()
     // History list is empty (e.g. filtered to another query), yet quick counter still returns the active vehicle by ID.
@@ -585,7 +637,9 @@ describe('VehicleMovementsPage', () => {
       legacyOpenMovement,
       RETURNED_LEGACY_MOVEMENT,
     ])
-    vi.mocked(api.getVehicleMovement).mockResolvedValue(legacyOpenMovement)
+    vi.mocked(api.getVehicleMovement).mockImplementation(async (id) =>
+      id === legacyOpenMovement.id ? legacyOpenMovement : RETURNED_LEGACY_MOVEMENT,
+    )
 
     renderMovementsPage()
 
