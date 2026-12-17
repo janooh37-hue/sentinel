@@ -180,6 +180,7 @@ const OPEN_MOVEMENT: VehicleMovementRead = {
   checkout_fuel_level: 'full',
   checkout_notes: 'Morning patrol — spare key in glovebox',
   checked_out_by_actor: 'ops@test.ae',
+  checkout_recorder: { id: 'G3664', name_en: 'Saeed Hassan Saleh', name_ar: 'سعيد حسن صالح' },
   returned_at: null,
   return_odometer_km: null,
   distance_km: null,
@@ -189,7 +190,7 @@ const OPEN_MOVEMENT: VehicleMovementRead = {
   damage_zones: [],
   return_notes: null,
   returned_by_actor: null,
-  created_at: '2026-12-10T04:00:00Z',
+  created_at: '2026-12-10T18:42:00',
   updated_at: null,
   vehicle_plate_label: '14 \\ 58216',
   vehicle_type_ar: 'تويوتا كامري',
@@ -497,13 +498,45 @@ describe('VehicleMovementsPage', () => {
     await user.click(matches.getByText('Toyota Camry'))
     const sheet = within(await screen.findByRole('dialog'))
     expect(await sheet.findByText(OPEN_MOVEMENT.checkout_notes!)).toBeVisible()
-    expect(sheet.getByText(OPEN_MOVEMENT.checked_out_by_actor!)).toBeVisible()
+    expect(await sheet.findByText('Saeed Hassan Saleh')).toBeVisible()
+    expect(sheet.getByText('G3664').closest('dd')).toHaveTextContent('G3664 at 10:42 PM')
+    expect(sheet.queryByText(OPEN_MOVEMENT.checked_out_by_actor!)).not.toBeInTheDocument()
     expect(sheet.queryByLabelText(/Return odometer/i)).not.toBeInTheDocument()
     expect(api.getVehicleMovement).toHaveBeenCalledWith(OPEN_MOVEMENT.id)
     expect(api.returnVehicleMovement).not.toHaveBeenCalled()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(matches.getByRole('button', { name: /Details/ })).toHaveFocus())
     expect(input).toHaveValue('58216')
+  })
+
+  it('does not label an unresolved recorder as unlinked when the detail request fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getVehicleMovement).mockRejectedValueOnce(new Error('unavailable'))
+    renderMovementsPage()
+    await user.click(await screen.findByText('Salem Mohamed'))
+    const dialog = within(await screen.findByRole('dialog'))
+    const loadError = await dialog.findByText(i18n.t('common.loadError'))
+    const retry = within(loadError).getByRole('button', { name: i18n.t('common.retry') })
+    expect(dialog.queryByText(i18n.t('vehicles.movements.recorderUnavailable'))).toBeNull()
+    await user.click(retry)
+    expect(await dialog.findAllByText(i18n.t('vehicles.movements.recorderUnavailable'))).toHaveLength(2)
+  })
+
+  it('shows the return operator and save time in Arabic without exposing an unlinked checkout email', async () => {
+    const user = userEvent.setup()
+    await i18n.changeLanguage('ar')
+    vi.mocked(api.getVehicleMovement).mockResolvedValue({
+      ...RETURNED_LEGACY_MOVEMENT,
+      return_recorder: { id: 'G1288', name_ar: 'خالد علي', name_en: 'Khalid Ali' },
+      updated_at: '2026-12-09T20:05:00Z',
+    })
+    renderMovementsPage()
+    await user.click(await screen.findByText('سالم محمد'))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('خالد علي')).toBeVisible()
+    expect(dialog.getByText('G1288').closest('dd')).toHaveTextContent(/12:05\s*ص/)
+    expect(dialog.getByText(i18n.t('vehicles.movements.recorderUnavailable'))).toBeVisible()
+    expect(dialog.queryByText(/@test\.ae/)).not.toBeInTheDocument()
   })
 
   it('compares the selected handover with the previous return, excluding newer trips from employee usage', async () => {

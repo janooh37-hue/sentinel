@@ -1650,6 +1650,8 @@
       "returnNoteLabel": "ملاحظات الحالة",
       "returnNotesPlaceholder": "صف أي خدوش أو صدمات أو ملاحظات عند الإرجاع…",
       "recordedBy": "سُجّل بواسطة",
+      "recordedAt": "الساعة",
+      "recorderUnavailable": "بيانات الموظف غير متاحة",
       "checkoutFuelLevel": "الوقود عند التسليم",
       "returnFuelLevel": "الوقود عند الإرجاع",
       "fuelOutShort": "وقود التسليم",

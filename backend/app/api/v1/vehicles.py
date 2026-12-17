@@ -374,7 +374,7 @@ def checkout_vehicle(
         actor=user.email,
         user_id=user.id,
     )
-    return vehicle_service.movement_read(row)
+    return vehicle_movement_service.movement_detail(db, row)
 
 
 @router.get("/movements/{movement_id}", response_model=VehicleMovementRead)
@@ -383,7 +383,8 @@ def get_vehicle_movement(
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("vehicles.view"))],
 ) -> VehicleMovementRead:
-    return vehicle_service.movement_read(vehicle_movement_service.get_movement(db, movement_id))
+    row = vehicle_movement_service.get_movement(db, movement_id)
+    return vehicle_movement_service.movement_detail(db, row)
 
 
 @router.post("/movements/{movement_id}/return", response_model=VehicleMovementRead)
@@ -400,7 +401,7 @@ def return_vehicle_movement(
         actor=user.email,
         user_id=user.id,
     )
-    return vehicle_service.movement_read(row)
+    return vehicle_movement_service.movement_detail(db, row)
 
 
 @router.post(

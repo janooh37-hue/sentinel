@@ -1531,6 +1531,8 @@
       "returnNoteLabel": "Condition comment",
       "returnNotesPlaceholder": "Describe any scratches, dents, or return observations…",
       "recordedBy": "Recorded by",
+      "recordedAt": "at",
+      "recorderUnavailable": "Employee unavailable",
       "checkoutFuelLevel": "Fuel at check-out",
       "returnFuelLevel": "Fuel at return",
       "fuelOutShort": "Fuel out",
