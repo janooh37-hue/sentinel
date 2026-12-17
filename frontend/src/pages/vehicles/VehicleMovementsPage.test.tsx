@@ -56,6 +56,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
       listVehicles: vi.fn(),
       listVehicleSites: vi.fn(),
       listVehicleMovements: vi.fn(),
+      getVehicle: vi.fn(),
       getVehicleMovement: vi.fn(),
       checkoutVehicle: vi.fn(),
       returnVehicleMovement: vi.fn(),
@@ -251,9 +252,15 @@ beforeEach(async () => {
   capabilities.edit = true
   await i18n.changeLanguage('en')
   vi.mocked(api.listVehicles).mockResolvedValue(VEHICLES)
+  vi.mocked(api.getVehicle).mockResolvedValue({
+    ...VEHICLES[0], contract_note_ar: null, contract_note_en: null,
+    movements: [OPEN_MOVEMENT],
+  })
   vi.mocked(api.listVehicleSites).mockResolvedValue(SITES)
   vi.mocked(api.listVehicleMovements).mockResolvedValue([OPEN_MOVEMENT, RETURNED_LEGACY_MOVEMENT])
-  vi.mocked(api.getVehicleMovement).mockResolvedValue(OPEN_MOVEMENT)
+  vi.mocked(api.getVehicleMovement).mockImplementation(async (id) =>
+    id === RETURNED_LEGACY_MOVEMENT.id ? RETURNED_LEGACY_MOVEMENT : OPEN_MOVEMENT,
+  )
   vi.mocked(api.searchVehicleEmployees).mockResolvedValue({
     items: [{ id: 'G1002', name_en: 'Salem Mohamed', name_ar: 'سالم محمد' }],
     total: 1,
@@ -478,6 +485,94 @@ describe('VehicleMovementsPage', () => {
     })
   })
 
+  it('previews the exact quick match outside filtered history and restores its keyboard target', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listVehicleMovements).mockResolvedValue([])
+    renderMovementsPage('/vehicles/movements?status=returned')
+    const input = await screen.findByLabelText(/Find vehicle by plate/i)
+    await user.type(input, '58216')
+    const matches = within(await screen.findByRole('list', { name: /Matching vehicles/i }))
+    await user.keyboard('{ArrowUp}')
+    expect(matches.getByRole('button', { name: /Record return/i })).toHaveFocus()
+    await user.click(matches.getByText('Toyota Camry'))
+    const sheet = within(await screen.findByRole('dialog'))
+    expect(await sheet.findByText(OPEN_MOVEMENT.checkout_notes!)).toBeVisible()
+    expect(sheet.getByText(OPEN_MOVEMENT.checked_out_by_actor!)).toBeVisible()
+    expect(sheet.queryByLabelText(/Return odometer/i)).not.toBeInTheDocument()
+    expect(api.getVehicleMovement).toHaveBeenCalledWith(OPEN_MOVEMENT.id)
+    expect(api.returnVehicleMovement).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(matches.getByRole('button', { name: /Details/ })).toHaveFocus())
+    expect(input).toHaveValue('58216')
+  })
+
+  it('compares the selected handover with the previous return, excluding newer trips from employee usage', async () => {
+    const user = userEvent.setup()
+    const selected = RETURNED_LEGACY_MOVEMENT
+    const earlier = { ...selected, id: 8, return_notes: 'Older trip' }
+    const previous = {
+      ...selected, id: 9, employee_id: 'G1042', employee_name_en: 'Rashid Salem',
+      return_notes: 'Scuff below headlight', return_odometer_km: 21980,
+    }
+    vi.mocked(api.getVehicle).mockResolvedValue({
+      ...VEHICLES[1], model_year: 2024, colour: 'Silver', contract_note_ar: null, contract_note_en: null,
+      movements: [{ ...selected, id: 21, return_notes: 'Newer trip' }, selected, previous, earlier],
+    })
+    renderMovementsPage()
+    await user.click(await screen.findByText('Salem Mohamed'))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('Rashid Salem')).toBeVisible()
+    expect(dialog.getByText('G1042')).toBeVisible()
+    expect(dialog.getByText('Silver')).toBeVisible()
+    expect(dialog.getByText('Scuff below headlight')).toBeVisible()
+    expect(dialog.getByText('21,980')).toBeVisible()
+    expect(dialog.getByText('1')).toBeVisible()
+    expect(dialog.queryByText(/Newer trip|Older trip/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the check-out usable if the vehicle file fails and retries without treating missing history as a first trip', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getVehicle).mockRejectedValueOnce(new Error('unavailable'))
+    renderMovementsPage()
+    await user.click(await screen.findByText('Ahmed Ali'))
+    const dialog = within(await screen.findByRole('dialog'))
+    const retry = await dialog.findByRole('button', { name: i18n.t('common.retry') })
+    expect(dialog.queryByText(i18n.t('vehicles.movements.firstUse'))).not.toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: /Record return/i })).toBeEnabled()
+    await user.click(retry)
+    expect(await dialog.findByText(i18n.t('vehicles.movements.noPreviousReturn'))).toBeVisible()
+    expect(dialog.getByText(i18n.t('vehicles.movements.firstUse'))).toBeVisible()
+  })
+
+  it.each([false, true])('opens the active record from its driver, then hands off to return (mobile=%s)', async (mobile) => {
+    mobileViewport.value = mobile
+    const user = userEvent.setup()
+    renderMovementsPage()
+    await user.click(await screen.findByText('Ahmed Ali'))
+    const sheet = within(await screen.findByRole('dialog'))
+    expect(sheet.getByText(OPEN_MOVEMENT.checkout_notes!)).toBeVisible()
+    const startReturn = sheet.getByRole('button', { name: /Record return/i })
+    await waitFor(() => expect(startReturn).toBeEnabled())
+    await user.click(startReturn)
+    expect(await screen.findByLabelText(/Return odometer/i)).toBeVisible()
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(api.returnVehicleMovement).not.toHaveBeenCalled()
+  })
+
+  it('removes return when another operator has already returned the selected movement', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getVehicleMovement).mockResolvedValue({
+      ...OPEN_MOVEMENT, status: 'returned', returned_at: '2026-12-10T06:00:00Z',
+      return_odometer_km: 15240, distance_km: 40, return_notes: 'Received by second operator',
+    })
+    renderMovementsPage()
+    await user.click(await screen.findByRole('button', { name: /Details · 14/i }))
+    const sheet = within(await screen.findByRole('dialog'))
+    expect(await sheet.findByText('Received by second operator')).toBeVisible()
+    expect(sheet.queryByRole('button', { name: /Record return/i })).not.toBeInTheDocument()
+    await waitFor(() => expect(api.listVehicles).toHaveBeenCalledTimes(2))
+  })
+
   it('fetches active movement by ID independently of filtered history, shows checkout fuel & notes, and reveals damage diagram only when damage is reported', async () => {
     const user = userEvent.setup()
     // History list is empty (e.g. filtered to another query), yet quick counter still returns the active vehicle by ID.
@@ -585,7 +680,9 @@ describe('VehicleMovementsPage', () => {
       legacyOpenMovement,
       RETURNED_LEGACY_MOVEMENT,
     ])
-    vi.mocked(api.getVehicleMovement).mockResolvedValue(legacyOpenMovement)
+    vi.mocked(api.getVehicleMovement).mockImplementation(async (id) =>
+      id === legacyOpenMovement.id ? legacyOpenMovement : RETURNED_LEGACY_MOVEMENT,
+    )
 
     renderMovementsPage()
 
