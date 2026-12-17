@@ -255,6 +255,20 @@ it('clears mail, decisions and overflow without marking read, then shows a repla
   expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible()
 })
 
+it('stops offering restore when the last cleared decision is acknowledged elsewhere', async () => {
+  const qc = renderBell()
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications, 1 unread' }))
+  await screen.findByText('Leave request')
+  await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+  expect(await screen.findByRole('button', { name: 'Show cleared notifications' })).toBeVisible()
+  vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [], total: 0 })
+  await act(async () => {
+    await qc.invalidateQueries({ queryKey: ['notifications', 'decisions'] })
+  })
+  expect(await screen.findByText('No unread notifications')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Show cleared notifications' })).not.toBeInTheDocument()
+})
+
 it('counts all six newer decisions when two cleared notices were acknowledged between refreshes', async () => {
   const outcome = (id: number) => notice({
     book_id: id, ref_number: `GS-${id}`, decided_at: `2026-10-27T09:00:00.${String(id).padStart(6, '0')}Z`,

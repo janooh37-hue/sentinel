@@ -249,7 +249,9 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   // The stream only carries unfiltered totals. Once cleared, the filtered
   // decision count must stay live while the panel is closed, too.
   const after = cleared?.decisionsAfter
-  const decisionsQuery = useDecisionNotices(open || decisionsOnly || !!after, after)
+  const allDecisions = useDecisionNotices(open || (decisionsOnly && !after))
+  const arrivals = useDecisionNotices(!!after, after)
+  const decisionsQuery = after ? arrivals : allDecisions
   const decisions = decisionsQuery.data?.items ?? []
   const decisionTotal = decisionsQuery.data?.total ?? 0
   const decisionBadgeCount = after || decisionsOnly || decisionsQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
@@ -263,7 +265,8 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feeds = open ? [
     ...(signals?.feeds ?? []),
     ...(canViewLedger ? [recentQuery, unreadCount] : []),
-    decisionsQuery,
+    allDecisions,
+    ...(after ? [arrivals] : []),
   ] : []
   const failed = feeds.filter(feed => feed.isError)
   const pendingRequests = visible('access', signals?.pendingRequests)
@@ -346,7 +349,8 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine
   const hasNothing = previewUnread + decisionTotal + reminders === 0
   const hasHidden = cleared && (
-    rawUnread > previewUnread || after !== undefined || mine > feedbackMine ||
+    rawUnread > previewUnread || (after && (allDecisions.data?.total ?? 0) > decisionTotal) ||
+    mine > feedbackMine ||
     (signals && (
       signals.pendingRequests + signals.expiryUrgent + signals.awaitingReturn + signals.scanInbox +
       signals.awaitingApproval + signals.followUps + signals.scanBackCount + signals.awaitingViolationMonths +
