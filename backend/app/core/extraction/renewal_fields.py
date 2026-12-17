@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import date
 from itertools import chain
 from typing import Literal
@@ -77,10 +77,13 @@ class ConflictingIdentityError(ValueError):
     """The scan has contradictory evidence about the identity to renew."""
 
 
-def _one_identity(candidates: Iterable[str]) -> str | None:
+def _one_identity(candidates: Iterable[str], *, key: Callable[[str], str] = str) -> str | None:
     values = iter(candidates)
     first = next(values, None)
-    if any(value != first for value in values):
+    if first is None:
+        return None
+    identity = key(first)
+    if any(key(value) != identity for value in values):
         raise ConflictingIdentityError(
             "The scan contains different readings of the document identity."
         )
@@ -170,7 +173,9 @@ def extract_renewal_fields(text: str, kind: Literal["passport", "uae_id"]) -> Ex
     doc_type = classified
     mrz = None
     if classified is DocType.PASSPORT or DocType.PASSPORT in alternatives:
-        mrz = _one_identity(passport_mrz.validated_td3_texts(normalized))
+        mrz = _one_identity(
+            passport_mrz.validated_td3_texts(normalized), key=passport_mrz.td3_identity
+        )
     id_no = _one_identity("-".join(match.groups()) for match in _UAE_ID.finditer(normalized))
     td1_dates = list(_uae_mrz_dates(normalized))
 

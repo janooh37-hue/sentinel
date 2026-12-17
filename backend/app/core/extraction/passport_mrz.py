@@ -73,6 +73,15 @@ def _checked_mrzs(text: str) -> Iterator[tuple[str, TD3CodeChecker]]:
         yield lines, checker
 
 
+def td3_identity(zone: str) -> str:
+    """Keep the document code, issuer and entire second row of a validated TD3.
+
+    The name (first row, columns 6-44) has no check digit and can differ
+    between OCR-B and page OCR even when both read the same document.
+    """
+    return zone[:5] + zone[_TD3_COLUMNS + 1 :]
+
+
 def validated_td3_texts(text: str) -> Iterator[str]:
     """Yield exact-length TD3 pairs that pass the existing checksums and field checks."""
     for lines, checker in _checked_mrzs(text):

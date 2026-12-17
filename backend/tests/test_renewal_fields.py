@@ -151,6 +151,19 @@ def test_duplicate_valid_passport_mrz_keeps_checked_identity_and_date():
     assert extraction.field("expiry").value == "2033-01-01"
 
 
+def test_two_valid_reads_with_an_ocr_name_difference_keep_the_same_passport():
+    mrz = _td3()
+    other = mrz.replace("TESTDATA", "TESTOATA")
+    result = extract_renewal_fields(f"{mrz}\n{other}", "passport")
+
+    assert result.field("passport_no").value == "E12345678"
+    assert result.field("expiry").value == "2033-01-01"
+    with pytest.raises(ConflictingIdentityError):
+        extract_renewal_fields(f"{mrz}\n{other}\n{_td3('X76543210')}", "passport")
+    with pytest.raises(ConflictingIdentityError):
+        extract_renewal_fields(f"{mrz}\n{mrz.replace('P<ARE', 'P<GBR')}", "passport")
+
+
 def test_printed_expiry_that_disagrees_with_passport_mrz_is_not_prefilled():
     extraction = extract_renewal_fields(f"{_td3()}\nExpiry Date: 19 SEP 2031", "passport")
 

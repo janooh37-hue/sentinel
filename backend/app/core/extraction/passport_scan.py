@@ -30,7 +30,7 @@ from app.core.extraction.ocr import (
     load_image,
     pdf_to_images,
 )
-from app.core.extraction.passport_mrz import extract_passport, validated_td3_texts
+from app.core.extraction.passport_mrz import extract_passport, td3_identity, validated_td3_texts
 from app.core.extraction.passport_printed import extract_printed_passport_no
 from app.core.extraction.types import Extraction
 
@@ -379,7 +379,7 @@ def read_passport_strips(
                             rotation = Image.Transpose.ROTATE_180 if reverse else None
                         for pair in pairs:
                             found.setdefault(pair, rotation)
-                        if len(found) > 1:
+                        if len(found) > 1 and len({td3_identity(zone) for zone in found}) > 1:
                             return found
                         break
     return found

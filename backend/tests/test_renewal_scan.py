@@ -65,6 +65,22 @@ def test_searchable_zone_does_not_hide_a_conflicting_printed_scan(monkeypatch):
     assert result.field("expiry") is None
 
 
+def test_noisy_duplicate_strips_do_not_hide_another_passport(monkeypatch):
+    other = _VALID_TD3.replace("E123456782", "E223456785")[:-1] + "8"
+    readings = iter([_VALID_TD3, _VALID_TD3.replace("EXAMPLE", "EXAMPKE"), other])
+
+    def crops(image, *, sideways, generic):
+        for _ in range(0 if sideways else 3):
+            yield Image.new("L", (100, 10))
+
+    monkeypatch.setattr(passport_scan, "_mrz_crops", crops)
+    monkeypatch.setattr(passport_scan, "_ocrb_pass", lambda *args, **kwargs: next(readings))
+    monkeypatch.setattr(renewal_scan, "_page_text", lambda *_: "")
+    with pytest.raises(AppError) as exc:
+        _extract(image_pdf(_mixed_scan(0)), "passport")
+    assert exc.value.code == "RENEWAL_IDENTITY"
+
+
 def test_timeout_checking_printed_dates_never_approves_a_zone_alone(monkeypatch):
     def timeout(*args):
         raise ocr.OcrTimeoutError()
