@@ -36,6 +36,20 @@ it('never guesses an employee, silently picks a duplicate or crosses document ty
   ])
 })
 
+it('matches a digits-only filename exactly and treats both spellings as the same employee', () => {
+  const rows = matchFiles({
+    passport: [file('Passports/0123.pdf'), file('Passports/G0123.jpg')],
+    uae_id: [file('IDs/G0123/٠١٢٣.PNG')],
+  }, [passport, id])
+  expect(rows.map(row => row.issue ?? row.item)).toEqual([id, 'duplicate', 'duplicate'])
+})
+
+it('does not guess from numeric folders, labels, dates or conflicting employee numbers', () => {
+  const paths = ['0123/scan.pdf', 'passport-0123.jpg', '0123-2026.pdf', 'G0123/0456.pdf', '123.pdf']
+  const rows = matchFiles({ passport: paths.map(file), uae_id: [] }, [passport])
+  expect(rows.map(row => row.issue)).toEqual(['noId', 'noId', 'noId', 'ambiguous', 'unmatched'])
+})
+
 it('reviews both folders independent of report filters and saves only confirmed future dates', async () => {
   vi.spyOn(api, 'getExpiry').mockImplementation(async within => within === 0 ? [passport, id] : [])
   const scan = vi.spyOn(api, 'reviewRenewal').mockImplementation(async item => ({
@@ -50,7 +64,7 @@ it('reviews both folders independent of report filters and saves only confirmed 
   await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.title') }))
   const [p, u] = document.querySelectorAll('input[type=file][webkitdirectory]')
   const pp = file('Passports/G0123/renewed.pdf')
-  const eid = file('IDs/G0123.jpg')
+  const eid = file('IDs/٠١٢٣.jpg')
   fireEvent.change(p!, { target: { files: [pp, file('Passports/unrelated.pdf')] } })
   fireEvent.change(u!, { target: { files: [eid] } })
   await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.review') }))
