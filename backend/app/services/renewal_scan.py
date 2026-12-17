@@ -12,7 +12,6 @@ import pymupdf
 from PIL import Image
 
 from app.core.extraction import ocr, passport_scan
-from app.core.extraction.passport_mrz import validated_td3_texts
 from app.core.extraction.renewal_fields import extract_renewal_fields
 from app.core.extraction.types import DocType as ScanType
 from app.core.extraction.types import Extraction
@@ -41,8 +40,8 @@ def _pdf_source(data: bytes, kind: DocType) -> tuple[list[str], set[int]]:
                 if layer.strip() and not page.get_image_info():
                     continue
                 if kind == "passport":
-                    if not any(validated_td3_texts(layer)):
-                        scans.add(index)
+                    # A searchable MRZ alone cannot rule out a different printed date.
+                    scans.add(index)
                 else:
                     fields = extract_renewal_fields(layer, kind)
                     if not (fields.field("uae_id_no") and fields.field("expiry")):
@@ -85,14 +84,21 @@ def _read_page(image: Image.Image, kind: DocType, deadline: float) -> str:
         raise ocr.OcrTimeoutError("Document OCR deadline reached.")
     if kind == "passport":
         strips = passport_scan.read_passport_strips(image, deadline=deadline)
-        if strips:
-            return "\n".join(strips)
+        # Read the printed labels once, using the orientation already found by OCR-B.
+        rotation = next(iter(strips.values()), None)
+        if rotation is not None:
+            with closing(image.transpose(rotation)) as upright:
+                text = _page_text(upright, deadline)
+        else:
+            text = _page_text(image, deadline)
+        return "\n".join((*strips, text)) if strips else text
+
     text = _page_text(image, deadline)
-    if kind == "uae_id" and extract_renewal_fields(text, kind).doc_type == ScanType.UNKNOWN:
+    if extract_renewal_fields(text, kind).doc_type == ScanType.UNKNOWN:
         # A passport in the wrong folder still needs the identity/type guard.
         strips = passport_scan.read_passport_strips(image, deadline=deadline)
         if strips:
-            return "\n".join(strips)
+            return "\n".join((*strips, text))
     return text
 
 

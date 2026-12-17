@@ -336,13 +336,15 @@ def _cropped_mrz_ocr(image: Image.Image) -> Iterator[str]:
                 log.debug("cropped MRZ OCR failed")
 
 
-def read_passport_strips(image: Image.Image, *, deadline: float | None = None) -> set[str]:
-    """Supplement generic OCR while the document reader owns OCR_GATE.
+def read_passport_strips(
+    image: Image.Image, *, deadline: float | None = None
+) -> dict[str, Image.Transpose | None]:
+    """Map each verified zone to the quarter-turn that makes the page upright.
 
     Only OCR-B on localized strips. Never re-enter the shared semaphore or
     run whole-page OCR again. Check both reading directions on each axis.
     """
-    found: set[str] = set()
+    found: dict[str, Image.Transpose | None] = {}
     for sideways in (False, True):
         for crop in _mrz_crops(image, sideways=sideways, generic=True):
             with crop:
@@ -368,7 +370,15 @@ def read_passport_strips(image: Image.Image, *, deadline: float | None = None) -
                         if reverse:
                             oriented.close()
                     if pairs:
-                        found.update(pairs)
+                        rotation: Image.Transpose | None
+                        if sideways:
+                            rotation = (
+                                Image.Transpose.ROTATE_270 if reverse else Image.Transpose.ROTATE_90
+                            )
+                        else:
+                            rotation = Image.Transpose.ROTATE_180 if reverse else None
+                        for pair in pairs:
+                            found.setdefault(pair, rotation)
                         if len(found) > 1:
                             return found
                         break
