@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 class ExpiryReview(BaseModel):
     expiry: date | None
+    passport_no: str | None
     today: date
     digest: str
 

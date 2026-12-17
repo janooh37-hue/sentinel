@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, ValidationFailedError
@@ -24,6 +25,7 @@ from app.services import vault_service
 from app.services.document_reader import read_document
 from app.services.expiry_service import DocType
 from app.services.extraction_service import run_pipeline
+from app.services.passport_ocr_service import MRZ_AUTOWRITE_CONFIDENCE
 
 
 def _fingerprint(
@@ -40,6 +42,23 @@ def _fingerprint(
     digest = hashlib.sha256(f"{employee_id}:{kind}:{previous}:{filename}\0".encode())
     digest.update(data)
     return digest.hexdigest()
+
+
+def _review_digest(fingerprint: str, employee: Employee, kind: DocType) -> str:
+    # A number-only correction after review must not be overwritten by this renewal.
+    if kind == "passport":
+        return hashlib.sha256(f"{fingerprint}:{employee.passport_no or ''}".encode()).hexdigest()
+    return fingerprint
+
+
+def _check_passport_owner(db: Session, employee_id: str, number: str) -> None:
+    owner = db.scalar(
+        select(Employee.id).where(
+            Employee.id != employee_id, func.upper(func.trim(Employee.passport_no)) == number
+        )
+    )
+    if owner is not None:
+        raise ValidationFailedError("RENEWAL_IDENTITY", "Number belongs to another employee.")
 
 
 def _target(db: Session, employee_id: str, kind: DocType, previous: date, today: date) -> Employee:
@@ -73,19 +92,31 @@ def review(
     number = scan.field(f"{kind}_no")
     if dob and employee.dob and dob.value != employee.dob.isoformat():
         raise ValidationFailedError("RENEWAL_IDENTITY", "Date of birth does not match.")
-    if number and number.value:
+    passport_no = None
+    if number and number.value and kind == "passport":
+        _check_passport_owner(db, employee_id, number.value)
+        if number.confidence >= MRZ_AUTOWRITE_CONFIDENCE:
+            passport_no = number.value
+    elif number and number.value:
         if (
-            kind == "uae_id"
-            and employee.uae_id_no
+            employee.uae_id_no
             and number.value.replace("-", "") != employee.uae_id_no.replace("-", "").strip()
         ):
             raise ValidationFailedError("RENEWAL_IDENTITY", "Emirates ID does not match.")
-        column = Employee.passport_no if kind == "passport" else Employee.uae_id_no
-        if db.scalar(select(Employee.id).where(Employee.id != employee_id, column == number.value)):
+        if db.scalar(
+            select(Employee.id).where(
+                Employee.id != employee_id, Employee.uae_id_no == number.value
+            )
+        ):
             raise ValidationFailedError("RENEWAL_IDENTITY", "Number belongs to another employee.")
     field = scan.field("expiry")
     expiry = date.fromisoformat(field.value) if field and field.confidence >= 0.9 else None
-    return ExpiryReview(expiry=expiry, today=today, digest=digest)
+    return ExpiryReview(
+        expiry=expiry,
+        passport_no=passport_no,
+        today=today,
+        digest=_review_digest(digest, employee, kind),
+    )
 
 
 def renew(
@@ -97,20 +128,35 @@ def renew(
     digest: str,
     filename: str,
     data: bytes,
+    *,
+    passport_no: str | None,
 ) -> VaultEntry:
-    if digest != _fingerprint(employee_id, kind, previous, filename, data):
-        raise ConflictError("RENEWAL_CHANGED", "Review the changed file again.")
+    fingerprint = _fingerprint(employee_id, kind, previous, filename, data)
     # Serialize with G-number corrections and other renewals, never with OCR.
     begin_immediate_if_idle(db)
     entry = None
     try:
         today = organization_today()
         employee = _target(db, employee_id, kind, previous, today)
+        if digest != _review_digest(fingerprint, employee, kind):
+            raise ConflictError("RENEWAL_CHANGED", "Review the changed file or record again.")
         if expiry <= today:
             raise ValidationFailedError("RENEWAL_DATE", "A future expiry date is required.")
         if kind == "passport":
+            number = (passport_no or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", number):
+                raise ValidationFailedError("RENEWAL_NUMBER", "Enter the renewed passport number.")
+            number = number.upper()
+            _check_passport_owner(db, employee_id, number)
+            # As in employee edits, an operator-confirmed number is manual, not an OCR auto-write.
+            employee.passport_no = number
+            employee.passport_no_source = "manual"
             employee.passport_expiry = expiry
         else:
+            if passport_no is not None:
+                raise ValidationFailedError(
+                    "RENEWAL_KIND", "Unexpected passport number for Emirates ID."
+                )
             employee.uae_id_expiry = expiry
         db.flush()
         entry = vault_service.save_upload(employee_id, kind, filename, data)

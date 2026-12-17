@@ -52699,6 +52699,18 @@
             "type": "string",
             "format": "binary",
             "title": "File"
+          },
+          "passport_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passport No"
           }
         },
         "type": "object",
@@ -63522,6 +63534,17 @@
             ],
             "title": "Expiry"
           },
+          "passport_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passport No"
+          },
           "today": {
             "type": "string",
             "format": "date",
@@ -63535,6 +63558,7 @@
         "type": "object",
         "required": [
           "expiry",
+          "passport_no",
           "today",
           "digest"
         ],

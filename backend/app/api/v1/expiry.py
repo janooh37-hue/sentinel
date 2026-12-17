@@ -92,6 +92,7 @@ def renew_document(
     expiry: Annotated[date, Form()],
     digest: Annotated[str, Form()],
     file: Annotated[UploadFile, File()],
+    passport_no: Annotated[str | None, Form(max_length=64)] = None,
 ) -> VaultEntry:
     return expiry_renewal.renew(
         db,
@@ -102,4 +103,5 @@ def renew_document(
         digest,
         file.filename or "",
         file.file.read(vault_service.MAX_UPLOAD_BYTES + 1),
+        passport_no=passport_no,
     )

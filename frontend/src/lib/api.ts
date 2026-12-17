@@ -3421,10 +3421,11 @@ export const api = {
   getExpirySummary: () => request<ExpirySummary>('GET', '/expiry/summary'),
   reviewRenewal: (item: ExpiryItem, file: File, signal?: AbortSignal) =>
     multipart<components['schemas']['ExpiryReview']>('/expiry/review', renewalForm(item, file), 'POST', signal),
-  renewDocument: (item: ExpiryItem, file: File, expiry: string, digest: string) => {
+  renewDocument: (item: ExpiryItem, file: File, expiry: string, digest: string, passportNo: string | null) => {
     const form = renewalForm(item, file)
     form.append('expiry', expiry)
     form.append('digest', digest)
+    if (item.doc_type === 'passport' && passportNo !== null) form.append('passport_no', passportNo)
     return multipart<VaultEntry>('/expiry/renew', form)
   },
 

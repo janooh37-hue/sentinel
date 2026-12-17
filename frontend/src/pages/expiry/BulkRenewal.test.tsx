@@ -40,6 +40,7 @@ it('reviews both folders independent of report filters and saves only confirmed 
   vi.spyOn(api, 'getExpiry').mockImplementation(async within => within === 0 ? [passport, id] : [])
   const scan = vi.spyOn(api, 'reviewRenewal').mockImplementation(async item => ({
     expiry: item === passport ? '2030-12-14' : null, today: '2026-01-15', digest: item.doc_type,
+    passport_no: item === passport ? 'A102030' : null,
   }))
   const save = vi.spyOn(api, 'renewDocument').mockResolvedValue({
     kind: 'uae_id', filename: 'id.jpg', modified: '2026-01-15', is_pdf: false, size_bytes: 12,
@@ -63,5 +64,13 @@ it('reviews both folders independent of report filters and saves only confirmed 
   fireEvent.change(dates[1]!, { target: { value: '2031-12-23' } })
   await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.confirm', { total: 1 }) }))
   expect(await screen.findByRole('status')).toHaveTextContent(i18n.t('expiry.bulk.summary', { saved: 1, remaining: 2 }))
-  expect(save).toHaveBeenCalledExactlyOnceWith(id, eid, '2031-12-23', 'uae_id')
+  expect(save).toHaveBeenCalledExactlyOnceWith(id, eid, '2031-12-23', 'uae_id', null)
+  const number = screen.getByLabelText(new RegExp(i18n.t('expiry.bulk.passportNumber')))
+  expect(number).toHaveValue('A102030')
+  await user.clear(number)
+  expect(screen.getByRole('checkbox')).toBeDisabled()
+  await user.type(number, 'b٠٢٣٤٥٦')
+  expect(screen.getByRole('checkbox')).toBeChecked()
+  await user.click(screen.getByRole('button', { name: i18n.t('expiry.bulk.confirm', { total: 1 }) }))
+  expect(save).toHaveBeenLastCalledWith(passport, pp, '2030-12-14', 'passport', 'B023456')
 })

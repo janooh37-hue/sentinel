@@ -12209,6 +12209,8 @@ export interface components {
              * Format: binary
              */
             file: string;
+            /** Passport No */
+            passport_no?: string | null;
         };
         /** Body_replace_book_attachment_api_v1_books__book_id__attachments__index__put */
         Body_replace_book_attachment_api_v1_books__book_id__attachments__index__put: {
@@ -15670,6 +15672,8 @@ export interface components {
         ExpiryReview: {
             /** Expiry */
             expiry: string | null;
+            /** Passport No */
+            passport_no: string | null;
             /**
              * Today
              * Format: date

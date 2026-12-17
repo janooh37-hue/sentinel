@@ -55,9 +55,18 @@ def test_review_then_file_one_confirmed_renewal(batch, api_db, kind):
     review = client.post("/api/v1/expiry/review", data=data, files=files)
     assert review.status_code == 200, review.text
     assert review.json()["expiry"] == (new.isoformat() if kind == "uae_id" else None)
+    assert review.json()["passport_no"] is None
+    assert employee.passport_no == "OLD"
     assert not vault_service.list_tree(employee.id).folders[kind]
     assert employee.passport_expiry == employee.uae_id_expiry == old
     data.update(digest=review.json()["digest"], expiry=new.isoformat())
+    if kind == "passport":
+        data["passport_no"] = " ab123456 "
+    else:
+        response = client.post(
+            "/api/v1/expiry/renew", data={**data, "passport_no": "AB123456"}, files=files
+        )
+        assert response.status_code == 422
     changed = scan("This file was replaced after review")
     assert client.post("/api/v1/expiry/renew", data=data, files=changed).status_code == 409
     vault_service.save_upload(employee.id, kind, "G1234.pdf", b"previous scan")
@@ -71,7 +80,8 @@ def test_review_then_file_one_confirmed_renewal(batch, api_db, kind):
         vault_service.resolve_file(employee.id, kind, "G1234.pdf").read_bytes() == b"previous scan"
     )
     api_db.refresh(employee)
-    assert employee.passport_no == "OLD"
+    assert employee.passport_no == ("AB123456" if kind == "passport" else "OLD")
+    assert employee.passport_no_source == ("manual" if kind == "passport" else None)
     assert employee.passport_expiry == (new if kind == "passport" else old)
     assert employee.uae_id_expiry == (new if kind == "uae_id" else old)
     assert client.post("/api/v1/expiry/renew", data=data, files=files).status_code == 409
@@ -79,6 +89,41 @@ def test_review_then_file_one_confirmed_renewal(batch, api_db, kind):
     assert [r["doc_type"] for r in client.get("/api/v1/expiry?within=0").json()] == [
         "passport" if kind == "uae_id" else "uae_id"
     ]
+
+
+def test_passport_number_review_rechecks_identity_and_concurrent_corrections(batch, api_db):
+    client, employee, _ = batch
+    old = employee.passport_expiry
+    data = dict(employee_id=employee.id, kind="passport", previous=old.isoformat())
+    files = scan(
+        "P<AREEXAMPLEPASSPORTTESTDATA<<SYNTHETICNAME<\nE123456782ARE9001011M33010181234567891234564"
+    )
+    review = client.post("/api/v1/expiry/review", data=data, files=files).json()
+    assert review["passport_no"] == "E12345678"
+    assert employee.passport_no == "OLD"
+    data.update(
+        digest=review["digest"], expiry=(organization_today() + timedelta(days=365)).isoformat()
+    )
+    for value in (None, "  ", "A/B"):
+        assert (
+            client.post(
+                "/api/v1/expiry/renew", data={**data, "passport_no": value}, files=files
+            ).status_code
+            == 422
+        )
+    data["passport_no"] = review["passport_no"]
+    api_db.add(Employee(id="G5678", name_en="Other", passport_no="e12345678"))
+    api_db.commit()
+    conflict = client.post("/api/v1/expiry/renew", data=data, files=files)
+    assert conflict.json()["error"]["code"] == "RENEWAL_IDENTITY"
+    employee.passport_no = "CORRECTED"
+    api_db.commit()
+    data["passport_no"] = "B12345678"
+    assert client.post("/api/v1/expiry/renew", data=data, files=files).status_code == 409
+    api_db.refresh(employee)
+    assert employee.passport_no == "CORRECTED"
+    assert employee.passport_expiry == old
+    assert not vault_service.list_tree(employee.id).folders["passport"]
 
 
 def test_reject_mismatch_and_stale_or_invalid_dates(batch, api_db):
@@ -95,7 +140,7 @@ def test_reject_mismatch_and_stale_or_invalid_dates(batch, api_db):
         assert result.json()["error"]["code"] == code
     files = scan("A passport without a readable machine zone")
     review = client.post("/api/v1/expiry/review", data=data, files=files)
-    data.update(digest=review.json()["digest"], expiry=today.isoformat())
+    data.update(digest=review.json()["digest"], expiry=today.isoformat(), passport_no="A123456")
     assert client.post("/api/v1/expiry/renew", data=data, files=files).status_code == 422
     data["expiry"] = (today + timedelta(days=90)).isoformat()
     employee.status = "Resigned"
@@ -139,6 +184,7 @@ def test_failed_commit_removes_only_new_file(batch, api_db, monkeypatch):
     data.update(
         digest=review.json()["digest"],
         expiry=(organization_today() + timedelta(days=365)).isoformat(),
+        passport_no="B12345678",
     )
 
     def fail():
@@ -149,6 +195,7 @@ def test_failed_commit_removes_only_new_file(batch, api_db, monkeypatch):
         client.post("/api/v1/expiry/renew", data=data, files=files)
     api_db.refresh(employee)
     assert employee.passport_expiry == old
+    assert employee.passport_no == "OLD" and employee.passport_no_source is None
     assert [e.filename for e in vault_service.list_tree(employee.id).folders["passport"]] == [
         "G1234.pdf"
     ]
