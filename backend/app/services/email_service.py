@@ -564,16 +564,37 @@ def delete_account(db: Session, owner_user_id: int | None = None) -> None:
 
 # ─── Connection / test ──────────────────────────────────────────────────────
 
+_SCHEDULED_CONNECT_BACKOFF_SECONDS: Final[float] = 0.25
+
+
+class _TransientImapOpenError(ConnectionError):
+    """Transport failed while opening IMAP, before attempting LOGIN."""
+
+
+class EmailSyncConnectionError(RuntimeError):
+    """A failed sync connection with a safe diagnostic, not the server reply."""
+
+    def __init__(self, message: str, *, invalid_configuration: bool = False) -> None:
+        super().__init__(message)
+        self.invalid_configuration = invalid_configuration
+
 
 def connect_imap(account: EmailAccount) -> ImapConnection:
     password = crypto.decrypt(account.password_encrypted)
-    if account.use_ssl:
-        ctx = ssl.create_default_context()
-        conn: imaplib.IMAP4 = imaplib.IMAP4_SSL(
-            account.imap_host, account.imap_port, ssl_context=ctx, timeout=30
-        )
-    else:
-        conn = imaplib.IMAP4(account.imap_host, account.imap_port, timeout=30)
+    ctx = ssl.create_default_context() if account.use_ssl else None
+    try:
+        if ctx is not None:
+            conn: imaplib.IMAP4 = imaplib.IMAP4_SSL(
+                account.imap_host, account.imap_port, ssl_context=ctx, timeout=30
+            )
+        else:
+            conn = imaplib.IMAP4(account.imap_host, account.imap_port, timeout=30)
+    except _IMAP_ABORT as exc:
+        # Only a closed greeting, never a timeout under the shared sync lock,
+        # a malformed reply or an EOF during CAPABILITY or LOGIN.
+        if exc.args == ("socket error: EOF",):
+            raise _TransientImapOpenError("IMAP transport failed before login") from None
+        raise
     # Rows saved before ``EmailAccountUpsert`` trimmed the username can still
     # carry a stray space; imaplib sends the user unquoted, so the server
     # rejects LOGIN with "BAD expected 1*ASTRING-CHAR".
@@ -584,6 +605,25 @@ def connect_imap(account: EmailAccount) -> ImapConnection:
             conn.logout()
         raise
     return conn
+
+
+def _sync_connection_error(exc: Exception) -> EmailSyncConnectionError:
+    if isinstance(exc, _TransientImapOpenError):
+        reason = "temporary IMAP transport failure before login"
+    elif isinstance(exc, ssl.SSLCertVerificationError):
+        reason = "IMAP certificate verification failed"
+    elif isinstance(exc, ssl.SSLError):
+        reason = "IMAP TLS negotiation failed"
+    elif isinstance(exc, _IMAP_ERROR):
+        reason = "IMAP login or protocol negotiation failed"
+    elif isinstance(exc, ValueError):
+        return EmailSyncConnectionError(
+            "connect: mailbox configuration or stored credentials are invalid",
+            invalid_configuration=True,
+        )
+    else:
+        reason = "IMAP connection failed"
+    return EmailSyncConnectionError(f"connect: {reason}")
 
 
 def test_connection(
@@ -2412,29 +2452,61 @@ def get_sync_status(db: Session, owner_user_id: int | None = None) -> EmailSyncS
     )
 
 
+@dataclass
+class ScheduledEmailSyncSummary:
+    clean: int = 0
+    partial: int = 0
+    failed: int = 0
+    imported: int = 0
+    repeated: int = 0
+    stale: int = 0
+
+
 def sync_all_accounts(
     db: Session,
     *,
     connector: Connector | None = None,
-) -> list[EmailSyncResult]:
-    """Sync every enabled account in turn (used by the scheduler).
-
-    Each account is synced under its own owner so the resulting entries carry
-    the right ``owner_user_id``. A failure on one account is logged and does not
-    abort the others. The ``_SYNC_LOCK`` is acquired once for the whole loop so a
-    manual sync still raises ``SyncInProgressError`` while this runs.
-    """
+) -> ScheduledEmailSyncSummary:
+    """Sync enabled accounts under one lock, reporting only aggregate outcomes."""
     if not _SYNC_LOCK.acquire(blocking=False):
         raise SyncInProgressError("a sync is already running")
     try:
         connect = connect_imap if connector is None else connector
-        results: list[EmailSyncResult] = []
+        summary = ScheduledEmailSyncSummary()
+        now = datetime.now(UTC).replace(tzinfo=None)
         for account in list_enabled_accounts(db):
+            previous_error = False
+            last_clean: datetime | None = None
+            interval = 0
             try:
-                results.append(_sync_account_locked(db, account, connector=connect))
+                previous_error = account.last_sync_error is not None
+                last_clean = account.last_synced_at or account.created_at
+                interval = account.sync_interval_minutes
+                result = _sync_account_locked(db, account, connector=connect, scheduled=True)
+            except EmailSyncConnectionError as exc:
+                summary.failed += 1
+                log.warning("scheduler: email sync %s", exc)
             except Exception:
-                log.exception("scheduler: sync failed for account id=%s", account.id)
-        return results
+                db.rollback()
+                summary.failed += 1
+                log.error("scheduler: email sync account pass failed")
+            else:
+                summary.imported += result.imported
+                if not result.errors:
+                    summary.clean += 1
+                    continue
+                summary.partial += 1
+
+            summary.repeated += previous_error
+            # Use the last clean pass (or account creation before the first)
+            # so staleness is visible even after a process restart.
+            if (
+                last_clean is not None
+                and interval > 0
+                and now - last_clean >= timedelta(minutes=2 * interval)
+            ):
+                summary.stale += 1
+        return summary
     finally:
         _SYNC_LOCK.release()
 
@@ -2444,18 +2516,28 @@ def _sync_account_locked(
     account: EmailAccount,
     *,
     connector: Connector,
+    scheduled: bool = False,
 ) -> EmailSyncResult:
     """Sync a single (already-resolved) account. Caller holds ``_SYNC_LOCK``."""
     now = datetime.now(UTC).replace(tzinfo=None)
     errors: list[str] = []
     existing_msgids = _existing_msgids(db, account.owner_user_id)
 
+    retried = False
     try:
-        conn = connector(account)
-    except Exception as e:
-        account.last_sync_error = f"connect: {e!s}"
+        try:
+            conn = connector(account)
+        except _TransientImapOpenError:
+            if not scheduled:
+                raise
+            retried = True
+            time.sleep(_SCHEDULED_CONNECT_BACKOFF_SECONDS)
+            conn = connector(account)
+    except Exception as exc:
+        failure = _sync_connection_error(exc)
+        account.last_sync_error = str(failure)
         db.commit()
-        raise
+        raise failure from None
 
     anchor: AppSetting | None = None
     try:
@@ -2545,9 +2627,22 @@ def _sync_account_locked(
         account.last_synced_at = now
         if anchor is not None:
             db.delete(anchor)
+    previous_error = account.last_sync_error is not None
     account.last_sync_count = imported
-    account.last_sync_error = "; ".join(errors)[:1000] if errors else None
+    if not errors:
+        account.last_sync_error = None
+    elif scheduled:
+        account.last_sync_error = "sync incomplete: one or more mailbox sync steps did not finish"
+    else:
+        account.last_sync_error = "; ".join(errors)[:1000]
     db.commit()
+
+    if scheduled and not errors and (retried or previous_error):
+        log.info(
+            "scheduler: email sync clean recovery (pre_login_retry=%s previous_failure=%s)",
+            retried,
+            previous_error,
+        )
 
     return EmailSyncResult(
         imported=imported,

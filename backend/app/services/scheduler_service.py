@@ -102,31 +102,45 @@ _lock = Lock()
 _attendance_sync_lock = Lock()
 
 
-def _run_email_sync() -> None:
-    """Job body — open a short-lived session, invoke sync_now."""
+def _run_email_sync() -> bool:
+    """Run one scheduled pass; return false for an incomplete or failed pass."""
     started = datetime.now(UTC).replace(tzinfo=None)
-    session = SessionLocal()
     try:
-        accounts = email_service.list_enabled_accounts(session)
-        if not accounts:
-            log.debug("scheduler: email sync skipped (no enabled accounts)")
-            return
-        results = email_service.sync_all_accounts(session)
-        log.info(
-            "scheduler: synced %d account(s) in %ss — imported=%d",
-            len(results),
-            (datetime.now(UTC).replace(tzinfo=None) - started).total_seconds(),
-            sum(r.imported for r in results),
-        )
+        with SessionLocal() as session:
+            summary = email_service.sync_all_accounts(session)
     except email_service.SyncInProgressError:
         # A manual sync holds the lock — skip this tick rather than queue.
         log.info("scheduler: email sync skipped (a sync is already running)")
+        return True
     except Exception:
-        # Scheduler swallows job exceptions by default; we log them explicitly
-        # so they surface in dev.ps1 output without crashing the process.
-        log.exception("scheduler: email sync failed")
-    finally:
-        session.close()
+        # Server replies and database exceptions may contain private data.
+        log.error("scheduler: email sync job failed")
+        return False
+
+    if summary.failed or summary.partial:
+        log.log(
+            logging.ERROR if summary.repeated or summary.stale else logging.WARNING,
+            "scheduler: email sync incomplete (clean=%d partial=%d failed=%d "
+            "repeated=%d stale=%d imported=%d)",
+            summary.clean,
+            summary.partial,
+            summary.failed,
+            summary.repeated,
+            summary.stale,
+            summary.imported,
+        )
+        return False
+
+    if summary.clean:
+        log.info(
+            "scheduler: synced %d account(s) in %ss — imported=%d",
+            summary.clean,
+            (datetime.now(UTC).replace(tzinfo=None) - started).total_seconds(),
+            summary.imported,
+        )
+    else:
+        log.debug("scheduler: email sync skipped (no enabled accounts)")
+    return True
 
 
 def run_drain_once() -> int:
@@ -1037,7 +1051,8 @@ def _log_job_timing(event: JobExecutionEvent) -> None:
         "scheduler_job_timing",
         extra={
             "job": event.job_id,
-            "ok": event.exception is None,
+            # A handled failure returns False. None and zero counts are not failures.
+            "ok": event.exception is None and event.retval is not False,
             "run_ms": round(
                 (datetime.now(UTC) - event.scheduled_run_time).total_seconds() * 1000, 1
             ),

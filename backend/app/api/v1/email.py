@@ -168,13 +168,18 @@ def sync_now(
 ) -> EmailSyncResult:
     try:
         return email_service.sync_now(db, owner_user_id=current_user.id)
+    except email_service.EmailSyncConnectionError as e:
+        log.warning("email sync %s", e)
+        if e.invalid_configuration:
+            raise HTTPException(status_code=400, detail=str(e)) from None
+        raise HTTPException(status_code=500, detail="sync failed") from None
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except email_service.SyncInProgressError as e:
         raise HTTPException(status_code=409, detail="sync already running") from e
-    except Exception as e:
-        log.exception("email sync failed")
-        raise HTTPException(status_code=500, detail="sync failed") from e
+    except Exception:
+        log.error("email sync failed")
+        raise HTTPException(status_code=500, detail="sync failed") from None
 
 
 @router.get("/sync/status", response_model=EmailSyncStatus)
