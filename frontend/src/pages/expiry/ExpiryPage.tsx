@@ -1,7 +1,6 @@
 /**
  * ExpiryPage — filterable list of Emirates ID and passport expiry across
- * active employees. Gated on `employees.view` (server-enforced; page is
- * reachable for any authenticated user, the API returns the data).
+ * active employees. Gated on `expiry.view`.
  *
  * Filters:
  *  - type: all / uae_id / passport
@@ -30,6 +29,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { BulkRenewal } from './BulkRenewal'
 
 // ─── types ───────────────────────────────────────────────────────────────────
 
@@ -110,6 +111,7 @@ function ExpiryRow({ item, language, onClick }: ExpiryRowProps): React.JSX.Eleme
 export function ExpiryPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const { has } = useCapabilities()
 
   const [docType, setDocType] = useState<DocTypeFilter>('all')
   const [windowKey, setWindowKey] = useState('window90')
@@ -145,13 +147,18 @@ export function ExpiryPage(): React.JSX.Element {
     <div className="flex flex-1 flex-col overflow-auto bg-background">
       <div className="mx-auto w-full max-w-[1180px] flex-1 px-3 pb-10 pt-3 sm:px-6 sm:pt-6 md:px-8">
         {/* ───── Header ───── */}
-        <header className="mb-3 sm:mb-5">
-          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-[1.7em]">
-            {t('expiry.title')}
-          </h1>
-          <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
-            {t('expiry.subtitle')}
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-3 sm:mb-5">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground rtl:tracking-normal sm:text-[1.7em]">
+              {t('expiry.title')}
+            </h1>
+            <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
+              {t('expiry.subtitle')}
+            </div>
           </div>
+          {has('expiry.view') && has('employees.edit') && has('employees.vault.manage') && has('documents.scan') && (
+            <BulkRenewal />
+          )}
         </header>
 
         {/* ───── Filter bar ───── */}
