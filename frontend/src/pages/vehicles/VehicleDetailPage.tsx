@@ -28,7 +28,6 @@ import {
   Camera,
   Car,
   CheckCircle2,
-  Eye,
   FileCheck2,
   FileText,
   History,
@@ -99,6 +98,7 @@ import {
   formatDateTime,
   formatIsoDate,
   formatMovementDateTime,
+  previewMovementRow,
   invalidateVehicleQueries,
   plateLabel,
   vehicleErrorMessage,
@@ -113,6 +113,7 @@ import { FineDialog } from './components/FineDialog'
 import { FinePaymentDialog, type FinePaymentMode } from './components/FinePaymentDialog'
 import { MaintenanceDialog } from './components/MaintenanceDialog'
 import { MaintenanceRequestDialog } from './components/MaintenanceRequestDialog'
+import { MovementActions, TimeOut } from './components/MovementActions'
 import { MovementDetailDialog } from './components/MovementDetailDialog'
 import { PlateChip } from './components/PlateChip'
 import { ReturnVehicleDialog } from './components/ReturnVehicleDialog'
@@ -2655,7 +2656,8 @@ function MovementsPanel({
             return (
               <article
                 key={movement.id}
-                className="rounded-xl border border-border bg-surface-raised p-3"
+                onClick={previewMovementRow}
+                className="cursor-pointer rounded-xl border border-border bg-surface-raised p-3 hover:bg-surface-tinted"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -2666,7 +2668,10 @@ function MovementsPanel({
                       <bdi dir="ltr">{movement.employee_id}</bdi>
                     </p>
                   </div>
-                  <VehicleStatusBadge family="movement" status={movement.status} />
+                  <div className="flex flex-col items-end gap-1 text-end">
+                    <VehicleStatusBadge family="movement" status={movement.status} />
+                    {movement.status === 'out' && <TimeOut since={movement.checked_out_at} />}
+                  </div>
                 </div>
                 <dl className="my-2 grid grid-cols-2 gap-2 border-y border-hairline py-2 text-xs">
                   <div>
@@ -2772,24 +2777,11 @@ function MovementsPanel({
                     )}
                   </div>
                 )}
-                <div className="flex justify-end">
-                  {canReturnNow ? (
-                    <Button type="button" size="sm" onClick={() => onReturn(movement.id)}>
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-                      {t('vehicles.movements.recordReturn')}
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onInspect(movement)}
-                    >
-                      <Eye className="h-3.5 w-3.5" aria-hidden />
-                      {t('vehicles.movements.viewRecord')}
-                    </Button>
-                  )}
-                </div>
+                <MovementActions
+                  plate={movement.vehicle_plate_label}
+                  onInspect={() => onInspect(movement)}
+                  onReturn={canReturnNow ? () => onReturn(movement.id) : undefined}
+                />
               </article>
             )
           })}
@@ -2811,9 +2803,10 @@ function MovementsPanel({
                 const driver = employeeLabel(movement, lang, movement.employee_id)
                 const canReturnNow = canMutate && movement.status === 'out'
                 return (
-                  <TableRow key={movement.id}>
+                  <TableRow key={movement.id} className="cursor-pointer" onClick={previewMovementRow}>
                     <TableCell>
                       <VehicleStatusBadge family="movement" status={movement.status} />
+                      {movement.status === 'out' && <div><TimeOut since={movement.checked_out_at} /></div>}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col">
@@ -2925,22 +2918,11 @@ function MovementsPanel({
                       )}
                     </TableCell>
                     <TableCell className="text-end">
-                      {canReturnNow ? (
-                        <Button type="button" size="sm" onClick={() => onReturn(movement.id)}>
-                          <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-                          {t('vehicles.movements.recordReturn')}
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => onInspect(movement)}
-                        >
-                          <Eye className="h-3.5 w-3.5" aria-hidden />
-                          {t('vehicles.movements.viewRecord')}
-                        </Button>
-                      )}
+                      <MovementActions
+                        plate={movement.vehicle_plate_label}
+                        onInspect={() => onInspect(movement)}
+                        onReturn={canReturnNow ? () => onReturn(movement.id) : undefined}
+                      />
                     </TableCell>
                   </TableRow>
                 )
