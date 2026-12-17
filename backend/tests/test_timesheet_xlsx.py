@@ -455,7 +455,12 @@ def test_a_two_month_extract_carries_a_sheet_per_month() -> None:
     assert workbook["JUN"]["D4"].value == "For the Month of :JUN-2026"
     for name in ("JUN", "JUL"):
         sheet = workbook[name]
-        assert len(sheet._images) == 1, name
+        (logo,) = sheet._images
+        assert logo.anchor.clientData.fPrintsWithSheet
+        assert sheet.sheet_properties.pageSetUpPr.fitToPage
+        assert sheet.page_setup.orientation == "landscape"
+        assert sheet.page_setup.fitToWidth == 1
+        assert sheet.page_setup.fitToHeight == 0
         assert sheet.freeze_panes == "F6"
         assert sheet["B7"].value is None
         assert "Legend:" in str(sheet["A7"].value)

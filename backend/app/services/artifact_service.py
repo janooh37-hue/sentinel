@@ -283,7 +283,7 @@ def produce_from_template(
     target, reserved_pdf = _reserve(Path(destination), collision, reserve_pdf=convert_pdf)
     try:
         if template_path is not None:
-            DocxEngine(template_path.parent).fill_general_book_path(
+            DocxEngine(get_settings().templates_dir).fill_general_book_path(
                 Path(template_path), dict(data), target, sandboxed=True
             )
         else:

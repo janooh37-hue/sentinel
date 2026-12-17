@@ -6,6 +6,7 @@ filenames on a Windows host."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 import shutil
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import AppError
 from app.config import get_settings
+from app.core.base_book_template import BASE_TABLE, build_table_template
 from app.core.book_table import normalized_table_columns
 from app.core.book_template_retokenize import (
     ensure_footer_submitter_g,
@@ -39,7 +41,9 @@ _RESERVED = (
     | {f"LPT{i}" for i in range(1, 10)}
 )
 
-_BASE_TEMPLATE_NAMES: frozenset[str] = frozenset({"base_table.docx"})
+# The shipped pre-barcode table survived in the data directory across updates.
+# Its name alone is not proof of ownership: operators can rename custom templates.
+_LEGACY_TABLE_SHA256 = "3209c47ec388a17e528e2538f67be766f85b17c07090e2cdc7020ac0cb78a744"
 
 
 @dataclass
@@ -80,7 +84,7 @@ def list_templates() -> list[TemplateInfo]:
         TemplateInfo(
             name=p.name,
             modified_at=datetime.fromtimestamp(p.stat().st_mtime, tz=UTC).replace(tzinfo=None),
-            kind="base" if p.name in _BASE_TEMPLATE_NAMES else "custom",
+            kind="base" if p.name == BASE_TABLE else "custom",
         )
         for p in templates_dir().iterdir()
         if p.is_file() and p.suffix.lower() == ".docx"
@@ -93,20 +97,32 @@ def resolve_template_path(name: str) -> Path:
     return templates_dir() / safe_template_name(name)
 
 
+def _is_legacy_table(path: Path) -> bool:
+    if path.name != BASE_TABLE:
+        return False
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest() == _LEGACY_TABLE_SHA256
+
+
 def ensure_submitter_footers() -> None:
-    """Give library templates saved before the General Book printed the
-    submitter G-number its footer token. Runs at startup; idempotent, so only
-    templates still missing it are rewritten."""
+    """Upgrade the original built-in table and add missing submitter tokens at startup."""
     for path in templates_dir().glob("*.docx"):
+        tmp = path.with_name(f".tmp-{uuid.uuid4().hex}.tmp")
         try:
-            doc = DocxDocument(str(path))
-            if not ensure_footer_submitter_g(doc):
-                continue
-            tmp = path.with_name(f".tmp-{uuid.uuid4().hex}.docx")
-            doc.save(str(tmp))
+            if _is_legacy_table(path):
+                build_table_template(get_settings().templates_dir, tmp)
+                if not _is_legacy_table(path):
+                    continue
+            else:
+                doc = DocxDocument(str(path))
+                if not ensure_footer_submitter_g(doc):
+                    continue
+                doc.save(str(tmp))
             os.replace(tmp, path)
         except Exception:
             log.warning("submitter footer fix failed for template %s", path.name, exc_info=True)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def _source_docx_of(db: Session, book: Book) -> Path:
