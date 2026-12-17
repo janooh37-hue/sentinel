@@ -137,6 +137,34 @@ def test_profile_pdf_persistence_scope_and_download(api_db: Session, isolated_va
     assert base64.b64decode(r_b64.text) == pdf_bytes
 
 
+def test_manage_filed_pdf_without_overwriting_another_file(
+    api_db: Session, isolated_vault: Path
+) -> None:
+    employee = _employee(api_db)
+    manager = _client(api_db, _user(api_db, "manager", "manage@x.ae"))
+    viewer = _client(api_db, _user(api_db, "operator", "view@x.ae"))
+    pdf = _make_pdf_bytes("Original")
+    other = _make_pdf_bytes("Other")
+    vault_service.save_upload(employee.id, "profile_pdfs", "A.pdf", pdf)
+    vault_service.save_upload(employee.id, "profile_pdfs", "B.pdf", other)
+    base = f"/api/v1/employees/{employee.id}/vault"
+    source = f"{base}/profile_pdfs/A.pdf"
+    target = f"{base}/profile_pdfs/شهادة.pdf"
+    body = {"document_name": "شهادة.pdf.pdf"}
+    assert viewer.patch(source, json=body).status_code == 403
+    assert viewer.delete(source).status_code == 403
+    assert manager.patch(f"{base}/other/A.pdf", json=body).status_code in (404, 405)
+    for invalid in ("../escape", "  ", ".pdf", "NUL", "a" * 241):
+        assert manager.patch(source, json={"document_name": invalid}).status_code == 422
+    assert manager.patch(source, json={"document_name": "B"}).status_code == 409
+    assert manager.patch(source, json=body).status_code == 204
+    assert manager.get(f"{source}/download").status_code == 404
+    assert manager.get(f"{target}/download").content == pdf
+    assert manager.delete(target).status_code == 204
+    assert manager.get(f"{target}/download").status_code == 404
+    assert manager.get(f"{base}/profile_pdfs/B.pdf/download").content == other
+
+
 def test_editable_document_names_en_arabic_extension_blank_and_multifile(
     api_db: Session, isolated_vault: Path
 ) -> None:

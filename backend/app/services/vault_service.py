@@ -38,7 +38,7 @@ from typing import Final, get_args
 import pymupdf  # PyMuPDF
 from sqlalchemy.orm import Session
 
-from app.api.errors import AppError, NotFoundError, ValidationFailedError
+from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.constants import ALLOWED_DOC_EXTS, DOC_CATEGORY_PROFILE_PDFS
 from app.core.uploads import UNSAFE_FILENAME_CHARS, clean_filename, has_signature
@@ -401,7 +401,9 @@ def resolve_file(g_number: str, kind: str, filename: str) -> Path:
     resolved = target.resolve()
     if resolved.parent != kind_dir or vault.root.resolve() not in resolved.parents:
         raise AppError("VAULT_PATH_ESCAPE", "Resolved path escaped the vault root", http_status=400)
-    if typed_kind == PROFILE_PDF_KIND and resolved.suffix.lower() != ".pdf":
+    if typed_kind == PROFILE_PDF_KIND and (
+        resolved.suffix.lower() != ".pdf" or target.is_symlink() or safe_name != filename
+    ):
         raise NotFoundError(
             "VAULT_FILE_NOT_FOUND",
             f"File {safe_name!r} not found in {typed_kind!r}",
@@ -418,6 +420,33 @@ def resolve_file(g_number: str, kind: str, filename: str) -> Path:
             filename=safe_name,
         )
     return resolved
+
+
+def rename_profile_pdf(g_number: str, filename: str, document_name: str) -> None:
+    """Change only a direct upload's name, preserving its contents and filing date."""
+    source = resolve_file(g_number, PROFILE_PDF_KIND, filename)
+    if not _strip_pdf_suffixes(document_name):
+        raise ValidationFailedError("VAULT_BAD_FILENAME", "Enter a document name")
+    name = _resolve_profile_pdf_filename(source.name, document_name)
+    if name == source.name:
+        return
+    destination = source.with_name(name)
+    try:
+        if os.name == "nt":
+            # Windows rename refuses existing targets and supports case-only changes.
+            source.rename(destination)
+        else:
+            # POSIX rename would silently overwrite an existing document.
+            destination.hardlink_to(source)
+            try:
+                source.unlink()
+            except OSError:
+                destination.unlink()
+                raise
+    except FileExistsError as exc:
+        raise ConflictError("VAULT_NAME_TAKEN", "A PDF already has that name") from exc
+    except OSError as exc:
+        raise AppError("VAULT_RENAME_FAILED", "Could not rename this PDF", http_status=500) from exc
 
 
 def delete_file(db: Session, g_number: str, kind: str, filename: str) -> None:
@@ -689,6 +718,7 @@ __all__ = [
     "import_from_ledger_attachment",
     "list_tree",
     "preview_image_for",
+    "rename_profile_pdf",
     "render_pdf_thumbnail",
     "resolve_file",
     "save_upload",

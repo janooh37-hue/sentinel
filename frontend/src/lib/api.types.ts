@@ -1129,6 +1129,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/{employee_id}/vault/profile_pdfs/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Profile Pdf */
+        patch: operations["rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch"];
+        trace?: never;
+    };
     "/api/v1/employees/{employee_id}/vault/{kind}/{filename}": {
         parameters: {
             query?: never;
@@ -12182,6 +12199,11 @@ export interface components {
         Body_record_vehicle_fine_payment_api_v1_vehicles__vehicle_id__fines__fine_id__payment_post: {
             /** File */
             file?: string | null;
+        };
+        /** Body_rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch */
+        Body_rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch: {
+            /** Document Name */
+            document_name: string;
         };
         /** Body_renew_document_api_v1_expiry_renew_post */
         Body_renew_document_api_v1_expiry_renew_post: {
@@ -26571,6 +26593,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["VaultEntry"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                filename: string;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_rename_profile_pdf_api_v1_employees__employee_id__vault_profile_pdfs__filename__patch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

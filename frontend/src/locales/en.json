@@ -6515,6 +6515,13 @@
       "emptyUploaded": "No uploaded PDFs yet.",
       "emptyGenerated": "No generated documents yet.",
       "vaultLoadError": "Could not load uploaded PDFs. Retry to check again.",
+      "rename": "Rename",
+      "renameTitle": "Rename PDF",
+      "deleteTitle": "Delete PDF?",
+      "deleteWarning": "This permanently deletes the PDF from the employee’s profile.",
+      "nameTaken": "Another PDF already has this name. Choose a different name.",
+      "fileMissing": "This file is no longer available. Refresh the employee’s documents.",
+      "renameFailed": "Could not rename the PDF. Close the file and try again.",
       "showingRecentBooks": "Showing {{shown}} most recent of {{total}} generated documents",
       "provenance": {
         "uploaded": "Uploaded"
