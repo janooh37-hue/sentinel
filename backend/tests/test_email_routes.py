@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import imaplib
 import json
+import ssl
 import threading
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
@@ -810,6 +811,55 @@ def test_sync_route_serializes_real_mailbox_import_and_account_status(
     assert response_synced_at.tzinfo is UTC
     assert response_synced_at.replace(tzinfo=None) == account.last_synced_at
     assert not (isolated_data_dir / "ledger_attachments").exists()
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_status"),
+    [
+        (email_service._IMAP_ABORT("socket error: EOF"), 500),
+        (ssl.SSLCertVerificationError("synthetic-certificate-detail@example.test"), 500),
+        (ValueError("synthetic-configuration-detail@example.test"), 400),
+    ],
+    ids=["greeting-eof", "certificate", "invalid-configuration"],
+)
+def test_manual_sync_connect_failure_is_safe_and_never_retried(
+    failure: Exception,
+    expected_status: int,
+    api_db: Session,
+    isolated_data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    user = _user(api_db)
+    account = _account(api_db, user)
+    opens = 0
+
+    def fail_imap(*_args: object, **_kwargs: object) -> None:
+        nonlocal opens
+        opens += 1
+        raise failure
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", fail_imap)
+    monkeypatch.setattr(crypto, "decrypt", lambda _token: "synthetic-password")
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    app.dependency_overrides[get_current_user] = lambda: user
+    with TestClient(app, raise_server_exceptions=True) as client:
+        response = client.post("/api/v1/email/sync")
+        status = client.get("/api/v1/email/sync/status")
+
+    assert opens == 1
+    assert response.status_code == expected_status
+    assert response.json()["error"]["code"] == f"HTTP_{expected_status}"
+    assert status.is_success
+    assert status.json()["last_sync_error"]
+    assert status.json()["last_synced_at"] is None
+    assert str(failure) not in response.text
+    assert str(failure) not in status.text
+    assert str(failure) not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+    assert api_db.query(LedgerEntry).count() == 0
+    assert account.last_synced_at is None
 
 
 @pytest.mark.parametrize("legacy_null_owner", [False, True])
