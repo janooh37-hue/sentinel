@@ -1114,12 +1114,19 @@ def _pp_library_book(doc: Any, ctx: dict[str, Any]) -> None:
     # Older library copies predate the master template's 37 mm margin. Word
     # paginates to the margin, ignoring the rule 33 mm from the bottom.
     clearance = Mm(37)
+    # Word inherits each footer type separately when a new section omits it.
+    footers: dict[str, Any] = {}
     for section in doc.sections:
+        for ref in section._sectPr.footerReference_lst:
+            footers[ref.get(qn("w:type"))] = doc.part.rels[ref.get(qn("r:id"))].target_part.element
         height = section.page_height
         if height is None or section.bottom_margin is None or section.bottom_margin >= clearance:
             continue
-        for ref in section._sectPr.footerReference_lst:
-            footer = doc.part.rels[ref.get(qn("r:id"))].target_part.element
+        for kind, footer in footers.items():
+            if kind == "first" and not section.different_first_page_header_footer:
+                continue
+            if kind == "even" and not doc.settings.odd_and_even_pages_header_footer:
+                continue
             for anchor in footer.iter(qn("wp:anchor")):
                 if anchor.find(f".//{qn('a:srgbClr')}[@val='B92027']") is None:
                     continue

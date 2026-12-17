@@ -307,6 +307,19 @@ def test_general_book_body_stops_above_both_floating_footer_rules(tmp_path):
         assert printed.bottom_margin.twips == max(margin, master_margin).twips
         assert Document(saved).sections[0].bottom_margin.twips == margin.twips
 
+    # The next section has its own page setup but inherits the previous
+    # section's footer. An explicit blank replacement ends that inheritance.
+    doc.add_section().bottom_margin = Mm(25.4)
+    plain = doc.add_section()
+    plain.different_first_page_header_footer = False
+    plain.footer.is_linked_to_previous = False
+    doc.save(saved)
+    engine.fill_general_book_path(saved, _BASE_DATA, out, sandboxed=True)
+    original, linked, unlinked = Document(out).sections
+    assert original.bottom_margin.twips == Mm(45).twips
+    assert linked.bottom_margin == master_margin
+    assert unlinked.bottom_margin.twips == Mm(25.4).twips
+
 
 def test_general_book_is_the_only_top_right_form_without_aztec() -> None:
     assert aztec_corner_for("General Book") is None
