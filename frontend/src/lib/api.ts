@@ -1624,6 +1624,15 @@ function qs(params: Record<string, unknown>): string {
   return s ? `?${s}` : ''
 }
 
+function renewalForm(item: ExpiryItem, file: File): FormData {
+  const form = new FormData()
+  form.append('employee_id', item.employee_id)
+  form.append('kind', item.doc_type)
+  form.append('previous', item.expiry_date)
+  form.append('file', file)
+  return form
+}
+
 export const api = {
   // --- system ---
   health: () => request<HealthResponse>('GET', '/system/health'),
@@ -3411,6 +3420,15 @@ export const api = {
   getExpiry: (within = 90, type: 'all' | 'uae_id' | 'passport' = 'all') =>
     request<ExpiryItem[]>('GET', `/expiry${qs({ within, type })}`),
   getExpirySummary: () => request<ExpirySummary>('GET', '/expiry/summary'),
+  reviewRenewal: (item: ExpiryItem, file: File, signal?: AbortSignal) =>
+    multipart<components['schemas']['ExpiryReview']>('/expiry/review', renewalForm(item, file), 'POST', signal),
+  renewDocument: (item: ExpiryItem, file: File, expiry: string, digest: string, passportNo: string | null) => {
+    const form = renewalForm(item, file)
+    form.append('expiry', expiry)
+    form.append('digest', digest)
+    if (item.doc_type === 'passport' && passportNo !== null) form.append('passport_no', passportNo)
+    return multipart<VaultEntry>('/expiry/renew', form)
+  },
 
   // --- documents / jobs (Phase 04) ---
   generateDocument: (body: DocumentGenerateRequest) =>

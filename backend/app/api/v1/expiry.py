@@ -3,22 +3,25 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_capability
+from app.core.clock import organization_today
 from app.db.models import Employee
 from app.db.session import get_db
-from app.schemas.expiry import ExpiryItemOut, ExpirySummaryOut
-from app.services.expiry_service import ExpiryItem, compute_expiry
+from app.schemas.expiry import ExpiryItemOut, ExpiryReview, ExpirySummaryOut
+from app.schemas.vault_file import VaultEntry
+from app.services import expiry_renewal, vault_service
+from app.services.expiry_service import DocType, ExpiryItem, compute_expiry
 
 router = APIRouter(prefix="/expiry", tags=["expiry"])
 
 
-def _items(db: Session, within: int, doc_type: str) -> list[ExpiryItem]:
+def _items(db: Session, within: int, doc_type: DocType | Literal["all"]) -> list[ExpiryItem]:
     employees = list(db.execute(select(Employee)).scalars())
-    return compute_expiry(employees, today=date.today(), within=within, doc_type=doc_type)  # type: ignore[arg-type]
+    return compute_expiry(employees, today=organization_today(), within=within, doc_type=doc_type)  # type: ignore[arg-type]
 
 
 @router.get("", response_model=list[ExpiryItemOut])
@@ -51,3 +54,54 @@ def expiry_summary(
     expired = sum(1 for i in items if i.bucket == "expired")
     critical = sum(1 for i in items if i.bucket == "critical")
     return ExpirySummaryOut(expired=expired, critical=critical, urgent=expired + critical)
+
+
+_renewal_gates = [
+    Depends(require_capability("employees.edit")),
+    Depends(require_capability("employees.vault.manage")),
+    Depends(require_capability("documents.scan")),
+]
+
+
+@router.post("/review", dependencies=_renewal_gates)
+def review_renewal(
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[object, Depends(require_capability("expiry.view"))],
+    employee_id: Annotated[str, Form(pattern=r"^G[0-9]+$")],
+    kind: Annotated[DocType, Form()],
+    previous: Annotated[date, Form()],
+    file: Annotated[UploadFile, File()],
+) -> ExpiryReview:
+    return expiry_renewal.review(
+        db,
+        employee_id,
+        kind,
+        previous,
+        file.filename or "",
+        file.file.read(vault_service.MAX_UPLOAD_BYTES + 1),
+    )
+
+
+@router.post("/renew", dependencies=_renewal_gates)
+def renew_document(
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[object, Depends(require_capability("expiry.view"))],
+    employee_id: Annotated[str, Form(pattern=r"^G[0-9]+$")],
+    kind: Annotated[DocType, Form()],
+    previous: Annotated[date, Form()],
+    expiry: Annotated[date, Form()],
+    digest: Annotated[str, Form()],
+    file: Annotated[UploadFile, File()],
+    passport_no: Annotated[str | None, Form(max_length=64)] = None,
+) -> VaultEntry:
+    return expiry_renewal.renew(
+        db,
+        employee_id,
+        kind,
+        previous,
+        expiry,
+        digest,
+        file.filename or "",
+        file.file.read(vault_service.MAX_UPLOAD_BYTES + 1),
+        passport_no=passport_no,
+    )

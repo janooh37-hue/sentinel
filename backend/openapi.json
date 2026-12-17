@@ -22005,6 +22005,124 @@
         }
       }
     },
+    "/api/v1/expiry/review": {
+      "post": {
+        "tags": [
+          "expiry"
+        ],
+        "summary": "Review Renewal",
+        "operationId": "review_renewal_api_v1_expiry_review_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_review_renewal_api_v1_expiry_review_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpiryReview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/expiry/renew": {
+      "post": {
+        "tags": [
+          "expiry"
+        ],
+        "summary": "Renew Document",
+        "operationId": "renew_document_api_v1_expiry_renew_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_renew_document_api_v1_expiry_renew_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultEntry"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/duty/transfer": {
       "post": {
         "tags": [
@@ -52548,6 +52666,64 @@
         "type": "object",
         "title": "Body_record_vehicle_fine_payment_api_v1_vehicles__vehicle_id__fines__fine_id__payment_post"
       },
+      "Body_renew_document_api_v1_expiry_renew_post": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "pattern": "^G[0-9]+$",
+            "title": "Employee Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "uae_id",
+              "passport"
+            ],
+            "title": "Kind"
+          },
+          "previous": {
+            "type": "string",
+            "format": "date",
+            "title": "Previous"
+          },
+          "expiry": {
+            "type": "string",
+            "format": "date",
+            "title": "Expiry"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest"
+          },
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          },
+          "passport_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passport No"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "kind",
+          "previous",
+          "expiry",
+          "digest",
+          "file"
+        ],
+        "title": "Body_renew_document_api_v1_expiry_renew_post"
+      },
       "Body_replace_book_attachment_api_v1_books__book_id__attachments__index__put": {
         "properties": {
           "upload": {
@@ -52575,6 +52751,41 @@
           "upload"
         ],
         "title": "Body_replace_signed_copy_api_v1_books__book_id__signed_copy_put"
+      },
+      "Body_review_renewal_api_v1_expiry_review_post": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "pattern": "^G[0-9]+$",
+            "title": "Employee Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "uae_id",
+              "passport"
+            ],
+            "title": "Kind"
+          },
+          "previous": {
+            "type": "string",
+            "format": "date",
+            "title": "Previous"
+          },
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "kind",
+          "previous",
+          "file"
+        ],
+        "title": "Body_review_renewal_api_v1_expiry_review_post"
       },
       "Body_scan_back_book_api_v1_books_scan_back_post": {
         "properties": {
@@ -63315,6 +63526,50 @@
           "bucket"
         ],
         "title": "ExpiryItemOut"
+      },
+      "ExpiryReview": {
+        "properties": {
+          "expiry": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry"
+          },
+          "passport_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passport No"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expiry",
+          "passport_no",
+          "today",
+          "digest"
+        ],
+        "title": "ExpiryReview"
       },
       "ExpirySummaryOut": {
         "properties": {
