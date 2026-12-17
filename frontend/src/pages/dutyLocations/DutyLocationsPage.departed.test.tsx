@@ -89,7 +89,7 @@ test('a duty operator without settings access sees the roster but not supervisor
   grants.clear()
   renderPage()
   await screen.findByLabelText('Select Working One')
-  expect(screen.getByTestId('leave-digest')).toBeInTheDocument()
+  expect(screen.queryByTestId('leave-digest')).not.toBeInTheDocument()
   expect(screen.queryByTestId('supervisors')).not.toBeInTheDocument()
 })
 
@@ -98,6 +98,7 @@ test('a departed group is read-only and has no unit panels', async () => {
   renderPage()
 
   expect(await screen.findByTestId('supervisors')).toBeInTheDocument()
+  expect(screen.getByTestId('leave-digest')).toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: /Ended service/ }))
   expect(screen.getByText('Resigned Four')).toBeInTheDocument()
   expect(screen.getByText('Terminated Five')).toBeInTheDocument()

@@ -37,11 +37,12 @@ const DESIGNATION_ROW = {
 
 function renderSection() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <SupervisorDesignations unit="السرية الأولى" posts={['مسؤول سرية', 'جندي']} />
     </QueryClientProvider>,
   )
+  return { ...view, qc }
 }
 
 beforeEach(() => {
@@ -83,11 +84,34 @@ describe('SupervisorDesignations', () => {
       .mockResolvedValueOnce([DESIGNATION_ROW])
       .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'Denied'))
     vi.mocked(api.deleteDutySupervisor).mockResolvedValue(undefined)
-    renderSection()
+    const { qc } = renderSection()
     fireEvent.click(await screen.findByText('dutySupervisors.remove'))
     await waitFor(() => expect(screen.queryByText('dutySupervisors.title')).not.toBeInTheDocument())
     expect(api.listDutySupervisors).toHaveBeenCalledTimes(2)
     expect(api.deleteDutySupervisor).toHaveBeenCalledTimes(1)
+    expect(qc.getQueryData(['duty-supervisors'])).toBeNull()
+    vi.mocked(api.listDutySupervisors).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Failed'))
+    await qc.refetchQueries({ queryKey: ['duty-supervisors'] })
+    expect(screen.queryByText('مسؤول سرية')).not.toBeInTheDocument()
+  })
+
+  it.each(['add', 'remove'])('clears cached settings after a denied %s without replaying it', async (action) => {
+    const { qc } = renderSection()
+    qc.setQueryData(['my-capabilities'], ['settings.edit'])
+    qc.setQueryData(['auth-me'], { id: 1 })
+    await screen.findByText('مسؤول سرية')
+    if (action === 'add') {
+      vi.mocked(api.addDutySupervisor).mockRejectedValueOnce(new ApiError(401, 'HTTP_401', 'Denied'))
+      fireEvent.change(screen.getByPlaceholderText('dutySupervisors.designation'), { target: { value: 'جندي' } })
+    } else {
+      vi.mocked(api.deleteDutySupervisor).mockRejectedValueOnce(new ApiError(403, 'HTTP_403', 'Denied'))
+    }
+    fireEvent.click(screen.getByText(`dutySupervisors.${action}`))
+    await waitFor(() => expect(screen.queryByText('dutySupervisors.title')).not.toBeInTheDocument())
+    expect(qc.getQueryData(['duty-supervisors'])).toBeNull()
+    expect(qc.getQueryState(['my-capabilities'])?.isInvalidated).toBe(true)
+    expect(qc.getQueryState(['auth-me'])?.isInvalidated).toBe(action === 'add')
+    expect(action === 'add' ? api.addDutySupervisor : api.deleteDutySupervisor).toHaveBeenCalledTimes(1)
   })
 
   it('aborts the underlying read when the editor unmounts', async () => {

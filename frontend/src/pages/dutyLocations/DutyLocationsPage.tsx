@@ -269,20 +269,15 @@ export function DutyLocationsPage(): React.JSX.Element {
                   />
                 </div>
 
-                {/* Supervisor designation editor — only for real units, not
-                    Unassigned or the departed groups */}
+                {/* Both settings panels require a real unit and settings.edit. */}
                 {resolvedActiveKey && resolvedActiveKey !== UNASSIGNED && !activeIsDeparted && (
                   <CapabilityGate cap="settings.edit">
                     <SupervisorDesignations
                       unit={resolvedActiveKey}
                       posts={postsForUnit(workingEmployees, resolvedActiveKey)}
                     />
+                    <LeaveDigestPanel unit={resolvedActiveKey} />
                   </CapabilityGate>
-                )}
-
-                {/* Leave digest preview + send — only for real units */}
-                {resolvedActiveKey && resolvedActiveKey !== UNASSIGNED && !activeIsDeparted && (
-                  <LeaveDigestPanel unit={resolvedActiveKey} />
                 )}
               </section>
             </div>

@@ -11,7 +11,7 @@
  * Bilingual (AR/EN) via useTranslation(); logical CSS; dir="auto" on Arabic text.
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -22,7 +22,8 @@ import * as Result from 'effect/Result'
 import * as Schedule from 'effect/Schedule'
 
 import { Button } from '@/components/ui/button'
-import { api, ApiError } from '@/lib/api'
+import { api, ApiError, type DutySupervisorRead } from '@/lib/api'
+import { AUTH_KEY } from '@/lib/authContext'
 
 interface Props {
   /** Active duty unit (Arabic name). */
@@ -32,6 +33,11 @@ interface Props {
 }
 
 const DATALIST_ID = 'supervisor-posts-datalist'
+const DESIGNATIONS_KEY = ['duty-supervisors'] as const
+
+function isDenied(error: unknown): error is ApiError {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+}
 
 // Only the idempotent read retries. Cancellation interrupts both fetch and backoff.
 const loadDesignations = Effect.tryPromise({
@@ -55,8 +61,8 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
   const [designation, setDesignation] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
 
-  const list = useQuery({
-    queryKey: ['duty-supervisors'],
+  const list = useQuery<DutySupervisorRead[] | null>({
+    queryKey: DESIGNATIONS_KEY,
     queryFn: async ({ signal }) => {
       const result = await Effect.runPromise(loadDesignations, { signal })
       return Result.getOrThrowWith(result, (error) => error)
@@ -64,7 +70,7 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
     retry: false,
   })
 
-  const invalidate = () => void qc.invalidateQueries({ queryKey: ['duty-supervisors'] })
+  const invalidate = () => void qc.invalidateQueries({ queryKey: DESIGNATIONS_KEY })
 
   const addMut = useMutation({
     mutationFn: () =>
@@ -74,7 +80,8 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
       setAddError(null)
       invalidate()
     },
-    onError: () => {
+    onError: (error) => {
+      if (isDenied(error)) return
       setAddError(t('dutySupervisors.addError'))
       toast.error(t('dutySupervisors.addError'))
     },
@@ -83,10 +90,23 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
   const removeMut = useMutation({
     mutationFn: (id: number) => api.deleteDutySupervisor(id),
     onSuccess: invalidate,
-    onError: () => toast.error(t('dutySupervisors.removeError')),
+    onError: (error) => {
+      if (!isDenied(error)) toast.error(t('dutySupervisors.removeError'))
+    },
   })
 
-  if (list.error instanceof ApiError && [401, 403].includes(list.error.status)) return null
+  const denial = [list.error, addMut.error, removeMut.error].find(isDenied)
+  useEffect(() => {
+    if (!denial) return
+    // A failed background refresh retains the previous data. Replace it with
+    // a denial, not an empty list, before refreshing the session's grants.
+    void qc.cancelQueries({ queryKey: DESIGNATIONS_KEY })
+    qc.setQueryData(DESIGNATIONS_KEY, null)
+    void qc.invalidateQueries({ queryKey: ['my-capabilities'] })
+    if (denial.status === 401) void qc.invalidateQueries({ queryKey: AUTH_KEY })
+  }, [denial, qc])
+
+  if (denial || list.data === null) return null
   const unitDesignations = list.data?.filter((d) => d.duty_unit === unit)
 
   function handleAdd(): void {
