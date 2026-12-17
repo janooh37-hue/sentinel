@@ -51,17 +51,25 @@ def _old_header_runs(part: Any) -> list[Any]:
 def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
     """Run before Jinja so the new footer receives the current submitter."""
     master = None
+    protected_headers: set[str] = set()
     protected_footers: set[str] = set()
+    even_pages = doc.settings.odd_and_even_pages_header_footer
     for section in doc.sections:
         for ref in (*section._sectPr.headerReference_lst, *section._sectPr.footerReference_lst):
             part = doc.part.related_parts[ref.get(qn("r:id"))]
             header = ref.tag == qn("w:headerReference")
+            kind = ref.get(qn("w:type"))
             if header:
+                protected_headers.discard(kind)
+                current_logo = any(
+                    n.get("name") == "PROTECT logo" for n in part.element.iter(qn("wp:docPr"))
+                )
+                if current_logo:
+                    protected_headers.add(kind)
                 runs = _old_header_runs(part)
                 if not runs:
                     continue
             else:
-                kind = ref.get(qn("w:type"))
                 protected_footers.discard(kind)
                 if any(n.get("name") == "PROTECT email" for n in part.element.iter(qn("wp:docPr"))):
                     protected_footers.add(kind)
@@ -80,12 +88,9 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
                 }:
                     if image is not None:
                         part.drop_rel(image)
-                if not any(
-                    n.get("name") == "PROTECT logo" for n in part.element.iter(qn("wp:docPr"))
-                ):
+                if not current_logo:
                     part.element.extend(_copy_artwork(master.header.part, part, 0))
-                if master.top_margin is not None and (section.top_margin or 0) < master.top_margin:
-                    section.top_margin = master.top_margin
+                    protected_headers.add(kind)
             else:
                 height = master.page_height
                 delta = (section.page_height or height) - height if height is not None else 0
@@ -96,10 +101,16 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
                 section.footer_distance = master.footer_distance
                 protected_footers.add(kind)
 
-        # Word inherits each footer separately but paginates to the section's own margin.
-        if (
-            "default" in protected_footers
-            or (section.different_first_page_header_footer and "first" in protected_footers)
-            or (doc.settings.odd_and_even_pages_header_footer and "even" in protected_footers)
-        ) and (section.bottom_margin or 0) < Mm(26):
+        # Headers and footers inherit by type, but page margins never inherit.
+        active = {"default"}
+        if section.different_first_page_header_footer:
+            active.add("first")
+        if even_pages:
+            active.add("even")
+        if not protected_headers.isdisjoint(active):
+            if master is None:
+                master = Document(str(master_path)).sections[0]
+            if master.top_margin is not None and (section.top_margin or 0) < master.top_margin:
+                section.top_margin = master.top_margin
+        if not protected_footers.isdisjoint(active) and (section.bottom_margin or 0) < Mm(26):
             section.bottom_margin = Mm(26)

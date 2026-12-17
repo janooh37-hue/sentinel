@@ -373,10 +373,21 @@ def test_saved_letter_with_only_a_legacy_header_keeps_custom_art_and_footer(tmp_
     old_logo, custom = [p.sha1 for p in header.part.related_parts.values()]
     monkeypatch.setattr(book_stationery, "_OLD_WORDMARK", old_logo)
     section.footer.paragraphs[0].text = "Custom footer"
+    section.top_margin = Mm(48)
+    doc.add_section().top_margin = Mm(16)
+    doc.add_paragraph("Continuation")
+    plain = doc.add_section()
+    plain.header.is_linked_to_previous = False
+    doc.add_paragraph("Plain paper")
     doc.save(saved)
     out = tmp_path / "updated.docx"
     DocxEngine(TEMPLATES_DIR).fill_general_book_path(saved, _BASE_DATA, out, sandboxed=True)
-    updated = Document(out).sections[0]
+    updated, linked, plain = Document(out).sections
+    master = Document(TEMPLATES_DIR / "GSSG-GS_300-003_General_Book.docx").sections[0]
+    assert linked.top_margin == master.top_margin
+    assert updated.top_margin.twips == Mm(48).twips
+    assert plain.top_margin.twips == Mm(16).twips
+    assert Document(saved).sections[1].top_margin.twips == Mm(16).twips
     images = {
         updated.header.part.related_parts[blip.get(qn("r:embed"))].sha1
         for blip in updated.header._element.iter(qn("a:blip"))
@@ -384,6 +395,37 @@ def test_saved_letter_with_only_a_legacy_header_keeps_custom_art_and_footer(tmp_
     assert old_logo not in images and custom in images
     assert "PROTECT logo" in updated.header._element.xml
     assert updated.footer.paragraphs[0].text == "Custom footer"
+
+
+@pytest.mark.parametrize("kind", ["header", "first_page_header", "even_page_header"])
+def test_already_branded_header_reserves_space_only_where_used(tmp_path, kind):
+    from docx import Document
+    from docx.shared import Mm
+
+    doc = Document(TEMPLATES_DIR / "GSSG-GS_300-003_General_Book.docx")
+    section = doc.sections[0]
+    minimum = section.top_margin
+    section.top_margin = Mm(16)
+    section.different_first_page_header_footer = kind == "first_page_header"
+    doc.settings.odd_and_even_pages_header_footer = kind == "even_page_header"
+    if kind != "header":
+        # Use the real logo on only the chosen header type.
+        from docx.oxml.ns import qn
+
+        for ref in list(section._sectPr.headerReference_lst):
+            if ref.get(qn("w:type")) == "default":
+                ref.set(qn("w:type"), "first" if kind == "first_page_header" else "even")
+            else:
+                section._sectPr.remove(ref)
+    doc.add_section()
+    plain = doc.add_section()
+    getattr(plain, kind).is_linked_to_previous = False
+    saved, out = tmp_path / "current.docx", tmp_path / "printed.docx"
+    doc.save(saved)
+    DocxEngine(TEMPLATES_DIR).fill_general_book_path(saved, _BASE_DATA, out, sandboxed=True)
+    initial, linked, blank = Document(out).sections
+    assert initial.top_margin == linked.top_margin == minimum
+    assert blank.top_margin.twips == Mm(16).twips
 
 
 def test_general_book_is_the_only_top_right_form_without_aztec() -> None:
