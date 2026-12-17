@@ -14,6 +14,7 @@ Kept strictly independent from the monthly odometer register
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from collections.abc import Sequence
@@ -32,7 +33,9 @@ from app.core.clock import utcnow
 from app.core.extraction.vehicle_licence import normalize_arabic_digits
 from app.core.vehicle_photos import validate_image_upload
 from app.db.models import (
+    AuditLog,
     Employee,
+    User,
     Vehicle,
     VehicleFile,
     VehicleMovement,
@@ -42,10 +45,12 @@ from app.db.repos.audit_repo import append_audit
 from app.schemas.vehicle import (
     VEHICLE_DAMAGE_ZONES,
     VehicleDamageZone,
+    VehicleEmployeeItem,
     VehicleMovementCheckOutCreate,
+    VehicleMovementRead,
     VehicleMovementReturnCreate,
 )
-from app.services import vehicle_service
+from app.services import employee_service, vehicle_service
 from app.services.workforce_schedule_service import acquire_schedule_write_lock
 
 FUTURE_SKEW_TOLERANCE = timedelta(minutes=5)
@@ -215,6 +220,61 @@ def get_movement(db: Session, movement_id: int) -> VehicleMovement:
             movement_id=movement_id,
         )
     return row
+
+
+def _recorder(
+    db: Session, user_id: int | None, recorded_at: datetime | None
+) -> VehicleEmployeeItem | None:
+    if user_id is None or recorded_at is None:
+        return None
+
+    # An account can be relinked independently of the handover. The first
+    # subsequent link change records the employee at the time of the save.
+    account = db.execute(
+        select(User.employee_id, User.updated_at).where(
+            User.id == user_id, User.created_at <= recorded_at
+        )
+    ).one_or_none()
+    if account is None:
+        return None
+    employee_id = account.employee_id
+    if account.updated_at is None or account.updated_at >= recorded_at:
+        change = db.scalar(
+            select(AuditLog)
+            .where(
+                AuditLog.entity_type == "user",
+                AuditLog.entity_id == str(user_id),
+                AuditLog.action == "set_employee_link",
+                AuditLog.ts > recorded_at,
+            )
+            .order_by(AuditLog.ts, AuditLog.id)
+            .limit(1)
+        )
+        if change is not None:
+            try:
+                payload = json.loads(change.payload or "{}")
+            except json.JSONDecodeError:
+                return None
+            employee_id = payload.get("old_employee_id") if isinstance(payload, dict) else None
+    if not isinstance(employee_id, str) or not employee_id:
+        return None
+    employee = db.execute(
+        select(Employee.id, Employee.name_en, Employee.name_ar).where(Employee.id == employee_id)
+    ).one_or_none()
+    if employee is not None:
+        return VehicleEmployeeItem.model_validate(employee)
+    # Link audits retain the old G-number even after a number correction.
+    owner = employee_service.former_number_owner(db, employee_id)
+    return VehicleEmployeeItem.model_validate(owner) if owner is not None else None
+
+
+def movement_detail(db: Session, row: VehicleMovement) -> VehicleMovementRead:
+    """Resolve the two operators only on single-record reads, never per register row."""
+    result = vehicle_service.movement_read(row)
+    result.checkout_recorder = _recorder(db, row.checked_out_by_user_id, row.created_at)
+    # Only the atomic return writes updated_at, not later photos or accident links.
+    result.return_recorder = _recorder(db, row.returned_by_user_id, row.updated_at)
+    return result
 
 
 def list_movements(
