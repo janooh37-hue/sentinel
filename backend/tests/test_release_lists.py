@@ -251,7 +251,8 @@ def test_word_release_pages(
             assert text.count("المذكور") == 2
             assert text.count("التوقيع") >= 2
             if long_name and items[8]["employee_id"] in employees:
-                assert text.count("W") == 256, "printed name was split or truncated"
+                printed_name = "".join(re.findall(r"\bW+\b", text))
+                assert printed_name == items[8]["name"], "printed name was split or truncated"
             printed.append(employees)
     assert [gid for sheet in printed for gid in sheet] == [item["employee_id"] for item in items]
     if not long_name:
