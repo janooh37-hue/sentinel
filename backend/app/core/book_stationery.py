@@ -1,5 +1,6 @@
 """Refresh former house stationery in rendered library copies, never the source."""
 
+import re
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
@@ -81,6 +82,84 @@ def _fit_footer(doc: Any, section: Any, ref: Any, master: Any) -> Any:
     return section._sectPr.add_footerReference(ref.type_, rid)
 
 
+_OLD_CONTACT = re.compile(r"(?:info@|www\.)gss-group\.net|\{\{\s*submitter_g\s*\}\}")
+
+
+def _has_footer_content(block: Any) -> bool:
+    return any(t.text and t.text.strip() for t in block.iter(qn("w:t"))) or any(
+        block.find(".//" + qn(tag)) is not None
+        for tag in ("w:drawing", "w:pict", "w:object", "w:fldChar", "w:fldSimple", "w:sdt")
+    )
+
+
+def _strip_old_footer(part: Any) -> None:
+    """Remove the legacy contact row and rule, not the operator's other footer blocks."""
+    root = part.element
+    rel_prefix = qn("r:id").removesuffix("id")
+
+    def references() -> set[str]:
+        return {
+            value
+            for node in root.iter()
+            for key, value in node.attrib.items()
+            if key.startswith(rel_prefix)
+        }
+
+    old_refs = references()
+    contact_rows = {
+        row
+        for table in root.findall(qn("w:tbl"))
+        for row in table.findall(qn("w:tr"))
+        if "gss-group.net" in "".join(t.text or "" for t in row.iter(qn("w:t")))
+    }
+    for paragraph in list(root.iter(qn("w:p"))):
+        for run in paragraph.findall(qn("w:r")):
+            drawing = run.find(".//" + qn("wp:docPr"))
+            if drawing is None:
+                continue
+            name = drawing.get("name")
+            if name == "Graphic 1" and run.find(f".//{qn('a:srgbClr')}[@val='B92027']") is not None:
+                paragraph.remove(run)
+            elif name in {
+                "Textbox 11",
+                "Textbox 12",
+                "Textbox 13",
+                "Image 7",
+                "Image 8",
+                "Image 9",
+            }:
+                row = next(paragraph.iterancestors(qn("w:tr")), None)
+                if row is not None and row in contact_rows:
+                    paragraph.remove(run)
+
+        # Some saved copies flatten the contacts into ordinary, split text
+        # runs. Delete just those spans, keeping adjacent wording and styles.
+        nodes = list(paragraph.iter(qn("w:t")))
+        text = "".join(t.text or "" for t in nodes)
+        for match in reversed(list(_OLD_CONTACT.finditer(text))):
+            start = 0
+            for node in nodes:
+                value = node.text or ""
+                end = start + len(value)
+                if start < match.end() and end > match.start():
+                    node.text = (
+                        value[: max(0, match.start() - start)] + value[match.end() - start :]
+                    )
+                start = end
+        if paragraph.getparent() is root and not _has_footer_content(paragraph):
+            root.remove(paragraph)
+
+    for row in contact_rows:
+        if not _has_footer_content(row):
+            table = row.getparent()
+            table.remove(row)
+            if table.find(qn("w:tr")) is None:
+                root.remove(table)
+
+    for rid in old_refs - references():
+        part.drop_rel(rid)
+
+
 def _old_header_runs(part: Any) -> list[Any]:
     runs = []
     for paragraph in part.element.findall(qn("w:p")):
@@ -104,6 +183,7 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
     master = None
     protected_headers: set[str] = set()
     protected_footers: dict[str, Any] = {}
+    refreshed_footers: set[str] = set()
     even_pages = doc.settings.odd_and_even_pages_header_footer
     for section in doc.sections:
         for ref in (*section._sectPr.headerReference_lst, *section._sectPr.footerReference_lst):
@@ -122,6 +202,7 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
                     continue
             else:
                 protected_footers.pop(kind, None)
+                refreshed_footers.discard(kind)
                 if any(n.get("name") == "PROTECT email" for n in part.element.iter(qn("wp:docPr"))):
                     protected_footers[kind] = ref
                     continue
@@ -143,11 +224,15 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
                     part.element.extend(_copy_artwork(master.header.part, part))
                     protected_headers.add(kind)
             else:
-                part.element[:] = []
-                for rid in list(part.rels):
-                    part.drop_rel(rid)
-                part.element.extend(_copy_artwork(master.footer.part, part))
-                section.footer_distance = master.footer_distance
+                _strip_old_footer(part)
+                artwork = _copy_artwork(master.footer.part, part)
+                if len(part.element):
+                    # The anchored strip occupies no flow height in Word. Keep
+                    # retained notes above it, not behind the contact icons.
+                    spacing = artwork[0].find(f"{qn('w:pPr')}/{qn('w:spacing')}")
+                    spacing.set(qn("w:line"), str(Mm(13).twips))
+                part.element.extend(artwork)
+                refreshed_footers.add(kind)
                 protected_footers[kind] = ref
 
         # Headers and footers inherit by type, but page margins never inherit.
@@ -156,14 +241,21 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
             active.add("first")
         if even_pages:
             active.add("even")
-        for kind in protected_footers.keys() & active:
-            if master is None:
-                master = Document(str(master_path)).sections[0]
+        footer_types = protected_footers.keys() & active
+        has_header = not protected_headers.isdisjoint(active)
+        if not has_header and not footer_types:
+            continue
+        if master is None:
+            master = Document(str(master_path)).sections[0]
+        for kind in footer_types:
             protected_footers[kind] = _fit_footer(doc, section, protected_footers[kind], master)
-            if (section.bottom_margin or 0) < Mm(26):
-                section.bottom_margin = Mm(26)
-        if not protected_headers.isdisjoint(active):
-            if master is None:
-                master = Document(str(master_path)).sections[0]
-            if master.top_margin is not None and (section.top_margin or 0) < master.top_margin:
-                section.top_margin = master.top_margin
+        if not refreshed_footers.isdisjoint(active):
+            section.footer_distance = master.footer_distance
+        if footer_types and (section.bottom_margin or 0) < Mm(26):
+            section.bottom_margin = Mm(26)
+        if (
+            has_header
+            and master.top_margin is not None
+            and (section.top_margin or 0) < master.top_margin
+        ):
+            section.top_margin = master.top_margin

@@ -322,8 +322,12 @@ def test_general_book_body_stops_above_contacts_and_has_live_page_numbers(tmp_pa
 
 
 def test_legacy_library_stationery_is_updated_in_the_new_copy_only(tmp_path):
+    from io import BytesIO
+
     from docx import Document
     from docx.oxml.ns import qn
+    from docx.shared import Mm
+    from PIL import Image
 
     original = tmp_path / "legacy.docx"
     doc = Document()
@@ -332,7 +336,16 @@ def test_legacy_library_stationery_is_updated_in_the_new_copy_only(tmp_path):
     section.different_first_page_header_footer = True
     section.first_page_header.add_paragraph("الرقم: {{ ref }}")
     for footer in (section.first_page_footer, section.footer):
-        footer.add_paragraph("info@gss-group.net {{ submitter_g }}")
+        line = footer.add_paragraph("info@gss-")
+        line.add_run("group.net {{ submitter_g }}")
+        line.add_run("Approval 8472").bold = True
+        footer.add_paragraph("موافقة الإدارة")
+        table = footer.add_table(rows=1, cols=2, width=Mm(80))
+        table.cell(0, 0).text = "PO 8472"
+        table.cell(0, 1).text = "www.gss-group.net"
+        png = BytesIO()
+        Image.new("RGB", (12, 12), "blue").save(png, "PNG")
+        footer.add_paragraph().add_run().add_picture(png, width=Mm(4))
     doc.save(original)
     before = original.read_bytes()
     out = tmp_path / "printed.docx"
@@ -345,7 +358,12 @@ def test_legacy_library_stationery_is_updated_in_the_new_copy_only(tmp_path):
     section = printed.sections[0]
     assert "1/5/141" in section.first_page_header._element.xml
     for footer in (section.first_page_footer, section.footer):
-        assert "gss-group.net" not in footer._element.xml
+        assert any(p.text == "موافقة الإدارة" for p in footer.paragraphs)
+        assert any(r.text == "Approval 8472" and r.bold for p in footer.paragraphs for r in p.runs)
+        assert footer.tables[0].cell(0, 0).text == "PO 8472"
+        assert footer._element.find(".//" + qn("wp:inline")) is not None
+        text = "".join(t.text or "" for t in footer._element.iter(qn("w:t")))
+        assert "gss-group.net" not in text
         assert "info@protectsecurity.ae" in footer._element.xml
         assert footer._element.xml.count("G-1234") == 1
         for image in footer._element.iter(qn("a:blip")):
