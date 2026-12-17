@@ -4,7 +4,6 @@ from pathlib import Path
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Mm
 
 from app.core.book_template_retokenize import retokenize_general_book, validate_book_template
 from app.core.docx_engine import DocxEngine
@@ -30,9 +29,6 @@ def build_table_template(templates_dir: Path, path: Path) -> None:
         path,
     )
     doc = Document(str(path))
-    # The red rule floats above the contact strip. Word's normal table flow
-    # stops at the page margin, not at the floating shape.
-    doc.sections[0].bottom_margin = Mm(37)  # rule starts 33 mm above the A4 bottom edge
     table = doc.add_table(rows=2, cols=3)
     table.style = "Table Grid"
     headers = ("الرقم الوظيفي", "المسمى الوظيفي", "الاسم")

@@ -1105,6 +1105,32 @@ def _pp_general_book(doc: Any, ctx: dict[str, Any]) -> None:
     _apply_manager_signing_block_keep_together(doc)
 
 
+def _pp_library_book(doc: Any, ctx: dict[str, Any]) -> None:
+    """Keep new copies of saved General Books clear of the floating footer rule."""
+    from docx.oxml.ns import qn
+    from docx.shared import Mm
+
+    _pp_general_book(doc, ctx)
+    # Older library copies predate the master template's 37 mm margin. Word
+    # paginates to the margin, ignoring the rule 33 mm from the bottom.
+    clearance = Mm(37)
+    for section in doc.sections:
+        height = section.page_height
+        if height is None or section.bottom_margin is None or section.bottom_margin >= clearance:
+            continue
+        for ref in section._sectPr.footerReference_lst:
+            footer = doc.part.rels[ref.get(qn("r:id"))].target_part.element
+            for anchor in footer.iter(qn("wp:anchor")):
+                if anchor.find(f".//{qn('a:srgbClr')}[@val='B92027']") is None:
+                    continue
+                offset = anchor.find(
+                    f"{qn('wp:positionV')}[@relativeFrom='page']/{qn('wp:posOffset')}"
+                )
+                if offset is not None and height - clearance < int(offset.text) < height:
+                    section.bottom_margin = clearance
+                    break
+
+
 def _apply_manager_signing_block_keep_together(doc: Any) -> None:
     """Rich General Book/Security Permit: keep the manager signature image,
     name, and title together as one visual block, using the
@@ -1445,7 +1471,7 @@ class DocxEngine:
             Path(template_path),
             prepared,
             Path(output_path),
-            post_process=spec.get("post_process"),
+            post_process=_pp_library_book,
             strict=strict,
             sandboxed=sandboxed,
         )
