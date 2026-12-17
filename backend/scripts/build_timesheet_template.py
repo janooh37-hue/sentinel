@@ -1,29 +1,30 @@
 # backend/scripts/build_timesheet_template.py
 """Sanitize the June 2026 attendance workbook into the reusable template.
 
-June supplies the paper layout. Replace its logo with the canonical GSSG
-wordmark. One-off; re-run only if the client changes the paper.
+June supplies the grid and footer. Provide the official PROTECT PNG when
+rebuilding the template; the app's brand assets are not used.
 
-    python backend/scripts/build_timesheet_template.py
+    python backend/scripts/build_timesheet_template.py /path/to/protect.png
 """
 
 from __future__ import annotations
 
-from io import BytesIO
+from argparse import ArgumentParser
+from copy import copy
 from pathlib import Path
 
 from openpyxl import load_workbook
 from openpyxl.drawing.image import Image as XLImage
-from openpyxl.drawing.spreadsheet_drawing import OneCellAnchor, TwoCellAnchor
+from openpyxl.drawing.spreadsheet_drawing import AnchorClientData, AnchorMarker, OneCellAnchor
 from openpyxl.drawing.xdr import XDRPositiveSize2D
 from openpyxl.formatting.formatting import ConditionalFormattingList
+from openpyxl.styles import PatternFill
+from openpyxl.utils.units import pixels_to_EMU
 from openpyxl.worksheet.datavalidation import DataValidationList
 from openpyxl.worksheet.worksheet import Worksheet
-from PIL import Image
 
 SOURCE = Path(r"E:\Al Watbha Shares\المالية\احصائية 2026\6-Jun\كشف حضور شهر يونيو.xlsx")
 DEST = Path(__file__).resolve().parents[1] / "templates" / "GSSG-HR_Monthly_Time_Sheet.xlsx"
-WORDMARK = Path(__file__).resolve().parents[2] / "frontend/public/brand/gssg-wordmark.png"
 
 FIRST_DATA_ROW = 6
 # June row 6 is the only row carrying the header-boundary rule -- a medium top border
@@ -38,39 +39,62 @@ FOOTER_ROWS = 18  # legend .. Total Days
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
-def _has_wordmark_proportions(width: int, height: int) -> bool:
-    return height > 0 and abs(width / height - 6.3) <= 0.05
-
-
-def _replace_logo(sheet: Worksheet) -> None:
-    assert len(sheet._images) == 1, "expected one June logo to locate the wordmark"
-    source_anchor = sheet._images[0].anchor
-    assert isinstance(source_anchor, (OneCellAnchor, TwoCellAnchor)), (
-        "expected a cell-anchored logo"
-    )
-
-    png = BytesIO()
-    with Image.open(WORDMARK) as wordmark:
-        assert _has_wordmark_proportions(*wordmark.size), "unexpected GSSG wordmark proportions"
-        wordmark.convert("RGBA").resize((1202, 191), Image.Resampling.LANCZOS).save(
-            png, format="PNG"
-        )
-    png.seek(0)
-
-    replacement = XLImage(png)
-    replacement.anchor = OneCellAnchor(
-        _from=source_anchor._from,
-        ext=XDRPositiveSize2D(cx=2_152_272, cy=342_000),
+def _apply_protect_brand(sheet: Worksheet, logo_path: Path) -> None:
+    logo = XLImage(str(logo_path))
+    assert logo.format == "png", "expected the official PROTECT PNG"
+    # Center the artwork in the existing A1:C4 logo block, clear of the grid.
+    height = pixels_to_EMU(124)
+    logo.anchor = OneCellAnchor(
+        _from=AnchorMarker(col=2, colOff=pixels_to_EMU(129), row=0, rowOff=pixels_to_EMU(11)),
+        ext=XDRPositiveSize2D(cx=round(height * logo.width / logo.height), cy=height),
+        clientData=AnchorClientData(fPrintsWithSheet=True),
     )
     sheet._images.clear()
-    sheet.add_image(replacement)
+    sheet.add_image(logo)
+
+    sheet["D1"] = "PROTECT SECURITY VITAL INSTALLATIONS — MONTHLY TIME SHEET"
+    sheet["Q3"] = "PSVI-HR-300-015"
+    sheet["AJ1"] = "Date of Issue"
+    sheet["AJ3"] = "Revision"
+    for address in ("D1", "D2", "Q2", "D3", "Q3", "D4", "AJ1", "AJ2", "AJ3"):
+        cell = sheet[address]
+        alignment = copy(cell.alignment)
+        alignment.vertical = "center"
+        if address == "Q3":
+            alignment.horizontal = "center"
+        cell.alignment = alignment
+        if address.startswith("AJ"):
+            font = copy(cell.font)
+            font.sz = 14
+            cell.font = font
+            cell.fill = PatternFill("solid", fgColor="FFD9D9D9")
+        elif address == "Q3":
+            font = copy(cell.font)
+            font.b = True
+            cell.font = font
+
+    header_fill = PatternFill("solid", fgColor="FFC00000")
+    for cell in sheet[5]:
+        font = copy(cell.font)
+        font.color = "FFFFFFFF"
+        cell.font = font
+        cell.fill = header_fill
+
+    # Keep all 31 days and totals on the same landscape page width. Long rosters
+    # can still flow across as many pages vertically as needed.
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
 
 
 def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("logo", type=Path, help="official PROTECT PNG")
+    args = parser.parse_args()
     workbook = load_workbook(SOURCE)
     sheet = workbook.worksheets[0]
     assert sheet.title == "Sheet1", sheet.title  # already named this in the source
-    _replace_logo(sheet)
 
     parts = workbook.create_sheet("_parts")
     parts.sheet_state = "hidden"
@@ -141,6 +165,7 @@ def main() -> None:
 
     sheet["D4"].value = "For the Month of :"
     sheet.freeze_panes = "F6"  # June's source is "A77", a mid-roster artifact
+    _apply_protect_brand(sheet, args.logo)
 
     DEST.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(DEST)
@@ -148,12 +173,10 @@ def main() -> None:
 
     check = load_workbook(DEST)
     images = check["Sheet1"]._images
-    assert len(images) == 1, "expected one GSSG wordmark"
-    (wordmark,) = images
-    assert _has_wordmark_proportions(wordmark.width, wordmark.height), "wrong wordmark image ratio"
-    assert isinstance(wordmark.anchor, OneCellAnchor), "wrong wordmark anchor"
-    extent = wordmark.anchor.ext
-    assert _has_wordmark_proportions(extent.cx, extent.cy), "distorted wordmark display ratio"
+    assert len(images) == 1, "expected one PROTECT logo"
+    (logo,) = images
+    assert isinstance(logo.anchor, OneCellAnchor), "wrong logo anchor"
+    assert logo.anchor.clientData.fPrintsWithSheet, "logo is not printable"
     assert check["Sheet1"].max_row == 5, f"stray rows: max_row={check['Sheet1'].max_row}"
     assert check["_parts"]["A21"].value == "Total Days", "footer is not 19 rows"
     assert check["_parts"]["D20"].value == "X", "red block row missing"
@@ -164,7 +187,7 @@ def main() -> None:
         c for c in range(1, 43) if specimens.cell(1, c)._style != specimens.cell(2, c)._style
     }
     assert differing == set(range(37, 43)), f"specimens differ outside AK..AP: {sorted(differing)}"
-    print("[template] wordmark, strip, autofilter, two specimens and 19-row footer verified")
+    print("[template] PROTECT logo, strip, autofilter, two specimens and 19-row footer verified")
 
 
 if __name__ == "__main__":
