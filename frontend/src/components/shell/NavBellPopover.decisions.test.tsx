@@ -84,7 +84,8 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 0 })
   vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [], total_unread: 0 })
-  vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [notice()], total: 1 })
+  vi.mocked(api.getDecisionNotices).mockImplementation(async after =>
+    after ? { items: [], total: 0 } : { items: [notice()], total: 1 })
 })
 
 it('keeps the closed badge live without loading previews, then loads both feeds on open', async () => {
@@ -246,13 +247,38 @@ it('clears mail, decisions and overflow without marking read, then shows a repla
   expect(screen.getByRole('button', { name: 'Notifications' })).toBeVisible()
   expect(api.markAllLedgerRead).not.toHaveBeenCalled()
   expect(api.markDecisionsSeen).not.toHaveBeenCalled()
-  act(() => {
-    qc.setQueryData(['notifications', 'decisions', 7], {
-      total: 1, items: [notice({ book_id: 49, ref_number: 'GS-0049' })],
-    })
+  vi.mocked(api.getDecisionNotices).mockResolvedValue({
+    total: 1, items: [notice({ book_id: 49, ref_number: 'GS-0049', decided_at: '2026-10-28T09:00:00Z' })],
   })
+  await act(async () => { await qc.invalidateQueries({ queryKey: ['notifications', 'decisions'] }) })
   expect(await screen.findByRole('button', { name: /Approved · GS-0049/ })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible()
+})
+
+it('counts all six newer decisions when two cleared notices were acknowledged between refreshes', async () => {
+  const outcome = (id: number) => notice({
+    book_id: id, ref_number: `GS-${id}`, decided_at: `2026-10-27T09:00:00.${String(id).padStart(6, '0')}Z`,
+  })
+  let unread = [7, 6, 5, 4, 3, 2, 1].map(outcome)
+  vi.mocked(api.getDecisionNotices).mockImplementation(async after => {
+    const filtered = unread.filter(item => typeof after !== 'string' || item.decided_at > after)
+    return { items: filtered.slice(0, 5), total: filtered.length }
+  })
+  const qc = renderBell(false, 7)
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications, 7 unread' }))
+  await screen.findByRole('button', { name: /Approved · GS-7/ })
+  await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications' }))
+  unread = [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map(outcome)
+  await act(async () => {
+    qc.setQueryData(['notifications', 'counts'], { ...counts, decisions: 11 })
+    await qc.invalidateQueries({ queryKey: ['notifications', 'decisions'] })
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 6 unread' }))
+  expect(await screen.findByRole('link', { name: '+1 more decision' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: /Approved · GS-7/ })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Show cleared notifications' }))
+  expect(await screen.findByRole('button', { name: 'Notifications, 11 unread' })).toBeVisible()
 })
 
 it('shows a backdated arrival above cleared overflow when mail IDs cross a digit boundary', async () => {
@@ -281,6 +307,8 @@ it.each([false, true])('counts arrivals beyond the preview even when reads inter
   await refresh(qc, [8, 7, 6, 5, 4, 3])
   await refresh(qc, [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3])
   const bell = await screen.findByRole('button', { name: 'Notifications, 6 unread' })
+  // The desktop lock screen reads the shared unfiltered inbox total.
+  expect(qc.getQueryData(['ledger-unread-count'])).toEqual({ count: 11 })
   if (closed) await userEvent.click(bell)
   expect(await screen.findByText('+ 1 more unread')).toBeVisible()
   expect(screen.queryByText('Mail 7')).not.toBeInTheDocument()

@@ -35991,7 +35991,9 @@ export interface operations {
     };
     get_decisions_api_v1_notifications_decisions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                after?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: {

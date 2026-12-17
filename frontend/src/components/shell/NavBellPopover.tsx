@@ -229,21 +229,11 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     enabled: false, // Observe the shell's SSE/poll cache without starting a request.
     select: selectDecisionCount,
   })
-  const decisionsQuery = useDecisionNotices(open || decisionsOnly)
-  const rawDecisions = decisionsQuery.data?.items ?? []
-  const rawDecisionTotal = decisionsQuery.data?.total ?? 0
-  const decisionKey = (item: (typeof rawDecisions)[number]) =>
-    `${item.decided_at}:${item.book_id}:${item.version_id}`
-  // An open feed (including the record page) can observe a local acknowledgement
-  // before the stream does. Use whichever matching count was refreshed last.
-  const decisionBadge = decisionsOnly || decisionsQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
-    ? rawDecisionTotal
-    : countsQuery.data ?? rawDecisionTotal
   const feedbackReady = decisionsOnly
     ? qc.getQueryData(FEEDBACK_MINE_KEY) !== undefined
     : countsQuery.isSuccess
   const mail = canViewLedger ? recentQuery.data : undefined
-  const { visible, cleared, clear, restore, decisionPreview } = useBellDismissals(user?.id, {
+  const { visible, cleared, clear, restore } = useBellDismissals(user?.id, {
     access: String(signals?.pendingRequests),
     register: JSON.stringify(violationMonths?.map(month => [month.year, month.month]) ?? []),
     expiry: `${signals?.expiryUrgent}:${signals?.expired}`,
@@ -255,14 +245,21 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     feedback: String(signals?.feedbackInbox),
     mine: String(mine),
     approvals: `${signals?.awaitingApproval}:${approvalSummary?.signature?.oldest?.book_id}:${approvalSummary?.review?.oldest?.book_id}`,
-  }, !signals?.feeds.some(feed => feed.isLoading || feed.isError), feedbackReady, mail?.items[0]?.id, {
-    items: rawDecisions,
-    total: decisionsQuery.data?.total,
-    badge: decisionsQuery.data || countsQuery.data !== undefined ? decisionBadge : undefined,
-    key: decisionKey,
-  })
+  }, !signals?.feeds.some(feed => feed.isLoading || feed.isError), feedbackReady)
+  // The stream only carries unfiltered totals. Once cleared, the filtered
+  // decision count must stay live while the panel is closed, too.
+  const after = cleared?.decisionsAfter
+  const decisionsQuery = useDecisionNotices(open || decisionsOnly || !!after, after)
+  const decisions = decisionsQuery.data?.items ?? []
+  const decisionTotal = decisionsQuery.data?.total ?? 0
+  const decisionBadgeCount = after || decisionsOnly || decisionsQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
+    ? decisionTotal
+    : countsQuery.data ?? decisionTotal
   const afterId = cleared?.mailAfterId
-  const unreadCount = useLedgerUnreadCount(canViewLedger, afterId)
+  // Keep the lock-screen digest's shared inbox count live, never filtered.
+  const inboxCount = useLedgerUnreadCount(canViewLedger)
+  const arrivalCount = useLedgerUnreadCount(canViewLedger && afterId !== undefined, afterId)
+  const unreadCount = afterId === undefined ? inboxCount : arrivalCount
   const feeds = open ? [
     ...(signals?.feeds ?? []),
     ...(canViewLedger ? [recentQuery, unreadCount] : []),
@@ -280,7 +277,6 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feedbackInbox = visible('feedback', signals?.feedbackInbox)
   const feedbackMine = visible('mine', mine)
   const awaitingApproval = visible('approvals', signals?.awaitingApproval)
-  const { items: decisions, total: decisionTotal, badge: decisionBadgeCount } = decisionPreview
   const moreDecisions = Math.max(0, decisionTotal - decisions.length)
 
   const openDecision = (item: (typeof decisions)[number]): void => {
@@ -350,7 +346,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine
   const hasNothing = previewUnread + decisionTotal + reminders === 0
   const hasHidden = cleared && (
-    rawUnread > previewUnread || rawDecisionTotal > decisionTotal || mine > feedbackMine ||
+    rawUnread > previewUnread || after !== undefined || mine > feedbackMine ||
     (signals && (
       signals.pendingRequests + signals.expiryUrgent + signals.awaitingReturn + signals.scanInbox +
       signals.awaitingApproval + signals.followUps + signals.scanBackCount + signals.awaitingViolationMonths +
@@ -399,7 +395,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                   className="text-xs font-semibold text-primary hover:underline disabled:opacity-60 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
                   onClick={() => {
                     panelRef.current?.focus({ preventScroll: true })
-                    clear()
+                    clear(mail?.items[0]?.id, decisions[0]?.decided_at)
                   }}
                 >
                   {t('appBar.clearAll')}

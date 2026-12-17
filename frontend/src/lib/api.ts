@@ -3723,8 +3723,8 @@ export const api = {
   /** JSON safety-poll fallback; used when EventSource is unavailable. */
   getNotificationCounts: () =>
     request<NotificationCounts>('GET', '/notifications/counts'),
-  getDecisionNotices: () =>
-    request<DecisionNoticesResponse>('GET', '/notifications/decisions'),
+  getDecisionNotices: (after?: string) =>
+    request<DecisionNoticesResponse>('GET', `/notifications/decisions${qs({ after })}`),
   markDecisionsSeen: () =>
     request<void>('POST', '/notifications/decisions/seen'),
 
