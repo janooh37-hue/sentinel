@@ -35,8 +35,7 @@ const DESIGNATION_ROW = {
   created_at: null,
 }
 
-function renderSection() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
+function renderSection(qc = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 60_000 } } })) {
   const view = render(
     <QueryClientProvider client={qc}>
       <SupervisorDesignations unit="السرية الأولى" posts={['مسؤول سرية', 'جندي']} />
@@ -89,10 +88,38 @@ describe('SupervisorDesignations', () => {
     await waitFor(() => expect(screen.queryByText('dutySupervisors.title')).not.toBeInTheDocument())
     expect(api.listDutySupervisors).toHaveBeenCalledTimes(2)
     expect(api.deleteDutySupervisor).toHaveBeenCalledTimes(1)
-    expect(qc.getQueryData(['duty-supervisors'])).toBeNull()
-    vi.mocked(api.listDutySupervisors).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Failed'))
+    expect(qc.getQueryData(['duty-supervisors'])).toBeUndefined()
     await qc.refetchQueries({ queryKey: ['duty-supervisors'] })
+    expect(api.listDutySupervisors).toHaveBeenCalledTimes(2)
     expect(screen.queryByText('مسؤول سرية')).not.toBeInTheDocument()
+  })
+
+  it('fetches fresh data as soon as the capability gate reopens after a denied read', async () => {
+    const load = vi.mocked(api.listDutySupervisors)
+      .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'Denied'))
+    const { qc, unmount } = renderSection()
+    await waitFor(() => expect(screen.queryByText('dutySupervisors.title')).not.toBeInTheDocument())
+    unmount()
+    renderSection(qc)
+    expect(await screen.findByText('مسؤول سرية')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers Retry after a denied write, restored access and a failed reload', async () => {
+    vi.mocked(api.deleteDutySupervisor).mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'Denied'))
+    const { qc, unmount } = renderSection()
+    fireEvent.click(await screen.findByText('dutySupervisors.remove'))
+    await waitFor(() => expect(screen.queryByText('dutySupervisors.title')).not.toBeInTheDocument())
+    unmount()
+    vi.mocked(api.listDutySupervisors)
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Failed'))
+      .mockResolvedValueOnce([{ ...DESIGNATION_ROW, recipient_duty_post: 'جندي' }])
+    renderSection(qc)
+    expect(await screen.findByRole('alert')).toHaveTextContent('dutySupervisors.loadError')
+    expect(screen.queryByText('مسؤول سرية')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('common.retry'))
+    expect(await screen.findByText('جندي')).toBeInTheDocument()
+    expect(api.deleteDutySupervisor).toHaveBeenCalledTimes(1)
   })
 
   it.each(['add', 'remove'])('clears cached settings after a denied %s without replaying it', async (action) => {
@@ -108,7 +135,7 @@ describe('SupervisorDesignations', () => {
     }
     fireEvent.click(screen.getByText(`dutySupervisors.${action}`))
     await waitFor(() => expect(screen.queryByText('dutySupervisors.title')).not.toBeInTheDocument())
-    expect(qc.getQueryData(['duty-supervisors'])).toBeNull()
+    expect(qc.getQueryData(['duty-supervisors'])).toBeUndefined()
     expect(qc.getQueryState(['my-capabilities'])?.isInvalidated).toBe(true)
     expect(qc.getQueryState(['auth-me'])?.isInvalidated).toBe(action === 'add')
     expect(action === 'add' ? api.addDutySupervisor : api.deleteDutySupervisor).toHaveBeenCalledTimes(1)

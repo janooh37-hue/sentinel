@@ -61,8 +61,11 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
   const [designation, setDesignation] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
 
-  const list = useQuery<DutySupervisorRead[] | null>({
+  // Denial belongs to this mount, not to a future editor with restored access.
+  const [deniedStatus, setDeniedStatus] = useState<number | null>(null)
+  const list = useQuery<DutySupervisorRead[]>({
     queryKey: DESIGNATIONS_KEY,
+    enabled: deniedStatus === null,
     queryFn: async ({ signal }) => {
       const result = await Effect.runPromise(loadDesignations, { signal })
       return Result.getOrThrowWith(result, (error) => error)
@@ -96,17 +99,17 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
   })
 
   const denial = [list.error, addMut.error, removeMut.error].find(isDenied)
-  useEffect(() => {
-    if (!denial) return
-    // A failed background refresh retains the previous data. Replace it with
-    // a denial, not an empty list, before refreshing the session's grants.
-    void qc.cancelQueries({ queryKey: DESIGNATIONS_KEY })
-    qc.setQueryData(DESIGNATIONS_KEY, null)
-    void qc.invalidateQueries({ queryKey: ['my-capabilities'] })
-    if (denial.status === 401) void qc.invalidateQueries({ queryKey: AUTH_KEY })
-  }, [denial, qc])
+  if (denial && deniedStatus === null) setDeniedStatus(denial.status)
 
-  if (denial || list.data === null) return null
+  useEffect(() => {
+    if (deniedStatus === null) return
+    // The observer is disabled before eviction, so it cannot refetch on denial.
+    qc.removeQueries({ queryKey: DESIGNATIONS_KEY, exact: true })
+    void qc.invalidateQueries({ queryKey: ['my-capabilities'] })
+    if (deniedStatus === 401) void qc.invalidateQueries({ queryKey: AUTH_KEY })
+  }, [deniedStatus, qc])
+
+  if (denial || deniedStatus !== null) return null
   const unitDesignations = list.data?.filter((d) => d.duty_unit === unit)
 
   function handleAdd(): void {
