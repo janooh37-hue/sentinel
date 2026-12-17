@@ -40,11 +40,16 @@ this build silently ignores most of them and an ignored filter fails open.
 
 from __future__ import annotations
 
+import errno
 import logging
+import socket
+import ssl
 from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from time import monotonic, sleep
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -73,14 +78,104 @@ _WALL_FORMAT = "%Y-%m-%d %H:%M:%S"
 _DIRECTIONS: dict[str, str] = {"0": "in", "1": "out"}
 
 _MAX_PAGE_SIZE = 1000
+_RETRY_DELAY_SECONDS = 0.25
+_RETRY_TIMEOUT_SECONDS = 5.0
+_TRANSIENT_SOCKET_ERRORS = {
+    errno.ECONNABORTED,
+    errno.ECONNREFUSED,
+    errno.ECONNRESET,
+    errno.ENETDOWN,
+    errno.ENETUNREACH,
+    errno.EHOSTUNREACH,
+    errno.ETIMEDOUT,
+    10050,  # WSAENETDOWN
+    10051,  # WSAENETUNREACH
+    10053,  # WSAECONNABORTED
+    10054,  # WSAECONNRESET
+    10060,  # WSAETIMEDOUT
+    10061,  # WSAECONNREFUSED
+    10065,  # WSAEHOSTUNREACH
+}
+
+_private_request: ContextVar[bool] = ContextVar("biotime_private_request", default=False)
+
+
+def _allow_http_log(_record: logging.LogRecord) -> bool:
+    return not _private_request.get()
+
+
+# HTTPX logs the full URL at INFO and httpcore traces hosts, headers and
+# exceptions at DEBUG. Logger filters don't propagate to descendant loggers.
+# Scope the suppression to our synchronous calls, not other integrations.
+for _logger_name in (
+    "httpx",
+    "httpcore",
+    "httpcore.connection",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+    "httpcore.socks",
+):
+    logging.getLogger(_logger_name).addFilter(_allow_http_log)
 
 
 class BioTimeContractError(RuntimeError):
-    """The response did not match the verified contract.
+    """A safe BioTime failure: never include a URL, credentials or response text."""
 
-    Deliberately carries no vendor text: the caller logs with a traceback and
-    the provider body may contain personal data or the configured URL.
-    """
+    def __init__(
+        self,
+        summary: str,
+        *,
+        category: Literal["auth", "http", "contract", "timeout", "transport"] = "contract",
+        phase: Literal["auth", "read"] = "read",
+        http_status: int | None = None,
+    ) -> None:
+        super().__init__(summary)
+        self.category = category
+        self.phase = phase
+        self.http_status = http_status
+
+
+def _transient_socket_error(exc: httpx.HTTPError) -> bool:
+    # A ConnectError can also mean a certificate failure or a permanent DNS
+    # miss. Only retry the known transient socket causes, not the whole class.
+    cause = exc.__cause__
+    while cause is not None:
+        if isinstance(cause, ssl.SSLError):
+            return False
+        if isinstance(cause, socket.gaierror):
+            return cause.errno == socket.EAI_AGAIN
+        if isinstance(cause, OSError):
+            return (
+                cause.errno in _TRANSIENT_SOCKET_ERRORS
+                or getattr(cause, "winerror", None) in _TRANSIENT_SOCKET_ERRORS
+            )
+        cause = cause.__cause__
+    return False
+
+
+def _may_retry(exc: httpx.HTTPError, *, reading: bool, refreshed: bool) -> bool:
+    if isinstance(exc, httpx.ConnectTimeout) or (
+        isinstance(exc, httpx.ConnectError) and _transient_socket_error(exc)
+    ):
+        # No request was sent. This is safe for the initial token request, but
+        # never repeat a token refresh triggered by a denied read.
+        return reading or not refreshed
+    if not reading:
+        return False
+    return (
+        isinstance(exc, httpx.ReadTimeout)
+        or (isinstance(exc, httpx.ReadError) and _transient_socket_error(exc))
+        or (
+            isinstance(exc, httpx.RemoteProtocolError)
+            # httpcore's no-response EOF, not malformed HTTP from the server.
+            and str(exc) == "Server disconnected without sending a response."
+        )
+    )
+
+
+def _short_timeout(value: float | None) -> float:
+    return min(value, _RETRY_TIMEOUT_SECONDS) if value is not None else _RETRY_TIMEOUT_SECONDS
 
 
 def _parse_wall_time(value: object, zone: ZoneInfo) -> datetime | None:
@@ -111,8 +206,8 @@ def _page_number(cursor: str | None) -> int:
         return 1
     try:
         page = int(cursor)
-    except ValueError as exc:
-        raise BioTimeContractError("Malformed provider cursor") from exc
+    except ValueError:
+        raise BioTimeContractError("Malformed provider cursor") from None
     if page < 1:
         raise BioTimeContractError("Malformed provider cursor")
     return page
@@ -185,6 +280,7 @@ class BioTimeAttendanceProvider:
         time_zone: str = "Asia/Dubai",
         scope: SiteScope | None = None,
         client: httpx.Client | None = None,
+        retry_transient_reads: bool = False,
     ) -> None:
         if not base_url or not username or not password:
             raise ValueError("BioTime provider requires a base URL, username, and password")
@@ -193,6 +289,7 @@ class BioTimeAttendanceProvider:
         self._page_size = max(1, min(page_size, _MAX_PAGE_SIZE))
         self._zone = ZoneInfo(time_zone)
         self._scope = scope or SiteScope()
+        self._retry_transient_reads = retry_transient_reads
         self._token: str | None = None
         self._client = client or httpx.Client(
             base_url=base_url.rstrip("/"),
@@ -203,69 +300,139 @@ class BioTimeAttendanceProvider:
         )
 
     def close(self) -> None:
-        self._client.close()
+        private = _private_request.set(True)
+        try:
+            self._client.close()
+        finally:
+            _private_request.reset(private)
 
     # -- transport ---------------------------------------------------------
 
-    def _authenticate(self) -> str:
-        try:
-            response = self._client.post(
-                _AUTH_PATH, json={"username": self._username, "password": self._password}
+    def _request(self, method: str, path: str, *, retrying: bool, **kwargs: Any) -> httpx.Response:
+        timeout = self._client.timeout
+        if retrying:
+            timeout = httpx.Timeout(
+                connect=_short_timeout(timeout.connect),
+                read=_short_timeout(timeout.read),
+                write=_short_timeout(timeout.write),
+                pool=_short_timeout(timeout.pool),
             )
-        except httpx.HTTPError as exc:
-            raise BioTimeContractError("Provider authentication transport failure") from exc
+        private = _private_request.set(True)
+        try:
+            return self._client.request(
+                method, path, timeout=timeout, follow_redirects=False, **kwargs
+            )
+        finally:
+            _private_request.reset(private)
+
+    def _authenticate(self, *, retrying: bool) -> None:
+        response = self._request(
+            "POST",
+            _AUTH_PATH,
+            retrying=retrying,
+            json={"username": self._username, "password": self._password},
+        )
+        if response.status_code in (400, 401, 403):
+            raise BioTimeContractError(
+                "Provider rejected the configured credentials",
+                category="auth",
+                phase="auth",
+                http_status=response.status_code,
+            )
         if response.status_code != 200:
-            raise BioTimeContractError("Provider rejected the configured credentials")
+            raise BioTimeContractError(
+                "Provider authentication returned an HTTP error",
+                category="http",
+                phase="auth",
+                http_status=response.status_code,
+            )
         try:
             body = response.json()
-        except ValueError as exc:
-            raise BioTimeContractError("Provider authentication returned a non-JSON body") from exc
+        except ValueError:
+            raise BioTimeContractError(
+                "Provider authentication returned a non-JSON body", phase="auth"
+            ) from None
         token = body.get("token") if isinstance(body, dict) else None
         if not isinstance(token, str) or not token:
-            raise BioTimeContractError("Provider authentication returned no token")
+            raise BioTimeContractError("Provider authentication returned no token", phase="auth")
         self._token = token
-        return token
 
     def _get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
-        """Perform one authenticated read and validate the envelope.
-
-        A single re-authentication is attempted on 401/403 so an expired token
-        recovers without operator action; a second failure is surfaced.
-        """
-        for attempt in (1, 2):
-            token = self._token or self._authenticate()
+        """Read one page with one shared transport retry and one token refresh at most."""
+        started = monotonic()
+        retry_available = self._retry_transient_reads
+        retrying = refreshed = False
+        while True:
+            token = self._token
             try:
-                response = self._client.get(
-                    path, params=params, headers={"Authorization": f"JWT {token}"}
+                if token is None:
+                    self._authenticate(retrying=retrying)
+                    retrying = False
+                    continue
+                response = self._request(
+                    "GET",
+                    path,
+                    retrying=retrying,
+                    params=params,
+                    headers={"Authorization": f"JWT {token}"},
                 )
             except httpx.HTTPError as exc:
-                raise BioTimeContractError("Provider read transport failure") from exc
+                phase: Literal["auth", "read"] = "auth" if token is None else "read"
+                category: Literal["timeout", "transport", "contract"]
+                if isinstance(exc, httpx.TimeoutException):
+                    category = "timeout"
+                elif isinstance(exc, httpx.DecodingError):
+                    category = "contract"
+                else:
+                    category = "transport"
+                if retry_available and _may_retry(
+                    exc, reading=token is not None, refreshed=refreshed
+                ):
+                    retry_available = False
+                    retrying = True
+                    log.info(
+                        "biotime: retrying request phase=%s category=%s elapsed_ms=%d",
+                        phase,
+                        category,
+                        int((monotonic() - started) * 1000),
+                    )
+                    sleep(_RETRY_DELAY_SECONDS)
+                    continue
+                raise BioTimeContractError(
+                    f"Provider {phase} request failed", category=category, phase=phase
+                ) from None
 
-            if response.status_code in (401, 403) and attempt == 1:
+            if response.status_code in (401, 403):
                 self._token = None
-                continue
+                if not refreshed:
+                    refreshed = True
+                    retrying = False
+                    continue
+                raise BioTimeContractError(
+                    "Provider authentication did not recover",
+                    category="auth",
+                    http_status=response.status_code,
+                )
             if response.status_code != 200:
                 raise BioTimeContractError(
-                    f"Provider read returned HTTP {response.status_code}"
+                    "Provider read returned an HTTP error",
+                    category="http",
+                    http_status=response.status_code,
                 )
+            break
 
-            content_type = response.headers.get("content-type", "")
-            if "json" not in content_type:
-                # The verified soft-404: HTTP 200 with an HTML "no permission or
-                # the page doesn't exist" body. Treating this as an empty page
-                # would silently skip a window and produce false absences.
-                raise BioTimeContractError(
-                    "Provider returned a non-JSON body for a list read"
-                )
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                raise BioTimeContractError("Provider returned an unparsable body") from exc
-            if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
-                raise BioTimeContractError("Provider response did not match the list envelope")
-            return payload
-
-        raise BioTimeContractError("Provider authentication did not recover")
+        if "json" not in response.headers.get("content-type", ""):
+            # The verified soft-404: HTTP 200 with an HTML "no permission or
+            # the page doesn't exist" body. Treating this as an empty page
+            # would silently skip a window and produce false absences.
+            raise BioTimeContractError("Provider returned a non-JSON body for a list read")
+        try:
+            payload = response.json()
+        except ValueError:
+            raise BioTimeContractError("Provider returned an unparsable body") from None
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise BioTimeContractError("Provider response did not match the list envelope")
+        return payload
 
     def _read_page(
         self, path: str, *, cursor: str | None, extra: dict[str, Any] | None = None
@@ -290,22 +457,30 @@ class BioTimeAttendanceProvider:
 
     def test_connection(self) -> ProviderHealth:
         """Authenticate and read one bounded page, without leaking vendor detail."""
+        started = monotonic()
         try:
             self._token = None
             self._read_page(_PEOPLE_PATH, cursor=None)
         except BioTimeContractError as exc:
-            log.warning("biotime: connection test failed (%s)", exc)
+            log.warning(
+                "biotime: connection test failed phase=%s category=%s http_status=%s elapsed_ms=%d",
+                exc.phase,
+                exc.category,
+                exc.http_status,
+                int((monotonic() - started) * 1000),
+            )
             return ProviderHealth(status="error", summary=str(exc))
         except Exception:
-            log.exception("biotime: connection test failed")
+            log.warning(
+                "biotime: connection test failed category=provider elapsed_ms=%d",
+                int((monotonic() - started) * 1000),
+            )
             return ProviderHealth(status="error", summary="Provider connection failed")
         return ProviderHealth(status="healthy", summary=None)
 
     def list_people(self, *, cursor: str | None) -> ProviderPage[ProviderPerson]:
         rows, exhausted, next_cursor = self._read_page(_PEOPLE_PATH, cursor=cursor)
-        people = [
-            self._person(row) for row in rows if self._scope.accepts_person(row)
-        ]
+        people = [self._person(row) for row in rows if self._scope.accepts_person(row)]
         return ProviderPage(
             items=[person for person in people if person is not None],
             next_cursor=next_cursor,
@@ -324,14 +499,10 @@ class BioTimeAttendanceProvider:
         window: dict[str, Any] = {"end_time": _format_wall_time(until, self._zone)}
         if since is not None:
             window["start_time"] = _format_start_time(since, self._zone)
-        rows, exhausted, next_cursor = self._read_page(
-            _PUNCH_PATH, cursor=cursor, extra=window
-        )
+        rows, exhausted, next_cursor = self._read_page(_PUNCH_PATH, cursor=cursor, extra=window)
         punches = [
             punch
-            for punch in (
-                self._punch(row) for row in rows if self._scope.accepts_punch(row)
-            )
+            for punch in (self._punch(row) for row in rows if self._scope.accepts_punch(row))
             if punch is not None
         ]
         return ProviderPage(
@@ -374,9 +545,7 @@ class BioTimeAttendanceProvider:
         )
         punches = [
             punch
-            for punch in (
-                self._punch(row) for row in rows if self._scope.accepts_punch(row)
-            )
+            for punch in (self._punch(row) for row in rows if self._scope.accepts_punch(row))
             if punch is not None
         ]
         return ProviderPage(
@@ -427,7 +596,9 @@ class BioTimeAttendanceProvider:
         )
 
 
-def build_provider_from_settings(settings: Any) -> BioTimeAttendanceProvider | None:
+def build_provider_from_settings(
+    settings: Any, *, retry_transient_reads: bool = False
+) -> BioTimeAttendanceProvider | None:
     """Construct the provider when the environment supplies a complete configuration."""
     if not settings.biotime_configured:
         return None
@@ -440,6 +611,7 @@ def build_provider_from_settings(settings: Any) -> BioTimeAttendanceProvider | N
         timeout=settings.biotime_timeout_seconds,
         page_size=settings.biotime_page_size,
         time_zone=settings.biotime_time_zone,
+        retry_transient_reads=retry_transient_reads,
         scope=SiteScope(
             area_names=settings.biotime_area_name_set,
             terminal_sns=settings.biotime_terminal_sn_set,

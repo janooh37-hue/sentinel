@@ -19,6 +19,7 @@ import logging
 import sys
 from datetime import UTC, date, datetime, time, timedelta
 from threading import Lock
+from time import monotonic
 from typing import Final
 from zoneinfo import ZoneInfo
 
@@ -33,7 +34,7 @@ from app.api.errors import AppError
 from app.config import get_settings
 from app.db.models import User
 from app.db.session import SessionLocal
-from app.db.workforce_models import WorkCrewMembership, WorkCrewSchedule
+from app.db.workforce_models import AttendanceSyncState, WorkCrewMembership, WorkCrewSchedule
 from app.schemas.employee import (
     EMPLOYEE_STATUS_RESIGNED,
     EMPLOYEE_STATUS_TERMINATED,
@@ -64,6 +65,7 @@ from app.services import (
     workforce_schedule_service,
     workforce_seed_service,
 )
+from app.services.attendance_biotime_provider import BioTimeAttendanceProvider
 from app.services.attendance_provider import AttendanceProvider
 from app.services.workforce_access_service import organization_scope
 
@@ -94,6 +96,7 @@ _WORKFORCE_LEAVE_EXCUSAL_JOB_ID = "workforce-leave-excusal-reconciliation"
 _VEHICLE_REMINDER_JOB_ID = "vehicle_reminders"
 _WORKFORCE_OCCURRENCE_INTERVAL_MINUTES = 15
 _WORKFORCE_QUEUE_DRAIN_INTERVAL_MINUTES = 1
+_ATTENDANCE_FAILURE_ESCALATION = 3
 _WORKFORCE_OCCURRENCE_HISTORY = timedelta(days=7)
 _WORKFORCE_OCCURRENCE_LOOK_AHEAD = timedelta(days=28)
 
@@ -102,31 +105,45 @@ _lock = Lock()
 _attendance_sync_lock = Lock()
 
 
-def _run_email_sync() -> None:
-    """Job body — open a short-lived session, invoke sync_now."""
+def _run_email_sync() -> bool:
+    """Run one scheduled pass; return false for an incomplete or failed pass."""
     started = datetime.now(UTC).replace(tzinfo=None)
-    session = SessionLocal()
     try:
-        accounts = email_service.list_enabled_accounts(session)
-        if not accounts:
-            log.debug("scheduler: email sync skipped (no enabled accounts)")
-            return
-        results = email_service.sync_all_accounts(session)
-        log.info(
-            "scheduler: synced %d account(s) in %ss — imported=%d",
-            len(results),
-            (datetime.now(UTC).replace(tzinfo=None) - started).total_seconds(),
-            sum(r.imported for r in results),
-        )
+        with SessionLocal() as session:
+            summary = email_service.sync_all_accounts(session)
     except email_service.SyncInProgressError:
         # A manual sync holds the lock — skip this tick rather than queue.
         log.info("scheduler: email sync skipped (a sync is already running)")
+        return True
     except Exception:
-        # Scheduler swallows job exceptions by default; we log them explicitly
-        # so they surface in dev.ps1 output without crashing the process.
-        log.exception("scheduler: email sync failed")
-    finally:
-        session.close()
+        # Server replies and database exceptions may contain private data.
+        log.error("scheduler: email sync job failed")
+        return False
+
+    if summary.failed or summary.partial:
+        log.log(
+            logging.ERROR if summary.repeated or summary.stale else logging.WARNING,
+            "scheduler: email sync incomplete (clean=%d partial=%d failed=%d "
+            "repeated=%d stale=%d imported=%d)",
+            summary.clean,
+            summary.partial,
+            summary.failed,
+            summary.repeated,
+            summary.stale,
+            summary.imported,
+        )
+        return False
+
+    if summary.clean:
+        log.info(
+            "scheduler: synced %d account(s) in %ss — imported=%d",
+            summary.clean,
+            (datetime.now(UTC).replace(tzinfo=None) - started).total_seconds(),
+            summary.imported,
+        )
+    else:
+        log.debug("scheduler: email sync skipped (no enabled accounts)")
+    return True
 
 
 def run_drain_once() -> int:
@@ -148,7 +165,9 @@ def _run_scan_drain() -> None:
         log.info("scheduler: scan-inbox drained %d item(s)", n)
 
 
-def _resolve_verified_attendance_provider() -> AttendanceProvider | None:
+def _resolve_verified_attendance_provider(
+    *, retry_transient_reads: bool = False
+) -> BioTimeAttendanceProvider | None:
     """Return the installed BioTime adapter when the environment configures one.
 
     The adapter's transport, envelope, cursor, timezone, and direction handling
@@ -157,15 +176,16 @@ def _resolve_verified_attendance_provider() -> AttendanceProvider | None:
     guessed semantics. An unset environment still resolves to ``None``, which
     the API reports as `not_configured` rather than silently choosing a fake.
     """
-    from app.config import get_settings
     from app.services.attendance_biotime_provider import build_provider_from_settings
 
     try:
-        return build_provider_from_settings(get_settings())
+        return build_provider_from_settings(
+            get_settings(), retry_transient_reads=retry_transient_reads
+        )
     except Exception:
         # A malformed URL or timezone must disable sync, never crash the
         # scheduler thread that also runs email and scan-inbox jobs.
-        log.exception("scheduler: attendance provider configuration is unusable")
+        log.error("scheduler: attendance provider configuration is unusable")
         return None
 
 
@@ -173,8 +193,8 @@ def _load_workforce_configuration(session: Session) -> WorkforceConfiguration | 
     """Read the complete validated configuration, treating absent/incomplete as disabled."""
     try:
         return settings_service.get_workforce_configuration(session)
-    except ValueError as exc:
-        log.warning("scheduler: workforce jobs skipped (invalid configuration: %s)", exc)
+    except ValueError:
+        log.warning("scheduler: workforce jobs skipped (invalid configuration)")
         return None
 
 
@@ -300,17 +320,24 @@ def _run_workforce_occurrence_generation() -> None:
 
 def run_workforce_evaluation_queue_drain_once() -> int:
     """Drain one durable evaluation batch and commit its atomic queue mutation."""
-    session = SessionLocal()
+    started = monotonic()
     try:
-        result = attendance_queue_service.drain_evaluation_queue(session, now=datetime.now(UTC))
-        session.commit()
-        return result.completed
+        with SessionLocal() as session:
+            result = attendance_queue_service.drain_evaluation_queue(session, now=datetime.now(UTC))
+            session.commit()
     except Exception:
-        session.rollback()
-        log.exception("scheduler: workforce evaluation queue drain failed")
+        log.error(
+            "scheduler: workforce evaluation queue drain failed category=persistence elapsed_ms=%d",
+            int((monotonic() - started) * 1000),
+        )
         return 0
-    finally:
-        session.close()
+    if result.failed:
+        log.warning(
+            "scheduler: workforce evaluation failed code=EVALUATION_FAILED failed=%d elapsed_ms=%d",
+            result.failed,
+            int((monotonic() - started) * 1000),
+        )
+    return result.completed
 
 
 def _run_workforce_evaluation_queue_drain() -> None:
@@ -416,84 +443,173 @@ def _run_workforce_profile_rebuild() -> None:
         session.close()
 
 
+def _punch_freshness_lag(fresh_through: datetime | None, *, at: datetime) -> float | None:
+    """Both the scheduler clock and the persisted watermark are UTC."""
+    if fresh_through is None:
+        return None
+    return max(0.0, (at.replace(tzinfo=UTC) - fresh_through.replace(tzinfo=UTC)).total_seconds())
+
+
+def _report_punch_freshness(
+    *,
+    previous_lag: float | None,
+    checked_before: bool,
+    lag: float | None,
+    stale_after_minutes: int,
+) -> None:
+    threshold = stale_after_minutes * 60
+    was_stale = checked_before and (previous_lag is None or previous_lag > threshold)
+    if lag is None or lag > threshold:
+        log.log(
+            logging.INFO if was_stale else logging.WARNING,
+            "scheduler: workforce punch freshness %s lag_seconds=%s stale_after_seconds=%d",
+            "unknown" if lag is None else "stale",
+            int(lag) if lag is not None else None,
+            threshold,
+        )
+    elif was_stale:
+        log.info("scheduler: workforce punch freshness recovered lag_seconds=%d", int(lag))
+
+
 def _sync_attendance_stream(
     provider: AttendanceProvider,
     *,
     stream: str,
     now: datetime,
     backfill_start: datetime,
+    stale_after_minutes: int,
 ) -> int | None:
-    """Sync exactly one provider page in its own transaction.
-
-    The sync service records its safe failure state outside its nested import
-    savepoint, so failure handling commits that state while a commit failure
-    rolls the short transaction back.
-    """
-    session = SessionLocal()
+    """Import one page and commit only a complete page or a recorded failure."""
+    started = monotonic()
+    failure: (
+        attendance_sync_service.ProviderSyncFailedError
+        | attendance_sync_service.ProviderContractDriftError
+        | None
+    ) = None
+    phase = "state"
     try:
-        imported = (
-            attendance_sync_service.sync_people(session, provider=provider, now=now)
-            if stream == "people"
-            else attendance_sync_service.sync_punches(
-                session, provider=provider, now=now, backfill_start=backfill_start
-            )
-        )
-        session.commit()
-        return imported
-    except attendance_sync_service.ProviderSyncFailedError as exc:
-        try:
+        with SessionLocal() as session:
+            key = (provider.code, stream)
+            state = session.get(AttendanceSyncState, key)
+            previous_failures = state.consecutive_failures if state is not None else 0
+            previous_lag = None
+            checked_before = state is not None and state.last_attempt_at is not None
+            if stream == "punches" and state is not None and state.last_attempt_at is not None:
+                previous_lag = _punch_freshness_lag(state.fresh_through, at=state.last_attempt_at)
+            try:
+                imported = (
+                    attendance_sync_service.sync_people(session, provider=provider, now=now)
+                    if stream == "people"
+                    else attendance_sync_service.sync_punches(
+                        session, provider=provider, now=now, backfill_start=backfill_start
+                    )
+                )
+            except (
+                attendance_sync_service.ProviderSyncFailedError,
+                attendance_sync_service.ProviderContractDriftError,
+            ) as exc:
+                if not exc.state_recorded:
+                    phase = exc.phase
+                    raise
+                failure = exc
+                imported = None
+
+            state = session.get(AttendanceSyncState, key)
+            failures = state.consecutive_failures if state is not None else 0
+            freshness = state.fresh_through if state is not None else None
+            phase = "commit"
             session.commit()
-        except Exception:
-            session.rollback()
-        # Stable code only: a provider traceback can carry the endpoint URL or
-        # response body, which must never reach the application log.
-        log.error("scheduler: workforce attendance %s sync failed (%s)", stream, exc.code)
-        return None
     except Exception:
-        try:
-            session.commit()
-        except Exception:
-            session.rollback()
-        log.exception("scheduler: workforce attendance %s sync failed", stream)
+        # Closing an uncommitted session rolls it back. Never log SQL, vendor
+        # exceptions, or tracebacks that could expose request or row details.
+        log.error(
+            "scheduler: workforce attendance %s sync failed category=persistence phase=%s elapsed_ms=%d",
+            stream,
+            phase,
+            int((monotonic() - started) * 1000),
+        )
         return None
-    finally:
-        session.close()
+
+    elapsed_ms = int((monotonic() - started) * 1000)
+    if failure is not None:
+        log.log(
+            logging.ERROR if failures >= _ATTENDANCE_FAILURE_ESCALATION else logging.WARNING,
+            "scheduler: workforce attendance %s sync failed code=%s category=%s phase=%s "
+            "http_status=%s consecutive_failures=%d elapsed_ms=%d",
+            stream,
+            failure.code,
+            failure.category,
+            failure.phase,
+            failure.http_status,
+            failures,
+            elapsed_ms,
+        )
+    elif previous_failures:
+        log.info(
+            "scheduler: workforce attendance %s sync recovered after_failures=%d elapsed_ms=%d",
+            stream,
+            previous_failures,
+            elapsed_ms,
+        )
+    if stream == "punches":
+        _report_punch_freshness(
+            previous_lag=previous_lag,
+            checked_before=checked_before,
+            lag=_punch_freshness_lag(freshness, at=now),
+            stale_after_minutes=stale_after_minutes,
+        )
+    return imported
 
 
-def _run_workforce_attendance_sync() -> None:
-    """Run at most one people and punch page without waiting on another sync."""
+def _run_workforce_attendance_sync() -> bool:
+    """Run at most one people and punch page; report incomplete passes to APScheduler."""
     if not _attendance_sync_lock.acquire(blocking=False):
         log.info("scheduler: workforce attendance sync skipped (already running)")
-        return
+        return True
+    started = monotonic()
     try:
-        session = SessionLocal()
-        try:
+        with SessionLocal() as session:
             configuration = _load_workforce_configuration(session)
-        finally:
-            session.close()
         if configuration is None or not configuration.integration_enabled:
             log.info("scheduler: workforce attendance sync skipped (not configured)")
-            return
-        provider = _resolve_verified_attendance_provider()
+            return True
+        provider = _resolve_verified_attendance_provider(retry_transient_reads=True)
         if provider is None:
-            log.info("scheduler: workforce attendance sync skipped (provider unavailable)")
-            return
+            log.warning("scheduler: workforce attendance sync skipped (provider unavailable)")
+            return False
         now = datetime.now(UTC)
-        backfill_start = configuration.initial_backfill_start_at
-        people = _sync_attendance_stream(
-            provider, stream="people", now=now, backfill_start=backfill_start
-        )
-        punches = _sync_attendance_stream(
-            provider, stream="punches", now=now, backfill_start=backfill_start
-        )
+        try:
+            people = _sync_attendance_stream(
+                provider,
+                stream="people",
+                now=now,
+                backfill_start=configuration.initial_backfill_start_at,
+                stale_after_minutes=configuration.stale_after_minutes,
+            )
+            punches = _sync_attendance_stream(
+                provider,
+                stream="punches",
+                now=now,
+                backfill_start=configuration.initial_backfill_start_at,
+                stale_after_minutes=configuration.stale_after_minutes,
+            )
+        finally:
+            provider.close()
         if people is not None or punches is not None:
             log.info(
-                "scheduler: workforce attendance sync people=%s punches=%s",
+                "scheduler: workforce attendance sync people=%s punches=%s elapsed_ms=%d",
                 people,
                 punches,
+                int((monotonic() - started) * 1000),
             )
     except Exception:
-        log.exception("scheduler: workforce attendance sync failed")
+        log.error(
+            "scheduler: workforce attendance sync job failed elapsed_ms=%d",
+            int((monotonic() - started) * 1000),
+        )
+        return False
+    else:
+        return people is not None and punches is not None
     finally:
         _attendance_sync_lock.release()
 
@@ -1037,7 +1153,8 @@ def _log_job_timing(event: JobExecutionEvent) -> None:
         "scheduler_job_timing",
         extra={
             "job": event.job_id,
-            "ok": event.exception is None,
+            # A handled failure returns False. None and zero counts are not failures.
+            "ok": event.exception is None and event.retval is not False,
             "run_ms": round(
                 (datetime.now(UTC) - event.scheduled_run_time).total_seconds() * 1000, 1
             ),
@@ -1256,7 +1373,7 @@ def reschedule_workforce_sync() -> None:
         try:
             configuration = _load_workforce_configuration(session)
         except Exception:
-            log.exception("scheduler: workforce sync configuration lookup failed")
+            log.error("scheduler: workforce sync configuration lookup failed")
         finally:
             session.close()
 
