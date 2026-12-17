@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { api, type DecisionNotice, type NotificationCounts } from '@/lib/api'
 import i18n from '@/lib/i18n'
@@ -183,6 +183,62 @@ it('replaces an acknowledged decision with a newer one when the unread total sta
   } finally {
     vi.useRealTimers()
   }
+})
+
+afterEach(() => localStorage.removeItem('bell-cleared:7'))
+
+it('clears mail, decisions and overflow without marking read, then shows a replacement decision', async () => {
+  vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 7 })
+  vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({
+    items: [{
+      id: 9, subject: 'Updated roster', counterparty: 'HR',
+      counterparty_name: null, entry_date: '2026-10-27', preview: '', attachment_count: 0,
+    }],
+    total_unread: 7,
+  })
+  const qc = renderBell()
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 8 unread' }))
+  await screen.findByText('Updated roster')
+  await screen.findByText('Leave request')
+  await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+  expect(screen.queryByText('Updated roster')).not.toBeInTheDocument()
+  expect(screen.queryByText('Leave request')).not.toBeInTheDocument()
+  expect(screen.queryByText(/more unread/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Notifications' })).toBeVisible()
+  expect(api.markAllLedgerRead).not.toHaveBeenCalled()
+  expect(api.markDecisionsSeen).not.toHaveBeenCalled()
+  act(() => {
+    qc.setQueryData(['notifications', 'decisions', 7], {
+      total: 1, items: [notice({ book_id: 49, ref_number: 'GS-0049' })],
+    })
+  })
+  expect(await screen.findByRole('button', { name: /Approved · GS-0049/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible()
+})
+
+it('does not revive older overflow or silence new arrivals after reading cleared mail elsewhere', async () => {
+  const mail = (id: number) => ({
+    id, subject: `Mail ${id}`, counterparty: 'HR', counterparty_name: null,
+    entry_date: '2026-10-27', preview: '', attachment_count: 0,
+  })
+  vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 7 })
+  vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [7, 6, 5, 4, 3].map(mail), total_unread: 7 })
+  vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [], total: 0 })
+  const qc = renderBell(false, 0)
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 7 unread' }))
+  await screen.findByText('Mail 7')
+  await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+  act(() => {
+    qc.setQueryData(['ledger-unread-count'], { count: 4 })
+    qc.setQueryData(['ledger', 'unread-recent'], { items: [4, 3, 2, 1].map(mail), total_unread: 4 })
+  })
+  await waitFor(() => expect(qc.getQueryData(['ledger-unread-count'])).toEqual({ count: 4 }))
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+  expect(screen.queryByText('Mail 2')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+  act(() => { qc.setQueryData(['ledger-unread-count'], { count: 6 }) })
+  expect(await screen.findByRole('button', { name: 'Notifications, 2 unread' })).toBeVisible()
 })
 
 it('marks emails and decisions read and refreshes their unread queries', async () => {
