@@ -3,7 +3,7 @@
  * PDFs (`profile_pdfs` vault bucket) as a unified TAMM tile grid.
  */
 
-import { AlertCircle, RefreshCw, Upload } from 'lucide-react'
+import { AlertCircle, Pencil, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -15,6 +15,7 @@ import { vaultPdfViewerItem, type PreviewDoc } from '@/lib/docPreview'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 
+import { ProfilePdfActionDialog, type PdfAction } from './ProfilePdfActionDialog'
 import { ProfilePdfUploadDialog } from './ProfilePdfUploadDialog'
 import { VAULT_MANAGE_CAP } from './profilePdfNaming'
 
@@ -92,9 +93,11 @@ export function DocumentsTab({
 
   const [filter, setFilter] = useState<DocumentsFilter>('all')
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [action, setAction] = useState<PdfAction | null>(null)
   const [filedFeedbackCount, setFiledFeedbackCount] = useState<number | null>(null)
   const [viewerItem, setViewerItem] = useState<DocViewerItem | null>(null)
   const uploadButtonRef = useRef<HTMLButtonElement>(null)
+  const actionButtonRef = useRef<HTMLButtonElement>(null)
 
   const dateFmt = useMemo(
     () =>
@@ -243,7 +246,7 @@ export function DocumentsTab({
 
       {/* Grid or empty/loading states */}
       {items.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 max-md:wrap-anywhere sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 items-start gap-4 max-md:wrap-anywhere sm:grid-cols-2 lg:grid-cols-4">
           {items.map((item) => {
             if (item.kind === 'uploaded') {
               const { entry } = item
@@ -253,20 +256,41 @@ export function DocumentsTab({
                 </span>
               )
               return (
-                <DocumentTile
-                  key={item.key}
-                  compactOnPhone
-                  variant="pdf"
-                  type="PDF"
-                  title={entry.filename}
-                  meta={dateFmt.format(new Date(entry.modified))}
-                  statusChip={uploadedChip}
-                  onClick={
-                    employeeId
-                      ? () => setViewerItem(vaultPdfViewerItem(employeeId, entry))
-                      : undefined
-                  }
-                />
+                <div key={item.key} className="min-w-0">
+                  <DocumentTile
+                    compactOnPhone
+                    variant="pdf"
+                    type="PDF"
+                    title={entry.filename}
+                    meta={dateFmt.format(new Date(entry.modified))}
+                    statusChip={uploadedChip}
+                    onClick={
+                      employeeId
+                        ? () => setViewerItem(vaultPdfViewerItem(employeeId, entry))
+                        : undefined
+                    }
+                  />
+                  {canManageVault && (
+                    <div role="group" aria-label={entry.filename} className="@container mt-1 flex flex-wrap justify-end gap-1">
+                      <Button type="button" variant="ghost" size="sm" className="min-h-11 px-2"
+                        onClick={(event) => {
+                          actionButtonRef.current = event.currentTarget
+                          setAction({ kind: 'rename', filename: entry.filename })
+                        }}>
+                        <Pencil className="hidden size-4 @min-[13rem]:block" aria-hidden />
+                        {t('employee.docs.rename')}
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" className="min-h-11 px-2 text-destructive"
+                        onClick={(event) => {
+                          actionButtonRef.current = event.currentTarget
+                          setAction({ kind: 'delete', filename: entry.filename })
+                        }}>
+                        <Trash2 className="hidden size-4 @min-[13rem]:block" aria-hidden />
+                        {t('common.delete')}
+                      </Button>
+                    </div>
+                  )}
+                </div>
               )
             }
 
@@ -327,6 +351,21 @@ export function DocumentsTab({
           onUploaded={(filedCount) => {
             setFilter((prev) => (prev === 'generated' ? 'all' : prev))
             setFiledFeedbackCount(filedCount)
+          }}
+        />
+      )}
+
+      {canManageVault && employeeId && action && (
+        <ProfilePdfActionDialog
+          action={action}
+          employeeId={employeeId}
+          returnFocusRef={actionButtonRef}
+          onClose={(saved) => {
+            if (saved) {
+              setFiledFeedbackCount(null)
+              actionButtonRef.current = uploadButtonRef.current
+            }
+            setAction(null)
           }}
         />
       )}

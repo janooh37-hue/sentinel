@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -707,6 +707,28 @@ async def upload_to_vault(
     return entry
 
 
+@router.patch(
+    "/{employee_id}/vault/profile_pdfs/{filename}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def rename_profile_pdf(
+    employee_id: str,
+    filename: str,
+    document_name: Annotated[str, Body(embed=True, min_length=1)],
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("employees.vault.manage"))],
+) -> Response:
+    # Serialize with uploads, deletion and employee ID corrections.
+    owns_transaction = begin_immediate_if_idle(db)
+    try:
+        employee_service.get_employee(db, employee_id)
+        vault_service.rename_profile_pdf(employee_id, filename, document_name)
+    finally:
+        if owns_transaction:
+            db.rollback()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.delete(
     "/{employee_id}/vault/{kind}/{filename:path}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -718,6 +740,8 @@ def delete_vault_file(
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("employees.vault.manage"))],
 ) -> Response:
+    if kind == vault_service.PROFILE_PDF_KIND:
+        begin_immediate_if_idle(db)
     employee_service.get_employee(db, employee_id)
     vault_service.delete_file(db, employee_id, kind, filename)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
