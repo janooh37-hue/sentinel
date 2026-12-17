@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import imaplib
 import json
+import ssl
 import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -694,6 +695,10 @@ def test_draft_outgoing_formats_quoted_and_non_ascii_drafts_folders(
             email_service.HANDOFF_ERR_AUTH_FAILED,
         ),
         (TimeoutError("connect timed out"), email_service.HANDOFF_ERR_CONNECT_FAILED),
+        (
+            email_service._TransientImapOpenError("IMAP greeting interrupted"),
+            email_service.HANDOFF_ERR_CONNECT_FAILED,
+        ),
     ],
 )
 def test_draft_outgoing_connect_errors_are_typed_safe_and_cleaned_up(
@@ -702,7 +707,7 @@ def test_draft_outgoing_connect_errors_are_typed_safe_and_cleaned_up(
     db_session: Session,
 ) -> None:
     user = _user(db_session, email=f"connect-{type(connect_exc).__name__.lower()}@test.ae")
-    _account(db_session, user)
+    account = _account(db_session, user)
     server = FakeImapServer()
     server.queue_connect_failure(connect_exc)
 
@@ -713,6 +718,7 @@ def test_draft_outgoing_connect_errors_are_typed_safe_and_cleaned_up(
     assert exc_info.value.http_status == 502
     assert exc_info.value.uncertain is False
     assert str(connect_exc) not in exc_info.value.message
+    assert server.connection_accounts == [account]
     db_session.expire_all()
     assert db_session.execute(select(LedgerEntry)).scalars().all() == []
 
@@ -1578,30 +1584,67 @@ def test_reconciliation_commit_failure_is_not_retried_after_sent_import_dedup(
     )
 
 
-def test_sync_connect_failure_commits_error_and_reraises(
+@pytest.mark.parametrize(
+    ("fails_at_login", "failure"),
+    [
+        (True, email_service._IMAP_ERROR("synthetic-auth-refusal@example.test")),
+        (True, email_service._IMAP_ABORT("socket error: EOF")),
+        (False, email_service._IMAP_ABORT("synthetic-malformed-greeting@example.test")),
+        (False, ssl.SSLCertVerificationError("synthetic-certificate-detail@example.test")),
+        (False, ssl.SSLError("synthetic-tls-protocol-detail@example.test")),
+        (False, TimeoutError("synthetic-timeout")),
+        (False, ConnectionRefusedError("synthetic-refused")),
+        (False, email_service._IMAP_ABORT("command: CAPABILITY => socket error: EOF")),
+    ],
+    ids=[
+        "credentials",
+        "eof-at-login",
+        "protocol",
+        "certificate",
+        "tls-protocol",
+        "timeout",
+        "refused",
+        "capability",
+    ],
+)
+def test_scheduled_sync_does_not_retry_nontransient_or_ambiguous_connect_failures(
+    fails_at_login: bool,
+    failure: Exception,
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    user = _user(db_session, email="connect-error@test.ae")
-    account = _account(db_session, user)
-    server = FakeImapServer()
-    server.queue_connect_failure(RuntimeError("authentication unavailable"))
+    account = _account(db_session, _user(db_session, email="nonretryable@test.ae"))
+    opens = 0
+    logged_out = False
 
-    with pytest.raises(RuntimeError, match="authentication unavailable"):
-        email_service.sync_now(
-            db_session,
-            user.id,
-            connector=server.connector,
-        )
+    class LoginFailure:
+        def login(self, _username: str, _password: str) -> None:
+            raise failure
 
-    db_session.expire_all()
-    stored = db_session.get(EmailAccount, account.id)
-    assert stored is not None
-    assert stored.last_sync_error == "connect: authentication unavailable"
-    assert stored.last_synced_at is None
-    assert server.connection_accounts == [account]
-    assert server.connections == []
+        def logout(self) -> None:
+            nonlocal logged_out
+            logged_out = True
+
+    def open_imap(*_args: object, **_kwargs: object) -> LoginFailure:
+        nonlocal opens
+        opens += 1
+        if not fails_at_login:
+            raise failure
+        return LoginFailure()
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", open_imap)
+    monkeypatch.setattr(crypto, "decrypt", lambda _token: "synthetic-password")
+    summary = email_service.sync_all_accounts(db_session)
+
+    assert opens == 1
+    assert logged_out == fails_at_login
+    assert (summary.clean, summary.partial, summary.failed) == (0, 0, 1)
+    assert account.last_synced_at is None
+    assert account.last_sync_error is not None
+    assert str(failure) not in account.last_sync_error
+    assert str(failure) not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
 
 
 def test_never_synced_partial_result_reports_run_time_without_storing_watermark(
@@ -1703,10 +1746,11 @@ def test_initial_sync_drains_its_oldest_day_after_midnight(
         assert stored.last_synced_at == now.replace(tzinfo=None)
 
 
+@pytest.mark.parametrize("status_write_fails", [False, True], ids=["connect", "status-write"])
 def test_sync_all_accounts_continues_after_failure_under_one_global_lock(
+    status_write_fails: bool,
     db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     failed_user = _user(db_session, email="batch-failed@test.ae")
     failed_account = _account(db_session, failed_user)
@@ -1727,17 +1771,32 @@ def test_sync_all_accounts_continues_after_failure_under_one_global_lock(
         )
         return server.connector(account)
 
-    results = email_service.sync_all_accounts(
-        db_session,
-        connector=connector,
-    )
+    def fail_status_write(session: Session, *_args: object) -> None:
+        if failed_account in session.dirty:
+            raise RuntimeError("synthetic-status-detail@example.test")
 
-    assert len(results) == 1
-    assert results[0].imported == 0
-    assert results[0].errors == []
+    if status_write_fails:
+        failed_account.last_sync_error = "previous problem"
+        failed_account.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
+        db_session.commit()
+        event.listen(db_session, "before_flush", fail_status_write)
+    try:
+        summary = email_service.sync_all_accounts(db_session, connector=connector)
+    finally:
+        if status_write_fails:
+            event.remove(db_session, "before_flush", fail_status_write)
+
+    assert (summary.clean, summary.partial, summary.failed) == (1, 0, 1)
     assert server.connection_accounts == [failed_account, successful_account]
     assert lock_states == [True, True]
-    assert failed_account.last_sync_error == "connect: first account rejected"
+    if status_write_fails:
+        assert failed_account.last_sync_error == "previous problem"
+        assert (summary.repeated, summary.stale) == (1, 1)
+    else:
+        assert failed_account.last_sync_error is not None
+        assert "first account rejected" not in failed_account.last_sync_error
+    assert "synthetic-status-detail@example.test" not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
     assert failed_account.last_synced_at is None
     assert successful_account.last_sync_error is None
     assert successful_account.last_synced_at is not None
