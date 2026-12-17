@@ -16,4 +16,4 @@ class DutySupervisorRead(ORMBase):
     id: int
     duty_unit: str
     recipient_duty_post: str
-    created_at: datetime
+    created_at: datetime | None
