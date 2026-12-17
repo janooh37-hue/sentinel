@@ -1673,7 +1673,8 @@ class DutySupervisor(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     duty_unit: Mapped[str] = mapped_column(String(128))
     recipient_duty_post: Mapped[str] = mapped_column(String(128))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Migration 0052 seeded designations without a creation timestamp.
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=utcnow)
 
     __table_args__ = (
         Index("ux_duty_supervisors_unit_post", "duty_unit", "recipient_duty_post", unique=True),

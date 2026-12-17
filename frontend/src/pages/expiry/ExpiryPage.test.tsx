@@ -8,6 +8,8 @@ import { api, type ExpiryItem } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { ExpiryPage } from './ExpiryPage'
 
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => false }) }))
+
 const expired: ExpiryItem = {
   employee_id: 'G1', name_en: 'Test Employee', name_ar: 'موظف', doc_type: 'passport',
   expiry_date: '2026-09-30', days_remaining: -1, bucket: 'expired',
@@ -31,6 +33,7 @@ it.each(['en', 'ar'])('keeps overdue documents and their dates in both expiry wi
     </QueryClientProvider>,
   )
   await screen.findByText('2026-12-30')
+  expect(screen.queryByRole('button', { name: i18n.t('expiry.bulk.title') })).toBeNull()
   expect(screen.getByText(expired.expiry_date)).toBeVisible()
   await user.click(screen.getByRole('combobox', { name: i18n.t('expiry.filters.window') }))
   await user.click(await screen.findByRole('option', { name: i18n.t('expiry.filters.window30') }))

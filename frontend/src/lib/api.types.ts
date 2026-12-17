@@ -5102,6 +5102,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/expiry/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Renewal */
+        post: operations["review_renewal_api_v1_expiry_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/expiry/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Renew Document */
+        post: operations["renew_document_api_v1_expiry_renew_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/duty/transfer": {
         parameters: {
             query?: never;
@@ -12149,6 +12183,35 @@ export interface components {
             /** File */
             file?: string | null;
         };
+        /** Body_renew_document_api_v1_expiry_renew_post */
+        Body_renew_document_api_v1_expiry_renew_post: {
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "uae_id" | "passport";
+            /**
+             * Previous
+             * Format: date
+             */
+            previous: string;
+            /**
+             * Expiry
+             * Format: date
+             */
+            expiry: string;
+            /** Digest */
+            digest: string;
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /** Passport No */
+            passport_no?: string | null;
+        };
         /** Body_replace_book_attachment_api_v1_books__book_id__attachments__index__put */
         Body_replace_book_attachment_api_v1_books__book_id__attachments__index__put: {
             /**
@@ -12164,6 +12227,26 @@ export interface components {
              * Format: binary
              */
             upload: string;
+        };
+        /** Body_review_renewal_api_v1_expiry_review_post */
+        Body_review_renewal_api_v1_expiry_review_post: {
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "uae_id" | "passport";
+            /**
+             * Previous
+             * Format: date
+             */
+            previous: string;
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
         };
         /** Body_scan_back_book_api_v1_books_scan_back_post */
         Body_scan_back_book_api_v1_books_scan_back_post: {
@@ -14359,11 +14442,8 @@ export interface components {
             duty_unit: string;
             /** Recipient Duty Post */
             recipient_duty_post: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
+            /** Created At */
+            created_at: string | null;
         };
         /**
          * DutyTransferMove
@@ -15584,6 +15664,20 @@ export interface components {
             days_remaining: number;
             /** Bucket */
             bucket: string;
+        };
+        /** ExpiryReview */
+        ExpiryReview: {
+            /** Expiry */
+            expiry: string | null;
+            /** Passport No */
+            passport_no: string | null;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Digest */
+            digest: string;
         };
         /** ExpirySummaryOut */
         ExpirySummaryOut: {
@@ -35450,6 +35544,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpirySummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_renewal_api_v1_expiry_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_review_renewal_api_v1_expiry_review_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiryReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    renew_document_api_v1_expiry_renew_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_renew_document_api_v1_expiry_renew_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultEntry"];
                 };
             };
             /** @description Validation Error */
