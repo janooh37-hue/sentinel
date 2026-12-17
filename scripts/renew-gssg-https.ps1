@@ -41,7 +41,13 @@ function Publish-Certificate {
     $line = "import office_https $($version.Replace('\','/'))/gssg.app"
     $previous = Test-Path -LiteralPath $pointer
     if ($previous -and [IO.File]::ReadAllText($pointer) -eq $line) {
-        if ((Get-ServedThumbprint) -eq $id) { return }
+        # An interrupted first install can leave the import on disk while
+        # Caddy still has no certificate for this SNI. Only the preflight may fail.
+        try {
+            if ((Get-ServedThumbprint) -eq $id) { return }
+        } catch [Security.Authentication.AuthenticationException], [IO.IOException], [Net.Sockets.SocketException] {
+            Write-Warning 'Live HTTPS probe failed; reloading the installed certificate.'
+        }
         Reload-Caddy
         if ((Get-ServedThumbprint) -ne $id) { throw 'Unexpected live certificate.' }
         return
