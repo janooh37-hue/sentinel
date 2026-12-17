@@ -21,10 +21,10 @@ def _td3(number: str = "E12345678") -> str:
     )
 
 
-def _td1(issuer: str = "ARE") -> str:
+def _td1(issuer: str = "ARE", *, serial: str = "987654321", expiry: str = "310919") -> str:
     return str(
         TD1CodeGenerator(
-            "ID", issuer, "987654321", "900101", "M", "310919", "ARE", "TESTDATA", "SYNTHETICNAME"
+            "ID", issuer, serial, "900101", "M", expiry, "ARE", "TESTDATA", "SYNTHETICNAME"
         )
     )
 
@@ -191,6 +191,17 @@ def test_wrong_kind_is_not_treated_as_a_renewal_of_expected_kind():
 
     assert extraction.doc_type is DocType.EMIRATES_ID
     assert extraction.field("expiry") is None
+
+
+def test_td1_name_noise_does_not_mask_conflicting_card_serials_or_dates():
+    zone = _td1()
+    text = f"{zone}\n{zone.replace('TESTDATA', 'TESTOATA')}"
+    result = extract_renewal_fields(text, "uae_id")
+    assert result.field("expiry").value == "2031-09-19"
+    assert result.field("dob").value == "1990-01-01"
+    for different in (_td1(serial="987654322"), _td1(expiry="320919")):
+        with pytest.raises(ConflictingIdentityError):
+            extract_renewal_fields(f"{text}\n{different}", "uae_id")
 
 
 @pytest.mark.parametrize("prefix", ["ID", "IL", "I<"])

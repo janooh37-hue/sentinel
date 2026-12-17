@@ -117,7 +117,10 @@ def _uae_mrz_dates(text: str) -> Iterator[ExtractedField]:
 
     checked: str | None = None
     for candidate in chain((first,), candidates):
-        if candidate == checked:
+        # The third TD1 row contains only the unchecked name. A second OCR
+        # reading of it must not contradict two already verified identity rows.
+        identity = candidate.rpartition("\n")[0]
+        if identity == checked:
             continue
         try:
             checker = TD1CodeChecker(candidate)
@@ -129,7 +132,7 @@ def _uae_mrz_dates(text: str) -> Iterator[ExtractedField]:
             raise ConflictingIdentityError(
                 "The scan contains different Emirates ID machine-readable zones."
             )
-        checked = candidate
+        checked = identity
         values = checker.fields()
         # TD1 encodes a card serial, not necessarily the public Emirates ID number.
         for key, raw in (("dob", values.birth_date), ("expiry", values.expiry_date)):
