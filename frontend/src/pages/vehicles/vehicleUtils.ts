@@ -424,6 +424,13 @@ export function localDateTimeInputToIso(value: string): string | null {
   return local.toISOString()
 }
 
+/** Let the row enlarge the preview target without taking over links, actions or copying. */
+export function previewMovementRow(event: React.MouseEvent<HTMLElement>): void {
+  if (event.defaultPrevented || window.getSelection()?.isCollapsed === false) return
+  if (event.target instanceof Element && event.target.closest('a, button')) return
+  event.currentTarget.querySelector<HTMLButtonElement>('[data-movement-preview]')?.click()
+}
+
 /** Localized timestamp display in Western digits (`numberingSystem: 'latn'`) for movements. */
 export function formatMovementDateTime(iso: string | null | undefined, language: string): string {
   if (!iso) return EMPTY_VALUE

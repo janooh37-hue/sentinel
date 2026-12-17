@@ -14,14 +14,13 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, ArrowLeftRight, Camera, CheckCircle2, Eye, FileCheck2, RotateCcw, Search, X } from 'lucide-react'
+import { AlertCircle, ArrowLeftRight, Camera, CheckCircle2, FileCheck2, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { SkeletonRow } from '@/components/ui/skeleton'
@@ -42,6 +41,7 @@ import { useSearchParam } from '@/lib/urlState'
 
 import { AccidentDialog } from './components/AccidentDialog'
 import { CheckOutDialog } from './components/CheckOutDialog'
+import { MovementActions, TimeOut } from './components/MovementActions'
 import { MovementDetailDialog } from './components/MovementDetailDialog'
 import { PlateChip } from './components/PlateChip'
 import { QuickHandoverCounter } from './components/QuickHandoverCounter'
@@ -62,6 +62,7 @@ import {
   employeeLabel,
   formatCount,
   formatMovementDateTime,
+  previewMovementRow,
 } from './vehicleUtils'
 
 const STATUS_TABS = ['all', 'out', 'returned'] as const
@@ -101,7 +102,7 @@ export function VehicleMovementsPage(): React.JSX.Element {
   const [quickPlateQuery, setQuickPlateQuery] = useState('')
   const [checkoutTarget, setCheckoutTarget] = useState<VehicleListItem | null>(null)
   const [returnTarget, setReturnTarget] = useState<ReturnTarget | null>(null)
-  const [detailTarget, setDetailTarget] = useState<VehicleMovementRead | null>(null)
+  const [detailTarget, setDetailTarget] = useState<VehicleMovementRead | number | null>(null)
   const [accidentDraftMovement, setAccidentDraftMovement] =
     useState<VehicleMovementRead | null>(null)
 
@@ -272,6 +273,7 @@ export function VehicleMovementsPage(): React.JSX.Element {
             onRetry={() => void fleetQuery.refetch()}
             onStartCheckout={handleStartQuickCheckout}
             onStartReturn={handleStartQuickReturn}
+            onInspect={setDetailTarget}
           />
         ) : null
       }
@@ -466,10 +468,10 @@ export function VehicleMovementsPage(): React.JSX.Element {
         />
       )}
 
-      {detailTarget && (
+      {detailTarget != null && (
         <MovementDetailDialog
           open
-          key={`detail-${detailTarget.id}`}
+          key={typeof detailTarget === 'number' ? detailTarget : detailTarget.id}
           movement={detailTarget}
           canEdit={canEdit}
           onStartReturn={(target) => handleRowReturn(target)}
@@ -577,9 +579,10 @@ function MovementRow({
   const canReturnNow = canEdit && movement.status === 'out' && !movement.vehicle_archived
 
   return (
-    <TableRow>
+    <TableRow className="cursor-pointer" onClick={previewMovementRow}>
       <TableCell>
         <VehicleStatusBadge family="movement" status={movement.status} />
+        {movement.status === 'out' && <div><TimeOut since={movement.checked_out_at} /></div>}
       </TableCell>
       <TableCell>
         <div className="flex flex-col items-start gap-1">
@@ -645,28 +648,11 @@ function MovementRow({
         )}
       </TableCell>
       <TableCell className="text-end">
-        {canReturnNow ? (
-          <Button
-            type="button"
-            size="sm"
-            onClick={onReturn}
-            aria-label={`${t('vehicles.movements.recordReturn')} · ${movement.vehicle_plate_label}`}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-            {t('vehicles.movements.recordReturn')}
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={onInspect}
-            aria-label={`${t('vehicles.movements.viewRecord')} · ${movement.vehicle_plate_label}`}
-          >
-            <Eye className="h-3.5 w-3.5" aria-hidden />
-            {t('vehicles.movements.viewRecord')}
-          </Button>
-        )}
+        <MovementActions
+          plate={movement.vehicle_plate_label}
+          onInspect={onInspect}
+          onReturn={canReturnNow ? onReturn : undefined}
+        />
       </TableCell>
     </TableRow>
   )
@@ -689,7 +675,10 @@ function MovementCard({
   const canReturnNow = canEdit && movement.status === 'out' && !movement.vehicle_archived
 
   return (
-    <article className="rounded-xl border border-border bg-surface-raised p-3">
+    <article
+      onClick={previewMovementRow}
+      className="cursor-pointer rounded-xl border border-border bg-surface-raised p-3 hover:bg-surface-tinted"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <Link
@@ -708,7 +697,10 @@ function MovementCard({
             </bdi>
           </p>
         </div>
-        <VehicleStatusBadge family="movement" status={movement.status} />
+        <div className="flex flex-col items-end gap-1 text-end">
+          <VehicleStatusBadge family="movement" status={movement.status} />
+          {movement.status === 'out' && <TimeOut since={movement.checked_out_at} />}
+        </div>
       </div>
 
       <dl className="my-2.5 grid grid-cols-2 gap-2 border-y border-hairline py-2 text-xs">
@@ -765,32 +757,11 @@ function MovementCard({
         </div>
       )}
 
-      <div className="flex items-center justify-end gap-2">
-        {canReturnNow ? (
-          <Button
-            type="button"
-            size="sm"
-            className="pointer-coarse:min-h-[44px]"
-            onClick={onReturn}
-            aria-label={`${t('vehicles.movements.recordReturn')} · ${movement.vehicle_plate_label}`}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-            {t('vehicles.movements.recordReturn')}
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="pointer-coarse:min-h-[44px]"
-            onClick={onInspect}
-            aria-label={`${t('vehicles.movements.viewRecord')} · ${movement.vehicle_plate_label}`}
-          >
-            <Eye className="h-3.5 w-3.5" aria-hidden />
-            {t('vehicles.movements.viewRecord')}
-          </Button>
-        )}
-      </div>
+      <MovementActions
+        plate={movement.vehicle_plate_label}
+        onInspect={onInspect}
+        onReturn={canReturnNow ? onReturn : undefined}
+      />
     </article>
   )
 }

@@ -187,6 +187,7 @@ beforeEach(async () => {
   capabilityState.caps = new Set(['vehicles.view', 'vehicles.edit'])
   await i18n.changeLanguage('en')
   vi.spyOn(api, 'listVehicles').mockResolvedValue([VEHICLE_OUT])
+  vi.spyOn(api, 'getVehicle').mockResolvedValue(VEHICLE_DETAIL_OUT)
   vi.spyOn(api, 'listVehicleSites').mockResolvedValue([SITE])
   vi.spyOn(api, 'listVehicleMovements').mockResolvedValue([OPEN_MOVEMENT])
   vi.spyOn(api, 'getVehicleMovement').mockResolvedValue(OPEN_MOVEMENT)
@@ -779,7 +780,7 @@ describe('Vehicle movement damage photos & accident report handoff', () => {
     expect(await screen.findByText(/1 photo/i)).toBeInTheDocument()
     expect(screen.getByText(/Report #88/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^View$/i }))
+    await user.click(screen.getByRole('button', { name: /View · 14 \\ 58216/i }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByAltText('bumper-scratch.png')).toBeInTheDocument()
     expect(

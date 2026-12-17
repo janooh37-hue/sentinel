@@ -6,11 +6,12 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_current_user
 from app.core.clock import organization_today
+from app.core.extraction.ocr import OcrTimeoutError
 from app.core.vault_manager import Vault
 from app.db.models import Employee, UserPermission
 from app.db.session import get_db
 from app.main import create_app
-from app.services import vault_service
+from app.services import expiry_renewal, vault_service
 from tests.conftest import make_user
 
 
@@ -153,6 +154,32 @@ def test_emirates_id_owner_checked_again_before_filing(batch, api_db, stored):
     assert not vault_service.list_tree(employee.id).folders["uae_id"]
     repeated = client.post("/api/v1/expiry/review", data=data, files=files)
     assert repeated.json()["error"]["code"] == "RENEWAL_IDENTITY"
+
+
+def test_incomplete_identity_recheck_is_retryable_and_never_files(batch, api_db, monkeypatch):
+    client, employee, _ = batch
+    employee.uae_id_no = None
+    api_db.commit()
+    old = employee.uae_id_expiry
+    data = dict(employee_id=employee.id, kind="uae_id", previous=old.isoformat())
+    files = scan("Resident Identity Card 784-1990-1234567-1")
+    review = client.post("/api/v1/expiry/review", data=data, files=files)
+    data.update(
+        digest=review.json()["digest"],
+        expiry=(organization_today() + timedelta(days=365)).isoformat(),
+    )
+
+    def timeout(*args):
+        raise OcrTimeoutError()
+
+    with monkeypatch.context() as m:
+        m.setattr(expiry_renewal, "read_renewal", timeout)
+        response = client.post("/api/v1/expiry/renew", data=data, files=files)
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "RENEWAL_INCOMPLETE"
+        assert employee.uae_id_expiry == old
+        assert not vault_service.list_tree(employee.id).folders["uae_id"]
+    assert client.post("/api/v1/expiry/renew", data=data, files=files).status_code == 200
 
 
 @pytest.mark.parametrize("correction", ["uae_id_no", "dob"])
