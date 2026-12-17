@@ -10,10 +10,11 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.errors import ConflictError, ValidationFailedError
+from app.api.errors import AppError, ConflictError, ValidationFailedError
 from app.core.clock import organization_today
 from app.core.constants import ALLOWED_DOC_EXTS
-from app.core.extraction.ocr import InvalidImageError
+from app.core.extraction.ocr import InvalidImageError, OcrTimeoutError, OcrUnavailableError
+from app.core.extraction.renewal_fields import ConflictingIdentityError
 from app.core.extraction.types import DocType as ScanType
 from app.core.extraction.types import Extraction
 from app.core.uploads import has_signature
@@ -23,10 +24,9 @@ from app.schemas.employee import WORKING_STATUSES
 from app.schemas.expiry import ExpiryReview
 from app.schemas.vault_file import VaultEntry
 from app.services import vault_service
-from app.services.document_reader import read_document
 from app.services.expiry_service import DocType
-from app.services.extraction_service import run_pipeline
 from app.services.passport_ocr_service import MRZ_AUTOWRITE_CONFIDENCE
+from app.services.renewal_scan import ScannerBusyError, read_renewal
 
 
 def _fingerprint(
@@ -75,13 +75,17 @@ def _check_id_owner(db: Session, employee_id: str, number: str) -> None:
         raise ValidationFailedError("RENEWAL_IDENTITY", "Number belongs to another employee.")
 
 
-def _extract(data: bytes) -> Extraction:
+def _extract(data: bytes, kind: DocType) -> Extraction:
     try:
-        read = read_document(data)
+        return read_renewal(data, kind)
+    except ScannerBusyError as exc:
+        raise AppError("RENEWAL_BUSY", "All scan workers are busy.", http_status=503) from exc
+    except (OcrTimeoutError, OcrUnavailableError) as exc:
+        raise AppError("RENEWAL_INCOMPLETE", "Scan did not finish.", http_status=503) from exc
+    except ConflictingIdentityError as exc:
+        raise ValidationFailedError("RENEWAL_IDENTITY", "Conflicting identities.") from exc
     except InvalidImageError as exc:
         raise ValidationFailedError("RENEWAL_FILE", "Unreadable document.") from exc
-    # The G-number selects the employee. Never let a fuzzy OCR name redirect a file.
-    return run_pipeline(ocr_text=read.text, employees=[]).extraction
 
 
 def _target(db: Session, employee_id: str, kind: DocType, previous: date, today: date) -> Employee:
@@ -102,7 +106,7 @@ def review(
     digest = _fingerprint(employee_id, kind, previous, filename, data)
     today = organization_today()
     employee = _target(db, employee_id, kind, previous, today)
-    scan = _extract(data)
+    scan = _extract(data, kind)
     expected = ScanType.PASSPORT if kind == "passport" else ScanType.EMIRATES_ID
     if scan.doc_type not in (expected, ScanType.UNKNOWN):
         raise ValidationFailedError("RENEWAL_KIND", "The scan does not match the folder type.")
@@ -152,7 +156,7 @@ def renew(
         # Only a missing record number needs another read. Do not send the ID to the browser.
         target = _target(db, employee_id, kind, previous, organization_today())
         if not _id_digits(target.uae_id_no):
-            field = _extract(data).field("uae_id_no")
+            field = _extract(data, kind).field("uae_id_no")
             scanned_id = _id_digits(field.value if field else None)
     # Serialize with G-number corrections and other renewals, never with OCR.
     begin_immediate_if_idle(db)

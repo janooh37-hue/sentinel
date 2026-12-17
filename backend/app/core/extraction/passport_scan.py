@@ -12,6 +12,7 @@ import logging
 import math
 import re
 import subprocess
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import islice
@@ -22,13 +23,14 @@ from PIL import Image, ImageChops
 
 from app.core.extraction.ocr import (
     OCR_GATE,
+    OcrTimeoutError,
     OcrUnavailableError,
     _resolve_tesseract_cmd,
     extract_text,
     load_image,
     pdf_to_images,
 )
-from app.core.extraction.passport_mrz import extract_passport, validated_td3_texts
+from app.core.extraction.passport_mrz import extract_passport, td3_identity, validated_td3_texts
 from app.core.extraction.passport_printed import extract_printed_passport_no
 from app.core.extraction.types import Extraction
 
@@ -287,7 +289,7 @@ def _mrz_crops(
         yield from islice(coarse, 1)
 
 
-def _ocrb_pass(crop: Image.Image) -> str:
+def _ocrb_pass(crop: Image.Image, *, timeout: float = 10) -> str:
     """Keep the specialist language local to this crop, not global TESSDATA_PREFIX."""
     cmd = _resolve_tesseract_cmd()
     if cmd is None:
@@ -311,7 +313,7 @@ def _ocrb_pass(crop: Image.Image) -> str:
             input=data.getvalue(),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=10,
+            timeout=timeout,
             check=True,
         )
     return result.stdout.decode("utf-8", errors="replace")
@@ -334,21 +336,32 @@ def _cropped_mrz_ocr(image: Image.Image) -> Iterator[str]:
                 log.debug("cropped MRZ OCR failed")
 
 
-def read_passport_strips(image: Image.Image) -> set[str]:
-    """Supplement generic OCR while the document reader owns OCR_GATE.
+def read_passport_strips(
+    image: Image.Image, *, deadline: float | None = None
+) -> dict[str, Image.Transpose | None]:
+    """Map each verified zone to the quarter-turn that makes the page upright.
 
     Only OCR-B on localized strips. Never re-enter the shared semaphore or
     run whole-page OCR again. Check both reading directions on each axis.
     """
-    found: set[str] = set()
+    found: dict[str, Image.Transpose | None] = {}
     for sideways in (False, True):
         for crop in _mrz_crops(image, sideways=sideways, generic=True):
             with crop:
                 for reverse in (False, True):
                     oriented = crop.transpose(Image.Transpose.ROTATE_180) if reverse else crop
                     try:
-                        pairs = set(validated_td3_texts(_ocrb_pass(oriented)))
+                        if deadline is None:
+                            text = _ocrb_pass(oriented)
+                        else:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise OcrTimeoutError("Passport scan budget exhausted.")
+                            text = _ocrb_pass(oriented, timeout=remaining)
+                        pairs = set(validated_td3_texts(text))
                     except subprocess.SubprocessError:
+                        if deadline is not None and time.monotonic() >= deadline:
+                            raise OcrTimeoutError("Passport scan budget exhausted.") from None
                         # A failed crop says nothing about other strips on this page.
                         break
                     except (OSError, OcrUnavailableError):
@@ -357,8 +370,16 @@ def read_passport_strips(image: Image.Image) -> set[str]:
                         if reverse:
                             oriented.close()
                     if pairs:
-                        found.update(pairs)
-                        if len(found) > 1:
+                        rotation: Image.Transpose | None
+                        if sideways:
+                            rotation = (
+                                Image.Transpose.ROTATE_270 if reverse else Image.Transpose.ROTATE_90
+                            )
+                        else:
+                            rotation = Image.Transpose.ROTATE_180 if reverse else None
+                        for pair in pairs:
+                            found.setdefault(pair, rotation)
+                        if len(found) > 1 and len({td3_identity(zone) for zone in found}) > 1:
                             return found
                         break
     return found

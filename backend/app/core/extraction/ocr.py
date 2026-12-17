@@ -122,7 +122,9 @@ def extract_text(image: Image.Image) -> OcrResult:
     return OcrResult(text=text, confidence=confidence)
 
 
-def pdf_to_images(pdf_bytes: bytes, *, dpi: int = 200) -> Generator[Image.Image, None, None]:
+def pdf_to_images(
+    pdf_bytes: bytes, *, dpi: int = 200, page_indices: set[int] | None = None
+) -> Generator[Image.Image, None, None]:
     """Yield bounded PDF page rasters via PyMuPDF without retaining prior pages."""
     import pymupdf
 
@@ -133,7 +135,9 @@ def pdf_to_images(pdf_bytes: bytes, *, dpi: int = 200) -> Generator[Image.Image,
     scale = dpi / 72.0
     try:
         with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-            for page in doc:
+            for index, page in enumerate(doc):
+                if page_indices is not None and index not in page_indices:
+                    continue
                 width = math.ceil(page.rect.width * scale)
                 height = math.ceil(page.rect.height * scale)
                 pixels = width * height
