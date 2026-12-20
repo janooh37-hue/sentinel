@@ -6,7 +6,7 @@
  */
 
 import { useMutation } from '@tanstack/react-query'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
@@ -67,48 +67,55 @@ export function usePaperIssue(issued: StatementPrint | null, lang: PaperLanguage
   }
 }
 
+export type PrintStaleReason = 'settings' | 'snapshot'
+
 /**
  * Issue a reference, then print. The issued print is remembered with the
  * setup it was issued for, so changing any setting returns the paper to
  * "Assigned when printed" instead of reusing a reference for a different copy.
  */
 export function useStatementPrint(employeeId: string, setupKey: string) {
+  const userId = useContext(AuthContext)?.user?.id
+  const activeKey = JSON.stringify([userId, employeeId, setupKey])
   const [issued, setIssued] = useState<{ key: string; print: StatementPrint } | null>(null)
-  const [stale, setStale] = useState(false)
+  const [stale, setStale] = useState<PrintStaleReason | null>(null)
   // The setup on screen right now; read when the serial comes back.
-  const mounted = useRef(setupKey)
-  useEffect(() => {
-    mounted.current = setupKey
-  }, [setupKey])
+  const mounted = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    mounted.current = activeKey
+    return () => { mounted.current = null }
+  }, [activeKey])
   const mutation = useMutation({
-    mutationFn: ({ body }: { body: StatementPrintCreate; key: string }) =>
+    mutationFn: ({ body }: { body: StatementPrintCreate; key: string; confirm?: () => Promise<boolean> }) =>
       api.createStatementPrint(employeeId, body),
-    onSuccess: (print, { key }) => {
-      // The serial was issued for the setup captured with the request. If the
-      // paper changed meanwhile, that serial must not go on a different copy.
-      if (key !== mounted.current) {
+    onSuccess: async (print, { key, confirm }) => {
+      // The serial belongs to the captured setup and session. A protected
+      // snapshot may also need reauthorization before opening the dialog.
+      const confirmed = key === mounted.current && (!confirm || await confirm())
+      if (mounted.current === null) return
+      if (!confirmed || key !== mounted.current) {
         setIssued(null)
-        setStale(true)
+        setStale(key !== mounted.current ? 'settings' : 'snapshot')
         return
       }
       // The dialog snapshots the DOM when print() is called: the reference
       // must already be committed, which a plain setState would not be.
       flushSync(() => {
-        setStale(false)
+        setStale(null)
         setIssued({ key, print })
       })
       window.print()
     },
   })
   return {
-    issued: issued?.key === setupKey ? issued.print : null,
-    print: (body: StatementPrintCreate) => {
-      setStale(false)
-      mutation.mutate({ body, key: setupKey })
+    issued: issued?.key === activeKey ? issued.print : null,
+    print: (body: StatementPrintCreate, confirm?: () => Promise<boolean>) => {
+      setStale(null)
+      mutation.mutate({ body, key: activeKey, confirm })
     },
     pending: mutation.isPending,
     error: mutation.error,
-    /** The setup changed while the reference was being issued: print again. */
+    /** The setup, session, or authorized paper changed before print. */
     stale,
   }
 }

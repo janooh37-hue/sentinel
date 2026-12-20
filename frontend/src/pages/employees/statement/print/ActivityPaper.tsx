@@ -1,7 +1,7 @@
 /**
  * The printed activity statement (mockup frame 3). Every requested section
  * prints on its own under its own heading: one per leave kind, then
- * absences, violations, documents, correspondence and placement. A section
+ * absences, violations, documents, correspondence, placement and temporary duty. A section
  * with records prints its table; one without prints one quiet "No records in
  * this period" line. The summary (Section, Entries, Days) lists every
  * requested section, zeros included. Every table reads what, when, how much,
@@ -9,16 +9,23 @@
  */
 
 import type { TFunction } from 'i18next'
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 
 import type { EmployeeRead } from '@/lib/api'
 import { englishPart, splitBilingual } from '@/lib/bilingualValue'
+import {
+  dutyCoverActivityActor,
+  dutyCoverActivityDates,
+  dutyCoverActivityLocations,
+  dutyCoverActivityTitle,
+} from '@/lib/dutyCoverActivity'
 import { displayViolationValue } from '@/lib/violationTypes'
 
 import type { ActivityStatementItem } from '../statementTypes'
 import {
   ACTIVITY_SECTIONS,
   formatStatementDate,
+  formatStatementTime,
   sectionCountsDays,
   sectionLabelKey,
   sectionOf,
@@ -165,6 +172,41 @@ function sectionRows(
           ],
         })),
       }
+    case 'duty_cover':
+      return {
+        columns: [col('event'), col('date', 'date'), col('detail'), col('recordedBy', 'short')],
+        rows: items.flatMap((item) => {
+          const cover = item.duty_cover
+          if (!cover) return []
+          return [{
+            key: key(item),
+            cells: [
+              dutyCoverActivityTitle(cover, t),
+              <>
+                {date(item.occurred_at)}
+                <Sub><bdi dir="ltr">{formatStatementTime(item.occurred_at)}</bdi></Sub>
+              </>,
+              <>
+                {dutyCoverActivityLocations(cover, t).map(({ label, parts }) => (
+                  <Sub key={label}>
+                    {label}:{' '}
+                    {parts.map((part, index) => (
+                      <Fragment key={index}>
+                        {index > 0 && ' / '}
+                        <Txt>{part}</Txt>
+                      </Fragment>
+                    ))}
+                  </Sub>
+                ))}
+                {dutyCoverActivityDates(cover, lang, t).map(({ label, value }) => (
+                  <Sub key={label}>{label}: <Txt>{value}</Txt></Sub>
+                ))}
+              </>,
+              cover.event_kind === 'finished' ? dutyCoverActivityActor(cover, null, t) : by(item),
+            ],
+          }]
+        }),
+      }
     case 'placement':
       return {
         columns: [col('event', 'short'), col('date', 'date'), col('detail'), col('recordedBy', 'short')],
@@ -287,11 +329,15 @@ export function ActivityPaper({ frame, settings, items, sections }: Props): Reac
   const included = sections.filter((s) => settings.cats.includes(s))
   // Exclusions name both deliberately unselected and unreadable sections,
   // so a restricted paper never implies a complete, clean employee record.
-  const excluded = ACTIVITY_SECTIONS.filter((s) => !included.includes(s))
+  const excluded = ACTIVITY_SECTIONS.filter((s) =>
+    !included.includes(s) && (s !== 'duty_cover' || sections.includes(s)),
+  )
   const bySection = new Map<ActivitySection, ActivityStatementItem[]>()
   for (const item of items) {
     const s = sectionOf(item)
-    bySection.set(s, [...(bySection.get(s) ?? []), item])
+    const existing = bySection.get(s)
+    if (existing) existing.push(item)
+    else bySection.set(s, [item])
   }
   const itemsOf = (s: ActivitySection): ActivityStatementItem[] => bySection.get(s) ?? []
   const entryCount = included.reduce((sum, s) => sum + itemsOf(s).length, 0)

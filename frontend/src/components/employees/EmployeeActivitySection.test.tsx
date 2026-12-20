@@ -7,11 +7,12 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '@/locales/en.json'
 import ar from '@/locales/ar.json'
-import type { EmployeeActivityItemRead, EmployeeListItem } from '@/lib/api'
-import { api } from '@/lib/api'
+import { ApiError, api, type EmployeeActivityItemRead, type EmployeeActivityListRead, type EmployeeListItem } from '@/lib/api'
 import { EmployeeActivitySection } from './EmployeeActivitySection'
 import type { ActivityFilter } from './employeeActivityModel'
 
+const reader = vi.hoisted(() => ({ id: 7 }))
+vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: reader }) }))
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof import('@/lib/api')>()
   return { ...real, api: { ...real.api, listEmployeeActivity: vi.fn() } }
@@ -78,6 +79,7 @@ function ActivityFixture(): React.JSX.Element {
       <button type="button" onClick={() => { setEmployee(null); setKind('all') }}>Clear employee fixture</button>
       <EmployeeActivitySection
         employee={employee}
+        canReadCover
         kind={kind}
         onKindChange={setKind}
         onClearFilters={() => {
@@ -89,8 +91,7 @@ function ActivityFixture(): React.JSX.Element {
   )
 }
 
-function renderFeed() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderFeed(qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <MemoryRouter>
       <QueryClientProvider client={qc}><ActivityFixture /></QueryClientProvider>
@@ -100,6 +101,7 @@ function renderFeed() {
 
 describe('EmployeeActivitySection', () => {
   beforeEach(() => {
+    reader.id = 7
     vi.mocked(api.listEmployeeActivity).mockReset()
     vi.mocked(api.listEmployeeActivity).mockResolvedValue({ items, total: items.length, limit: 25, offset: 0 })
   })
@@ -204,6 +206,88 @@ describe('EmployeeActivitySection', () => {
     expect(await screen.findByText('Employment Certificate')).toBeInTheDocument()
   })
 
+  const coverPage: EmployeeActivityListRead = {
+    items: [{
+      ...items[0],
+      kind: 'duty_cover',
+      occurred_at: '2026-08-10T21:30:00Z',
+      employee_id: 'G500',
+      actor_name: 'Shift supervisor',
+      duty_cover: {
+        event_kind: 'extended',
+        home_unit: 'North',
+        home_post: 'Gate A',
+        to_unit: 'Central',
+        to_post: 'Gate B',
+        starts_at: '2026-08-10T04:00:00Z',
+        effective_at: '2026-08-11T04:00:00Z',
+        old_ends_at: '2026-08-11T04:00:00Z',
+        new_ends_at: '2026-08-11T07:00:00Z',
+      },
+    }],
+    total: 1, limit: 25, offset: 0,
+  }
+
+  it('withholds cached locations on remount and removes them on a denied refresh', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.mocked(api.listEmployeeActivity).mockResolvedValueOnce(coverPage)
+    const first = renderFeed(qc)
+    expect(await screen.findByRole('link', { name: /open employee activity/i })).toHaveTextContent('Central / Gate B')
+    first.unmount()
+    // Remount before the zero-delay cache eviction task runs.
+    let deny!: (error: Error) => void
+    vi.mocked(api.listEmployeeActivity).mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    renderFeed(qc)
+    expect(document.body).not.toHaveTextContent('Central / Gate B')
+    deny(new ApiError(403, 'FORBIDDEN', 'Denied'))
+    const retry = await screen.findByRole('button', { name: /retry/i })
+    expect(JSON.stringify(qc.getQueriesData({ queryKey: ['employee-activity'] }))).not.toContain('Gate B')
+    await userEvent.click(retry)
+    expect(await screen.findByText('Employment Certificate')).toBeInTheDocument()
+  })
+
+  it('does not share a pending activity request between signed-in readers', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    let complete!: (page: EmployeeActivityListRead) => void
+    vi.mocked(api.listEmployeeActivity).mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    const first = renderFeed(qc)
+    reader.id = 8
+    const second = renderFeed(qc)
+    complete(coverPage)
+    expect(await within(second.container).findByText('Employment Certificate')).toBeInTheDocument()
+    expect(second.container).not.toHaveTextContent('Central / Gate B')
+    first.unmount()
+  })
+
+  it('clears previous pages if the next page loses access', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.mocked(api.listEmployeeActivity).mockResolvedValueOnce({ ...coverPage, total: 2 })
+      .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'Denied'))
+    renderFeed(qc)
+    await userEvent.click(await screen.findByRole('button', { name: /load more activity/i }))
+    expect(await screen.findByRole('button', { name: /retry/i })).toBeVisible()
+    expect(JSON.stringify(qc.getQueriesData({ queryKey: ['employee-activity'] }))).not.toContain('Gate B')
+  })
+
+  it('shows former and new end times under the independent temporary duty filter', async () => {
+    vi.mocked(api.listEmployeeActivity).mockResolvedValue(coverPage)
+    renderFeed()
+    await userEvent.click(screen.getByRole('button', { name: 'Temporary duty' }))
+    await waitFor(() => expect(api.listEmployeeActivity).toHaveBeenLastCalledWith({
+      kind: 'duty_cover', limit: 25, offset: 0,
+    }))
+    const row = await screen.findByRole('link', { name: /open employee activity/i })
+    expect(row).toHaveAttribute('href', '/employees/G500?tab=activity')
+    expect(row).toHaveTextContent('North / Gate A')
+    expect(row).toHaveTextContent('Central / Gate B')
+    const effectiveLabel = i18n.t('employees.activity.dutyCover.effectiveAt')
+    expect(within(row).getByText(`${effectiveLabel}:`)).toHaveTextContent(/11 Aug 2026.*08:00/)
+    expect(row).toHaveTextContent(/Previous end:.*11 Aug 2026.*08:00/)
+    expect(row).toHaveTextContent(/New end:.*11 Aug 2026.*11:00/)
+    expect(row).toHaveTextContent('Shift supervisor')
+    expect(screen.getByRole('heading', { name: 'Aug 11, 2026' })).toBeInTheDocument()
+  })
+
   it('filters and links status history to the employee profile', async () => {
     const statusItem: EmployeeActivityItemRead = {
       ...items[0],
@@ -286,11 +370,13 @@ describe('EmployeeActivitySection', () => {
   })
 
   it('renders an error with a working retry action', async () => {
-    vi.mocked(api.listEmployeeActivity).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [], total: 0, limit: 25, offset: 0 })
-    renderFeed()
-    await userEvent.click(await screen.findByRole('button', { name: /retry/i }))
+    vi.mocked(api.listEmployeeActivity).mockRejectedValue(new Error('offline'))
+    const qc = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } })
+    renderFeed(qc)
+    const retry = await screen.findByRole('button', { name: /retry/i })
+    vi.mocked(api.listEmployeeActivity).mockResolvedValue({ items: [], total: 0, limit: 25, offset: 0 })
+    await userEvent.click(retry)
     expect(await screen.findByText(/no recent employee activity/i)).toBeInTheDocument()
-    expect(api.listEmployeeActivity).toHaveBeenCalledTimes(2)
   })
 
   it('does not render a second employee search inside the activity feed', () => {
@@ -404,8 +490,8 @@ describe('EmployeeActivitySection', () => {
   })
 
   it('groups activity rows under visible localized calendar-day headings', async () => {
-    const firstDay = new Date('2026-08-10T09:04:00')
-    const secondDay = new Date('2026-08-09T09:04:00')
+    const firstDay = new Date('2026-08-09T20:01:00Z')
+    const secondDay = new Date('2026-08-09T19:59:00Z')
     vi.mocked(api.listEmployeeActivity).mockResolvedValue({
       items: [
         { ...items[0], occurred_at: firstDay.toISOString() },
@@ -416,7 +502,7 @@ describe('EmployeeActivitySection', () => {
       offset: 0,
     })
     renderFeed()
-    const formatDay = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
+    const formatDay = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'Asia/Dubai' })
     expect(await screen.findByRole('heading', { name: formatDay.format(firstDay) })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: formatDay.format(secondDay) })).toBeInTheDocument()
   })

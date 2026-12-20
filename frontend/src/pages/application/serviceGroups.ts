@@ -2,9 +2,8 @@
  * serviceGroups — the folders on the Services page.
  *
  * Each group lists the services inside it by id: a template id (the
- * `TEMPLATE_FILES` key) or a `@…` id for the tiles that are not DOCX forms
- * (record shortcuts and the Inmate Conduct Violations entry modes). Ids whose
- * template is not available (not registered yet, or not permitted) are skipped
+ * `TEMPLATE_FILES` key) or an `@…` id for standalone services and shortcuts.
+ * Ids whose template or destination is not available are skipped
  * at render time, so a group simply shows what the user can open. A template
  * that no group lists lands in a trailing "Other" folder, so a new service
  * is never invisible. Names live in `application.serviceGroups.<id>` (en + ar).
@@ -21,6 +20,7 @@ import payrollIcon from '@/assets/service-icons/groups/payroll.webp'
 
 export const NATIONAL_SERVICE_ID = '@national-service'
 export const DUTY_LOCATIONS_ID = '@duty-locations'
+export const DUTY_COVER_SERVICE_ID = '@temporary-duty-cover'
 export const EMPLOYEE_ABSENCE_ID = '@absence'
 export const FRIDAY_DUTY_ID = '@friday-duty'
 export const INMATE_IMPORT_SIGNED_ID = '@inmate-import-signed'
@@ -59,6 +59,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
       'Staff Attendance Form',
       'Leave Encashment Form',
       EMPLOYEE_ABSENCE_ID,
+      DUTY_COVER_SERVICE_ID,
       NATIONAL_SERVICE_ID,
       FRIDAY_DUTY_ID,
     ],

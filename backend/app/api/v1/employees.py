@@ -77,6 +77,7 @@ from app.services import (
     vault_service,
     violation_service,
     workforce_access_service,
+    workforce_read_service,
 )
 from app.services.employee_service import LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT
 
@@ -429,8 +430,8 @@ def create_statement_print(
     attendance follows the employee attendance read rule exactly."""
     if body.kind == "attendance":
         scope = workforce_access_service.employee_attendance_reader_scope(db, user, employee_id)
-        employee = workforce_access_service.employee_in_scope(
-            db, scope=scope, employee_id=employee_id
+        employee = workforce_read_service.employee_for_attendance_print(
+            db, scope=scope, employee_id=employee_id, from_date=body.from_date, to_date=body.to_date
         )
     else:
         require_capability("employees.view")(user, db)

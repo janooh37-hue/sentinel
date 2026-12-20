@@ -16,6 +16,13 @@ import { api } from '@/lib/api'
 import { DutyLocationsPage } from './DutyLocationsPage'
 
 vi.mock('@/lib/api', () => ({ api: { lookupEmployees: vi.fn() } }))
+vi.mock('@/lib/authContext', async (original) => ({
+  ...(await original<object>()),
+  useAuth: () => ({ user: { id: 7 } }),
+}))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'documents.generate' || cap === 'documents.duty_transfer' }),
+}))
 vi.mock('./AssignPopover', () => ({ AssignPopover: () => null }))
 vi.mock('./SupervisorDesignations', () => ({ SupervisorDesignations: () => null }))
 vi.mock('./LeaveDigestPanel', () => ({ LeaveDigestPanel: () => null }))

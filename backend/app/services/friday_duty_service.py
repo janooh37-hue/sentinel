@@ -143,17 +143,43 @@ def issued(db: Session, day: date, revision: int | None = None) -> FridayWeek:
 class _Rotation:
     """Load one calendar window in batches, not one leave/history lookup per person."""
 
-    def __init__(self, db: Session, start: date, end: date):
-        self.finals = _latest(db, start - 8 * _WEEK, end)
-        self.drafts = {
-            r.day: r
-            for r in db.scalars(
-                select(m.FridayRoster).where(
-                    m.FridayRoster.day.between(start, end), m.FridayRoster.finalized.is_(False)
+    def __init__(self, db: Session, start: date, end: date, *, issued_only: bool = False):
+        self.finals = _latest(db, start if issued_only else start - 8 * _WEEK, end)
+        self.drafts = (
+            {
+                r.day: r
+                for r in db.scalars(
+                    select(m.FridayRoster).where(
+                        m.FridayRoster.day.between(start, end),
+                        m.FridayRoster.finalized.is_(False),
+                    )
                 )
-            )
-        }
+            }
+            if not issued_only
+            else {}
+        )
         self.holidays = confirmed_office_holidays(db, start, end)
+        self.saved: dict[int, dict[str, m.FridayEntry]] = defaultdict(dict)
+        self.work: dict[str, set[date]] = defaultdict(set)
+        self.rest: dict[str, set[date]] = defaultdict(set)
+        dates = {r.id: r.day for r in self.finals.values()}
+        roster_ids = set(dates).union(r.id for r in self.drafts.values())
+        if roster_ids:
+            for entry in db.scalars(
+                select(m.FridayEntry)
+                .where(m.FridayEntry.roster_id.in_(roster_ids))
+                .order_by(m.FridayEntry.ordinal)
+            ):
+                self.saved[entry.roster_id][entry.employee_id] = entry
+                issued_day = dates.get(entry.roster_id)
+                if not issued_only and issued_day is not None and entry.status == "work":
+                    self.work[entry.employee_id].add(issued_day)
+                    if entry.cover:
+                        self.rest[entry.employee_id].update(
+                            (issued_day + _WEEK, issued_day + 2 * _WEEK)
+                        )
+        if issued_only:
+            return
         self.staff = db.execute(
             select(m.Employee, m.FridayMember)
             .outerjoin(m.FridayMember, m.FridayMember.employee_id == m.Employee.id)
@@ -185,25 +211,6 @@ class _Rotation:
                     if span.kind != "annual" or key not in self.leave:
                         self.leave[key] = span.kind
                     d += _WEEK
-        self.saved: dict[int, dict[str, m.FridayEntry]] = defaultdict(dict)
-        self.work: dict[str, set[date]] = defaultdict(set)
-        self.rest: dict[str, set[date]] = defaultdict(set)
-        dates = {r.id: r.day for r in self.finals.values()}
-        roster_ids = set(dates).union(r.id for r in self.drafts.values())
-        if roster_ids:
-            for entry in db.scalars(
-                select(m.FridayEntry)
-                .where(m.FridayEntry.roster_id.in_(roster_ids))
-                .order_by(m.FridayEntry.ordinal)
-            ):
-                self.saved[entry.roster_id][entry.employee_id] = entry
-                issued_day = dates.get(entry.roster_id)
-                if issued_day is not None and entry.status == "work":
-                    self.work[entry.employee_id].add(issued_day)
-                    if entry.cover:
-                        self.rest[entry.employee_id].update(
-                            (issued_day + _WEEK, issued_day + 2 * _WEEK)
-                        )
 
     def propose(self, day: date, *, calendar: bool = False) -> FridayWeek:
         group = _group(day)
@@ -480,7 +487,7 @@ def save_week(db: Session, actor: m.User, day: date, body: FridayWrite) -> Frida
     return response
 
 
-def history(db: Session) -> list[FridaySummary]:
+def history(db: Session, *, issued_only: bool = False) -> list[FridaySummary]:
     roster, entry = m.FridayRoster, m.FridayEntry
     query = (
         select(
@@ -492,6 +499,8 @@ def history(db: Session) -> list[FridaySummary]:
         .group_by(roster.id)
         .order_by(roster.day.desc(), roster.revision.desc())
     )
+    if issued_only:
+        query = query.where(roster.finalized.is_(True))
     return [
         FridaySummary(
             day=r.day,
@@ -509,17 +518,22 @@ def history(db: Session) -> list[FridaySummary]:
     ]
 
 
-def overview(db: Session, start: date | None, end: date | None) -> FridayOverview:
+def overview(
+    db: Session, start: date | None, end: date | None, *, issued_only: bool = False
+) -> FridayOverview:
     today = organization_today()
     start = start or today - 4 * _WEEK
     end = end or today + 8 * _WEEK
     if not 2000 <= start.year <= end.year <= 2100 or not 0 <= (end - start).days <= 100:
         raise ValidationFailedError("FRIDAY_INVALID", "Select a calendar window of up to 100 days.")
-    rotation = _Rotation(db, start, end)
+    rotation = _Rotation(db, start, end, issued_only=issued_only)
     result = FridayOverview(today=today, upcoming=upcoming(today), weeks=[], assignments=[])
     day = upcoming(start)
     while day <= end:
         final = rotation.finals.get(day)
+        if issued_only and final is None:
+            day += _WEEK
+            continue
         saved = final or rotation.drafts.get(day)
         if saved and (final or not _open(day)):
             entries = rotation.saved[saved.id].values()

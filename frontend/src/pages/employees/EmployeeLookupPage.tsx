@@ -25,6 +25,7 @@ import { ACTIVITY_FILTERS, activityEmployeeKey, resolveActivityEmployee, type Ac
 import type { EmployeeFormOutput } from '@/components/employees/schema'
 import { EMPLOYEE_STATUSES } from '@/components/employees/schema'
 import { Button } from '@/components/ui/button'
+import { canViewDutyCover } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { recordRecentEmployee } from '@/lib/employeeRecents'
 import { api, apiErrorMessage } from '@/lib/api'
@@ -42,6 +43,8 @@ function clearRosterParams(params: URLSearchParams): void {
 
 export function EmployeeLookupPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
+  const { has, isLoading: capabilitiesLoading } = useCapabilities()
+  const canReadCover = canViewDutyCover(has)
   const navigate = useNavigate()
   const location = useLocation()
   const qc = useQueryClient()
@@ -51,7 +54,9 @@ export function EmployeeLookupPage(): React.JSX.Element {
   const employeeParam = searchParams.get('employee')
   const requestedId = employeeParam?.trim() || null
   const kindParam = searchParams.get('kind')
-  const kind = ACTIVITY_FILTERS.find((value) => value === kindParam) ?? 'all'
+  const requestedKind = ACTIVITY_FILTERS.find((value) => value === kindParam)
+  const kind = (requestedKind !== 'duty_cover' || canReadCover ? requestedKind : null) ?? 'all'
+  const clearKind = kind === 'all' && !(capabilitiesLoading && kindParam === 'duty_cover')
   const selectionQuery = useQuery({
     queryKey: activityEmployeeKey(requestedId),
     queryFn: () => requestedId ? resolveActivityEmployee(requestedId) : null,
@@ -80,13 +85,13 @@ export function EmployeeLookupPage(): React.JSX.Element {
   }, [location.state, searchParams, setSearchParams])
 
   useEffect(() => {
-    if (employeeParam === null && (kindParam === null || kind !== 'all')) return
+    if (employeeParam === null && (kindParam === null || !clearKind)) return
     if (employee && employee.id !== employeeParam) {
       // Canonicalize former numbers and case variants without another lookup.
       qc.setQueryData(activityEmployeeKey(employee.id), employee)
     }
     updateParams((next) => {
-      if (kind === 'all' && next.get('kind') === kindParam) next.delete('kind')
+      if (clearKind && next.get('kind') === kindParam) next.delete('kind')
       if (employeeParam === null || next.get('employee') !== employeeParam) return
       clearRosterParams(next)
       if (requestedId === null || employeeNotFound) {
@@ -99,7 +104,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
         next.set('employee', employee.id)
       }
     }, true)
-  }, [employee, employeeNotFound, employeeParam, kind, kindParam, qc, requestedId, t, updateParams])
+  }, [clearKind, employee, employeeNotFound, employeeParam, kindParam, qc, requestedId, t, updateParams])
 
   useEffect(() => {
     if (employee) recordRecentEmployee(employee)
@@ -134,7 +139,6 @@ export function EmployeeLookupPage(): React.JSX.Element {
     injectedExtraction?: ExtractionResponse
     focusEmployeeSearch?: boolean
   } | null
-  const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const canCreate = has('employees.create')
   const overlay = useUrlOverlay('create')
   const creating = canCreate && overlay.value === '1'
@@ -312,6 +316,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
       ) : (
         <EmployeeActivitySection
           employee={employee}
+          canReadCover={canReadCover}
           kind={kind}
           onKindChange={handleKindChange}
           onClearFilters={clearActivityFilters}

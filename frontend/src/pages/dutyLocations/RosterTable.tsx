@@ -13,17 +13,26 @@
  */
 
 import { useTranslation } from 'react-i18next'
-import { Pencil } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowRight, Pencil } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import type { EmployeeLookupItem } from '@/lib/api'
+import { DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useIsMobile } from '@/lib/useIsMobile'
+
+export interface RosterCoverNote {
+  coverId: number
+  text: string
+}
 
 export interface RosterTableProps {
   /** Active unit's employees, grouped by post (already filtered by search). */
   groupedByPost: ReadonlyMap<string, EmployeeLookupItem[]>
   selected: ReadonlySet<string>
+  /** Active temporary assignments, independent of permanent posting and status. */
+  coverNotes?: ReadonlyMap<string, RosterCoverNote>
   onToggle: (id: string, on: boolean) => void
   onAssign: (employee: EmployeeLookupItem) => void
   /** The rows are a departed group, keyed by employee status. */
@@ -34,6 +43,7 @@ export interface RosterTableProps {
 export function RosterTable({
   groupedByPost,
   selected,
+  coverNotes,
   onToggle,
   onAssign,
   departed = false,
@@ -75,6 +85,7 @@ export function RosterTable({
                   const isSel = selected.has(e.id)
                   const name = pickEmployeeName(e, i18n.language)
                   const position = (i18n.language === 'ar' && e.position_ar) || e.position || '—'
+                  const coverNote = coverNotes?.get(e.id)
                   return (
                     <div
                       key={e.id}
@@ -111,6 +122,16 @@ export function RosterTable({
                         >
                           {position}
                         </div>
+                        {coverNote && (
+                          <Link
+                            to={`${DUTY_COVER_SERVICE_PATH}?cover=${coverNote.coverId}`}
+                            dir="auto"
+                            className="mt-1 inline-flex items-center gap-1 break-words text-xs font-medium text-primary-text underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px]"
+                          >
+                            <span>{coverNote.text}</span>
+                            <ArrowRight className="size-3 shrink-0 rtl:rotate-180" strokeWidth={2} aria-hidden />
+                          </Link>
+                        )}
                       </div>
                       {!departed && (
                         <button
@@ -147,6 +168,7 @@ export function RosterTable({
                 <tbody>
                   {rows.map((e) => {
                     const isSel = selected.has(e.id)
+                    const coverNote = coverNotes?.get(e.id)
                     return (
                       <tr
                         key={e.id}
@@ -171,6 +193,18 @@ export function RosterTable({
                         <td className="px-5 py-2 font-mono font-semibold text-primary">{e.id}</td>
                         <td className="px-5 py-2" dir="auto">
                           {pickEmployeeName(e, i18n.language)}
+                          {coverNote && (
+                            <p className="mt-1">
+                              <Link
+                                to={`${DUTY_COVER_SERVICE_PATH}?cover=${coverNote.coverId}`}
+                                dir="auto"
+                                className="inline-flex items-center gap-1 break-words text-xs font-medium text-primary-text underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <span>{coverNote.text}</span>
+                                <ArrowRight className="size-3 shrink-0 rtl:rotate-180" strokeWidth={2} aria-hidden />
+                              </Link>
+                            </p>
+                          )}
                         </td>
                         <td className="px-5 py-2 text-[0.92em] text-muted-foreground" dir="auto">
                           {(i18n.language === 'ar' && e.position_ar) || e.position || '—'}

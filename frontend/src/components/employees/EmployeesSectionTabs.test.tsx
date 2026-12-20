@@ -109,7 +109,7 @@ describe('EmployeesSectionTabs', () => {
   })
 
   it.each(['documents.generate', 'documents.duty_transfer'])(
-    'hides Duty Locations without %s',
+    'hides Duty Locations without %s even with cover access',
     (denied) => {
       hasCapability.mockImplementation((cap) => cap !== denied)
       renderTabs()
@@ -117,6 +117,12 @@ describe('EmployeesSectionTabs', () => {
       expect(linkTo('/employees')).toBeDefined()
     },
   )
+
+  it('hides Duty Locations for a cover-only supervisor without permanent transfers', () => {
+    hasCapability.mockImplementation((cap) => cap === 'workforce.duty_cover.manage')
+    renderTabs({}, '/employees')
+    expect(linkTo('/duty-locations')).toBeUndefined()
+  })
 
   it('hides ORG-tree without employees.view', () => {
     hasCapability.mockImplementation((cap) => cap !== 'employees.view')

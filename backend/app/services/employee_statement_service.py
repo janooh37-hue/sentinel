@@ -49,7 +49,7 @@ from app.schemas.employee_statement import (
     StatementPrintCreate,
     StatementPrintRead,
 )
-from app.services import document_service, perm_service
+from app.services import document_service, duty_cover_activity_service, perm_service
 from app.services.employee_detail_service import (
     document_filters,
     ledger_filters_for,
@@ -243,6 +243,28 @@ def activity_statement(
             reason=event.reason,
         )
         pending_actor.append((item, event.actor_user_id))
+
+    cover_events, _ = duty_cover_activity_service.list_events(
+        db,
+        user=user,
+        employee_id=emp.id,
+        limit=fetch,
+        from_at=_utc_start_of(from_date) if from_date is not None else None,
+        until_at=_utc_start_of(to_date + timedelta(days=1)) if to_date is not None else None,
+    )
+    items.extend(
+        ActivityStatementItemRead(
+            kind="duty_cover",
+            source_id=event.source_id,
+            occurred_at=_site(event.occurred_at),
+            date_only=False,
+            actor_name=event.actor_name,
+            actor_employee_id=event.actor_employee_id,
+            reference=f"#{event.cover_id}",
+            duty_cover=event.cover,
+        )
+        for event in cover_events
+    )
 
     for status_event in db.scalars(
         select(models.EmployeeStatusEvent)

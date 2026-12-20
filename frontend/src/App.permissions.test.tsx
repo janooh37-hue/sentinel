@@ -163,6 +163,7 @@ vi.mock('@/lib/routeLoaders', () => ({
   loadSendToGroupPage: () => Promise.resolve({ default: () => <div>send-page</div> }),
   loadSettingsPage: () => Promise.resolve({ default: () => <div>settings-page</div> }),
   loadTimesheetPage: () => Promise.resolve({ default: () => <div>timesheet-page</div> }),
+  loadTemporaryDutyServicePage: () => Promise.resolve({ default: () => <div>temporary-duty-service-page</div> }),
 }))
 
 import App from './App'
@@ -174,12 +175,15 @@ const routes = [
   ['/employees', ['employees.view'], 'employees-page'],
   ['/employees/attendance', ['workforce.people.view', 'workforce.attendance.review'], 'attendance-page'],
   ['/employees/company-stats', ['workforce.people.view', 'workforce.attendance.review'], 'company-stats-page'],
+  ['/duty-locations', ['documents.generate', 'documents.duty_transfer'], 'duty-page'],
   ['/employees/G-1', ['employees.view'], 'employee-detail-page'],
   ['/employees/G100/edit', ['employees.edit'], 'employee-edit-page'],
   ['/employees/G100/edit', ['employees.change_id'], 'employee-edit-page'],
   ['/services', ['documents.generate', 'books.view'], 'application-page'],
   ['/services/general_book', ['documents.generate', 'books.view'], 'application-page'],
   ['/friday-duty?day=2026-12-18', ['friday_duty.manage'], 'friday-duty-page'],
+  ['/friday-duty?day=2026-12-18', ['friday_duty.view'], 'friday-duty-page'],
+  ['/services/temporary-duty-cover', ['workforce.duty_cover.manage'], 'temporary-duty-service-page'],
   ['/books', ['books.view'], 'books-page'],
   ['/books/42/word', ['books.edit'], 'word-session-page'],
   ['/books/word-templates/17', ['books.templates'], 'word-template-session-page'],
@@ -277,9 +281,14 @@ describe('App route capability gates', () => {
     expect(screen.getByLabelText('Service draft')).toHaveValue('In progress')
   })
 
-  it.each(['fleet_reporter', 'inmate_reporter'] as const)('ignores a stale Friday grant on the %s catalog', async (role) => {
+  it.each([
+    ['fleet_reporter', 'friday_duty.manage'],
+    ['fleet_reporter', 'friday_duty.view'],
+    ['inmate_reporter', 'friday_duty.manage'],
+    ['inmate_reporter', 'friday_duty.view'],
+  ] as const)('ignores a stale Friday grant on the %s catalog (%s)', async (role, capability) => {
     sessionState.scoped_role = role
-    capabilityState.allowed = new Set(['friday_duty.manage'])
+    capabilityState.allowed = new Set([capability])
     window.history.pushState({}, '', '/services')
     render(<App />)
     expect(await screen.findByText("You don't have access to this page")).toBeVisible()
@@ -287,16 +296,37 @@ describe('App route capability gates', () => {
   })
 
   it.each([
-    ['/services?group=leave', true],
-    ['/services/general_book', false],
-  ] as const)('lets the roster-only grant enter the catalog, not document forms (%s)', async (path, allowed) => {
-    capabilityState.allowed = new Set(['friday_duty.manage'])
-    window.history.pushState({}, '', path)
-    render(<App />)
+    ['friday_duty.manage', '/services?group=leave', true],
+    ['friday_duty.manage', '/services/general_book', false],
+    ['friday_duty.view', '/services?group=leave', true],
+    ['friday_duty.view', '/services/general_book', false],
+  ] as const)(
+    'lets the roster-only grant enter the catalog, not document forms (%s %s)',
+    async (capability, path, allowed) => {
+      capabilityState.allowed = new Set([capability])
+      window.history.pushState({}, '', path)
+      render(<App />)
 
-    if (allowed) expect(await screen.findByText('application-page')).toBeVisible()
-    else expect(await screen.findByText("You don't have access to this page")).toBeVisible()
-  })
+      if (allowed) expect(await screen.findByText('application-page')).toBeVisible()
+      else expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    },
+  )
+
+  it.each(['workforce.people.view', 'workforce.duty_cover.manage'])(
+    'denies Duty Locations with %s alone and opens the temporary cover service instead',
+    async (capability) => {
+      capabilityState.allowed = new Set([capability])
+      window.history.pushState({}, '', '/duty-locations')
+      const { unmount } = render(<App />)
+      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(screen.queryByText('duty-page')).not.toBeInTheDocument()
+      unmount()
+
+      window.history.pushState({}, '', '/services/temporary-duty-cover')
+      render(<App />)
+      expect(await screen.findByText('temporary-duty-service-page')).toBeVisible()
+    },
+  )
 
   it.each(['workforce.people.view', 'workforce.attendance.review'])(
     'denies /employees/attendance when %s is the only granted capability',
@@ -333,6 +363,32 @@ describe('App route capability gates', () => {
       expect(screen.queryByText('application-page')).not.toBeInTheDocument()
     },
   )
+
+  it('opens the Leave & Attendance catalog for a cover manager with no document or directory permissions', async () => {
+    capabilityState.allowed = new Set(['workforce.duty_cover.manage'])
+    window.history.pushState({}, '', '/services?group=leave')
+    render(<App />)
+
+    expect(await screen.findByText('application-page')).toBeVisible()
+  })
+
+  it('does not grant document form access to a cover-only manager', async () => {
+    capabilityState.allowed = new Set(['workforce.duty_cover.manage'])
+    window.history.pushState({}, '', '/services/general_book')
+    render(<App />)
+
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(screen.queryByText('application-page')).not.toBeInTheDocument()
+  })
+
+  it('opens the cover service for a read-only workforce viewer even without manage permission', async () => {
+    capabilityState.allowed = new Set(['workforce.people.view'])
+    window.history.pushState({}, '', '/services/temporary-duty-cover')
+    render(<App />)
+
+    expect(await screen.findByText('temporary-duty-service-page')).toBeVisible()
+    expect(screen.queryByText('application-page')).not.toBeInTheDocument()
+  })
 
   it.each(['books.view', 'books.edit'])(
     'denies /scan-back when %s is the only granted capability',

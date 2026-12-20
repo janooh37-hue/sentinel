@@ -28,6 +28,7 @@ General Book.
 from __future__ import annotations
 
 import html
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
@@ -62,7 +63,7 @@ _TH = (
     "padding:4px 9px;text-align:center;font-weight:bold"
 )
 _TD = "border:1px solid #000000;padding:4px 9px;text-align:center"
-_SPACER = "<p>&nbsp;</p>"
+LETTER_SPACER = "<p>&nbsp;</p>"
 
 
 def _event_hierarchy(
@@ -258,7 +259,7 @@ def apply_status_change(
     _enqueue_assignment_reevaluation(db, employee_id=employee.id, effective_at=effective_at)
 
 
-def _location_label(unit: str | None, post: str | None) -> str:
+def location_label(unit: str | None, post: str | None) -> str:
     """``unit - post`` / just the unit / ``غير محدد`` when empty."""
     unit = (unit or "").strip()
     post = (post or "").strip()
@@ -272,6 +273,29 @@ def _location_label(unit: str | None, post: str | None) -> str:
 def _employee_display_name(emp: Employee) -> str:
     """Prefer the Arabic name; fall back to English; never blank."""
     return (emp.name_ar or emp.name_en or emp.id or "").strip()
+
+
+def letter_table(
+    columns: Sequence[str],
+    rows: Iterable[Sequence[str]],
+    *,
+    widths: Sequence[int] = (),
+    font_size_pt: int | None = None,
+) -> str:
+    """A red-header RTL General Book table. Plain-text cells are escaped here.
+
+    ``widths`` are relative column widths, first (rightmost) column first.
+    ``font_size_pt`` sets every cell's size, to match the letter's text.
+    A newline in a cell starts a new line inside it.
+    """
+    cols = "".join(f'<col style="width:{width}%"/>' for width in widths)
+    head = "".join(f'<th style="{_TH}">{html.escape(c)}</th>' for c in columns)
+    out = [f"<colgroup>{cols}</colgroup>" if cols else "", f"<tr>{head}</tr>"]
+    for cells in rows:
+        lines = ("<br/>".join(html.escape(line) for line in c.split("\n")) for c in cells)
+        out.append("<tr>" + "".join(f'<td style="{_TD}">{cell}</td>' for cell in lines) + "</tr>")
+    size = f";font-size:{font_size_pt}pt" if font_size_pt else ""
+    return f'<table dir="rtl" style="border-collapse:collapse{size}">' + "".join(out) + "</table>"
 
 
 def _build_body_html(rows: list[tuple[Employee, str, str | None]]) -> str:
@@ -288,21 +312,22 @@ def _build_body_html(rows: list[tuple[Employee, str, str | None]]) -> str:
     reason is rendered — the letter uses ``إعتباراً من تاريخه`` verbatim (see
     the spec).
     """
-    head = "".join(f'<th style="{_TH}">{html.escape(c)}</th>' for c in _COLS)
-    out = [f"<tr>{head}</tr>"]
-    for emp, to_unit, to_post in rows:
-        cells = [
-            html.escape(emp.id),
-            html.escape((emp.position_ar or "").strip()),
-            html.escape(_employee_display_name(emp)),
-            html.escape(_location_label(emp.duty_unit, emp.duty_post)),
-            html.escape(_location_label(to_unit, to_post)),
-        ]
-        out.append("<tr>" + "".join(f'<td style="{_TD}">{c}</td>' for c in cells) + "</tr>")
-    table = '<table dir="rtl" style="border-collapse:collapse">' + "".join(out) + "</table>"
+    table = letter_table(
+        _COLS,
+        (
+            (
+                emp.id,
+                (emp.position_ar or "").strip(),
+                _employee_display_name(emp),
+                location_label(emp.duty_unit, emp.duty_post),
+                location_label(to_unit, to_post),
+            )
+            for emp, to_unit, to_post in rows
+        ),
+    )
 
     intro = f"<p>{html.escape(_INTRO)}</p>"
-    return intro + _SPACER + table + _SPACER
+    return intro + LETTER_SPACER + table + LETTER_SPACER
 
 
 def transfer(

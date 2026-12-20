@@ -4,6 +4,7 @@
  * module cache when the user clicks — the Suspense fallback never flashes.
  */
 
+import { DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
 import {
   loadAccessRequestsPage,
   loadDebugConsolePage,
@@ -45,6 +46,7 @@ import {
   loadScanInboxPage,
   loadSendToGroupPage,
   loadSettingsPage,
+  loadTemporaryDutyServicePage,
   loadTimesheetPage,
 } from '@/lib/routeLoaders'
 
@@ -58,6 +60,7 @@ const ROUTE_LOADERS: ReadonlyArray<readonly [string, () => Promise<unknown>]> = 
   ['/employees/company-stats', loadCompanyStatsPage],
   ['/employees/', loadEmployeeDetailPage],
   // /employees itself is eagerly bundled (EmployeeLookupPage) — no prefetch.
+  [DUTY_COVER_SERVICE_PATH, loadTemporaryDutyServicePage],
   ['/services', loadApplicationPage],
   ['/books/approvals', loadApprovalsPage],
   ['/books/', loadBookRecordPage],

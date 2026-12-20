@@ -5,7 +5,7 @@ import { NAV_ITEMS, type NavItem } from './navItems'
 
 export type WaitingSignalId = 'approvals' | 'scanback' | 'ledgerUnread' | 'inbox'
 
-type NavGate = Pick<NavItem, 'cap' | 'caps' | 'anyCaps' | 'alternativeCap'>
+type NavGate = Pick<NavItem, 'cap' | 'caps' | 'anyCaps' | 'canOpen'>
 
 export interface DockEntry extends NavGate {
   id: string
@@ -18,7 +18,7 @@ export interface DockEntry extends NavGate {
 
 export const SECTION_ENTRIES: readonly DockEntry[] = [
   ...NAV_ITEMS.map(
-    ({ to, key, Icon, cap, caps, anyCaps, alternativeCap }): DockEntry => ({
+    ({ to, key, Icon, cap, caps, anyCaps, canOpen }): DockEntry => ({
       id: `sec:${to}`,
       kind: 'section',
       labelKey: key,
@@ -27,7 +27,7 @@ export const SECTION_ENTRIES: readonly DockEntry[] = [
       cap,
       caps,
       anyCaps,
-      alternativeCap,
+      canOpen,
     }),
   ),
   {
@@ -108,7 +108,7 @@ export function isNavEntryAllowed(
   has: (capability: string) => boolean,
   scoped = false,
 ): boolean {
-  if (!scoped && entry.alternativeCap && has(entry.alternativeCap)) return true
+  if (!scoped && entry.canOpen) return entry.canOpen(has)
   return (!entry.cap || has(entry.cap)) && (!entry.caps || entry.caps.every(has)) &&
     (!entry.anyCaps || entry.anyCaps.some(has))
 }

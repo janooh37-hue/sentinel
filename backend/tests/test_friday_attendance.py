@@ -15,6 +15,7 @@ from app.db.workforce_models import (
     AttendancePunch,
     AttendancePunchProfile,
     AttendanceSyncState,
+    DutyCover,
     WorkAttendancePolicy,
     WorkCrew,
     WorkCrewMembership,
@@ -147,6 +148,40 @@ def _current_overrides(db: Session) -> dict[str, WorkShiftOverride]:
             select(WorkShiftOverride).where(WorkShiftOverride.cancelled_at.is_(None))
         )
     }
+
+
+@pytest.mark.parametrize("mode", ["partial", "replacement"])
+def test_issued_friday_respects_the_effective_cover_schedule(
+    workforce: Session, admin_user: User, mode: str
+) -> None:
+    worker = _person(workforce, 1)
+    workforce.flush()
+    sync_friday(workforce, _DAY, [worker], admin_user.id)
+    # A later replacement on the same day displaces the morning duty. A
+    # partial posting during the morning only changes its location.
+    start = (_END if mode == "replacement" else _START).replace(tzinfo=None)
+    finish = start + timedelta(hours=1)
+    cover = DutyCover(
+        employee_id=worker.employee_id,
+        mode=mode,
+        whole_days=False,
+        starts_at=start,
+        ends_at=finish,
+        requested_end_at=finish,
+        to_unit="Gate B",
+    )
+    workforce.add(cover)
+    workforce.commit()
+    scheduler_service._materialize_scheduled_cases(workforce, now=_END)
+    (case,) = workforce.scalars(
+        select(AttendanceCase).where(AttendanceCase.cover_suppressed.is_(False))
+    ).all()
+    if mode == "replacement":
+        assert case.duty_cover_id == cover.id
+        assert case.scheduled_start_at == start
+    else:
+        assert case.duty_cover_id is None
+        assert case.shift_override_id == _current_overrides(workforce)[worker.employee_id].id
 
 
 def test_issued_work_only_starts_at_seven_without_an_office_seed(

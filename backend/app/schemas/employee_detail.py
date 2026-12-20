@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from app.schemas._base import ORMBase
 from app.schemas.employee import EmployeeRead
 from app.schemas.employee_activity import (
+    DutyCoverActivityRead,
     DutyLocationEventType,
     StatusEventKind,
     StatusEventSource,
@@ -84,7 +85,16 @@ class RecentLedgerRead(ORMBase):
 
 class ActivityItemRead(ORMBase):
     when: datetime
-    kind: Literal["document", "leave", "violation", "ledger", "absence", "duty_location", "status"]
+    kind: Literal[
+        "document",
+        "leave",
+        "violation",
+        "ledger",
+        "absence",
+        "duty_location",
+        "duty_cover",
+        "status",
+    ]
     summary: str
     ref_id: int
     event_type: DutyLocationEventType | None = None
@@ -95,6 +105,7 @@ class ActivityItemRead(ORMBase):
     to_unit: str | None = None
     to_post: str | None = None
     reason: str | None = None
+    duty_cover: DutyCoverActivityRead | None = None
     # kind == "status" only (see EmployeeStatusEvent).
     from_status: str | None = None
     to_status: str | None = None

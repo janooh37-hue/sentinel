@@ -1,5 +1,5 @@
-/** Persist the last-used recipient / signing-manager / CC for transfers so the
- *  dialog pre-fills them next time. Non-fatal on any storage error. */
+/** Persist the last-used recipient / signing-manager / CC for duty letters so
+ *  the form pre-fills them next time. Non-fatal on any storage error. */
 export interface TransferDefaults {
   recipientId: number | null
   managerId: number | null
@@ -7,11 +7,15 @@ export interface TransferDefaults {
 }
 
 const KEY = 'gssg.dutyTransfer.defaults'
+/** Temporary cover letters usually go to different people than transfers. */
+export function coverLetterDefaultsKey(userId: number): string {
+  return `gssg.dutyCover.letterDefaults.${userId}`
+}
 const EMPTY: TransferDefaults = { recipientId: null, managerId: null, cc: [] }
 
-export function loadTransferDefaults(): TransferDefaults {
+export function loadTransferDefaults(key = KEY): TransferDefaults {
   try {
-    const raw = localStorage.getItem(KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return { ...EMPTY }
     const p = JSON.parse(raw) as Partial<TransferDefaults>
     return {
@@ -24,9 +28,9 @@ export function loadTransferDefaults(): TransferDefaults {
   }
 }
 
-export function saveTransferDefaults(d: TransferDefaults): void {
+export function saveTransferDefaults(d: TransferDefaults, key = KEY): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(d))
+    localStorage.setItem(key, JSON.stringify(d))
   } catch {
     /* quota / private mode — non-fatal */
   }

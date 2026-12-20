@@ -589,6 +589,8 @@ class AttendanceCase(Base):
     shift_override_id: Mapped[int | None] = mapped_column(
         ForeignKey("work_shift_overrides.id"), nullable=True
     )
+    duty_cover_id: Mapped[int | None] = mapped_column(ForeignKey("duty_covers.id"))
+    cover_suppressed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     duty_assignment_event_id: Mapped[int | None] = mapped_column(
         ForeignKey("duty_assignment_events.id"), nullable=True
     )
@@ -616,12 +618,25 @@ class AttendanceCase(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint(
-            "employee_id", "scheduled_start_at", name="uq_attendance_cases_employee_scheduled_start"
+        Index("ix_attendance_cases_employee_start", "employee_id", "scheduled_start_at"),
+        Index(
+            "uq_attendance_cases_home_start",
+            "employee_id",
+            "scheduled_start_at",
+            unique=True,
+            sqlite_where=text("duty_cover_id IS NULL"),
+        ),
+        Index(
+            "uq_attendance_cases_cover_start",
+            "duty_cover_id",
+            "scheduled_start_at",
+            unique=True,
+            sqlite_where=text("duty_cover_id IS NOT NULL"),
         ),
         CheckConstraint(
-            "(shift_occurrence_id IS NOT NULL AND shift_override_id IS NULL) OR "
-            "(shift_occurrence_id IS NULL AND shift_override_id IS NOT NULL)",
+            "(shift_override_id IS NULL AND "
+            "(shift_occurrence_id IS NOT NULL OR duty_cover_id IS NOT NULL)) OR "
+            "(shift_occurrence_id IS NULL AND duty_cover_id IS NULL AND shift_override_id IS NOT NULL)",
             name="ck_attendance_cases_schedule_source_required",
         ),
         CheckConstraint(
@@ -864,6 +879,59 @@ class DutyAssignmentEvent(Base):
     )
 
 
+class DutyCover(Base):
+    """A temporary posting; never a change to employment status or home membership."""
+
+    __tablename__ = "duty_covers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    whole_days: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    requested_end_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    home_department: Mapped[str | None] = mapped_column(String(128))
+    home_unit: Mapped[str | None] = mapped_column(String(128))
+    home_post: Mapped[str | None] = mapped_column(String(128))
+    to_department: Mapped[str | None] = mapped_column(String(128))
+    to_unit: Mapped[str] = mapped_column(String(128), nullable=False)
+    to_post: Mapped[str | None] = mapped_column(String(128))
+    crew_id: Mapped[int | None] = mapped_column(ForeignKey("work_crews.id"))
+    letter_book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    __table_args__ = (
+        CheckConstraint("mode IN ('partial', 'replacement')", name="ck_duty_covers_mode"),
+        CheckConstraint("ends_at > starts_at", name="ck_duty_covers_window"),
+        CheckConstraint("requested_end_at > starts_at", name="ck_duty_covers_requested_window"),
+        Index("ix_duty_covers_employee_window", "employee_id", "starts_at", "ends_at"),
+    )
+
+
+class DutyCoverEvent(Base):
+    """Recorded lifecycle decisions, including the end originally authorized."""
+
+    __tablename__ = "duty_cover_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cover_id: Mapped[int] = mapped_column(ForeignKey("duty_covers.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    effective_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    old_ends_at: Mapped[datetime | None] = mapped_column(DateTime)
+    new_ends_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('created', 'extended', 'returned', 'cancelled')",
+            name="ck_duty_cover_events_kind",
+        ),
+        Index("ix_duty_cover_events_cover_time", "cover_id", "occurred_at"),
+    )
+
+
 class UserWorkforceScope(Base):
     __tablename__ = "user_workforce_scopes"
 
@@ -911,6 +979,8 @@ __all__ = [
     "AttendancePunchProfile",
     "AttendanceSyncState",
     "DutyAssignmentEvent",
+    "DutyCover",
+    "DutyCoverEvent",
     "UserWorkforceScope",
     "WorkAttendancePolicy",
     "WorkCrew",

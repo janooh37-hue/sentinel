@@ -250,6 +250,13 @@ def materialize_started_fridays(
         if source is None:
             continue
         override, status, crew_name = source
+        # A replacement posting supersedes the home shift even when the receiving
+        # shift starts later that day. Partial cover keeps the original shift.
+        resolved = schedules.resolve_assignment(
+            db, employee_id=override.employee_id, at=override.starts_at
+        )
+        if resolved.cover is not None and resolved.cover.mode == "replacement":
+            continue
         case = AttendanceCase(
             employee_id=override.employee_id,
             shift_override_id=override.id,

@@ -18,10 +18,17 @@ import { api } from '@/lib/api'
 import { DutyLocationsPage } from './DutyLocationsPage'
 
 vi.mock('@/lib/api', () => ({ api: { lookupEmployees: vi.fn() } }))
+vi.mock('@/lib/authContext', async (original) => ({
+  ...(await original<object>()),
+  useAuth: () => ({ user: { id: 7 } }),
+}))
 const grants = new Set<string>()
 vi.mock('@/components/shell/CapabilityGate', () => ({
   CapabilityGate: ({ cap, children }: { cap: string; children: ReactNode }) =>
     grants.has(cap) ? children : null,
+}))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'documents.generate' || cap === 'documents.duty_transfer' }),
 }))
 vi.mock('./AssignPopover', () => ({ AssignPopover: () => null }))
 vi.mock('./SupervisorDesignations', () => ({ SupervisorDesignations: () => <div data-testid="supervisors" /> }))

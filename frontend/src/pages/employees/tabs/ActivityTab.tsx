@@ -5,7 +5,6 @@
  * The period lives in the URL (`period`, or `from` + `to` for a custom range).
  */
 
-import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -13,8 +12,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, apiErrorMessage } from '@/lib/api'
+import { apiErrorMessage } from '@/lib/api'
 import type { PreviewDoc } from '@/lib/docPreview'
+import { canViewDutyCover } from '@/lib/dutyCover'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useServiceLabel } from '@/pages/books/serviceLabels'
 import type { Tab } from '../EmployeeTabChips'
@@ -22,8 +22,8 @@ import { ActivityCategoryFilter } from '../activity/ActivityCategoryFilter'
 import { ActivityEntry, type EntryActions } from '../activity/ActivityEntry'
 import { ActivityPeriodHeader } from '../activity/ActivityPeriodHeader'
 import { countActivity, documentName, summarySentence } from '../activity/activitySentence'
+import { useScopedActivityStatement } from '../statement/activityStatementQuery'
 import {
-  ACTIVITY_STATEMENT_QUERY,
   activityPeriod,
   activityPrintPath,
   categoryOf,
@@ -83,21 +83,25 @@ export function ActivityTab({
 
   const canViewEmployee = has('employees.view')
   const canViewLeaves = canViewEmployee && has('leaves.view')
-  const unavailable = useMemo<ReadonlySet<StatementCategory>>(
-    () => (canViewLeaves ? new Set() : new Set<StatementCategory>(['leave', 'absence'])),
-    [canViewLeaves],
-  )
+  const canReadCover = canViewEmployee && canViewDutyCover(has)
+  const unavailable = useMemo<ReadonlySet<StatementCategory>>(() => {
+    const blocked = new Set<StatementCategory>()
+    if (!canViewLeaves) blocked.add('leave').add('absence')
+    if (!canReadCover) blocked.add('duty_cover')
+    return blocked
+  }, [canReadCover, canViewLeaves])
 
   const today = siteToday()
   const { preset, period, customFrom, customTo } = periodFromSearch(searchParams, today)
   const fromDate = period.from
   const toDate = period.to
 
-  const statement = useQuery({
-    queryKey: [ACTIVITY_STATEMENT_QUERY, employeeId, fromDate, toDate],
-    queryFn: () =>
-      api.getActivityStatement(employeeId, { ...(fromDate ? { from_date: fromDate } : {}), to_date: toDate }),
+  const statement = useScopedActivityStatement({
+    employeeId,
+    fromDate,
+    toDate,
     enabled: canViewEmployee,
+    canReadCover,
   })
 
   const items = useMemo(() => statement.data?.items ?? [], [statement.data])
@@ -182,6 +186,7 @@ export function ActivityTab({
       case 'absence':
         return { ...none, action: { label: 'openAbsences', run: () => onOpenTab('absences') } }
       case 'duty_location':
+      case 'duty_cover':
       case 'status':
       case 'id_change':
         return none
@@ -216,7 +221,9 @@ export function ActivityTab({
           </div>
         ) : statement.isError ? (
           <div role="alert" className="space-y-3 rounded-2xl border border-hairline bg-surface p-6">
-            <p className="text-sm text-foreground">{apiErrorMessage(statement.error)}</p>
+            <p className="text-sm text-foreground">
+              {statement.unavailable ? t('common.forbidden') : apiErrorMessage(statement.error)}
+            </p>
             <Button type="button" variant="secondary" size="sm" onClick={() => void statement.refetch()}>
               {t('common.retry')}
             </Button>
@@ -226,7 +233,7 @@ export function ActivityTab({
             <p className="text-base leading-relaxed text-foreground" data-testid="activity-summary">
               {summary}
             </p>
-            {statement.data.truncated ? (
+            {statement.data?.truncated ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {t('activityStatement.truncated')}
               </p>

@@ -7,6 +7,7 @@
  */
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useForm, FormProvider } from 'react-hook-form'
@@ -98,10 +99,9 @@ const EMP = {
 }
 
 async function pickFirstEmployee() {
-  const combo = screen.getByRole('combobox')
-  fireEvent.focus(combo)
-  const option = await screen.findByRole('option')
-  fireEvent.mouseDown(option)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('combobox'))
+  await user.click(await screen.findByRole('option'))
 }
 
 beforeEach(() => {

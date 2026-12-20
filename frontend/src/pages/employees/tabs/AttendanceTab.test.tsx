@@ -205,6 +205,21 @@ describe('AttendanceTab', () => {
     expect(screen.getByTestId('attendance-kpi-punctuality')).toHaveTextContent('1/1')
   })
 
+  it('shows split duty credit, not the entire shift at both posts', async () => {
+    getEmployeeAttendance.mockResolvedValue({
+      employee_id: 'G-9001', from_date: '2026-08-01', to_date: '2026-08-31',
+      days: [day({ duty_segments: [
+        { duty_unit: 'Unit A', duty_post: 'Gate A', starts_at: '2026-08-19T01:00:00Z', ends_at: '2026-08-19T05:00:00Z', scheduled_hours: 4, credited_hours: 4 },
+        { duty_unit: 'Unit B', duty_post: 'Gate B', starts_at: '2026-08-19T05:00:00Z', ends_at: '2026-08-19T09:00:00Z', scheduled_hours: 4, credited_hours: 3.5 },
+      ] })],
+    })
+    renderTab()
+    await userEvent.click(await screen.findByRole('button', { name: /2026-08-19.*In / }))
+    const host = screen.getByText('Unit B · Gate B').closest('li')!
+    expect(host).toHaveTextContent('4 h scheduled · 3.5 h credited')
+    expect(screen.getByText('Unit A · Gate A').closest('li')).toHaveTextContent('4 h scheduled · 4 h credited')
+  })
+
   it('uses the corrected In and Out without changing raw punches', async () => {
     getEmployeeAttendance.mockResolvedValue({
       employee_id: 'G-9001', from_date: '2026-08-01', to_date: '2026-08-31',

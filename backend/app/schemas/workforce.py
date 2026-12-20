@@ -222,6 +222,19 @@ class CrewNameRead(ORMBase):
     name_ar: str | None = None
 
 
+class DutySegmentRead(ORMBase):
+    """Scheduled location slice, with credit only for supported attendance."""
+
+    cover_id: int | None = None
+    starts_at: datetime
+    ends_at: datetime
+    department: str | None = None
+    duty_unit: str | None = None
+    duty_post: str | None = None
+    scheduled_hours: float = Field(ge=0)
+    credited_hours: float = Field(ge=0)
+
+
 class SelfShiftRead(ORMBase):
     model_config = ConfigDict(extra="forbid")
 
@@ -248,6 +261,7 @@ class SelfShiftRead(ORMBase):
     #: True while an active (unrevoked) human correction overlays this case.
     corrected: bool = False
     leave_kind: LeaveKind | None = None
+    duty_segments: list[DutySegmentRead] = Field(default_factory=list)
 
 
 class CurrentShiftRead(ORMBase):
@@ -373,6 +387,8 @@ class RosterRowRead(ORMBase):
     reason_code: str | None = None
     scheduled_start_at: datetime | None = None
     scheduled_end_at: datetime | None = None
+    duty_segments: list[DutySegmentRead] = Field(default_factory=list)
+    cover_outgoing: bool = False
 
 
 class AttendanceExceptionRead(RosterRowRead):
@@ -670,6 +686,7 @@ class EmployeeAttendanceDayRead(ORMBase):
     final_out_at: datetime | None = None
     early_exit_minutes: int | None = Field(default=None, ge=0)
     corrected: bool = False
+    duty_segments: list[DutySegmentRead] = Field(default_factory=list)
 
 
 class EmployeeAttendanceHabitRead(BaseModel):
@@ -872,6 +889,7 @@ class AttendanceCaseRead(ORMBase):
     shift_code_snapshot: str
     holiday_name: OfficeHolidayName | None = None
     organization_snapshot_state: str
+    duty_segments: list[DutySegmentRead] = Field(default_factory=list)
     punches: list[AttendanceCasePunchRead] = Field(default_factory=list)
     effective: dict[str, object] | None = None
     evaluations: list[AttendanceEvaluationRead] = Field(default_factory=list)

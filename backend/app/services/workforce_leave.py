@@ -286,6 +286,7 @@ def enqueue_unreflected_leave_excusals(
         return 0
 
     case_query = select(AttendanceCase).where(
+        AttendanceCase.cover_suppressed.is_(False),
         AttendanceCase.employee_id.in_(leave_query.with_only_columns(Leave.employee_id)),
         AttendanceCase.operational_date >= since,
         AttendanceCase.operational_date <= until,

@@ -18,6 +18,7 @@ EmployeeActivityKind = Literal[
     "violation",
     "ledger",
     "duty_location",
+    "duty_cover",
     "status",
     "id_change",
     "employee_added",
@@ -25,6 +26,25 @@ EmployeeActivityKind = Literal[
 # `employee_status_events.kind` / `.source` — see EmployeeStatusEvent.
 StatusEventKind = Literal["changed", "scheduled", "scheduled_cancelled", "applied", "imported"]
 StatusEventSource = Literal["manual", "resignation_letter", "scheduler", "backfill"]
+
+
+DutyCoverActivityKind = Literal["created", "extended", "returned", "cancelled", "finished"]
+
+
+class DutyCoverActivityRead(ORMBase):
+    """The cover's two postings and the dates recorded at this lifecycle event."""
+
+    event_kind: DutyCoverActivityKind
+    home_department: str | None = None
+    home_unit: str | None = None
+    home_post: str | None = None
+    to_department: str | None = None
+    to_unit: str
+    to_post: str | None = None
+    effective_at: datetime
+    starts_at: datetime
+    old_ends_at: datetime | None = None
+    new_ends_at: datetime
 
 
 class EmployeeActivityItemRead(ORMBase):
@@ -51,6 +71,7 @@ class EmployeeActivityItemRead(ORMBase):
     to_unit: str | None = None
     to_post: str | None = None
     reason: str | None = None
+    duty_cover: DutyCoverActivityRead | None = None
 
     # kind == "status" only.
     from_status: str | None = None
@@ -60,7 +81,7 @@ class EmployeeActivityItemRead(ORMBase):
     return_date: date | None = None
     status_event_kind: StatusEventKind | None = None
     status_source: StatusEventSource | None = None
-    # Recorder for status, id_change and employee_added events.
+    # Recorder for duty_cover, status, id_change and employee_added events.
     actor_name: str | None = None
     # kind == "employee_added" only: the employee's date of joining, if set.
     joining_date: date | None = None

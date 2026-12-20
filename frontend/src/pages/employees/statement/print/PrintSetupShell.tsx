@@ -19,6 +19,7 @@ import { apiErrorMessage } from '@/lib/api'
 
 import { paginate, type PageUnit } from './paperBlocks'
 import type { Orientation } from './printSettings'
+import type { PrintStaleReason } from './statementPrintFlow'
 
 const PX_PER_MM = 96 / 25.4
 
@@ -30,8 +31,8 @@ interface Props {
   onPrint: () => void
   printPending: boolean
   printError: unknown
-  /** The setup changed while the reference was issued; nothing printed. */
-  printStale?: boolean
+  /** The setup or its authorized facts changed before printing. */
+  printStale?: PrintStaleReason | null
   /** Why Print is unavailable for this setup, stated beside the button. */
   printBlockedReason?: string | null
   /** False while data is loading or failed: there is nothing honest to print. */
@@ -53,7 +54,7 @@ export function PrintSetupShell({
   onPrint,
   printPending,
   printError,
-  printStale = false,
+  printStale = null,
   printBlockedReason = null,
   canPrint,
   settings,
@@ -175,7 +176,7 @@ export function PrintSetupShell({
         )}
         {printStale && (
           <p role="alert" className="basis-full text-sm text-accent">
-            {t('statementPrint.printStale')}
+            {t(printStale === 'settings' ? 'statementPrint.printStale' : 'statementPrint.snapshotChanged')}
           </p>
         )}
         {printBlockedReason && (

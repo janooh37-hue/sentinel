@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,11 +19,12 @@ from app.db.models import (
     RolePermission,
     User,
     UserPermission,
+    UserWorkforceScope,
 )
 from app.db.session import attach_sqlite_pragmas, get_db
-from app.db.workforce_models import DutyAssignmentEvent
+from app.db.workforce_models import DutyAssignmentEvent, DutyCover, DutyCoverEvent
 from app.main import create_app
-from app.services import perm_service
+from app.services import duty_cover_activity_service, perm_service
 
 
 @pytest.fixture()
@@ -282,6 +283,225 @@ def test_activity_route_returns_recorded_duty_location_events(
     assert body["items"][0]["reason"] == "Duty transfer"
     assert all(item["event_type"] != "baseline" for item in body["items"])
     assert manager_client.get("/api/v1/employees/activity?kind=unknown").status_code == 422
+
+
+def test_temporary_duty_finish_is_visible_at_the_dubai_date_boundary(
+    api_db: Session, manager_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager = api_db.query(User).filter_by(email="mgr@x.ae").one()
+    manager.employee_id = "G100"
+    api_db.add(
+        UserPermission(user_id=manager.id, capability="workforce.people.view", effect="grant")
+    )
+    start = datetime(2026, 8, 10, 11)
+    end = datetime(2026, 8, 10, 20)
+    cover = DutyCover(
+        employee_id="G100",
+        mode="partial",
+        whole_days=False,
+        starts_at=start,
+        ends_at=end,
+        requested_end_at=end,
+        home_unit="North",
+        home_post="Home gate",
+        to_unit="Central",
+        to_post="Temporary gate",
+    )
+    api_db.add(cover)
+    api_db.flush()
+    api_db.add(
+        DutyCoverEvent(
+            cover_id=cover.id,
+            kind="created",
+            occurred_at=start - timedelta(hours=1),
+            effective_at=start,
+            new_ends_at=end,
+            actor_user_id=manager.id,
+        )
+    )
+    api_db.commit()
+
+    feed_url = "/api/v1/employees/activity?employee_id=G100&kind=duty_cover"
+    monkeypatch.setattr(
+        duty_cover_activity_service, "utcnow", lambda: end - timedelta(microseconds=1)
+    )
+    before = manager_client.get(feed_url)
+    assert before.status_code == 200
+    assert [item["duty_cover"]["event_kind"] for item in before.json()["items"]] == ["created"]
+
+    monkeypatch.setattr(duty_cover_activity_service, "utcnow", lambda: end)
+    after = manager_client.get(f"{feed_url}&limit=1")
+    assert after.status_code == 200
+    assert after.json()["total"] == 2
+    finished = after.json()["items"][0]
+    assert finished["occurred_at"] == "2026-08-10T20:00:00Z"
+    assert finished["actor_name"] is None
+    assert finished["duty_cover"]["event_kind"] == "finished"
+    assert finished["duty_cover"]["home_post"] == "Home gate"
+    assert finished["duty_cover"]["to_post"] == "Temporary gate"
+
+    detail = manager_client.get("/api/v1/employees/G100/detail")
+    assert detail.status_code == 200
+    recent = [item for item in detail.json()["recent_activity"] if item["kind"] == "duty_cover"]
+    assert recent[0]["ref_id"] == finished["source_id"]
+    assert recent[1]["actor_name"] == manager.email
+
+    stmt_url = "/api/v1/employees/G100/statement/activity"
+    previous_day = manager_client.get(
+        stmt_url, params={"from_date": "2026-08-10", "to_date": "2026-08-10"}
+    )
+    assert previous_day.status_code == 200
+    recorded = [item for item in previous_day.json()["items"] if item["kind"] == "duty_cover"]
+    assert [item["duty_cover"]["event_kind"] for item in recorded] == ["created"]
+    assert recorded[0]["actor_employee_id"] == "G100"
+    finish_day = manager_client.get(
+        stmt_url, params={"from_date": "2026-08-11", "to_date": "2026-08-11"}
+    )
+    assert finish_day.status_code == 200
+    (printed,) = finish_day.json()["items"]
+    assert printed["kind"] == "duty_cover"
+    assert printed["source_id"] == finished["source_id"]
+    assert printed["occurred_at"] == "2026-08-11T00:00:00+04:00"
+    assert not printed["date_only"]
+
+
+@pytest.mark.parametrize(
+    ("capability", "scope", "own", "posts"),
+    [
+        pytest.param(None, "organization", False, (), id="employees-view-only"),
+        pytest.param("workforce.people.view", "wrong", False, (), id="wrong-post"),
+        pytest.param("workforce.people.view", "receiving", False, ("Cover gate",), id="receiver"),
+        pytest.param(
+            "workforce.duty_cover.manage", "home", False, ("Cover gate",), id="home-manager"
+        ),
+        pytest.param(
+            "workforce.duty_cover.manage", "receiving", False, (), id="receiver-manage-only"
+        ),
+        pytest.param(
+            "workforce.people.view", None, True, ("Restricted gate", "Cover gate"), id="self"
+        ),
+        pytest.param("workforce.duty_cover.manage", None, True, (), id="self-manage-only"),
+    ],
+)
+def test_cover_history_scope_applies_before_totals_and_to_detail_and_print(
+    api_db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    capability: str | None,
+    scope: str | None,
+    own: bool,
+    posts: tuple[str, ...],
+) -> None:
+    reader = User(
+        email="history-reader@x.ae",
+        password_hash="x",
+        role="operator",
+        status="active",
+        employee_id="G100" if own else None,
+    )
+    actor = User(
+        email="assignment-recorder@x.ae", password_hash="x", role="operator", status="active"
+    )
+    api_db.add_all([reader, actor])
+    api_db.flush()
+    for cap in ("employees.view", "workforce.people.view", "workforce.duty_cover.manage"):
+        api_db.add(
+            UserPermission(
+                user_id=reader.id,
+                capability=cap,
+                effect="grant" if cap in ("employees.view", capability) else "deny",
+            )
+        )
+    if scope is not None:
+        department, unit, post = {
+            "organization": (None, None, None),
+            "home": ("Security", "North", "Home gate"),
+            "receiving": ("Operations", "Central", "Cover gate"),
+            "wrong": ("Operations", "Central", "Wrong gate"),
+        }[scope]
+        api_db.add(
+            UserWorkforceScope(
+                user_id=reader.id,
+                scope_kind="organization" if scope == "organization" else "duty_post",
+                department=department,
+                duty_unit=unit,
+                duty_post=post,
+                created_by_user_id=actor.id,
+            )
+        )
+
+    first_start = datetime(2026, 8, 10, 9)
+    for day, (home, destination) in enumerate(
+        [("Home gate", "Cover gate"), ("Different home gate", "Restricted gate")]
+    ):
+        start = first_start + timedelta(days=day)
+        finish = start + timedelta(hours=4)
+        cover = DutyCover(
+            employee_id="G100",
+            mode="partial",
+            whole_days=False,
+            starts_at=start,
+            ends_at=finish,
+            requested_end_at=finish,
+            home_department="Security",
+            home_unit="North",
+            home_post=home,
+            to_department="Operations",
+            to_unit="Central",
+            to_post=destination,
+        )
+        api_db.add(cover)
+        api_db.flush()
+        api_db.add(
+            DutyCoverEvent(
+                cover_id=cover.id,
+                kind="created",
+                occurred_at=start - timedelta(minutes=30),
+                effective_at=start,
+                new_ends_at=finish,
+                actor_user_id=actor.id,
+            )
+        )
+    api_db.add(
+        DutyAssignmentEvent(
+            employee_id="G100",
+            event_type="transfer",
+            to_department="New department",
+            to_unit="Permanent posting",
+            effective_at=first_start + timedelta(days=2),
+            actor_user_id=actor.id,
+        )
+    )
+    api_db.commit()
+    monkeypatch.setattr(
+        duty_cover_activity_service, "utcnow", lambda: first_start + timedelta(days=3)
+    )
+
+    client = _client(api_db, reader)
+    feed = client.get("/api/v1/employees/activity", params={"kind": "duty_cover", "limit": 1})
+    assert feed.status_code == 200
+    assert feed.json()["total"] == len(posts) * 2
+    if posts:
+        (first,) = feed.json()["items"]
+        assert first["duty_cover"]["to_post"] == posts[0]
+        assert first["duty_cover"]["event_kind"] == "finished"
+        assert first["actor_name"] is None
+    else:
+        assert feed.json()["items"] == []
+
+    detail = client.get("/api/v1/employees/G100/detail")
+    statement = client.get("/api/v1/employees/G100/statement/activity")
+    assert detail.status_code == statement.status_code == 200
+    for rows in (detail.json()["recent_activity"], statement.json()["items"]):
+        assert any(row["kind"] == "duty_location" for row in rows)
+        visible = [row for row in rows if row["kind"] == "duty_cover"]
+        assert [
+            (row["duty_cover"]["to_post"], row["duty_cover"]["event_kind"], row["actor_name"])
+            for row in visible
+        ] == [
+            (post, event, recorder)
+            for post in posts
+            for event, recorder in [("finished", None), ("created", actor.email)]
+        ]
 
 
 def test_service_employee_lookup_does_not_grant_profile_access(

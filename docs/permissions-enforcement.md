@@ -552,7 +552,8 @@ admins implicitly have organization scope. Attendance capabilities alone do not
 widen a non-admin user's employee scope.
 
 Grant scope from **Permissions > user > Attendance scope**. The section requires
-`users.manage` and is shown when the selected user holds `workforce.people.view`.
+`users.manage` and is shown when the selected user holds `workforce.people.view`
+or `workforce.duty_cover.manage`.
 The API is `GET` / `PUT /api/v1/workforce/access/users/{user_id}/scopes`: read the
 current collection and its `ETag`, then send that value as `If-Match` with the
 replacement scope list. A stale version is rejected rather than overwriting
@@ -567,3 +568,28 @@ and rejected accounts receive no backfill. Only permanent per-user capability
 grants count; a temporary grant never creates standing organization scope, even
 before it expires. Existing narrower scope assignments remain unchanged; the
 fixed-scope inmate and fleet reporters are excluded.
+
+**Friday Duty.** In **Permissions studio → Services**, View (`friday_duty.view`)
+allows staff to read and download issued site-wide rosters, including previous
+issued revisions. It does not reveal proposals or drafts. Manage
+(`friday_duty.manage`) includes those reads and lets staff prepare, preview,
+issue and revise rosters and change groups. Existing managers of the roster
+keep their access without a second grant. Neither permission is included in
+the operator or manager role by default.
+
+**Temporary duty cover.** Under **Services → Leave & Attendance → Temporary duty cover**,
+a supervisor with `workforce.duty_cover.manage` can find eligible employees by name
+or G number within their home-post scope, and assign several of them to one receiving
+location at once. Every employee in a batch must be within that scope; if any one is
+refused, nothing is saved. In **Permissions studio → Services**, enable
+**Manage temporary duty cover**, then select the supervisor's home locations
+in the scope editor above. A self-only scope does not authorize assignments.
+Extend, return and cancel are in the same temporary cover service.
+Duty Locations links to active cover from the permanent roster.
+The receiving supervisor may handle
+attendance under their existing attendance permissions, not move the employee
+on to another post. The optional General Book letter, one per batch with the
+employees in the order the supervisor chose, requires `documents.generate`,
+`books.view`, General Book creation and record access, and category `12/1`;
+without them the letter option is hidden. Temporary duty never changes the employee's
+employment status or permanent posting.

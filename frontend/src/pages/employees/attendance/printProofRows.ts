@@ -133,6 +133,7 @@ function build(): AttendanceRow[] {
         rows.push({
           case_id: gnumber,
           corrected: false,
+          cover_outgoing: false,
           employee_id: `G${gnumber++}`,
           name_en: `${FIRST[name]} ${LAST[family]}`,
           name_ar: `${FIRST_AR[name]} ${LAST_AR[family]}`,

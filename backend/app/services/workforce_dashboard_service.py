@@ -11,7 +11,6 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from itertools import groupby
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -49,9 +48,12 @@ from app.services import (
     attendance_profile_service,
     workforce_leave,
     workforce_read_service,
+    workforce_schedule_service,
 )
+from app.services import workforce_cover_schedule as cover_schedule
 from app.services.attendance_roster_query import (
     AttendanceDuty,
+    attendance_case_duty,
     attendance_roster_rows,
     eligible_attendance_cases,
 )
@@ -297,16 +299,35 @@ def on_site_employee_ids_at_duty_path(
     unit, post = normalize_scope_value(duty_unit), normalize_scope_value(duty_post)
     if unit is None or post is None or not _attendance_is_trustworthy(_stream_health(db, now=now)):
         return set()
-    cases = [
-        case
-        for case, duty in attendance_roster_rows(
+    rows = list(
+        attendance_roster_rows(
             db,
             select(AttendanceCase).where(
+                AttendanceCase.cover_suppressed.is_(False),
+                AttendanceCase.duty_cover_id.is_(None),
                 AttendanceCase.scheduled_start_at <= now,
                 AttendanceCase.scheduled_end_at > now,
             ),
         )
-        if normalize_scope_value(duty.unit) == unit and normalize_scope_value(duty.post) == post
+    )
+    covers = cover_schedule.covers_between(
+        db, starts_at=now, ends_at=now + timedelta(microseconds=1), mode="partial"
+    )
+    cases = [
+        case
+        for case, duty in rows
+        if normalize_scope_value(duty.unit) == unit
+        and normalize_scope_value(duty.post) == post
+        # A temporary posting is not physical evidence for Armory handovers,
+        # even if arrival/departure evidence exists for the duty.
+        and not any(
+            segment.cover_id is not None and segment.starts_at <= now < segment.ends_at
+            for segment in cover_schedule.duty_segments(
+                case,
+                covers.get(case.employee_id, ()),
+                base_path=(duty.department, duty.unit, duty.post),
+            )
+        )
     ]
     queued = _queued_case_ids(db, cases)
     latest = _latest_evaluations(db, (case.id for case in cases if case.id not in queued))
@@ -395,10 +416,11 @@ def _current_cases(
     db: Session, *, scope: Any, as_of_naive: datetime, operational_date: date
 ) -> list[AttendanceCase]:
     # Keep today's fallback candidates, plus yesterday's still-running overnight cases.
-    candidates = list(
+    rows = list(
         attendance_roster_rows(
             db,
             select(AttendanceCase).where(
+                AttendanceCase.cover_suppressed.is_(False),
                 AttendanceCase.operational_date >= operational_date - timedelta(days=1),
                 AttendanceCase.operational_date <= operational_date,
                 or_(
@@ -409,23 +431,67 @@ def _current_cases(
             ),
         )
     )
+    cases = [case for case, _duty in rows]
+    if not cases:
+        return []
+    covers = _partial_covers(db, cases)
     current = [
-        case
-        for case, duty in candidates
+        (case, duty)
+        for case, duty in rows
         if case.scheduled_start_at <= as_of_naive < case.scheduled_end_at
-        and _case_in_scope(case, scope, duty)
     ]
-    # After a daily shift has concluded, the last completed operational-date
-    # occurrence is still the most recent workforce fact.  This preserves an
-    # honest read without pretending that the roster is currently on duty.
-    if current:
-        return current
-    latest_start = max((case.scheduled_start_at for case, _ in candidates), default=None)
-    return [
-        case
-        for case, duty in candidates
-        if case.scheduled_start_at == latest_start and _case_in_scope(case, scope, duty)
-    ]
+    # A temporary assignment is one job. Prefer its effective case before
+    # filtering by viewer scope, so another post cannot count the same worker.
+    # Unrelated roster cases retain their independent operational-date verdicts.
+    covered: dict[str, AttendanceCase] = {}
+    for case, _duty in current:
+        if cover_schedule.affected_case(case, covers.get(case.employee_id, ())):
+            prior = covered.get(case.employee_id)
+            if prior is None or (case.scheduled_start_at, case.id) > (
+                prior.scheduled_start_at,
+                prior.id,
+            ):
+                covered[case.employee_id] = case
+    visible: list[AttendanceCase] = []
+    for case, duty in current:
+        if covered.get(case.employee_id, case) is not case:
+            continue
+        base_path = cover_schedule.base_path_for(case, (duty.department, duty.unit, duty.post))
+        path = cover_schedule.path_at(
+            case,
+            covers.get(case.employee_id, ()),
+            as_of_naive,
+            base_path=base_path,
+        )
+        if cover_schedule.path_in_scope(scope, case.employee_id, path):
+            visible.append(case)
+    if visible:
+        return visible
+    # The normal roster's last-duty summary is not proof of off-hours cover.
+    latest_start = max((case.scheduled_start_at for case, _duty in rows), default=None)
+    fallback: list[AttendanceCase] = []
+    for case, duty in rows:
+        if case.scheduled_start_at != latest_start:
+            continue
+        if case.employee_id in covered:
+            continue
+        if cover_schedule.affected_case(case, covers.get(case.employee_id, ())):
+            continue
+        base_path = cover_schedule.base_path_for(case, (duty.department, duty.unit, duty.post))
+        if cover_schedule.path_in_scope(scope, case.employee_id, base_path):
+            fallback.append(case)
+    return fallback
+
+
+def _partial_covers(db: Session, cases: list[AttendanceCase]) -> cover_schedule.CoverIndex:
+    if not cases:
+        return {}
+    return cover_schedule.covers_between(
+        db,
+        starts_at=min(case.scheduled_start_at for case in cases),
+        ends_at=max(case.scheduled_end_at for case in cases),
+        mode="partial",
+    )
 
 
 def _leave_composition(db: Session, *, scope: Any, operational_date: date) -> dict[str, int]:
@@ -483,6 +549,7 @@ def _self_block(
             eligible_attendance_cases(
                 select(AttendanceCase).where(
                     AttendanceCase.employee_id == employee_id,
+                    AttendanceCase.cover_suppressed.is_(False),
                     AttendanceCase.operational_date >= operational_date - timedelta(days=1),
                     AttendanceCase.operational_date <= operational_date,
                     or_(
@@ -535,6 +602,24 @@ def _self_block(
             early = early_checkout_minutes(
                 case.scheduled_end_at, effective["final_out_at"], policy.early_exit_grace_minutes
             )
+    duty = attendance_case_duty(db, case)
+    covers = cover_schedule.case_covers(db, case) if case.duty_cover_id is None else ()
+    parts = (
+        cover_schedule.segment_payload(
+            list(
+                cover_schedule.duty_segments(
+                    case,
+                    covers,
+                    base_path=(duty.department, duty.unit, duty.post),
+                )
+            ),
+            presence_state=effective["presence_state"] if effective else None,
+            first_in_at=effective["first_in_at"] if effective else None,
+            final_out_at=effective["final_out_at"] if effective else None,
+        )
+        if cover_schedule.affected_case(case, covers)
+        else []
+    )
     return {
         "employee_id": employee_id,
         "shift_code": case.shift_code_snapshot or None,
@@ -554,6 +639,7 @@ def _self_block(
         "leave_kind": workforce_leave.LEAVE_KIND_BY_REASON.get(effective["reason_code"])
         if effective
         else None,
+        **({"duty_segments": parts} if parts else {}),
     }
 
 
@@ -678,137 +764,240 @@ def _scoped_roster(
     )
 
 
-def _membership_covers(membership: WorkCrewMembership, occurrence: WorkShiftOccurrence) -> bool:
-    return (
-        membership.crew_id == occurrence.crew_id
-        and membership.effective_from <= occurrence.starts_at
-        and (membership.effective_to is None or membership.effective_to > occurrence.starts_at)
-    )
+@dataclass(frozen=True, slots=True)
+class _NextDuty:
+    employee_id: str
+    starts_at: datetime
+    ends_at: datetime
+    day: date
+    crew_id: int | None
+    shift_code: str
 
 
-def _crew_name(crew: WorkCrew) -> dict[str, Any]:
-    return {"code": crew.code, "name_en": crew.name_en, "name_ar": crew.name_ar}
-
-
-def _crew_entries(db: Session, occurrences: list[WorkShiftOccurrence]) -> list[dict[str, Any]]:
-    """Bilingual names for the rotation crews behind these occurrences.
-
-    The office crew is the site's official-hours group, not a guard company, so it
-    is never reported as a crew name; callers fall back to the shift code instead.
-    """
-    if not occurrences:
+def _crew_entries(db: Session, crew_ids: set[int]) -> list[dict[str, Any]]:
+    if not crew_ids:
         return []
-    crews = {
-        crew.id: crew
-        for crew in db.scalars(
-            select(WorkCrew).where(WorkCrew.id.in_({row.crew_id for row in occurrences}))
-        )
-    }
     return [
-        _crew_name(crew)
-        for crew in sorted(crews.values(), key=lambda crew: crew.code)
-        if crew.code != OFFICE_CREW_CODE
+        {"code": crew.code, "name_en": crew.name_en, "name_ar": crew.name_ar}
+        for crew in db.scalars(
+            select(WorkCrew)
+            .where(WorkCrew.id.in_(crew_ids), WorkCrew.code != OFFICE_CREW_CODE)
+            .order_by(WorkCrew.code)
+        )
     ]
 
 
-def _current_on_duty_crews(
-    db: Session, *, as_of_naive: datetime, eligible_employees: set[str]
-) -> list[dict[str, Any]]:
-    if not eligible_employees:
-        return []
-    occurrences = list(
-        db.scalars(
-            select(WorkShiftOccurrence).where(
-                WorkShiftOccurrence.starts_at <= as_of_naive,
-                WorkShiftOccurrence.ends_at > as_of_naive,
+def _planned_shifts(
+    db: Session, *, as_of: datetime, scope: Any | None, self_employee_id: str | None
+) -> tuple[set[int], list[_NextDuty]]:
+    if scope is None and self_employee_id is None:
+        return set(), []
+    start = (
+        db.scalar(
+            select(func.min(WorkShiftOccurrence.starts_at)).where(
+                WorkShiftOccurrence.starts_at <= as_of, WorkShiftOccurrence.ends_at > as_of
             )
         )
+        or as_of
     )
-    if not occurrences:
-        return []
-    memberships = list(
-        db.scalars(
-            select(WorkCrewMembership).where(WorkCrewMembership.employee_id.in_(eligible_employees))
+    covers = cover_schedule.covers_between(
+        db,
+        starts_at=cover_schedule.day_start(cover_schedule.site_day(start)),
+        ends_at=None,
+    )
+
+    def allowed(employee_id: str, path: cover_schedule.DutyPath) -> bool:
+        if scope is None:
+            return employee_id == self_employee_id
+        return cover_schedule.path_in_scope(scope, employee_id, path)
+
+    people = {
+        row.id: (row.department, row.duty_unit, row.duty_post)
+        for row in db.scalars(
+            select(Employee)
+            if scope is not None
+            else select(Employee).where(Employee.id == self_employee_id)
         )
-    )
-    kept = [
-        occurrence
-        for occurrence in occurrences
-        if any(_membership_covers(membership, occurrence) for membership in memberships)
-    ]
-    return _crew_entries(db, kept)
-
-
-def _next_shift(
-    db: Session, *, as_of_naive: datetime, eligible_employees: set[str]
-) -> dict[str, Any]:
-    empty: dict[str, Any] = {
-        "starts_at": None,
-        "ends_at": None,
-        "shift_code": None,
-        "crews": [],
-        "scheduled": 0,
-        "expected": None,
-        "staffing_minimum": None,
+        if _is_active_employee(row.status)
+        and (
+            (
+                is_attendance_unit(row.duty_unit)
+                and allowed(row.id, (row.department, row.duty_unit, row.duty_post))
+            )
+            or any(
+                allowed(row.id, cover_schedule.receiving_path(cover))
+                for cover in covers.get(row.id, ())
+            )
+        )
     }
-    if not eligible_employees:
-        return empty
-
-    memberships_by_crew: dict[int, list[WorkCrewMembership]] = defaultdict(list)
-    for membership in db.scalars(
-        select(WorkCrewMembership).where(WorkCrewMembership.employee_id.in_(eligible_employees))
+    if not people:
+        return set(), []
+    members: dict[int, list[WorkCrewMembership]] = defaultdict(list)
+    for row in db.scalars(
+        select(WorkCrewMembership).where(
+            WorkCrewMembership.employee_id.in_(people),
+            or_(WorkCrewMembership.effective_to.is_(None), WorkCrewMembership.effective_to > start),
+        )
     ):
-        memberships_by_crew[membership.crew_id].append(membership)
-    if not memberships_by_crew:
-        return empty
-    upcoming = db.execute(
+        members[row.crew_id].append(row)
+    scheduled = (
+        WorkShiftOccurrence.starts_at >= start,
+        WorkShiftOccurrence.ends_at > as_of,
+        select(WorkCrewMembership.id)
+        .where(
+            WorkCrewMembership.crew_id == WorkShiftOccurrence.crew_id,
+            WorkCrewMembership.employee_id.in_(people),
+            WorkCrewMembership.effective_from <= WorkShiftOccurrence.starts_at,
+            or_(
+                WorkCrewMembership.effective_to.is_(None),
+                WorkCrewMembership.effective_to > WorkShiftOccurrence.starts_at,
+            ),
+        )
+        .exists(),
+    )
+    end = as_of + timedelta(days=28)
+    if members and any(c.mode == "replacement" for key in people for c in covers.get(key, ())):
+        last_end = db.scalar(select(func.max(WorkShiftOccurrence.ends_at)).where(*scheduled))
+        if last_end is not None:
+            end = max(end, last_end)
+    current: set[int] = set()
+    future: list[_NextDuty] = []
+    windows: dict[int, list[tuple[datetime, datetime]]] = {}
+    longest = (
+        workforce_schedule_service.longest_shift_duration(db)
+        if any(cover.crew_id is not None for rows in covers.values() for cover in rows)
+        else timedelta()
+    )
+    for employee_id in people.keys() & covers.keys():
+        for cover in covers[employee_id]:
+            if cover.mode != "replacement":
+                continue
+            windows[cover.id] = []
+            for duty in workforce_schedule_service.iter_replacement_duties(
+                db, cover=cover, starts_at=start, ends_at=end, longest_shift=longest
+            ):
+                windows[cover.id].append((duty.starts_at, duty.ends_at))
+                if not allowed(employee_id, cover_schedule.receiving_path(cover)):
+                    continue
+                if duty.starts_at > as_of:
+                    code = (
+                        duty.plan.shift.code
+                        if duty.plan
+                        else cover_schedule.MANUAL_COVER_SHIFT_CODE
+                    )
+                    future.append(
+                        _NextDuty(
+                            employee_id,
+                            duty.starts_at,
+                            duty.ends_at,
+                            duty.operational_date,
+                            cover.crew_id,
+                            code,
+                        )
+                    )
+                elif duty.ends_at > as_of and cover.crew_id is not None:
+                    current.add(cover.crew_id)
+
+    if not members:
+        return current, future
+    # The first visible block can be arbitrarily far down the schedule. Stream
+    # starts in order and include every crew tied at the earliest visible start.
+    occurrences = (
         select(WorkShiftOccurrence, WorkShiftDefinition.code, WorkCrew.code)
+        .where(*scheduled)
         .join(
             WorkShiftDefinition, WorkShiftDefinition.id == WorkShiftOccurrence.shift_definition_id
         )
         .join(WorkCrew, WorkCrew.id == WorkShiftOccurrence.crew_id)
-        .where(
-            WorkShiftOccurrence.starts_at > as_of_naive,
-            WorkShiftOccurrence.crew_id.in_(memberships_by_crew),
-        )
         .order_by(WorkShiftOccurrence.starts_at, WorkShiftOccurrence.id)
-        .limit(256)
+        .execution_options(yield_per=256)
     )
-    occurrences = (
-        (row, shift)
-        for row, shift, crew in upcoming
-        if not is_office_holiday(db, row.operational_date, shift, crew)
-    )
-    for start_at, simultaneous in groupby(occurrences, key=lambda item: item[0].starts_at):
-        group: list[WorkShiftOccurrence] = []
-        scheduled_ids: set[str] = set()
-        shift_codes: set[str] = set()
-        for occurrence, shift in simultaneous:
-            in_scope = False
-            for membership in memberships_by_crew.get(occurrence.crew_id, ()):
-                if _membership_covers(membership, occurrence):
-                    scheduled_ids.add(membership.employee_id)
-                    in_scope = True
-            if in_scope:
-                group.append(occurrence)
-                shift_codes.add(shift)
-        if not group:
-            continue
+    next_start = min((duty.starts_at for duty in future), default=None)
+    for row_data in db.execute(occurrences):
+        occurrence, shift_code, crew_code = row_data[0], row_data[1], row_data[2]
+        begins, ends = occurrence.starts_at, occurrence.ends_at
+        if next_start is not None and begins > next_start:
+            break
+        holiday_home = is_office_holiday(db, occurrence.operational_date, shift_code, crew_code)
+        for member in members[occurrence.crew_id]:
+            employee_id = member.employee_id
+            if member.effective_from > begins or (
+                member.effective_to is not None and member.effective_to <= begins
+            ):
+                continue
+            employee_covers = covers.get(employee_id, ())
+            if any(
+                cover.mode == "replacement"
+                and cover_schedule.replacement_suppresses_home(
+                    cover, begins, ends, receiving_windows=windows[cover.id]
+                )
+                for cover in employee_covers
+            ):
+                continue
+            segments = list(
+                cover_schedule.location_segments(begins, ends, people[employee_id], employee_covers)
+            )
+            if holiday_home:
+                segments = [segment for segment in segments if segment.path != people[employee_id]]
+            blocks: list[tuple[cover_schedule.DutySegment, cover_schedule.DutySegment]] = []
+            block: list[cover_schedule.DutySegment] = []
+            for segment in segments:
+                if not allowed(employee_id, segment.path):
+                    if block:
+                        blocks.append((block[0], block[-1]))
+                        block = []
+                    continue
+                if block and block[-1].ends_at != segment.starts_at:
+                    blocks.append((block[0], block[-1]))
+                    block = []
+                block.append(segment)
+            if block:
+                blocks.append((block[0], block[-1]))
+            for first, last in blocks:
+                if last.ends_at <= as_of:
+                    continue
+                if first.starts_at > as_of:
+                    if next_start is None or first.starts_at < next_start:
+                        next_start = first.starts_at
+                    future.append(
+                        _NextDuty(
+                            employee_id,
+                            first.starts_at,
+                            last.ends_at,
+                            occurrence.operational_date,
+                            occurrence.crew_id,
+                            shift_code,
+                        )
+                    )
+                else:
+                    current.add(occurrence.crew_id)
+    return current, future
 
-        leave_by_employee = _live_leaves(
-            db,
-            operational_date=group[0].operational_date,
-        )
+
+def _next_shift(db: Session, duties: list[_NextDuty]) -> dict[str, Any]:
+    if not duties:
         return {
-            "starts_at": start_at,
-            "ends_at": max(row.ends_at for row in group),
-            "shift_code": ", ".join(sorted(shift_codes)) or None,
-            "crews": _crew_entries(db, group),
-            "scheduled": len(scheduled_ids),
-            "expected": sum(employee_id not in leave_by_employee for employee_id in scheduled_ids),
+            "starts_at": None,
+            "ends_at": None,
+            "shift_code": None,
+            "crews": [],
+            "scheduled": 0,
+            "expected": None,
             "staffing_minimum": None,
         }
-    return empty
+    start = min(row.starts_at for row in duties)
+    group = [row for row in duties if row.starts_at == start]
+    employees = {row.employee_id for row in group}
+    leave = _live_leaves(db, operational_date=group[0].day)
+    return {
+        "starts_at": start,
+        "ends_at": max(row.ends_at for row in group),
+        "shift_code": ", ".join(sorted({row.shift_code for row in group})),
+        "crews": _crew_entries(db, {row.crew_id for row in group if row.crew_id is not None}),
+        "scheduled": len(employees),
+        "expected": sum(employee_id not in leave for employee_id in employees),
+        "staffing_minimum": None,
+    }
 
 
 def get_workforce_snapshot(
@@ -826,6 +1015,9 @@ def get_workforce_snapshot(
     scoped_employees, eligible_employees = _scoped_roster(
         db, scope=aggregate_scope, self_employee_id=self_employee_id
     )
+    current_crews, future = _planned_shifts(
+        db, as_of=naive_now, scope=aggregate_scope, self_employee_id=self_employee_id
+    )
     value: dict[str, Any] = {
         "as_of": aware_now,
         "operational_date": operational_date,
@@ -841,11 +1033,7 @@ def get_workforce_snapshot(
         "current_shift": {
             "starts_at": None,
             "ends_at": None,
-            "crews": _current_on_duty_crews(
-                db,
-                as_of_naive=naive_now,
-                eligible_employees=eligible_employees,
-            ),
+            "crews": _crew_entries(db, current_crews),
             "scheduled": 0,
             "excused": 0,
             "expected": 0,
@@ -856,11 +1044,7 @@ def get_workforce_snapshot(
             "verified_coverage_percent": None,
             "staffing_status": None,
         },
-        "next_shift": _next_shift(
-            db,
-            as_of_naive=naive_now,
-            eligible_employees=eligible_employees,
-        ),
+        "next_shift": _next_shift(db, future),
         "leave_today": {"annual": 0, "sick": 0, "national_service": 0, "other": 0},
         "mapping_completeness": {"verified": 0, "unmapped": 0, "conflict": 0},
         "schedule_completeness": {"scheduled": 0, "unscheduled": 0},
@@ -982,32 +1166,42 @@ def get_coverage_children(
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Return child aggregates only, never names or employee identifiers."""
-    _, _, _ = _now(now)
-    parent: tuple[str | None, ...]
-    if parent_kind == "organization":
-        child_kind, parent = "department", ()
-    elif parent_kind == "department":
-        child_kind, parent = "duty_unit", (department,)
-    elif parent_kind == "duty_unit":
-        child_kind, parent = "duty_post", (department, duty_unit)
-    else:
+    _, naive_now, _ = _now(now)
+    rows = list(
+        attendance_roster_rows(
+            db,
+            select(AttendanceCase).where(
+                AttendanceCase.operational_date == operational_date,
+                AttendanceCase.cover_suppressed.is_(False),
+            ),
+        )
+    )
+    candidates = [case for case, _duty in rows]
+    covers = _partial_covers(db, candidates)
+    keys: dict[int, tuple[str | None, ...]] = {}
+    depth = {"organization": 1, "department": 2, "duty_unit": 3}.get(parent_kind)
+    if depth is None:
         raise ValueError("parent_kind must be organization, department, or duty_unit")
-
-    buckets: dict[tuple[str | None, ...], list[AttendanceCase]] = defaultdict(list)
-    case_ids: list[int] = []
-    for case, duty in attendance_roster_rows(
-        db, select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
-    ):
-        if not _case_in_scope(case, scope, duty):
+    child_kind = ("department", "duty_unit", "duty_post")[depth - 1]
+    for case, duty in rows:
+        base_path = cover_schedule.base_path_for(case, (duty.department, duty.unit, duty.post))
+        path = cover_schedule.path_at(
+            case, covers.get(case.employee_id, ()), naive_now, base_path=base_path
+        )
+        if not cover_schedule.path_in_scope(scope, case.employee_id, path):
             continue
-        path = tuple(normalize_scope_value(value) for value in duty)
-        if path[: len(parent)] == parent:
-            buckets[path[: len(parent) + 1]].append(case)
-            case_ids.append(case.id)
+        key = tuple(map(normalize_scope_value, path[:depth]))
+        if (depth >= 2 and key[0] != department) or (depth == 3 and key[1] != duty_unit):
+            continue
+        keys[case.id] = key
+    cases = [case for case in candidates if case.id in keys]
     live_by_date = {operational_date: _live_leaves(db, operational_date=operational_date)}
-    health = _stream_health(db, now=datetime.now(UTC))
-    latest = _latest_evaluations(db, case_ids)
-    adjustments = attendance_correction_service.active_corrections(db, case_ids)
+    health = _stream_health(db, now=naive_now)
+    latest = _latest_evaluations(db, (case.id for case in cases))
+    adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
+    buckets: dict[tuple[str | None, ...], list[AttendanceCase]] = defaultdict(list)
+    for case in cases:
+        buckets[keys[case.id]].append(case)
     result: list[dict[str, Any]] = []
     for key, bucket in buckets.items():
         metrics = _case_metrics(
@@ -1045,23 +1239,36 @@ def get_workforce_analytics(
     db: Session, *, scope: Any, now: datetime | None = None
 ) -> DashboardProjection:
     """Build the heavier aggregate analytics projection without identity leakage."""
-    aware_now, _, operational_date = _now(now)
+    aware_now, naive_now, operational_date = _now(now)
     health = _stream_health(db, now=aware_now)
+    rows = list(
+        attendance_roster_rows(
+            db,
+            select(AttendanceCase).where(
+                AttendanceCase.operational_date == operational_date,
+                AttendanceCase.cover_suppressed.is_(False),
+            ),
+        )
+    )
+    candidates = [case for case, _duty in rows]
+    covers = _partial_covers(db, candidates)
+    locations: dict[int, cover_schedule.DutyPath] = {}
+    for case, duty in rows:
+        base_path = cover_schedule.base_path_for(case, (duty.department, duty.unit, duty.post))
+        path = cover_schedule.path_at(
+            case, covers.get(case.employee_id, ()), naive_now, base_path=base_path
+        )
+        if cover_schedule.path_in_scope(scope, case.employee_id, path):
+            locations[case.id] = path
+    cases = [case for case, _duty in rows if case.id in locations]
     live_by_date = {operational_date: _live_leaves(db, operational_date=operational_date)}
     by_department: dict[str | None, list[AttendanceCase]] = defaultdict(list)
-    units_by_department: dict[str | None, set[str | None]] = defaultdict(set)
     by_shift: dict[str, list[AttendanceCase]] = defaultdict(list)
-    case_ids: list[int] = []
-    for case, duty in attendance_roster_rows(
-        db, select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
-    ):
-        if _case_in_scope(case, scope, duty):
-            by_department[duty.department].append(case)
-            units_by_department[duty.department].add(duty.unit)
-            by_shift[case.shift_code_snapshot].append(case)
-            case_ids.append(case.id)
-    latest = _latest_evaluations(db, case_ids)
-    adjustments = attendance_correction_service.active_corrections(db, case_ids)
+    for case in cases:
+        by_department[locations[case.id][0]].append(case)
+        by_shift[case.shift_code_snapshot].append(case)
+    latest = _latest_evaluations(db, (case.id for case in cases))
+    adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
     coverage: list[dict[str, Any]] = []
     for department, bucket in sorted(by_department.items(), key=lambda item: item[0] or ""):
         coverage.append(
@@ -1078,7 +1285,7 @@ def get_workforce_analytics(
                     latest=latest,
                     adjustments=adjustments,
                 ),
-                "child_count": len(units_by_department[department]),
+                "child_count": len({locations[case.id][1] for case in bucket}),
             }
         )
     shift_roster = [

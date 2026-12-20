@@ -95,6 +95,25 @@ describe('BottomTabBar', () => {
   })
 
   it.each([
+    ['workforce.duty_cover.manage'],
+    ['friday_duty.view'],
+    ['friday_duty.manage'],
+  ])('keeps Services in the phone dock for %s alone', (capability) => {
+    const caps = new Set([capability])
+    mockUseCapabilities.mockReturnValue({
+      capabilities: caps,
+      has: (cap) => caps.has(cap),
+      isLoading: false,
+    })
+    renderDock()
+
+    const navigation = screen.getByRole('navigation', { name: 'Menu' })
+    const link = within(navigation).getByRole('link', { name: 'Services' })
+    fireEvent.click(link)
+    expect(screen.getByTestId('location')).toHaveTextContent('/services')
+  })
+
+  it.each([
     { caps: [], visible: false },
     { caps: ['uniform.view'], visible: true },
     { caps: ['store.view'], visible: true },

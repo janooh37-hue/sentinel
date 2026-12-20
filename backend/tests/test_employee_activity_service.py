@@ -15,10 +15,17 @@ from app.db.models import (
     Leave,
     LedgerEntry,
     User,
+    UserPermission,
+    UserWorkforceScope,
     Violation,
 )
-from app.db.workforce_models import DutyAssignmentEvent
-from app.services import employee_activity_service, employee_statement_service
+from app.db.workforce_models import DutyAssignmentEvent, DutyCover, DutyCoverEvent
+from app.schemas.employee_activity import EmployeeActivityKind, EmployeeActivityListRead
+from app.services import (
+    duty_cover_activity_service,
+    employee_activity_service,
+    employee_statement_service,
+)
 
 BASE = datetime(2026, 8, 10, 9, 0)
 
@@ -749,3 +756,123 @@ def test_id_changes_in_statement_obey_site_dates_actor_and_cap(
     assert capped is not None
     assert capped.truncated
     assert [item.source_id for item in capped.items] == [3]
+
+
+def test_duty_cover_history_merges_page_totals_without_finishing_early_closures(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _employee(db_session, "G1001")
+    _employee(db_session, "G2002")
+    caller = db_session.get(User, 7)
+    assert caller is not None
+    caller.display_name = "Shift supervisor"
+    db_session.add_all(
+        [
+            UserPermission(user_id=7, capability="workforce.people.view", effect="grant"),
+            UserWorkforceScope(user_id=7, scope_kind="organization", created_by_user_id=7),
+        ]
+    )
+    db_session.flush()
+
+    def at(hours: float) -> datetime:
+        return BASE + timedelta(hours=hours)
+
+    def cover(
+        employee_id: str, start: float, end: float, cancelled: float | None = None
+    ) -> DutyCover:
+        return DutyCover(
+            employee_id=employee_id,
+            mode="replacement",
+            whole_days=False,
+            starts_at=at(start),
+            ends_at=at(end),
+            requested_end_at=at(end),
+            home_department="Security",
+            home_unit="North",
+            home_post="Gate A",
+            to_department="Operations",
+            to_unit="Central",
+            to_post="Gate B",
+            cancelled_at=at(cancelled) if cancelled is not None else None,
+        )
+
+    natural = cover("G1001", -3, 1)
+    returned = cover("G1001", 2, 4)
+    returned.requested_end_at = at(7)
+    cancelled = cover("G1001", 8, 10, cancelled=5)
+    future = cover("G2002", 13, 15)
+    db_session.add_all([natural, returned, cancelled, future])
+    db_session.flush()
+
+    def event(
+        assignment: DutyCover,
+        kind: str,
+        when: float,
+        effective: float,
+        new: float,
+        old: float | None = None,
+    ) -> DutyCoverEvent:
+        return DutyCoverEvent(
+            cover_id=assignment.id,
+            kind=kind,
+            occurred_at=at(when),
+            effective_at=at(effective),
+            old_ends_at=at(old) if old is not None else None,
+            new_ends_at=at(new),
+            actor_user_id=7,
+        )
+
+    db_session.add_all(
+        [
+            event(natural, "created", -3.5, -3, 0),
+            event(natural, "extended", -0.5, 0, 1, 0),
+            event(returned, "created", 1.5, 2, 7),
+            event(returned, "returned", 4, 4, 4, 7),
+            event(cancelled, "created", 4.5, 8, 10),
+            event(cancelled, "cancelled", 5, 5, 8, 10),
+            event(future, "created", 11, 13, 15),
+            _ledger(entry_id=55, employee_id="G1001", created_at=at(4.75)),
+        ]
+    )
+    db_session.commit()
+    monkeypatch.setattr(duty_cover_activity_service, "utcnow", lambda: at(12))
+
+    def page(
+        offset: int, *, kind: EmployeeActivityKind | None = "duty_cover"
+    ) -> EmployeeActivityListRead:
+        return employee_activity_service.list_employee_activity(
+            db_session, owner_user_id=7, employee_id="G1001", kind=kind, offset=offset, limit=2
+        )
+
+    pages = [page(offset) for offset in (0, 2, 4, 6, 8)]
+    assert [result.total for result in pages] == [7] * 5
+    assert not pages[-1].items
+    rows = [item for result in pages for item in result.items]
+    covers = [item.duty_cover for item in rows if item.duty_cover is not None]
+    assert [cover_event.event_kind for cover_event in covers] == [
+        "cancelled",
+        "created",
+        "returned",
+        "created",
+        "finished",
+        "extended",
+        "created",
+    ]
+    assert len({item.source_id for item in rows}) == 7
+    finish = rows[4]
+    assert finish.target_id == natural.id
+    assert finish.actor_name is None
+    assert finish.occurred_at == covers[4].new_ends_at == at(1).replace(tzinfo=UTC)
+    extension = rows[5]
+    assert extension.actor_name == "Shift supervisor"
+    assert covers[5].old_ends_at == at(0).replace(tzinfo=UTC)
+    assert covers[5].new_ends_at == at(1).replace(tzinfo=UTC)
+    assert (covers[5].home_post, covers[5].to_post) == ("Gate A", "Gate B")
+    assert covers[6].new_ends_at == at(0).replace(tzinfo=UTC)
+
+    mixed = page(0, kind=None)
+    assert (mixed.total, [item.kind for item in mixed.items]) == (8, ["duty_cover", "ledger"])
+    all_staff = employee_activity_service.list_employee_activity(
+        db_session, owner_user_id=7, kind="duty_cover", limit=1
+    )
+    assert (all_staff.total, all_staff.items[0].employee_id) == (8, "G2002")

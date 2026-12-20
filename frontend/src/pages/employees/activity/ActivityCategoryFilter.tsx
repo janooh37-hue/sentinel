@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeftRight, Check, FileText, MailIcon, Plane, UserX } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, Check, Clock3, FileText, MailIcon, Plane, UserX } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -13,6 +13,7 @@ const ICONS: Record<StatementCategory, ComponentType<{ className?: string }>> = 
   document: FileText,
   ledger: MailIcon,
   placement: ArrowLeftRight,
+  duty_cover: Clock3,
   id_change: ArrowLeftRight,
 }
 

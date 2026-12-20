@@ -121,7 +121,9 @@ def _coverage_from(db: Session, scope: WorkforceScope) -> date | None:
             ATTENDANCE_DEPARTMENT,
             ATTENDANCE_UNIT,
             ATTENDANCE_POST,
-        ).order_by(AttendanceCase.operational_date)
+        )
+        .where(AttendanceCase.cover_suppressed.is_(False))
+        .order_by(AttendanceCase.operational_date)
     )
     # The date index supplies chronological rows. Stop at the first authorized
     # snapshot; do not load judgments or use the caller's company selection.
@@ -347,7 +349,8 @@ def _current_cases(
     data = _Current()
     if duty_unit is None:
         data.filtered = data.overall
-    prior_case: dict[str, tuple[str | None, bool]] = {}
+    prior_case: dict[str, bool] = {}
+    permanent_units: dict[str, str | None] = {}
     for case, judgment, _ in iter_effective_attendance_rows(
         db, scope=scope, from_date=start, to_date=end
     ):
@@ -365,20 +368,30 @@ def _current_cases(
         # from the disjoint company totals, but de-duplicate strength here.
         prior = prior_case.get(employee_id)
         absent = state == "absent"
-        starts_episode = absent and (prior is None or not prior[1])
+        starts_episode = absent and not prior
         if starts_episode:
             data.overall.discipline.absence_episodes += 1
-        if prior is None or unit != prior[0] or absent != prior[1]:
-            prior_case[employee_id] = unit, absent
+        prior_case[employee_id] = absent
 
-        # Work from all authorized snapshots; a filter must not erase a real transfer.
-        # A filtered row keeps the latest transfer into or out of the selected company.
-        if (
-            prior is not None
-            and unit != prior[0]
-            and (duty_unit is None or _selected(unit, duty_unit) or _selected(prior[0], duty_unit))
-        ):
-            data.transfers[employee_id] = {"from_unit": prior[0], "to_unit": unit, "on_date": day}
+        # A receiving shift is credited to its effective company, but it is
+        # not evidence of a permanent transfer into or out of that company.
+        if case.duty_cover_id is None:
+            old_unit = permanent_units.get(employee_id)
+            if (
+                employee_id in permanent_units
+                and unit != old_unit
+                and (
+                    duty_unit is None
+                    or _selected(unit, duty_unit)
+                    or _selected(old_unit, duty_unit)
+                )
+            ):
+                data.transfers[employee_id] = {
+                    "from_unit": old_unit,
+                    "to_unit": unit,
+                    "on_date": day,
+                }
+            permanent_units[employee_id] = unit
 
         if not _selected(unit, duty_unit):
             continue

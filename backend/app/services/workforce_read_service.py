@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_left, bisect_right
+from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import ColumnElement, Select, and_, null, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from app.api.errors import NotFoundError, ValidationFailedError
+from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import OfficeHolidayName
 from app.core import clock, leave_lifecycle
 from app.core.attendance_verdict import (
@@ -43,6 +44,7 @@ from app.db.workforce_models import (
     AttendancePunchProfile,
     AttendanceSyncState,
     DutyAssignmentEvent,
+    DutyCover,
     WorkAttendancePolicy,
     WorkCrew,
     WorkCrewMembership,
@@ -64,6 +66,7 @@ from app.services import (
     workforce_leave,
     workforce_schedule_service,
 )
+from app.services import workforce_cover_schedule as cover_schedule
 from app.services.attendance_roster_query import (
     ATTENDANCE_DEPARTMENT,
     ATTENDANCE_POST,
@@ -105,6 +108,8 @@ class _RegisterCase(NamedTuple):
     duty_post_snapshot: str | None
     employee_status_snapshot: str
     evaluation_id: int | None
+    duty_cover_id: int | None
+    shift_override_id: int | None
     presence_state: str | None
     reason_code: str | None
     recorded_absence_verifiable: bool | None
@@ -234,6 +239,42 @@ def _case_allowed(
     )
 
 
+def _cover_rows_for_cases(db: Session, cases: Sequence[_CaseWindow]) -> cover_schedule.CoverIndex:
+    if not cases:
+        return {}
+    return cover_schedule.covers_between(
+        db,
+        starts_at=min(case.scheduled_start_at for case in cases),
+        ends_at=max(case.scheduled_end_at for case in cases),
+    )
+
+
+def _cover_base_path(
+    case: _CaseWindow, duty: AttendanceDuty | None
+) -> cover_schedule.DutyPath | None:
+    if duty is None:
+        return None
+    return cover_schedule.base_path_for(case, (duty.department, duty.unit, duty.post))
+
+
+def _segments_payload(
+    case: _CaseWindow,
+    scope: WorkforceScope,
+    covers: Sequence[DutyCover],
+    effective: dict[str, Any] | None,
+    *,
+    base_path: cover_schedule.DutyPath | None = None,
+) -> list[dict[str, object]]:
+    if not cover_schedule.affected_case(case, covers):
+        return []
+    return cover_schedule.segment_payload(
+        cover_schedule.visible_segments(case, scope, covers, base_path=base_path),
+        presence_state=effective["presence_state"] if effective else None,
+        first_in_at=effective["first_in_at"] if effective else None,
+        final_out_at=effective["final_out_at"] if effective else None,
+    )
+
+
 def _employee_row(db: Session, employee_id: str) -> Employee | None:
     return db.get(Employee, employee_id)
 
@@ -253,15 +294,23 @@ def _person_fields(
     case: _CaseWindow,
     employees: dict[str, Employee],
     duty: AttendanceDuty | None = None,
+    *,
+    path: cover_schedule.DutyPath | None = None,
 ) -> dict[str, Any]:
     employee = employees.get(case.employee_id)
+    if path is None:
+        path = cover_schedule.base_path_for(
+            case,
+            (duty.department, duty.unit, duty.post) if duty is not None else None,
+        )
+    department, duty_unit, duty_post = path
     return {
         "employee_id": case.employee_id,
         "name_en": employee.name_en if employee else "",
         "name_ar": employee.name_ar if employee else None,
-        "department": duty.department if duty is not None else case.department_snapshot,
-        "duty_unit": duty.unit if duty is not None else case.duty_unit_snapshot,
-        "duty_post": duty.post if duty is not None else case.duty_post_snapshot,
+        "department": department,
+        "duty_unit": duty_unit,
+        "duty_post": duty_post,
         "crew_code": case.crew_code_snapshot,
         "shift_code": case.shift_code_snapshot,
         "holiday_name": case_holiday_name(db, case),
@@ -273,39 +322,141 @@ def _person_fields(
 def list_roster(
     db: Session, *, scope: WorkforceScope, operational_date: date
 ) -> list[dict[str, Any]]:
-    rows = [
-        (case, duty)
-        for case, duty in attendance_roster_rows(
+    all_rows = list(
+        attendance_roster_rows(
             db, select(AttendanceCase).where(AttendanceCase.operational_date == operational_date)
         )
-        if _case_allowed(case, scope, duty)
-    ]
-    cases = [case for case, _ in rows]
+    )
+    candidates = [case for case, _duty in all_rows]
+    duties = {case.id: duty for case, duty in all_rows}
+    day_start = cover_schedule.day_start(operational_date)
+    covers = cover_schedule.covers_between(
+        db,
+        starts_at=day_start,
+        ends_at=max(
+            day_start + timedelta(days=1),
+            max((case.scheduled_end_at for case in candidates), default=day_start),
+        ),
+    )
+    placements: dict[int, tuple[cover_schedule.DutyPath, bool]] = {}
+    for case in candidates:
+        if case.cover_suppressed:
+            continue
+        employee_covers = covers.get(case.employee_id, ())
+        base_path = _cover_base_path(case, duties.get(case.id))
+        path = cover_schedule.attendance_path(case, scope, employee_covers, base_path=base_path)
+        if path is not None:
+            placements[case.id] = path, False
+            continue
+        for cover in employee_covers:
+            if (
+                cover.id == case.duty_cover_id
+                or (
+                    cover.mode == "partial"
+                    and cover_schedule.replacement_shift_window(
+                        cover, case.scheduled_start_at, case.scheduled_end_at
+                    )
+                    is not None
+                )
+            ) and cover_schedule.path_in_scope(
+                scope, case.employee_id, cover_schedule.home_path(cover)
+            ):
+                placements[case.id] = cover_schedule.receiving_path(cover), True
+                break
+    cases = [case for case in candidates if case.id in placements]
+    represented = {case.employee_id for case in cases}
+    resting: dict[str, tuple[AttendanceCase, cover_schedule.DutyPath]] = {}
+    for case in candidates:
+        if (
+            not case.cover_suppressed
+            or case.duty_cover_id is not None
+            or case.employee_id in represented
+        ):
+            continue
+        for cover in covers.get(case.employee_id, ()):
+            if (
+                cover.mode == "replacement"
+                and cover_schedule.replacement_suppresses_home(
+                    cover, case.scheduled_start_at, case.scheduled_end_at, receiving_windows=()
+                )
+                and cover_schedule.path_in_scope(
+                    scope, case.employee_id, cover_schedule.home_path(cover)
+                )
+                and not cover_schedule.path_in_scope(
+                    scope, case.employee_id, cover_schedule.receiving_path(cover)
+                )
+            ):
+                resting.setdefault(case.employee_id, (case, cover_schedule.receiving_path(cover)))
+                break
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
-    employees = _employees_for_cases(db, cases)
+    employees = _employees_for_cases(db, [*cases, *(case for case, _ in resting.values())])
     policies = _policies_for_cases(db, cases)
     sources = _absence_sources(db, cases, latest, adjustments)
     result: list[dict[str, Any]] = []
     now = clock.utcnow()
-    for case, duty in rows:
-        effective = effective_evaluation_values(
-            db,
-            latest.get(case.id),
-            adjustments.get(case.id),
-            case=case,
-            now=now,
-            policy=policies[case.id],
-            source=sources.get(case.employee_id),
+    for case in cases:
+        path, outgoing = placements[case.id]
+        duty = duties.get(case.id)
+        base_path = _cover_base_path(case, duty)
+        effective = (
+            None
+            if outgoing
+            else effective_evaluation_values(
+                db,
+                latest.get(case.id),
+                adjustments.get(case.id),
+                case=case,
+                now=now,
+                policy=policies[case.id],
+                source=sources.get(case.employee_id),
+            )
+        )
+        parts = (
+            cover_schedule.segment_payload(
+                list(
+                    cover_schedule.duty_segments(
+                        case, covers.get(case.employee_id, ()), base_path=base_path
+                    )
+                ),
+                presence_state=None,
+                first_in_at=None,
+                final_out_at=None,
+            )
+            if outgoing
+            else _segments_payload(
+                case,
+                scope,
+                covers.get(case.employee_id, ()),
+                effective,
+                base_path=base_path,
+            )
         )
         result.append(
             {
-                **_person_fields(db, case, employees, duty),
+                **_person_fields(db, case, employees, duty, path=path),
+                "duty_segments": parts,
+                "cover_outgoing": outgoing,
                 "presence_state": effective["presence_state"] if effective else None,
                 "reason_code": effective["reason_code"] if effective else None,
             }
         )
-    return sorted(result, key=lambda row: (row["scheduled_start_at"], row["employee_id"]))
+    # On a receiving rest day there is no attendance case to publish. The
+    # home roster still shows the outgoing assignment, without invented hours.
+    result.extend(
+        {
+            **_person_fields(db, case, employees, path=path),
+            "crew_code": None,
+            "shift_code": None,
+            "scheduled_start_at": None,
+            "scheduled_end_at": None,
+            "cover_outgoing": True,
+        }
+        for case, path in resting.values()
+    )
+    return sorted(
+        result, key=lambda row: (row["scheduled_start_at"] or datetime.max, row["employee_id"])
+    )
 
 
 def list_exceptions(
@@ -316,14 +467,21 @@ def list_exceptions(
     presence: str | None = None,
     exception: str | None = None,
 ) -> list[dict[str, Any]]:
-    query = select(AttendanceCase)
+    query = select(AttendanceCase).where(AttendanceCase.cover_suppressed.is_(False))
     if operational_date is not None:
         query = query.where(AttendanceCase.operational_date == operational_date)
-    rows = [
-        (case, duty)
-        for case, duty in attendance_roster_rows(db, query)
-        if _case_allowed(case, scope, duty)
-    ]
+    all_rows = list(attendance_roster_rows(db, query))
+    covers = _cover_rows_for_cases(db, [case for case, _ in all_rows])
+    rows: list[tuple[AttendanceCase, AttendanceDuty]] = []
+    paths: dict[int, cover_schedule.DutyPath] = {}
+    for case, duty in all_rows:
+        base_path = _cover_base_path(case, duty)
+        path = cover_schedule.attendance_path(
+            case, scope, covers.get(case.employee_id, ()), base_path=base_path
+        )
+        if path is not None:
+            rows.append((case, duty))
+            paths[case.id] = path
     cases = [case for case, _ in rows]
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
@@ -334,6 +492,7 @@ def list_exceptions(
     now = clock.utcnow()
     for case, duty in rows:
         adjustment = adjustments.get(case.id)
+        base_path = _cover_base_path(case, duty)
         effective = effective_evaluation_values(
             db,
             latest.get(case.id),
@@ -372,7 +531,14 @@ def list_exceptions(
             continue
         result.append(
             {
-                **_person_fields(db, case, employees, duty),
+                **_person_fields(db, case, employees, duty, path=paths[case.id]),
+                "duty_segments": _segments_payload(
+                    case,
+                    scope,
+                    covers.get(case.employee_id, ()),
+                    effective,
+                    base_path=base_path,
+                ),
                 "case_id": case.id,
                 "presence_state": effective["presence_state"],
                 "reason_code": effective["reason_code"],
@@ -469,21 +635,38 @@ def _verified_people(db: Session, employee_ids: set[str]) -> dict[str, Attendanc
     return {row.employee_id: row for row in rows if row.employee_id is not None}
 
 
-def _occurrence_shift_ids(db: Session, cases: Sequence[_CaseWindow]) -> dict[int, int]:
+def _case_shift_ids(
+    db: Session, cases: Sequence[_CaseWindow]
+) -> dict[tuple[int | None, int | None], int]:
     occurrences = {
         case.shift_occurrence_id for case in cases if case.shift_occurrence_id is not None
     }
-    if not occurrences:
-        return {}
-    return dict(
-        db.execute(
-            select(WorkShiftOccurrence.id, WorkShiftOccurrence.shift_definition_id).where(
-                WorkShiftOccurrence.id.in_(occurrences)
-            )
+    overrides = {case.shift_override_id for case in cases if case.shift_override_id is not None}
+    result: dict[tuple[int | None, int | None], int] = {}
+    if occurrences:
+        result.update(
+            {
+                (source, None): shift
+                for source, shift in db.execute(
+                    select(WorkShiftOccurrence.id, WorkShiftOccurrence.shift_definition_id).where(
+                        WorkShiftOccurrence.id.in_(occurrences)
+                    )
+                )
+            }
         )
-        .tuples()
-        .all()
-    )
+    if overrides:
+        result.update(
+            {
+                (None, source): shift
+                for source, shift in db.execute(
+                    select(WorkShiftOverride.id, WorkShiftOverride.shift_definition_id).where(
+                        WorkShiftOverride.id.in_(overrides)
+                    )
+                )
+                if shift is not None
+            }
+        )
+    return result
 
 
 def _policy_candidates(
@@ -542,8 +725,8 @@ def _policy_on(
 def _case_policy_lookup(
     db: Session, cases: Sequence[_CaseWindow], earliest: date, latest: date
 ) -> Callable[[_CaseWindow], WorkAttendancePolicy | None]:
-    occurrence_shifts = _occurrence_shift_ids(db, cases)
-    shift_ids = set(occurrence_shifts.values())
+    shifts = _case_shift_ids(db, cases)
+    shift_ids = set(shifts.values())
     friday_shift = office_shift = None
     if any(case.shift_code_snapshot == SHIFT_FRIDAY_DUTY for case in cases):
         for code, shift_id in db.execute(
@@ -561,11 +744,7 @@ def _case_policy_lookup(
     def for_case(case: _CaseWindow) -> WorkAttendancePolicy | None:
         if case.shift_code_snapshot == SHIFT_FRIDAY_DUTY:
             return _policy_on(policies, case.operational_date, friday_shift, office_shift)
-        shift_id = (
-            occurrence_shifts.get(case.shift_occurrence_id)
-            if case.shift_occurrence_id is not None
-            else None
-        )
+        shift_id = shifts.get((case.shift_occurrence_id, case.shift_override_id))
         return _policy_on(policies, case.operational_date, shift_id)
 
     return for_case
@@ -622,6 +801,7 @@ def _previous_case_ends(db: Session, cases: Sequence[_CaseWindow]) -> dict[int, 
         select(AttendanceCase.employee_id, AttendanceCase.scheduled_end_at)
         .where(
             AttendanceCase.employee_id.in_({case.employee_id for case in cases}),
+            AttendanceCase.cover_suppressed.is_(False),
             AttendanceCase.scheduled_start_at < ceiling,
             AttendanceCase.scheduled_end_at.between(floor, ceiling),
         )
@@ -827,6 +1007,8 @@ def _compact_register_cases(
         post,
         employee_status,
         evaluation,
+        cover_id,
+        override_id,
         state,
         reason,
         recorded_absence_verifiable,
@@ -852,6 +1034,8 @@ def _compact_register_cases(
             post,
             employee_status,
             evaluation,
+            cover_id,
+            override_id,
             state,
             reason,
             recorded_absence_verifiable,
@@ -879,6 +1063,7 @@ def _register_cases(
     duty_unit: str | None,
     include_day_fields: bool,
     totals_only: bool = False,
+    covers: cover_schedule.CoverIndex,
 ) -> list[_RegisterCase]:
     unrestricted = (
         scope.is_organization
@@ -913,6 +1098,8 @@ def _register_cases(
             null() if omit_hierarchy else ATTENDANCE_POST,
             AttendanceCase.employee_status_snapshot,
             AttendanceEvaluation.id,
+            AttendanceCase.duty_cover_id,
+            AttendanceCase.shift_override_id,
             AttendanceEvaluation.presence_state,
             AttendanceEvaluation.reason_code,
             and_(
@@ -927,6 +1114,7 @@ def _register_cases(
         .select_from(AttendanceCase)
         .outerjoin(AttendanceEvaluation, AttendanceEvaluation.id == latest_id)
         .where(AttendanceCase.operational_date.between(from_date, to_date))
+        .where(AttendanceCase.cover_suppressed.is_(False))
         .order_by(AttendanceCase.operational_date)
     )
     query = eligible_attendance_cases(query)
@@ -968,6 +1156,10 @@ def _register_cases(
     allowed: dict[tuple[str, str | None, str | None, str | None], bool] = {}
     visible_cases: list[_RegisterCase] = []
     for case in cases:
+        if include_day_fields and (employee_covers := covers.get(case.employee_id)):
+            if cover_schedule.attendance_path(case, scope, employee_covers) is not None:
+                visible_cases.append(case)
+            continue
         key = (
             case.employee_id,
             case.department_snapshot,
@@ -976,7 +1168,9 @@ def _register_cases(
         )
         visible = allowed.get(key)
         if visible is None:
-            visible = allowed[key] = _case_allowed(case, scope)
+            visible = allowed[key] = cover_schedule.path_in_scope(
+                scope, case.employee_id, cover_schedule.case_path(case)
+            )
         if visible:
             visible_cases.append(case)
     return visible_cases
@@ -1074,12 +1268,15 @@ def _register_timings(
     db: Session, cases: list[_RegisterCase], start: date, end: date
 ) -> tuple[list[_RegisterTiming], list[tuple[datetime, datetime]]]:
     policy_for = _case_policy_lookup(db, cases, start, end)
-    by_slot: dict[tuple[int | None, str, date, datetime, datetime], _RegisterTiming] = {}
+    by_slot: dict[
+        tuple[int | None, int | None, str, date, datetime, datetime], _RegisterTiming
+    ] = {}
     by_case: list[_RegisterTiming] = []
     windows: list[tuple[datetime, datetime]] = []
     for case in cases:
         slot = (
             case.shift_occurrence_id,
+            case.shift_override_id,
             case.shift_code_snapshot,
             case.operational_date,
             case.scheduled_start_at,
@@ -1138,6 +1335,8 @@ def _project_register(
     *,
     start: date,
     end: date,
+    scope: WorkforceScope,
+    covers: cover_schedule.CoverIndex,
     include_day_fields: bool,
 ) -> Iterator[EffectiveAttendanceRow]:
     if not cases:
@@ -1253,7 +1452,7 @@ def _project_register(
                 corrected,
             )
 
-        day_fields = None
+        day_fields: dict[str, Any] | None = None
         if now is not None:
             if not corrected and status == "absent":
                 override = automatic_absence_override(
@@ -1300,6 +1499,21 @@ def _project_register(
                 "absence_due_at": absence_due,
                 "absence_verifiable": verifiable,
             }
+            employee_covers = covers.get(case.employee_id, ())
+            if cover_schedule.affected_case(case, employee_covers):
+                segments = cover_schedule.visible_segments(case, scope, employee_covers)
+                department, unit, post = segments[0].path
+                day_fields.update(
+                    department=department,
+                    duty_unit=unit,
+                    duty_post=post,
+                    duty_segments=cover_schedule.segment_payload(
+                        segments,
+                        presence_state=status,
+                        first_in_at=first_in,
+                        final_out_at=final_out,
+                    ),
+                )
         yield case, judgment, day_fields
 
 
@@ -1360,6 +1574,16 @@ def _iter_register_rows(
     while start <= to_date:
         # Bound memory and the punch time span, even for a year-over-year read.
         end = start + timedelta(days=min(27, (to_date - start).days))
+        covers = (
+            cover_schedule.covers_between(
+                db,
+                starts_at=cover_schedule.day_start(start),
+                ends_at=cover_schedule.day_start(end + timedelta(days=2)),
+                mode="partial",
+            )
+            if include_day_fields
+            else {}
+        )
         cases = _register_cases(
             db,
             scope=scope,
@@ -1368,10 +1592,17 @@ def _iter_register_rows(
             shift_code=shift_code,
             duty_unit=duty_unit,
             include_day_fields=include_day_fields,
+            covers=covers,
             totals_only=totals_only,
         )
         yield from _project_register(
-            db, cases, start=start, end=end, include_day_fields=include_day_fields
+            db,
+            cases,
+            start=start,
+            end=end,
+            scope=scope,
+            covers=covers,
+            include_day_fields=include_day_fields,
         )
         if end == to_date:
             break
@@ -1442,6 +1673,7 @@ def list_attendance_punches(
         .where(
             AttendanceProviderPerson.mapping_state == "verified",
             AttendanceProviderPerson.active.is_(True),
+            or_(AttendanceCase.id.is_(None), AttendanceCase.cover_suppressed.is_(False)),
             or_(
                 AttendanceCase.operational_date == operational_date,
                 and_(
@@ -1465,13 +1697,17 @@ def list_attendance_punches(
                 and_(AttendancePunch.occurred_at == occurred_at, AttendancePunch.id < punch_id),
             )
         )
+    covers = cover_schedule.covers_between(
+        db, starts_at=window_start, ends_at=window_start + timedelta(days=2), mode="partial"
+    )
     result: list[dict[str, Any]] = []
     # Apply the shared scope predicate before counting rows toward the page.
     # Streaming keeps a narrow-scope request from loading the whole day's log.
     with db.execute(query).yield_per(200) as rows:
         for punch, employee, case in rows:
             if case is not None:
-                if not _case_allowed(case, scope):
+                path = cover_schedule.attendance_path(case, scope, covers.get(case.employee_id, ()))
+                if path is None:
                     continue
             elif not scope_allows(
                 scope,
@@ -1481,6 +1717,8 @@ def list_attendance_punches(
                 duty_post=employee.duty_post,
             ):
                 continue
+            else:
+                path = employee.department, employee.duty_unit, employee.duty_post
             result.append(
                 {
                     "punch_id": punch.id,
@@ -1488,12 +1726,8 @@ def list_attendance_punches(
                     "employee_id": employee.id,
                     "name_en": employee.name_en,
                     "name_ar": employee.name_ar,
-                    "department": case.department_snapshot
-                    if case is not None
-                    else employee.department,
-                    "duty_post": case.duty_post_snapshot
-                    if case is not None
-                    else employee.duty_post,
+                    "department": path[0],
+                    "duty_post": path[2],
                     "device": punch.device_name,
                     "direction": punch.direction,
                     "case_id": case.id if case is not None else None,
@@ -1508,6 +1742,83 @@ def list_attendance_punches(
 MAX_ATTENDANCE_RANGE_DAYS = 92
 
 
+def _attendance_employee(
+    db: Session, scope: WorkforceScope, employee_id: str
+) -> tuple[Employee, bool]:
+    employee = _employee_row(db, employee_id)
+    if employee is None:
+        raise NotFoundError("WORKFORCE_EMPLOYEE_NOT_FOUND", "Employee was not found.")
+    return employee, cover_schedule.path_in_scope(
+        scope, employee_id, (employee.department, employee.duty_unit, employee.duty_post)
+    )
+
+
+def _attendance_window(
+    db: Session,
+    scope: WorkforceScope,
+    employee_id: str,
+    home_access: bool,
+    from_date: date,
+    to_date: date,
+) -> tuple[list[AttendanceCase], dict[int, AttendanceDuty], Sequence[DutyCover]]:
+    rows = attendance_roster_rows(
+        db,
+        select(AttendanceCase)
+        .where(
+            AttendanceCase.employee_id == employee_id,
+            AttendanceCase.cover_suppressed.is_(False),
+            AttendanceCase.operational_date.between(from_date, to_date),
+        )
+        .order_by(AttendanceCase.operational_date, AttendanceCase.scheduled_start_at),
+    )
+    covers = cover_schedule.covers_between(
+        db,
+        employee_id=employee_id,
+        starts_at=cover_schedule.day_start(from_date),
+        ends_at=cover_schedule.day_start(to_date + timedelta(days=2))
+        if (date.max - to_date).days >= 2
+        else None,
+        mode="partial",
+    ).get(employee_id, ())
+    cases: list[AttendanceCase] = []
+    duties: dict[int, AttendanceDuty] = {}
+    for case, duty in rows:
+        base_path = _cover_base_path(case, duty)
+        if (
+            not (home_access or cover_schedule.affected_case(case, covers))
+            or cover_schedule.attendance_path(case, scope, covers, base_path=base_path) is None
+        ):
+            continue
+        cases.append(case)
+        duties[case.id] = duty
+    if not home_access and not cases:
+        raise AppError(
+            "FORBIDDEN", "The employee is outside the assigned workforce scope.", http_status=403
+        )
+    return cases, duties, covers
+
+
+def employee_for_attendance_print(
+    db: Session, *, scope: WorkforceScope, employee_id: str, from_date: date | None, to_date: date
+) -> Employee:
+    """The print setup reads a calendar month at a time. Require access to every requested chunk."""
+    employee, home_access = _attendance_employee(db, scope, employee_id)
+    if home_access:
+        return employee
+    if from_date is None:
+        raise AppError(
+            "FORBIDDEN", "A receiving post needs a bounded attendance period.", http_status=403
+        )
+    start = from_date
+    while start <= to_date:
+        end = min(to_date, start.replace(day=monthrange(start.year, start.month)[1]))
+        _attendance_window(db, scope, employee_id, home_access, start, end)
+        if end == to_date:
+            break
+        start = end + timedelta(days=1)
+    return employee
+
+
 def employee_attendance_range(
     db: Session,
     *,
@@ -1517,7 +1828,7 @@ def employee_attendance_range(
     to_date: date,
 ) -> dict[str, Any]:
     """One employee's attendance days, each with its own punch list."""
-    employee_in_scope(db, scope=scope, employee_id=employee_id)
+    _, home_access = _attendance_employee(db, scope, employee_id)
     if to_date < from_date:
         raise ValidationFailedError(
             "ATTENDANCE_RANGE_INVALID", "The attendance window ends before it starts."
@@ -1527,20 +1838,9 @@ def employee_attendance_range(
             "ATTENDANCE_RANGE_TOO_WIDE",
             f"The attendance window may not exceed {MAX_ATTENDANCE_RANGE_DAYS} days.",
         )
-
-    cases = [
-        case
-        for case, duty in attendance_roster_rows(
-            db,
-            select(AttendanceCase)
-            .where(
-                AttendanceCase.employee_id == employee_id,
-                AttendanceCase.operational_date.between(from_date, to_date),
-            )
-            .order_by(AttendanceCase.operational_date, AttendanceCase.scheduled_start_at),
-        )
-        if _case_allowed(case, scope, duty)
-    ]
+    cases, duties, covers = _attendance_window(
+        db, scope, employee_id, home_access, from_date, to_date
+    )
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     effective_by_case = {
@@ -1624,6 +1924,7 @@ def employee_attendance_range(
             for punch, _assignment_case_id in case_punch_rows
         ]
         final_out = effective["final_out_at"] if effective else None
+        base_path = _cover_base_path(case, duties.get(case.id))
         days.append(
             {
                 "operational_date": case.operational_date,
@@ -1660,6 +1961,9 @@ def employee_attendance_range(
                 if not corrected and reason == PUNCH_ON_DAY_OFF
                 else _judgment_due_at(case, policy),
                 "punches": punches,
+                "duty_segments": _segments_payload(
+                    case, scope, covers, effective, base_path=base_path
+                ),
             }
         )
     habits = [
@@ -1670,7 +1974,7 @@ def employee_attendance_range(
             "departure_typical_offset": profile.departure_typical_offset,
             "suggested_shift_code": profile.suggested_shift_code,
         }
-        for profile in profile_rows
+        for profile in (profile_rows if home_access else ())
         if profile.shift_code not in NON_ATTENDANCE_SHIFT_CODES
     ]
     return {
@@ -1868,11 +2172,13 @@ def get_attendance_case_snapshot(
     db: Session, *, scope: WorkforceScope, case_id: int
 ) -> AttendanceCaseSnapshot:
     case = db.get(AttendanceCase, case_id)
-    if case is None:
+    if case is None or case.cover_suppressed:
         raise NotFoundError("ATTENDANCE_CASE_NOT_FOUND", "Attendance case was not found.")
-    if not _case_allowed(case, scope, attendance_case_duty(db, case)):
-        from app.api.errors import AppError
-
+    duty = attendance_case_duty(db, case)
+    covers = cover_schedule.case_covers(db, case) if case.duty_cover_id is None else ()
+    base_path = _cover_base_path(case, duty)
+    path = cover_schedule.attendance_path(case, scope, covers, base_path=base_path)
+    if path is None:
         raise AppError("FORBIDDEN", "Attendance case is outside workforce scope.", http_status=403)
     evaluations = list(
         db.scalars(
@@ -1911,9 +2217,10 @@ def get_attendance_case_snapshot(
         "scheduled_start_at": case.scheduled_start_at,
         "scheduled_end_at": case.scheduled_end_at,
         "early_exit_grace_minutes": policy.early_exit_grace_minutes if policy else None,
-        "department_snapshot": case.department_snapshot,
-        "duty_unit_snapshot": case.duty_unit_snapshot,
-        "duty_post_snapshot": case.duty_post_snapshot,
+        "department_snapshot": path[0],
+        "duty_unit_snapshot": path[1],
+        "duty_post_snapshot": path[2],
+        "duty_segments": _segments_payload(case, scope, covers, effective, base_path=base_path),
         "crew_code_snapshot": case.crew_code_snapshot,
         "crew_name_snapshot": case.crew_name_snapshot,
         "shift_code_snapshot": case.shift_code_snapshot,

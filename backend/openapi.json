@@ -3047,6 +3047,7 @@
                     "violation",
                     "ledger",
                     "duty_location",
+                    "duty_cover",
                     "status",
                     "id_change",
                     "employee_added"
@@ -29718,6 +29719,707 @@
         }
       }
     },
+    "/api/v1/duty/covers": {
+      "get": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "List Covers",
+        "operationId": "list_covers_api_v1_duty_covers_get",
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Employee Id"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "ended"
+              ],
+              "type": "string",
+              "default": "open",
+              "title": "State"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DutyCoverRead"
+                  },
+                  "title": "Response List Covers Api V1 Duty Covers Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Create Cover",
+        "operationId": "create_cover_api_v1_duty_covers_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DutyCoverCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DutyCoverBatchRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/manageable": {
+      "get": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Manageable Cover Employees",
+        "operationId": "manageable_cover_employees_api_v1_duty_covers_manageable_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DutyCoverEmployeeRead"
+                  },
+                  "title": "Response Manageable Cover Employees Api V1 Duty Covers Manageable Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/manageable/{employee_id}": {
+      "get": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Manageable Cover Employee",
+        "operationId": "manageable_cover_employee_api_v1_duty_covers_manageable__employee_id__get",
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Employee Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DutyCoverEmployeeRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/{cover_id}/events": {
+      "get": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "List Cover Events",
+        "description": "Oldest first, including the automatic finish; 404 when the caller cannot see the cover.",
+        "operationId": "list_cover_events_api_v1_duty_covers__cover_id__events_get",
+        "parameters": [
+          {
+            "name": "cover_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cover Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DutyCoverEventRead"
+                  },
+                  "title": "Response List Cover Events Api V1 Duty Covers  Cover Id  Events Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/destination-posts": {
+      "get": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Cover Destination Posts",
+        "operationId": "cover_destination_posts_api_v1_duty_covers_destination_posts_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "title": "Response Cover Destination Posts Api V1 Duty Covers Destination Posts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/crews": {
+      "get": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Cover Crews",
+        "operationId": "cover_crews_api_v1_duty_covers_crews_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DutyCoverCrewRead"
+                  },
+                  "title": "Response Cover Crews Api V1 Duty Covers Crews Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/{cover_id}/extend": {
+      "post": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Extend Cover",
+        "operationId": "extend_cover_api_v1_duty_covers__cover_id__extend_post",
+        "parameters": [
+          {
+            "name": "cover_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cover Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DutyCoverExtend"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DutyCoverRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/{cover_id}/return": {
+      "post": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Return Cover",
+        "operationId": "return_cover_api_v1_duty_covers__cover_id__return_post",
+        "parameters": [
+          {
+            "name": "cover_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cover Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DutyCoverRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/{cover_id}/cancel": {
+      "post": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Cancel Cover",
+        "operationId": "cancel_cover_api_v1_duty_covers__cover_id__cancel_post",
+        "parameters": [
+          {
+            "name": "cover_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cover Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DutyCoverRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duty/covers/{cover_id}/letter": {
+      "post": {
+        "tags": [
+          "duty"
+        ],
+        "summary": "Issue Cover Letter",
+        "operationId": "issue_cover_letter_api_v1_duty_covers__cover_id__letter_post",
+        "parameters": [
+          {
+            "name": "cover_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cover Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DutyCoverLetterRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DutyTransferResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scan-inbox": {
       "get": {
         "tags": [
@@ -51162,6 +51864,7 @@
               "ledger",
               "absence",
               "duty_location",
+              "duty_cover",
               "status"
             ],
             "title": "Kind"
@@ -51268,6 +51971,16 @@
               }
             ],
             "title": "Reason"
+          },
+          "duty_cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DutyCoverActivityRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "from_status": {
             "anyOf": [
@@ -51393,6 +52106,7 @@
               "ledger",
               "absence",
               "duty_location",
+              "duty_cover",
               "status",
               "id_change"
             ],
@@ -51761,6 +52475,16 @@
             ],
             "title": "Reason"
           },
+          "duty_cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DutyCoverActivityRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "from_status": {
             "anyOf": [
               {
@@ -51909,6 +52633,7 @@
           "to_unit",
           "to_post",
           "reason",
+          "duty_cover",
           "from_status",
           "to_status",
           "effective_date",
@@ -59028,6 +59753,13 @@
             "type": "string",
             "title": "Organization Snapshot State"
           },
+          "duty_segments": {
+            "items": {
+              "$ref": "#/components/schemas/DutySegmentRead"
+            },
+            "type": "array",
+            "title": "Duty Segments"
+          },
           "punches": {
             "items": {
               "$ref": "#/components/schemas/AttendanceCasePunchRead"
@@ -59223,6 +59955,18 @@
               }
             ],
             "title": "Scheduled End At"
+          },
+          "duty_segments": {
+            "items": {
+              "$ref": "#/components/schemas/DutySegmentRead"
+            },
+            "type": "array",
+            "title": "Duty Segments"
+          },
+          "cover_outgoing": {
+            "type": "boolean",
+            "title": "Cover Outgoing",
+            "default": false
           },
           "case_id": {
             "type": "integer",
@@ -59660,6 +60404,18 @@
               }
             ],
             "title": "Scheduled End At"
+          },
+          "duty_segments": {
+            "items": {
+              "$ref": "#/components/schemas/DutySegmentRead"
+            },
+            "type": "array",
+            "title": "Duty Segments"
+          },
+          "cover_outgoing": {
+            "type": "boolean",
+            "title": "Cover Outgoing",
+            "default": false
           },
           "case_id": {
             "type": "integer",
@@ -68263,6 +69019,831 @@
         ],
         "title": "DutyAssignmentEventRead"
       },
+      "DutyCoverActivityRead": {
+        "properties": {
+          "event_kind": {
+            "type": "string",
+            "enum": [
+              "created",
+              "extended",
+              "returned",
+              "cancelled",
+              "finished"
+            ],
+            "title": "Event Kind"
+          },
+          "home_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Department"
+          },
+          "home_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Unit"
+          },
+          "home_post": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Post"
+          },
+          "to_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Department"
+          },
+          "to_unit": {
+            "type": "string",
+            "title": "To Unit"
+          },
+          "to_post": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Post"
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Effective At"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "old_ends_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Ends At"
+          },
+          "new_ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "New Ends At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_kind",
+          "to_unit",
+          "effective_at",
+          "starts_at",
+          "new_ends_at"
+        ],
+        "title": "DutyCoverActivityRead",
+        "description": "The cover's two postings and the dates recorded at this lifecycle event."
+      },
+      "DutyCoverBatchRead": {
+        "properties": {
+          "covers": {
+            "items": {
+              "$ref": "#/components/schemas/DutyCoverRead"
+            },
+            "type": "array",
+            "title": "Covers"
+          },
+          "letter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DutyTransferResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "covers",
+          "letter"
+        ],
+        "title": "DutyCoverBatchRead"
+      },
+      "DutyCoverCreate": {
+        "properties": {
+          "to_department": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Department"
+          },
+          "to_unit": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "To Unit"
+          },
+          "to_post": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Post"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DutyCoverItem"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items"
+          },
+          "letter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DutyCoverLetterRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "to_unit",
+          "items"
+        ],
+        "title": "DutyCoverCreate",
+        "description": "Assign one or more employees to the same receiving location together.\n\nEvery item is saved, or none is. ``letter`` issues one General Book whose\ntable lists the items in request order."
+      },
+      "DutyCoverCrewRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name_en",
+          "name_ar"
+        ],
+        "title": "DutyCoverCrewRead"
+      },
+      "DutyCoverEmployeeRead": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "home_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Department"
+          },
+          "home_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Unit"
+          },
+          "home_post": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Post"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "name_en",
+          "name_ar",
+          "home_department",
+          "home_unit",
+          "home_post"
+        ],
+        "title": "DutyCoverEmployeeRead"
+      },
+      "DutyCoverEventRead": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "created",
+              "extended",
+              "returned",
+              "cancelled",
+              "finished"
+            ],
+            "title": "Kind"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Effective At"
+          },
+          "old_ends_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Ends At"
+          },
+          "new_ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "New Ends At"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name",
+            "description": "Null for the automatic finish or an unknown user."
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "occurred_at",
+          "effective_at",
+          "old_ends_at",
+          "new_ends_at",
+          "actor_name"
+        ],
+        "title": "DutyCoverEventRead",
+        "description": "One line of a cover's history; ``finished`` is the automatic end."
+      },
+      "DutyCoverExtend": {
+        "properties": {
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At",
+            "description": "New exclusive requested end."
+          }
+        },
+        "type": "object",
+        "required": [
+          "ends_at"
+        ],
+        "title": "DutyCoverExtend"
+      },
+      "DutyCoverItem": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Employee Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "partial",
+              "replacement"
+            ],
+            "title": "Mode"
+          },
+          "whole_days": {
+            "type": "boolean",
+            "title": "Whole Days"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At",
+            "description": "Exclusive requested end, before any overnight carry."
+          },
+          "crew_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crew Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "mode",
+          "whole_days",
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "DutyCoverItem",
+        "description": "One employee's cover period. Items keep their request order."
+      },
+      "DutyCoverLetterRequest": {
+        "properties": {
+          "recipient_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "cc": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cc"
+          }
+        },
+        "type": "object",
+        "title": "DutyCoverLetterRequest"
+      },
+      "DutyCoverRead": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "home_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Department"
+          },
+          "home_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Unit"
+          },
+          "home_post": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Post"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "partial",
+              "replacement"
+            ],
+            "title": "Mode"
+          },
+          "whole_days": {
+            "type": "boolean",
+            "title": "Whole Days"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "requested_end_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested End At"
+          },
+          "to_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Department"
+          },
+          "to_unit": {
+            "type": "string",
+            "title": "To Unit"
+          },
+          "to_post": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Post"
+          },
+          "crew_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crew Id"
+          },
+          "in_home_scope": {
+            "type": "boolean",
+            "title": "In Home Scope"
+          },
+          "in_receiving_scope": {
+            "type": "boolean",
+            "title": "In Receiving Scope"
+          },
+          "can_manage": {
+            "type": "boolean",
+            "title": "Can Manage"
+          },
+          "can_issue_letter": {
+            "type": "boolean",
+            "title": "Can Issue Letter"
+          },
+          "letter_book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letter Book Id",
+            "description": "Set when the caller may open or issue the cover letter."
+          },
+          "letter_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letter Ref",
+            "description": "The letter's reference number, with letter_book_id."
+          },
+          "crew_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crew Code",
+            "description": "Receiving crew code for replacement cover."
+          },
+          "crew_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crew Name En",
+            "description": "Receiving crew's English name, when it has one."
+          },
+          "crew_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crew Name Ar",
+            "description": "Receiving crew's Arabic name, when it has one."
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "finished",
+                  "returned",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome",
+            "description": "How an ended cover ended; null while the cover is current or upcoming."
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At",
+            "description": "When an ended cover stopped: its end, or the cancellation time."
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "name_en",
+          "name_ar",
+          "home_department",
+          "home_unit",
+          "home_post",
+          "id",
+          "mode",
+          "whole_days",
+          "starts_at",
+          "ends_at",
+          "requested_end_at",
+          "to_department",
+          "to_unit",
+          "to_post",
+          "crew_id",
+          "in_home_scope",
+          "in_receiving_scope",
+          "can_manage",
+          "can_issue_letter",
+          "letter_book_id",
+          "letter_ref",
+          "crew_code",
+          "crew_name_en",
+          "crew_name_ar",
+          "outcome",
+          "ended_at"
+        ],
+        "title": "DutyCoverRead"
+      },
+      "DutySegmentRead": {
+        "properties": {
+          "cover_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Id"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "duty_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Unit"
+          },
+          "duty_post": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Post"
+          },
+          "scheduled_hours": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Scheduled Hours"
+          },
+          "credited_hours": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Credited Hours"
+          }
+        },
+        "type": "object",
+        "required": [
+          "starts_at",
+          "ends_at",
+          "scheduled_hours",
+          "credited_hours"
+        ],
+        "title": "DutySegmentRead",
+        "description": "Scheduled location slice, with credit only for supported attendance."
+      },
       "DutySupervisorCreate": {
         "properties": {
           "duty_unit": {
@@ -69112,6 +70693,7 @@
               "violation",
               "ledger",
               "duty_location",
+              "duty_cover",
               "status",
               "id_change",
               "employee_added"
@@ -69307,6 +70889,16 @@
               }
             ],
             "title": "Reason"
+          },
+          "duty_cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DutyCoverActivityRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "from_status": {
             "anyOf": [
@@ -69697,6 +71289,13 @@
             "type": "boolean",
             "title": "Corrected",
             "default": false
+          },
+          "duty_segments": {
+            "items": {
+              "$ref": "#/components/schemas/DutySegmentRead"
+            },
+            "type": "array",
+            "title": "Duty Segments"
           }
         },
         "additionalProperties": false,
@@ -87808,6 +89407,18 @@
               }
             ],
             "title": "Scheduled End At"
+          },
+          "duty_segments": {
+            "items": {
+              "$ref": "#/components/schemas/DutySegmentRead"
+            },
+            "type": "array",
+            "title": "Duty Segments"
+          },
+          "cover_outgoing": {
+            "type": "boolean",
+            "title": "Cover Outgoing",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -88434,6 +90045,13 @@
               }
             ],
             "title": "Leave Kind"
+          },
+          "duty_segments": {
+            "items": {
+              "$ref": "#/components/schemas/DutySegmentRead"
+            },
+            "type": "array",
+            "title": "Duty Segments"
           }
         },
         "additionalProperties": false,

@@ -8,6 +8,7 @@
 import type { TFunction } from 'i18next'
 
 import { splitBilingual } from '@/lib/bilingualValue'
+import { dutyCoverActivityActor, dutyCoverActivityDates } from '@/lib/dutyCoverActivity'
 import { displayViolationValue } from '@/lib/violationTypes'
 
 import { formatStatementDate, statementLocale } from '../statement/statementModel'
@@ -46,9 +47,8 @@ function leaveDetail(item: ActivityStatementItem, t: TFunction, language: string
 }
 
 /**
- * The entry sentence for the kinds that read as prose. Placement and status
- * entries return null: they render through `DutyLocationActivity` and
- * `StatusActivity` so their wording stays in one place.
+ * The entry sentence for the kinds that read as prose. Duty and status
+ * entries render through their shared components instead.
  */
 export function entrySentence(item: ActivityStatementItem, t: TFunction, language: string): string | null {
   const actor = item.actor_name ? clean(item.actor_name) : null
@@ -89,6 +89,7 @@ export function entrySentence(item: ActivityStatementItem, t: TFunction, languag
     case 'id_change':
       return t('employees.idChangeActivity.sentence', { reference: clean(item.reference ?? ''), title: clean(item.title ?? '') })
     case 'duty_location':
+    case 'duty_cover':
     case 'status':
       return null
   }
@@ -138,6 +139,12 @@ export function entryFacts(item: ActivityStatementItem, t: TFunction, language: 
       add('toDepartment', item.to_department)
       add('reason', item.reason)
       break
+    case 'duty_cover':
+      if (item.duty_cover) {
+        facts.push(...dutyCoverActivityDates(item.duty_cover, language, t))
+        add('recordedBy', dutyCoverActivityActor(item.duty_cover, item.actor_name, t))
+      }
+      break
     case 'id_change':
       if (item.reason) facts.push({ label: t('employees.idChangeActivity.reason'), value: item.reason })
       break
@@ -156,6 +163,7 @@ export interface ActivityCounts {
   document: number
   ledger: number
   transfer: number
+  duty_cover: number
   status: number
   id_change: number
 }
@@ -169,6 +177,7 @@ export function countActivity(items: readonly ActivityStatementItem[]): Activity
     document: 0,
     ledger: 0,
     transfer: 0,
+    duty_cover: 0,
     status: 0,
     id_change: 0,
   }
@@ -199,7 +208,7 @@ export function summarySentence(counts: ActivityCounts, t: TFunction, language: 
       }),
     )
   }
-  for (const name of ['violation', 'absence', 'document', 'ledger', 'transfer', 'status'] as const) {
+  for (const name of ['violation', 'absence', 'document', 'ledger', 'transfer', 'status', 'duty_cover'] as const) {
     if (counts[name] > 0) parts.push(t(`activityStatement.summary.${name}`, { count: counts[name] }))
   }
   if (counts.id_change > 0) parts.push(t('employees.idChangeActivity.summary', { count: counts.id_change }))

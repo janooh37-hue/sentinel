@@ -13,10 +13,20 @@ import {
   type PermissionEffect,
   type UserPermissionRead,
 } from '@/lib/api'
+import { DUTY_COVER_MANAGE_CAP } from '@/lib/dutyCover'
+import { FRIDAY_DUTY_MANAGE_CAP, FRIDAY_DUTY_VIEW_CAP } from '@/lib/fridayDutyAccess'
 import { localizeCapability } from '@/lib/useCapabilityCatalog'
 import { cn } from '@/lib/utils'
 
 type Effect = PermissionEffect | 'default'
+
+/** The Services section owns these directly; one control per decision avoids disagreements. */
+const SERVICES_OWNED_CAPABILITIES: ReadonlySet<string> = new Set([
+  'documents.duty_transfer',
+  FRIDAY_DUTY_VIEW_CAP,
+  FRIDAY_DUTY_MANAGE_CAP,
+  DUTY_COVER_MANAGE_CAP,
+])
 
 function capMatches(
   cap: CapabilityRead,
@@ -272,7 +282,7 @@ export function AdvancedPermissionsPanel({
   const catalog = useMemo(
     () =>
       capabilities.filter((capability) => {
-        if (capability.id === 'documents.duty_transfer') return false
+        if (SERVICES_OWNED_CAPABILITIES.has(capability.id)) return false
         if (capability.id.startsWith('books.servicerecords.')) return false
         if (capability.id.startsWith('books.category.')) return false
         if (!capability.id.startsWith('books.service.')) return true

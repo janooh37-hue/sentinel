@@ -372,3 +372,164 @@ def test_capability_needed_on_every_surface(client, api_db):
     perm_service.set_user_override(api_db, operator.id, "friday_duty.manage", "grant", actor=admin)
     operator._effective_caps_cache = None
     assert _groups(client)["group"] == "A"
+
+
+def test_no_access_and_view_only_reads_issued_rosters(client, api_db):
+    admin = api_db.scalar(select(m.User).where(m.User.role == "admin"))
+    issued = _save(client, _groups(client))
+    draft_day = FIRST + WEEK
+    _save(client, _week(client, draft_day), finalize=False)
+
+    assert any(
+        item["day"] == draft_day.isoformat() and item["state"] == "draft"
+        for item in client.get(f"{ROOT}/history").json()
+    )
+    manager_overview = client.get(
+        f"{ROOT}/overview", params={"start": FIRST, "end": draft_day}
+    ).json()
+    assert [week["day"] for week in manager_overview["weeks"]] == [
+        FIRST.isoformat(),
+        draft_day.isoformat(),
+    ]
+    assert manager_overview["weeks"][1]["state"] == "draft"
+    assert manager_overview["weeks"][1]["saved_by"] == admin.email
+    assert any(
+        row["day"] == draft_day.isoformat() and not row["finalized"]
+        for row in manager_overview["assignments"]
+    )
+
+    viewer = make_user(api_db, email="friday-viewer@example.test")
+    client.app.dependency_overrides[get_current_user] = lambda: viewer
+    for path in ("week", "history", "overview", "export/pdf"):
+        response = client.get(f"{ROOT}/{path}?day={FIRST}")
+        assert response.status_code == 403
+        assert response.json()["error"]["details"]["capability"] == "friday_duty.view"
+    assert client.put(f"{ROOT}/week?day={FIRST}").status_code == 403
+
+    perm_service.set_user_override(api_db, viewer.id, "friday_duty.view", "grant", actor=admin)
+    viewer._effective_caps_cache = None
+    visible = _week(client)
+    assert visible["state"] == "final" and visible["revision"] == 1
+    assert not visible["editable"]
+    assert _statuses(visible) == _statuses(issued)
+    assert client.get(f"{ROOT}/week?day={FIRST}&revision=1").status_code == 200
+    for day in (draft_day, FIRST + 2 * WEEK):
+        missing = client.get(f"{ROOT}/week", params={"day": day})
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "FRIDAY_NOT_ISSUED"
+        empty_export = client.get(f"{ROOT}/export/pdf", params={"day": day})
+        assert empty_export.status_code == 404
+        assert empty_export.json()["error"]["code"] == "FRIDAY_NOT_ISSUED"
+    missing_revision = client.get(f"{ROOT}/week?day={FIRST}&revision=2")
+    assert missing_revision.status_code == 404
+    assert missing_revision.json()["error"]["code"] == "FRIDAY_NOT_ISSUED"
+    denied_revise = client.get(f"{ROOT}/week?day={FIRST}&revise=true")
+    assert denied_revise.status_code == 403
+    assert denied_revise.json()["error"]["details"]["capability"] == "friday_duty.manage"
+    for verb, path in [("put", "groups"), ("put", "week"), ("post", "preview")]:
+        assert client.request(verb, f"{ROOT}/{path}?day={FIRST}").status_code == 403
+
+    history = client.get(f"{ROOT}/history").json()
+    assert [(item["day"], item["state"], item["revision"]) for item in history] == [
+        (FIRST.isoformat(), "final", 1)
+    ]
+    overview = client.get(f"{ROOT}/overview", params={"start": FIRST, "end": draft_day}).json()
+    assert [week["day"] for week in overview["weeks"]] == [FIRST.isoformat()]
+    assert overview["weeks"][0]["state"] == "final"
+    assert overview["weeks"][0]["revision"] == 1
+    assert all(row["day"] == FIRST.isoformat() for row in overview["assignments"])
+    assert all(row["finalized"] for row in overview["assignments"])
+
+    pdf = client.get(f"{ROOT}/export/pdf", params={"day": FIRST})
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert "-v1.pdf" in pdf.headers["content-disposition"]
+    xlsx = client.get(f"{ROOT}/export/xlsx", params={"day": FIRST})
+    assert xlsx.status_code == 200 and xlsx.content.startswith(b"PK")
+    assert "-v1.xlsx" in xlsx.headers["content-disposition"]
+    assert client.get(f"{ROOT}/export/pdf?day={FIRST}&revision=2").status_code == 404
+
+
+def test_manage_only_keeps_workspace_and_view_reads_issued_revisions(client, api_db):
+    admin = api_db.scalar(select(m.User).where(m.User.role == "admin"))
+    planner = make_user(api_db, email="friday-planner@example.test")
+    perm_service.set_user_override(api_db, planner.id, "friday_duty.manage", "grant", actor=admin)
+    planner._effective_caps_cache = None
+    client.app.dependency_overrides[get_current_user] = lambda: planner
+
+    assert _week(client)["state"] == "proposal"
+    issued_v1 = _save(client, _groups(client))
+    assert issued_v1["state"] == "final" and issued_v1["revision"] == 1
+    assert issued_v1["rows"][0]["post"] == "الصيانة"
+
+    revision2 = _week(client, revise=True)
+    assert revision2["state"] == "proposal" and revision2["revision"] == 2
+    revision2["rows"][0]["edit"]["post"] = "الاستقبال"
+    issued_v2 = _save(client, revision2)
+    assert issued_v2["state"] == "final" and issued_v2["revision"] == 2
+    assert issued_v2["rows"][0]["post"] == "الاستقبال"
+
+    revision3 = _week(client, revise=True)
+    assert revision3["state"] == "proposal" and revision3["revision"] == 3
+    revision3["rows"][0]["edit"]["post"] = "المكتب"
+    draft_v3 = _save(client, revision3, finalize=False)
+    assert draft_v3["state"] == "draft" and draft_v3["revision"] == 3
+
+    planner_week = _week(client)
+    assert planner_week["state"] == "draft" and planner_week["revision"] == 3
+    assert planner_week["rows"][0]["post"] == "المكتب"
+    preview = client.post(
+        f"{ROOT}/preview?day={FIRST}", json=_payload(planner_week, finalize=False)
+    )
+    assert preview.status_code == 200 and preview.content.startswith(b"%PDF")
+    planner_history = client.get(f"{ROOT}/history").json()
+    assert any(item["state"] == "draft" and item["revision"] == 3 for item in planner_history)
+    for revision in (1, 2):
+        export = client.get(f"{ROOT}/export/pdf", params={"day": FIRST, "revision": revision})
+        assert export.status_code == 200
+        assert f"-v{revision}.pdf" in export.headers["content-disposition"]
+
+    viewer = make_user(api_db, email="friday-revisions-viewer@example.test")
+    perm_service.set_user_override(api_db, viewer.id, "friday_duty.view", "grant", actor=admin)
+    viewer._effective_caps_cache = None
+    client.app.dependency_overrides[get_current_user] = lambda: viewer
+
+    current = _week(client)
+    assert current["state"] == "final" and current["revision"] == 2
+    assert current["rows"][0]["post"] == "الاستقبال"
+    assert not current["editable"]
+    first = client.get(f"{ROOT}/week?day={FIRST}&revision=1")
+    assert first.status_code == 200
+    assert first.json()["revision"] == 1 and first.json()["rows"][0]["post"] == "الصيانة"
+    second = client.get(f"{ROOT}/week?day={FIRST}&revision=2")
+    assert second.status_code == 200
+    assert second.json()["revision"] == 2 and second.json()["rows"][0]["post"] == "الاستقبال"
+    draft_read = client.get(f"{ROOT}/week?day={FIRST}&revision=3")
+    assert draft_read.status_code == 404
+    assert draft_read.json()["error"]["code"] == "FRIDAY_NOT_ISSUED"
+    denied_revise = client.get(f"{ROOT}/week?day={FIRST}&revise=true")
+    assert denied_revise.status_code == 403
+    assert denied_revise.json()["error"]["details"]["capability"] == "friday_duty.manage"
+    assert client.put(f"{ROOT}/week?day={FIRST}", json=_payload(current)).status_code == 403
+
+    viewer_history = client.get(f"{ROOT}/history").json()
+    assert [(item["revision"], item["state"]) for item in viewer_history] == [
+        (2, "final"),
+        (1, "final"),
+    ]
+    overview = client.get(f"{ROOT}/overview", params={"start": FIRST, "end": FIRST}).json()
+    assert [week["revision"] for week in overview["weeks"]] == [2]
+    assert overview["weeks"][0]["state"] == "final"
+    assert all(row["finalized"] for row in overview["assignments"])
+    assert "المكتب" not in {row["post"] for row in overview["assignments"]}
+    assignments = {row["employee_id"]: row for row in overview["assignments"]}
+    assert assignments["G9100"]["post"] == "الاستقبال"
+
+    default_export = client.get(f"{ROOT}/export/pdf", params={"day": FIRST})
+    assert default_export.status_code == 200
+    assert "-v2.pdf" in default_export.headers["content-disposition"]
+    first_export = client.get(f"{ROOT}/export/pdf", params={"day": FIRST, "revision": 1})
+    assert first_export.status_code == 200
+    assert "-v1.pdf" in first_export.headers["content-disposition"]
+    draft_export = client.get(f"{ROOT}/export/pdf?day={FIRST}&revision=3")
+    assert draft_export.status_code == 404
+    assert draft_export.json()["error"]["code"] == "FRIDAY_NOT_ISSUED"

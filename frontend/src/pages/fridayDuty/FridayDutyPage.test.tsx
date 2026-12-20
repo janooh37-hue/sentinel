@@ -2,14 +2,36 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from 'i18next'
+import React from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { FRIDAY_DUTY_MANAGE_CAP, FRIDAY_DUTY_VIEW_CAP } from '@/lib/fridayDutyAccess'
 import type { FridayGroupsWrite, FridayPerson, FridaySummary, FridayWeek, FridayWrite } from '@/lib/fridayDutyApi'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import ar from '@/locales/ar.json'
 import { FridayDutyPage } from './FridayDutyPage'
+import { upcomingRosterDay } from './fridayRosterModel'
 
+const capabilityState = vi.hoisted(() => ({
+  allowed: new Set<string>(),
+  isLoading: false,
+  revision: 0,
+  listeners: new Set<() => void>(),
+}))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => {
+    React.useSyncExternalStore((listener) => {
+      capabilityState.listeners.add(listener)
+      return () => capabilityState.listeners.delete(listener)
+    }, () => capabilityState.revision)
+    return {
+      capabilities: capabilityState.allowed,
+      isLoading: capabilityState.isLoading,
+      has: (capability: string) => capabilityState.allowed.has(capability),
+    }
+  },
+}))
 vi.mock('@/lib/pwaFileTransfer', () => ({ saveOrShareBlob: vi.fn() }))
 vi.mock('@/pages/application/DocPdfCanvas', () => ({ default: () => <div role="img" aria-label="Test paper canvas" /> }))
 
@@ -56,14 +78,33 @@ function pdfResponse() {
   return new Response('fixture file bytes', { headers: { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename=fixture.pdf' } })
 }
 
+function xlsxResponse() {
+  return new Response('fixture workbook bytes', { headers: {
+    'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'content-disposition': 'attachment; filename=fixture.xlsx',
+  } })
+}
+
 function noUnexpectedRequest(url: URL, request: RequestInit): never {
   throw new Error(`Unexpected ${request.method} ${url.pathname}${url.search}`)
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  capabilityState.allowed = new Set([FRIDAY_DUTY_MANAGE_CAP])
+  capabilityState.isLoading = false
+  capabilityState.revision = 0
   vi.stubGlobal('fetch', fetchStub)
 })
+
+function setCapabilities(allowed: readonly string[], isLoading = false) {
+  capabilityState.allowed = new Set(allowed)
+  capabilityState.isLoading = isLoading
+  capabilityState.revision++
+  act(() => {
+    for (const listener of capabilityState.listeners) listener()
+  })
+}
 
 afterEach(() => {
   cleanup()
@@ -365,5 +406,145 @@ describe('Friday Duty', () => {
       await i18n.changeLanguage('en')
       i18n.removeResourceBundle('ar', 'translation')
     }
+  })
+
+  it('waits for capabilities before requesting a roster', () => {
+    setCapabilities([FRIDAY_DUTY_VIEW_CAP], true)
+    testPage(() => noUnexpectedRequest(new URL('http://fixture.test'), {}))
+    expect(screen.getByText(i18n.t('common.loading'))).toBeVisible()
+    expect(fetchStub).not.toHaveBeenCalled()
+  })
+
+  it('shows an issued roster read-only to a view-only user and hides all write and preview actions', async () => {
+    setCapabilities([FRIDAY_DUTY_VIEW_CAP])
+    const issued = proposal({ state: 'final', editable: false, token: 'issued-token' })
+    testPage((url, request) => {
+      if (url.pathname.endsWith('/week') && request.method === 'GET') return Response.json(issued)
+      return noUnexpectedRequest(url, request)
+    })
+    expect(await screen.findByText('Fixture North')).toBeVisible()
+    expect(screen.getByRole('time')).toHaveAttribute('datetime', day)
+    expect(screen.getByText(t('state.final'))).toBeVisible()
+    for (const label of ['saveDraft', 'revise', 'duplicate', 'preview', 'finalize', 'groupsTitle', 'reorder', 'guide.label']) {
+      expect(screen.queryByRole('button', { name: t(label) })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByRole('button', { name: t('editPerson', { name: 'Fixture North' }) })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('calendar') })).toBeVisible()
+    expect(screen.getByRole('button', { name: t('archive') })).toBeVisible()
+    expect(screen.getByRole('button', { name: t('downloadExcel') })).toBeVisible()
+    expect(screen.getByRole('button', { name: t('downloadPdf') })).toBeVisible()
+  })
+
+  it('lets a view-only user move between Fridays, navigate issued revisions, and export the selected issue', async () => {
+    setCapabilities([FRIDAY_DUTY_VIEW_CAP])
+    const revisionOne = proposal({ state: 'final', editable: false, revision: 1, token: 'revision-1' })
+    const revisionTwo = proposal({ state: 'final', editable: false, revision: 2, token: 'revision-2' })
+    const issuedNext = proposal({ day: next, group: 'A', state: 'final', editable: false, token: 'next-issued' })
+    const history: FridaySummary[] = [
+      { day, group: 'B', state: 'final', revision: 2, holiday: false, working: 1, annual: 1, saved_by: null, saved_at: null },
+      { day, group: 'B', state: 'final', revision: 1, holiday: false, working: 1, annual: 1, saved_by: null, saved_at: null },
+      { day: next, group: 'A', state: 'draft', revision: 1, holiday: false, working: 1, annual: 0, saved_by: null, saved_at: null },
+    ]
+    const exports: string[] = []
+    const { user, router } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) {
+        if (url.searchParams.get('day') === next) return Response.json(issuedNext)
+        return Response.json(url.searchParams.get('revision') === '1' ? revisionOne : revisionTwo)
+      }
+      if (url.pathname.endsWith('/history')) return Response.json(history)
+      if (url.pathname.endsWith('/export/xlsx')) {
+        exports.push(`${url.pathname}${url.search}`)
+        return xlsxResponse()
+      }
+      return noUnexpectedRequest(url, request)
+    })
+    expect(await screen.findByText('Fixture North')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: t('nextFriday') }))
+    await waitFor(() => expect(screen.getByRole('time')).toHaveAttribute('datetime', next))
+    await user.click(screen.getByRole('button', { name: t('previousFriday') }))
+    await waitFor(() => expect(screen.getByRole('time')).toHaveAttribute('datetime', day))
+
+    await user.click(screen.getByRole('button', { name: t('archive') }))
+    const archive = await screen.findByRole('dialog')
+    expect(within(archive).queryByText(t('state.draft'))).not.toBeInTheDocument()
+    await user.click(within(archive).getByRole('button', { name: /revision 1/i }))
+    await waitFor(() => expect(router.state.location.search).toBe(`?day=${day}&revision=1`))
+    expect(await screen.findByText(t('revision', { revision: '1' }))).toBeVisible()
+    await user.click(screen.getByRole('button', { name: t('downloadExcel') }))
+    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(expect.any(Blob), 'fixture.xlsx'))
+    expect(exports).toEqual([`/api/v1/friday-duty/export/xlsx?day=${day}&revision=1`])
+
+    await user.click(screen.getByRole('button', { name: t('openCurrent') }))
+    await waitFor(() => expect(router.state.location.search).toBe(`?day=${day}`))
+    expect(await screen.findByText(t('revision', { revision: '2' }))).toBeVisible()
+  })
+
+  it.each([
+    ['2026-12-17T19:59:00Z', day],
+    ['2026-12-18T19:59:00Z', day],
+    ['2026-12-18T20:00:00Z', next],
+  ])('opens the next local Friday for an empty viewer calendar at %s', (now, expected) => {
+    expect(upcomingRosterDay(new Date(now))).toBe(expected)
+  })
+
+  it('shows a graceful no-issued state for view-only users while keeping date, calendar, and archive navigation', async () => {
+    setCapabilities([FRIDAY_DUTY_VIEW_CAP])
+    const issuedNext = proposal({ day: next, group: 'A', state: 'final', editable: false, token: 'next-issued' })
+    const { user, router } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) {
+        if (url.searchParams.get('day') === next) return Response.json(issuedNext)
+        return Response.json({ error: { code: 'FRIDAY_NOT_ISSUED', message: 'No issued roster for this Friday.' } }, { status: 404 })
+      }
+      if (url.pathname.endsWith('/overview')) return Response.json({
+        today: day, upcoming: day, weeks: [
+          { day, group: 'B', state: 'draft', revision: 1, holiday: false, working: 1, annual: 0, saved_by: null, saved_at: null },
+        ], assignments: [],
+      })
+      if (url.pathname.endsWith('/history')) return Response.json([
+        { day, group: 'B', state: 'draft', revision: 1, holiday: false, working: 1, annual: 0, saved_by: null, saved_at: null },
+      ])
+      return noUnexpectedRequest(url, request)
+    })
+    expect(await screen.findByText(t('noIssued'))).toBeVisible()
+    expect(screen.getByText(t('noIssuedHelp'))).toBeVisible()
+    expect(screen.queryByRole('button', { name: t('saveDraft') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('reload') })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('calendar') }))
+    const calendar = await screen.findByRole('dialog')
+    expect(await within(calendar).findByText(t('noIssuedWeeks'))).toBeVisible()
+    await user.click(within(calendar).getByRole('button', { name: i18n.t('common.close') }))
+
+    await user.click(screen.getByRole('button', { name: t('archive') }))
+    const archive = await screen.findByRole('dialog')
+    expect(await within(archive).findByText(t('noIssuedHistory'))).toBeVisible()
+    await user.click(within(archive).getByRole('button', { name: i18n.t('common.close') }))
+
+    await user.click(screen.getByRole('button', { name: t('nextFriday') }))
+    await waitFor(() => expect(screen.getByRole('time')).toHaveAttribute('datetime', next))
+    expect(await screen.findByText('Fixture North')).toBeVisible()
+    expect(router.state.location.search).toBe(`?day=${next}`)
+  })
+
+  it('drops a cached manager draft and its write actions when permission changes to view-only', async () => {
+    const draft = proposal()
+    let weekCalls = 0
+    testPage((url, request) => {
+      if (url.pathname.endsWith('/week') && request.method === 'GET') {
+        weekCalls++
+        if (capabilityState.allowed.has(FRIDAY_DUTY_MANAGE_CAP)) return Response.json(draft)
+        return Response.json({ error: { code: 'FRIDAY_NOT_ISSUED', message: 'No issued roster for this Friday.' } }, { status: 404 })
+      }
+      return noUnexpectedRequest(url, request)
+    })
+    expect(await screen.findByText('Fixture North')).toBeVisible()
+    expect(screen.getByRole('button', { name: t('saveDraft') })).toBeVisible()
+
+    setCapabilities([FRIDAY_DUTY_VIEW_CAP])
+    expect(screen.queryByText('Fixture North')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('saveDraft') })).not.toBeInTheDocument()
+    expect(await screen.findByText(t('noIssued'))).toBeVisible()
+    expect(weekCalls).toBe(2)
   })
 })

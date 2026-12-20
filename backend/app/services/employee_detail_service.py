@@ -33,7 +33,13 @@ from app.schemas import employee_detail as sx
 from app.schemas.employee import EmployeeRead
 from app.schemas.employee_activity import DUTY_LOCATION_EVENT_TYPES
 from app.schemas.employee_completeness import CompletenessRead
-from app.services import document_service, ledger_service, perm_service, photo_service
+from app.services import (
+    document_service,
+    duty_cover_activity_service,
+    ledger_service,
+    perm_service,
+    photo_service,
+)
 from app.services.employee_service import former_ids_by_employee
 
 # Cap each recent-* array. The Employee Detail page paginates the per-tab
@@ -253,6 +259,9 @@ def get_employee_detail(
             .limit(ACTIVITY_LIMIT)
         ).tuples()
     )
+    recent_covers, _ = duty_cover_activity_service.list_events(
+        db, user=user, employee_id=emp.id, limit=ACTIVITY_LIMIT
+    )
 
     activity = _build_activity(
         recent_docs,
@@ -262,6 +271,7 @@ def get_employee_detail(
         recent_absences,
         recent_duty_events,
         recent_status_events,
+        recent_covers,
     )
 
     recent_sms = [
@@ -313,7 +323,8 @@ def _build_activity(
     ledger: list[sx.RecentLedgerRead],
     absences: list[sx.RecentAbsenceRead],
     duty_events: list[models.DutyAssignmentEvent],
-    status_events: list[tuple[models.EmployeeStatusEvent, str | None]] | None = None,
+    status_events: list[tuple[models.EmployeeStatusEvent, str | None]],
+    cover_events: list[duty_cover_activity_service.DutyCoverActivityFact],
 ) -> list[sx.ActivityItemRead]:
     items: list[sx.ActivityItemRead] = []
     for d in docs:
@@ -382,7 +393,7 @@ def _build_activity(
                 reason=event.reason,
             )
         )
-    for status_event, actor_name in status_events or []:
+    for status_event, actor_name in status_events:
         items.append(
             sx.ActivityItemRead(
                 when=status_event.created_at,
@@ -399,5 +410,16 @@ def _build_activity(
                 actor_name=actor_name,
             )
         )
+    items.extend(
+        sx.ActivityItemRead(
+            when=event.occurred_at,
+            kind="duty_cover",
+            summary=event.cover.event_kind,
+            ref_id=event.source_id,
+            duty_cover=event.cover,
+            actor_name=event.actor_name,
+        )
+        for event in cover_events
+    )
     items.sort(key=lambda x: x.when, reverse=True)
     return items[:ACTIVITY_LIMIT]

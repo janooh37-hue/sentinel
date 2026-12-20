@@ -11,6 +11,11 @@ import { api } from '@/lib/api'
 import type { DutyTransferResult } from '@/lib/api'
 import { DutyLocationsPage } from './DutyLocationsPage'
 
+vi.mock('@/lib/authContext', async (original) => ({
+  ...(await original<object>()),
+  useAuth: () => ({ user: { id: 7 } }),
+}))
+
 const DOCUMENT_RESULT = {
   book_id: 42,
   ref: '1/12/GSSG/106',
@@ -38,6 +43,9 @@ vi.mock('@/lib/api', () => ({
   api: {
     lookupEmployees: vi.fn(),
   },
+}))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'documents.generate' || cap === 'documents.duty_transfer' }),
 }))
 vi.mock('./UnitRail', () => ({ UnitRail: () => <div data-testid="unit-rail" /> }))
 // The section tabs read the session's capabilities; they have their own suite.

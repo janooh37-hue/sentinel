@@ -50,8 +50,37 @@ from tests.factories.attendance import add_punch, build_attendance_day, local, u
 # share the test's database. A conftest `db_session` cannot: SQLite objects are
 # thread-affine, so API calls would raise ProgrammingError.
 from tests.test_workforce_api_permissions import _client, _scope
+from tests.test_workforce_duty_cover_attendance import DAY as COVER_DAY
+from tests.test_workforce_duty_cover_attendance import Pilot, at
 
 DAY = date(2026, 8, 19)
+
+
+def test_receiving_post_print_serial_requires_readable_cover_in_every_month(api_db) -> None:
+    pilot = Pilot(api_db)
+    pilot.crew("home", hour=8, home=True)
+    pilot.publish(at(1, 17))
+    pilot.cover(at(0, 10), at(0, 14), mode="partial")
+    reader = make_user(api_db, role="operator", email="host-print@test.ae")
+    for cap in ("workforce.people.view", "workforce.attendance.review"):
+        perm_service.set_user_override(api_db, reader.id, cap, "grant")
+    _scope(api_db, reader, kind="duty_post", duty_unit="Host", duty_post="Gate B")
+    client = _client(api_db, reader)
+    path = f"/api/v1/employees/{pilot.employee.id}/statement/prints"
+    period = {"from_date": COVER_DAY.isoformat(), "to_date": COVER_DAY.isoformat()}
+    month = client.get(f"/api/v1/workforce/employees/{pilot.employee.id}/attendance", params=period)
+    assert month.status_code == 200 and len(month.json()["days"]) == 1
+    body = {"kind": "attendance", "language": "en", "options": {}, **period}
+    for outside in (
+        {"from_date": None},
+        {"from_date": "2026-07-31"},
+        {"to_date": "2026-09-01"},
+        {"from_date": "2026-08-18", "to_date": "2026-08-18"},
+    ):
+        assert client.post(path, json={**body, **outside}).status_code == 403
+    printed = client.post(path, json=body)
+    assert printed.status_code == 201, printed.text
+    assert printed.json()["serial"] == 1
 
 
 def test_range_returns_one_entry_per_scheduled_day_with_its_punches(db_session) -> None:

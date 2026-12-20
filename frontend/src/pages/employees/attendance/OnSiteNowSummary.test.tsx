@@ -13,6 +13,7 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
   return {
     corrected: false,
     absence_verifiable: false,
+    cover_outgoing: false,
     employee_id: 'G-1', name_en: 'Ahmed', name_ar: null,
     department: 'Security', duty_unit: 'A', duty_post: 'Gate', crew_code: 'A',
     shift_code: 'morning', presence_state: 'on_duty', reason_code: null,

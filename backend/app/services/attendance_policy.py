@@ -84,11 +84,7 @@ def policy_for_case(
             occurrence_shift_definition_id,
             override_shift_definition_id,
         )
-    elif (
-        shift_definition_id is None
-        and case.shift_override_id is not None
-        and case.shift_code_snapshot == SHIFT_FRIDAY_DUTY
-    ):
+    elif shift_definition_id is None and case.shift_override_id is not None:
         shift_definition_id = (
             select(WorkShiftOverride.shift_definition_id)
             .where(WorkShiftOverride.id == case.shift_override_id)

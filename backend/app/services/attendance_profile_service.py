@@ -200,6 +200,7 @@ def rebuild_profiles(
                 AttendanceCase.scheduled_start_at,
                 AttendanceCase.scheduled_end_at,
             ).where(
+                AttendanceCase.cover_suppressed.is_(False),
                 AttendanceCase.shift_code_snapshot == SHIFT_FRIDAY_DUTY,
                 AttendanceCase.operational_date >= since.date(),
                 AttendanceCase.scheduled_start_at <= computed_at,
@@ -226,6 +227,7 @@ def rebuild_profiles(
     for employee_id, shift_code in db.execute(
         select(AttendanceCase.employee_id, AttendanceCase.shift_code_snapshot)
         .where(
+            AttendanceCase.cover_suppressed.is_(False),
             AttendanceCase.operational_date >= (computed_at - timedelta(days=30)).date(),
             AttendanceCase.shift_code_snapshot != SHIFT_FRIDAY_DUTY,
         )
@@ -351,6 +353,7 @@ def _previous_case_end(db: Session, *, case: AttendanceCase) -> datetime | None:
         .where(
             AttendanceCase.employee_id == case.employee_id,
             AttendanceCase.id != case.id,
+            AttendanceCase.cover_suppressed.is_(False),
             AttendanceCase.scheduled_end_at <= case.scheduled_start_at,
         )
         .order_by(AttendanceCase.scheduled_end_at.desc())
