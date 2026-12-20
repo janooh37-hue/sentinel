@@ -7,6 +7,7 @@ import type { BookFolderRead } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { ShareFolderDialog } from './ShareFolderDialog'
+import { FOLDERS } from './folders/folderApi'
 
 const KEY = 'ledger.booksDesk.folders'
 
@@ -49,7 +50,9 @@ export function BookFolderHeader({ folder, onFind }: { folder: BookFolderRead; o
           )}
         </div>
         <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-          {!folder.team ? t(`${KEY}.personalAudience`) : folder.everyone ? t(`${KEY}.everyoneAudience`) : <>
+          {!folder.team ? t(`${KEY}.personalAudience`) : folder.parent_id != null || folder.retains_audience ? <>
+            {t(`${FOLDERS}.${folder.parent_id != null ? 'recordInheritedAudience' : 'retainedAudience'}`)}{' '}{t(`${KEY}.bookVisibility`)}
+          </> : folder.everyone ? t(`${KEY}.everyoneAudience`) : <>
             <span title={fullAudience}>
               <span aria-hidden={audience.length > 3 || undefined}>{visibleAudience}{audience.length > 3 && <> <bdi dir="ltr">+{audience.length - 3}</bdi></>}</span>
               {audience.length > 3 && <span className="sr-only">{fullAudience}</span>}

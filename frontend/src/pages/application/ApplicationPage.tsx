@@ -53,7 +53,7 @@ import { SavedRecordActions, type NotificationChoice } from '@/components/books/
 import { ConfidentialitySelect } from '@/components/books/ConfidentialitySelect'
 import { api, apiErrorMessage } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
-import { booksLedgerHref, ledgerReturnState, LEDGER_BOOK_SERVICE, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
+import { booksLedgerHref, createdRecordState, ledgerReturnState, LEDGER_BOOK_SERVICE, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
 import type {
   ApprovedViolationImportRead,
   Confidentiality,
@@ -642,12 +642,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   // New book from Ledger > Books: only a fresh General Book carries the desk
   // place on, and only to its own Word session.
-  const ledgerReturn = selectedTemplate === LEDGER_BOOK_SERVICE && reviseBookId === null
+  const ledgerReturn = useMemo(() => selectedTemplate === LEDGER_BOOK_SERVICE && reviseBookId === null
     ? readLedgerReturn(location.state, has, operator)
-    : null
+    : null, [selectedTemplate, reviseBookId, location.state, has, operator])
   const returnToDesk = (): void => {
-    // The place only ever arrives from the desk's own link, so the entry under this form is the desk.
-    if (window.history.state?.idx > 0) navigate(-1)
+    if (ledgerReturn && 'draftId' in ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
+    else if (window.history.state?.idx > 0) navigate(-1)
     else if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
   }
   // Scoped authors finish inline; the full Word page requires books.edit.
@@ -946,6 +946,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         pendingCommitRef.current = false
         pendingCommitToastRef.current = undefined
         pendingNotificationRef.current = undefined
+        if (saved && ledgerReturn && 'draftId' in ledgerReturn) {
+          navigate(booksLedgerHref(ledgerReturn), { replace: true, state: createdRecordState(ledgerReturn, saved.bookId) })
+        }
         // Revise mode is one-shot: after a successful committed save the book
         // is back to approval_state="none", so threading revise_of_book_id on a
         // SECOND save would hit the BOOK_NOT_REVISABLE guard. Clear it now (only
@@ -956,7 +959,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         }
       }
     },
-    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId],
+    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, ledgerReturn, navigate],
   )
 
   // Restore the draft once the template + schema-query are in hand. Running
@@ -1374,7 +1377,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                   ) : (
                     <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
                   )}
-                  {t(ledgerReturn ? 'ledger.booksDesk.backToList' : 'application.servicesTitle')}
+                  {t(ledgerReturn ? ('draftId' in ledgerReturn ? 'ledger.desk.backToDraft' : 'ledger.booksDesk.backToList') : 'application.servicesTitle')}
                 </button>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {paperChoice && selectedTemplate && (

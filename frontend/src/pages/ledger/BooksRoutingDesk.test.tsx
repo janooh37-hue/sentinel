@@ -21,7 +21,8 @@ vi.mock('@/lib/api', async (original) => {
   return { ...actual, api: { ...actual.api, markBookInboxDone: vi.fn(), undoBookInboxDone: vi.fn() } }
 })
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { postApi } from './post/postApi'
 import { BooksRoutingDesk } from './BooksRoutingDesk'
 
 const BOOK: BookRead = {
@@ -54,7 +55,7 @@ function RouterControls(): React.JSX.Element {
   </>
 }
 
-function mount(url = '/ledger?tab=books'): QueryClient {
+function mount(url = '/ledger?tab=books&workspace=records'): QueryClient {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[url]}><BooksRoutingDesk /><RouterControls /></MemoryRouter></QueryClientProvider>)
   return qc
@@ -68,6 +69,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getInboxSummary').mockResolvedValue({ unread: 0, received: 0, sent: 0, archived: 0, by_purpose: { info: 0, action: 0, reply: 0, circulate: 0 } })
   vi.spyOn(api, 'listBookRecipients').mockResolvedValue([])
   vi.spyOn(api, 'getBookThread').mockResolvedValue([])
+  vi.spyOn(postApi, 'source').mockResolvedValue(undefined)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -258,6 +260,27 @@ describe('Books routing desk', () => {
     await waitFor(() => expect(api.listBooks).toHaveBeenLastCalledWith(expect.objectContaining({ inbox: 'archived' })))
   })
 
+  it('retries a failed Record open in place and refreshes its read date only after acknowledgement', async () => {
+    const opened = { ...BOOK, my_inbox: { ...BOOK.my_inbox!, read_at: '2026-10-15T09:00:00Z' } }
+    vi.spyOn(api, 'getBook').mockResolvedValueOnce(BOOK).mockResolvedValue(opened)
+    vi.mocked(postApi.source).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Offline'))
+    const qc = mount('/ledger?tab=books&workspace=records&book=7')
+    qc.setQueryData(['book-post', 'list', 1], [])
+    qc.setQueryData(['notifications', 'counts'], { unread: 1 })
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.getByText('Not opened yet')).toBeVisible()
+    expect(postApi.source).toHaveBeenCalledExactlyOnceWith(7)
+    expect(qc.getQueryState(['notifications', 'counts'])?.isInvalidated).toBe(false)
+    await userEvent.click(retry)
+    await waitFor(() => expect(screen.queryByText('Not opened yet')).not.toBeInTheDocument())
+    expect(screen.getByRole('heading', { name: BOOK.subject! })).toBeVisible()
+    expect(postApi.source).toHaveBeenCalledTimes(2)
+    expect(postApi.source).toHaveBeenLastCalledWith(7)
+    expect(qc.getQueryState(['book-post', 'list', 1])?.isInvalidated).toBe(true)
+    expect(qc.getQueryState(['notifications', 'counts'])?.isInvalidated).toBe(true)
+    expect(retry).not.toBeInTheDocument()
+  })
+
   it('opens and marks read without refetching the list, showing list metadata before detail arrives', async () => {
     vi.mocked(api.listBooks).mockResolvedValue({ items: [BOOK], total: 1, limit: 50, offset: 0 })
     // The app's ES2023 lib does not expose Promise.withResolvers.
@@ -267,7 +290,7 @@ describe('Books routing desk', () => {
     const invalidate = vi.spyOn(qc, 'invalidateQueries')
     await userEvent.click(await screen.findByRole('button', { name: /GS-7/ }))
     expect(screen.getByRole('heading', { name: BOOK.subject! })).toBeInTheDocument()
-    await waitFor(() => expect(api.getBook).toHaveBeenCalledWith(7))
+    await waitFor(() => expect(api.getBook).toHaveBeenCalledWith(7, undefined, { markRead: false }))
     resolveBook({ ...BOOK, versions: [{ id: 1, version_no: 1, document_id: 73, status: 'none', trigger: 'create', has_fields: false, created_at: BOOK.created_at, manager_sig_embedded: false }], my_inbox: { ...BOOK.my_inbox!, read_at: '2026-10-15T09:00:00Z' } })
     expect(await screen.findByRole('document')).toHaveAttribute('data-url', expect.stringContaining('/documents/73/download'))
     expect(screen.getByRole('link', { name: 'Open in Records' })).toHaveAttribute('href', '/books/7')
@@ -302,7 +325,7 @@ describe('Books routing desk', () => {
     expect(scroller.scrollTop).toBe(180)
   })
 
-  it.each([false, true])('moves done out of Incoming and opens the next book before refresh completes (expanded=%s)', async (expanded) => {
+  it.each([false, true])('returns to Incoming without opening the next record after completion (expanded=%s)', async (expanded) => {
     const nextBook = { ...BOOK, id: 8, ref_number: 'GS-8', subject: 'Next instruction' }
     vi.mocked(api.listBooks).mockResolvedValueOnce({ items: [BOOK, nextBook], total: 2, limit: 50, offset: 0 })
     // Keep the invalidation fetch pending to prove the queue updates locally.
@@ -314,12 +337,9 @@ describe('Books routing desk', () => {
     if (expanded) await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Mark as done' }))
     await waitFor(() => expect(api.markBookInboxDone).toHaveBeenCalledWith(7))
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Next instruction' })).toBeInTheDocument())
-    expect(screen.getByLabelText('URL').textContent).toContain('book=8')
-    expect(screen.getByRole('button', { name: expanded ? 'Collapse' : 'Expand' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Back to books' }))
+    expect(await screen.findByRole('button', { name: /GS-8/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: /GS-7/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /GS-8/ })).toHaveAttribute('aria-current', 'true')
+    expect(api.getBook).not.toHaveBeenCalledWith(8, undefined, expect.anything())
   })
 
   it('refreshes a cached destination scope after marking read on the next queue book', async () => {
@@ -339,8 +359,8 @@ describe('Books routing desk', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Incoming' }))
     await userEvent.click(await screen.findByRole('button', { name: /GS-7/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Mark as done' }))
+    await userEvent.click(await screen.findByRole('button', { name: /GS-8/ }))
     await screen.findByRole('heading', { name: 'Next instruction' })
-    await waitFor(() => expect(api.getBook).toHaveBeenCalledWith(8))
     await userEvent.click(screen.getByRole('button', { name: 'Back to books' }))
     await userEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(await screen.findByRole('button', { name: /GS-7/ })).toBeInTheDocument()
@@ -381,7 +401,7 @@ describe('Books routing desk', () => {
     }
   })
 
-  it('searches every place at once, tags each hit with its place, and Esc clears back to the scope', async () => {
+  it('searches locally first, then tags hits across all Records when requested', async () => {
     const done = { ...BOOK, id: 8, ref_number: 'GS-8', my_inbox: { ...BOOK.my_inbox!, read_at: '2026-10-13T09:00:00Z', done_at: '2026-10-14T09:00:00Z' } }
     const sent = { ...BOOK, id: 9, ref_number: 'GS-9', my_inbox: null }
     vi.mocked(api.listBooks).mockImplementation(async ({ inbox } = {}) => {
@@ -391,12 +411,15 @@ describe('Books routing desk', () => {
     mount()
     const box = await screen.findByRole('searchbox', { name: 'Search books' })
     await userEvent.type(box, 'Staff')
+    await waitFor(() => expect(api.listBooks).toHaveBeenLastCalledWith(expect.objectContaining({ inbox: 'received', q: 'Staff' })))
+    await userEvent.click(screen.getByRole('checkbox', { name: i18n.t('ledger.desk.broader') }))
     await waitFor(() => expect(api.listBooks).toHaveBeenLastCalledWith(expect.objectContaining({ inbox: 'any', q: 'Staff', sort: '-date' })))
     expect(await screen.findByText('2 results across all books')).toHaveAttribute('role', 'status')
     // Place tag plus my own state: both read "Done".
     expect(within(screen.getByRole('button', { name: /GS-8/ })).getAllByText('Done')).toHaveLength(2)
     expect(within(screen.getByRole('button', { name: /GS-9/ })).getByText('Outgoing')).toBeInTheDocument()
-    expect(document.querySelector('nav [aria-current="page"]')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Incoming' })).not.toHaveAttribute('aria-current')
+    box.focus()
     await userEvent.keyboard('{Escape}')
     expect(box).toHaveValue('')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Incoming' })).toHaveAttribute('aria-current', 'page'))

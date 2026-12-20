@@ -13,7 +13,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { SavedRecordActions } from '@/components/books/SavedRecordActions'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { booksLedgerHref, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
+import { booksLedgerHref, createdRecordState, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
 import { WordSteps } from './WordSteps'
 
 const DocPdfCanvas = lazy(() => import('@/pages/application/DocPdfCanvas'))
@@ -55,7 +55,9 @@ export function WordSessionPage(): React.JSX.Element {
   // conversion still updates the cache and toast without replacing a new task.
   const finish = () => finishMutation.mutate(undefined, {
     onSuccess: (book) => {
-      if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn, book.id), { replace: true })
+      if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn, book.id), {
+        replace: true, state: createdRecordState(ledgerReturn, book.id),
+      })
     },
   })
   const noActiveSession = sessionQuery.error instanceof ApiError && sessionQuery.error.status === 409 && sessionQuery.error.code === 'NO_ACTIVE_SESSION'
@@ -99,7 +101,8 @@ export function WordSessionPage(): React.JSX.Element {
   const preparerPosition = preparer && (isAr ? preparer.position_ar || preparer.position : preparer.position)
   // From the desk the Word page replaced the form, so the entry under it is the desk place itself.
   const goBack = () => {
-    if (window.history.state?.idx > 0) navigate(-1)
+    if (ledgerReturn && 'draftId' in ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
+    else if (window.history.state?.idx > 0) navigate(-1)
     else if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
     else navigate('/books')
   }

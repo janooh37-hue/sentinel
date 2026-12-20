@@ -9,6 +9,12 @@ const ERROR_KEYS: Record<string, string | undefined> = {
   FOLDER_NOT_TEAM: 'ledger.booksDesk.folders.errorNotTeam',
   FOLDER_SHARES_EMPTY: 'ledger.booksDesk.folders.errorSharesEmpty',
   FOLDER_SHARE_USER_INVALID: 'ledger.booksDesk.folders.errorShareUserInvalid',
+  FOLDER_AUDIENCE_WIDEN: 'ledger.folders.errorAudienceWiden',
+  FOLDER_CYCLE: 'ledger.folders.errorCycle',
+  FOLDER_WRONG_TREE: 'ledger.folders.errorWrongTree',
+  FOLDER_RULE_DESTINATION: 'ledger.folders.errorRuleDestination',
+  FOLDER_RULE_NOT_FOUND: 'ledger.folders.errorRuleNotFound',
+  FOLDER_RULE_PREVIEW_CHANGED: 'ledger.folders.errorPreviewChanged',
 }
 
 /** dataTransfer type for a Books desk row dragged onto a rail folder. */
@@ -20,9 +26,10 @@ export function toastFolderError(t: TFunction, error: unknown, titleKey: string)
   toast.error(t(titleKey), key ? { description: t(key) } : undefined)
 }
 
-export function useBookFolders() {
+export function useBookFolders(enabled = true) {
   return useQuery({
     queryKey: ['books', 'folders'],
     queryFn: () => api.listBookFolders(),
+    enabled,
   })
 }

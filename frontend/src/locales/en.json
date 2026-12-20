@@ -6427,6 +6427,7 @@
       "prev": "Previous page",
       "next": "Next page",
       "back": "Back to messages",
+      "refreshFailed": "Couldn’t refresh this correspondence. Showing the last loaded details.",
       "missing": "This message or book is unavailable."
     },
     "booksDesk": {
@@ -6459,6 +6460,7 @@
       "from": "From",
       "sent": "Sent",
       "opened": "Opened",
+      "openFailed": "Couldn’t save the opening time for this Record.",
       "created": "Created",
       "notDone": "Not done",
       "note": "Sender note",
