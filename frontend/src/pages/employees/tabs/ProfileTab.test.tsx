@@ -47,6 +47,10 @@ vi.mock('@/lib/api', () => ({
   },
   apiErrorMessage: (e: unknown) => String(e),
 }))
+vi.mock('@/lib/authContext', async (original) => ({
+  ...(await original<object>()),
+  useAuth: () => ({ user: { id: 7 } }),
+}))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: hasCapability }),
 }))
