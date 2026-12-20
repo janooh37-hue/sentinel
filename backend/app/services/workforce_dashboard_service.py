@@ -939,35 +939,36 @@ def _planned_shifts(
             )
             if holiday_home:
                 segments = [segment for segment in segments if segment.path != people[employee_id]]
-            visible = next(
-                (
-                    segment
-                    for segment in segments
-                    if allowed(employee_id, segment.path)
-                    and (begins > as_of or segment.starts_at <= as_of < segment.ends_at)
-                ),
-                None,
-            )
-            if visible is None:
-                continue
-            if begins > as_of:
-                visible_end = visible.ends_at
-                for segment in segments:
-                    if segment.starts_at != visible_end or not allowed(employee_id, segment.path):
-                        break
-                    visible_end = segment.ends_at
-                future.append(
-                    _NextDuty(
-                        employee_id,
-                        visible.starts_at,
-                        visible_end,
-                        occurrence.operational_date,
-                        occurrence.crew_id,
-                        shifts[occurrence.shift_definition_id],
+            blocks: list[tuple[cover_schedule.DutySegment, cover_schedule.DutySegment]] = []
+            block: list[cover_schedule.DutySegment] = []
+            for segment in segments:
+                if not allowed(employee_id, segment.path):
+                    if block:
+                        blocks.append((block[0], block[-1]))
+                        block = []
+                    continue
+                if block and block[-1].ends_at != segment.starts_at:
+                    blocks.append((block[0], block[-1]))
+                    block = []
+                block.append(segment)
+            if block:
+                blocks.append((block[0], block[-1]))
+            for first, last in blocks:
+                if last.ends_at <= as_of:
+                    continue
+                if first.starts_at > as_of:
+                    future.append(
+                        _NextDuty(
+                            employee_id,
+                            first.starts_at,
+                            last.ends_at,
+                            occurrence.operational_date,
+                            occurrence.crew_id,
+                            shifts[occurrence.shift_definition_id],
+                        )
                     )
-                )
-            else:
-                current.add(occurrence.crew_id)
+                else:
+                    current.add(occurrence.crew_id)
     return current, future
 
 

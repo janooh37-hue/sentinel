@@ -327,6 +327,43 @@ def test_partial_cover_keeps_single_duty_and_credits_actual_hours_at_each_post(
     assert all(segment["credited_hours"] == 0 for segment in pilot.register(0)[0]["duty_segments"])
 
 
+def test_org_next_shift_spans_contiguous_temporary_handovers(
+    db_session: Session,
+) -> None:
+    pilot = Pilot(db_session)
+    pilot.crew("home", hour=8, home=True)
+    pilot.publish(at(1, 17))
+    cover = pilot.cover(at(0, 10), at(0, 14), mode="partial")
+    evaluation.reconcile_duty_cover_cases(db_session, cover=cover, now=at(0, 7))
+
+    shift = pilot.snapshot(at(0, 7))["next_shift"]
+
+    assert (shift["starts_at"], shift["ends_at"], shift["scheduled"]) == (
+        at(0, 8),
+        at(0, 16),
+        1,
+    )
+
+
+def test_next_shift_keeps_incoming_partial_assignment_for_receiving_scope(
+    db_session: Session,
+) -> None:
+    pilot = Pilot(db_session)
+    pilot.crew("home", hour=8, home=True)
+    pilot.publish(at(1, 17))
+    cover = pilot.cover(at(0, 10), at(0, 14), mode="partial")
+    evaluation.reconcile_duty_cover_cases(db_session, cover=cover, now=at(0, 9))
+
+    snapshot = pilot.snapshot(at(0, 9), HOST)
+
+    assert snapshot["current_shift"]["scheduled"] == 0
+    assert (
+        snapshot["next_shift"]["starts_at"],
+        snapshot["next_shift"]["ends_at"],
+        snapshot["next_shift"]["scheduled"],
+    ) == (at(0, 10), at(0, 14), 1)
+
+
 def test_replacement_suppresses_disjoint_home_duty_and_receiving_rest_preserves_overnight(
     db_session: Session,
 ) -> None:
