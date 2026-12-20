@@ -56,6 +56,22 @@ def _attach_books(
     )
 
 
+def received_parent(db: Session, user: User, book: Book) -> int | None:
+    """Both direct and reviewed grants depend on the active Record receipt."""
+    return db.scalar(
+        select(PostDelivery.post_id)
+        .join(BookRecipient, BookRecipient.id == PostDelivery.legacy_id)
+        .where(
+            BookRecipient.book_id == book.id,
+            BookRecipient.user_id == user.id,
+            BookRecipient.revoked_at.is_(None),
+            PostDelivery.revoked_at.is_(None),
+        )
+        .order_by(BookRecipient.created_at.desc(), BookRecipient.id.desc())
+        .limit(1)
+    )
+
+
 def mirror_send(
     db: Session,
     user: User,
@@ -65,19 +81,7 @@ def mirror_send(
     include_references: bool,
 ) -> None:
     """Stage one sent post for a nonempty batch of newly added legacy recipients."""
-    parent_id = db.scalar(
-        select(BookPost.id)
-        .join(PostDelivery, PostDelivery.post_id == BookPost.id)
-        .join(BookRecipient, BookRecipient.id == PostDelivery.legacy_id)
-        .where(
-            BookPost.source_book_id == book.id,
-            BookRecipient.user_id == user.id,
-            BookRecipient.revoked_at.is_(None),
-            PostDelivery.revoked_at.is_(None),
-        )
-        .order_by(BookRecipient.created_at.desc(), BookRecipient.id.desc())
-        .limit(1)
-    )
+    parent_id = received_parent(db, user, book)
     body_text = recipients[0].note or ""
     body_html = escape(body_text).replace("\n", "<br>")
     post = BookPost(
