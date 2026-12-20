@@ -17,10 +17,10 @@ import { canViewDutyCover } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
 
+import { useScopedActivityStatement } from '../activityStatementQuery'
 import {
   ACTIVITY_PRESETS,
   ACTIVITY_SECTIONS,
-  ACTIVITY_STATEMENT_QUERY,
   activityPeriod,
   formatStatementRange,
   sectionLabelKey,
@@ -64,21 +64,18 @@ export function ActivityPrintPage(): React.JSX.Element {
     queryFn: () => api.getEmployeeDetail(id),
     enabled: id !== '',
   })
-  const statement = useQuery({
-    queryKey: [ACTIVITY_STATEMENT_QUERY, id, settings.from, settings.to, canReadCover],
-    queryFn: () =>
-      api.getActivityStatement(id, { ...(settings.from ? { from_date: settings.from } : {}), to_date: settings.to }),
+  const statement = useScopedActivityStatement({
+    employeeId: id,
+    fromDate: settings.from,
+    toDate: settings.to,
     enabled: id !== '',
+    canReadCover,
     staleTime: canReadCover ? 0 : 60_000,
-    refetchOnMount: canReadCover ? 'always' : true,
   })
 
-  const showCover = canReadCover && statement.isFetchedAfterMount && !statement.isError
   const items = useMemo(
-    () => (statement.data?.items ?? []).filter((item) =>
-      sections.includes(sectionOf(item)) && (item.kind !== 'duty_cover' || showCover),
-    ),
-    [sections, showCover, statement.data],
+    () => (statement.data?.items ?? []).filter((item) => sections.includes(sectionOf(item))),
+    [sections, statement.data],
   )
   const counts = useMemo(() => {
     const map = new Map<ActivitySection, number>()
@@ -98,7 +95,7 @@ export function ActivityPrintPage(): React.JSX.Element {
   const emp = employee.data?.employee
   // A cut list cannot print as a complete statement.
   const truncated = statement.data?.truncated === true
-  const ready = !!emp && statement.isSuccess && !truncated && (!included.includes('duty_cover') || showCover)
+  const ready = !!emp && statement.isSuccess && !truncated && (!included.includes('duty_cover') || statement.coverAuthorized)
 
   const print = (): void => {
     const coverIds = new Set<number>()
@@ -109,8 +106,9 @@ export function ActivityPrintPage(): React.JSX.Element {
     // facts. Re-read their scope after issuing and before the native dialog.
     const confirmCover = coverIds.size ? async (): Promise<boolean> => {
       const fresh = await statement.refetch({ throwOnError: true })
-      if (!fresh.isSuccess || fresh.data.truncated) return false
-      for (const item of fresh.data.items) {
+      const freshData = fresh.data
+      if (!fresh.isSuccess || !freshData || freshData.truncated) return false
+      for (const item of freshData.items) {
         if (item.kind === 'duty_cover' && !coverIds.delete(item.source_id)) return false
       }
       return coverIds.size === 0
@@ -218,7 +216,7 @@ export function ActivityPrintPage(): React.JSX.Element {
             </Button>
           }
         >
-          {t('statementPrint.loadFailed')}
+          {statement.unavailable ? t('common.forbidden') : t('statementPrint.loadFailed')}
         </SetupNotice>
       )}
       {employee.isError && <SetupNotice tone="error">{t('statementPrint.employeeFailed')}</SetupNotice>}

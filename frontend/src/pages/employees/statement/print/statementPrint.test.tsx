@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from 'i18next'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError, type SessionUser } from '@/lib/api'
+import { AuthContext } from '@/lib/authContext'
 import ar from '@/locales/ar.json'
 
 const { getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance, denied } = vi.hoisted(() => ({
@@ -29,6 +31,7 @@ vi.mock('@/lib/useCapabilities', () => ({
 
 vi.mock('@/components/employees/useAttendanceAttention', () => ({ siteToday: () => '2026-10-27' }))
 
+import { activityStatementQueryKey } from '../activityStatementQuery'
 import { ACTIVITY_STATEMENT_QUERY } from '../statementModel'
 import { ActivityPrintPage } from './ActivityPrintPage'
 import { AttendancePrintPage } from './AttendancePrintPage'
@@ -85,18 +88,37 @@ function LocationProbe() {
   return <output data-testid="location">{location.search}</output>
 }
 
-function renderAt(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
-  return render(
+function authFor(userId: number) {
+  const user = { id: userId } as SessionUser
+  return {
+    user,
+    status: 'authed' as const,
+    login: async () => user,
+    logout: async () => {},
+    refetch: async () => {},
+    setUser: async () => {},
+  }
+}
+
+function pageTree(path: string, client: QueryClient, userId: number) {
+  return (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/employees/:id/activity/print" element={<ActivityPrintPage />} />
-          <Route path="/employees/:id/attendance/print" element={<AttendancePrintPage />} />
-        </Routes>
-        <LocationProbe />
-      </MemoryRouter>
-    </QueryClientProvider>,
+      <AuthContext.Provider value={authFor(userId)}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/employees/:id/activity/print" element={<ActivityPrintPage />} />
+            <Route path="/employees/:id/attendance/print" element={<AttendancePrintPage />} />
+          </Routes>
+          <LocationProbe />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    </QueryClientProvider>
   )
+}
+
+function renderAt(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  const view = render(pageTree(path, client, 7))
+  return { ...view, switchUser: (id: number) => view.rerender(pageTree(path, client, id)) }
 }
 
 const sheet = (): HTMLElement => document.querySelector('table.statement-sheet') as HTMLElement
@@ -106,7 +128,9 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  getEmployeeDetail.mockReset()
   getEmployeeDetail.mockResolvedValue({ employee: EMPLOYEE })
+  getActivityStatement.mockReset()
   getActivityStatement.mockResolvedValue({ employee_id: 'G3190', from_date: '2026-01-01', to_date: '2026-10-27', items: ITEMS, truncated: false })
   getEmployeeAttendance.mockImplementation((_id: string, params: { from_date: string; to_date: string }) =>
     Promise.resolve({ employee_id: 'G3190', from_date: params.from_date, to_date: params.to_date, days: [] }),
@@ -181,7 +205,7 @@ describe('activity print setup', () => {
 
   it('does not show a protected preview from cache before its scope is refreshed', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData([ACTIVITY_STATEMENT_QUERY, 'G3190', '2026-01-01', '2026-10-27', true], withCovers)
+    client.setQueryData(activityStatementQueryKey(7, 'G3190', '2026-01-01', '2026-10-27', true), withCovers)
     const request = deferred()
     getActivityStatement.mockReturnValueOnce(request.promise)
     renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual', client)
@@ -190,6 +214,71 @@ describe('activity print setup', () => {
     expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
     request.resolve({ ...withCovers, items: ITEMS })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled())
+    expect(sheet()).not.toHaveTextContent('Restricted receiving post')
+  })
+
+  it('hides and evicts restricted paper rows after scope denial and recovers on retry without clearing other caches', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['unrelated-paper-cache'], { keep: true })
+    getActivityStatement
+      .mockResolvedValueOnce(withCovers)
+      .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'Denied'))
+      .mockResolvedValueOnce(withCovers)
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual', client)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled()
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] })
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    expect(screen.queryByText('Restricted receiving post')).not.toBeInTheDocument()
+    expect(sheet()).toBeNull()
+    expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Restricted receiving post')
+    expect(client.getQueryData(['unrelated-paper-cache'])).toEqual({ keep: true })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled()
+  })
+
+  it('does not expose cached restricted paper rows on a 503 mount and recovers after authorization returns', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    getActivityStatement.mockResolvedValueOnce(withCovers)
+    const first = renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual', client)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    first.unmount()
+
+    getActivityStatement
+      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+      .mockResolvedValueOnce(withCovers)
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual', client)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    expect(screen.queryByText('Restricted receiving post')).not.toBeInTheDocument()
+    expect(sheet()).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled()
+  })
+
+  it('drops the previous account’s cover section when the signed-in account changes', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    getActivityStatement.mockResolvedValueOnce(withCovers)
+    const view = renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual', client)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+
+    const next = deferred()
+    getActivityStatement.mockReturnValueOnce(next.promise)
+    view.switchUser(8)
+    expect(screen.queryByText('Restricted receiving post')).not.toBeInTheDocument()
+    expect(sheet()).toBeNull()
+    expect(getActivityStatement).toHaveBeenCalledTimes(2)
+
+    next.resolve({ ...withCovers, items: ITEMS })
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
     expect(sheet()).not.toHaveTextContent('Restricted receiving post')
   })
 
@@ -510,9 +599,9 @@ describe('attendance print setup', () => {
 })
 
 /** A promise resolved from outside (the lib target predates `Promise.withResolvers`). */
-function deferred(): { promise: Promise<unknown>; resolve: (value: unknown) => void } {
-  let resolve: (value: unknown) => void = () => undefined
-  const promise = new Promise((r) => {
+function deferred<T = unknown>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined
+  const promise = new Promise<T>((r) => {
     resolve = r
   })
   return { promise, resolve }

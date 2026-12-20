@@ -1,13 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import i18n from 'i18next'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
+import { ApiError, type SessionUser } from '@/lib/api'
 import type * as ApiModule from '@/lib/api'
+import { AuthContext } from '@/lib/authContext'
 
 import ar from '@/locales/ar.json'
 import type { Tab } from '../EmployeeTabChips'
+import { ACTIVITY_STATEMENT_QUERY } from '../statement/statementModel'
 import type { ActivityStatement, ActivityStatementItem } from '../statement/statementTypes'
 import { ActivityTab } from './ActivityTab'
 
@@ -107,25 +110,62 @@ interface Callbacks {
   onOpenTab: Mock
 }
 
-function renderActivity(items: ActivityStatementItem[], search = '?tab=activity'): Callbacks {
-  getActivityStatement.mockResolvedValue(statement(items))
+interface RenderedActivity extends Callbacks {
+  client: QueryClient
+  switchUser: (id: number) => void
+  unmount: () => void
+}
+
+function authFor(userId: number) {
+  const user = { id: userId } as SessionUser
+  return {
+    user,
+    status: 'authed' as const,
+    login: async () => user,
+    logout: async () => {},
+    refetch: async () => {},
+    setUser: async () => {},
+  }
+}
+
+function renderActivity(
+  items: ActivityStatementItem[],
+  search = '?tab=activity',
+  options: { client?: QueryClient; userId?: number; mock?: boolean } = {},
+): RenderedActivity {
+  if (options.mock !== false) getActivityStatement.mockResolvedValue(statement(items))
   const callbacks: Callbacks = { onPreviewDocs: vi.fn(), onOpenViolation: vi.fn(), onOpenTab: vi.fn() }
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  const client = options.client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const page = (userId: number) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/employees/G100${search}`]}>
-        <ActivityTab
-          employeeId="G100"
-         
-          onPreviewDocs={callbacks.onPreviewDocs as (docs: { id: number; name: string }[], index?: number) => void}
-          onOpenViolation={callbacks.onOpenViolation as (id: number) => void}
-          onOpenTab={callbacks.onOpenTab as (tab: Tab) => void}
-        />
-        <LocationProbe />
-      </MemoryRouter>
-    </QueryClientProvider>,
+      <AuthContext.Provider value={authFor(userId)}>
+        <MemoryRouter initialEntries={[`/employees/G100${search}`]}>
+          <ActivityTab
+            employeeId="G100"
+            onPreviewDocs={callbacks.onPreviewDocs as (docs: { id: number; name: string }[], index?: number) => void}
+            onOpenViolation={callbacks.onOpenViolation as (id: number) => void}
+            onOpenTab={callbacks.onOpenTab as (tab: Tab) => void}
+          />
+          <LocationProbe />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    </QueryClientProvider>
   )
-  return callbacks
+  const view = render(page(options.userId ?? 7))
+  return {
+    ...callbacks,
+    client,
+    switchUser: (id) => view.rerender(page(id)),
+    unmount: () => view.unmount(),
+  }
+}
+
+function deferred<T = unknown>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
 }
 
 async function expandEntry(testId: string): Promise<HTMLElement> {
@@ -482,9 +522,11 @@ describe('ActivityTab states and access', () => {
     const client = new QueryClient()
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <ActivityTab employeeId="G100" onPreviewDocs={vi.fn()} onOpenViolation={vi.fn()} onOpenTab={vi.fn()} />
-        </MemoryRouter>
+        <AuthContext.Provider value={authFor(7)}>
+          <MemoryRouter>
+            <ActivityTab employeeId="G100" onPreviewDocs={vi.fn()} onOpenViolation={vi.fn()} onOpenTab={vi.fn()} />
+          </MemoryRouter>
+        </AuthContext.Provider>
       </QueryClientProvider>,
     )
     expect(screen.getByTestId('activity-loading')).toBeInTheDocument()
@@ -496,9 +538,11 @@ describe('ActivityTab states and access', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <ActivityTab employeeId="G100" onPreviewDocs={vi.fn()} onOpenViolation={vi.fn()} onOpenTab={vi.fn()} />
-        </MemoryRouter>
+        <AuthContext.Provider value={authFor(7)}>
+          <MemoryRouter>
+            <ActivityTab employeeId="G100" onPreviewDocs={vi.fn()} onOpenViolation={vi.fn()} onOpenTab={vi.fn()} />
+          </MemoryRouter>
+        </AuthContext.Provider>
       </QueryClientProvider>,
     )
     expect(await screen.findByRole('alert')).toBeInTheDocument()
@@ -511,5 +555,93 @@ describe('ActivityTab states and access', () => {
     renderActivity([item('document', 3, { template_name_en: 'Employment certificate' })])
     expect(screen.getByRole('alert')).toHaveTextContent('You do not have permission')
     expect(getActivityStatement).not.toHaveBeenCalled()
+  })
+
+  it('hides and evicts restricted cover history after scope denial and recovers on retry without clearing other caches', async () => {
+    const cover = item('duty_cover', 77, {
+      actor_name: null,
+      duty_cover: {
+        event_kind: 'finished', home_post: 'Restricted home', to_unit: 'Restricted receiving', to_post: 'Restricted gate',
+        starts_at: '2026-08-10T04:00:00Z', effective_at: '2026-08-10T20:00:00Z', new_ends_at: '2026-08-10T20:00:00Z',
+      },
+    })
+    const documentItem = item('document', 1, { template_name_en: 'Employment Certificate' })
+    getActivityStatement
+      .mockResolvedValueOnce(statement([cover, documentItem]))
+      .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'Denied'))
+      .mockResolvedValueOnce(statement([cover, documentItem]))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['unrelated-cache'], { keep: true })
+    renderActivity([], '?tab=activity', { mock: false, client })
+    expect(await screen.findByTestId('activity-entry-duty_cover-77')).toHaveTextContent('Restricted gate')
+    expect(screen.getByTestId('activity-summary')).toHaveTextContent('1 document issued and 1 temporary duty event')
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] })
+    })
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByTestId('activity-entry-duty_cover-77')).not.toBeInTheDocument()
+    expect(screen.queryByText('Restricted gate')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('activity-summary')).not.toBeInTheDocument()
+    expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Restricted gate')
+    expect(client.getQueryData(['unrelated-cache'])).toEqual({ keep: true })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByTestId('activity-entry-duty_cover-77')).toHaveTextContent('Restricted gate')
+    expect(screen.getByTestId('activity-summary')).toHaveTextContent('1 document issued and 1 temporary duty event')
+  })
+
+  it('does not expose cached cover rows after a 503 initial refetch and recovers after authorization returns', async () => {
+    const cover = item('duty_cover', 78, {
+      actor_name: null,
+      duty_cover: {
+        event_kind: 'finished', home_post: 'Restricted home', to_unit: 'Restricted receiving', to_post: 'Restricted gate',
+        starts_at: '2026-08-10T04:00:00Z', effective_at: '2026-08-10T20:00:00Z', new_ends_at: '2026-08-10T20:00:00Z',
+      },
+    })
+    const documentItem = item('document', 2, { template_name_en: 'Employment Certificate' })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    getActivityStatement.mockResolvedValueOnce(statement([cover, documentItem]))
+    const first = renderActivity([], '?tab=activity', { mock: false, client, userId: 7 })
+    expect(await screen.findByTestId('activity-entry-duty_cover-78')).toBeInTheDocument()
+    first.unmount()
+
+    getActivityStatement
+      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+      .mockResolvedValueOnce(statement([cover, documentItem]))
+    renderActivity([], '?tab=activity', { mock: false, client, userId: 7 })
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByTestId('activity-entry-duty_cover-78')).not.toBeInTheDocument()
+    expect(screen.queryByText('Restricted gate')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('activity-summary')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByTestId('activity-entry-duty_cover-78')).toHaveTextContent('Restricted gate')
+  })
+
+  it('drops the previous account’s cover history when the signed-in account changes', async () => {
+    const cover = item('duty_cover', 79, {
+      actor_name: null,
+      duty_cover: {
+        event_kind: 'finished', home_post: 'Restricted home', to_unit: 'Restricted receiving', to_post: 'Restricted gate',
+        starts_at: '2026-08-10T04:00:00Z', effective_at: '2026-08-10T20:00:00Z', new_ends_at: '2026-08-10T20:00:00Z',
+      },
+    })
+    const next = deferred<ActivityStatement>()
+    getActivityStatement
+      .mockResolvedValueOnce(statement([cover, item('document', 3, { template_name_en: 'Employment Certificate' })]))
+      .mockReturnValueOnce(next.promise)
+    const { switchUser } = renderActivity([], '?tab=activity', { mock: false, userId: 7 })
+    expect(await screen.findByTestId('activity-entry-duty_cover-79')).toHaveTextContent('Restricted gate')
+
+    switchUser(8)
+    expect(screen.queryByTestId('activity-entry-duty_cover-79')).not.toBeInTheDocument()
+    expect(screen.queryByText('Restricted gate')).not.toBeInTheDocument()
+    expect(screen.getByTestId('activity-loading')).toBeInTheDocument()
+    expect(getActivityStatement).toHaveBeenCalledTimes(2)
+
+    next.resolve(statement([item('document', 4, { template_name_en: 'Employment Certificate' })]))
+    expect(await screen.findByTestId('activity-entry-document-4')).toBeInTheDocument()
+    expect(screen.queryByTestId('activity-entry-duty_cover-79')).not.toBeInTheDocument()
   })
 })
