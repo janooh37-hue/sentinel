@@ -1,7 +1,9 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { Clock3 } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
+import { DutyCoverActivity } from './DutyCoverActivity'
 import { EmployeeBadgeCard } from './EmployeeBadgeCard'
 import { DutyLocationActivity } from './DutyLocationActivity'
 import { StatusActivity } from './StatusActivity'
@@ -46,6 +48,11 @@ const KIND_STYLES: Record<EmployeeActivityKind, { soft: string; color: string; i
     color: 'var(--primary-on-soft)',
     icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s7-6 7-12a7 7 0 1 0-14 0c0 6 7 12 7 12Zm0-9.5h.01" /></svg>,
   },
+  duty_cover: {
+    soft: 'var(--primary-soft)',
+    color: 'var(--primary-on-soft)',
+    icon: <Clock3 width={16} height={16} strokeWidth={1.8} />,
+  },
   status: {
     soft: 'var(--info-soft)',
     color: 'var(--info)',
@@ -71,6 +78,7 @@ function activityHref(item: EmployeeActivityItemRead): string {
     case 'ledger':
       return `/ledger?mail=${item.source_id}`
     case 'duty_location':
+    case 'duty_cover':
     case 'id_change':
       return `/employees/${encodeURIComponent(item.employee_id)}?tab=activity`
     case 'status':
@@ -80,6 +88,7 @@ function activityHref(item: EmployeeActivityItemRead): string {
 
 export interface EmployeeActivitySectionProps {
   employee: EmployeeListItem | null
+  canReadCover: boolean
   kind: ActivityFilter
   onKindChange: (kind: ActivityFilter) => void
   onClearFilters: () => void
@@ -87,6 +96,7 @@ export interface EmployeeActivitySectionProps {
 
 export function EmployeeActivitySection({
   employee,
+  canReadCover,
   kind,
   onKindChange,
   onClearFilters,
@@ -109,7 +119,7 @@ export function EmployeeActivitySection({
   }, [employeeId, kind, lang])
 
   const activityQuery = useInfiniteQuery({
-    queryKey: ['employee-activity', employee?.id ?? null, kind],
+    queryKey: ['employee-activity', employee?.id ?? null, kind, canReadCover],
     initialPageParam: 0,
     queryFn: ({ pageParam }) => api.listEmployeeActivity({
       ...(employee ? { employee_id: employee.id } : {}),
@@ -128,11 +138,11 @@ export function EmployeeActivitySection({
   })
 
   const dayFormatter = useMemo(
-    () => new Intl.DateTimeFormat(lang, { dateStyle: 'medium', numberingSystem: 'latn' }),
+    () => new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeZone: 'Asia/Dubai', numberingSystem: 'latn' }),
     [lang],
   )
   const timeFormatter = useMemo(
-    () => new Intl.DateTimeFormat(lang, { timeStyle: 'short', numberingSystem: 'latn' }),
+    () => new Intl.DateTimeFormat(lang, { timeStyle: 'short', timeZone: 'Asia/Dubai', numberingSystem: 'latn' }),
     [lang],
   )
   const joiningDateFormatter = useMemo(
@@ -142,7 +152,10 @@ export function EmployeeActivitySection({
     [lang],
   )
   const pages = activityQuery.data?.pages
-  const items = useMemo(() => pages?.flatMap((page) => page.items) ?? [], [pages])
+  const items = useMemo(
+    () => pages?.flatMap((page) => canReadCover ? page.items : page.items.filter((item) => item.kind !== 'duty_cover')) ?? [],
+    [canReadCover, pages],
+  )
   const total = pages?.[0]?.total ?? 0
   const allItemsShown = items.length === total
   const filtered = employee != null || kind !== 'all'
@@ -160,7 +173,7 @@ export function EmployeeActivitySection({
     return groups
   }, [dayFormatter, items])
   const typeLabel = t('employees.activity.typeLabel')
-  const filters = ACTIVITY_FILTERS.map((value) => ({
+  const filters = ACTIVITY_FILTERS.filter((value) => value !== 'duty_cover' || canReadCover).map((value) => ({
     value,
     label: t(value === 'id_change' ? 'employees.idChangeActivity.label' : `employees.activity.${value}`),
   }))
@@ -334,7 +347,7 @@ function ActivityRow({
     : ''
   const addedStatus = isAdded ? EMPLOYEE_STATUSES.find((status) => status === item.status) : undefined
   const date = new Date(item.occurred_at)
-  const action = isAdded || item.kind === 'duty_location' || item.kind === 'status' || item.kind === 'id_change'
+  const action = isAdded || item.kind === 'duty_location' || item.kind === 'duty_cover' || item.kind === 'status' || item.kind === 'id_change'
     ? null
     : t(
         `employees.activity.actions.${item.kind}`,
@@ -346,6 +359,7 @@ function ActivityRow({
     violation: 'employees.activity.openViolation',
     ledger: 'employees.activity.openLedger',
     duty_location: 'employees.activity.openEmployeeActivity',
+    duty_cover: 'employees.activity.openEmployeeActivity',
     status: 'employees.activity.statusEvent.openProfile',
     id_change: 'employees.activity.openEmployeeActivity',
     employee_added: 'employees.activity.openEmployeeActivity',
@@ -383,6 +397,8 @@ function ActivityRow({
           </>
         ) : item.kind === 'duty_location' ? (
           <DutyLocationActivity item={item} />
+        ) : item.kind === 'duty_cover' ? (
+          item.duty_cover && <DutyCoverActivity cover={item.duty_cover} actorName={item.actor_name ?? null} showDetails />
         ) : item.kind === 'status' ? (
           <StatusActivity item={item} />
         ) : item.kind === 'id_change' ? (

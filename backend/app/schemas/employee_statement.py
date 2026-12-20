@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.schemas._base import ORMBase
 from app.schemas.employee_activity import (
+    DutyCoverActivityRead,
     DutyLocationEventType,
     StatusEventKind,
     StatusEventSource,
@@ -21,7 +22,15 @@ from app.schemas.employee_activity import (
 from app.schemas.linked_document import LinkedDocumentRead
 
 StatementKind = Literal[
-    "document", "leave", "violation", "ledger", "absence", "duty_location", "status", "id_change"
+    "document",
+    "leave",
+    "violation",
+    "ledger",
+    "absence",
+    "duty_location",
+    "duty_cover",
+    "status",
+    "id_change",
 ]
 StatementPrintKind = Literal["activity", "attendance"]
 StatementLanguage = Literal["ar", "en"]
@@ -90,6 +99,7 @@ class ActivityStatementItemRead(ORMBase):
     to_unit: str | None = None
     to_post: str | None = None
     reason: str | None = None
+    duty_cover: DutyCoverActivityRead | None = None
     # status
     from_status: str | None = None
     to_status: str | None = None

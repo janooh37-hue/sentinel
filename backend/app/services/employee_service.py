@@ -493,6 +493,7 @@ def list_employees(
     working: bool = False,
     on_leave: bool = False,
     identity_only: bool = False,
+    eligible: ColumnElement[bool] | None = None,
     search_context: EmployeeSearchContext | None = None,
     limit: int = LIST_DEFAULT_LIMIT,
     offset: int = 0,
@@ -531,8 +532,14 @@ def list_employees(
     stmt = select(Employee)
     count_stmt = select(func.count()).select_from(Employee)
 
+    # Apply the caller's eligibility boundary to SQL, name-ranking and fuzzy
+    # candidates alike, before pagination; never filter a global result page.
     non_q_clauses: list[Any] = []
     raw_clause: ColumnElement[bool] | None = None
+    if eligible is not None:
+        stmt = stmt.where(eligible)
+        count_stmt = count_stmt.where(eligible)
+        non_q_clauses.append(eligible)
 
     if q:
         needle = f"%{stripped}%"

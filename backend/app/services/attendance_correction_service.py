@@ -10,16 +10,16 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
+from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.db.models import AuditLog, User
 from app.db.workforce_models import (
     AttendanceAdjustment,
     AttendanceCase,
     AttendanceEvaluation,
 )
+from app.services import workforce_cover_schedule
 from app.services.attendance_roster_query import attendance_case_duty
 from app.services.office_holidays import HOLIDAY_REASON
-from app.services.workforce_access_service import forbid_outside_scope
 from app.services.workforce_etag import etag_for, require_if_match
 from app.services.workforce_scope_service import WorkforceScope
 
@@ -219,6 +219,18 @@ def _audit_revoked(
     )
 
 
+def _reviewable_case(db: Session, scope: WorkforceScope, case_id: int) -> None:
+    case = db.get(AttendanceCase, case_id)
+    if case is None or case.cover_suppressed:
+        raise NotFoundError("ATTENDANCE_CASE_NOT_FOUND", "Attendance case was not found.")
+    duty = attendance_case_duty(db, case)
+    cover_schedule = workforce_cover_schedule
+    covers = cover_schedule.case_covers(db, case) if case.duty_cover_id is None else ()
+    base_path = cover_schedule.base_path_for(case, (duty.department, duty.unit, duty.post))
+    if cover_schedule.attendance_path(case, scope, covers, base_path=base_path) is None:
+        raise AppError("FORBIDDEN", "Attendance case is outside workforce scope.", http_status=403)
+
+
 def correct(
     db: Session,
     *,
@@ -229,18 +241,7 @@ def correct(
     actor: User,
 ) -> AttendanceAdjustment:
     """Append a full correction snapshot without recalculating automatic attendance."""
-    case = db.get(AttendanceCase, case_id)
-    if case is None:
-        raise NotFoundError("ATTENDANCE_CASE_NOT_FOUND", "Attendance case was not found.")
-    duty = attendance_case_duty(db, case)
-    forbid_outside_scope(
-        scope,
-        employee_id=case.employee_id,
-        department=duty.department,
-        duty_unit=duty.unit,
-        duty_post=duty.post,
-        message="Attendance case is outside workforce scope.",
-    )
+    _reviewable_case(db, scope, case_id)
     current = _active_correction(db, case_id)
     latest = _latest_evaluation(db, case_id)
     require_if_match(
@@ -290,18 +291,7 @@ def revoke(
     now: datetime | None = None,
 ) -> AttendanceAdjustment:
     """Revoke one correction without recalculating automatic attendance."""
-    case = db.get(AttendanceCase, case_id)
-    if case is None:
-        raise NotFoundError("ATTENDANCE_CASE_NOT_FOUND", "Attendance case was not found.")
-    duty = attendance_case_duty(db, case)
-    forbid_outside_scope(
-        scope,
-        employee_id=case.employee_id,
-        department=duty.department,
-        duty_unit=duty.unit,
-        duty_post=duty.post,
-        message="Attendance case is outside workforce scope.",
-    )
+    _reviewable_case(db, scope, case_id)
     correction = db.get(AttendanceAdjustment, adjustment_id)
     if correction is None or correction.attendance_case_id != case_id:
         raise NotFoundError(

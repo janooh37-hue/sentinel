@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.workforce_models import (
@@ -12,8 +12,10 @@ from app.db.workforce_models import (
     AttendanceProviderPerson,
     AttendancePunch,
     AttendancePunchAssignment,
+    WorkAttendancePolicy,
     WorkShiftOverride,
 )
+from app.services import attendance_profile_service
 from app.services.attendance_policy import policy_for_case
 
 ALLOCATION_ALGORITHM_VERSION = "attendance-punch-allocation-v1"
@@ -31,25 +33,39 @@ def _naive_utc(value: datetime) -> datetime:
     return _aware_utc(value).replace(tzinfo=None)
 
 
+def match_margins(db: Session) -> tuple[timedelta, timedelta]:
+    before, after = db.execute(
+        select(
+            func.max(WorkAttendancePolicy.match_before_minutes),
+            func.max(WorkAttendancePolicy.match_after_minutes),
+        ).where(WorkAttendancePolicy.approved_at.is_not(None))
+    ).one()
+    minimum = attendance_profile_service.MAX_WIDEN_MINUTES
+    return timedelta(minutes=max(before or 0, minimum)), timedelta(minutes=max(after or 0, minimum))
+
+
 def _eligible_case_candidates(
     db: Session, *, punch: AttendancePunch, employee_id: str
 ) -> list[AttendanceCase]:
-    """Find cases whose effective policy match window contains the directional punch."""
+    """Find active cases whose effective evidence window contains the punch."""
 
-    occurred_at = _aware_utc(punch.occurred_at)
-    case_sources = db.execute(
-        select(
-            AttendanceCase,
-            WorkShiftOverride.shift_definition_id,
+    occurred = _naive_utc(punch.occurred_at)
+    before, after = match_margins(db)
+    sources = db.execute(
+        select(AttendanceCase, WorkShiftOverride.shift_definition_id)
+        .outerjoin(WorkShiftOverride, AttendanceCase.shift_override_id == WorkShiftOverride.id)
+        .where(
+            AttendanceCase.employee_id == employee_id,
+            AttendanceCase.cover_suppressed.is_(False),
+            AttendanceCase.scheduled_start_at <= occurred + before,
+            AttendanceCase.scheduled_end_at >= occurred - after,
         )
-        .outerjoin(
-            WorkShiftOverride,
-            AttendanceCase.shift_override_id == WorkShiftOverride.id,
-        )
-        .where(AttendanceCase.employee_id == employee_id)
     ).all()
+    cover_nearby = any(case.duty_cover_id is not None for case, _ in sources)
+    if punch.direction == "unknown" and not cover_nearby:
+        return []
     candidates: list[AttendanceCase] = []
-    for case, override_shift_definition_id in case_sources:
+    for case, override_shift_definition_id in sources:
         policy = policy_for_case(
             db,
             case,
@@ -57,13 +73,17 @@ def _eligible_case_candidates(
         )
         if policy is None:
             continue
-        starts_at = _aware_utc(case.scheduled_start_at)
-        ends_at = _aware_utc(case.scheduled_end_at)
-        if (
-            starts_at - timedelta(minutes=policy.match_before_minutes)
-            <= occurred_at
-            <= (ends_at + timedelta(minutes=policy.match_after_minutes))
-        ):
+        if cover_nearby:
+            profile = attendance_profile_service.profile_for(
+                db, employee_id=employee_id, shift_code=case.shift_code_snapshot
+            )
+            start, end = attendance_profile_service.evidence_window(
+                db, case=case, policy=policy, profile=profile
+            )
+        else:
+            start = case.scheduled_start_at - timedelta(minutes=policy.match_before_minutes)
+            end = case.scheduled_end_at + timedelta(minutes=policy.match_after_minutes)
+        if _naive_utc(start) <= occurred <= _naive_utc(end):
             candidates.append(case)
     return candidates
 
@@ -77,7 +97,7 @@ def select_punch_case(db: Session, *, punch: AttendancePunch) -> AttendanceCase 
         or not person.active
         or person.mapping_state != "verified"
         or person.employee_id is None
-        or punch.direction not in {"in", "out"}
+        or punch.direction not in {"in", "out", "unknown"}
     ):
         return None
 
@@ -86,6 +106,27 @@ def select_punch_case(db: Session, *, punch: AttendancePunch) -> AttendanceCase 
         return None
 
     occurred_at = _aware_utc(punch.occurred_at)
+    if punch.direction == "unknown":
+        if not any(case.duty_cover_id is not None for case in candidates):
+            return None
+        # Do not infer direction here. Allocate one owner when a replacement
+        # and a neighboring duty can both see the same directionless event.
+        return min(
+            candidates,
+            key=lambda case: (
+                not (
+                    _aware_utc(case.scheduled_start_at)
+                    <= occurred_at
+                    < _aware_utc(case.scheduled_end_at)
+                ),
+                min(
+                    abs(occurred_at - _aware_utc(case.scheduled_start_at)),
+                    abs(occurred_at - _aware_utc(case.scheduled_end_at)),
+                ),
+                _aware_utc(case.scheduled_start_at),
+                case.id,
+            ),
+        )
     if punch.direction == "in":
         return min(
             candidates,
@@ -108,7 +149,7 @@ def select_punch_case(db: Session, *, punch: AttendancePunch) -> AttendanceCase 
 def resolve_punch_assignment(
     db: Session, *, punch_id: int, now: datetime
 ) -> AttendancePunchAssignment | None:
-    """Atomically create or move the one current assignment for a directional punch.
+    """Atomically create or move the punch's one current assignment.
 
     The caller remains responsible for reevaluating a moved assignment's old and new cases in the
     same transaction.  This function never commits.
@@ -123,28 +164,42 @@ def resolve_punch_assignment(
         .with_for_update()
     )
     selected_case = select_punch_case(db, punch=punch)
-    if selected_case is None:
-        if assignment is not None:
-            db.delete(assignment)
+    return store_punch_assignment(
+        db, punch_id=punch.id, case=selected_case, now=now, current=assignment
+    )
+
+
+def store_punch_assignment(
+    db: Session,
+    *,
+    punch_id: int,
+    case: AttendanceCase | None,
+    now: datetime,
+    current: AttendancePunchAssignment | None,
+) -> AttendancePunchAssignment | None:
+    """Persist the caller's allocation without another pass over the roster."""
+    if case is None:
+        if current is not None:
+            db.delete(current)
             db.flush()
         return None
 
     persisted_now = _naive_utc(now)
-    if assignment is None:
-        assignment = AttendancePunchAssignment(
-            punch_id=punch.id,
-            attendance_case_id=selected_case.id,
+    if current is None:
+        current = AttendancePunchAssignment(
+            punch_id=punch_id,
+            attendance_case_id=case.id,
             algorithm_version=ALLOCATION_ALGORITHM_VERSION,
             assigned_at=persisted_now,
             updated_at=persisted_now,
         )
-        db.add(assignment)
-    elif assignment.attendance_case_id != selected_case.id:
-        assignment.attendance_case_id = selected_case.id
-        assignment.algorithm_version = ALLOCATION_ALGORITHM_VERSION
-        assignment.updated_at = persisted_now
+        db.add(current)
+    elif current.attendance_case_id != case.id:
+        current.attendance_case_id = case.id
+        current.algorithm_version = ALLOCATION_ALGORITHM_VERSION
+        current.updated_at = persisted_now
     db.flush()
-    return assignment
+    return current
 
 
 def resolve_assignment(

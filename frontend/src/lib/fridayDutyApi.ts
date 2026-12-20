@@ -10,6 +10,7 @@ export type FridaySummary = Schemas['FridaySummary']
 export type FridayWeek = Schemas['FridayWeek']
 export type FridayWrite = Schemas['FridayWrite']
 export type FridayExport = 'pdf' | 'xlsx'
+export type FridayAccess = 'view' | 'manage'
 export type FridayWeekSelection = { day?: string; revision?: number; revise?: boolean }
 
 const prefix = '/friday-duty'
@@ -40,11 +41,17 @@ export function fridayAccessLost(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
 }
 
-export function fridayWeekKey({ day, revision }: FridayWeekSelection) {
-  return ['friday-duty', 'week', day ?? null, revision ?? null] as const
+export function fridayNotIssued(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'FRIDAY_NOT_ISSUED'
 }
 
-export const fridayHistoryKey = ['friday-duty', 'history'] as const
+export function fridayWeekKey({ day, revision }: FridayWeekSelection, access: FridayAccess = 'manage') {
+  return ['friday-duty', 'week', day ?? null, revision ?? null, access] as const
+}
+
+export function fridayHistoryKey(access: FridayAccess = 'manage') {
+  return ['friday-duty', 'history', access] as const
+}
 
 export const fridayDutyApi = {
   week: (selection: FridayWeekSelection = {}, signal?: AbortSignal) =>

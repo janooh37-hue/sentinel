@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest'
 import { EmployeeTabChips } from './EmployeeTabChips'
 
 const counts = {
-  documents: 2, leaves: '0d', absences: 0, violations: 0, activity: 0, messages: 0, profileGaps: 0, attendance: null,
+  documents: 2, leaves: '0d', absences: 0, violations: 0, messages: 0, profileGaps: 0, attendance: null,
 }
 
 test.each([

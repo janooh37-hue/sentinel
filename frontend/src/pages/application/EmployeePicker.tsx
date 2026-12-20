@@ -36,11 +36,17 @@ export interface EmployeePickerRow {
   department?: string | null
 }
 
+const NO_ROWS: readonly EmployeePickerRow[] = []
+
+type PickerKeyPrefix = string | readonly [string, ...(string | number)[]]
+
 /** Where the picker searches and how it resolves the selected id. */
 export interface EmployeePickerSource {
-  /** Query-key prefixes; the default keeps the shared `employee-lookup` cache. */
-  searchKey: string
-  selectedKey: string
+  /** Query-key prefixes; scoped sources can include a session partition. */
+  searchKey: PickerKeyPrefix
+  selectedKey: PickerKeyPrefix
+  /** Optional interval in milliseconds while the search is open. */
+  refetchInterval?: number
   search: (q: string | undefined) => Promise<{ items: EmployeePickerRow[] }>
   get: (id: string) => Promise<EmployeePickerRow>
 }
@@ -59,6 +65,14 @@ interface EmployeePickerProps {
    * generic label — pass one when a field needs a more specific name
    * (e.g. "Link to employee" vs. just "Employee"). */
   ariaLabel?: string
+  inputId?: string
+  ariaDescribedBy?: string
+  ariaInvalid?: boolean
+  required?: boolean
+  autoFocus?: boolean
+  clearSelectionOnSearch?: boolean
+  /** Employees a multi-add caller already holds; they are left out of results. */
+  excludeIds?: ReadonlySet<string>
   source?: EmployeePickerSource
 }
 
@@ -66,20 +80,23 @@ export function EmployeePicker({
   selectedId,
   onSelect,
   ariaLabel,
+  inputId,
+  ariaDescribedBy,
+  ariaInvalid,
+  required,
+  autoFocus,
+  clearSelectionOnSearch,
+  excludeIds,
   source = SERVICE_LOOKUP,
 }: EmployeePickerProps): React.JSX.Element {
+  const { searchKey, selectedKey, search, get, refetchInterval } = source
   const { t, i18n } = useTranslation()
   const listboxId = useId()
 
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
-  const [activeIndex, setActiveIndex] = useState(-1)
-  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Clear any pending blur-close timeout on unmount (avoid setState-after-unmount).
-  useEffect(() => () => {
-    if (blurTimer.current) clearTimeout(blurTimer.current)
-  }, [])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   const {
     data,
@@ -87,20 +104,23 @@ export function EmployeePicker({
     isError,
     refetch,
   } = useQuery({
-    queryKey: [source.searchKey, query],
-    queryFn: () => source.search(query.trim() || undefined),
+    queryKey: typeof searchKey === 'string' ? [searchKey, query] : [...searchKey, query],
+    queryFn: () => search(query.trim() || undefined),
     enabled: open,
+    refetchInterval: open ? refetchInterval : false,
     staleTime: 15_000,
   })
 
   const { data: selectedData, isError: selectedError } = useQuery({
-    queryKey: [source.selectedKey, selectedId],
-    queryFn: () => source.get(selectedId!),
+    queryKey: typeof selectedKey === 'string' ? [selectedKey, selectedId] : [...selectedKey, selectedId],
+    queryFn: () => get(selectedId!),
     enabled: !!selectedId,
     staleTime: 30_000,
   })
 
-  const rows: EmployeePickerRow[] = data?.items ?? []
+  const found = isLoading || isError ? NO_ROWS : data?.items ?? NO_ROWS
+  const rows = excludeIds?.size ? found.filter((row) => !excludeIds.has(row.id)) : found
+  const activeIndex = activeId === null ? -1 : rows.findIndex((row) => row.id === activeId)
 
   useEffect(() => {
     if (open && activeIndex >= 0) {
@@ -108,34 +128,25 @@ export function EmployeePicker({
     }
   }, [activeIndex, listboxId, open])
 
-  function displayName(item: EmployeePickerRow): string {
-    return pickEmployeeName(item, i18n.language)
-  }
-
-
   function selectRow(id: string | null): void {
+    inputRef.current?.focus()
     onSelect(id)
     setOpen(false)
     setQuery('')
-    setActiveIndex(-1)
+    setActiveId(null)
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>): void {
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
+      const down = e.key === 'ArrowDown'
       if (!open) {
-        setOpen(true)
+        if (down) setOpen(true)
         return
       }
       if (rows.length > 0) {
-        setActiveIndex((i) => (i + 1) % rows.length)
-      }
-      return
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      if (open && rows.length > 0) {
-        setActiveIndex((i) => (i <= 0 ? rows.length - 1 : i - 1))
+        const next = down ? (activeIndex + 1) % rows.length : activeIndex <= 0 ? rows.length - 1 : activeIndex - 1
+        setActiveId(rows[next]!.id)
       }
       return
     }
@@ -144,26 +155,23 @@ export function EmployeePicker({
       // Block accidental form submission while the popup is open, whether
       // or not an option is currently highlighted.
       e.preventDefault()
-      const index = activeIndex >= 0 ? activeIndex : rows.length === 1 ? 0 : -1
-      if (index >= 0 && index < rows.length) {
-        selectRow(rows[index]!.id)
-      }
+      const row = activeId !== null ? rows[activeIndex] : rows.length === 1 ? rows[0] : undefined
+      if (row) selectRow(row.id)
       return
     }
     if (e.key === 'Escape') {
       if (open) {
         e.preventDefault()
         setOpen(false)
-        setActiveIndex(-1)
+        setActiveId(null)
       }
     }
   }
 
   function openList(): void {
-    clearTimeout(blurTimer.current ?? undefined)
     setOpen(true)
     setQuery('')
-    setActiveIndex(-1)
+    setActiveId(null)
   }
 
   const selectedLabel = selectedError
@@ -173,28 +181,42 @@ export function EmployeePicker({
       : ''
 
   return (
-    <div className="relative">
-      <div className="flex items-center gap-2 rounded-lg border border-hairline bg-surface px-3.5 py-2 focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/15">
+    <div
+      className="relative"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setOpen(false)
+          setActiveId(null)
+        }
+      }}
+    >
+      <div data-employee-picker-field="" className="flex items-center gap-2 rounded-lg border border-hairline bg-surface px-3.5 py-2 focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/15">
         <User className="h-4 w-4 shrink-0 text-muted-foreground" />
         <input
+          ref={inputRef}
+          autoFocus={autoFocus}
+          id={inputId}
           type="text"
+          dir="auto"
           role="combobox"
           aria-expanded={open}
           aria-controls={open ? listboxId : undefined}
           aria-autocomplete="list"
           aria-activedescendant={
-            open && activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined
+            open && rows[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined
           }
           aria-label={ariaLabel ?? t('application.employeePicker.defaultAriaLabel')}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
+          aria-required={required}
           autoComplete="off"
           placeholder={t('application.employeePicker.placeholder')}
           value={open ? query : selectedLabel}
-          onFocus={openList}
-          onClick={() => {
+          onFocus={() => {
             if (!open) openList()
           }}
-          onBlur={() => {
-            blurTimer.current = setTimeout(() => setOpen(false), 150)
+          onClick={() => {
+            if (!open) openList()
           }}
           onChange={(e) => {
             // Typing while closed reopens the list; the closed input shows the
@@ -204,12 +226,14 @@ export function EmployeePicker({
               !open && selectedLabel && value.startsWith(selectedLabel)
                 ? value.slice(selectedLabel.length)
                 : value
+            if (clearSelectionOnSearch && selectedId !== null) onSelect(null)
             setQuery(typed)
             setOpen(true)
-            setActiveIndex(-1)
+            setActiveId(null)
           }}
           onKeyDown={onKeyDown}
-          className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
+          data-employee-picker-input=""
+          className="min-w-0 flex-1 bg-transparent text-[0.86em] text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
         {selectedId && !open && (
           <button
@@ -225,10 +249,35 @@ export function EmployeePicker({
 
       {open && (
         <div
-          id={listboxId}
-          role="listbox"
           className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-hairline bg-surface py-1 shadow-lg"
         >
+          <div id={listboxId} role="listbox">
+            {rows.map((row, index) => (
+              <button
+                key={row.id}
+                id={`${listboxId}-opt-${index}`}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={row.id === selectedId}
+                dir="auto"
+                className={cn(
+                  'flex w-full cursor-pointer flex-col px-3 py-2 text-start text-[0.86em] hover:bg-surface-tinted',
+                  row.id === selectedId && 'bg-primary-soft text-primary',
+                  row.id === activeId && 'bg-surface-tinted',
+                )}
+                onMouseEnter={() => setActiveId(row.id)}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => selectRow(row.id)}
+              >
+                <span className="font-medium">{pickEmployeeName(row, i18n.language)}</span>
+                <span className="font-mono text-[0.72em] text-muted-foreground">
+                  {row.id}
+                  {row.department ? ` · ${row.department}` : ''}
+                </span>
+              </button>
+            ))}
+          </div>
           {isLoading ? (
             <div className="flex flex-col gap-1 px-3 py-2">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -243,8 +292,10 @@ export function EmployeePicker({
               <span>{t('application.employeePicker.error')}</span>
               <button
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void refetch()}
+                onClick={() => {
+                  inputRef.current?.focus()
+                  void refetch()
+                }}
                 className="shrink-0 font-medium underline"
               >
                 {t('common.retry')}
@@ -254,34 +305,7 @@ export function EmployeePicker({
             <div className="px-3 py-2 text-[0.86em] text-muted-foreground">
               {t('common.noResults')}
             </div>
-          ) : (
-            rows.map((row, index) => (
-              <div
-                key={row.id}
-                id={`${listboxId}-opt-${index}`}
-                role="option"
-                tabIndex={-1}
-                aria-selected={row.id === selectedId}
-                dir="auto"
-                className={cn(
-                  'flex w-full cursor-pointer flex-col px-3 py-2 text-start text-[0.86em] hover:bg-surface-tinted',
-                  row.id === selectedId && 'bg-primary-soft text-primary-text',
-                  index === activeIndex && 'bg-surface-tinted',
-                )}
-                onMouseEnter={() => setActiveIndex(index)}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  selectRow(row.id)
-                }}
-              >
-                <span className="font-medium">{displayName(row)}</span>
-                <span className="font-mono text-[0.72em] text-muted-foreground">
-                  {row.id}
-                  {row.department ? ` · ${row.department}` : ''}
-                </span>
-              </div>
-            ))
-          )}
+          ) : null}
         </div>
       )}
     </div>

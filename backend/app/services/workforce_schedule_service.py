@@ -17,7 +17,7 @@ from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
@@ -29,6 +29,7 @@ from app.db.workforce_models import (
     AttendanceEvaluationPunchSource,
     AttendancePunchAssignment,
     DutyAssignmentEvent,
+    DutyCover,
     WorkCrew,
     WorkCrewMembership,
     WorkCrewSchedule,
@@ -40,6 +41,7 @@ from app.db.workforce_models import (
     WorkStaffingRequirement,
 )
 from app.schemas.employee import WORKING_STATUSES
+from app.services import workforce_cover_schedule
 from app.services.workforce_access_service import (
     allows_hierarchy,
     employee_in_scope,
@@ -81,6 +83,9 @@ class AssignmentResolution:
     occurrence: WorkShiftOccurrence | None
     reason_code: str | None = None
     override: WorkShiftOverride | None = None
+    cover: DutyCover | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
 
 
 def _utc_naive(value: datetime) -> datetime:
@@ -644,6 +649,92 @@ def replace_crew_schedule(
     return replacement
 
 
+@dataclass(frozen=True, slots=True)
+class CrewShiftPlan:
+    schedule: WorkCrewSchedule
+    pattern: WorkRotationPattern
+    shift: WorkShiftDefinition
+    starts_at: datetime
+    ends_at: datetime
+    operational_date: date
+
+
+def iter_crew_shift_plans(
+    db: Session, *, crew_id: int, starts_at: datetime, ends_at: datetime
+) -> Iterable[CrewShiftPlan]:
+    """Read the authoritative rotation starts in a half-open window, including no rows on rest."""
+    starts = _utc_naive(starts_at)
+    ends = _utc_naive(ends_at)
+    for schedule in _schedule_rows_for_window(db, crew_id=crew_id, starts_at=starts, ends_at=ends):
+        pattern = db.get(WorkRotationPattern, schedule.pattern_id)
+        if pattern is None:
+            raise ValueError("schedule rotation pattern does not exist")
+        steps = _pattern_steps(db, pattern.id)
+        if not steps:
+            raise ValueError("rotation pattern has no steps")
+        cycle = timedelta(minutes=pattern.cycle_minutes)
+        zone = ZoneInfo(pattern.timezone)
+        start = max(starts, schedule.effective_from)
+        end = min(ends, schedule.effective_to) if schedule.effective_to is not None else ends
+        cycle_start = schedule.anchor_at + floor((start - schedule.anchor_at) / cycle) * cycle
+        while cycle_start < end:
+            for step, shift in steps:
+                shift_start = cycle_start + timedelta(minutes=step.start_offset_minutes)
+                if start <= shift_start < end:
+                    yield CrewShiftPlan(
+                        schedule,
+                        pattern,
+                        shift,
+                        shift_start,
+                        shift_start + timedelta(minutes=shift.duration_minutes),
+                        _utc_aware(shift_start).astimezone(zone).date(),
+                    )
+            cycle_start += cycle
+
+
+@dataclass(frozen=True, slots=True)
+class ReplacementDuty:
+    starts_at: datetime
+    ends_at: datetime
+    operational_date: date
+    plan: CrewShiftPlan | None = None
+
+
+def iter_replacement_duties(
+    db: Session,
+    *,
+    cover: DutyCover,
+    starts_at: datetime,
+    ends_at: datetime,
+    longest_shift: timedelta,
+) -> Iterable[ReplacementDuty]:
+    """Project actual receiving work overlapping a window, without creating attendance."""
+    if cover.mode != "replacement" or cover.cancelled_at is not None:
+        return
+    if cover.crew_id is None:
+        if cover.starts_at < ends_at and cover.ends_at > starts_at:
+            yield ReplacementDuty(
+                cover.starts_at, cover.ends_at, workforce_cover_schedule.site_day(cover.starts_at)
+            )
+        return
+    lower = max(starts_at, cover.starts_at) - longest_shift
+    if cover.whole_days:
+        lower = max(lower, cover.starts_at)
+    upper = min(ends_at, cover.requested_end_at, cover.ends_at)
+    if lower >= upper:
+        return
+    for plan in iter_crew_shift_plans(db, crew_id=cover.crew_id, starts_at=lower, ends_at=upper):
+        window = workforce_cover_schedule.replacement_shift_window(
+            cover, plan.starts_at, plan.ends_at
+        )
+        if window is not None and window[0] < ends_at and window[1] > starts_at:
+            yield ReplacementDuty(*window, plan.operational_date, plan)
+
+
+def longest_shift_duration(db: Session) -> timedelta:
+    return timedelta(minutes=db.scalar(select(func.max(WorkShiftDefinition.duration_minutes))) or 0)
+
+
 def generate_occurrences(
     db: Session,
     *,
@@ -659,56 +750,32 @@ def generate_occurrences(
     ends = _utc_naive(ends_at)
     if ends <= starts:
         raise ValueError("occurrence generation window must be non-empty")
-    generated: list[WorkShiftOccurrence] = []
-    for schedule in _schedule_rows_for_window(db, crew_id=crew_id, starts_at=starts, ends_at=ends):
-        pattern = db.get(WorkRotationPattern, schedule.pattern_id)
-        if pattern is None:
-            raise ValueError("schedule rotation pattern does not exist")
-        steps = _pattern_steps(db, pattern.id)
-        if not steps:
-            raise ValueError("rotation pattern has no steps")
-        cycle = timedelta(minutes=pattern.cycle_minutes)
-        anchor = schedule.anchor_at
-        first_cycle = floor((starts - anchor) / cycle)
-        # One additional cycle lets us visit steps after an initial negative
-        # quotient; all candidates remain filtered to the bounded half-open window.
-        cycle_index = first_cycle
-        while anchor + cycle_index * cycle < ends:
-            cycle_start = anchor + cycle_index * cycle
-            for step, shift in steps:
-                occurrence_start = cycle_start + timedelta(minutes=step.start_offset_minutes)
-                if occurrence_start < starts or occurrence_start >= ends:
-                    continue
-                if occurrence_start < schedule.effective_from:
-                    continue
-                if schedule.effective_to is not None and occurrence_start >= schedule.effective_to:
-                    continue
-                existing = db.scalar(
-                    select(WorkShiftOccurrence).where(
-                        WorkShiftOccurrence.crew_id == crew_id,
-                        WorkShiftOccurrence.starts_at == occurrence_start,
-                    )
-                )
-                if existing is not None:
-                    continue
-                occurrence_end = occurrence_start + timedelta(minutes=shift.duration_minutes)
-                operational_date = (
-                    _utc_aware(occurrence_start).astimezone(ZoneInfo(pattern.timezone)).date()
-                )
-                occurrence = WorkShiftOccurrence(
-                    crew_id=crew_id,
-                    crew_schedule_id=schedule.id,
-                    shift_definition_id=shift.id,
-                    starts_at=occurrence_start,
-                    ends_at=occurrence_end,
-                    operational_date=operational_date,
-                    pattern_code_snapshot=pattern.code,
-                    crew_schedule_version_snapshot=schedule.version,
-                    source_anchor_at=schedule.anchor_at,
-                )
-                db.add(occurrence)
-                generated.append(occurrence)
-            cycle_index += 1
+    existing_starts = set(
+        db.scalars(
+            select(WorkShiftOccurrence.starts_at).where(
+                WorkShiftOccurrence.crew_id == crew_id,
+                WorkShiftOccurrence.starts_at >= starts,
+                WorkShiftOccurrence.starts_at < ends,
+            )
+        )
+    )
+    generated = []
+    for plan in iter_crew_shift_plans(db, crew_id=crew_id, starts_at=starts, ends_at=ends):
+        if plan.starts_at in existing_starts:
+            continue
+        occurrence = WorkShiftOccurrence(
+            crew_id=crew_id,
+            crew_schedule_id=plan.schedule.id,
+            shift_definition_id=plan.shift.id,
+            starts_at=plan.starts_at,
+            ends_at=plan.ends_at,
+            operational_date=plan.operational_date,
+            pattern_code_snapshot=plan.pattern.code,
+            crew_schedule_version_snapshot=plan.schedule.version,
+            source_anchor_at=plan.schedule.anchor_at,
+        )
+        db.add(occurrence)
+        generated.append(occurrence)
     db.flush()
     return generated
 
@@ -983,6 +1050,7 @@ def reconcile_duty_crew_membership(
         AttendanceCase.employee_id == employee_id,
         AttendanceCase.crew_code_snapshot == old_crew_code,
         AttendanceCase.shift_occurrence_id.is_not(None),
+        AttendanceCase.duty_cover_id.is_(None),
         AttendanceCase.scheduled_start_at >= boundary,
         AttendanceCase.scheduled_start_at > effective_at_n,
     )
@@ -1457,10 +1525,9 @@ def approve_staffing_requirement(
     return requirement
 
 
-def resolve_assignment(db: Session, *, employee_id: str, at: datetime) -> AssignmentResolution:
-    """Resolve roster/override state at an instant without judging attendance."""
-
-    instant = _utc_naive(at)
+def _resolve_home_assignment(
+    db: Session, *, employee_id: str, instant: datetime
+) -> AssignmentResolution:
     override = db.scalar(
         select(WorkShiftOverride)
         .where(
@@ -1547,11 +1614,101 @@ def resolve_assignment(db: Session, *, employee_id: str, at: datetime) -> Assign
     )
     if occurrence is None:
         return AssignmentResolution("unknown", None, "NO_SCHEDULED_OCCURRENCE")
-    return AssignmentResolution("scheduled", occurrence)
+    return AssignmentResolution(
+        "scheduled", occurrence, starts_at=occurrence.starts_at, ends_at=occurrence.ends_at
+    )
+
+
+def resolve_assignment(db: Session, *, employee_id: str, at: datetime) -> AssignmentResolution:
+    """Resolve the effective schedule at an instant independently of punch evidence."""
+    instant = _utc_naive(at)
+    home = _resolve_home_assignment(db, employee_id=employee_id, instant=instant)
+    home_start = home.override.starts_at if home.override is not None else home.starts_at
+    home_end = home.override.ends_at if home.override is not None else home.ends_at
+    cover_schedule = workforce_cover_schedule
+    day = cover_schedule.site_day(instant)
+    begins = min(cover_schedule.day_start(day), home_start or instant)
+    ends = cover_schedule.day_start(day + timedelta(days=1))
+    covers = cover_schedule.covers_between(
+        db, starts_at=begins, ends_at=max(ends, home_end or instant), employee_id=employee_id
+    ).get(employee_id, ())
+    off_cover = None
+    for cover in covers:
+        if cover.mode == "partial":
+            if (
+                home.presence == "scheduled"
+                and home_start is not None
+                and home_end is not None
+                and (
+                    slice_window := cover_schedule.replacement_shift_window(
+                        cover, home_start, home_end
+                    )
+                )
+                is not None
+                and slice_window[0] <= instant < slice_window[1]
+            ):
+                return AssignmentResolution(
+                    "scheduled",
+                    home.occurrence,
+                    home.reason_code,
+                    home.override,
+                    cover,
+                    home_start,
+                    home_end,
+                )
+            continue
+        duties = list(
+            iter_replacement_duties(
+                db,
+                cover=cover,
+                starts_at=min(instant, home_start or instant),
+                ends_at=max(instant + timedelta(microseconds=1), home_end or instant),
+                longest_shift=longest_shift_duration(db)
+                if cover.crew_id is not None
+                else timedelta(),
+            )
+        )
+        for duty in duties:
+            if duty.starts_at <= instant < duty.ends_at:
+                occurrence = (
+                    db.scalar(
+                        select(WorkShiftOccurrence).where(
+                            WorkShiftOccurrence.crew_id == cover.crew_id,
+                            WorkShiftOccurrence.starts_at == duty.plan.starts_at,
+                        )
+                    )
+                    if duty.plan is not None
+                    else None
+                )
+                return AssignmentResolution(
+                    "scheduled",
+                    occurrence,
+                    "DUTY_COVER_REPLACEMENT",
+                    cover=cover,
+                    starts_at=duty.starts_at,
+                    ends_at=duty.ends_at,
+                )
+        if cover.starts_at <= instant < cover.ends_at or (
+            home_start is not None
+            and home_end is not None
+            and cover_schedule.replacement_suppresses_home(
+                cover,
+                home_start,
+                home_end,
+                receiving_windows=((duty.starts_at, duty.ends_at) for duty in duties),
+            )
+        ):
+            off_cover = cover
+    return (
+        AssignmentResolution("off", None, "DUTY_COVER_OFF", cover=off_cover)
+        if off_cover is not None
+        else home
+    )
 
 
 __all__ = [
     "AssignmentResolution",
+    "CrewShiftPlan",
     "acquire_schedule_write_lock",
     "approve_staffing_requirement",
     "cancel_shift_override",
@@ -1565,6 +1722,7 @@ __all__ = [
     "end_crew_membership",
     "generate_occurrences",
     "is_shift_boundary",
+    "iter_crew_shift_plans",
     "reconcile_duty_crew_membership",
     "replace_crew_schedule",
     "resolve_assignment",

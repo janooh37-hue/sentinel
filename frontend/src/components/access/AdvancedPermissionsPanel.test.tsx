@@ -67,6 +67,10 @@ const capabilities = [
   cap('books.servicerecords.General Book', 'services', 'Records: General Book'),
   cap('books.category.incoming', 'categories', 'Incoming'),
   cap('books.service.other', 'services', 'Other'),
+  cap('friday_duty.view', 'friday_duty', 'View Friday duty'),
+  cap('friday_duty.manage', 'friday_duty', 'Manage Friday duty'),
+  cap('workforce.duty_cover.manage', 'workforce', 'Manage temporary duty cover'),
+  cap('workforce.people.view', 'workforce', 'View workforce people'),
 ]
 
 function perms(overrides: UserPermissionRead['overrides'] = {}): UserPermissionRead {
@@ -132,6 +136,31 @@ describe('AdvancedPermissionsPanel', () => {
 
     await waitFor(() =>
       expect(api.setUserPermission).toHaveBeenCalledWith(user.id, 'books.view', 'deny'),
+    )
+  })
+
+  it('keeps people-view independently resettable while Services owns Friday and cover controls', async () => {
+    renderPanel(perms({
+      'workforce.people.view': 'grant',
+      'friday_duty.view': 'grant',
+      'friday_duty.manage': 'deny',
+      'workforce.duty_cover.manage': 'deny',
+    }))
+
+    expect(screen.queryByText('friday_duty.view')).not.toBeInTheDocument()
+    expect(screen.queryByText('friday_duty.manage')).not.toBeInTheDocument()
+    expect(screen.queryByText('workforce.duty_cover.manage')).not.toBeInTheDocument()
+    expect(screen.getByText('workforce.people.view')).toBeVisible()
+
+    const group = screen.getByRole('group', { name: 'View workforce people' })
+    await userEvent.click(within(group).getByRole('button', { name: 'Default' }))
+
+    await waitFor(() =>
+      expect(api.setUserPermission).toHaveBeenCalledWith(
+        user.id,
+        'workforce.people.view',
+        null,
+      ),
     )
   })
 

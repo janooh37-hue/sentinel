@@ -39,6 +39,9 @@ vi.mock('@/lib/api', () => ({
     lookupEmployees: vi.fn(),
   },
 }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'documents.generate' || cap === 'documents.duty_transfer' }),
+}))
 vi.mock('./UnitRail', () => ({ UnitRail: () => <div data-testid="unit-rail" /> }))
 // The section tabs read the session's capabilities; they have their own suite.
 vi.mock('@/components/employees/EmployeesSectionTabs', () => ({ EmployeesSectionTabs: () => null }))

@@ -3,7 +3,7 @@ import { api, type EmployeeActivityKind, type EmployeeListItem } from '@/lib/api
 export type ActivityFilter = EmployeeActivityKind | 'all'
 
 export const ACTIVITY_FILTERS = [
-  'all', 'employee_added', 'document', 'leave', 'violation', 'ledger', 'duty_location', 'status', 'id_change',
+  'all', 'employee_added', 'document', 'leave', 'violation', 'ledger', 'duty_location', 'duty_cover', 'status', 'id_change',
 ] as const satisfies readonly ActivityFilter[]
 
 export function activityEmployeeKey(id: string | null) {

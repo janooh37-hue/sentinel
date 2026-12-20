@@ -10,7 +10,7 @@ import { NavDrawer } from './NavDrawer'
 import { TopNav } from './TopNav'
 
 const session = vi.hoisted(() => ({ user: { role: 'operator', scoped_role: 'fleet_reporter' as 'fleet_reporter' | 'inmate_reporter' } }))
-const capabilities = vi.hoisted(() => ({ vehicles: true, denied: new Set<string>() }))
+const capabilities = vi.hoisted(() => ({ allowed: new Set<string>() }))
 vi.mock('@/lib/authContext', async () => {
   // The mock factory is hoisted before static imports, so React must load inside it.
   const { createContext } = await import('react')
@@ -19,7 +19,7 @@ vi.mock('@/lib/authContext', async () => {
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
     isLoading: false,
-    has: (cap: string) => (cap !== 'vehicles.view' || capabilities.vehicles) && !capabilities.denied.has(cap),
+    has: (cap: string) => capabilities.allowed.has(cap),
   }),
 }))
 vi.mock('@/lib/api', () => ({ api: { getSettings: vi.fn(), updateSettings: vi.fn() } }))
@@ -32,8 +32,8 @@ vi.mock('./AccountMenu', () => ({ AccountMenu: () => <span>account</span> }))
 beforeEach(() => {
   vi.clearAllMocks()
   session.user.scoped_role = 'fleet_reporter'
-  capabilities.vehicles = true
-  capabilities.denied = new Set()
+  // Only grant capabilities within the scoped shell's ceiling.
+  capabilities.allowed = new Set(['books.view', 'documents.generate', 'vehicles.view'])
 })
 afterEach(async () => {
   cleanup()
@@ -68,6 +68,7 @@ describe.each(['en', 'ar'])('scoped navigation (%s)', (language) => {
   it.each(Object.keys(surfaces) as (keyof typeof surfaces)[])('preserves inmate-only labels and destinations in the %s', async (surface) => {
     await i18n.changeLanguage(language)
     session.user.scoped_role = 'inmate_reporter'
+    capabilities.allowed.delete('vehicles.view')
     const client = new QueryClient()
     render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)
 
@@ -80,7 +81,7 @@ describe.each(['en', 'ar'])('scoped navigation (%s)', (language) => {
 
 describe('scoped navigation capabilities', () => {
   it.each(['desktop', 'dock'] as const)('hides Vehicles without vehicles.view in the %s', (surface) => {
-    capabilities.vehicles = false
+    capabilities.allowed.delete('vehicles.view')
     const client = new QueryClient()
     render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)
 
@@ -89,7 +90,10 @@ describe('scoped navigation capabilities', () => {
   })
 
   it.each(['desktop', 'drawer', 'dock'] as const)('hides Records and Services denied by override in the %s', (surface) => {
-    capabilities.denied = new Set(['books.view', 'documents.generate'])
+    capabilities.allowed.delete('books.view')
+    capabilities.allowed.delete('documents.generate')
+    capabilities.allowed.add('friday_duty.view')
+    capabilities.allowed.add('workforce.people.view')
     const client = new QueryClient()
     render(<QueryClientProvider client={client}><MemoryRouter>{surfaces[surface]}</MemoryRouter></QueryClientProvider>)
 

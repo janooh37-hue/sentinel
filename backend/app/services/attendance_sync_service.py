@@ -276,13 +276,14 @@ def _provider_person_for_punch(
 
 
 def _enqueue_imported_punch(db: Session, *, punch: AttendancePunch, now: datetime) -> None:
-    """Queue the presently selected case without inventing a broad evaluation window."""
+    """Allocate the known punch once, then queue the presently selected case."""
 
-    from app.services.attendance_punch_service import select_punch_case
+    from app.services.attendance_punch_service import select_punch_case, store_punch_assignment
 
     case = select_punch_case(db, punch=punch)
     if case is None:
         return
+    store_punch_assignment(db, punch_id=punch.id, case=case, current=None, now=now)
     from app.services.attendance_queue_service import enqueue_evaluation
 
     enqueue_evaluation(

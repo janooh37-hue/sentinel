@@ -58,6 +58,35 @@ describe('permission-aware navigation', () => {
   })
 
   it.each([
+    { caps: ['workforce.duty_cover.manage'], allowed: true },
+    { caps: ['workforce.people.view'], allowed: true },
+    { caps: ['friday_duty.manage'], allowed: true },
+    { caps: ['friday_duty.view'], allowed: true },
+    { caps: ['documents.generate'], allowed: false },
+    { caps: ['books.view'], allowed: false },
+    { caps: ['documents.generate', 'books.view'], allowed: true },
+  ])('allows Services only when the catalog can be opened: $caps', ({ caps, allowed }) => {
+    for (const entries of [NAV_ITEMS, SECTION_ENTRIES]) {
+      const entry = entries.find((item) => item.to === '/services')!
+      expect(isNavEntryAllowed(entry, (cap) => caps.includes(cap))).toBe(allowed)
+    }
+  })
+
+  it('keeps Services behind document caps for scoped roles even with Friday or cover grants', () => {
+    for (const entries of [NAV_ITEMS, SECTION_ENTRIES]) {
+      const entry = entries.find((item) => item.to === '/services')!
+      for (const grant of ['friday_duty.view', 'friday_duty.manage', 'workforce.people.view', 'workforce.duty_cover.manage']) {
+        expect(isNavEntryAllowed(entry, (cap) => cap === grant, true)).toBe(false)
+      }
+      expect(isNavEntryAllowed(
+        entry,
+        (cap) => ['documents.generate', 'books.view'].includes(cap),
+        true,
+      )).toBe(true)
+    }
+  })
+
+  it.each([
     { caps: [], allowed: false },
     { caps: ['uniform.view'], allowed: true },
     { caps: ['store.view'], allowed: true },

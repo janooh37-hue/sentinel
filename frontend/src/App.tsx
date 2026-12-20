@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { FeedbackFormHost } from '@/components/feedback/FeedbackFormHost'
 import { AppToaster } from '@/components/shell/AppToaster'
@@ -27,7 +27,8 @@ import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
 import { FEEDBACK_MANAGE_CAP } from '@/lib/feedback'
-import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
+import { FRIDAY_DUTY_READ_CAPS } from '@/lib/fridayDutyAccess'
+import { DUTY_COVER_READ_CAPS, DUTY_COVER_SERVICE_PATH, DUTY_LOCATIONS_PATH, DUTY_TRANSFER_CAPS } from '@/lib/dutyCover'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useHomeScreenIconNotice } from '@/lib/useHomeScreenIconNotice'
 import { useIsMobile } from '@/lib/useIsMobile'
@@ -36,6 +37,7 @@ import { DEFAULT_IDLE_LOCK_SECONDS, useLockState } from '@/lib/useLockState'
 import { type Page, PAGE_PATHS, buildPagePath } from '@/lib/pageNav'
 import { serviceHref } from '@/lib/quickActions'
 import { scopedRoleOf, scopedRouteAllowed } from '@/lib/scopedRole'
+import { canOpenServiceCatalog, canUseDocumentServices, DOCUMENT_SERVICE_CAPS } from '@/lib/servicePermissions'
 import {
   loadAccessRequestsPage,
   loadActivityPrintPage,
@@ -85,6 +87,7 @@ import {
   loadSendToGroupPage,
   loadSignaturePlacementPage,
   loadSettingsPage,
+  loadTemporaryDutyServicePage,
   loadTimesheetPage,
 } from '@/lib/routeLoaders'
 import { useNotificationStream } from '@/hooks/useNotificationStream'
@@ -155,6 +158,7 @@ const FeedbackInboxPage = lazy(loadFeedbackInboxPage)
 const IntakePage = lazy(loadIntakePage)
 const DutyLocationsPage = lazy(loadDutyLocationsPage)
 const FridayDutyPage = lazy(loadFridayDutyPage)
+const TemporaryDutyServicePage = lazy(loadTemporaryDutyServicePage)
 const ScanInboxPage = lazy(loadScanInboxPage)
 const SendToGroupPage = lazy(loadSendToGroupPage)
 const ScanBackPage = lazy(loadScanBackPage)
@@ -209,6 +213,34 @@ function LedgerRoute(): React.JSX.Element {
   return <LedgerPage onNavigate={navigatePage} />
 }
 
+function DutyLocationsRoute(): React.JSX.Element {
+  return (
+    <RequireCapability cap={DUTY_TRANSFER_CAPS[0]}>
+      <RequireCapability cap={DUTY_TRANSFER_CAPS[1]}>
+        <DutyLocationsPage />
+      </RequireCapability>
+    </RequireCapability>
+  )
+}
+
+function ServicesRoute({ scoped }: { scoped: boolean }): React.JSX.Element {
+  const { slug } = useParams<{ slug?: string }>()
+  const { has, isLoading } = useCapabilities()
+  if (isLoading) return <PageSuspenseFallback />
+  // Scoped roles keep document-only catalog access; standalone Friday and
+  // cover grants are not part of their fixed route ceiling.
+  const allowed = canUseDocumentServices(has) || (!scoped && !slug && canOpenServiceCatalog(has))
+  if (allowed) return <ApplicationPage />
+
+  return (
+    <RequireCapability cap={DOCUMENT_SERVICE_CAPS[0]}>
+      <RequireCapability cap={DOCUMENT_SERVICE_CAPS[1]}>
+        <ApplicationPage />
+      </RequireCapability>
+    </RequireCapability>
+  )
+}
+
 export function AssetsRedirect(): React.JSX.Element {
   const { has, isLoading } = useCapabilities()
   if (isLoading) return <PageSuspenseFallback />
@@ -250,10 +282,6 @@ function Shell(): React.JSX.Element {
   const normalizedPath = location.pathname.replace(/\/+$/, '') || '/'
   const waitingForScopedCapabilities = role === 'fleet_reporter' && capabilitiesLoading
   const routeAllowed = role === null || scopedRouteAllowed(role, normalizedPath, has)
-  // Prefer the document gate on both URLs so a trip through the catalog keeps form drafts.
-  const rosterOnlyCatalog = !scoped && normalizedPath === '/services' && has(FRIDAY_DUTY_MANAGE_CAP)
-    && !(has('documents.generate') && has('books.view'))
-
   // Scoped roles receive their permitted pushes without opening counts/SSE.
   useNotificationStream(status === 'authed' && !scoped, {
     pushEnabled: status === 'authed',
@@ -420,31 +448,23 @@ function Shell(): React.JSX.Element {
                   </RequireCapability>
                 }
               />
-              {/* One URL per service; the catalog and its forms share one
-                  mounted page (see the <main> key above). */}
               <Route
-                path="/services/:slug?"
+                path={DUTY_COVER_SERVICE_PATH}
                 element={
-                  rosterOnlyCatalog ? (
-                    <RequireCapability cap={FRIDAY_DUTY_MANAGE_CAP}>
-                      <ApplicationPage />
-                    </RequireCapability>
-                  ) : (
-                    <RequireCapability cap="documents.generate">
-                      <RequireCapability cap="books.view">
-                        <ApplicationPage />
-                      </RequireCapability>
-                    </RequireCapability>
-                  )
+                  <RequireAnyCapability caps={DUTY_COVER_READ_CAPS}>
+                    <TemporaryDutyServicePage />
+                  </RequireAnyCapability>
                 }
               />
+              {/* The catalog and its document forms share one mounted page. */}
+              <Route path="/services/:slug?" element={<ServicesRoute scoped={scoped} />} />
               <Route path="/application" element={<LegacyApplicationRedirect />} />
               <Route
                 path="/friday-duty"
                 element={
-                  <RequireCapability cap={FRIDAY_DUTY_MANAGE_CAP}>
+                  <RequireAnyCapability caps={FRIDAY_DUTY_READ_CAPS}>
                     <FridayDutyPage />
-                  </RequireCapability>
+                  </RequireAnyCapability>
                 }
               />
               <Route
@@ -738,16 +758,7 @@ function Shell(): React.JSX.Element {
                   </RequireCapability>
                 }
               />
-              <Route
-                path="/duty-locations"
-                element={
-                  <RequireCapability cap="documents.generate">
-                    <RequireCapability cap="documents.duty_transfer">
-                      <DutyLocationsPage />
-                    </RequireCapability>
-                  </RequireCapability>
-                }
-              />
+              <Route path={DUTY_LOCATIONS_PATH} element={<DutyLocationsRoute />} />
               <Route
                 path="/intake"
                 element={

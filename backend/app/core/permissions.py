@@ -200,6 +200,16 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "عرض سِجلات الإجازات وحالتها.",
     ),
     Capability(
+        "friday_duty.view",
+        "friday_duty",
+        "View issued Friday rosters",
+        "عرض جداول دوام الجمعة الصادرة",
+        "View and download issued Friday rosters for the whole site, including previous versions.",
+        "عرض جداول دوام الجمعة الصادرة للموقع بأكمله وتنزيلها، بما فيها الإصدارات السابقة.",
+        sensitive=False,
+        requestable=True,
+    ),
+    Capability(
         "friday_duty.manage",
         "friday_duty",
         "Manage Friday duty",
@@ -664,6 +674,16 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "إدارة الجداول",
         "Manage crews, rotations, memberships, and schedule overrides.",
         "إدارة الفرق والدورة والعضويات وتجاوزات الجدول.",
+    ),
+    Capability(
+        "workforce.duty_cover.manage",
+        "workforce",
+        "Manage temporary duty cover",
+        "إدارة التكليف المؤقت بالعمل",
+        "Create, extend, return or cancel temporary cover for employees within home scope.",
+        "بدء التكليف المؤقت للموظفين داخل نطاق موقعهم الأصلي أو تمديده أو إنهاؤه أو إلغاؤه.",
+        sensitive=False,
+        requestable=True,
     ),
     Capability(
         "workforce.policy.manage",

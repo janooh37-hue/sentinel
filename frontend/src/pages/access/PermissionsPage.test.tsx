@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QUICK_ACTION_IDS } from '@/lib/dashboardLayout'
 import type * as ApiModule from '@/lib/api'
+import i18n from '@/lib/i18n'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
@@ -140,6 +141,8 @@ function allVisibleFixture(): UserPermissionRead {
     ...pageCaps,
     ...allServiceCaps,
     'documents.duty_transfer',
+    'friday_duty.manage',
+    'workforce.duty_cover.manage',
     ...categoryCapabilities.map((entry) => entry.id),
   ]
   return permissionFixture({ effective: caps, role_defaults: caps, overrides: {} })
@@ -1102,6 +1105,267 @@ describe('PermissionsPage Mirror editor', () => {
 
     renderPage(permissionFixture(), { users: [operator] })
     expect(within(await findPeopleRail()).getByText('1 active account')).toBeVisible()
+  })
+
+  it.each(['inmate_reporter', 'fleet_reporter'] as const)('does not offer duty grants to a fixed %s account', async (role) => {
+    renderPage(permissionFixture({ role }), { users: [{ ...operator, role }], requests: [] })
+    await screen.findByRole('heading', { name: i18n.t('access.permissions.mirror.blueprintServices') })
+    expect(screen.queryByRole('radiogroup', { name: i18n.t('fridayDuty.title') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: new RegExp(i18n.t('access.permissions.mirror.coverManage')) })).not.toBeInTheDocument()
+  })
+
+  it('offers Friday hidden, view and manage without document permissions and previews the tile', async () => {
+    const noDocs = permissionFixture({
+      effective: ['employees.view', 'leaves.view'],
+      role_defaults: ['employees.view', 'leaves.view'],
+      overrides: {},
+    })
+    const viewPerms = permissionFixture({
+      effective: [...noDocs.effective, 'friday_duty.view'],
+      role_defaults: noDocs.role_defaults,
+      overrides: { 'friday_duty.view': 'grant' },
+    })
+    const managePerms = permissionFixture({
+      effective: [...noDocs.effective, 'friday_duty.manage'],
+      role_defaults: noDocs.role_defaults,
+      overrides: { 'friday_duty.manage': 'grant' },
+    })
+    vi.mocked(api.setUserPermissionsBulk)
+      .mockResolvedValueOnce(viewPerms)
+      .mockResolvedValueOnce(managePerms)
+      .mockResolvedValueOnce(noDocs)
+    renderPage(noDocs, { requests: [] })
+
+    const friday = await screen.findByRole('radiogroup', { name: i18n.t('fridayDuty.title') })
+    const hiddenRadio = within(friday).getByRole('radio', {
+      name: i18n.t('access.permissions.mirror.svcHidden'),
+    })
+    const viewRadio = within(friday).getByRole('radio', {
+      name: i18n.t('access.permissions.mirror.fridayView'),
+    })
+    const manageRadio = within(friday).getByRole('radio', {
+      name: i18n.t('access.permissions.mirror.fridayManage'),
+    })
+    expect(hiddenRadio).toHaveAttribute('aria-checked', 'true')
+    expect(friday).toHaveAttribute('aria-describedby', 'permissions-friday-duty-legend')
+    expect(screen.getByText(i18n.t('access.permissions.mirror.fridayLegend'))).toBeVisible()
+
+    const mirror = await openDesktopPreview()
+    expect(
+      within(mirror).queryByRole('heading', {
+        name: i18n.t('access.permissions.mirror.blueprintServices'),
+      }),
+    ).not.toBeInTheDocument()
+    expect(within(mirror).queryByText(i18n.t('fridayDuty.title'))).not.toBeInTheDocument()
+
+    await userEvent.click(viewRadio)
+    await waitFor(() =>
+      expect(api.setUserPermissionsBulk).toHaveBeenLastCalledWith(operator.id, [
+        { capability: 'friday_duty.view', effect: 'grant' },
+        { capability: 'friday_duty.manage', effect: null },
+      ]),
+    )
+    await waitFor(() => {
+      expect(viewRadio).toHaveAttribute('aria-checked', 'true')
+      expect(viewRadio).toHaveAttribute('aria-busy', 'false')
+    })
+    expect(
+      within(mirror).getByRole('heading', {
+        name: i18n.t('access.permissions.mirror.blueprintServices'),
+      }),
+    ).toBeVisible()
+    expect(within(mirror).getByText(i18n.t('fridayDuty.title'))).toBeVisible()
+
+    await userEvent.click(manageRadio)
+    await waitFor(() =>
+      expect(api.setUserPermissionsBulk).toHaveBeenLastCalledWith(operator.id, [
+        { capability: 'friday_duty.view', effect: null },
+        { capability: 'friday_duty.manage', effect: 'grant' },
+      ]),
+    )
+    await waitFor(() => {
+      expect(manageRadio).toHaveAttribute('aria-checked', 'true')
+      expect(manageRadio).toHaveAttribute('aria-busy', 'false')
+    })
+
+    await userEvent.click(hiddenRadio)
+    await waitFor(() =>
+      expect(api.setUserPermissionsBulk).toHaveBeenLastCalledWith(operator.id, [
+        { capability: 'friday_duty.view', effect: null },
+        { capability: 'friday_duty.manage', effect: null },
+      ]),
+    )
+    await waitFor(() => {
+      expect(hiddenRadio).toHaveAttribute('aria-checked', 'true')
+      expect(hiddenRadio).toHaveAttribute('aria-busy', 'false')
+    })
+    expect(api.setUserPermission).not.toHaveBeenCalled()
+    expect(within(mirror).queryByText(i18n.t('fridayDuty.title'))).not.toBeInTheDocument()
+  })
+
+  it('clears a Friday override when the selected state matches the role default', async () => {
+    const denied = permissionFixture({
+      effective: ['employees.view'],
+      role_defaults: ['employees.view', 'friday_duty.manage'],
+      overrides: { 'friday_duty.manage': 'deny' },
+    })
+    const restored = permissionFixture({
+      effective: ['employees.view', 'friday_duty.manage'],
+      role_defaults: denied.role_defaults,
+      overrides: {},
+    })
+    renderPage(denied, { requests: [] })
+    vi.mocked(api.setUserPermissionsBulk).mockResolvedValueOnce(restored)
+
+    const friday = await screen.findByRole('radiogroup', { name: i18n.t('fridayDuty.title') })
+    const hiddenRadio = within(friday).getByRole('radio', {
+      name: i18n.t('access.permissions.mirror.svcHidden'),
+    })
+    const manageRadio = within(friday).getByRole('radio', {
+      name: i18n.t('access.permissions.mirror.fridayManage'),
+    })
+    expect(hiddenRadio).toHaveAttribute('aria-checked', 'true')
+
+    await userEvent.click(manageRadio)
+
+    expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(operator.id, [
+      { capability: 'friday_duty.view', effect: null },
+      { capability: 'friday_duty.manage', effect: null },
+    ])
+    await waitFor(() => expect(manageRadio).toHaveAttribute('aria-checked', 'true'))
+  })
+
+  it('controls only cover management and keeps wider people-view access separate', async () => {
+    const peopleOnly = permissionFixture({
+      effective: ['employees.view', 'leaves.view', 'workforce.people.view'],
+      role_defaults: ['employees.view', 'leaves.view'],
+      overrides: { 'workforce.people.view': 'grant' },
+    })
+    const coverGranted = permissionFixture({
+      effective: [...peopleOnly.effective, 'workforce.duty_cover.manage'],
+      role_defaults: peopleOnly.role_defaults,
+      overrides: {
+        'workforce.people.view': 'grant',
+        'workforce.duty_cover.manage': 'grant',
+      },
+    })
+    vi.mocked(api.setUserPermission)
+      .mockResolvedValueOnce(coverGranted)
+      .mockResolvedValueOnce(peopleOnly)
+    renderPage(peopleOnly, {
+      requests: [],
+      capabilities: [
+        ...capabilities,
+        catalogEntry(
+          'workforce.people.view',
+          'workforce',
+          'View workforce people',
+          'View roster and attendance details inside assigned scope.',
+        ),
+        catalogEntry(
+          'workforce.duty_cover.manage',
+          'workforce',
+          'Manage temporary duty cover',
+          'Create, extend, return or cancel temporary cover.',
+        ),
+        catalogEntry(
+          'friday_duty.view',
+          'friday_duty',
+          'View Friday duty',
+          'Open issued Friday rosters.',
+        ),
+        catalogEntry(
+          'friday_duty.manage',
+          'friday_duty',
+          'Manage Friday duty',
+          'Issue or revise Friday rosters.',
+        ),
+      ],
+    })
+
+    const coverButton = await screen.findByRole('button', {
+      name: new RegExp(i18n.t('access.permissions.mirror.coverManage')),
+    })
+    expect(coverButton).toHaveAttribute('aria-pressed', 'false')
+    expect(coverButton).toHaveAccessibleDescription(
+      i18n.t('access.permissions.mirror.coverPeopleViewOn'),
+    )
+    const mirror = await openDesktopPreview()
+    expect(within(mirror).getByText(i18n.t('dutyLocations.cover.title'))).toBeVisible()
+
+    await userEvent.click(coverButton)
+    await waitFor(() =>
+      expect(api.setUserPermission).toHaveBeenLastCalledWith(
+        operator.id,
+        'workforce.duty_cover.manage',
+        'grant',
+      ),
+    )
+    await waitFor(() => {
+      expect(coverButton).toHaveAttribute('aria-pressed', 'true')
+      expect(coverButton).toHaveAttribute('aria-busy', 'false')
+    })
+
+    await userEvent.click(coverButton)
+    await waitFor(() =>
+      expect(api.setUserPermission).toHaveBeenLastCalledWith(
+        operator.id,
+        'workforce.duty_cover.manage',
+        null,
+      ),
+    )
+    await waitFor(() => expect(coverButton).toHaveAttribute('aria-pressed', 'false'))
+    expect(vi.mocked(api.setUserPermission).mock.calls).toEqual([
+      [operator.id, 'workforce.duty_cover.manage', 'grant'],
+      [operator.id, 'workforce.duty_cover.manage', null],
+    ])
+    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
+  })
+
+  it('shows the duty cover scope editor when cover management is granted and hides it when denied', async () => {
+    const base = permissionFixture({
+      effective: ['employees.view'],
+      role_defaults: ['employees.view'],
+      overrides: {},
+    })
+    const granted = permissionFixture({
+      effective: ['employees.view', 'workforce.duty_cover.manage'],
+      role_defaults: base.role_defaults,
+      overrides: { 'workforce.duty_cover.manage': 'grant' },
+    })
+    renderPage(base, { requests: [] })
+    vi.mocked(api.setUserPermission)
+      .mockResolvedValueOnce(granted)
+      .mockResolvedValueOnce(base)
+
+    expect(
+      screen.queryByRole('heading', { name: i18n.t('access.permissions.scope.coverTitle') }),
+    ).not.toBeInTheDocument()
+    const coverButton = await screen.findByRole('button', {
+      name: new RegExp(i18n.t('access.permissions.mirror.coverManage')),
+    })
+    expect(coverButton).toHaveAccessibleDescription(
+      i18n.t('access.permissions.mirror.coverWiderHint'),
+    )
+
+    await userEvent.click(coverButton)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { name: i18n.t('access.permissions.scope.coverTitle') }),
+      ).toBeVisible(),
+    )
+    await waitFor(() => expect(coverButton).toHaveAttribute('aria-busy', 'false'))
+
+    await userEvent.click(coverButton)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('heading', { name: i18n.t('access.permissions.scope.coverTitle') }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(vi.mocked(api.setUserPermission).mock.calls).toEqual([
+      [operator.id, 'workforce.duty_cover.manage', 'grant'],
+      [operator.id, 'workforce.duty_cover.manage', null],
+    ])
   })
 
   it('toggles the People rail and announces its expanded state', async () => {

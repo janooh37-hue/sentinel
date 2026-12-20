@@ -92,8 +92,11 @@ import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from 
 import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
+import { canViewDutyCover, DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
+import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { FRIDAY_DUTY_MANAGE_CAP, fridayDutyHref } from '@/lib/fridayDutyAccess'
+import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
+import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
@@ -108,6 +111,7 @@ import {
 import { useSearchParam } from '@/lib/urlState'
 import { serviceHref } from '@/lib/quickActions'
 import {
+  DUTY_COVER_SERVICE_ID,
   DUTY_LOCATIONS_ID,
   EMPLOYEE_ABSENCE_ID,
   FRIDAY_DUTY_ID,
@@ -140,6 +144,7 @@ interface GalleryTile {
   basketCount?: number
   hasCode?: boolean
   onSelect: () => void
+  onPrefetch?: () => void
 }
 
 // Search vocabulary, not display labels. Index it only for permitted destinations.
@@ -240,7 +245,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
-  const canUseDocumentCatalog = has('documents.generate') && has('books.view')
+  const canUseDocumentCatalog = canUseDocumentServices(has)
   const operator = useContext(AuthContext)?.user
   const scoped = scopedRoleOf(operator) !== null
 
@@ -1172,7 +1177,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const nsTitle = t('leaves.type.National Service')
   const dlTitle = t('dutyLocations.tile.name')
   const absTitle = t('absences.tile.name')
-  if (has(FRIDAY_DUTY_MANAGE_CAP)) {
+  if (canViewFridayDuty(has)) {
     tileMap.set(FRIDAY_DUTY_ID, {
       id: FRIDAY_DUTY_ID,
       name: t('fridayDuty.title'),
@@ -1213,6 +1218,18 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       emoji: '🚫',
       artwork: 'employee-absence',
       onSelect: () => navigate('/absences'),
+    })
+  }
+  if (canViewDutyCover(has)) {
+    const coverTitle = t('dutyLocations.cover.title')
+    tileMap.set(DUTY_COVER_SERVICE_ID, {
+      id: DUTY_COVER_SERVICE_ID,
+      name: coverTitle,
+      searchText: `${coverTitle} ${t('dutyLocations.cover.title', { lng: isAr ? 'en' : 'ar' })}`,
+      category: t('application.serviceGroups.leave'),
+      artwork: 'duty-resumption',
+      onSelect: () => navigate(DUTY_COVER_SERVICE_PATH),
+      onPrefetch: () => prefetchRouteForPath(DUTY_COVER_SERVICE_PATH),
     })
   }
   for (const tpl of galleryTemplates) {
@@ -1855,11 +1872,13 @@ function ServiceGroupSection({ label, count, expanded, onToggle, children }: {
   )
 }
 
-function ServiceCell({ name, emoji, artwork, basketCount, hasCode, onSelect }: GalleryTile): React.JSX.Element {
+function ServiceCell({ name, emoji, artwork, basketCount, hasCode, onSelect, onPrefetch }: GalleryTile): React.JSX.Element {
   return (
     <button
       type="button"
       onClick={onSelect}
+      onPointerEnter={onPrefetch}
+      onFocus={onPrefetch}
       className="group flex min-h-14 w-full items-center gap-3 border-t px-1.5 py-2 text-start text-sm text-foreground transition-colors hover:bg-surface-tinted focus-visible:bg-primary-soft"
     >
       <span className="grid size-8 shrink-0 place-items-center text-xl" aria-hidden>

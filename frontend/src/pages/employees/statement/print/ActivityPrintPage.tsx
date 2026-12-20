@@ -13,6 +13,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api } from '@/lib/api'
+import { canViewDutyCover } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
 
@@ -41,11 +42,14 @@ export function ActivityPrintPage(): React.JSX.Element {
   const ui = i18n.language.startsWith('ar') ? 'ar' : 'en'
   const canViewLeaves = has('employees.view') && has('leaves.view')
   const canViewViolations = has('violations.view')
+  const canReadCover = canViewDutyCover(has)
   const sections = useMemo(
-    () => ACTIVITY_SECTIONS.filter((s) =>
-      s.startsWith('leave.') || s === 'absence' ? canViewLeaves : s !== 'violation' || canViewViolations,
-    ),
-    [canViewLeaves, canViewViolations],
+    () => ACTIVITY_SECTIONS.filter((s) => {
+      if (s === 'duty_cover') return canReadCover
+      if (s === 'violation') return canViewViolations
+      return s.startsWith('leave.') || s === 'absence' ? canViewLeaves : true
+    }),
+    [canReadCover, canViewLeaves, canViewViolations],
   )
   const requested = useMemo(() => parseActivitySettings(params, today, i18n.language), [params, today, i18n.language])
   // URL defaults and hand-edited categories never turn withheld data into
@@ -61,16 +65,20 @@ export function ActivityPrintPage(): React.JSX.Element {
     enabled: id !== '',
   })
   const statement = useQuery({
-    queryKey: [ACTIVITY_STATEMENT_QUERY, id, settings.from, settings.to],
+    queryKey: [ACTIVITY_STATEMENT_QUERY, id, settings.from, settings.to, canReadCover],
     queryFn: () =>
       api.getActivityStatement(id, { ...(settings.from ? { from_date: settings.from } : {}), to_date: settings.to }),
     enabled: id !== '',
-    staleTime: 60_000,
+    staleTime: canReadCover ? 0 : 60_000,
+    refetchOnMount: canReadCover ? 'always' : true,
   })
 
+  const showCover = canReadCover && statement.isFetchedAfterMount && !statement.isError
   const items = useMemo(
-    () => (statement.data?.items ?? []).filter((item) => sections.includes(sectionOf(item))),
-    [statement.data, sections],
+    () => (statement.data?.items ?? []).filter((item) =>
+      sections.includes(sectionOf(item)) && (item.kind !== 'duty_cover' || showCover),
+    ),
+    [sections, showCover, statement.data],
   )
   const counts = useMemo(() => {
     const map = new Map<ActivitySection, number>()
@@ -90,7 +98,36 @@ export function ActivityPrintPage(): React.JSX.Element {
   const emp = employee.data?.employee
   // A cut list cannot print as a complete statement.
   const truncated = statement.data?.truncated === true
-  const ready = !!emp && statement.isSuccess && !truncated
+  const ready = !!emp && statement.isSuccess && !truncated && (!included.includes('duty_cover') || showCover)
+
+  const print = (): void => {
+    const coverIds = new Set<number>()
+    if (included.includes('duty_cover')) {
+      for (const item of items) if (item.kind === 'duty_cover') coverIds.add(item.source_id)
+    }
+    // Issuing a print serial does not authorize a cached copy of restricted
+    // facts. Re-read their scope after issuing and before the native dialog.
+    const confirmCover = coverIds.size ? async (): Promise<boolean> => {
+      const fresh = await statement.refetch({ throwOnError: true })
+      if (!fresh.isSuccess || fresh.data.truncated) return false
+      for (const item of fresh.data.items) {
+        if (item.kind === 'duty_cover' && !coverIds.delete(item.source_id)) return false
+      }
+      return coverIds.size === 0
+    } : undefined
+    flow.print({
+      kind: 'activity',
+      from_date: settings.from,
+      to_date: settings.to,
+      language: settings.lang,
+      options: {
+        categories: included,
+        summary: settings.summary,
+        signature: settings.sign,
+        orientation: settings.orient,
+      },
+    }, confirmCover)
+  }
 
   const settingsColumn = (
     <>
@@ -207,20 +244,7 @@ export function ActivityPrintPage(): React.JSX.Element {
       printStale={flow.stale}
       printPending={flow.pending}
       printError={flow.error}
-      onPrint={() =>
-        flow.print({
-          kind: 'activity',
-          from_date: settings.from,
-          to_date: settings.to,
-          language: settings.lang,
-          options: {
-            categories: included,
-            summary: settings.summary,
-            signature: settings.sign,
-            orientation: settings.orient,
-          },
-        })
-      }
+      onPrint={print}
       settings={settingsColumn}
       notices={notices}
       orient={settings.orient}

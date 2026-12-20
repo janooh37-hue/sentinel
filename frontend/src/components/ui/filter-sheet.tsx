@@ -24,6 +24,10 @@ interface FilterSheetProps {
   title: string
   /** Trigger button label. */
   triggerLabel: string
+  /** Optional accessible name override for the trigger (e.g. localized "Filters (2)"). */
+  triggerAriaLabel?: string
+  /** Optional extra classes on the trigger button. */
+  triggerClassName?: string
   /** Number of active filters — renders a count badge on the trigger when > 0. */
   activeCount: number
   /** Filter controls. */
@@ -38,6 +42,8 @@ export function FilterSheet({
   onOpenChange,
   title,
   triggerLabel,
+  triggerAriaLabel,
+  triggerClassName,
   activeCount,
   children,
   footer,
@@ -56,18 +62,23 @@ export function FilterSheet({
       <RadixDialog.Trigger asChild>
         <button
           type="button"
+          aria-label={triggerAriaLabel}
           className={cn(
             'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-[0.82em] font-medium transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
             activeCount > 0
               ? 'bg-primary-soft font-semibold text-primary'
               : 'bg-surface-tinted text-muted-foreground hover:text-foreground',
+            triggerClassName,
           )}
         >
-          <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} />
-          {triggerLabel}
+          <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+          <span aria-hidden={Boolean(triggerAriaLabel)}>{triggerLabel}</span>
           {activeCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.7em] font-semibold leading-none text-primary-foreground tabular-nums">
+            <span
+              aria-hidden={Boolean(triggerAriaLabel)}
+              className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.7em] font-semibold leading-none text-primary-foreground tabular-nums"
+            >
               {activeCount}
             </span>
           )}

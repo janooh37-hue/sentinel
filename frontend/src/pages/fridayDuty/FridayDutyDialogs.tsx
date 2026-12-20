@@ -8,7 +8,7 @@ import { DialogRoot } from '@/components/ui/dialog'
 import type { DownloadedFile } from '@/lib/api'
 import {
   fridayAccessLost, fridayDutyApi, fridayHistoryKey,
-  type FridayEdit, type FridaySummary, type FridayWeek, type FridayWrite,
+  type FridayAccess, type FridayEdit, type FridaySummary, type FridayWeek, type FridayWrite,
 } from '@/lib/fridayDutyApi'
 import { useFridayOverview } from '@/lib/fridayOverview'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
@@ -79,13 +79,13 @@ function FridayWeekList({ weeks, selected, archive, onSelect }: {
   )
 }
 
-export function FridayCalendarDialog({ day, onSelect, onClose, returnFocusRef }: DialogProps & { day: string; onSelect: SelectWeek }) {
+export function FridayCalendarDialog({ day, onSelect, onClose, returnFocusRef, access }: DialogProps & { day: string; access: FridayAccess; onSelect: SelectWeek }) {
   const { t } = useTranslation()
   const { month } = useRosterFormats()
   const [offset, setOffset] = useState(0)
   const { start, end } = monthSpan(day, offset)
   const overview = useFridayOverview(true, start, end)
-  const weeks = overview.data?.weeks.filter((week) => week.day >= FIRST_FRIDAY && week.day >= start && week.day <= end)
+  const weeks = overview.data?.weeks.filter((week) => (access === 'manage' || week.state === 'final') && week.day >= FIRST_FRIDAY && week.day >= start && week.day <= end)
     .sort((a, b) => a.day.localeCompare(b.day))
   return (
     <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -104,23 +104,24 @@ export function FridayCalendarDialog({ day, onSelect, onClose, returnFocusRef }:
           {overview.error ? <RosterError error={overview.error} onRetry={() => void overview.refetch()} /> : overview.isPending ? (
             <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>
           ) : weeks?.length ? <FridayWeekList weeks={weeks} selected={day} onSelect={(value) => { onClose(); onSelect(value) }} />
-            : <p className="text-sm text-muted-foreground">{t('fridayDuty.noWeeks')}</p>}
+            : <p className="text-sm text-muted-foreground">{t(access === 'manage' ? 'fridayDuty.noWeeks' : 'fridayDuty.noIssuedWeeks')}</p>}
         </div>
       </RosterDialogBody>
     </DialogRoot>
   )
 }
 
-export function FridayArchiveDialog({ day, onSelect, onClose, returnFocusRef }: DialogProps & { day: string; onSelect: SelectWeek }) {
+export function FridayArchiveDialog({ day, onSelect, onClose, returnFocusRef, access }: DialogProps & { day: string; access: FridayAccess; onSelect: SelectWeek }) {
   const { t } = useTranslation()
-  const history = useQuery({ queryKey: fridayHistoryKey, queryFn: ({ signal }) => fridayDutyApi.history(signal) })
+  const history = useQuery({ queryKey: fridayHistoryKey(access), queryFn: ({ signal }) => fridayDutyApi.history(signal) })
+  const weeks = history.data?.filter((item) => access === 'manage' || item.state === 'final')
   return (
     <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
       <RosterDialogBody title={t('fridayDuty.archive')} description={t('fridayDuty.archiveHelp')} returnFocusRef={returnFocusRef}>
         {history.error ? <RosterError error={history.error} onRetry={() => void history.refetch()} /> : history.isPending ? (
           <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>
-        ) : history.data.length ? <FridayWeekList weeks={history.data} archive selected={day} onSelect={(day, revision) => { onClose(); onSelect(day, revision) }} />
-          : <p className="text-sm text-muted-foreground">{t('fridayDuty.noHistory')}</p>}
+        ) : weeks?.length ? <FridayWeekList weeks={weeks} archive selected={day} onSelect={(day, revision) => { onClose(); onSelect(day, revision) }} />
+          : <p className="text-sm text-muted-foreground">{t(access === 'manage' ? 'fridayDuty.noHistory' : 'fridayDuty.noIssuedHistory')}</p>}
       </RosterDialogBody>
     </DialogRoot>
   )

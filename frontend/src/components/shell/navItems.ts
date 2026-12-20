@@ -4,6 +4,7 @@ import {
   Car,
   CalendarDays,
   FileText,
+  MapPin,
   LayoutDashboard,
   Mail,
   ShieldCheck,
@@ -11,7 +12,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
+import { DUTY_LOCATIONS_PATH } from '@/lib/dutyCover'
+import { canOpenServiceCatalog } from '@/lib/servicePermissions'
 
 export interface NavItem {
   to: string
@@ -21,9 +23,16 @@ export interface NavItem {
   cap?: string
   caps?: readonly string[]
   anyCaps?: readonly string[]
-  /** Independent capability that also opens this shared destination. */
-  alternativeCap?: string
+  /** Independent gate that also opens this shared destination (document catalog OR standalone services). */
+  canOpen?: (has: (capability: string) => boolean) => boolean
   group: 'desk' | 'operations'
+}
+
+export const DUTY_LOCATIONS_NAV_ITEM: NavItem = {
+  group: 'desk',
+  to: DUTY_LOCATIONS_PATH,
+  key: 'employees.sectionTabs.dutyLocations',
+  Icon: MapPin,
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
@@ -31,7 +40,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { group: 'desk', to: '/employees', key: 'nav.employees', Icon: Users, cap: 'employees.view' },
   {
     group: 'desk', to: '/services', key: 'nav.services', Icon: FileText,
-    caps: ['documents.generate', 'books.view'], alternativeCap: FRIDAY_DUTY_MANAGE_CAP,
+    caps: ['documents.generate', 'books.view'], canOpen: canOpenServiceCatalog,
   },
   { group: 'desk', to: '/books', key: 'nav.records', Icon: BookText, cap: 'books.view' },
   { group: 'desk', to: '/ledger', key: 'nav.ledger', Icon: Mail, anyCaps: ['ledger.view', 'books.view'] },

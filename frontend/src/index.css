@@ -984,9 +984,14 @@ input[type="password"],
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
-/* The Employee hero exposes focus on its complete white search pill. */
-[data-employee-hero-search-input]:focus-visible {
+/* The Employee hero and the employee picker expose focus on their whole field. */
+[data-employee-hero-search-input]:focus-visible,
+[data-employee-picker-input]:focus-visible {
   outline: none;
+}
+[data-employee-picker-field]:has(:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* The employee lookup also needs its phone layout on touch devices in landscape. */
@@ -1720,6 +1725,20 @@ input[type="password"],
 }
 @media (prefers-reduced-motion: reduce) {
   .drawer-end[data-state] { animation: none !important; }
+}
+
+@keyframes gssg-cover-highlight {
+  0%, 68% { background-color: var(--primary-soft); }
+  100% { background-color: var(--surface); }
+}
+.cover-row-highlight {
+  background-color: var(--primary-soft);
+  animation: gssg-cover-highlight 4s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cover-row-highlight {
+    animation: none;
+  }
 }
 
 /* Centered-modal materialize (content + scrim together). Used by the desktop

@@ -84,6 +84,7 @@ function item(kind: ActivityStatementItem['kind'], sourceId: number, extra: Part
     to_unit: null,
     to_post: null,
     reason: null,
+    duty_cover: null,
     from_status: null,
     to_status: null,
     effective_date: null,
@@ -438,6 +439,30 @@ describe('ActivityTab entries', () => {
     expect(screen.getByTestId('status-activity-title')).toHaveTextContent('Active → Transferred')
     const row = await expandEntry('activity-entry-status-19')
     expect(within(row).queryByRole('button', { name: /^Open/ })).not.toBeInTheDocument()
+  })
+
+  it('filters a natural cover finish independently of permanent placement', async () => {
+    renderActivity([
+      item('duty_cover', -33, {
+        actor_name: null,
+        occurred_at: '2026-08-11T00:00:00+04:00',
+        duty_cover: {
+          event_kind: 'finished', home_post: 'Home gate', to_unit: 'Central', to_post: 'Cover gate',
+          starts_at: '2026-08-10T04:00:00Z', effective_at: '2026-08-10T20:00:00Z', new_ends_at: '2026-08-10T20:00:00Z',
+        },
+      }),
+      item('duty_location', 18, { event_type: 'transfer', to_unit: 'Operations' }),
+    ])
+    expect(await screen.findByTestId('activity-summary')).toHaveTextContent('1 transfer and 1 temporary duty event')
+    const cover = await expandEntry('activity-entry-duty_cover--33')
+    expect(cover).toHaveTextContent('Home gate')
+    expect(cover).toHaveTextContent('Cover gate')
+    expect(cover).toHaveTextContent('Automatic')
+    expect(cover).toHaveTextContent(/End.*11 Aug 2026.*00:00/)
+    fireEvent.click(screen.getByRole('button', { name: /^Temporary duty/ }))
+    expect(screen.queryByTestId('activity-entry-duty_cover--33')).not.toBeInTheDocument()
+    expect(screen.getByTestId('activity-entry-duty_location-18')).toBeInTheDocument()
+    expect(screen.getByTestId('activity-showing')).toHaveTextContent('Showing 1 of 2 entries')
   })
 
   it('writes Arabic entry dates and times with Western digits', async () => {

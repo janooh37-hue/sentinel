@@ -60,7 +60,7 @@ vi.mock('@/components/employees/useAttendanceAttention', () => ({
 import { api, ApiError } from '@/lib/api'
 import type { EmployeeNationality, EmployeeRead, TimesheetDesignationRead, TimesheetGridResponse, TimesheetIssue, TimesheetRow } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
+import { FRIDAY_DUTY_READ_CAPS } from '@/lib/fridayDutyAccess'
 import i18n from '@/lib/i18n'
 
 import { TimesheetPage } from './TimesheetPage'
@@ -439,9 +439,9 @@ describe('TimesheetPage phone workspace', () => {
     vi.restoreAllMocks()
   })
 
-  it.each([false, true])('gates the Friday schedule on phone and desktop without requiring timesheet editing (granted=%s)', async (granted) => {
+  it.each([null, ...FRIDAY_DUTY_READ_CAPS])('gates the Friday schedule on phone and desktop without requiring timesheet editing (permission=%s)', async (granted) => {
     const capabilities = new Set(['timesheet.view'])
-    if (granted) capabilities.add(FRIDAY_DUTY_MANAGE_CAP)
+    if (granted) capabilities.add(granted)
     mockCapabilities.mockReturnValue({ capabilities, isLoading: false, has: (cap) => capabilities.has(cap) })
     renderPage()
     await screen.findByText(FILTER_ROWS[0].name_en)

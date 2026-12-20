@@ -20,12 +20,16 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ChevronRight, FilePlus, Mail, UserRound } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Clock3, FilePlus, Mail, UserRound } from 'lucide-react'
 
+import { DutyCoverActivity } from '@/components/employees/DutyCoverActivity'
 import { api } from '@/lib/api'
 import type { EmployeeDetailRead, EmployeeStatus } from '@/lib/api'
+import { canViewDutyCover } from '@/lib/dutyCover'
+import { formatDutyCoverActivityInstant } from '@/lib/dutyCoverActivity'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { activityEmoji, expiryAlert, leaveBalanceLabel } from './contextResolve'
@@ -70,6 +74,8 @@ function orDash(value?: string | null): string {
 
 export function ContextPersonCard({ employeeId, onNavigate, onEmail }: Props): React.JSX.Element {
   const { i18n } = useTranslation()
+  const { has } = useCapabilities()
+  const canReadCover = canViewDutyCover(has)
   const lang = i18n.language
   // Collapsed by default — no card is privileged; the header is the toggle.
   const [open, setOpen] = useState(false)
@@ -83,10 +89,11 @@ export function ContextPersonCard({ employeeId, onNavigate, onEmail }: Props): R
   // Full detail (facts · expiry · activity) — fetched lazily only on open. The
   // `['employee-detail', id]` key is shared with the panel/old sibling card so
   // TanStack de-dupes across cards.
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, isFetching, isFetchedAfterMount } = useQuery({
     queryKey: ['employee-detail', employeeId],
     queryFn: () => api.getEmployeeDetail(employeeId),
     enabled: open,
+    refetchOnMount: canReadCover ? 'always' : true,
   })
 
   const dateFmt = useMemo(
@@ -152,6 +159,7 @@ export function ContextPersonCard({ employeeId, onNavigate, onEmail }: Props): R
         data={data}
         isLoading={isLoading}
         isError={isError}
+        showCover={canReadCover && isFetchedAfterMount && !isFetching}
         dateFmt={dateFmt}
         activityFmt={activityFmt}
         onNavigate={onNavigate}
@@ -165,6 +173,7 @@ interface PersonDetailProps {
   data: EmployeeDetailRead | undefined
   isLoading: boolean
   isError: boolean
+  showCover: boolean
   dateFmt: Intl.DateTimeFormat
   activityFmt: Intl.DateTimeFormat
   onNavigate?: (page: NavPage, id?: string) => void
@@ -176,12 +185,13 @@ function PersonDetail({
   data,
   isLoading,
   isError,
+  showCover,
   dateFmt,
   activityFmt,
   onNavigate,
   onEmail,
 }: PersonDetailProps): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
 
   if (isLoading) {
     return (
@@ -200,7 +210,7 @@ function PersonDetail({
   const emp = data.employee
   const tone = STATUS_TONE[emp.status] ?? 'active'
   const alert = expiryAlert(emp)
-  const activity = data.recent_activity.slice(0, 5)
+  const activity = (showCover ? data.recent_activity : data.recent_activity.filter((item) => item.kind !== 'duty_cover')).slice(0, 5)
 
   const joined = emp.doj
     ? `${dateFmt.format(new Date(emp.doj))} · ${t('ledger.outlook.facts.years', { count: data.stats.tenure_years })}`
@@ -268,19 +278,32 @@ function PersonDetail({
               key={`${a.kind}-${a.ref_id}-${i}`}
               className="flex items-center justify-between gap-2.5 border-b border-dashed border-border py-1.5 text-xs text-muted-foreground last:border-b-0"
             >
-              <span className="flex min-w-0 items-center gap-1.5 truncate" dir="auto">
-                <span aria-hidden>{activityEmoji(a.kind)}</span>
-                {a.kind === 'duty_location' && a.event_type
-                  ? t(`employees.activity.dutyLocation.${a.event_type}`, { defaultValue: a.summary })
-                  : a.summary}
-              </span>
+              {a.kind === 'duty_cover' && a.duty_cover ? (
+                <span className="flex min-w-0 items-start gap-1.5">
+                  <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <DutyCoverActivity cover={a.duty_cover} actorName={a.actor_name ?? null} showDetails />
+                </span>
+              ) : (
+                <span className="flex min-w-0 items-center gap-1.5 truncate" dir="auto">
+                  <span aria-hidden>{activityEmoji(a.kind)}</span>
+                  {a.kind === 'duty_location' && a.event_type
+                    ? t(`employees.activity.dutyLocation.${a.event_type}`, { defaultValue: a.summary })
+                    : a.summary}
+                </span>
+              )}
               {/* dir="ltr" + stripped bidi marks: the Arabic medium date is
                   numeric (DD/MM/YYYY) and its embedded RLM marks scramble it.
                   Isolating the span as LTR renders 21/05/2026 cleanly in both
                   languages (English medium uses a month name and is unaffected). */}
-              <span className="flex-none text-[0.68rem] text-muted-foreground/70" dir="ltr">
-                {activityFmt.format(new Date(a.when)).replace(/[\u200e\u200f\u061c]/g, '')}
-              </span>
+              {a.kind === 'duty_cover' ? (
+                <time dateTime={a.when} className="max-w-[38%] shrink-0 self-start text-end text-[0.68rem] text-muted-foreground/70">
+                  <bdi>{formatDutyCoverActivityInstant(a.when, i18n.language)}</bdi>
+                </time>
+              ) : (
+                <span className="flex-none text-[0.68rem] text-muted-foreground/70" dir="ltr">
+                  {activityFmt.format(new Date(a.when)).replace(/[\u200e\u200f\u061c]/g, '')}
+                </span>
+              )}
             </div>
           ))}
         </>

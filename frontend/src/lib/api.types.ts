@@ -6707,6 +6707,180 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/duty/covers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Covers */
+        get: operations["list_covers_api_v1_duty_covers_get"];
+        put?: never;
+        /** Create Cover */
+        post: operations["create_cover_api_v1_duty_covers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/manageable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Manageable Cover Employees */
+        get: operations["manageable_cover_employees_api_v1_duty_covers_manageable_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/manageable/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Manageable Cover Employee */
+        get: operations["manageable_cover_employee_api_v1_duty_covers_manageable__employee_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/{cover_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Cover Events
+         * @description Oldest first, including the automatic finish; 404 when the caller cannot see the cover.
+         */
+        get: operations["list_cover_events_api_v1_duty_covers__cover_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/destination-posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cover Destination Posts */
+        get: operations["cover_destination_posts_api_v1_duty_covers_destination_posts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/crews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cover Crews */
+        get: operations["cover_crews_api_v1_duty_covers_crews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/{cover_id}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extend Cover */
+        post: operations["extend_cover_api_v1_duty_covers__cover_id__extend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/{cover_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return Cover */
+        post: operations["return_cover_api_v1_duty_covers__cover_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/{cover_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Cover */
+        post: operations["cancel_cover_api_v1_duty_covers__cover_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/duty/covers/{cover_id}/letter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue Cover Letter */
+        post: operations["issue_cover_letter_api_v1_duty_covers__cover_id__letter_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scan-inbox": {
         parameters: {
             query?: never;
@@ -11240,7 +11414,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "document" | "leave" | "violation" | "ledger" | "absence" | "duty_location" | "status";
+            kind: "document" | "leave" | "violation" | "ledger" | "absence" | "duty_location" | "duty_cover" | "status";
             /** Summary */
             summary: string;
             /** Ref Id */
@@ -11261,6 +11435,7 @@ export interface components {
             to_post?: string | null;
             /** Reason */
             reason?: string | null;
+            duty_cover?: components["schemas"]["DutyCoverActivityRead"] | null;
             /** From Status */
             from_status?: string | null;
             /** To Status */
@@ -11291,7 +11466,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "document" | "leave" | "violation" | "ledger" | "absence" | "duty_location" | "status" | "id_change";
+            kind: "document" | "leave" | "violation" | "ledger" | "absence" | "duty_location" | "duty_cover" | "status" | "id_change";
             /** Source Id */
             source_id: number;
             /**
@@ -11363,6 +11538,7 @@ export interface components {
             to_post: string | null;
             /** Reason */
             reason: string | null;
+            duty_cover: components["schemas"]["DutyCoverActivityRead"] | null;
             /** From Status */
             from_status: string | null;
             /** To Status */
@@ -13369,6 +13545,8 @@ export interface components {
             holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
             /** Organization Snapshot State */
             organization_snapshot_state: string;
+            /** Duty Segments */
+            duty_segments?: components["schemas"]["DutySegmentRead"][];
             /** Punches */
             punches?: components["schemas"]["AttendanceCasePunchRead"][];
             /** Effective */
@@ -13409,6 +13587,13 @@ export interface components {
             scheduled_start_at?: string | null;
             /** Scheduled End At */
             scheduled_end_at?: string | null;
+            /** Duty Segments */
+            duty_segments?: components["schemas"]["DutySegmentRead"][];
+            /**
+             * Cover Outgoing
+             * @default false
+             */
+            cover_outgoing: boolean;
             /** Case Id */
             case_id: number;
             /** First Punch At */
@@ -13509,6 +13694,13 @@ export interface components {
             scheduled_start_at?: string | null;
             /** Scheduled End At */
             scheduled_end_at?: string | null;
+            /** Duty Segments */
+            duty_segments?: components["schemas"]["DutySegmentRead"][];
+            /**
+             * Cover Outgoing
+             * @default false
+             */
+            cover_outgoing: boolean;
             /** Case Id */
             case_id: number;
             /** Late Minutes */
@@ -16384,6 +16576,293 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /**
+         * DutyCoverActivityRead
+         * @description The cover's two postings and the dates recorded at this lifecycle event.
+         */
+        DutyCoverActivityRead: {
+            /**
+             * Event Kind
+             * @enum {string}
+             */
+            event_kind: "created" | "extended" | "returned" | "cancelled" | "finished";
+            /** Home Department */
+            home_department?: string | null;
+            /** Home Unit */
+            home_unit?: string | null;
+            /** Home Post */
+            home_post?: string | null;
+            /** To Department */
+            to_department?: string | null;
+            /** To Unit */
+            to_unit: string;
+            /** To Post */
+            to_post?: string | null;
+            /**
+             * Effective At
+             * Format: date-time
+             */
+            effective_at: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Old Ends At */
+            old_ends_at?: string | null;
+            /**
+             * New Ends At
+             * Format: date-time
+             */
+            new_ends_at: string;
+        };
+        /** DutyCoverBatchRead */
+        DutyCoverBatchRead: {
+            /** Covers */
+            covers: components["schemas"]["DutyCoverRead"][];
+            letter: components["schemas"]["DutyTransferResult"] | null;
+        };
+        /**
+         * DutyCoverCreate
+         * @description Assign one or more employees to the same receiving location together.
+         *
+         *     Every item is saved, or none is. ``letter`` issues one General Book whose
+         *     table lists the items in request order.
+         */
+        DutyCoverCreate: {
+            /** To Department */
+            to_department?: string | null;
+            /** To Unit */
+            to_unit: string;
+            /** To Post */
+            to_post?: string | null;
+            /** Items */
+            items: components["schemas"]["DutyCoverItem"][];
+            letter?: components["schemas"]["DutyCoverLetterRequest"] | null;
+        };
+        /** DutyCoverCrewRead */
+        DutyCoverCrewRead: {
+            /** Id */
+            id: number;
+            /** Code */
+            code: string;
+            /** Name En */
+            name_en: string | null;
+            /** Name Ar */
+            name_ar: string | null;
+        };
+        /** DutyCoverEmployeeRead */
+        DutyCoverEmployeeRead: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Home Department */
+            home_department: string | null;
+            /** Home Unit */
+            home_unit: string | null;
+            /** Home Post */
+            home_post: string | null;
+        };
+        /**
+         * DutyCoverEventRead
+         * @description One line of a cover's history; ``finished`` is the automatic end.
+         */
+        DutyCoverEventRead: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "created" | "extended" | "returned" | "cancelled" | "finished";
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Effective At
+             * Format: date-time
+             */
+            effective_at: string;
+            /** Old Ends At */
+            old_ends_at: string | null;
+            /**
+             * New Ends At
+             * Format: date-time
+             */
+            new_ends_at: string;
+            /**
+             * Actor Name
+             * @description Null for the automatic finish or an unknown user.
+             */
+            actor_name: string | null;
+        };
+        /** DutyCoverExtend */
+        DutyCoverExtend: {
+            /**
+             * Ends At
+             * Format: date-time
+             * @description New exclusive requested end.
+             */
+            ends_at: string;
+        };
+        /**
+         * DutyCoverItem
+         * @description One employee's cover period. Items keep their request order.
+         */
+        DutyCoverItem: {
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "partial" | "replacement";
+            /** Whole Days */
+            whole_days: boolean;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             * @description Exclusive requested end, before any overnight carry.
+             */
+            ends_at: string;
+            /** Crew Id */
+            crew_id?: number | null;
+        };
+        /** DutyCoverLetterRequest */
+        DutyCoverLetterRequest: {
+            /** Recipient Id */
+            recipient_id?: number | null;
+            /** Manager Id */
+            manager_id?: number | null;
+            /** Cc */
+            cc?: string[] | null;
+        };
+        /** DutyCoverRead */
+        DutyCoverRead: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Home Department */
+            home_department: string | null;
+            /** Home Unit */
+            home_unit: string | null;
+            /** Home Post */
+            home_post: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "partial" | "replacement";
+            /** Whole Days */
+            whole_days: boolean;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Requested End At
+             * Format: date-time
+             */
+            requested_end_at: string;
+            /** To Department */
+            to_department: string | null;
+            /** To Unit */
+            to_unit: string;
+            /** To Post */
+            to_post: string | null;
+            /** Crew Id */
+            crew_id: number | null;
+            /** In Home Scope */
+            in_home_scope: boolean;
+            /** In Receiving Scope */
+            in_receiving_scope: boolean;
+            /** Can Manage */
+            can_manage: boolean;
+            /** Can Issue Letter */
+            can_issue_letter: boolean;
+            /**
+             * Letter Book Id
+             * @description Set when the caller may open or issue the cover letter.
+             */
+            letter_book_id: number | null;
+            /**
+             * Letter Ref
+             * @description The letter's reference number, with letter_book_id.
+             */
+            letter_ref: string | null;
+            /**
+             * Crew Code
+             * @description Receiving crew code for replacement cover.
+             */
+            crew_code: string | null;
+            /**
+             * Crew Name En
+             * @description Receiving crew's English name, when it has one.
+             */
+            crew_name_en: string | null;
+            /**
+             * Crew Name Ar
+             * @description Receiving crew's Arabic name, when it has one.
+             */
+            crew_name_ar: string | null;
+            /**
+             * Outcome
+             * @description How an ended cover ended; null while the cover is current or upcoming.
+             */
+            outcome: ("finished" | "returned" | "cancelled") | null;
+            /**
+             * Ended At
+             * @description When an ended cover stopped: its end, or the cancellation time.
+             */
+            ended_at: string | null;
+        };
+        /**
+         * DutySegmentRead
+         * @description Scheduled location slice, with credit only for supported attendance.
+         */
+        DutySegmentRead: {
+            /** Cover Id */
+            cover_id?: number | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Department */
+            department?: string | null;
+            /** Duty Unit */
+            duty_unit?: string | null;
+            /** Duty Post */
+            duty_post?: string | null;
+            /** Scheduled Hours */
+            scheduled_hours: number;
+            /** Credited Hours */
+            credited_hours: number;
+        };
         /** DutySupervisorCreate */
         DutySupervisorCreate: {
             /** Duty Unit */
@@ -16704,7 +17183,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "document" | "leave" | "violation" | "ledger" | "duty_location" | "status" | "id_change" | "employee_added";
+            kind: "document" | "leave" | "violation" | "ledger" | "duty_location" | "duty_cover" | "status" | "id_change" | "employee_added";
             /** Source Id */
             source_id: number;
             /** Target Id */
@@ -16750,6 +17229,7 @@ export interface components {
             to_post?: string | null;
             /** Reason */
             reason?: string | null;
+            duty_cover?: components["schemas"]["DutyCoverActivityRead"] | null;
             /** From Status */
             from_status?: string | null;
             /** To Status */
@@ -16835,6 +17315,8 @@ export interface components {
              * @default false
              */
             corrected: boolean;
+            /** Duty Segments */
+            duty_segments?: components["schemas"]["DutySegmentRead"][];
         };
         /**
          * EmployeeAttendanceHabitRead
@@ -22692,6 +23174,13 @@ export interface components {
             scheduled_start_at?: string | null;
             /** Scheduled End At */
             scheduled_end_at?: string | null;
+            /** Duty Segments */
+            duty_segments?: components["schemas"]["DutySegmentRead"][];
+            /**
+             * Cover Outgoing
+             * @default false
+             */
+            cover_outgoing: boolean;
         };
         /** RouteRequest */
         RouteRequest: {
@@ -22859,6 +23348,8 @@ export interface components {
             corrected: boolean;
             /** Leave Kind */
             leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
+            /** Duty Segments */
+            duty_segments?: components["schemas"]["DutySegmentRead"][];
         };
         /** SendToVaultRequest */
         SendToVaultRequest: {
@@ -29329,7 +29820,7 @@ export interface operations {
         parameters: {
             query?: {
                 employee_id?: string | null;
-                kind?: ("document" | "leave" | "violation" | "ledger" | "duty_location" | "status" | "id_change" | "employee_added") | null;
+                kind?: ("document" | "leave" | "violation" | "ledger" | "duty_location" | "duty_cover" | "status" | "id_change" | "employee_added") | null;
                 limit?: number;
                 offset?: number;
             };
@@ -42770,6 +43261,378 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DutyTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyTransferResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_covers_api_v1_duty_covers_get: {
+        parameters: {
+            query?: {
+                employee_id?: string | null;
+                state?: "open" | "ended";
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_cover_api_v1_duty_covers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DutyCoverCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverBatchRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manageable_cover_employees_api_v1_duty_covers_manageable_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverEmployeeRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manageable_cover_employee_api_v1_duty_covers_manageable__employee_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverEmployeeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_cover_events_api_v1_duty_covers__cover_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cover_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverEventRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cover_destination_posts_api_v1_duty_covers_destination_posts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string[];
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cover_crews_api_v1_duty_covers_crews_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverCrewRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extend_cover_api_v1_duty_covers__cover_id__extend_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cover_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DutyCoverExtend"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_cover_api_v1_duty_covers__cover_id__return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cover_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_cover_api_v1_duty_covers__cover_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cover_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyCoverRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    issue_cover_letter_api_v1_duty_covers__cover_id__letter_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cover_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DutyCoverLetterRequest"] | null;
             };
         };
         responses: {

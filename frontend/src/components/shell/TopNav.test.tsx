@@ -66,6 +66,37 @@ describe('TopNav', () => {
     expect(opener).toHaveFocus()
   })
 
+  it('shows Services without Duty Locations when a cover manager cannot open permanent transfers or the directory', () => {
+    for (const cap of ['employees.view', 'documents.generate', 'books.view', 'documents.duty_transfer', 'workforce.people.view']) {
+      capabilityState.denied.add(cap)
+    }
+    renderNav()
+
+    expect(screen.queryByRole('link', { name: 'Duty Locations' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/services')
+    expect(screen.queryByRole('link', { name: 'Employees' })).not.toBeInTheDocument()
+  })
+
+  it('shows Duty Locations instead of Employees when a permanent-transfer user lacks employees.view', () => {
+    capabilityState.denied.add('employees.view')
+    renderNav()
+
+    expect(screen.getByRole('link', { name: 'Duty Locations' })).toHaveAttribute('href', '/duty-locations')
+    expect(screen.queryByRole('link', { name: 'Employees' })).not.toBeInTheDocument()
+  })
+
+  it('shows Services for a Friday view-only user without document access', () => {
+    for (const cap of [
+      'documents.generate', 'books.view', 'workforce.people.view',
+      'workforce.duty_cover.manage', 'friday_duty.manage',
+    ]) {
+      capabilityState.denied.add(cap)
+    }
+    renderNav()
+
+    expect(screen.getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/services')
+  })
+
   it('keeps utilities available alongside navigation', () => {
     renderNav()
     for (const name of ['intake', 'baskets', 'bell', 'account']) {

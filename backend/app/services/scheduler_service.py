@@ -27,14 +27,20 @@ from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, JobExecution
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError
 from app.config import get_settings
 from app.db.models import User
 from app.db.session import SessionLocal
-from app.db.workforce_models import AttendanceSyncState, WorkCrewMembership, WorkCrewSchedule
+from app.db.workforce_models import (
+    AttendanceSyncState,
+    DutyCover,
+    WorkCrewMembership,
+    WorkCrewSchedule,
+    WorkShiftOverride,
+)
 from app.schemas.employee import (
     EMPLOYEE_STATUS_RESIGNED,
     EMPLOYEE_STATUS_TERMINATED,
@@ -218,15 +224,45 @@ def _materialize_scheduled_cases(
     Occurrences alone leave the register empty: the case is what carries one
     person's scheduled shift, and nothing else in the product creates one for a
     scheduled employee who has not punched - which is exactly the employee an
-    attendance register exists to show. Only rostered employees are considered,
-    and materialization is idempotent per employee and shift start.
+    attendance register exists to show. Manual covers and work overrides also
+    need a case even when the person has no permanent roster membership.
     """
     configuration = _load_workforce_configuration(session)
     if configuration is None:
         return 0
-    horizon = _local_day_horizon(now)
+    now_utc = now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
+    horizon = _local_day_horizon(now_utc)
+    retention_cutoff = now_utc - timedelta(days=configuration.attendance_retention_days)
     created = 0
-    for employee_id in session.scalars(select(WorkCrewMembership.employee_id).distinct()).all():
+    member_ids = set(session.scalars(select(WorkCrewMembership.employee_id).distinct()))
+    configured_start: datetime | None = configuration.evaluation_start_at
+    if configured_start is None:
+        earliest = retention_cutoff
+        supplemental_ids: set[str] = set()
+    else:
+        earliest = max(configured_start, retention_cutoff)
+        cutoff = earliest.replace(tzinfo=None)
+        coverage_ids = session.scalars(
+            select(DutyCover.employee_id).where(
+                DutyCover.mode == "replacement",
+                DutyCover.cancelled_at.is_(None),
+                DutyCover.starts_at <= horizon.replace(tzinfo=None),
+                DutyCover.ends_at > cutoff,
+            )
+        )
+        override_ids = session.scalars(
+            select(WorkShiftOverride.employee_id).where(
+                WorkShiftOverride.assignment_kind == "work",
+                WorkShiftOverride.cancelled_at.is_(None),
+                WorkShiftOverride.starts_at <= horizon.replace(tzinfo=None),
+                WorkShiftOverride.ends_at > cutoff,
+                func.coalesce(WorkShiftOverride.correlation_id, "").not_like(
+                    f"{workforce_schedule_service.FRIDAY_ROSTER_CORRELATION_PREFIX}%"
+                ),
+            )
+        )
+        supplemental_ids = set(coverage_ids).union(override_ids)
+    for employee_id in sorted(member_ids | supplemental_ids):
         try:
             # Catches drift left by any past direct edit (a duty-unit change
             # made before this reconciliation existed, or made through any
@@ -236,9 +272,10 @@ def _materialize_scheduled_cases(
             # mapped crew) must not roll back materialization for everyone
             # else on this tick - they simply keep materializing under their
             # existing membership until the block clears.
-            workforce_schedule_service.reconcile_duty_crew_membership(
-                session, employee_id=employee_id, effective_at=now
-            )
+            if employee_id in member_ids:
+                workforce_schedule_service.reconcile_duty_crew_membership(
+                    session, employee_id=employee_id, effective_at=now
+                )
         except AppError:
             log.exception(
                 "scheduler: duty crew reconciliation blocked for employee %s; "
@@ -249,7 +286,8 @@ def _materialize_scheduled_cases(
             session,
             employee_id=employee_id,
             horizon=horizon,
-            evaluation_start_at=configuration.evaluation_start_at,
+            evaluation_start_at=earliest,
+            now=now,
         )
         for case in cases:
             attendance_evaluation_service.evaluate_case(

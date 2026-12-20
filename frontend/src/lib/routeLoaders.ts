@@ -133,6 +133,10 @@ export const loadDutyLocationsPage = () =>
   }))
 export const loadFridayDutyPage = () =>
   import('@/pages/fridayDuty/FridayDutyPage').then((m) => ({ default: m.FridayDutyPage }))
+export const loadTemporaryDutyServicePage = () =>
+  import('@/pages/dutyLocations/TemporaryDutyServicePage').then((m) => ({
+    default: m.TemporaryDutyServicePage,
+  }))
 export const loadScanInboxPage = () =>
   import('@/pages/scanInbox/ScanInboxPage').then((m) => ({ default: m.ScanInboxPage }))
 export const loadSendToGroupPage = () =>

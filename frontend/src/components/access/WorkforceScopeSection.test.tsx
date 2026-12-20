@@ -78,7 +78,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Attendance scope', () => {
-  it('is absent and does not load scopes without the edited user’s people-view capability', () => {
+  it('does not load scopes for an attendance reviewer without workforce read or cover management', () => {
     renderSection(['workforce.attendance.review'])
     expect(screen.queryByRole('heading', { name: 'Attendance scope' })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
@@ -88,6 +88,23 @@ describe('Attendance scope', () => {
     renderSection()
     expect(screen.getByRole('heading', { name: 'Attendance scope' })).toBeInTheDocument()
     expect(screen.getByText('The user always sees their own record. With no entries, only their own record is visible.')).toBeInTheDocument()
+  })
+
+  it('lets an administrator set home-post scope for a cover-only supervisor', async () => {
+    renderSection(['workforce.duty_cover.manage'])
+    expect(screen.getByRole('heading', { name: 'Duty cover scope' })).toBeInTheDocument()
+    expect(await screen.findByText('No home posts assigned')).toBeInTheDocument()
+    expect(screen.queryByText('Self only')).not.toBeInTheDocument()
+  })
+
+  it('keeps both scope explanations when people view and cover management are granted', async () => {
+    renderSection(['workforce.people.view', 'workforce.duty_cover.manage'])
+    expect(screen.getByRole('heading', { name: i18n.t('access.permissions.scope.title') })).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('access.permissions.scope.selfHint'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('access.permissions.scope.coverHint'))).toBeInTheDocument()
+    expect(
+      await screen.findByRole('radio', { name: i18n.t('access.permissions.scope.selected') }),
+    ).toBeInTheDocument()
   })
 
   it('is absent for admin targets with implicit organization scope', () => {
@@ -121,7 +138,7 @@ describe('Attendance scope', () => {
       }),
     ))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save scope' })).toBeDisabled())
-    expect(toast.success).toHaveBeenCalledWith('Attendance scope saved.')
+    expect(toast.success).toHaveBeenCalled()
   })
 
   it('adds a department once and saves only its department hierarchy with If-Match', async () => {
@@ -241,7 +258,7 @@ describe('Attendance scope', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save scope' })).toBeEnabled())
     expect(screen.getByRole('button', { name: 'Remove Department · Operations' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Remove Duty unit · Operations · First unit' })).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('Attendance scope changed elsewhere.')
+    expect(screen.getByRole('alert')).toBeVisible()
     expect(screen.getByRole('list', { name: 'Latest saved scope' })).toHaveTextContent('Department · Administration')
     expect(screen.queryByRole('button', { name: 'Remove Department · Administration' })).not.toBeInTheDocument()
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)

@@ -11,7 +11,12 @@ import { FridayRosterReminder } from '@/pages/dashboard/FridayRosterReminder'
 import { EmployeeFridayDuty } from '@/pages/employees/EmployeeFridayDuty'
 import { TimesheetFridayDuty } from '@/pages/timesheet/TimesheetFridayDuty'
 
-import type { FridayOverview, FridaySchedule } from './fridayOverview'
+import { useFridayOverview, type FridayOverview, type FridaySchedule } from './fridayOverview'
+
+const access = vi.hoisted(() => ({ manage: true }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: () => access.manage }),
+}))
 
 const FRIDAY = '2027-01-01'
 const NEXT_FRIDAY = '2027-01-08'
@@ -43,6 +48,7 @@ function harness(view: ReactElement, data: FridayOverview) {
 afterEach(async () => {
   cleanup()
   vi.unstubAllGlobals()
+  access.manage = true
   document.documentElement.removeAttribute('dir')
   await i18n.changeLanguage('en')
 })
@@ -79,6 +85,26 @@ it('keeps the employee schedule personal and differentiates a planned rest day f
   expect(cover).toHaveAttribute('href', `/friday-duty?day=${past}`)
   expect(cover).not.toHaveTextContent(copy('notFinalized'))
   expect(within(section).queryByText(copy('status.work'))).not.toBeInTheDocument()
+})
+
+it('keeps manage and view overview caches separate and evicts a cached manager overview for view consumers', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const manageKey = ['friday-duty', 'overview', FRIDAY, FRIDAY, 'manage'] as const
+  client.setQueryData(manageKey, overview([week(FRIDAY, 'draft')], [assignment(FRIDAY, 'work')]))
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+    Response.json(overview([week(FRIDAY, 'final')], [assignment(FRIDAY, 'work', { finalized: true })])),
+  )
+  vi.stubGlobal('fetch', fetch)
+  access.manage = false
+  function Probe() {
+    const query = useFridayOverview(true, FRIDAY, FRIDAY)
+    return <p>{query.data ? `${query.data.weeks[0].state}:${query.data.assignments[0]?.finalized}` : 'loading'}</p>
+  }
+  render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>)
+  expect(screen.getByText('loading')).toBeInTheDocument()
+  await waitFor(() => expect(client.getQueryData(manageKey)).toBeUndefined())
+  expect(await screen.findByText('final:true')).toBeVisible()
+  expect(fetch).toHaveBeenCalledWith(`/api/v1/friday-duty/overview?start=${FRIDAY}&end=${FRIDAY}`, expect.objectContaining({ method: 'GET' }))
 })
 
 describe.each(['en', 'ar'])('Timesheet schedule (%s)', (language) => {

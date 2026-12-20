@@ -8,7 +8,7 @@
  */
 
 import { useState } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -121,5 +121,62 @@ describe('EmployeePicker after a pick', () => {
     await user.keyboard('{End}G4')
     expect(combo).toHaveValue('G4')
     await waitFor(() => expect(search).toHaveBeenLastCalledWith('G4'))
+  })
+})
+
+describe('EmployeePicker result interaction', () => {
+  it('supports arrow selection and a direct click without a mouse-down event', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    render(<MultiAdd onSelect={onSelect} />)
+    const combo = screen.getByRole('combobox')
+    await user.click(combo)
+    await screen.findByRole('option', { name: /G3082/ })
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(onSelect).toHaveBeenLastCalledWith('G3082')
+
+    await user.click(combo)
+    fireEvent.click(await screen.findByRole('option', { name: /G4110/ }))
+    expect(onSelect).toHaveBeenLastCalledWith('G4110')
+    expect(combo).toHaveFocus()
+    expect(combo).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('keeps Retry focused when leaving the input and restores the same search on Enter', async () => {
+    let failed = false
+    const flaky: EmployeePickerSource = {
+      ...source,
+      search: async (q) => {
+        if (q === 'G4110' && !failed) {
+          failed = true
+          throw new Error('Search unavailable')
+        }
+        return source.search(q)
+      },
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <EmployeePicker selectedId={null} onSelect={vi.fn()} source={flaky} />
+      </QueryClientProvider>,
+    )
+    const combo = screen.getByRole('combobox')
+    const user = userEvent.setup()
+    await user.type(combo, 'G4110')
+    const retry = await screen.findByRole('button', { name: /retry/i })
+
+    vi.useFakeTimers()
+    try {
+      act(() => retry.focus())
+      await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+      expect(retry).toHaveFocus()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    await user.keyboard('{Enter}')
+    expect(combo).toHaveFocus()
+    expect(combo).toHaveValue('G4110')
+    expect(await screen.findByRole('option', { name: /G4110/ })).toBeVisible()
   })
 })

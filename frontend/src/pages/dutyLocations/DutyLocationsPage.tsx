@@ -16,6 +16,9 @@
  * Employees (`/employees/org-tree`): it is a fact about people rather than part
  * of the transfer-letter workflow, and it needs no `documents.generate`.
  *
+ * Temporary covers are managed under Services; this page links active cover
+ * notes on the home roster but does not assign or manage covers.
+ *
  * Responsive (≤720px): the unit rail collapses to a horizontal chip-strip and
  * the layout stacks to a single column (UnitRail handles its own flex/scroll;
  * the grid drops to one column below md).
@@ -30,6 +33,9 @@ import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTab
 import { CapabilityGate } from '@/components/shell/CapabilityGate'
 import { useAttendanceAttention } from '@/components/employees/useAttendanceAttention'
 import { api, type DutyTransferResult, type EmployeeLookupItem } from '@/lib/api'
+import { bidi } from '@/lib/bidi'
+import { canUsePermanentDutyRoster, canViewDutyCover } from '@/lib/dutyCover'
+import { useCapabilities } from '@/lib/useCapabilities'
 import {
   ENDED_SERVICE,
   TRANSFERRED,
@@ -41,29 +47,37 @@ import {
   postsForUnit,
   unitTallies,
 } from '@/lib/dutyUnits'
+import { parseUtcMs } from '@/lib/time'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { UnitRail, type UnitRailItem } from './UnitRail'
-import { RosterTable } from './RosterTable'
+import { RosterTable, type RosterCoverNote } from './RosterTable'
 import { AssignPopover } from './AssignPopover'
 import { TransferDialog } from './TransferDialog'
 import { SelectionTray } from './SelectionTray'
 import { SavedRecordActions } from '@/components/books/SavedRecordActions'
 import { SupervisorDesignations } from './SupervisorDesignations'
 import { LeaveDigestPanel } from './LeaveDigestPanel'
+import { coverTimestampFormatter } from './dutyCoverDates'
+import { useDutyCovers } from './dutyCoverQueries'
 
 export function DutyLocationsPage(): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { attention } = useAttendanceAttention()
+  const { has } = useCapabilities()
+  const canUsePermanent = canUsePermanentDutyRoster(has)
+  const canReadCovers = canViewDutyCover(has)
+  const coverList = useDutyCovers(canUsePermanent && canReadCovers)
 
   const employeesQuery = useQuery({
     queryKey: ['employees', 'lookup', { limit: 500 }],
     queryFn: () => api.lookupEmployees({ limit: 500 }),
+    enabled: canUsePermanent,
   })
 
   const employees = useMemo<EmployeeLookupItem[]>(
-    () => employeesQuery.data?.items ?? [],
-    [employeesQuery.data],
+    () => (canUsePermanent ? employeesQuery.data?.items ?? [] : []),
+    [canUsePermanent, employeesQuery.data],
   )
 
   const grouped = useMemo(() => groupRoster(employees), [employees])
@@ -101,8 +115,12 @@ export function DutyLocationsPage(): React.JSX.Element {
   const resolvedActiveKey = useMemo(() => {
     const validKeys = new Set(railItems.map((r) => r.key))
     if (activeKey && validKeys.has(activeKey)) return activeKey
-    const firstPopulated = railItems.find((r) => r.count > 0)?.key
-    return firstPopulated ?? railItems[0]?.key ?? null
+    return (
+      railItems.find((r) => !isDepartedKey(r.key) && r.count > 0)?.key ??
+      railItems.find((r) => r.count > 0)?.key ??
+      railItems[0]?.key ??
+      null
+    )
   }, [activeKey, railItems])
 
   const totalEmployees = workingEmployees.length
@@ -120,6 +138,32 @@ export function DutyLocationsPage(): React.JSX.Element {
     : isDepartedKey(resolvedActiveKey)
       ? grouped.departed.get(resolvedActiveKey)
       : grouped.units.get(resolvedActiveKey)
+
+  const activeCoverNotes = useMemo(() => {
+    if (!canUsePermanent || !canReadCovers || activeIsDeparted || activePosts === undefined) return undefined
+    let formatter: Intl.DateTimeFormat | undefined
+    let notes: Map<string, RosterCoverNote> | undefined
+    for (const cover of coverList.rows) {
+      if (
+        !cover.in_home_scope ||
+        parseUtcMs(cover.starts_at) > coverList.now ||
+        (cover.home_unit?.trim() || UNASSIGNED) !== resolvedActiveKey
+      ) {
+        continue
+      }
+      formatter ??= coverTimestampFormatter(i18n.language)
+      notes ??= new Map()
+      notes.set(cover.employee_id, {
+        coverId: cover.id,
+        text: t('dutyLocations.cover.homeRowActive', {
+          destination: bidi(cover.to_post?.trim() || cover.to_unit),
+          time: bidi(formatter.format(parseUtcMs(cover.ends_at))),
+        }),
+      })
+    }
+    return notes
+  }, [activeIsDeparted, activePosts, canReadCovers, canUsePermanent, coverList.now, coverList.rows, i18n.language, resolvedActiveKey, t])
+
   const filteredByPost = useMemo(() => {
     const out = new Map<string, EmployeeLookupItem[]>()
     if (!activePosts) return out
@@ -165,6 +209,8 @@ export function DutyLocationsPage(): React.JSX.Element {
     setActiveKey(key)
   }
 
+  const showPermanent = canUsePermanent && !employeesQuery.isError && !employeesQuery.isLoading
+
   return (
     <div className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background">
       {/* shrink-0: the roster below is tall, and without it this band
@@ -194,14 +240,16 @@ export function DutyLocationsPage(): React.JSX.Element {
           />
         )}
 
-        {employeesQuery.isError ? (
+        {canUsePermanent && employeesQuery.isError && (
           <div role="alert" className="flex flex-wrap items-center gap-3 py-6 text-sm">
             <p>{t('dutyLocations.page.loadError')}</p>
             <Button size="sm" variant="secondary" onClick={() => void employeesQuery.refetch()}>{t('common.retry')}</Button>
           </div>
-        ) : employeesQuery.isPending ? (
+        )}
+        {canUsePermanent && employeesQuery.isPending && (
           <Skeleton className="h-[520px] w-full rounded-2xl" />
-        ) : (
+        )}
+        {showPermanent && (
           <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
             <div className="grid grid-cols-1 md:grid-cols-[268px_minmax(0,1fr)]">
               <UnitRail
@@ -263,6 +311,7 @@ export function DutyLocationsPage(): React.JSX.Element {
                     groupedByPost={filteredByPost}
                     searching={!!search.trim()}
                     selected={selected}
+                    coverNotes={activeCoverNotes}
                     onToggle={toggle}
                     onAssign={setAssignTarget}
                     departed={activeIsDeparted}
@@ -289,7 +338,7 @@ export function DutyLocationsPage(): React.JSX.Element {
           selection, not the raw id set: a refetch can drop an id from the
           roster window (deleted elsewhere, or pushed past limit:500), and a bar
           reading "0 selected" over a dead Transfer button is worse than none. */}
-      {selectedEmployees.length > 0 && (
+      {canUsePermanent && selectedEmployees.length > 0 && (
         <SelectionTray
           employees={selectedEmployees}
           onRemove={(id) => toggle(id, false)}
@@ -299,7 +348,7 @@ export function DutyLocationsPage(): React.JSX.Element {
       )}
 
       {/* Assign / edit a single employee */}
-      {assignTarget && (
+      {canUsePermanent && assignTarget && (
         <AssignPopover
           open={assignTarget !== null}
           employee={assignTarget}
@@ -311,7 +360,7 @@ export function DutyLocationsPage(): React.JSX.Element {
       )}
 
       {/* Transfer the selection */}
-      {transferOpen && selectedEmployees.length > 0 && (
+      {canUsePermanent && transferOpen && selectedEmployees.length > 0 && (
         <TransferDialog
           open={transferOpen}
           employees={selectedEmployees}

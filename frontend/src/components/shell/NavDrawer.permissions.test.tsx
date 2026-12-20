@@ -25,6 +25,33 @@ beforeEach(() => {
   capabilityState.allowed = new Set(['users.manage'])
 })
 
+it.each([
+  { caps: [], roster: false, services: false },
+  { caps: ['workforce.people.view'], roster: false, services: true },
+  { caps: ['workforce.duty_cover.manage'], roster: false, services: true },
+  { caps: ['friday_duty.view'], roster: false, services: true },
+  { caps: ['friday_duty.manage'], roster: false, services: true },
+  { caps: ['documents.generate', 'documents.duty_transfer'], roster: true, services: false },
+])('shows the phone roster and Services links only with access: $caps', ({ caps, roster, services }) => {
+  capabilityState.allowed = new Set(caps)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <NavDrawer open onOpenChange={vi.fn()} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+
+  const rosterLink = screen.queryByRole('link', { name: 'Duty Locations' })
+  if (roster) expect(rosterLink).toHaveAttribute('href', '/duty-locations')
+  else expect(rosterLink).not.toBeInTheDocument()
+
+  const servicesLink = screen.queryByRole('link', { name: 'Services' })
+  if (services) expect(servicesLink).toHaveAttribute('href', '/services')
+  else expect(servicesLink).not.toBeInTheDocument()
+})
+
 it('hides the mobile Settings entry without settings.view', () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(

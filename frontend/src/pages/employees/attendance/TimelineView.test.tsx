@@ -31,6 +31,7 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
   return {
     corrected: false,
     absence_verifiable: false,
+    cover_outgoing: false,
     case_id: 42,
     employee_id: 'G1042',
     name_en: 'Ahmed Ali',
@@ -178,7 +179,7 @@ describe('AttentionQueue', () => {
 
   it('keeps the exception review callback and classifies using the matching day row', () => {
     const onReviewCase = vi.fn()
-    queue([row({ late_minutes: 50 })], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali', shift_code: 'morning', late_minutes: 20 }], onReviewCase)
+    queue([row({ late_minutes: 50 })], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali', cover_outgoing: false, shift_code: 'morning', late_minutes: 20 }], onReviewCase)
     const item = screen.getByRole('listitem')
     expect(item).toHaveTextContent('Late')
     expect(item.querySelector('[data-state="late"]')).not.toBeNull()
@@ -190,7 +191,7 @@ describe('AttentionQueue', () => {
   it('names the confirmed early departure on the matching assignment', () => {
     queue([
       row({ final_out_at: '2026-11-18T07:30:00Z', early_exit_minutes: 210, presence_state: 'completed' }),
-    ], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali', early_exit_minutes: 210 }])
+    ], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali', cover_outgoing: false, early_exit_minutes: 210 }])
     const employee = screen.getByRole('button', { name: /^Ahmed Ali/ })
     expect(employee).toHaveAccessibleName(/Out 11:30.*Early by 210 min/)
     expect(employee).toHaveTextContent('Early by 210 min')
@@ -198,7 +199,7 @@ describe('AttentionQueue', () => {
 
   it('does not substitute another assignment’s punches for an unmatched exception', () => {
     queue([row({ final_out_at: '2026-11-18T07:30:00Z' })], [
-      { case_id: 99, employee_id: 'G1042', name_en: 'Ahmed Ali', shift_code: 'night', missing_checkout: true },
+      { case_id: 99, employee_id: 'G1042', name_en: 'Ahmed Ali', cover_outgoing: false, shift_code: 'night', missing_checkout: true },
     ])
     const employee = screen.getByRole('button', { name: /^Ahmed Ali/ })
     expect(employee).toHaveAccessibleName(/In —.*Out —.*Total —/)
@@ -207,7 +208,7 @@ describe('AttentionQueue', () => {
 
   it('hides all correction triggers without the capability, but still permits review', () => {
     allowed.correct = false
-    queue([row({ late_minutes: 50 })], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali' }])
+    queue([row({ late_minutes: 50 })], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali', cover_outgoing: false }])
     expect(screen.queryByTestId('attendance-correct-trigger')).toBeNull()
     expect(screen.getByRole('button', { name: 'Review Ahmed Ali' })).toBeInTheDocument()
   })

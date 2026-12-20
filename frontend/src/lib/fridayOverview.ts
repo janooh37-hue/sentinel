@@ -1,7 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { request } from '@/lib/api'
 import type { components } from '@/lib/api.types'
+import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
+import { useCapabilities } from '@/lib/useCapabilities'
 
 export type FridayOverview = components['schemas']['FridayOverview']
 export type FridaySchedule = FridayOverview['assignments'][number]
@@ -22,9 +25,23 @@ export function fridayDateFormatter(language: string): Intl.DateTimeFormat {
   })
 }
 
-export function useFridayOverview(enabled: boolean, start?: string, end?: string) {
+export function useFridayOverview(
+  enabled: boolean,
+  start?: string,
+  end?: string,
+) {
+  const { has } = useCapabilities()
+  const access = has(FRIDAY_DUTY_MANAGE_CAP) ? 'manage' : 'view'
+  const client = useQueryClient()
+  useEffect(() => {
+    if (access !== 'view') return
+    client.removeQueries({
+      queryKey: ['friday-duty', 'overview'],
+      predicate: (query) => query.queryKey.at(-1) !== 'view',
+    })
+  }, [access, client])
   return useQuery({
-    queryKey: ['friday-duty', 'overview', start, end],
+    queryKey: ['friday-duty', 'overview', start, end, access],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams()
       if (start !== undefined) params.set('start', start)

@@ -1,7 +1,8 @@
-import { AlertTriangle, ArrowLeftRight, ChevronDown, FileText, MailIcon, MapPin, Plane, UserX } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, ChevronDown, Clock3, FileText, MailIcon, MapPin, Plane, UserX } from 'lucide-react'
 import { Fragment, useId, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { DutyCoverActivity } from '@/components/employees/DutyCoverActivity'
 import { DutyLocationActivity } from '@/components/employees/DutyLocationActivity'
 import { StatusActivity } from '@/components/employees/StatusActivity'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,7 @@ const ICONS: Record<StatementKind, ComponentType<{ className?: string }>> = {
   ledger: MailIcon,
   absence: UserX,
   duty_location: MapPin,
+  duty_cover: Clock3,
   status: ArrowLeftRight,
   id_change: ArrowLeftRight,
 }
@@ -82,8 +84,10 @@ export function ActivityEntry({ item, expanded, onToggle, language, actions }: P
             </p>
           ) : item.kind === 'duty_location' ? (
             <DutyLocationActivity item={item} />
+          ) : item.kind === 'duty_cover' ? (
+            item.duty_cover && <DutyCoverActivity cover={item.duty_cover} />
           ) : (
-                        <StatusActivity item={item} />
+            <StatusActivity item={item} />
           )}
         </div>
         <div className="col-start-2 row-start-2 flex items-center gap-2 text-xs text-muted-foreground sm:col-start-3 sm:row-start-1 sm:flex-col sm:items-end sm:gap-0.5">
@@ -123,7 +127,7 @@ export function ActivityEntry({ item, expanded, onToggle, language, actions }: P
                 </dd>
               </Fragment>
             ))}
-            {item.actor_name ? (
+            {item.kind !== 'duty_cover' && item.actor_name ? (
               <>
                 <dt className="text-muted-foreground">{t('activityStatement.fact.recordedBy')}</dt>
                 <dd className="text-foreground">

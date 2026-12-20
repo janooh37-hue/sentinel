@@ -40,6 +40,7 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
   return {
     case_id: 1,
     corrected: false,
+    cover_outgoing: false,
     employee_id: 'G9001',
     name_en: 'Ahmed Al Mansoori',
     name_ar: 'أحمد المنصوري',

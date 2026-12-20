@@ -78,6 +78,7 @@ function ActivityFixture(): React.JSX.Element {
       <button type="button" onClick={() => { setEmployee(null); setKind('all') }}>Clear employee fixture</button>
       <EmployeeActivitySection
         employee={employee}
+        canReadCover
         kind={kind}
         onKindChange={setKind}
         onClearFilters={() => {
@@ -202,6 +203,45 @@ describe('EmployeeActivitySection', () => {
     expect(api.listEmployeeActivity).toHaveBeenLastCalledWith({ kind: 'duty_location', limit: 25, offset: 0 })
     await user.selectOptions(type, 'all')
     expect(await screen.findByText('Employment Certificate')).toBeInTheDocument()
+  })
+
+  it('shows former and new end times under the independent temporary duty filter', async () => {
+    vi.mocked(api.listEmployeeActivity).mockResolvedValue({
+      items: [{
+        ...items[0],
+        kind: 'duty_cover',
+        occurred_at: '2026-08-10T21:30:00Z',
+        employee_id: 'G500',
+        actor_name: 'Shift supervisor',
+        duty_cover: {
+          event_kind: 'extended',
+          home_unit: 'North',
+          home_post: 'Gate A',
+          to_unit: 'Central',
+          to_post: 'Gate B',
+          starts_at: '2026-08-10T04:00:00Z',
+          effective_at: '2026-08-11T04:00:00Z',
+          old_ends_at: '2026-08-11T04:00:00Z',
+          new_ends_at: '2026-08-11T07:00:00Z',
+        },
+      }],
+      total: 1, limit: 25, offset: 0,
+    })
+    renderFeed()
+    await userEvent.click(screen.getByRole('button', { name: 'Temporary duty' }))
+    await waitFor(() => expect(api.listEmployeeActivity).toHaveBeenLastCalledWith({
+      kind: 'duty_cover', limit: 25, offset: 0,
+    }))
+    const row = await screen.findByRole('link', { name: /open employee activity/i })
+    expect(row).toHaveAttribute('href', '/employees/G500?tab=activity')
+    expect(row).toHaveTextContent('North / Gate A')
+    expect(row).toHaveTextContent('Central / Gate B')
+    const effectiveLabel = i18n.t('employees.activity.dutyCover.effectiveAt')
+    expect(within(row).getByText(`${effectiveLabel}:`)).toHaveTextContent(/11 Aug 2026.*08:00/)
+    expect(row).toHaveTextContent(/Previous end:.*11 Aug 2026.*08:00/)
+    expect(row).toHaveTextContent(/New end:.*11 Aug 2026.*11:00/)
+    expect(row).toHaveTextContent('Shift supervisor')
+    expect(screen.getByRole('heading', { name: 'Aug 11, 2026' })).toBeInTheDocument()
   })
 
   it('filters and links status history to the employee profile', async () => {
@@ -404,8 +444,8 @@ describe('EmployeeActivitySection', () => {
   })
 
   it('groups activity rows under visible localized calendar-day headings', async () => {
-    const firstDay = new Date('2026-08-10T09:04:00')
-    const secondDay = new Date('2026-08-09T09:04:00')
+    const firstDay = new Date('2026-08-09T20:01:00Z')
+    const secondDay = new Date('2026-08-09T19:59:00Z')
     vi.mocked(api.listEmployeeActivity).mockResolvedValue({
       items: [
         { ...items[0], occurred_at: firstDay.toISOString() },
@@ -416,7 +456,7 @@ describe('EmployeeActivitySection', () => {
       offset: 0,
     })
     renderFeed()
-    const formatDay = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
+    const formatDay = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'Asia/Dubai' })
     expect(await screen.findByRole('heading', { name: formatDay.format(firstDay) })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: formatDay.format(secondDay) })).toBeInTheDocument()
   })

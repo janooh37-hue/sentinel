@@ -496,7 +496,6 @@ export function EmployeeDetailPage(): React.JSX.Element {
                 leaves: leavesBadge,
                 absences: data.stats.absence_days,
                 violations: data.stats.violations,
-                activity: data.stats.ledger_count,
                 // The chip carries no count: the number that matters is per day,
                 // and the tab body owns the month it is showing.
                 attendance: null,

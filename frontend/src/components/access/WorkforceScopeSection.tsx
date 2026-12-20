@@ -14,6 +14,7 @@ import {
   type WorkforceScopeReplace,
   type WorkforceScopeWrite,
 } from '@/lib/api'
+import { DUTY_COVER_MANAGE_CAP } from '@/lib/dutyCover'
 import { postsForUnit, unitOptions } from '@/lib/dutyUnits'
 import { toast } from '@/lib/toast'
 
@@ -46,11 +47,17 @@ async function loadLocations(): Promise<EmployeeLookupItem[]> {
 }
 
 export function WorkforceScopeSection({ user, effective }: Props): React.JSX.Element | null {
-  if (user.role === 'admin' || !effective.has('workforce.people.view')) return null
-  return <WorkforceScopeEditor key={user.id} userId={user.id} />
+  const viewPeople = effective.has('workforce.people.view')
+  const manageCover = effective.has(DUTY_COVER_MANAGE_CAP)
+  if (user.role === 'admin' || !(viewPeople || manageCover)) return null
+  return <WorkforceScopeEditor key={user.id} userId={user.id} viewPeople={viewPeople} manageCover={manageCover} />
 }
 
-function WorkforceScopeEditor({ userId }: { userId: number }): React.JSX.Element {
+function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
+  userId: number
+  viewPeople: boolean
+  manageCover: boolean
+}): React.JSX.Element {
   const { t } = useTranslation()
   const headingId = useId()
   const queryClient = useQueryClient()
@@ -134,14 +141,15 @@ function WorkforceScopeEditor({ userId }: { userId: number }): React.JSX.Element
     [t(`access.permissions.scope.kinds.${entry.scope_kind}`), entry.department, entry.duty_unit, entry.duty_post]
       .filter(Boolean).join(' · ')
 
+  const title = t(viewPeople ? 'access.permissions.scope.title' : 'access.permissions.scope.coverTitle')
+  const emptyLabel = t(viewPeople ? 'access.permissions.scope.selfOnly' : 'access.permissions.scope.noManagedPosts')
   return (
     <section aria-labelledby={headingId} className="mb-5 border-b border-hairline pb-5">
       <h3 id={headingId} className="font-semibold tracking-tight text-foreground">
-        {t('access.permissions.scope.title')}
+        {title}
       </h3>
-      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        {t('access.permissions.scope.selfHint')}
-      </p>
+      {viewPeople && <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t('access.permissions.scope.selfHint')}</p>}
+      {manageCover && <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t('access.permissions.scope.coverHint')}</p>}
       {conflict ? (
         <div className="mt-3 space-y-2 text-sm text-destructive-text">
           <p role="alert">{t('access.permissions.scope.conflict')}</p>
@@ -162,7 +170,7 @@ function WorkforceScopeEditor({ userId }: { userId: number }): React.JSX.Element
                   <li key={scopeKey(entry)} className="min-w-0 break-words">
                     <bdi dir="auto">{entry.scope_kind === 'organization' ? t('access.permissions.scope.organization') : scopeLabel(entry)}</bdi>
                   </li>
-                )) : <li>{t('access.permissions.scope.selfOnly')}</li>}
+                )) : <li>{emptyLabel}</li>}
               </ul>
             </div>
           )}
@@ -181,7 +189,7 @@ function WorkforceScopeEditor({ userId }: { userId: number }): React.JSX.Element
       ) : (
         <div className="mt-4 space-y-4">
           <fieldset disabled={mutation.isPending} className="space-y-2">
-            <legend className="sr-only">{t('access.permissions.scope.title')}</legend>
+            <legend className="sr-only">{title}</legend>
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
               <input
                 type="radio"
@@ -190,7 +198,7 @@ function WorkforceScopeEditor({ userId }: { userId: number }): React.JSX.Element
                 onChange={() => chooseOrganization(false)}
                 className="h-4 w-4 shrink-0 accent-primary"
               />
-              {t('access.permissions.scope.selected')}
+              {t(viewPeople ? 'access.permissions.scope.selected' : 'access.permissions.scope.selectedPosts')}
             </label>
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
               <input
@@ -206,7 +214,7 @@ function WorkforceScopeEditor({ userId }: { userId: number }): React.JSX.Element
           {!organization ? (
             <div className="space-y-4">
               {scopes.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t('access.permissions.scope.selfOnly')}</p>
+                <p className="text-sm text-muted-foreground">{emptyLabel}</p>
               ) : (
                 <ul aria-label={t('access.permissions.scope.entries')} className="divide-y divide-hairline">
                   {scopes.map((entry) => (

@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { PreviewDoc } from '@/lib/docPreview'
+import { canViewDutyCover } from '@/lib/dutyCover'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useServiceLabel } from '@/pages/books/serviceLabels'
 import type { Tab } from '../EmployeeTabChips'
@@ -83,10 +84,13 @@ export function ActivityTab({
 
   const canViewEmployee = has('employees.view')
   const canViewLeaves = canViewEmployee && has('leaves.view')
-  const unavailable = useMemo<ReadonlySet<StatementCategory>>(
-    () => (canViewLeaves ? new Set() : new Set<StatementCategory>(['leave', 'absence'])),
-    [canViewLeaves],
-  )
+  const canReadCover = canViewEmployee && canViewDutyCover(has)
+  const unavailable = useMemo<ReadonlySet<StatementCategory>>(() => {
+    const blocked = new Set<StatementCategory>()
+    if (!canViewLeaves) blocked.add('leave').add('absence')
+    if (!canReadCover) blocked.add('duty_cover')
+    return blocked
+  }, [canReadCover, canViewLeaves])
 
   const today = siteToday()
   const { preset, period, customFrom, customTo } = periodFromSearch(searchParams, today)
@@ -94,13 +98,18 @@ export function ActivityTab({
   const toDate = period.to
 
   const statement = useQuery({
-    queryKey: [ACTIVITY_STATEMENT_QUERY, employeeId, fromDate, toDate],
+    queryKey: [ACTIVITY_STATEMENT_QUERY, employeeId, fromDate, toDate, canReadCover],
     queryFn: () =>
       api.getActivityStatement(employeeId, { ...(fromDate ? { from_date: fromDate } : {}), to_date: toDate }),
     enabled: canViewEmployee,
+    refetchOnMount: canReadCover ? 'always' : true,
   })
 
-  const items = useMemo(() => statement.data?.items ?? [], [statement.data])
+  const showCover = canReadCover && statement.isFetchedAfterMount
+  const items = useMemo(() => {
+    const rows = statement.data?.items ?? []
+    return showCover ? rows : rows.filter((item) => item.kind !== 'duty_cover')
+  }, [showCover, statement.data])
   const counts = useMemo(() => {
     const byCategory = Object.fromEntries(STATEMENT_CATEGORIES.map((c) => [c, 0])) as Record<StatementCategory, number>
     for (const item of items) byCategory[categoryOf(item.kind)] += 1
@@ -182,6 +191,7 @@ export function ActivityTab({
       case 'absence':
         return { ...none, action: { label: 'openAbsences', run: () => onOpenTab('absences') } }
       case 'duty_location':
+      case 'duty_cover':
       case 'status':
       case 'id_change':
         return none

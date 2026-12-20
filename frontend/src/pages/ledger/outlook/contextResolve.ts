@@ -124,6 +124,7 @@ export function activityEmoji(kind: ActivityItemRead['kind']): string {
     case 'absence':
       return '🚫'
     case 'duty_location':
+    case 'duty_cover':
       return '📍'
     case 'status':
       return '🔁'

@@ -30,6 +30,8 @@ import {
   type UserPermissionRead,
 } from '@/lib/api'
 import { QUICK_ACTION_IDS } from '@/lib/dashboardLayout'
+import { DUTY_COVER_MANAGE_CAP, DUTY_COVER_READ_CAPS, DUTY_COVER_RECEIVE_CAP } from '@/lib/dutyCover'
+import { FRIDAY_DUTY_MANAGE_CAP, FRIDAY_DUTY_READ_CAPS, FRIDAY_DUTY_VIEW_CAP } from '@/lib/fridayDutyAccess'
 import {
   localizeCapability,
   type CapabilityCatalog,
@@ -67,11 +69,49 @@ const SERVICE_STATE_TONE: Record<ServiceAccessState, string> = {
 // One legend explains all three states; every radiogroup describes itself with
 // it, so screen-reader users reach the explanation from the control.
 const SERVICE_LEGEND_ID = 'permissions-service-legend'
+const FRIDAY_DUTY_LEGEND_ID = 'permissions-friday-duty-legend'
+const FRIDAY_DUTY_SERVICE_ID = 'friday-duty'
+const DUTY_COVER_SERVICE_ID = 'temporary-duty-cover'
+
+type FridayDutyState = 'hidden' | 'view' | 'manage'
+
+const FRIDAY_STATE_ORDER: readonly FridayDutyState[] = ['hidden', 'view', 'manage']
+
+const FRIDAY_STATE_KEY: Record<FridayDutyState, string> = {
+  hidden: 'svcHidden',
+  view: 'fridayView',
+  manage: 'fridayManage',
+}
+
+const FRIDAY_STATE_TONE: Record<FridayDutyState, string> = {
+  hidden: SERVICE_STATE_TONE.hidden,
+  view: 'border-info bg-info-soft text-info',
+  manage: SERVICE_STATE_TONE.full,
+}
+
+const FRIDAY_CAPTION_KEY: Record<FridayDutyState, string> = {
+  hidden: 'fridayHiddenCaption',
+  view: 'fridayViewCaption',
+  manage: 'fridayManageCaption',
+}
 
 const SERVICE_CAPTION_KEY: Record<ServiceAccessState, string> = {
   full: 'svcFullCaption',
   records: 'svcRecordsOnlyCaption',
   hidden: 'svcHiddenCaption',
+}
+
+/**
+ * Effects are relative to the role default, so a direct control also clears an
+ * explicit override whenever the chosen state matches what the role already grants.
+ */
+function desiredEffect(
+  capability: string,
+  granted: boolean,
+  roleDefaults: readonly string[],
+): PermissionEffect | null {
+  if (granted === roleDefaults.includes(capability)) return null
+  return granted ? 'grant' : 'deny'
 }
 
 interface PageBlueprintItem {
@@ -240,22 +280,29 @@ function BlueprintButton({
   )
 }
 
-function ServiceTriState({
+interface TriStateOption<T extends string> {
+  value: T
+  label: string
+  tone: string
+}
+
+function StateTriState<T extends string>({
   item,
-  state,
+  options,
+  value,
   saving,
   legendId,
   onFocus,
   onSelect,
 }: {
   item: BlueprintItem
-  state: ServiceAccessState
+  options: readonly TriStateOption<T>[]
+  value: T
   saving: boolean
   legendId: string
   onFocus: () => void
-  onSelect: (state: ServiceAccessState, event: React.MouseEvent<HTMLButtonElement>) => void
+  onSelect: (value: T, event: React.MouseEvent<HTMLButtonElement>) => void
 }): React.JSX.Element {
-  const { t } = useTranslation()
   // Service ids contain spaces ("General Book"), which aria-labelledby would
   // read as a list of two ids — generate the label id instead.
   const nameId = useId()
@@ -311,13 +358,13 @@ function ServiceTriState({
         onKeyDown={moveFocus}
         className="grid grid-cols-3 gap-1.5"
       >
-        {SERVICE_STATE_ORDER.map((option) => (
+        {options.map((option) => (
           <button
-            key={option}
+            key={option.value}
             type="button"
             role="radio"
-            aria-checked={option === state}
-            tabIndex={option === state ? 0 : -1}
+            aria-checked={option.value === value}
+            tabIndex={option.value === value ? 0 : -1}
             aria-disabled={saving}
             aria-busy={saving}
             onFocus={onFocus}
@@ -325,24 +372,92 @@ function ServiceTriState({
               if (saving) event.preventDefault()
             }}
             onClick={(event) => {
-              if (!saving) onSelect(option, event)
+              if (!saving) onSelect(option.value, event)
             }}
             className={cn(
               'flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-md border px-2 text-[0.74em] font-medium leading-tight transition-[background-color,border-color,color] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-reduce:transition-none',
-              option === state
-                ? SERVICE_STATE_TONE[option]
+              option.value === value
+                ? option.tone
                 : 'border-hairline bg-surface text-muted-foreground hover:bg-surface-tinted',
               saving && 'cursor-wait opacity-60',
             )}
           >
-            {option === state ? (
+            {option.value === value ? (
               <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} aria-hidden />
             ) : null}
-            {t(`access.permissions.mirror.${SERVICE_STATE_KEY[option]}`)}
+            {option.label}
           </button>
         ))}
       </div>
     </div>
+  )
+}
+
+function ServiceTriState({
+  item,
+  state,
+  saving,
+  legendId,
+  onFocus,
+  onSelect,
+}: {
+  item: BlueprintItem
+  state: ServiceAccessState
+  saving: boolean
+  legendId: string
+  onFocus: () => void
+  onSelect: (state: ServiceAccessState, event: React.MouseEvent<HTMLButtonElement>) => void
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const options = SERVICE_STATE_ORDER.map<TriStateOption<ServiceAccessState>>((option) => ({
+    value: option,
+    label: t(`access.permissions.mirror.${SERVICE_STATE_KEY[option]}`),
+    tone: SERVICE_STATE_TONE[option],
+  }))
+  return (
+    <StateTriState
+      item={item}
+      options={options}
+      value={state}
+      saving={saving}
+      legendId={legendId}
+      onFocus={onFocus}
+      onSelect={onSelect}
+    />
+  )
+}
+
+function FridayDutyTriState({
+  item,
+  state,
+  saving,
+  legendId,
+  onFocus,
+  onSelect,
+}: {
+  item: BlueprintItem
+  state: FridayDutyState
+  saving: boolean
+  legendId: string
+  onFocus: () => void
+  onSelect: (state: FridayDutyState, event: React.MouseEvent<HTMLButtonElement>) => void
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const options = FRIDAY_STATE_ORDER.map<TriStateOption<FridayDutyState>>((option) => ({
+    value: option,
+    label: t(`access.permissions.mirror.${FRIDAY_STATE_KEY[option]}`),
+    tone: FRIDAY_STATE_TONE[option],
+  }))
+  return (
+    <StateTriState
+      item={item}
+      options={options}
+      value={state}
+      saving={saving}
+      legendId={legendId}
+      onFocus={onFocus}
+      onSelect={onSelect}
+    />
   )
 }
 
@@ -448,7 +563,7 @@ function MirrorDevice({
             </div>
           </section>
 
-          {showCreation ? (
+          {showCreation || services.length > 0 ? (
             <section data-mirror-region="service">
               <div className="mb-2 flex items-center justify-between gap-3 text-[0.68em] font-semibold uppercase tracking-[0.08em] text-primary-foreground">
                 <h3>{t('access.permissions.mirror.blueprintServices')}</h3>
@@ -744,6 +859,24 @@ export function PermissionsPage(): React.JSX.Element {
     kind: 'service',
     artwork: 'duty-locations',
   }
+  const fridayDutyItem: BlueprintItem = {
+    id: FRIDAY_DUTY_SERVICE_ID,
+    capability: FRIDAY_DUTY_MANAGE_CAP,
+    label: t('fridayDuty.title'),
+    kind: 'service',
+    artwork: 'friday-duty',
+  }
+  const dutyCoverItem: BlueprintItem = {
+    id: DUTY_COVER_SERVICE_ID,
+    capability: DUTY_COVER_MANAGE_CAP,
+    label: t('dutyLocations.cover.title'),
+    kind: 'service',
+    artwork: 'duty-resumption',
+  }
+  const dutyCoverControlItem: BlueprintItem = {
+    ...dutyCoverItem,
+    label: t('access.permissions.mirror.coverManage'),
+  }
   const mirroredServiceIds = useMemo(
     () => new Set(serviceItems.map((item) => item.id)),
     [serviceItems],
@@ -765,6 +898,7 @@ export function PermissionsPage(): React.JSX.Element {
     [capabilityCatalog.entries, i18n.language],
   )
   const coverageIdPrefix = useId()
+  const coverNoteId = useId()
 
   // Records visibility is the stronger gate: without it the service is gone
   // from Records too, so a stray create-allowed/records-denied pair reads as
@@ -779,6 +913,16 @@ export function PermissionsPage(): React.JSX.Element {
     return states
   }, [effective, serviceItems])
 
+  const fridayDutyState: FridayDutyState = effective.has(FRIDAY_DUTY_MANAGE_CAP)
+    ? 'manage'
+    : effective.has(FRIDAY_DUTY_VIEW_CAP)
+      ? 'view'
+      : 'hidden'
+  const hasFridayDuty = FRIDAY_DUTY_READ_CAPS.some((capability) => effective.has(capability))
+  const hasDutyCover = DUTY_COVER_READ_CAPS.some((capability) => effective.has(capability))
+  const coverManageGranted = effective.has(DUTY_COVER_MANAGE_CAP)
+  const peopleViewGranted = effective.has(DUTY_COVER_RECEIVE_CAP)
+  const canAssignDuty = selectedUser?.role === 'operator' || selectedUser?.role === 'manager'
   const editableItems = [
     ...pageItems.filter((item) => !item.locked),
     ...serviceItems,
@@ -789,7 +933,7 @@ export function PermissionsPage(): React.JSX.Element {
     ? editableItems.reduce(
         (count, item) => count + (item.capability && !effective.has(item.capability) ? 1 : 0),
         0,
-      )
+      ) + (canAssignDuty ? Number(!hasFridayDuty) + Number(!hasDutyCover) : 0)
     : 0
   const canViewRecords = effective.has('books.view')
   const canCreateRecords = canViewRecords && effective.has('documents.generate')
@@ -799,17 +943,21 @@ export function PermissionsPage(): React.JSX.Element {
   const visiblePages = pageItems.filter(
     (item) => item.locked || (item.capability != null && effective.has(item.capability)),
   )
-  const visibleServices = canCreateRecords
-    ? [
-        ...serviceItems.filter(
-          (item) =>
-            item.id !== 'other' && item.capability != null && effective.has(item.capability),
-        ),
-        ...(effective.has('documents.duty_transfer') && effective.has('books.service.General Book')
-          ? [dutyTransferItem]
-          : []),
-      ]
-    : []
+  const visibleServices = [
+    ...(canCreateRecords
+      ? [
+          ...serviceItems.filter(
+            (item) =>
+              item.id !== 'other' && item.capability != null && effective.has(item.capability),
+          ),
+          ...(effective.has('documents.duty_transfer') && effective.has('books.service.General Book')
+            ? [dutyTransferItem]
+            : []),
+        ]
+      : []),
+    ...(hasFridayDuty ? [fridayDutyItem] : []),
+    ...(hasDutyCover ? [dutyCoverItem] : []),
+  ]
   const visibleCategories = canViewRecords
     ? categoryItems.filter(
         (item) => item.capability != null && effective.has(item.capability),
@@ -941,12 +1089,11 @@ export function PermissionsPage(): React.JSX.Element {
     setCaptionItem(item)
     if (!permissions || !selectedUser || !item.capability || item.locked) return
     flashBeam(event.currentTarget, item.kind)
-    const denied = !effective.has(item.capability)
-    const effect: PermissionEffect | null = denied
-      ? permissions.overrides[item.capability] === 'deny'
-        ? null
-        : 'grant'
-      : 'deny'
+    const effect = desiredEffect(
+      item.capability,
+      !effective.has(item.capability),
+      permissions.role_defaults,
+    )
     toggleMutation.mutate({ userId: selectedUser.id, capability: item.capability, effect })
   }
 
@@ -986,9 +1133,47 @@ export function PermissionsPage(): React.JSX.Element {
     })
   }
 
+  const selectFridayDutyState = (
+    next: FridayDutyState,
+    event: React.MouseEvent<HTMLButtonElement>,
+  ): void => {
+    setCaptionItem(fridayDutyItem)
+    if (!permissions || !selectedUser) return
+    flashBeam(event.currentTarget, fridayDutyItem.kind)
+    serviceTriMutation.mutate({
+      userId: selectedUser.id,
+      items: [
+        {
+          capability: FRIDAY_DUTY_VIEW_CAP,
+          effect: desiredEffect(FRIDAY_DUTY_VIEW_CAP, next === 'view', permissions.role_defaults),
+        },
+        {
+          capability: FRIDAY_DUTY_MANAGE_CAP,
+          effect: desiredEffect(
+            FRIDAY_DUTY_MANAGE_CAP,
+            next === 'manage',
+            permissions.role_defaults,
+          ),
+        },
+      ],
+    })
+  }
+
   const caption = (() => {
     if (!captionItem || !permissions) return t('access.permissions.mirror.hint')
     if (captionItem.locked) return t('access.permissions.mirror.always')
+    if (captionItem.id === FRIDAY_DUTY_SERVICE_ID) {
+      return t(`access.permissions.mirror.${FRIDAY_CAPTION_KEY[fridayDutyState]}`, {
+        name: captionItem.label,
+      })
+    }
+    if (captionItem.id === DUTY_COVER_SERVICE_ID) {
+      return t(
+        coverManageGranted
+          ? 'access.permissions.mirror.coverGrantedCaption'
+          : 'access.permissions.mirror.coverDeniedCaption',
+      )
+    }
     if (!captionItem.capability) return t('access.permissions.mirror.always')
     if (captionItem.capability.startsWith('books.service.')) {
       const state = serviceStates[captionItem.id] ?? 'full'
@@ -1307,6 +1492,42 @@ export function PermissionsPage(): React.JSX.Element {
                                 onToggle={(event) => toggleItem(dutyTransferItem, event)}
                               />
                             </div>
+                            {canAssignDuty && <div className="grid content-start gap-2">
+                              <FridayDutyTriState
+                                item={fridayDutyItem}
+                                state={fridayDutyState}
+                                legendId={FRIDAY_DUTY_LEGEND_ID}
+                                saving={permissionWritesPending}
+                                onFocus={() => setCaptionItem(fridayDutyItem)}
+                                onSelect={(next, event) => selectFridayDutyState(next, event)}
+                              />
+                              <p
+                                id={FRIDAY_DUTY_LEGEND_ID}
+                                className="px-1 text-[0.7em] leading-relaxed text-muted-foreground"
+                              >
+                                {t('access.permissions.mirror.fridayLegend')}
+                              </p>
+                            </div>}
+                            {canAssignDuty && <div className="grid content-start gap-2">
+                              <BlueprintButton
+                                item={dutyCoverControlItem}
+                                denied={!coverManageGranted}
+                                saving={permissionWritesPending}
+                                describedBy={coverNoteId}
+                                onFocus={() => setCaptionItem(dutyCoverControlItem)}
+                                onToggle={(event) => toggleItem(dutyCoverControlItem, event)}
+                              />
+                              <p
+                                id={coverNoteId}
+                                className="px-1 text-[0.7em] leading-snug text-muted-foreground"
+                              >
+                                {t(
+                                  peopleViewGranted
+                                    ? 'access.permissions.mirror.coverPeopleViewOn'
+                                    : 'access.permissions.mirror.coverWiderHint',
+                                )}
+                              </p>
+                            </div>}
                           </div>
                           <p
                             id={SERVICE_LEGEND_ID}

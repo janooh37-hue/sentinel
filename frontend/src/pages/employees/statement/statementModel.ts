@@ -10,7 +10,7 @@ import { CANONICAL_KINDS, classifyLeaveType, type KindId } from '@/pages/leaves/
 
 import type { ActivityStatementItem, StatementKind } from './statementTypes'
 
-export type StatementCategory = 'leave' | 'violation' | 'absence' | 'document' | 'ledger' | 'placement' | 'id_change'
+export type StatementCategory = 'leave' | 'violation' | 'absence' | 'document' | 'ledger' | 'placement' | 'duty_cover' | 'id_change'
 
 /** Display and paper order. Labels: `statement.category.*` / `statement.section.*`. */
 export const STATEMENT_CATEGORIES: readonly StatementCategory[] = [
@@ -20,6 +20,7 @@ export const STATEMENT_CATEGORIES: readonly StatementCategory[] = [
   'document',
   'ledger',
   'placement',
+  'duty_cover',
   'id_change',
 ]
 
@@ -53,6 +54,7 @@ export const ACTIVITY_SECTIONS: readonly ActivitySection[] = [
   'document',
   'ledger',
   'placement',
+  'duty_cover',
   'id_change',
 ]
 
@@ -79,7 +81,7 @@ export const ACTIVITY_PRESETS: readonly ActivityPreset[] = ['month', 'last3', 'y
 
 /**
  * Query-key prefix for `api.getActivityStatement`, shared by the Activity tab
- * and the print setup: `[ACTIVITY_STATEMENT_QUERY, employeeId, from, to]`.
+ * and the print setup: `[ACTIVITY_STATEMENT_QUERY, employeeId, from, to, canReadCover]`.
  * Invalidate `[ACTIVITY_STATEMENT_QUERY]` wherever `employee-detail` is
  * invalidated, since both read the same sources.
  */

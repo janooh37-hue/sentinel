@@ -22,7 +22,7 @@ from app.schemas.employee_activity import (
     EmployeeActivityKind,
     EmployeeActivityListRead,
 )
-from app.services import document_service, ledger_service, perm_service
+from app.services import document_service, duty_cover_activity_service, ledger_service, perm_service
 
 DEFAULT_LIMIT = 25
 MAX_LIMIT = 100
@@ -282,6 +282,30 @@ def _duty_locations(
     ], total
 
 
+def _duty_covers(
+    db: Session, *, user: User | None, employee_id: str | None, requested: int
+) -> tuple[list[EmployeeActivityItemRead], int]:
+    rows, total = duty_cover_activity_service.list_events(
+        db, user=user, employee_id=employee_id, limit=requested, include_total=True
+    )
+    return [
+        EmployeeActivityItemRead(
+            kind="duty_cover",
+            source_id=row.source_id,
+            target_id=row.cover_id,
+            occurred_at=row.occurred_at,
+            employee_id=row.employee_id,
+            employee_name_en=row.employee_name_en,
+            employee_name_ar=row.employee_name_ar,
+            title=row.cover.event_kind,
+            reference=f"#{row.cover_id}",
+            duty_cover=row.cover,
+            actor_name=row.actor_name,
+        )
+        for row in rows
+    ], total
+
+
 def _status_events(
     db: Session, *, employee_id: str | None, requested: int
 ) -> tuple[list[EmployeeActivityItemRead], int]:
@@ -462,6 +486,8 @@ def list_employee_activity(
         )
     if kind in (None, "duty_location"):
         sources.append(_duty_locations(db, employee_id=employee_id, requested=requested))
+    if kind in (None, "duty_cover"):
+        sources.append(_duty_covers(db, user=caller, employee_id=employee_id, requested=requested))
     if kind in (None, "status"):
         sources.append(_status_events(db, employee_id=employee_id, requested=requested))
     if kind in (None, "id_change"):

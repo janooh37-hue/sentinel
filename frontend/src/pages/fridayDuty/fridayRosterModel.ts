@@ -33,6 +33,12 @@ export function duplicateTarget(source: string): string {
   return shiftRosterDay(first, 14 * Math.ceil(elapsedDays / 14))
 }
 
+/** The Friday the backend opens when no day is selected: today or the next Friday. */
+export function upcomingRosterDay(now: Date = new Date()): string {
+  const today = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'Asia/Dubai' }).format(now)
+  return shiftRosterDay(today, (5 - new Date(today).getUTCDay() + 7) % 7)
+}
+
 export function employeeName(row: FridayPerson, ar: boolean): string {
   return (ar ? row.name_ar || row.name_en : row.name_en || row.name_ar) || row.employee_id
 }

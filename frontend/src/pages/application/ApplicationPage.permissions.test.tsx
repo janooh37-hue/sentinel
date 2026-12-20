@@ -193,13 +193,16 @@ describe('ApplicationPage service permissions', () => {
     expect(screen.queryByText('Demo companion')).not.toBeInTheDocument()
   })
 
-  it('opens Friday Duty from Leave & Attendance with only the roster capability', async () => {
-    capabilityState.allowed = new Set(['friday_duty.manage'])
-    renderPage('/services?group=leave')
-    fireEvent.click(screen.getByRole('button', { name: 'Friday Duty' }))
-    expect(await screen.findByText('Friday roster destination')).toBeVisible()
-    expect(api.listTemplates).not.toHaveBeenCalled()
-  })
+  it.each(['friday_duty.manage', 'friday_duty.view'] as const)(
+    'opens Friday Duty from Leave & Attendance with only %s',
+    async (capability) => {
+      capabilityState.allowed = new Set([capability])
+      renderPage('/services?group=leave')
+      fireEvent.click(screen.getByRole('button', { name: 'Friday Duty' }))
+      expect(await screen.findByText('Friday roster destination')).toBeVisible()
+      expect(api.listTemplates).not.toHaveBeenCalled()
+    },
+  )
 
   it('hides synthetic tiles whose destination capability is missing', async () => {
     capabilityState.allowed = new Set(['documents.generate', 'books.view'])
@@ -209,6 +212,32 @@ describe('ApplicationPage service permissions', () => {
     for (const label of ['National Service', 'Duty Locations & Transfers', 'Employee Absence', 'Friday Duty']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
+  })
+
+  it('shows temporary cover without opening the document workflow for a cover-only manager', async () => {
+    capabilityState.allowed = new Set(['workforce.duty_cover.manage'])
+    renderPage('/services?group=leave')
+
+    expect(await screen.findByRole('button', { name: /Temporary duty cover/ })).toBeVisible()
+    expect(api.listTemplates).not.toHaveBeenCalled()
+  })
+
+  it('keeps the cover service usable when document templates fail to load', async () => {
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'workforce.duty_cover.manage'])
+    vi.mocked(api.listTemplates).mockRejectedValue(new Error('Template service unavailable'))
+    renderPage('/services?group=leave')
+
+    expect(await screen.findByRole('button', { name: /Temporary duty cover/ })).toBeVisible()
+  })
+
+  it('shows temporary cover and hides Duty Locations for a workforce viewer without duty transfers', async () => {
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'workforce.people.view'])
+    renderPage('/services?group=leave')
+
+    expect(await screen.findByRole('button', { name: /Temporary duty cover/ })).toBeVisible()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Duty Locations' } })
+    expect(await screen.findByText('No services match your search.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Duty Locations/ })).not.toBeInTheDocument()
   })
 
   it('hides Duty Locations when duty transfer is denied even with General Book access', async () => {

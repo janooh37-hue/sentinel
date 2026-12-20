@@ -121,9 +121,9 @@ test('renders duty unit and post values', () => {
     duty_post: 'البوابة الرئيسية',
   } as unknown as EmployeeRead
   render(<ProfileTab employee={employee} missing={[]} />)
-  expect(screen.getByText('employee.field.duty_unit')).toBeInTheDocument()
+  expect(screen.getByText('dutyLocations.cover.homeUnit')).toBeInTheDocument()
   expect(screen.getByText('السرية الأولى')).toBeInTheDocument()
-  expect(screen.getByText('employee.field.duty_post')).toBeInTheDocument()
+  expect(screen.getByText('dutyLocations.cover.homePost')).toBeInTheDocument()
   expect(screen.getByText('البوابة الرئيسية')).toBeInTheDocument()
 })
 

@@ -20,14 +20,16 @@ import { VAULT_MANAGE_CAP } from './profilePdfNaming'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { EmployeeRead, EmployeeUpdate } from '@/lib/api'
+import { canViewDutyCover, DUTY_COVER_RECEIVE_CAP } from '@/lib/dutyCover'
 import { pickPosition } from '@/lib/employeePosition'
-import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
+import { canViewFridayDuty } from '@/lib/fridayDutyAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { TransferEmployeeDialog } from '../TransferEmployeeDialog'
 import { EmployeeFridayDuty } from '../EmployeeFridayDuty'
 import { isWorkingStatus } from '@/components/employees/schema'
+import { EmployeeDutyCover } from '@/pages/dutyLocations/EmployeeDutyCover'
 
 // ── Module-level constants ───────────────────────────────────────────────────
 
@@ -55,6 +57,13 @@ const PERSONAL_TRACKED = ['name_ar', 'name_en', 'nationality', 'dob', 'contact']
 const IDENTITY_TRACKED = ['uae_id_no', 'uae_id_expiry', 'passport_no', 'passport_expiry']
 const WORK_TRACKED = ['position', 'department', 'duty_unit', 'doj']
 const FINANCE_TRACKED = ['iban']
+
+const WORK_LABELS: Readonly<Record<string, string>> = {
+  status: 'dutyLocations.cover.employmentStatus',
+  department: 'dutyLocations.cover.homeDepartment',
+  duty_unit: 'dutyLocations.cover.homeUnit',
+  duty_post: 'dutyLocations.cover.homePost',
+}
 
 // Returns days remaining until expiry if within [0, 90] days, otherwise null.
 function nearExpiryDays(dateStr: string | null | undefined): number | null {
@@ -111,6 +120,8 @@ function getFieldValue(
       return employee.passport_expiry
     case 'position':
       return pickPosition(employee, language)
+    case 'status':
+      return t(`employees.status.${employee.status}`, { defaultValue: employee.status })
     case 'department':
       return employee.department
     case 'duty_unit':
@@ -242,7 +253,7 @@ function FieldRow({
       )}
     >
       <div className="text-[0.82em] font-medium text-muted-foreground [overflow-wrap:anywhere]">
-        {t(`employee.field.${field}`)}
+        {t(WORK_LABELS[field] ?? `employee.field.${field}`)}
       </div>
       <div
         className={cn(
@@ -430,6 +441,7 @@ export function ProfileTab({
 
   return (
     <div className="space-y-4">
+      {canViewDutyCover(has) && <EmployeeDutyCover employeeId={employee.id} canViewIncoming={has(DUTY_COVER_RECEIVE_CAP)} />}
       {canManageVault && employee.id && (
         <section className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
           <div className="min-w-0 flex-1 basis-64">
@@ -483,7 +495,7 @@ export function ProfileTab({
         <SectionCard
           sectionKey="work"
           trackedFields={WORK_TRACKED}
-          fields={['position', 'department', 'duty_unit', 'duty_post', 'doj', 'doj_company']}
+          fields={['position', 'status', 'department', 'duty_unit', 'duty_post', 'doj', 'doj_company']}
           employee={employee}
           missingSet={missingSet}
           uaeExpiryDays={uaeExpiryDays}
@@ -509,7 +521,7 @@ export function ProfileTab({
         />
       </div>
 
-      {has(FRIDAY_DUTY_MANAGE_CAP) && <EmployeeFridayDuty employeeId={employee.id} />}
+      {canViewFridayDuty(has) && <EmployeeFridayDuty employeeId={employee.id} />}
 
       {/* ── Identity documents (scan tiles + PassportField) ────────────────── */}
       <section className="space-y-3">

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { createMemoryRouter, Outlet, RouterProvider, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ApiModule from '@/lib/api'
@@ -30,18 +30,24 @@ function LocationProbe(): React.JSX.Element {
   return <output data-testid="location">{location.pathname}{location.search}</output>
 }
 
-function renderServices(entry: string): void {
+function renderServices(entry: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createMemoryRouter(
+    [{
+      element: <><Outlet /><LocationProbe /></>,
+      children: [
+        { path: '/services/temporary-duty-cover', element: <Outlet /> },
+        { path: '/services/:slug?', element: <ApplicationPage /> },
+      ],
+    }],
+    { initialEntries: [entry] },
+  )
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[entry]}>
-        <Routes>
-          <Route path="/services/:slug?" element={<ApplicationPage />} />
-        </Routes>
-        <LocationProbe />
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return router
 }
 
 function template(id: string): Record<string, unknown> {
@@ -155,6 +161,18 @@ describe('Services directory', () => {
 
     await user.click(await screen.findByRole('button', { name: new RegExp(i18n.t('application.importSignedViolation')) }))
     expect(screen.getByTestId('location')).toHaveTextContent('/services/inmate_conduct_violations?mode=upload')
+  })
+
+  it('opens temporary cover from its folder and restores the folder on browser Back', async () => {
+    const user = userEvent.setup()
+    const router = renderServices('/services?group=leave')
+
+    await user.click(await screen.findByRole('button', { name: /Temporary duty cover/ }))
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/services/temporary-duty-cover')
+    await act(() => router.navigate(-1))
+    expect(screen.getByTestId('location')).toHaveTextContent('/services?group=leave')
+    expect(await screen.findByRole('button', { name: /Temporary duty cover/ })).toBeVisible()
   })
 })
 

@@ -43,7 +43,7 @@ import {
   type TimesheetVariant,
 } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
+import { canViewFridayDuty } from '@/lib/fridayDutyAccess'
 import { cn } from '@/lib/utils'
 
 import { CodeRibbon } from './CodeRibbon'
@@ -1040,7 +1040,7 @@ export function TimesheetPage(): React.JSX.Element {
     onReopen: onReopenMonth,
   } : undefined
 
-  const fridayDuty = workbook && has(FRIDAY_DUTY_MANAGE_CAP) ? (
+  const fridayDuty = workbook && canViewFridayDuty(has) ? (
     <TimesheetFridayDuty
       key={`${params.year}-${params.month}-${params.sheet}`}
       year={params.year}

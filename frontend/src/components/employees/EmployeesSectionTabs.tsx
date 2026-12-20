@@ -25,6 +25,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation } from 'react-router-dom'
 
+import { canOpenDutyLocations, DUTY_LOCATIONS_PATH } from '@/lib/dutyCover'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
@@ -99,8 +100,13 @@ export function EmployeesSectionTabs({ attentionCount = null }: Props): React.JS
         </NavLink>
       )}
 
-      {has('documents.generate') && has('documents.duty_transfer') && (
-        <NavLink to="/duty-locations" className={tabClass}>
+      {canOpenDutyLocations(has) && (
+        <NavLink
+          to={DUTY_LOCATIONS_PATH}
+          className={tabClass}
+          onPointerEnter={() => prefetchRouteForPath(DUTY_LOCATIONS_PATH)}
+          onFocus={() => prefetchRouteForPath(DUTY_LOCATIONS_PATH)}
+        >
           {t('employees.sectionTabs.dutyLocations')}
         </NavLink>
       )}

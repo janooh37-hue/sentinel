@@ -47,6 +47,7 @@ from typing import Any, ClassVar, cast
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.opc.exceptions import PackageNotFoundError
+from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
 from app.core import qr
@@ -1018,6 +1019,84 @@ def _pp_general_book_cc(doc: Any, ctx: dict[str, Any]) -> None:
         break
 
 
+#: ``page_orientation`` value that lays a General Book on landscape paper.
+GENERAL_BOOK_LANDSCAPE = "landscape"
+
+
+def _landscape_letterhead(doc: Any) -> None:
+    """Turn the portrait letterhead onto landscape paper, keeping its layout.
+
+    The header and footer artwork is positioned for portrait A4. On the wider,
+    shorter page, full-width bars stretch to the new width, artwork on the far
+    side moves with that edge, artwork in the lower half moves up with the
+    bottom edge, and header/footer tables widen with the text area. Artwork laid
+    out inside a table cell follows its cell.
+    """
+    from docx.enum.section import WD_ORIENT
+    from docx.shared import Emu
+
+    for section in doc.sections:
+        width, height = int(section.page_width), int(section.page_height)
+        if width >= height:
+            continue
+        grow = height - width
+        text_width = width - int(section.left_margin) - int(section.right_margin)
+        section.orientation = WD_ORIENT.LANDSCAPE
+        section.page_width, section.page_height = Emu(height), Emu(width)
+        # docxtpl swaps in new header/footer parts after python-docx cached its
+        # own; resolve each reference through the relationship, like the
+        # barcode pass does, so the edits land in the part that is saved.
+        references = (*section._sectPr.headerReference_lst, *section._sectPr.footerReference_lst)
+        roots = {
+            id(part): part.element
+            for part in (doc.part.rels[ref.get(qn("r:id"))].target_part for ref in references)
+        }
+        for root in roots.values():
+            for anchor in root.iter(qn("wp:anchor")):
+                if any(parent.tag == qn("w:tc") for parent in anchor.iterancestors()):
+                    continue
+                _move_landscape_anchor(anchor, grow, width, height, text_width)
+            scale = (text_width + grow) / text_width
+            for table in root.iter(qn("w:tbl")):
+                for el in (*table.iter(qn("w:tblW")), *table.iter(qn("w:tcW"))):
+                    if el.get(qn("w:type")) == "dxa":
+                        el.set(qn("w:w"), str(round(int(el.get(qn("w:w"))) * scale)))
+                for col in table.iter(qn("w:gridCol")):
+                    col.set(qn("w:w"), str(round(int(col.get(qn("w:w"))) * scale)))
+
+
+def _move_landscape_anchor(
+    anchor: Any, grow: int, width: int, height: int, text_width: int
+) -> None:
+    """Reposition one floating letterhead object for landscape (all in EMU)."""
+    extent = anchor.find(qn("wp:extent"))
+    cx = int(extent.get("cx"))
+    vertical = anchor.find(qn("wp:positionV"))
+    v_offset = vertical.find(qn("wp:posOffset"))
+    if vertical.get("relativeFrom") == "page" and v_offset is not None:
+        cy = int(extent.get("cy"))
+        if cy > height * 0.6:
+            # The side rule spans the page. Keep its top and bottom insets.
+            for ext in anchor.iter(qn("a:ext")):
+                if ext.get("cy") == str(cy):
+                    ext.set("cy", str(cy - grow))
+            extent.set("cy", str(cy - grow))
+        elif int(v_offset.text) > height // 2:
+            v_offset.text = str(int(v_offset.text) - grow)
+    horizontal = anchor.find(qn("wp:positionH"))
+    h_offset = horizontal.find(qn("wp:posOffset"))
+    if h_offset is None:  # aligned objects follow the page by themselves
+        return
+    span = width if horizontal.get("relativeFrom") == "page" else text_width
+    if cx > span * 0.6:
+        for ext in anchor.iter(qn("a:ext")):
+            if ext.get("cx") == str(cx):
+                ext.set("cx", str(cx + grow))
+        extent.set("cx", str(cx + grow))
+    elif int(h_offset.text) + cx // 2 > span // 2:
+        h_offset.text = str(int(h_offset.text) + grow)
+
+
 def _pp_general_book(doc: Any, ctx: dict[str, Any]) -> None:
     """Render the WHOLE General Book body via the RTL-aware HTML renderer.
 
@@ -1045,6 +1124,9 @@ def _pp_general_book(doc: Any, ctx: dict[str, Any]) -> None:
     """
     from app.core.arabic_rtl import html_to_docx
 
+    if ctx.get("page_orientation") == GENERAL_BOOK_LANDSCAPE:
+        # Before the body: its tables size themselves to the page's text width.
+        _landscape_letterhead(doc)
     # CC right-alignment fix runs first — independent of the body.
     _pp_general_book_cc(doc, ctx)
     _format_letterhead_barcode(doc, ctx)

@@ -223,7 +223,7 @@ describe('UniformTab', () => {
 
 describe('EmployeeTabChips uniform gate', () => {
   const counts = {
-    documents: 0, leaves: '0d', absences: 0, violations: 0, activity: 0, messages: 0, profileGaps: 0, attendance: null,
+    documents: 0, leaves: '0d', absences: 0, violations: 0, messages: 0, profileGaps: 0, attendance: null,
   }
   it('hides the Uniform chip without uniform.view', () => {
     render(<EmployeeTabChips active="profile" counts={counts} onChange={() => {}} />)
@@ -237,7 +237,7 @@ describe('EmployeeTabChips uniform gate', () => {
 
 describe('EmployeeTabChips Armory gate', () => {
   const counts = {
-    documents: 0, leaves: '0d', absences: 0, violations: 0, activity: 0, messages: 0, profileGaps: 0, attendance: null,
+    documents: 0, leaves: '0d', absences: 0, violations: 0, messages: 0, profileGaps: 0, attendance: null,
   }
 
   it('does not expose Armory to users who can only view Uniform', () => {

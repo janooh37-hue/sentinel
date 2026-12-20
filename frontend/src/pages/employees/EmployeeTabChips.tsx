@@ -27,7 +27,6 @@ interface Counts {
   /** Absence days recorded this calendar year (stats.absence_days). */
   absences: number
   violations: number
-  activity: number
   messages: number
   profileGaps: number
   /** Attendance days needing a decision; null hides the chip's badge. */
@@ -108,7 +107,6 @@ export function EmployeeTabChips({
         else if (tab === 'leaves') badge = counts.leaves
         else if (tab === 'absences') badge = counts.absences
         else if (tab === 'messages') badge = counts.messages
-        else if (tab === 'activity') badge = counts.activity
         else if (tab === 'attendance') badge = counts.attendance
         else if (tab === 'violations') badge = counts.violations
 

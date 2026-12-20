@@ -23,6 +23,9 @@ vi.mock('@/components/shell/CapabilityGate', () => ({
   CapabilityGate: ({ cap, children }: { cap: string; children: ReactNode }) =>
     grants.has(cap) ? children : null,
 }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'documents.generate' || cap === 'documents.duty_transfer' }),
+}))
 vi.mock('./AssignPopover', () => ({ AssignPopover: () => null }))
 vi.mock('./SupervisorDesignations', () => ({ SupervisorDesignations: () => <div data-testid="supervisors" /> }))
 vi.mock('./LeaveDigestPanel', () => ({ LeaveDigestPanel: () => <div data-testid="leave-digest" /> }))

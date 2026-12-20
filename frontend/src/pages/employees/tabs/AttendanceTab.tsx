@@ -825,6 +825,10 @@ function DayTimeline({ day, now, correctionTarget }: {
   const axisTo = (end ?? 0) + 45 * 60_000
   const span = Math.max(1, axisTo - axisFrom)
   const pct = (instant: number): number => ((instant - axisFrom) / span) * 100
+  const segments = day.duty_segments
+  const hours = segments?.length
+    ? new Intl.NumberFormat(i18n.language, { numberingSystem: 'latn', maximumFractionDigits: 2 })
+    : null
 
   return (
     <section className="rounded-2xl border border-hairline bg-surface" data-testid="attendance-day-timeline">
@@ -852,6 +856,22 @@ function DayTimeline({ day, now, correctionTarget }: {
         <TimeReading label={t('attendance.tab.out')} value={siteTime(departure)} early={earlyDeparture(t, day, departure)} />
         <TimeReading label={t('attendance.hours.total')} value={durationText(minutes)} live={live ? t('attendance.hours.live') : undefined} />
       </dl>
+      {hours && segments && (
+        <section className="mx-4 border-t border-hairline py-3 text-sm">
+          <h4 className="font-semibold">{t('dutyLocations.cover.hoursByLocation')}</h4>
+          <ul className="mt-2 space-y-2">
+            {segments.map((part) => (
+              <li key={part.starts_at} className="flex flex-wrap items-baseline gap-x-3">
+                <bdi>{[part.duty_unit, part.duty_post].filter(Boolean).join(' · ') || t('dutyLocations.unassigned')}</bdi>
+                <bdi dir="ltr" className="font-mono">{siteTime(part.starts_at)} – {siteTime(part.ends_at)}</bdi>
+                <span className="text-muted-foreground">{t('dutyLocations.cover.hourCredit', {
+                  scheduled: hours.format(part.scheduled_hours), credited: hours.format(part.credited_hours),
+                })}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {start !== null && end !== null && (
         <div aria-hidden="true" className="relative mx-4 mb-3 h-6">
           <i className="absolute inset-x-0 top-1.5 h-3 rounded-full bg-surface-tinted" />

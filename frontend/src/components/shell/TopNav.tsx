@@ -6,6 +6,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { AccountMenu } from '@/components/shell/AccountMenu'
 import { IntakeLauncher } from '@/components/intake/IntakeLauncher'
 import { AuthContext } from '@/lib/authContext'
+import { canOpenDutyLocations } from '@/lib/dutyCover'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { scopedDestinations, scopedRoleOf } from '@/lib/scopedRole'
@@ -17,7 +18,7 @@ import { GatewayIndicator } from './GatewayIndicator'
 import { LanguageToggle } from './LanguageToggle'
 import { NavBellPopover } from './NavBellPopover'
 import { NavDrawer } from './NavDrawer'
-import { NAV_ITEMS } from './navItems'
+import { DUTY_LOCATIONS_NAV_ITEM, NAV_ITEMS } from './navItems'
 import { isNavEntryAllowed } from './navCustomization'
 import { ThemeToggle } from './ThemeToggle'
 import { useChromePrefs } from './useChromePrefs'
@@ -41,8 +42,11 @@ export function TopNav({ onLock, onOpenSettings, onSignOut }: TopNavProps): Reac
   const isInmateReporter = role === 'inmate_reporter'
   const { fontScale, theme, setFontScale, setTheme } = useChromePrefs(scoped)
   const destinations = role && scopedDestinations(role, has)
-  const navItems = NAV_ITEMS.filter(item =>
-    (destinations ? destinations.includes(item.to) : item.group === 'desk') && isNavEntryAllowed(item, has, scoped))
+  const replaceEmployees = !scoped && !has('employees.view') && canOpenDutyLocations(has)
+  const navItems = NAV_ITEMS
+    .filter(item => destinations ? destinations.includes(item.to) : item.group === 'desk')
+    .map(item => replaceEmployees && item.to === '/employees' ? DUTY_LOCATIONS_NAV_ITEM : item)
+    .filter(item => isNavEntryAllowed(item, has, scoped))
   const activeSection = !scoped && NAV_ITEMS.find(item =>
     item.group === 'operations' && isNavEntryAllowed(item, has) &&
     (pathname === item.to || pathname.startsWith(`${item.to}/`)))

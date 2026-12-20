@@ -7,6 +7,8 @@ import { prefetchRouteForPath } from './prefetchRoute'
 const routeMocks = vi.hoisted(() => ({
   importPage: vi.fn(() => Promise.resolve()),
   vehicleDetail: vi.fn(() => Promise.resolve()),
+  dutyCover: vi.fn(() => Promise.resolve()),
+  application: vi.fn(() => Promise.resolve()),
 }))
 
 vi.mock('@/lib/routeLoaders', async (importOriginal) => {
@@ -15,6 +17,8 @@ vi.mock('@/lib/routeLoaders', async (importOriginal) => {
     ...actual,
     loadVehicleImportPage: routeMocks.importPage,
     loadVehicleDetailPage: routeMocks.vehicleDetail,
+    loadTemporaryDutyServicePage: routeMocks.dutyCover,
+    loadApplicationPage: routeMocks.application,
   }
 })
 
@@ -28,5 +32,12 @@ describe('prefetchRouteForPath', () => {
 
     expect(routeMocks.importPage).toHaveBeenCalledOnce()
     expect(routeMocks.vehicleDetail).not.toHaveBeenCalled()
+  })
+
+  it('prefetches the standalone cover form instead of the document catalog chunk', () => {
+    prefetchRouteForPath('/services/temporary-duty-cover')
+
+    expect(routeMocks.dutyCover).toHaveBeenCalledOnce()
+    expect(routeMocks.application).not.toHaveBeenCalled()
   })
 })

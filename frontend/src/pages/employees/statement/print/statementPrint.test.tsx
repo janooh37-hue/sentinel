@@ -29,6 +29,7 @@ vi.mock('@/lib/useCapabilities', () => ({
 
 vi.mock('@/components/employees/useAttendanceAttention', () => ({ siteToday: () => '2026-10-27' }))
 
+import { ACTIVITY_STATEMENT_QUERY } from '../statementModel'
 import { ActivityPrintPage } from './ActivityPrintPage'
 import { AttendancePrintPage } from './AttendancePrintPage'
 
@@ -65,13 +66,26 @@ const ITEMS = [
   item('ledger', 4, { subject: 'Transfer request', direction: 'incoming', counterparty: 'Employee' }),
 ]
 
+const COVER = item('duty_cover', 90, {
+  occurred_at: '2026-09-12T11:00:00+04:00',
+  date_only: false,
+  duty_cover: {
+    event_kind: 'extended', home_post: 'Home gate', to_unit: 'Restricted receiving post',
+    starts_at: '2026-09-12T04:00:00Z', effective_at: '2026-09-12T08:00:00Z',
+    old_ends_at: '2026-09-12T08:00:00Z', new_ends_at: '2026-09-12T10:00:00Z',
+  },
+})
+const withCovers = {
+  employee_id: 'G3190', from_date: '2026-01-01', to_date: '2026-10-27',
+  items: [COVER, ...ITEMS], truncated: false,
+}
+
 function LocationProbe() {
   const location = useLocation()
   return <output data-testid="location">{location.search}</output>
 }
 
-function renderAt(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderAt(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -119,6 +133,83 @@ it.each(['activity', 'attendance'])('moves focus to the %s preview and back to i
 })
 
 describe('activity print setup', () => {
+  it('prints a distinct Arabic temporary duty section with recorded and automatic endings', async () => {
+    const placement = {
+      home_unit: 'North site', home_post: 'البوابة الأولى', to_unit: 'الموقع الثاني', to_post: 'البوابة الثانية',
+      starts_at: '2026-09-11T04:00:00Z',
+    }
+    getActivityStatement.mockResolvedValue({
+      employee_id: 'G3190', from_date: '2026-01-01', to_date: '2026-10-27', truncated: false,
+      items: [
+        item('duty_cover', 9, {
+          occurred_at: '2026-09-10T17:30:00+04:00',
+          date_only: false,
+          duty_cover: {
+            ...placement, event_kind: 'cancelled', effective_at: '2026-09-10T13:30:00Z',
+            old_ends_at: '2026-09-11T14:00:00Z', new_ends_at: placement.starts_at,
+          },
+        }),
+        item('duty_cover', -10, {
+          occurred_at: '2026-09-12T01:15:00+04:00', date_only: false, actor_name: null, actor_employee_id: null,
+          duty_cover: {
+            ...placement, event_kind: 'finished', effective_at: '2026-09-11T21:15:00Z',
+            new_ends_at: '2026-09-11T21:15:00Z',
+          },
+        }),
+        item('duty_location', 11, { event_type: 'transfer', to_unit: 'Operations' }),
+      ],
+    })
+    renderAt('/employees/G3190/activity/print?period=year&lang=ar&cats=duty_cover')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-section="placement"]')).toBeNull()
+    const section = sheet().querySelector('[data-section="duty_cover"]') as HTMLElement
+    const cancelled = within(section).getByRole('row', { name: /أُلغي التكليف/ })
+    expect(within(cancelled).getByText('North site')).toBeInTheDocument()
+    expect(within(cancelled).getByText('البوابة الأولى')).toBeInTheDocument()
+    expect(cancelled).toHaveTextContent('البوابة الثانية')
+    expect(cancelled).toHaveTextContent('G4602')
+    expect(cancelled).toHaveTextContent(/النهاية المجدولة:.*18:00/)
+    expect(cancelled).not.toHaveTextContent('النهاية الجديدة')
+    expect(cancelled).toHaveTextContent('17:30')
+    const effectiveLabel = i18n.getFixedT('ar')('employees.activity.dutyCover.effectiveAt')
+    expect(within(cancelled).getByText(`${effectiveLabel}:`)).toHaveTextContent('17:30')
+    const finished = within(section).getByRole('row', { name: /انتهى التكليف/ })
+    expect(finished).toHaveTextContent('تلقائيًا')
+    expect(finished).toHaveTextContent('01:15')
+    expect(section).not.toHaveTextContent(/[٠-٩]/)
+  })
+
+  it('does not show a protected preview from cache before its scope is refreshed', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData([ACTIVITY_STATEMENT_QUERY, 'G3190', '2026-01-01', '2026-10-27', true], withCovers)
+    const request = deferred()
+    getActivityStatement.mockReturnValueOnce(request.promise)
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual', client)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet()).not.toHaveTextContent('Restricted receiving post')
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    request.resolve({ ...withCovers, items: ITEMS })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled())
+    expect(sheet()).not.toHaveTextContent('Restricted receiving post')
+  })
+
+  it.each([true, false])('reauthorizes cover rows before native print (still visible: %s)', async (stillVisible) => {
+    getActivityStatement.mockResolvedValueOnce(withCovers)
+      .mockResolvedValue(stillVisible ? withCovers : { ...withCovers, items: ITEMS })
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual')
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    if (stillVisible) {
+      await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1))
+    } else {
+      expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
+      expect(sheet()).not.toHaveTextContent('Restricted receiving post')
+      expect(window.print).not.toHaveBeenCalled()
+    }
+    expect(getActivityStatement).toHaveBeenCalledTimes(2)
+  })
+
   it('prints employee number corrections with the original numbers, reason and actor', async () => {
     getActivityStatement.mockResolvedValue({
       employee_id: 'G3190',
@@ -152,7 +243,7 @@ describe('activity print setup', () => {
     expect(sheet().querySelector('[data-section="ledger"]')).toBeNull()
     expect(sheet().querySelector('[data-section="leave.annual"]')).not.toBeNull()
     // The toggle is in the URL, so a reload keeps it.
-    expect(screen.getByTestId('location').textContent).toContain('leave.others%2Cabsence%2Cdocument%2Cplacement%2Cid_change&')
+    expect(screen.getByTestId('location').textContent).toContain('leave.others%2Cabsence%2Cdocument%2Cplacement%2Cduty_cover%2Cid_change&')
   })
 
   it.each([

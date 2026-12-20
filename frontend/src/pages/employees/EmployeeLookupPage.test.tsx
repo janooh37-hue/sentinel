@@ -280,6 +280,14 @@ describe('EmployeeLookupPage', () => {
     expect(api.listEmployeeActivity).toHaveBeenCalledWith({ limit: 25, offset: 0 })
   })
 
+  it('omits the temporary duty filter and its URL parameter without a cover capability', async () => {
+    setup('/employees?kind=duty_cover')
+    expect(screen.queryByRole('button', { name: 'Temporary duty' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/employees'))
+    expect(api.listEmployeeActivity).toHaveBeenCalledWith({ limit: 25, offset: 0 })
+    expect(api.listEmployeeActivity).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'duty_cover' }))
+  })
+
   it('opens a New employees row in-place and shows that employee’s activity', async () => {
     setup('/employees?kind=employee_added')
     await userEvent.click(await screen.findByRole('link', { name: /Added.*G3190/ }))

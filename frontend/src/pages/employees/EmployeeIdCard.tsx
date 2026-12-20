@@ -226,7 +226,7 @@ export function EmployeeIdCard({
           {/* Status cell */}
           <div>
             <div className="mb-0.5 text-[0.78em] uppercase tracking-wide opacity-55">
-              {t('employees.fields.status')}
+              {t('dutyLocations.cover.employmentStatus')}
             </div>
             <div className="mt-1">
               {canEdit && onChangeStatus ? (
@@ -263,7 +263,7 @@ export function EmployeeIdCard({
           </div>
           <div>
             <div className="mb-0.5 text-[0.78em] uppercase tracking-wide opacity-55">
-              {t('employee.field.department')}
+              {t('dutyLocations.cover.homeDepartment')}
             </div>
             <div className="font-medium leading-snug md:truncate">
               {employee.department || <span className="opacity-40">—</span>}
@@ -271,10 +271,11 @@ export function EmployeeIdCard({
           </div>
           <div>
             <div className="mb-0.5 text-[0.78em] uppercase tracking-wide opacity-55">
-              {t('employee.field.duty_unit')}
+              {t('dutyLocations.cover.homeLocation')}
             </div>
             <div className="font-medium leading-snug md:truncate">
               {employee.duty_unit || <span className="opacity-40">—</span>}
+              {employee.duty_post && <bdi className="block truncate">{employee.duty_post}</bdi>}
             </div>
           </div>
         </div>

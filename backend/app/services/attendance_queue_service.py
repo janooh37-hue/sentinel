@@ -153,6 +153,7 @@ def _enqueue_crossed_cases(
     # Cases outside the open lower bound cannot cross; survivors still use their
     # own policy. Absence and activity without a policy both stop at scheduled end.
     candidates = select(AttendanceCase).where(
+        AttendanceCase.cover_suppressed.is_(False),
         AttendanceCase.scheduled_start_at <= current,
         AttendanceCase.shift_code_snapshot.not_in(NON_ATTENDANCE_SHIFT_CODES),
     )
@@ -328,6 +329,7 @@ def _evaluate_row(db: Session, row: AttendanceEvaluationQueue, now: datetime) ->
         select(AttendanceCase)
         .where(
             AttendanceCase.employee_id == row.employee_id,
+            AttendanceCase.cover_suppressed.is_(False),
             AttendanceCase.scheduled_start_at < row.window_end_at,
             AttendanceCase.scheduled_end_at > row.window_start_at,
         )
