@@ -116,21 +116,31 @@ def _name(raw: bytes | None) -> str | None:
         name = raw.decode("utf-8")
     except UnicodeDecodeError:
         return None
-    if "\\" in name or ":" in name or any(
-        part in {"", ".", ".."} or part.endswith((".", " ")) for part in name.split("/")
-    ) or any(unicodedata.category(ch) in {"Cc", "Cf"} for ch in name):
+    if (
+        "\\" in name
+        or ":" in name
+        or any(part in {"", ".", ".."} or part.endswith((".", " ")) for part in name.split("/"))
+        or any(unicodedata.category(ch) in {"Cc", "Cf"} for ch in name)
+    ):
         return None
     return name
 
 
 def _entry(token: str, name: str, size: int) -> dict[str, str | int | bool]:
-    return {"id": token, "name": name, "size": size,
-            "can_preview": 0 < size <= MAX_INPUT and extension(name) in MEMBERS}
+    return {
+        "id": token,
+        "name": name,
+        "size": size,
+        "can_preview": 0 < size <= MAX_INPUT and extension(name) in MEMBERS,
+    }
 
 
 def _listing(entries: list[dict[str, str | int | bool]], truncated: bool):
-    return "archive", json.dumps({"kind": "archive", "entries": entries, "truncated": truncated},
-                                 ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return "archive", json.dumps(
+        {"kind": "archive", "entries": entries, "truncated": truncated},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
 
 
 def _regular(lib, handle, size: int, password: str | None) -> bytes:
@@ -155,7 +165,7 @@ def _gzip(path: Path, name: str, version: str, selected: int | None):
         header = source.read(65536 + 2048)
     pos = 10
     if header[3] & 4:  # FEXTRA precedes the optional original filename
-        pos += 2 + int.from_bytes(header[pos:pos + 2], "little")
+        pos += 2 + int.from_bytes(header[pos : pos + 2], "little")
     end = header.find(b"\0", pos, pos + 1025) if header[3] & 8 else -1
     raw_name = header[pos:end].decode("latin-1").encode("utf-8") if end >= 0 else None
     display = _name(raw_name) or _name(name[:-3].encode("utf-8"))
@@ -214,8 +224,10 @@ def preview(path: Path, name: str, member: str | None, password: str | None):
                 return _listing(entries, True)
             display = _name(lib.archive_entry_pathname_utf8(entry))
             if (
-                display is None or lib.archive_entry_filetype(entry) != stat.S_IFREG
-                or lib.archive_entry_hardlink(entry) or lib.archive_entry_symlink(entry)
+                display is None
+                or lib.archive_entry_filetype(entry) != stat.S_IFREG
+                or lib.archive_entry_hardlink(entry)
+                or lib.archive_entry_symlink(entry)
             ):
                 if selected == index:
                     raise Rejected("INVALID")

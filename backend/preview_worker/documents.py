@@ -13,8 +13,10 @@ from pathlib import Path
 from policy import MAX_OUTPUT, MAX_PIXELS, MAX_TEXT, OLE, Rejected
 
 OOXML = {".docx": "word/document.xml", ".pptx": "ppt/presentation.xml", ".xlsx": "xl/workbook.xml"}
-ODF = {".odt": b"application/vnd.oasis.opendocument.text",
-       ".ods": b"application/vnd.oasis.opendocument.spreadsheet"}
+ODF = {
+    ".odt": b"application/vnd.oasis.opendocument.text",
+    ".ods": b"application/vnd.oasis.opendocument.spreadsheet",
+}
 LEGACY = {".doc": ("WordDocument",), ".ppt": ("PowerPoint Document",), ".xls": ("Workbook", "Book")}
 WORKSPACE = Path("/work")
 
@@ -90,7 +92,9 @@ def office(path: Path, password: str | None) -> bytes:
             if "PasswordRequest" in str(type(request.getRequest())):
                 self.locked = True
             for option in request.getContinuations():
-                abort = option.queryInterface(uno.getTypeByName("com.sun.star.task.XInteractionAbort"))
+                abort = option.queryInterface(
+                    uno.getTypeByName("com.sun.star.task.XInteractionAbort")
+                )
                 if abort is not None:
                     abort.select()
                     return
@@ -108,15 +112,26 @@ def office(path: Path, password: str | None) -> bytes:
         '<item oor:path="/org.openoffice.Office.Common/Security/Scripting">'
         '<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>'
         '<prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop>'
-        '</item></oor:items>', encoding="utf-8",
+        "</item></oor:items>",
+        encoding="utf-8",
     )
     address = "pipe,name=ledgerpreview;urp;StarOffice.ComponentContext"
     family, output_filter = _office_family(path.suffix)
     target = WORKSPACE / "output.pdf"
     with subprocess.Popen(
-        ["/usr/bin/soffice", f"-env:UserInstallation={profile.as_uri()}", "--headless",
-         "--nologo", "--nodefault", "--nofirststartwizard", "--norestore", f"--accept={address}"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [
+            "/usr/bin/soffice",
+            f"-env:UserInstallation={profile.as_uri()}",
+            "--headless",
+            "--nologo",
+            "--nodefault",
+            "--nofirststartwizard",
+            "--norestore",
+            f"--accept={address}",
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     ) as office_process:
         try:
             context = uno.getComponentContext()
@@ -137,9 +152,13 @@ def office(path: Path, password: str | None) -> bytes:
                 "com.sun.star.frame.Desktop", endpoint
             )
             interaction = RejectInteractions()
-            options = [prop("Hidden", True), prop("ReadOnly", True),
-                       prop("MacroExecutionMode", NEVER_EXECUTE), prop("UpdateDocMode", NO_UPDATE),
-                       prop("InteractionHandler", interaction)]
+            options = [
+                prop("Hidden", True),
+                prop("ReadOnly", True),
+                prop("MacroExecutionMode", NEVER_EXECUTE),
+                prop("UpdateDocMode", NO_UPDATE),
+                prop("InteractionHandler", interaction),
+            ]
             if password:
                 options.append(prop("Password", password))
             try:
@@ -157,14 +176,28 @@ def office(path: Path, password: str | None) -> bytes:
                         raise Rejected("INVALID")
                 # A normal Calc print export excludes hidden sheets. Never use
                 # SinglePageSheets, which deliberately includes hidden sheets.
-                filter_data = tuple(prop(key, False) for key in (
-                    "SinglePageSheets", "ExportHiddenSlides", "ExportNotes", "ExportNotesPages",
-                    "ExportOnlyNotesPages", "ExportFormFields", "ExportBookmarks",
-                ))
-                document.storeToURL(target.as_uri(), (
-                    prop("FilterName", output_filter), prop("Overwrite", True),
-                    prop("FilterData", uno.Any("[]com.sun.star.beans.PropertyValue", filter_data)),
-                ))
+                filter_data = tuple(
+                    prop(key, False)
+                    for key in (
+                        "SinglePageSheets",
+                        "ExportHiddenSlides",
+                        "ExportNotes",
+                        "ExportNotesPages",
+                        "ExportOnlyNotesPages",
+                        "ExportFormFields",
+                        "ExportBookmarks",
+                    )
+                )
+                document.storeToURL(
+                    target.as_uri(),
+                    (
+                        prop("FilterName", output_filter),
+                        prop("Overwrite", True),
+                        prop(
+                            "FilterData", uno.Any("[]com.sun.star.beans.PropertyValue", filter_data)
+                        ),
+                    ),
+                )
             except UnoException as exc:
                 raise Rejected("INVALID") from exc
             finally:
@@ -198,9 +231,18 @@ def svg(path: Path) -> bytes:
     # stdin gives librsvg no base URL, so external file references cannot resolve.
     with path.open("rb") as source:
         status = subprocess.run(
-            ["/usr/bin/rsvg-convert", "--keep-aspect-ratio", "--width=4096", "--height=4096",
-             "--output", str(target)], stdin=source, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, check=False,
+            [
+                "/usr/bin/rsvg-convert",
+                "--keep-aspect-ratio",
+                "--width=4096",
+                "--height=4096",
+                "--output",
+                str(target),
+            ],
+            stdin=source,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
         ).returncode
     if status:
         raise Rejected("INVALID")
@@ -290,14 +332,29 @@ def msg(path: Path) -> bytes:
 
     try:
         with openMsg(path, delayAttachments=True) as message:
-            body = getattr(message, "body", None) or _html_text(getattr(message, "htmlBody", None) or "")
-            headers = [(key, getattr(message, attr, None)) for key, attr in (
-                ("From", "sender"), ("To", "to"), ("Cc", "cc"), ("Date", "date"), ("Subject", "subject"),
-            )]
-            return _mail_text(headers, body, (
-                getattr(att, "longFilename", None) or getattr(att, "shortFilename", None)
-                or getattr(att, "name", None) for att in message.attachments
-            ))
+            body = getattr(message, "body", None) or _html_text(
+                getattr(message, "htmlBody", None) or ""
+            )
+            headers = [
+                (key, getattr(message, attr, None))
+                for key, attr in (
+                    ("From", "sender"),
+                    ("To", "to"),
+                    ("Cc", "cc"),
+                    ("Date", "date"),
+                    ("Subject", "subject"),
+                )
+            ]
+            return _mail_text(
+                headers,
+                body,
+                (
+                    getattr(att, "longFilename", None)
+                    or getattr(att, "shortFilename", None)
+                    or getattr(att, "name", None)
+                    for att in message.attachments
+                ),
+            )
     except InvalidFileFormatError as exc:
         raise Rejected("INVALID") from exc
 
@@ -339,7 +396,9 @@ def calendar_or_contact(path: Path) -> bytes:
                     raise Rejected("LIMIT")
                 lines = [block.name]
                 for key in fields[block.name]:
-                    lines.extend(f"{key.upper()}: {_line(component.value)}"
-                                 for component in block.contents.get(key, ()))
+                    lines.extend(
+                        f"{key.upper()}: {_line(component.value)}"
+                        for component in block.contents.get(key, ())
+                    )
                 result.append("\n".join(lines))
     return _encode("\n\n".join(result))
