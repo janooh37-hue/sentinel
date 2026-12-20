@@ -21,7 +21,8 @@ vi.mock('@/lib/api', async (original) => {
   return { ...actual, api: { ...actual.api, markBookInboxDone: vi.fn(), undoBookInboxDone: vi.fn() } }
 })
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { postApi } from './post/postApi'
 import { BooksRoutingDesk } from './BooksRoutingDesk'
 
 const BOOK: BookRead = {
@@ -68,6 +69,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getInboxSummary').mockResolvedValue({ unread: 0, received: 0, sent: 0, archived: 0, by_purpose: { info: 0, action: 0, reply: 0, circulate: 0 } })
   vi.spyOn(api, 'listBookRecipients').mockResolvedValue([])
   vi.spyOn(api, 'getBookThread').mockResolvedValue([])
+  vi.spyOn(postApi, 'source').mockResolvedValue(undefined)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -256,6 +258,27 @@ describe('Books routing desk', () => {
     await waitFor(() => expect(api.listBooks).toHaveBeenLastCalledWith(expect.objectContaining({ inbox: 'sent' })))
     await userEvent.click(screen.getByRole('button', { name: 'Archived' }))
     await waitFor(() => expect(api.listBooks).toHaveBeenLastCalledWith(expect.objectContaining({ inbox: 'archived' })))
+  })
+
+  it('retries a failed Record open in place and refreshes its read date only after acknowledgement', async () => {
+    const opened = { ...BOOK, my_inbox: { ...BOOK.my_inbox!, read_at: '2026-10-15T09:00:00Z' } }
+    vi.spyOn(api, 'getBook').mockResolvedValueOnce(BOOK).mockResolvedValue(opened)
+    vi.mocked(postApi.source).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Offline'))
+    const qc = mount('/ledger?tab=books&workspace=records&book=7')
+    qc.setQueryData(['book-post', 'list', 1], [])
+    qc.setQueryData(['notifications', 'counts'], { unread: 1 })
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.getByText('Not opened yet')).toBeVisible()
+    expect(postApi.source).toHaveBeenCalledExactlyOnceWith(7)
+    expect(qc.getQueryState(['notifications', 'counts'])?.isInvalidated).toBe(false)
+    await userEvent.click(retry)
+    await waitFor(() => expect(screen.queryByText('Not opened yet')).not.toBeInTheDocument())
+    expect(screen.getByRole('heading', { name: BOOK.subject! })).toBeVisible()
+    expect(postApi.source).toHaveBeenCalledTimes(2)
+    expect(postApi.source).toHaveBeenLastCalledWith(7)
+    expect(qc.getQueryState(['book-post', 'list', 1])?.isInvalidated).toBe(true)
+    expect(qc.getQueryState(['notifications', 'counts'])?.isInvalidated).toBe(true)
+    expect(retry).not.toBeInTheDocument()
   })
 
   it('opens and marks read without refetching the list, showing list metadata before detail arrives', async () => {

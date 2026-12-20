@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive, ArrowDownUp, ArrowLeft, BookText, Check, CheckCheck, ChevronDown, ChevronUp, Eye, FilePlus2, FileText, Flag,
   Folder, FolderPlus, Maximize2, MessageSquareText, Minimize2, PenLine, Search, Send, X,
@@ -187,7 +187,7 @@ function BookQueues() {
   const detail = useQuery({
     queryKey: ['books', 'detail', selectedId, null],
     queryFn: async () => {
-      // Opening marks read, but patch cached rows instead of refetching the list.
+      // The dossier posts intentional opens separately; a detail fetch is passive.
       const book = await api.getBook(selectedId!, undefined, { markRead: false })
       if (book.my_inbox?.read_at) {
         // A read receipt must not make a mutation-invalidated scope fresh again.
@@ -630,17 +630,26 @@ function BookDossier({ book, loading, reader, isMobile, onBack, onToggleReader, 
   const messages = useUrlOverlay('post')
   const qc = useQueryClient()
   const restored = usePassiveRestore()
-  const recorded = useRef<number | null>(restored ? book.id : null)
-  useEffect(() => {
-    if (loading || !book.my_inbox || recorded.current === book.id) return
-    recorded.current = book.id
-    void postApi.source(book.id).then(() => {
+  // One automatic attempt per keyed dossier, even in StrictMode. A failed
+  // receipt is retried explicitly, never by passive refetches or tab restores.
+  const attempted = useRef(restored)
+  const { mutate: recordOpen, isError: openFailed } = useMutation({
+    mutationFn: () => postApi.source(book.id),
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['book-post', 'list'] })
       void qc.invalidateQueries({ queryKey: ['books', 'routing'] })
       void qc.invalidateQueries({ queryKey: inboxSummaryKey })
       void qc.invalidateQueries({ queryKey: ['notifications', 'counts'] })
-    }).catch(error => toast.error(apiErrorMessage(error)))
-  }, [book.id, book.my_inbox, loading, qc])
+      if (!book.my_inbox?.read_at) {
+        void qc.invalidateQueries({ queryKey: ['books', 'detail', book.id, null] })
+      }
+    },
+  })
+  useEffect(() => {
+    if (loading || !book.my_inbox || attempted.current) return
+    attempted.current = true
+    recordOpen()
+  }, [book.my_inbox, loading, recordOpen])
   const [pickedPaper, setPickedPaper] = useState<PaperKey | null>(null)
   const papers = useMemo(() => papersOf(book, { isScopedRole: false }), [book])
   const selectedPaper = pickedPaper && papers.some((paper) => paperKey(paper) === pickedPaper)
@@ -674,6 +683,10 @@ function BookDossier({ book, loading, reader, isMobile, onBack, onToggleReader, 
           <Link to={`/books/${book.id}`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}><BookText className="h-4 w-4" aria-hidden />{t('ledger.booksDesk.openInRecords')}</Link>
         </div>
       </div>
+      {openFailed && inbox && <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-4 py-2 text-sm lg:px-6">
+        <span>{t('ledger.booksDesk.openFailed')}</span>
+        <Button variant="outline" size="sm" onClick={() => recordOpen()}>{t('ledger.booksDesk.retry')}</Button>
+      </div>}
       <header className="shrink-0 border-b border-hairline px-4 py-4 lg:px-6">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
           {inbox && <PurposeMark purpose={inbox.purpose} />}
