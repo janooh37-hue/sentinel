@@ -268,6 +268,15 @@ def test_record_forward_waits_for_line_manager_and_preserves_recall_holder(
     api.as_user("C")
     assert api.client.get(path).status_code == 404
     api.as_user("B")
+    # A review is a mail notice, not a grant to the Record. Clearing the bell
+    # must neither mark the review complete nor remove it from the queue.
+    counts = api.client.get(f"{API}/notifications/counts").json()
+    assert counts["book_post"] == 1 and counts["inbox"] == 0
+    notice = api.client.get(f"{API}/book-post/notices").json()["items"][0]
+    assert notice["kind"] == "review"
+    seen = api.client.post(f"{API}/book-post/notices/seen", json={"ids": [notice["id"]]})
+    assert seen.status_code == 204
+    assert api.client.get(f"{API}/notifications/counts").json()["book_post"] == 0
     review = api.client.get(f"{API}/book-post?workspace=review&scope=all").json()["items"]
     assert [row["ref"] for row in review] == [ref]
     post_id = review[0]["id"]
@@ -278,6 +287,9 @@ def test_record_forward_waits_for_line_manager_and_preserves_recall_holder(
     )
     assert approval.status_code in {200, 204}, approval.text
     api.as_user("C")
+    # The routed delivery has one Record badge, not a duplicate mail badge.
+    counts = api.client.get(f"{API}/notifications/counts").json()
+    assert counts["inbox"] == 1 and counts["book_post"] == 0
     assert api.client.post(f"{API}/book-post/{post_id}/open").status_code == 200
     assert (
         api.client.post(f"{API}/book-post/{post_id}/done", json={"value": True}).status_code == 204
