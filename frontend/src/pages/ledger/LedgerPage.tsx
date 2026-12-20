@@ -25,9 +25,9 @@ interface LedgerPageProps {
 }
 
 const switcherTabClassName =
-  'h-8 flex-1 justify-center rounded-md px-3 text-xs after:hidden focus-visible:ring-offset-0 ' +
-  'data-[state=inactive]:hover:bg-surface/60 ' +
-  'data-[state=active]:bg-surface data-[state=active]:font-semibold data-[state=active]:text-primary data-[state=active]:shadow-sm'
+  'h-9 min-w-0 flex-1 justify-center rounded-md px-2 text-xs text-rail-text hover:text-white after:hidden focus-visible:ring-white ' +
+  'data-[state=inactive]:hover:bg-rail ' +
+  'data-[state=active]:bg-rail-3 data-[state=active]:font-semibold data-[state=active]:text-white data-[state=active]:ring-1 data-[state=active]:ring-rail-faint/50 data-[state=active]:focus-visible:ring-white'
 
 /** Books is the landing tab; `?tab=email` and mail links (`?mail=`, `?action=`) open Email. */
 export function LedgerPage({ onNavigate }: LedgerPageProps = {}): React.JSX.Element {
@@ -83,7 +83,7 @@ export function LedgerPage({ onNavigate }: LedgerPageProps = {}): React.JSX.Elem
   }, [tab])
 
   const switcher = canBooks && canEmail && !bookOpen ? (
-    <TabsList aria-label={t('ledger.title')} className="w-full shrink-0 gap-1 rounded-lg border-0 bg-surface-tinted p-1">
+    <TabsList aria-label={t('ledger.title')} className="w-full shrink-0 gap-1 rounded-lg border-0 bg-rail-2 p-1">
       <TabsTrigger data-ledger-switch value="books" className={switcherTabClassName}>{t('ledger.tabs.books')}</TabsTrigger>
       <TabsTrigger data-ledger-switch value="email" className={switcherTabClassName}>{t('ledger.tabs.email')}</TabsTrigger>
     </TabsList>

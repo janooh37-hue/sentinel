@@ -131,7 +131,7 @@ export function FolderRail({ header, activeView, onSelectView, onNewEmail, allMa
           onClick={onNewEmail}
           aria-label={t('ledger.outlook.newEmail')}
           title={collapsed ? t('ledger.outlook.newEmail') : undefined}
-          className={cn('mb-2.5 w-full shrink-0 bg-surface text-foreground hover:bg-surface-tinted', collapsed ? 'px-0' : 'justify-start')}
+          className={cn('mb-2.5 min-h-11 w-full shrink-0 border border-rail-faint/60 bg-rail-2 text-white hover:bg-rail-3 focus-visible:ring-white focus-visible:ring-offset-rail', collapsed ? 'px-0' : 'justify-start')}
         >
           <SquarePen className="h-4 w-4 shrink-0" aria-hidden />
           {!collapsed && <span className="truncate">{t('ledger.outlook.newEmail')}</span>}

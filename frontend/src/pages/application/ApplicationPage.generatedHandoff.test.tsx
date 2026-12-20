@@ -670,6 +670,13 @@ describe('ApplicationPage New book from the Ledger Books desk', () => {
     await waitFor(() => expect(screen.getByLabelText('location')).toHaveTextContent('/books/99/word'))
   }
 
+  it('carries the saved compose draft into its own General Book session', async () => {
+    const state = { booksLedgerReturn: { accountId: 8, draftId: 29, revision: 5 } }
+    openService('General Book', state)
+    await reserve(userEvent.setup())
+    expect(JSON.parse(screen.getByLabelText('router state').textContent ?? '')).toEqual(state)
+  })
+
   it('hands the desk place to the Word session and leaves no form behind it', async () => {
     const user = userEvent.setup()
     openService('General Book', fromFolder)

@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { api, type BookFolderRead, type BookFolderShareOption } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { toastFolderError } from './useBookFolders'
+import { FOLDERS } from './folders/folderApi'
 
 const KEY = 'ledger.booksDesk.folders'
 const CHECK_ROW = 'flex min-h-11 cursor-pointer items-center gap-2.5 border-b border-hairline px-3 py-2 last:border-b-0 hover:bg-surface-tinted'
@@ -22,6 +23,7 @@ export function ShareFolderDialog({ folder, close }: { folder: BookFolderRead; c
   const [users, setUsers] = useState(() => folder.shared_users.map((user) => user.id))
   const [departments, setDepartments] = useState(() => [...folder.shared_departments])
   const [search, setSearch] = useState('')
+  const inherited = folder.parent_id != null || folder.retains_audience
   const options = useQuery({
     queryKey: ['books', 'folders', 'share-options'],
     queryFn: () => api.getBookFolderShareOptions(),
@@ -56,12 +58,13 @@ export function ShareFolderDialog({ folder, close }: { folder: BookFolderRead; c
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
           <fieldset disabled={saving.isPending} className="space-y-2">
             <legend className="mb-2 text-xs font-semibold">{t(`${KEY}.audience`)}</legend>
-            {[true, false].map((value) => <label key={String(value)} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+            {(folder.parent_id != null && !folder.everyone ? [false] : [true, false]).map((value) => <label key={String(value)} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
               <input type="radio" name={modeId} checked={everyone === value} onChange={() => setEveryone(value)} className="h-4 w-4 accent-primary" />
-              {t(`${KEY}.${value ? 'everyone' : 'chosenAudience'}`)}
+              {value && inherited ? t(`${FOLDERS}.inheritAudience`) : t(`${KEY}.${value ? 'everyone' : 'chosenAudience'}`)}
             </label>)}
           </fieldset>
           <p className="text-xs leading-relaxed text-muted-foreground">{t(`${KEY}.managersAlways`)}</p>
+          {inherited && <p className="text-xs leading-relaxed text-muted-foreground">{t(`${FOLDERS}.recordAudienceHint`)}</p>}
           {!everyone && (options.isPending ? <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p> : options.isError ? (
             <div role="alert" className="space-y-2 text-sm text-destructive">
               <p>{t(`${KEY}.shareOptionsError`)}</p>

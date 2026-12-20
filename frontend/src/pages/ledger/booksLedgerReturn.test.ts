@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { booksLedgerHref, canStartLedgerBook, ledgerReturnState, readLedgerReturn } from './booksLedgerReturn'
+import { booksLedgerHref, canStartLedgerBook, createdRecordState, ledgerReturnState, readCreatedRecord, readLedgerReturn } from './booksLedgerReturn'
 
 const CAPS = ['books.view', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
 const holding = (caps: readonly string[]) => (capability: string) => caps.includes(capability)
@@ -14,6 +14,18 @@ describe('New book from the Books desk', () => {
     }
     // A scoped role has no Books desk, whatever it holds.
     expect(canStartLedgerBook(holding(CAPS), { scoped_role: 'fleet_reporter' })).toBe(false)
+  })
+
+  it('only attaches a completed Record to the originating account and draft, never via the URL', () => {
+    const place = { accountId: 8, draftId: 29, revision: 5 }
+    const state = createdRecordState(place, 42)
+    const author = { ...operator, id: 8 }
+    expect(booksLedgerHref(place, 42)).toBe('/ledger?tab=books&box=drafts&post=29')
+    expect(readCreatedRecord(state, holding(CAPS), author, 29)).toEqual({ id: 42, revision: 5 })
+    expect(readCreatedRecord(state, holding(CAPS), { ...author, id: 9 }, 29)).toBeNull()
+    expect(readCreatedRecord(state, holding(CAPS), author, 30)).toBeNull()
+    expect(readCreatedRecord(ledgerReturnState(place), holding(CAPS), author, 29)).toBeNull()
+    expect(readCreatedRecord({ ...state, createdRecord: -1 }, holding(CAPS), author, 29)).toBeNull()
   })
 
   it('reads back exactly the place it stored', () => {
@@ -41,7 +53,7 @@ describe('New book from the Books desk', () => {
   })
 
   it('builds only Books desk URLs, with the folder winning over the scope', () => {
-    expect(booksLedgerHref({ scope: 'incoming', folder: null, sort: '-date' })).toBe('/ledger?tab=books')
+    expect(booksLedgerHref({ scope: 'incoming', folder: null, sort: '-date' })).toBe('/ledger?tab=books&scope=incoming')
     expect(booksLedgerHref({ scope: 'archived', folder: null, sort: 'ref' })).toBe('/ledger?tab=books&scope=archived&sort=ref')
     expect(booksLedgerHref({ scope: 'done', folder: 3, sort: '-date' }, 42)).toBe('/ledger?tab=books&folder=3&book=42')
   })

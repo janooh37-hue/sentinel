@@ -3,11 +3,13 @@ import type { DragEvent, ReactNode } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive, ArrowDownUp, ArrowLeft, BookText, Check, CheckCheck, ChevronDown, ChevronUp, Eye, FilePlus2, FileText, Flag,
-  Folder, FolderPlus, Maximize2, MessageSquareText, Minimize2, Search, Send, X,
+  Folder, FolderPlus, Maximize2, MessageSquareText, Minimize2, PenLine, Search, Send, X,
 } from 'lucide-react'
 import { CheckboxItem, ItemIndicator } from '@radix-ui/react-dropdown-menu'
 import { useTranslation } from 'react-i18next'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { RelatedSearch } from './RelatedSearch'
+import { usePassiveRestore } from './usePassiveRestore'
 
 import { ConfidentialityMark } from '@/components/books/ConfidentialityChip'
 import { DocumentState } from '@/components/books/DocumentState'
@@ -47,6 +49,11 @@ import { canStartLedgerBook, ledgerReturnState, LEDGER_BOOK_SERVICE } from './bo
 import { BooksRail, ScopeIcon } from './BooksRail'
 import type { Scope } from './BooksRail'
 import { BOOK_DRAG_TYPE, useBookFolders } from './useBookFolders'
+import { postApi } from './post/postApi'
+import { LedgerChannels } from './LedgerChannels'
+import { SelectMode, SelectRow, SelectionBar } from './DeskSelection'
+import { useDeskSelection } from './useDeskSelection'
+
 
 const RecordPaperViewer = lazy(() => import('@/pages/books/RecordPaperViewer'))
 
@@ -118,6 +125,10 @@ function PaperCount({ count }: { count: number }): React.JSX.Element {
 }
 
 export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): React.JSX.Element {
+  return <LedgerChannels switcher={switcher} records={<BookQueues />} />
+}
+
+function BookQueues() {
   const { t, i18n } = useTranslation()
   const isMobile = useIsMobile()
   const qc = useQueryClient()
@@ -128,11 +139,12 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
   const scope: Scope = rawScope === 'done' || rawScope === 'outgoing' || rawScope === 'archived' ? rawScope : 'incoming'
   const rawFolder = params.get('folder') ?? ''
   const folderId = /^\d+$/.test(rawFolder) && Number(rawFolder) > 0 ? Number(rawFolder) : null
-  const folders = useBookFolders()
+  const initial = (useLocation().state as { ledgerFind?: string } | null)?.ledgerFind ?? ''
+  const [broader, setBroader] = useState(!!initial)
   const [folderDrawerOpen, setFolderDrawerOpen] = useState(false)
   const [rawSort, setSort] = useSearchParam('sort', { fallback: '-date' })
   const sort: BookSortKey = /^-?(date|ref|subject|purpose|confidentiality|status)$/.test(rawSort) ? rawSort as BookSortKey : '-date'
-  const [bookParam, setBookParam] = useSearchParam('book')
+  const [bookParam] = useSearchParam('book')
   // Opening pushes, so the toolbar Back and the browser Back both return to the list.
   const bookPage = useUrlOverlay('book', ['view'])
   const [view, setView] = useSearchParam('view')
@@ -141,16 +153,17 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
   if (selectedId !== null && selectedId !== lastOpenedId) setLastOpenedId(selectedId)
   const deskRef = useRef<HTMLElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const [search, setSearch] = useState('')
-  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState(initial)
+  const [query, setQuery] = useState(initial)
   const [offset, setOffset] = useState(0)
   useEffect(() => {
     const timer = window.setTimeout(() => { setQuery(search.trim()); setOffset(0) }, 300)
     return () => window.clearTimeout(timer)
   }, [search])
-  // A search looks through every place at once; each hit shows where it lives.
-  const listScope: ListScope = query ? 'any' : folderId ? 'folder' : scope
+  const listScope: ListScope = query && broader ? 'any' : folderId ? 'folder' : scope
   const open = selectedId !== null
+  const folders = useBookFolders(!open)
+  const selection = useDeskSelection(JSON.stringify([folderId, listScope, query, sort, offset]))
   useShortcutAction('focusSearch', useCallback(() => {
     if (open || !searchRef.current) return false
     searchRef.current.focus()
@@ -167,6 +180,7 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
   const list = useQuery({
     queryKey: ['books', 'routing', listScope, query, sort, offset, listScope === 'folder' ? folderId : null],
     queryFn: () => api.listBooks({ ...(listScope === 'folder' ? { folder_id: folderId! } : { inbox: INBOX_BY_SCOPE[listScope] }), q: query || undefined, sort, limit: PAGE_SIZE, offset }),
+    enabled: !open,
     staleTime: 30_000,
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === listScope && previousQuery.queryKey[6] === (listScope === 'folder' ? folderId : null) ? keepPreviousData(previous) : undefined,
   })
@@ -174,7 +188,7 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
     queryKey: ['books', 'detail', selectedId, null],
     queryFn: async () => {
       // Opening marks read, but patch cached rows instead of refetching the list.
-      const book = await api.getBook(selectedId!)
+      const book = await api.getBook(selectedId!, undefined, { markRead: false })
       if (book.my_inbox?.read_at) {
         // A read receipt must not make a mutation-invalidated scope fresh again.
         qc.setQueriesData<BookListResponse>({ queryKey: ['books', 'routing'], predicate: (query) => !query.state.isInvalidated }, (previous) => previous && ({
@@ -195,6 +209,7 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
     setSearch('')
     setQuery('')
     setFolderDrawerOpen(false)
+    setBroader(false)
     setParams((previous) => {
       const next = new URLSearchParams(previous)
       next.delete(typeof value === 'number' ? 'scope' : 'folder')
@@ -222,14 +237,9 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
   function updateInbox(id: number, inbox: BookInboxRead): void {
     const staysInScope = (value: unknown): boolean => value === 'outgoing' || value === 'any' || value === 'folder'
       || (value === 'archived' ? !!inbox.archived_at : !inbox.archived_at && (value === 'done' ? !!inbox.done_at : !inbox.done_at))
-    const remaining = (list.data?.items ?? []).filter((row) => row.id !== id)
-    if (selectedId === id && !staysInScope(listScope)) {
-      // Work the queue: open the next book in place, or return to the empty list.
-      const index = list.data?.items.findIndex((row) => row.id === id) ?? 0
-      const next = remaining[index] ?? remaining[0]
-      if (next) setBookParam(String(next.id))
-      else bookPage.close()
-    }
+    // Never open the next employee's correspondence as a side effect of completion.
+    if (selectedId === id && !staysInScope(listScope)) bookPage.close()
+    void qc.invalidateQueries({ queryKey: ['book-post', 'list'] })
     qc.setQueryData<BookRead>(['books', 'detail', id, null], (previous) => previous && ({ ...previous, my_inbox: inbox }))
     for (const [key] of qc.getQueriesData<BookListResponse>({ queryKey: ['books', 'routing'] })) {
       qc.setQueryData<BookListResponse>(key, (previous) => {
@@ -250,7 +260,10 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
   const asSent = !searching && !folderId && scope === 'outgoing'
   const activeFolder = !searching && folderId ? folders.data?.find((folder) => folder.id === folderId) : undefined
   const placeLabel = folderId ? folders.data?.find((folder) => folder.id === folderId)?.name ?? t('ledger.booksDesk.folders.folder') : scopeLabel(scope)
-  const rail = <BooksRail scope={searching || folderId ? null : scope} folderId={searching ? null : folderId} switcher={!isMobile ? switcher : undefined} onSelectScope={selectPlace} onSelectFolder={selectPlace} />
+  const rail = !open && <BooksRail scope={searching || folderId ? null : scope} folderId={searching ? null : folderId}
+    switcher={<Link to="?tab=books" className="flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-rail-2">
+      <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t('ledger.desk.backToInbox')}
+    </Link>} onSelectScope={selectPlace} onSelectFolder={selectPlace} />
 
   return (
     <section ref={deskRef} dir={i18n.dir()} className="flex min-h-0 flex-1 flex-col bg-surface" aria-label={t('ledger.tabs.books')}>
@@ -271,7 +284,6 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
       >
         {isMobile ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-            {switcher}
             <Sheet open={folderDrawerOpen} onOpenChange={setFolderDrawerOpen}>
               <SheetTrigger asChild>
                 <Button variant="outline" size="sm" className="min-h-11 min-w-0 max-w-full">
@@ -303,13 +315,13 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
                 id="routing-search"
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); if (!event.target.value.trim()) setBroader(false) }}
                 onKeyDown={(event) => {
                   if (event.key !== 'Escape') return
                   // Esc clears first, then leaves the box; it never reaches page-level Esc handlers.
                   event.preventDefault()
                   event.stopPropagation()
-                  if (search) setSearch('')
+                  if (search) { setSearch(''); setBroader(false) }
                   else event.currentTarget.blur()
                 }}
                 placeholder={t('ledger.booksDesk.search')}
@@ -319,7 +331,7 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
               {search ? (
                 <button
                   type="button"
-                  onClick={() => { setSearch(''); searchRef.current?.focus() }}
+                  onClick={() => { setSearch(''); setBroader(false); searchRef.current?.focus() }}
                   className="absolute inset-y-0 end-1 my-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={t('ledger.booksDesk.clearSearch')}
                 >
@@ -331,7 +343,7 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
             </div>
             {/* Below xl the column header is hidden, so sorting lives here. */}
             <Select dir={i18n.dir()} value={sort} onValueChange={(value) => changeSort(value as BookSortKey)}>
-              <SelectTrigger className="w-auto shrink-0 gap-2 xl:hidden" aria-label={t('ledger.booksDesk.sortLabel')}>
+              <SelectTrigger className="min-h-11 w-auto shrink-0 gap-2 max-md:flex-1 xl:hidden" aria-label={t('ledger.booksDesk.sortLabel')}>
                 <ArrowDownUp className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
                 <SelectValue>{t(sort === '-date' ? 'ledger.booksDesk.sortNewest' : sort === 'date' ? 'ledger.booksDesk.sortOldest' : SORT_LABEL[sort.replace('-', '') as SortColumn])}</SelectValue>
               </SelectTrigger>
@@ -339,14 +351,24 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
                 {MOBILE_SORTS.filter((value) => !asSent || value !== 'status').map((value) => <SelectItem key={value} value={value}>{t(value === '-date' ? 'ledger.booksDesk.sortNewest' : value === 'date' ? 'ledger.booksDesk.sortOldest' : SORT_LABEL[value.replace('-', '') as SortColumn])}</SelectItem>)}
               </SelectContent>
             </Select>
+            <SelectMode selection={selection} />
+            {!!search.trim() && <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={broader} onChange={e => { setBroader(e.target.checked); setOffset(0) }} />
+              {t('ledger.desk.broader')}
+            </label>}
             {/* The place rides router state, so finishing or discarding the book returns here. */}
             {canStartLedgerBook(has, user) && (
-              <Link to={serviceHref(LEDGER_BOOK_SERVICE)} state={ledgerReturnState({ scope, folder: folderId, sort })} className={cn(buttonVariants(), 'ms-auto shrink-0')}>
+                <Link to={serviceHref(LEDGER_BOOK_SERVICE)} state={ledgerReturnState({ scope, folder: folderId, sort })} className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11 shrink-0 max-md:flex-1')}>
                 <FilePlus2 className="h-4 w-4" aria-hidden />{t('ledger.booksDesk.newBook')}
               </Link>
             )}
           </div>
         </div>
+        {searching && !open && <RelatedSearch target="department" query={query} />}
+        <SelectionBar kind="record" selection={selection} onChange={() => {
+          void qc.invalidateQueries({ queryKey: ['books'] })
+          void qc.invalidateQueries({ queryKey: ['notifications', 'counts'] })
+        }} />
         <div className="min-h-0 flex-1 overflow-y-auto" aria-busy={list.isFetching}>
           {activeFolder && (
             <BookFolderHeader key={activeFolder.id} folder={activeFolder} onFind={() => searchRef.current?.focus()} />
@@ -376,8 +398,9 @@ export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): R
               </div>
               <ul className="divide-y divide-hairline" aria-label={searching ? t('ledger.booksDesk.searchLabel') : placeLabel}>
                 {rows.map((book) => (
-                  <li key={book.id}>
-                    <BookRow book={book} asSent={asSent} showScope={searching} inFolder={listScope === 'folder'} current={book.id === lastOpenedId} draggable={!isMobile} onOpen={() => bookPage.open(String(book.id))} />
+                  <li key={book.id} className={selection.active ? 'grid grid-cols-[auto_minmax(0,1fr)]' : undefined}>
+                    <SelectRow selection={selection} id={book.id} label={book.ref_number} />
+                    <BookRow book={book} asSent={asSent} showScope={searching} inFolder={listScope === 'folder'} current={book.id === lastOpenedId} draggable={!isMobile && !selection.active} onOpen={() => selection.active ? selection.toggle(book.id) : bookPage.open(String(book.id))} />
                   </li>
                 ))}
               </ul>
@@ -604,6 +627,20 @@ function BookDossier({ book, loading, reader, isMobile, onBack, onToggleReader, 
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const [sendOpen, setSendOpen] = useState(false)
+  const messages = useUrlOverlay('post')
+  const qc = useQueryClient()
+  const restored = usePassiveRestore()
+  const recorded = useRef<number | null>(restored ? book.id : null)
+  useEffect(() => {
+    if (loading || !book.my_inbox || recorded.current === book.id) return
+    recorded.current = book.id
+    void postApi.source(book.id).then(() => {
+      void qc.invalidateQueries({ queryKey: ['book-post', 'list'] })
+      void qc.invalidateQueries({ queryKey: ['books', 'routing'] })
+      void qc.invalidateQueries({ queryKey: inboxSummaryKey })
+      void qc.invalidateQueries({ queryKey: ['notifications', 'counts'] })
+    }).catch(error => toast.error(apiErrorMessage(error)))
+  }, [book.id, book.my_inbox, loading, qc])
   const [pickedPaper, setPickedPaper] = useState<PaperKey | null>(null)
   const papers = useMemo(() => papersOf(book, { isScopedRole: false }), [book])
   const selectedPaper = pickedPaper && papers.some((paper) => paperKey(paper) === pickedPaper)
@@ -630,6 +667,7 @@ function BookDossier({ book, loading, reader, isMobile, onBack, onToggleReader, 
         {inboxActions.map((action) => <Button key={action.key} className="shrink-0" variant={action.key === 'done' ? 'default' : 'outline'} size="sm" disabled={action.pending} aria-busy={action.pending} onClick={action.onSelect}>{action.icon}{action.label}</Button>)}
         {book.can_send && <Button className="shrink-0" variant="outline" size="sm" disabled={loading} onClick={() => setSendOpen(true)}><Send className="h-4 w-4 rtl:-scale-x-100" aria-hidden />{t('ledger.booksDesk.forward')}</Button>}
         {reply.actions.map((action) => <Button key={action.key} className="shrink-0" variant="outline" size="sm" onClick={action.onSelect}>{action.icon}{action.label}</Button>)}
+        {book.access_scope === 'full' && <Button variant="outline" size="sm" disabled={loading} onClick={() => messages.open(`book:${book.id}`, { box: 'inbox', book: null, view: null })}><PenLine className="size-4" aria-hidden />{t('ledger.post.writeWithBook')}</Button>}
         <BookFolderMenu bookId={book.id} disabled={loading} />
         <div className="ms-auto flex shrink-0 items-center gap-1 ps-2">
           {!isMobile && <Button variant="ghost" size="sm" onClick={onToggleReader}>{reader ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}{t(reader ? 'ledger.booksDesk.collapse' : 'ledger.booksDesk.expand')}</Button>}
