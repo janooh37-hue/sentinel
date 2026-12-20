@@ -1,18 +1,17 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_serializer
+from pydantic import BaseModel
 
 from app.db.ld_files import FileAction
+from app.schemas._base import ORMBase
 
 
 class LedgerFileEventCreate(BaseModel):
     action: FileAction
 
 
-class LedgerFileEventRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class LedgerFileEventRead(ORMBase):
     user_id: int
     name: str
     name_ar: str | None
@@ -20,10 +19,6 @@ class LedgerFileEventRead(BaseModel):
     file_name: str
     action: FileAction
     at: datetime
-
-    @field_serializer("at", when_used="json")
-    def serialize_at(self, value: datetime) -> str:
-        return value.replace(tzinfo=UTC).isoformat()
 
 
 class ArchiveMember(BaseModel):

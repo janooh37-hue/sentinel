@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from app.schemas._base import ORMBase
+
 OrgName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 OrgUserId = Annotated[int, Field(gt=0)]
 OrgLevel = Literal["employee", "supervisor", "head", "project", "director"]
@@ -152,7 +154,7 @@ class OrgRoutePreview(BaseModel):
     reviewer_ids: list[int | None]
 
 
-class OrgAuditEvent(BaseModel):
+class OrgAuditEvent(ORMBase):
     id: int
     actor: str | None
     action: str

@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from app.db.ld_tasks import TaskState
+from app.schemas._base import ORMBase
 from app.schemas.book_post import PostPerson
 
 TaskAction = Literal["claim", "assign", "start", "complete", "archive", "restore", "reopen"]
@@ -17,7 +18,7 @@ PositiveId = Annotated[int, Field(gt=0)]
 Department = Annotated[str, Field(min_length=1, max_length=128)]
 
 
-class LedgerDepartmentWork(BaseModel):
+class LedgerDepartmentWork(ORMBase):
     department: str
     state: TaskState
     revision: int
