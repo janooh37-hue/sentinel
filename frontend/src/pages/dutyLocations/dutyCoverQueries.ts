@@ -83,7 +83,8 @@ function useScopedCoverRead<T>(
     isLoading: active && !result.isFetchedAfterMount && !result.isError,
     isFetching: result.isFetching,
     isError: unavailable || result.isError || (verified && result.failureCount > 0),
-    refetch: result.refetch,
+    // Join a pending automatic retry instead of resetting its failure state.
+    refetch: () => result.refetch({ cancelRefetch: false }),
   }
   return { query, data: verified ? result.data : undefined, unavailable }
 }

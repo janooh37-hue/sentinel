@@ -440,10 +440,17 @@ describe('DutyCoverManagement permissions and workflows', () => {
     const save = () => screen.getByRole('button', { name: 'Extend cover' })
     expect(save()).toBeEnabled()
     const retry = deferredResponse()
-    fetchApi.mockResolvedValueOnce(new Response(null, { status: 503 })).mockReturnValueOnce(retry.promise)
+    const serve = fetchApi.getMockImplementation()!
+    const pendingRetry = vi.fn(() => retry.promise)
+    fetchApi.mockResolvedValueOnce(new Response(null, { status: 503 })).mockImplementation(pendingRetry)
     const refresh = client.refetchQueries({ queryKey: ['duty-covers', 'rows'] })
-    await waitFor(() => expect(save()).toBeDisabled())
+    await waitFor(() => expect(pendingRetry).toHaveBeenCalledOnce())
+    expect(save()).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(save()).toBeDisabled()
+    expect(pendingRetry).toHaveBeenCalledOnce()
     expect(input()).toHaveValue('2026-12-16')
+    fetchApi.mockImplementation(serve)
     await act(async () => {
       retry.resolve(new Response(null, { status: 503 }))
       await refresh
