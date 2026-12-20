@@ -114,8 +114,8 @@ def employee_attendance_reader_scope(db: Session, user: User, employee_id: str) 
 
     Two separate doors: ``workforce.self.view`` opens only the caller's own linked
     employee record, while a roster reader needs both ``workforce.people.view``
-    and ``workforce.attendance.review``. Callers still pass the returned scope
-    through ``employee_in_scope``.
+    and ``workforce.attendance.review``. Callers must also enforce the returned
+    scope against the employee's home or covered attendance cases.
     """
     linked = (user.employee_id or "").strip()
     own = bool(linked) and linked == employee_id

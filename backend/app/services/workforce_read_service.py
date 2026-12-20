@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_left, bisect_right
+from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -1741,53 +1742,47 @@ def list_attendance_punches(
 MAX_ATTENDANCE_RANGE_DAYS = 92
 
 
-def employee_attendance_range(
-    db: Session,
-    *,
-    scope: WorkforceScope,
-    employee_id: str,
-    from_date: date,
-    to_date: date,
-) -> dict[str, Any]:
-    """One employee's attendance days, each with its own punch list."""
+def _attendance_employee(
+    db: Session, scope: WorkforceScope, employee_id: str
+) -> tuple[Employee, bool]:
     employee = _employee_row(db, employee_id)
     if employee is None:
         raise NotFoundError("WORKFORCE_EMPLOYEE_NOT_FOUND", "Employee was not found.")
-    home_access = cover_schedule.path_in_scope(
+    return employee, cover_schedule.path_in_scope(
         scope, employee_id, (employee.department, employee.duty_unit, employee.duty_post)
     )
-    if to_date < from_date:
-        raise ValidationFailedError(
-            "ATTENDANCE_RANGE_INVALID", "The attendance window ends before it starts."
-        )
-    if (to_date - from_date).days + 1 > MAX_ATTENDANCE_RANGE_DAYS:
-        raise ValidationFailedError(
-            "ATTENDANCE_RANGE_TOO_WIDE",
-            f"The attendance window may not exceed {MAX_ATTENDANCE_RANGE_DAYS} days.",
-        )
 
-    all_rows = list(
-        attendance_roster_rows(
-            db,
-            select(AttendanceCase)
-            .where(
-                AttendanceCase.employee_id == employee_id,
-                AttendanceCase.cover_suppressed.is_(False),
-                AttendanceCase.operational_date.between(from_date, to_date),
-            )
-            .order_by(AttendanceCase.operational_date, AttendanceCase.scheduled_start_at),
+
+def _attendance_window(
+    db: Session,
+    scope: WorkforceScope,
+    employee_id: str,
+    home_access: bool,
+    from_date: date,
+    to_date: date,
+) -> tuple[list[AttendanceCase], dict[int, AttendanceDuty], Sequence[DutyCover]]:
+    rows = attendance_roster_rows(
+        db,
+        select(AttendanceCase)
+        .where(
+            AttendanceCase.employee_id == employee_id,
+            AttendanceCase.cover_suppressed.is_(False),
+            AttendanceCase.operational_date.between(from_date, to_date),
         )
+        .order_by(AttendanceCase.operational_date, AttendanceCase.scheduled_start_at),
     )
     covers = cover_schedule.covers_between(
         db,
         employee_id=employee_id,
         starts_at=cover_schedule.day_start(from_date),
-        ends_at=cover_schedule.day_start(to_date + timedelta(days=2)),
+        ends_at=cover_schedule.day_start(to_date + timedelta(days=2))
+        if (date.max - to_date).days >= 2
+        else None,
         mode="partial",
     ).get(employee_id, ())
     cases: list[AttendanceCase] = []
     duties: dict[int, AttendanceDuty] = {}
-    for case, duty in all_rows:
+    for case, duty in rows:
         base_path = _cover_base_path(case, duty)
         if (
             not (home_access or cover_schedule.affected_case(case, covers))
@@ -1800,6 +1795,52 @@ def employee_attendance_range(
         raise AppError(
             "FORBIDDEN", "The employee is outside the assigned workforce scope.", http_status=403
         )
+    return cases, duties, covers
+
+
+def employee_for_attendance_print(
+    db: Session, *, scope: WorkforceScope, employee_id: str, from_date: date | None, to_date: date
+) -> Employee:
+    """The print setup reads a calendar month at a time. Require access to every requested chunk."""
+    employee, home_access = _attendance_employee(db, scope, employee_id)
+    if home_access:
+        return employee
+    if from_date is None:
+        raise AppError(
+            "FORBIDDEN", "A receiving post needs a bounded attendance period.", http_status=403
+        )
+    start = from_date
+    while start <= to_date:
+        end = min(to_date, start.replace(day=monthrange(start.year, start.month)[1]))
+        _attendance_window(db, scope, employee_id, home_access, start, end)
+        if end == to_date:
+            break
+        start = end + timedelta(days=1)
+    return employee
+
+
+def employee_attendance_range(
+    db: Session,
+    *,
+    scope: WorkforceScope,
+    employee_id: str,
+    from_date: date,
+    to_date: date,
+) -> dict[str, Any]:
+    """One employee's attendance days, each with its own punch list."""
+    _, home_access = _attendance_employee(db, scope, employee_id)
+    if to_date < from_date:
+        raise ValidationFailedError(
+            "ATTENDANCE_RANGE_INVALID", "The attendance window ends before it starts."
+        )
+    if (to_date - from_date).days + 1 > MAX_ATTENDANCE_RANGE_DAYS:
+        raise ValidationFailedError(
+            "ATTENDANCE_RANGE_TOO_WIDE",
+            f"The attendance window may not exceed {MAX_ATTENDANCE_RANGE_DAYS} days.",
+        )
+    cases, duties, covers = _attendance_window(
+        db, scope, employee_id, home_access, from_date, to_date
+    )
     latest = _latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     effective_by_case = {
