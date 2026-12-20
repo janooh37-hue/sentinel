@@ -3,7 +3,15 @@ from sqlalchemy import select, text
 
 from app.api.errors import ConflictError, ValidationFailedError
 from app.db.ld_flow import LedgerFlow
-from app.db.models import BookPost, BookRecipient, BookVersion, Employee, PostDelivery, PostView
+from app.db.models import (
+    BookPost,
+    BookRecipient,
+    BookVersion,
+    Employee,
+    PostBook,
+    PostDelivery,
+    PostView,
+)
 from app.schemas.book_post import PostDraft, PostPermit, PostSend
 from app.schemas.ld_flow import PostFlowAction
 from app.schemas.ld_folders import FolderCondition, FolderRuleWrite
@@ -84,8 +92,9 @@ def test_returned_record_requires_renewed_review_of_the_current_version(
     book_post_service.save(db, sender, draft, post.id)
     db.commit()
     assert not flow.permits
-    with pytest.raises(ConflictError):
+    with pytest.raises(ConflictError) as stale:
         book_post_service.send(db, sender, post, PostSend(revision=post.revision, permits=[permit]))
+    assert stale.value.code == "POST_PERMIT_INVALID"
     db.rollback()
     renewed = permit.model_copy(update={"version_id": newer.id})
     book_post_service.send(db, sender, post, PostSend(revision=post.revision, permits=[renewed]))
@@ -137,6 +146,25 @@ def test_directed_record_grant_is_not_a_general_forward_permission(confidentiali
         db, reviewer, first.id, PostFlowAction(action="approve", revision=first.revision)
     )
     db.commit()
+    current = BookVersion(
+        book_id=book.id,
+        version_no=2,
+        template_id=version.template_id,
+        fields={},
+        status="none",
+        created_by_user_id=sender.id,
+    )
+    db.add(current)
+    db.commit()
+    permit = permit.model_copy(update={"version_id": current.id})
+
+    def pin(message: BookPost):
+        return db.scalars(
+            select(PostBook.version_id).where(
+                PostBook.post_id == message.id, PostBook.book_id == book.id
+            )
+        ).one()
+
     api.as_user("C")
     ordinary = book_post_service.save(
         db,
@@ -148,10 +176,11 @@ def test_directed_record_grant_is_not_a_general_forward_permission(confidentiali
             subject="Forward",
             body_html="Ordinary correspondence",
             recipient_ids=[final.id],
-            book_ids=[],
+            book_ids=[book.id],
             level="directed",
         ),
     )
+    assert pin(ordinary) == version.id
     with pytest.raises(ValidationFailedError) as denied:
         book_post_service.send(
             db, recipient, ordinary, PostSend(revision=ordinary.revision, permits=[])
@@ -159,6 +188,8 @@ def test_directed_record_grant_is_not_a_general_forward_permission(confidentiali
     assert denied.value.code == "POST_AUDIENCE_CHANGED"
     db.rollback()
     second = route("C2")
+    assert pin(first) == version.id
+    assert pin(second) == current.id
     assert second.parent_id == first.id
     assert db.get_one(LedgerFlow, second.id).forward_depends_on_delivery
     api.as_user("C2")
