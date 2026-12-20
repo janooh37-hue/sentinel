@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.db.ld_copies import CopyReviewAction
+from app.schemas._base import ORMBase
 from app.schemas.book_post import PostPerson
 
 CopyPublishBlocker = Literal["record_changed", "record_pending", "word_session"]
@@ -18,14 +19,14 @@ class LedgerCopySource(BaseModel):
     ref: str
 
 
-class LedgerCopyVersionRead(BaseModel):
+class LedgerCopyVersionRead(ORMBase):
     number: int
     size: int
     editor: PostPerson
     created_at: datetime
 
 
-class LedgerCopyReviewRead(BaseModel):
+class LedgerCopyReviewRead(ORMBase):
     action: CopyReviewAction
     actor: PostPerson
     copy_revision: int

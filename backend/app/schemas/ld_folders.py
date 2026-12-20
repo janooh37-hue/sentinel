@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, PositiveInt, StringConstraints, model_validator
 
+from app.schemas._base import ORMBase
 from app.schemas.book import BookFolderCreate, BookFolderUpdate
 
 FolderKind = Literal["record", "post"]
@@ -147,7 +148,7 @@ class FolderRuleWrite(BookFolderUpdate):
     folder_ids: list[PositiveInt] = Field(min_length=1, max_length=20)
 
 
-class FolderRuleRead(FolderRuleWrite):
+class FolderRuleRead(FolderRuleWrite, ORMBase):
     id: int
     folder_ids: list[PositiveInt] = Field(max_length=20)
     can_edit: bool
@@ -175,6 +176,6 @@ class FolderRuleApplied(BaseModel):
     added: int
 
 
-class FolderNoticeReceipt(BaseModel):
+class FolderNoticeReceipt(ORMBase):
     id: PositiveInt
     invalidated_at: datetime

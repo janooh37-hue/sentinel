@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas._base import ORMBase
 from app.schemas.book_post import PostFile, PostPerson
 
 PositiveId = Annotated[int, Field(gt=0)]
@@ -29,7 +30,7 @@ class ChatUnread(BaseModel):
     count: int
 
 
-class ChatRow(BaseModel):
+class ChatRow(ORMBase):
     id: int
     reference: str
     peer: ChatPerson
@@ -65,7 +66,7 @@ class ChatRecordList(BaseModel):
     next_offset: int | None
 
 
-class ChatMessage(BaseModel):
+class ChatMessage(ORMBase):
     id: int
     sequence: int
     sender: PostPerson
@@ -113,7 +114,7 @@ class ChatFileEventWrite(BaseModel):
     action: ChatFileAction
 
 
-class ChatFileEvent(BaseModel):
+class ChatFileEvent(ORMBase):
     actor: PostPerson
     action: ChatFileAction
     at: datetime
@@ -124,7 +125,7 @@ class ChatFileEvents(BaseModel):
     next_offset: int | None
 
 
-class ChatOversightRow(BaseModel):
+class ChatOversightRow(ORMBase):
     id: int
     reference: str
     sender: ChatPerson
@@ -151,7 +152,7 @@ class ChatOversightTranscript(BaseModel):
 OversightAction = Literal["conversation", "record", "preview", "download"]
 
 
-class ChatAuditRow(BaseModel):
+class ChatAuditRow(ORMBase):
     id: int
     actor: str | None
     reference: str

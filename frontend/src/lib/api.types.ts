@@ -19825,7 +19825,10 @@ export interface components {
             /** File Name */
             file_name: string;
             action: components["schemas"]["FileAction"];
-            /** At */
+            /**
+             * At
+             * Format: date-time
+             */
             at: string;
         };
         /**
