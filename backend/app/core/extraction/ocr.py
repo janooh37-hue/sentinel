@@ -6,7 +6,7 @@ import os
 import shutil
 import threading
 from collections.abc import Generator
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 
 from PIL import Image, UnidentifiedImageError
@@ -86,7 +86,8 @@ def _prepare(image: Image.Image) -> Image.Image:
     return image
 
 
-def extract_text(image: Image.Image) -> OcrResult:
+@contextmanager
+def _prepared_ocr_image(image: Image.Image) -> Generator[Image.Image, None, None]:
     cmd = _resolve_tesseract_cmd()
     if cmd is None:
         raise OcrUnavailableError(
@@ -100,11 +101,7 @@ def extract_text(image: Image.Image) -> OcrResult:
 
     img = _prepare(image)
     try:
-        text = pytesseract.image_to_string(img, lang=_LANGS, config=_PSM)
-        # mean word confidence from the data frame, normalised 0..1
-        data = pytesseract.image_to_data(
-            img, lang=_LANGS, config=_PSM, output_type=pytesseract.Output.DICT
-        )
+        yield img
     except pytesseract.TesseractError as exc:
         # Binary is present but the run failed — almost always a missing
         # language pack (we request "ara+eng"). Surface it as "unavailable" so
@@ -117,6 +114,26 @@ def extract_text(image: Image.Image) -> OcrResult:
     finally:
         if img is not image:
             img.close()
+
+
+def extract_text_only(image: Image.Image) -> str:
+    """Read text without a second Tesseract run for word confidence."""
+    with _prepared_ocr_image(image) as img:
+        import pytesseract
+
+        text: str = pytesseract.image_to_string(img, lang=_LANGS, config=_PSM)
+        return text
+
+
+def extract_text(image: Image.Image) -> OcrResult:
+    with _prepared_ocr_image(image) as img:
+        import pytesseract
+
+        text = pytesseract.image_to_string(img, lang=_LANGS, config=_PSM)
+        # Mean word confidence from Tesseract's TSV, normalized to 0..1.
+        data = pytesseract.image_to_data(
+            img, lang=_LANGS, config=_PSM, output_type=pytesseract.Output.DICT
+        )
     confs = [int(c) for c in data.get("conf", []) if str(c).lstrip("-").isdigit() and int(c) >= 0]
     confidence = (sum(confs) / len(confs) / 100.0) if confs else 0.0
     return OcrResult(text=text, confidence=confidence)
@@ -197,7 +214,7 @@ def text_from_pdf(pdf_bytes: bytes) -> str:
     texts: list[str] = []
     for image in pdf_to_images(pdf_bytes):
         try:
-            texts.append(extract_text(image).text)
+            texts.append(extract_text_only(image))
         finally:
             image.close()
     return "\n".join(texts)
@@ -210,7 +227,8 @@ def ocr_bytes_to_text(raw: bytes) -> str:
     """
     if raw.startswith(b"%PDF"):
         return text_from_pdf(raw)
-    return extract_text(load_image(raw)).text
+    with closing(load_image(raw)) as image:
+        return extract_text_only(image)
 
 
 @dataclass(frozen=True, slots=True)

@@ -1075,17 +1075,11 @@ def _ocr_text(data: bytes) -> str | None:
     try:
         from app.core.extraction.ocr import (  # local import: OCR libs are optional
             OCR_GATE,
-            extract_text,
-            load_image,
-            text_from_pdf,
+            ocr_bytes_to_text,
         )
-    except Exception:
-        return None
-    try:
+
         with OCR_GATE:
-            if data[:4] == b"%PDF":
-                return text_from_pdf(data)
-            return extract_text(load_image(data)).text
+            return ocr_bytes_to_text(data)
     except Exception:
         return None
 

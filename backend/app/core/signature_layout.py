@@ -29,8 +29,9 @@ import io
 import re
 import tempfile
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import Any, Literal
 
@@ -56,21 +57,22 @@ MIN_SIGNATURE_WIDTH_PT = 10 * 72 / 25.4
 # the transparent spacer left at a previously-inline signature's original
 # rect overlaps a nudged/resized signature, so a rendered sample at the
 # spacer's center shows the probe colour through it and would misreport
-# the original position (see `_find_probe`). Probes are floating
+# the original position (see `_find_probes`). Probes are floating
 # (`wrapNone`), so their physical size never perturbs layout/pagination —
 # only ONE run (the moved drawing's own, when it was inline) ever occupies
 # real flow space; see `write_signature_position`.
 _PROBE_SIZE_PT = 6.0
 _MATCH_TOLERANCE = 10
 _MAX_ANCHOR_CANDIDATES = 64
-# Grid step guarantees any two distinct probe indices differ by this much in
-# at least one channel — far above `_MATCH_TOLERANCE`, so up to 8**3 = 512
-# simultaneously-probed drawings/anchors never read back ambiguously.
-_PROBE_GRID_BASE = 16
+# Channels sit at their grid cell centers. The cell width is more than twice
+# the tolerance, so an observed color can match at most one of the 8**3 probes.
 _PROBE_GRID_STEP = 32
+_PROBE_GRID_BASE = _PROBE_GRID_STEP // 2
+_ProbeColor = tuple[int, int, int]
+_ProbeLocation = tuple[int, tuple[float, float, float, float]]
 
 
-# Bump when the measurement algorithm or serialized layout meaning changes.
+# Bump when measurement results or serialized layout meaning change.
 SIGNATURE_LAYOUT_SCHEMA_VERSION = 1
 SignatureRole = Literal["manager", "branch_manager", "employee", "submitter"]
 
@@ -285,7 +287,7 @@ class SignatureLayout:
     drawings: dict[str, SignatureGeometry]
 
 
-def _distinct_rgb(index: int) -> tuple[int, int, int]:
+def _distinct_rgb(index: int) -> _ProbeColor:
     """A probe color for *index*, guaranteed >= `_PROBE_GRID_STEP` from
     every other index's color in at least one channel (up to 8**3 = 512
     simultaneously live indices)."""
@@ -299,7 +301,7 @@ def _distinct_rgb(index: int) -> tuple[int, int, int]:
     )
 
 
-def _probe_png_bytes(rgb: tuple[int, int, int]) -> bytes:
+def _probe_png_bytes(rgb: _ProbeColor) -> bytes:
     """A small OPAQUE solid-color PNG — deliberately NOT run through
     `signature_render.prepare_signature` (that pipeline recolors pixels by
     ink-coverage for real scanned signatures and would destroy a probe's
@@ -369,40 +371,62 @@ def _embed_raw_probe(paragraph: Any, probe_bytes: bytes, *, width_pt: float) -> 
     return run._element.find(qn("w:drawing"))
 
 
-def _find_probe(
-    document: Any, rgb: tuple[int, int, int]
-) -> tuple[int, tuple[float, float, float, float]] | None:
-    """Locate the placed image whose EMBEDDED pixels match *rgb*. Returns
-    ``(0-based page index, bbox)`` or None.
+def _find_probes(
+    document: Any, colors: Iterable[_ProbeColor]
+) -> tuple[dict[_ProbeColor, _ProbeLocation], dict[int, tuple[float, float]]]:
+    """Return the first PDF placement of each requested probe and the size of its page.
 
-    Matching decodes each placed image's own data (its center pixel), not a
-    render of the page: a rendered sample at an image's bbox center shows
-    whatever is visible there, and the transparent spacer a previously-inline
-    signature leaves at its original rect lets an overlapping probe (a nudged
-    or resized-in-place signature) show through — so the spacer would match
-    first and report the ORIGINAL geometry. Images with a soft mask (the
-    transparent spacer, the signature-free placeholder) are skipped outright;
-    probes are always opaque."""
+    Match the embedded image's center pixel, not the rendered page, where
+    a probe can show through a transparent spacer and appear to be located
+    at the spacer's original position. Skip soft masks: probes are opaque.
+    """
     import pymupdf
 
+    remaining = set(colors)
+    found: dict[_ProbeColor, _ProbeLocation] = {}
+    page_dims: dict[int, tuple[float, float]] = {}
+    if not remaining:
+        return found, page_dims
+
+    seen_xrefs: set[int] = set()
     for page_index in range(document.page_count):
         page = document[page_index]
         for info in page.get_image_info(xrefs=True):
             xref = info.get("xref", 0)
-            rect = pymupdf.Rect(info["bbox"])
-            if xref <= 0 or rect.is_empty:
+            if xref <= 0 or xref in seen_xrefs:
                 continue
+            rect = pymupdf.Rect(info["bbox"])
+            if rect.is_empty:
+                continue
+            # The pixels and mask belong to the xref, not the placement. A
+            # later placement can neither match a new color nor be the first hit.
+            seen_xrefs.add(xref)
             if document.xref_get_key(xref, "SMask")[0] != "null":
-                continue  # transparent: never a probe
+                continue
             pix = pymupdf.Pixmap(document, xref)
             if pix.n - pix.alpha != 3:
                 pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
             if pix.width == 0 or pix.height == 0:
                 continue
             sample = pix.pixel(pix.width // 2, pix.height // 2)[:3]
-            if all(abs(a - b) <= _MATCH_TOLERANCE for a, b in zip(sample, rgb, strict=True)):
-                return page_index, (rect.x0, rect.y0, rect.x1, rect.y1)
-    return None
+            r, g, b = sample
+            rgb = (
+                r // _PROBE_GRID_STEP * _PROBE_GRID_STEP + _PROBE_GRID_BASE,
+                g // _PROBE_GRID_STEP * _PROBE_GRID_STEP + _PROBE_GRID_BASE,
+                b // _PROBE_GRID_STEP * _PROBE_GRID_STEP + _PROBE_GRID_BASE,
+            )
+            if rgb not in remaining or not all(
+                abs(a - b) <= _MATCH_TOLERANCE for a, b in zip(sample, rgb, strict=True)
+            ):
+                continue
+            if page_index not in page_dims:
+                bound = page.bound()
+                page_dims[page_index] = bound.width, bound.height
+            found[rgb] = page_index, (rect.x0, rect.y0, rect.x1, rect.y1)
+            remaining.remove(rgb)
+            if not remaining:
+                return found, page_dims
+    return found, page_dims
 
 
 def measure_signature_layout(
@@ -419,7 +443,7 @@ def measure_signature_layout(
     swapped to a distinct opaque probe color (new relationship per
     occurrence — the shared media part is never touched, so repeated
     identical-byte signatures stay disambiguated), and a bounded, evenly
-    sampled set of body/table paragraphs each get a floating, non-wrapping,
+    sampled set of body paragraphs outside tables get a floating, non-wrapping,
     distinctly colored probe (`_convert_inline_drawing_to_anchor` — zero
     layout-height, never perturbs pagination). *converter* is called
     exactly once, directly (never recursively resubmitted to whatever
@@ -454,7 +478,7 @@ def measure_signature_layout(
             docpr_by_id[parsed[1]] = docpr
 
     probe_index = 0
-    sig_probe_rgb: dict[str, tuple[int, int, int]] = {}
+    sig_probe_rgb: dict[str, _ProbeColor] = {}
     for drawing in drawings:
         docpr = docpr_by_id.get(drawing.signature_id)
         if docpr is None:
@@ -485,7 +509,7 @@ def measure_signature_layout(
     else:
         candidate_indices = eligible_indices
 
-    anchor_probe_rgb: dict[int, tuple[int, int, int]] = {}
+    anchor_probe_rgb: dict[int, _ProbeColor] = {}
     for full_index in candidate_indices:
         rgb = _distinct_rgb(probe_index)
         probe_index += 1
@@ -502,51 +526,46 @@ def measure_signature_layout(
         if pdf_path is None or not pdf_path.exists():
             raise SignatureRenderFailedError(f"Word conversion failed while measuring {docx_path}")
 
-        pdf = pymupdf.open(str(pdf_path))
-        try:
-            page_dims = {
-                i: (pdf[i].bound().width, pdf[i].bound().height) for i in range(pdf.page_count)
-            }
+        with pymupdf.open(str(pdf_path)) as pdf:
+            placements, page_dims = _find_probes(
+                pdf, chain(sig_probe_rgb.values(), anchor_probe_rgb.values())
+            )
 
-            page_infos: list[SignaturePageInfo] = []
-            seen_pages: set[int] = set()
-            for full_index in candidate_indices:
-                located = _find_probe(pdf, anchor_probe_rgb[full_index])
-                if located is None:
-                    continue
-                page_index, _bbox = located
-                if page_index in seen_pages:
-                    continue
-                seen_pages.add(page_index)
-                width_pt, height_pt = page_dims[page_index]
-                page_infos.append(
-                    SignaturePageInfo(
-                        page=page_index + 1,
-                        width_pt=width_pt,
-                        height_pt=height_pt,
-                        anchor_paragraph_index=full_index,
-                    )
-                )
+    page_infos: list[SignaturePageInfo] = []
+    seen_pages: set[int] = set()
+    # Pick the first eligible paragraph in DOCX order, not PDF image order.
+    for full_index, rgb in anchor_probe_rgb.items():
+        located = placements.get(rgb)
+        if located is None:
+            continue
+        page_index, _bbox = located
+        if page_index in seen_pages:
+            continue
+        seen_pages.add(page_index)
+        width_pt, height_pt = page_dims[page_index]
+        page_infos.append(
+            SignaturePageInfo(
+                page=page_index + 1,
+                width_pt=width_pt,
+                height_pt=height_pt,
+                anchor_paragraph_index=full_index,
+            )
+        )
 
-            geometries: dict[str, SignatureGeometry] = {}
-            for drawing in drawings:
-                probe_rgb = sig_probe_rgb.get(drawing.signature_id)
-                if probe_rgb is None:
-                    continue
-                located = _find_probe(pdf, probe_rgb)
-                if located is None:
-                    continue
-                page_index, (x0, y0, x1, y1) = located
-                width_pt, height_pt = page_dims[page_index]
-                geometries[drawing.signature_id] = SignatureGeometry(
-                    page=page_index + 1,
-                    x=x0 / width_pt if width_pt else 0.0,
-                    y=y0 / height_pt if height_pt else 0.0,
-                    width_pt=x1 - x0,
-                    height_pt=y1 - y0,
-                )
-        finally:
-            pdf.close()
+    geometries: dict[str, SignatureGeometry] = {}
+    for signature_id, rgb in sig_probe_rgb.items():
+        located = placements.get(rgb)
+        if located is None:
+            continue
+        page_index, (x0, y0, x1, y1) = located
+        width_pt, height_pt = page_dims[page_index]
+        geometries[signature_id] = SignatureGeometry(
+            page=page_index + 1,
+            x=x0 / width_pt if width_pt else 0.0,
+            y=y0 / height_pt if height_pt else 0.0,
+            width_pt=x1 - x0,
+            height_pt=y1 - y0,
+        )
 
     return SignatureLayout(
         source_sha256=source_sha256,

@@ -11,4 +11,10 @@ describe('pollInterval', () => {
     expect(pollInterval('unreachable')).toBe(60_000)
     expect(pollInterval(undefined)).toBe(60_000)
   })
+  it('revisits a stale response without waiting a full header polling interval', () => {
+    const delay = pollInterval('connected', true)
+    expect(delay).toBeGreaterThan(0)
+    expect(delay).toBeLessThan(10_000)
+    expect(pollInterval('disabled', true)).toBe(false)
+  })
 })

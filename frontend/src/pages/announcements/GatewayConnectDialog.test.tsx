@@ -17,11 +17,11 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('../../lib/api', () => ({
   api: {
     gatewayQr: vi.fn().mockResolvedValue({ qr: 'data:image/png;base64,AAAA' }),
-    gatewayStatus: vi.fn().mockResolvedValue({ state: 'disconnected' }),
   },
+  request: vi.fn(),
 }))
 
-import { api } from '../../lib/api'
+import { api, request } from '../../lib/api'
 import { GatewayConnectDialog } from './GatewayConnectDialog'
 
 const PROD_STALE_TIME = 60_000
@@ -61,7 +61,7 @@ async function flushMicrotasks(): Promise<void> {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.gatewayQr).mockResolvedValue({ qr: 'data:image/png;base64,AAAA' })
-  vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disconnected' })
+  vi.mocked(request).mockResolvedValue({ state: 'disconnected' })
 })
 
 afterEach(() => {
@@ -172,7 +172,7 @@ describe('GatewayConnectDialog', () => {
     'shows unavailable feedback and slows QR polling when gateway is %s',
     async (state, expectedKey) => {
       vi.useFakeTimers()
-      vi.mocked(api.gatewayStatus).mockResolvedValue({ state })
+      vi.mocked(request).mockResolvedValue({ state })
       vi.mocked(api.gatewayQr).mockResolvedValue({ qr: null })
 
       renderDialog()
@@ -189,8 +189,8 @@ describe('GatewayConnectDialog', () => {
     },
   )
 
-  it('displays a fresh QR even while the cached status still says unreachable', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'unreachable' })
+  it('displays a fresh QR even while the last status check says unreachable', async () => {
+    vi.mocked(request).mockResolvedValue({ state: 'unreachable' })
     renderDialog()
     expect(await screen.findByRole('img', { name: /qr/i })).toHaveAttribute('src', 'data:image/png;base64,AAAA')
   })
@@ -269,30 +269,41 @@ describe('GatewayConnectDialog', () => {
       await vi.advanceTimersByTimeAsync(10_000)
     })
     expect(api.gatewayQr).not.toHaveBeenCalled()
-    expect(api.gatewayStatus).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
 
     rerenderDialog(true)
     await flushMicrotasks()
     expect(api.gatewayQr).toHaveBeenCalledTimes(1)
-    expect(api.gatewayStatus).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(1)
 
     rerenderDialog(false)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(25_000)
     })
     expect(api.gatewayQr).toHaveBeenCalledTimes(1)
-    expect(api.gatewayStatus).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
-  it('shows connected state, invalidates queries, and auto-closes after 1.2s', async () => {
+  it('ignores a cached connection and closes only after a live poll detects pairing', async () => {
     vi.useFakeTimers()
     const onOpenChange = vi.fn()
-    const qc = makeQueryClient()
+    const qc = makeQueryClient(PROD_STALE_TIME)
+    qc.setQueryData(['gateway-status'], { state: 'connected' })
     const invalidateSpy = vi.spyOn(qc, 'invalidateQueries')
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected' })
+    vi.mocked(request)
+      .mockResolvedValueOnce({ state: 'disconnected' })
+      .mockResolvedValue({ state: 'connected' })
 
     renderDialog(true, { qc, onOpenChange })
     await flushMicrotasks()
+
+    expect(screen.getByRole('img', { name: /qr/i })).toBeInTheDocument()
+    expect(screen.queryByText('sendToGroup.qr.connected')).not.toBeInTheDocument()
+
+    await act(async () => {
+      // Advance through the status poll and React Query's notification tick.
+      await vi.advanceTimersByTimeAsync(3_001)
+    })
 
     expect(screen.getByText('sendToGroup.qr.connected')).toBeInTheDocument()
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['announce-groups'] })

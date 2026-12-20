@@ -55,6 +55,24 @@ describe('GatewayIndicator', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('shows the actual check age when a stale status response just arrived', () => {
+    const now = new Date('2026-12-14T08:00:00Z').getTime()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      mockState('connected', {
+        data: { state: 'connected', checked_at: '2026-12-14T07:59:00Z', stale: true },
+        dataUpdatedAt: now,
+      })
+      renderIt()
+      expect(screen.getByRole('button', { name: /whatsapp/i })).toHaveAttribute(
+        'title',
+        expect.stringContaining('checked 60s ago'),
+      )
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('marks disconnected vs unreachable distinctly (no collapse)', () => {
     mockState('disconnected')
     const { rerender } = renderIt()

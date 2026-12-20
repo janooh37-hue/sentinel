@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -22,6 +22,7 @@ from app.services.attendance_provider import ProviderPage, ProviderPerson, Provi
 from app.services.attendance_sync_service import (
     MAX_PUNCH_WINDOW,
     ProviderContractDriftError,
+    ProviderSyncFailedError,
     sync_people,
     sync_punches,
 )
@@ -284,14 +285,18 @@ def test_punch_sync_reuses_frozen_window_and_idempotently_replays_pages(db_sessi
     )
     db_session.commit()
     first = _punch(event_id="event-1")
-    second = _punch(event_id="event-2", occurred_at=WINDOW_START + timedelta(hours=1))
+    second = _punch(
+        event_id="event-2",
+        external_person_id="punch-before-people",
+        occurred_at=WINDOW_START + timedelta(hours=1),
+    )
     provider = _ScriptedAttendanceProvider(
         punch_pages={
             None: ProviderPage(
                 items=[first], next_cursor="page-2", exhausted=False, fresh_through=None
             ),
             "page-2": ProviderPage(
-                items=[first, second],
+                items=[first, second, replace(second, direction=" In ")],
                 next_cursor=None,
                 exhausted=True,
                 fresh_through=WINDOW_END,
@@ -299,21 +304,35 @@ def test_punch_sync_reuses_frozen_window_and_idempotently_replays_pages(db_sessi
         }
     )
 
-    sync_punches(db_session, provider=provider, now=NOW, backfill_start=WINDOW_START)
-    sync_punches(db_session, provider=provider, now=LATER, backfill_start=WINDOW_START)
+    assert sync_punches(db_session, provider=provider, now=NOW, backfill_start=WINDOW_START) == 1
+    assert sync_punches(db_session, provider=provider, now=LATER, backfill_start=WINDOW_START) == 1
 
     assert provider.punch_calls == [
         (None, WINDOW_START, WINDOW_END),
         ("page-2", WINDOW_START, WINDOW_END),
     ]
-    assert db_session.scalar(select(func.count()).select_from(AttendancePunch)) == 2
+    rows = db_session.execute(
+        select(
+            AttendancePunch.external_event_id,
+            AttendanceProviderPerson.external_person_id,
+            AttendanceProviderPerson.last_seen_at,
+        )
+        .join(AttendanceProviderPerson)
+        .order_by(AttendancePunch.external_event_id)
+    )
+    assert [
+        (event_id, person_id, _as_utc(last_seen_at)) for event_id, person_id, last_seen_at in rows
+    ] == [("event-1", "bio-1", NOW), ("event-2", "punch-before-people", LATER)]
     state = _state(db_session, "punches")
     assert state.cursor is None
     assert state.window_since is None and state.window_until is None
     assert _as_utc(state.fresh_through) == WINDOW_END
 
 
-def test_hash_drift_rolls_back_the_entire_page_and_preserves_cursor(db_session):
+@pytest.mark.parametrize("conflict_in_same_page", [False, True])
+def test_hash_drift_rolls_back_the_entire_page_and_preserves_cursor(
+    db_session, conflict_in_same_page
+):
     _provider_person(db_session)
     db_session.add(
         AttendanceSyncState(
@@ -326,19 +345,26 @@ def test_hash_drift_rolls_back_the_entire_page_and_preserves_cursor(db_session):
         )
     )
     db_session.commit()
+    original_event = _punch(event_id="immutable-event", device_name="original-device")
+    new_event = _punch(
+        event_id="new-event",
+        external_person_id="not-yet-mirrored",
+        occurred_at=WINDOW_START + timedelta(hours=1),
+        device_name="would-be-imported",
+    )
+    conflicting_event = replace(
+        new_event if conflict_in_same_page else original_event, device_name="changed-device"
+    )
     provider = _ScriptedAttendanceProvider(
         punch_pages={
             None: ProviderPage(
-                items=[_punch(event_id="immutable-event", device_name="original-device")],
+                items=[original_event],
                 next_cursor="page-2",
                 exhausted=False,
                 fresh_through=None,
             ),
             "page-2": ProviderPage(
-                items=[
-                    _punch(event_id="new-event", device_name="would-be-imported"),
-                    _punch(event_id="immutable-event", device_name="changed-device"),
-                ],
+                items=[new_event, conflicting_event],
                 next_cursor=None,
                 exhausted=True,
                 fresh_through=WINDOW_END,
@@ -360,9 +386,11 @@ def test_hash_drift_rolls_back_the_entire_page_and_preserves_cursor(db_session):
         select(AttendancePunch).where(AttendancePunch.external_event_id == "immutable-event")
     )
     assert persisted.normalized_payload_hash == original_hash
+    assert db_session.scalar(select(func.count()).select_from(AttendanceProviderPerson)) == 1
     state = _state(db_session, "punches")
     assert state.cursor == "page-2"
     assert _as_utc(state.fresh_through) == WINDOW_START
+    assert _as_utc(state.last_event_at) == original_event.occurred_at
     assert state.last_error_code == "PROVIDER_CONTRACT_DRIFT"
     assert "changed-device" not in (state.last_error_summary or "")
 
@@ -431,11 +459,18 @@ def test_people_sync_refreshes_provider_fields_without_overwriting_verified_mapp
                 items=[
                     ProviderPerson(
                         external_person_id="person-200",
+                        external_employee_code=None,
+                        display_name_snapshot="First snapshot on page",
+                        active=True,
+                        source_updated_at=NOW,
+                    ),
+                    ProviderPerson(
+                        external_person_id="person-200",
                         external_employee_code="G201",
                         display_name_snapshot="New provider snapshot",
                         active=False,
                         source_updated_at=NOW,
-                    )
+                    ),
                 ],
                 next_cursor=None,
                 exhausted=True,
@@ -444,7 +479,7 @@ def test_people_sync_refreshes_provider_fields_without_overwriting_verified_mapp
         }
     )
 
-    sync_people(db_session, provider=provider, now=NOW)
+    assert sync_people(db_session, provider=provider, now=NOW) == 2
 
     db_session.refresh(mapped)
     assert mapped.mapping_state == "verified"
@@ -454,6 +489,46 @@ def test_people_sync_refreshes_provider_fields_without_overwriting_verified_mapp
     assert mapped.external_employee_code == "G201"
     assert mapped.display_name_snapshot == "New provider snapshot"
     assert mapped.active is False
+
+
+def test_people_sync_rolls_back_a_page_with_a_duplicate_new_identity(db_session):
+    existing = _provider_person(db_session)
+    db_session.add(
+        AttendanceSyncState(
+            provider="biotime", stream="people", cursor="people-2", fresh_through=WINDOW_START
+        )
+    )
+    db_session.commit()
+    person = ProviderPerson(
+        external_person_id="unseen",
+        external_employee_code="G500",
+        display_name_snapshot="New person",
+        active=True,
+        source_updated_at=NOW,
+    )
+    provider = _ScriptedAttendanceProvider(
+        people_pages={
+            "people-2": ProviderPage(
+                items=[
+                    replace(person, external_person_id=existing.external_person_id),
+                    person,
+                    replace(person, active=False),
+                ],
+                next_cursor=None,
+                exhausted=True,
+                fresh_through=NOW,
+            )
+        }
+    )
+
+    with pytest.raises(ProviderSyncFailedError):
+        sync_people(db_session, provider=provider, now=NOW)
+
+    assert _as_utc(existing.last_seen_at) == WINDOW_START
+    assert db_session.scalar(select(func.count()).select_from(AttendanceProviderPerson)) == 1
+    state = _state(db_session, "people")
+    assert (state.cursor, _as_utc(state.fresh_through)) == ("people-2", WINDOW_START)
+    assert state.last_error_code == "PROVIDER_SYNC_FAILED"
 
 
 def _queued(db_session) -> list[tuple[str, datetime, datetime]]:

@@ -5,7 +5,7 @@
  * admin-only by construction). While open, it fetches fresh QR and status immediately
  * (bypassing the global staleTime), polls GET /announcements/qr on a brief ~2 s cadence
  * while waiting for WAHA startup (bounded), slows to 20 s once displayed or unavailable/error,
- * and polls GET /announcements/status every 3 s. When status flips to 'connected',
+ * and checks live session status every 3 s. When status flips to 'connected',
  * it invalidates the groups + status queries and auto-closes after ~1.2 s.
  *
  * Mirrors RecipientManagerDialog for Dialog.Root/Portal/Overlay/Content structure.
@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { QrCode } from 'lucide-react'
 
-import { api } from '@/lib/api'
+import { api, request, type GatewayStatusOut } from '@/lib/api'
 import type { GatewayState } from '@/lib/useGatewayStatus'
 
 interface GatewayConnectDialogProps {
@@ -64,9 +64,12 @@ function GatewayConnectDialogContent({
   const [emptyQrPolls, setEmptyQrPolls] = useState(0)
 
   const statusQuery = useQuery({
-    queryKey: ['gateway-status'],
-    queryFn: () => api.gatewayStatus(),
+    // Never join a cached shell status request when deciding that pairing succeeded.
+    queryKey: ['gateway-pairing-status'],
+    queryFn: ({ signal }) =>
+      request<GatewayStatusOut>('GET', '/announcements/status?fresh=true', undefined, signal),
     staleTime: 0,
+    gcTime: 0,
     retry: false,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
@@ -137,8 +140,7 @@ function GatewayConnectDialogContent({
         : `data:image/png;base64,${qr}`
 
   const pendingExhausted = qr === null && emptyQrPolls >= MAX_PENDING_NULL_POLLS
-  // /status is cached on the server; a newly fetched QR is usable even if the
-  // last status probe still says the gateway was unavailable.
+  // A QR fetched just after recovery is usable before the next status poll.
   const statusLabel = isDisabled ? 'sendToGroup.gatewayDisabled'
     : isUnreachable ? 'sendToGroup.gatewayUnreachable'
     : qrQuery.isError || pendingExhausted ? 'sendToGroup.qr.qrError'

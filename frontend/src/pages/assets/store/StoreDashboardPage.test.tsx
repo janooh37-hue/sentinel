@@ -87,6 +87,7 @@ describe('Store dashboard', () => {
     const user = userEvent.setup()
     renderPage('/holdings/store?pick=1')
     const button = await screen.findByRole('button', { name: /^Tea\b/ })
+    expect(api.listStoreMovements).not.toHaveBeenCalled()
     await user.click(button); await user.click(button); await user.click(button)
     const tray = screen.getByRole('region', { name: 'Handover' })
     expect(within(tray).getByLabelText('Increase Tea · Jar')).toBeDisabled()
@@ -286,13 +287,20 @@ describe('Store dashboard', () => {
     expect(suggestion).toHaveTextContent(usageReady ? 'Nothing to request' : 'Available after the second stock count')
     if (!usageReady) expect(suggestion).not.toHaveTextContent('Nothing to request')
   })
-  it('shows only this item’s quantity in history and collapses other items', async () => {
-    vi.mocked(api.listStoreMovements).mockResolvedValue([handover])
+  it('finds the item history outside the recent feed and collapses other items', async () => {
+    const otherRecent = Array.from({ length: 4 }, (_, index) => ({
+      ...handover, id: handover.id + index + 1, taken_by: `Taker ${index}`, lines: [handover.lines[1]],
+    }))
+    vi.mocked(api.listStoreMovements).mockImplementation(async params =>
+      params?.item_id === tea.id && params.limit === 3 ? [handover] : otherRecent)
     const user = userEvent.setup()
     renderPage()
-    await user.click(await screen.findByRole('button', { name: /^Tea\b/ }))
-    const dialog = screen.getByRole('dialog', { name: 'Tea' })
-    expect(within(dialog).getByText((_, element) => element?.tagName === 'BDI' && element.getAttribute('dir') === 'auto' && element.textContent === '−1 carton')).toBeInTheDocument()
+    const recent = await screen.findByRole('region', { name: 'Recent handovers' })
+    expect(await within(recent).findByRole('button', { name: /Taker 0/ })).toBeInTheDocument()
+    expect(within(recent).queryByRole('button', { name: /Rashid/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Tea\b/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Tea' })
+    expect(await within(dialog).findByText((_, element) => element?.tagName === 'BDI' && element.getAttribute('dir') === 'auto' && element.textContent === '−1 carton')).toBeInTheDocument()
     expect(within(dialog).getByText((_, element) => element?.tagName === 'P' && element.textContent === '+2 other items')).toBeInTheDocument()
     expect(within(dialog).queryByText(/Water|Coffee|3 items|17 units/)).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: /Rashid/ }))

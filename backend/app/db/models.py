@@ -522,6 +522,7 @@ class BookVersion(Base):
     __table_args__ = (
         UniqueConstraint("book_id", "version_no", name="uq_book_versions_book_version"),
         Index("ix_book_versions_book", "book_id"),
+        Index("ix_book_versions_document", "document_id"),
     )
 
 

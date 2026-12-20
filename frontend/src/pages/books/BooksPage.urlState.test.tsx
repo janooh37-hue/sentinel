@@ -187,8 +187,12 @@ describe('Books URL state', () => {
     viewport.role = 'fleet_reporter'
     viewport.mobile = mobile
     setup('/books?mine=1&q=abc')
-    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500, created_by_me: true }))
-    expect(api.listBooks).toHaveBeenCalledWith({ limit: 500, created_by_me: true })
+    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ limit: 500, created_by_me: true }))
+    if (mobile) {
+      expect(await screen.findByText('abc match')).toBeVisible()
+    } else {
+      await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500, created_by_me: true }))
+    }
     expect(api.getBookFacets).toHaveBeenCalledWith({ created_by_me: true })
     expect(api.getBookFacets).not.toHaveBeenCalledWith({})
     const toggle = await screen.findByLabelText('mine-chip')
@@ -196,7 +200,12 @@ describe('Books URL state', () => {
     expect(toggle).toHaveTextContent('1')
     await userEvent.click(toggle)
     expect(new URLSearchParams(screen.getByTestId('url').textContent?.split('?')[1]).get('mine')).toBeNull()
-    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500 }))
+    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ limit: 500 }))
+    if (mobile) {
+      expect(api.listBooks).not.toHaveBeenCalledWith(expect.objectContaining({ q: 'abc' }))
+    } else {
+      await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500 }))
+    }
   })
 
   it('loads the fleet own-papers badge while viewing all visible records', async () => {

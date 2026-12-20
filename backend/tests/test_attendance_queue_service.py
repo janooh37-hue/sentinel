@@ -21,6 +21,7 @@ from app.db.workforce_models import (
 )
 from app.services.attendance_queue_service import (
     drain_evaluation_queue,
+    enqueue_all_freshness_boundary_crossings,
     enqueue_evaluation,
     enqueue_freshness_boundary_crossings,
     get_evaluation_queue_counts,
@@ -269,6 +270,62 @@ def test_freshness_crossing_resolves_each_cases_own_policy_even_after_it_expired
     assert _crossed_windows(
         db_session, employee.id, NOW - timedelta(hours=1), NOW + timedelta(hours=1)
     ) == {(_db_utc(starts_at), _db_utc(NOW))}
+
+
+def test_freshness_keeps_missing_policy_per_occurrence_and_rereads_after_approval(db_session):
+    covered_employee = _employee(db_session, "G-COVERED")
+    first_missing = _employee(db_session, "G-MISSING-1")
+    second_missing = _employee(db_session, "G-MISSING-2")
+    missing = _occurrence(db_session)
+    covered_shift = WorkShiftDefinition(
+        code="queue-covered-shift",
+        start_local_time=missing.starts_at.time(),
+        duration_minutes=480,
+    )
+    db_session.add(covered_shift)
+    db_session.flush()
+    covered = WorkShiftOccurrence(
+        crew_id=missing.crew_id,
+        crew_schedule_id=missing.crew_schedule_id,
+        shift_definition_id=covered_shift.id,
+        starts_at=missing.starts_at + timedelta(minutes=1),
+        ends_at=missing.ends_at + timedelta(minutes=1),
+        operational_date=missing.operational_date,
+        pattern_code_snapshot=missing.pattern_code_snapshot,
+        crew_schedule_version_snapshot=missing.crew_schedule_version_snapshot,
+        source_anchor_at=missing.source_anchor_at,
+    )
+    db_session.add(covered)
+    db_session.flush()
+    _policy(db_session, absence_after=30, match_after=0, shift_definition_id=covered_shift.id)
+    _case(db_session, covered, covered_employee.id, covered.starts_at, covered.ends_at)
+    for employee in (first_missing, second_missing):
+        _case(db_session, missing, employee.id, missing.starts_at, missing.ends_at)
+
+    current = NOW + timedelta(minutes=1)
+    enqueue_all_freshness_boundary_crossings(
+        db_session,
+        previous_fresh_through=NOW - timedelta(minutes=1),
+        fresh_through=current,
+        now=NOW,
+    )
+
+    queued = db_session.scalars(select(AttendanceEvaluationQueue.employee_id))
+    assert set(queued) == {first_missing.id, second_missing.id}
+
+    _policy(
+        db_session, absence_after=30, match_after=0, shift_definition_id=missing.shift_definition_id
+    )
+    assert (
+        enqueue_freshness_boundary_crossings(
+            db_session,
+            employee_id=first_missing.id,
+            previous_fresh_through=current,
+            fresh_through=current + timedelta(minutes=1),
+            now=current,
+        )
+        == []
+    )
 
 
 @pytest.mark.parametrize(

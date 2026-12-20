@@ -92,7 +92,7 @@ function renderPage(): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected' })
+  vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected', stale: false })
   vi.mocked(api.listGroups).mockResolvedValue([{ id: '1@g.us', name: 'Alpha' }])
   vi.mocked(api.listEmployees).mockResolvedValue({ items: [], total: 0, limit: 6, offset: 0 })
   // Reset capabilities: non-admin by default (only messages.broadcast)
@@ -102,7 +102,7 @@ beforeEach(() => {
 describe('SendToGroupPage', () => {
   // Case A: disconnected → blocked banner, no group list, Send disabled
   it('shows blocked banner when state is disconnected', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disconnected' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disconnected', stale: false })
     renderPage()
     expect(await screen.findByText('sendToGroup.gatewayDisconnected')).toBeInTheDocument()
     expect(screen.queryByText('Alpha')).not.toBeInTheDocument()
@@ -111,7 +111,7 @@ describe('SendToGroupPage', () => {
 
   // Case B: connected + empty groups → neutral noGroupsForNumber, NOT the blocked banner
   it('shows neutral empty message (not blocked banner) when connected but no groups', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected', stale: false })
     vi.mocked(api.listGroups).mockResolvedValue([])
     renderPage()
     expect(await screen.findByText('sendToGroup.noGroupsForNumber')).toBeInTheDocument()
@@ -120,21 +120,21 @@ describe('SendToGroupPage', () => {
   })
 
   it('shows blocked banner with gatewayDisabled message', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disabled' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disabled', stale: false })
     renderPage()
     expect(await screen.findByText('sendToGroup.gatewayDisabled')).toBeInTheDocument()
     expect(screen.queryByText('Alpha')).not.toBeInTheDocument()
   })
 
   it('shows blocked banner with gatewayUnreachable message', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'unreachable' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'unreachable', stale: false })
     renderPage()
     expect(await screen.findByText('sendToGroup.gatewayUnreachable')).toBeInTheDocument()
     expect(screen.queryByText('Alpha')).not.toBeInTheDocument()
   })
 
   it('shows askAdmin copy (not reconnect button) when disconnected and non-admin', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disconnected' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disconnected', stale: false })
     renderPage()
     expect(await screen.findByText('sendToGroup.askAdmin')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'sendToGroup.reconnect' })).not.toBeInTheDocument()
@@ -143,7 +143,7 @@ describe('SendToGroupPage', () => {
   // Case C: connected but groups-fetch errors → groupsLoadError banner, NOT gatewayDisconnected,
   // and no Reconnect button (a groups-fetch error is a network/API problem, not a WhatsApp issue).
   it('shows groupsLoadError banner (not gatewayDisconnected) when connected but groups fetch fails', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected', stale: false })
     vi.mocked(api.listGroups).mockRejectedValue(new Error('boom'))
     renderPage()
     expect(await screen.findByText('sendToGroup.groupsLoadError')).toBeInTheDocument()
@@ -197,7 +197,7 @@ describe('SendToGroupPage', () => {
     mockHas.mockImplementation((cap: string) =>
       cap === 'messages.broadcast' || cap === 'settings.edit',
     )
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected', stale: false })
     vi.mocked(api.listGroups).mockResolvedValue([])
     renderPage()
     expect(await screen.findByText('sendToGroup.connectedTitle')).toBeInTheDocument()

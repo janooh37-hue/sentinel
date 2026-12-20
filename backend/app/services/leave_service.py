@@ -19,7 +19,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.api.errors import NotFoundError, ValidationFailedError
 from app.config import get_settings
@@ -946,21 +946,24 @@ def list_annual_overlapping(
 
     Overlap = start_date <= month_end AND end_date >= month_start. Annual-type
     and canonical-Approved filtering happen in Python (both are stored as
-    inconsistent bilingual free-text, so an ORM equality filter is unsafe)."""
+    inconsistent bilingual free-text, so an ORM equality filter is unsafe).
+    A unit-scoped read also loads each leave's employee from the unit join.
+    """
     stmt = select(Leave).where(
         Leave.deleted_at.is_(None),
         Leave.start_date <= month_end,
         Leave.end_date >= month_start,
     )
     if duty_unit is not None:
-        stmt = stmt.join(Employee, Employee.id == Leave.employee_id).where(
-            Employee.duty_unit == duty_unit
+        stmt = (
+            stmt.join(Leave.employee)
+            .where(Employee.duty_unit == duty_unit)
+            .options(contains_eager(Leave.employee))
         )
     stmt = stmt.order_by(Leave.employee_id, Leave.start_date)
-    rows = list(db.scalars(stmt))
     return [
         lv
-        for lv in rows
+        for lv in db.scalars(stmt)
         if leave_lifecycle.is_annual(lv.leave_type)
         and leave_lifecycle.canonical_status(lv.status) == "Approved"
     ]

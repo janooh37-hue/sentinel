@@ -14,7 +14,10 @@ vi.mock('@/lib/api', async (original) => {
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => true }) }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({
-  t: (key: string, values?: { name?: string }) => values?.name ? `${key}: ${values.name}` : key,
+  t: (key: string, values?: { name?: string; count?: number }) => {
+    const value = values?.name ?? values?.count
+    return value === undefined ? key : `${key}: ${value}`
+  },
   i18n: { language: 'en' },
 }) }))
 vi.mock('./SupervisorPicker', () => ({ SupervisorPicker: ({ onPick }: { onPick: (id: string | null) => void }) => (
@@ -43,4 +46,32 @@ it('isolates the changed name and never offers Undo of an Undo', async () => {
   await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2))
   expect(api.setOrgSupervisor).toHaveBeenLastCalledWith('Employee', { supervisor_id: 'Manager' })
   expect(vi.mocked(toast.success).mock.calls[1][1]?.action).toBeUndefined()
+})
+
+it('counts stored links for the unit even when the chart hides reports', async () => {
+  vi.mocked(api.listOrgTree).mockResolvedValue([
+    person('Manager', null),
+    person('Lead', 'Manager'),
+    person('First report', 'Lead'),
+    person('Second report', 'Lead'),
+    person('Self link', 'Self link'),
+    person('Orphan one', 'Missing manager'),
+    person('Orphan two', 'Missing manager'),
+    person('Orphan three', 'Missing manager'),
+    { ...person('Other unit', 'Lead'), duty_unit: 'Unit B' },
+  ])
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { rerender } = render(<QueryClientProvider client={qc}><OrgTreeView unit="Unit A" /></QueryClientProvider>)
+  const leadReports = await screen.findByRole('button', { name: '2 ▾' })
+  expect(screen.getByText('employees.orgTree.supervisors: 3')).toBeInTheDocument()
+  expect(screen.getByText('employees.orgTree.widestSpan: 2')).toBeInTheDocument()
+
+  fireEvent.click(leadReports)
+  expect(screen.getByRole('navigation', { name: 'employees.orgTree.wholeUnit' })).toBeVisible()
+  expect(screen.getByText('employees.orgTree.supervisors: 3')).toBeInTheDocument()
+  expect(screen.getByText('employees.orgTree.widestSpan: 2')).toBeInTheDocument()
+
+  rerender(<QueryClientProvider client={qc}><OrgTreeView unit="Unit B" /></QueryClientProvider>)
+  expect(screen.getByText('employees.orgTree.supervisors: 0')).toBeInTheDocument()
+  expect(screen.getByText('employees.orgTree.widestSpan: 0')).toBeInTheDocument()
 })

@@ -954,6 +954,84 @@ def test_single_employee_export(client, db_session):
     assert "filename*=UTF-8''" in response.headers["content-disposition"]
 
 
+def test_individual_attendance_keeps_the_roster_position_and_edited_codes(
+    viewer_client, db_session
+):
+    ranks = {row.name_en: row.id for row in db_session.query(TimesheetDesignation)}
+    for employee_id, designation, employee_status in (
+        ("g01001", "Security Guard", "Active"),  # same numeric key as G1001, entered first
+        ("G2", "Security Guard", "Active"),
+        ("G9000", "Prisons Director", "Active"),
+        ("G1", "Security Guard", "Loaned"),
+    ):
+        db_session.add(
+            Employee(
+                id=employee_id, name_en=employee_id, nationality="India", status=employee_status
+            )
+        )
+        _add_assignment(db_session, employee_id, ranks[designation])
+    _guard(db_session)
+    _driver(db_session)
+    target = db_session.get(Employee, "G1001")
+    target.doj, target.end_date = date(2026, 7, 4), date(2026, 7, 27)
+    db_session.add(_annual_leave("G1001", 6, 8))
+    db_session.add(Absence(employee_id="G1001", date=date(2026, 7, 9)))
+    db_session.commit()
+    svc.set_cell(db_session, 2026, 7, "G1001", 8, "X")
+
+    response = viewer_client.get("/api/v1/timesheet/employee/G1001/2026/7/export")
+
+    assert response.status_code == 200
+    workbook = load_workbook(io.BytesIO(response.content))
+    try:
+        sheet = workbook.active
+        assert (sheet["A6"].value, sheet["B6"].value) == (4, "G1001")
+        assert [sheet[f"{column}6"].value for column in ("F", "I", "K", "M", "N", "AG")] == [
+            "NG",
+            "P",
+            "AL",
+            "X",
+            "AB",
+            "-",
+        ]
+    finally:
+        workbook.close()
+
+
+def test_a_sealed_employee_export_uses_frozen_values_even_after_going_on_loan(client, db_session):
+    _guard(db_session)
+    svc.close_month(db_session, 2026, 7)
+    target = db_session.get(Employee, "G1001")
+    target.name_en, target.status = "RENAMED GUARD", "Loaned"
+    db_session.add(_annual_leave("G1001", 1, 1))
+    db_session.commit()
+
+    response = client.get("/api/v1/timesheet/employee/G1001/2026/7/export")
+
+    assert response.status_code == 200
+    assert (
+        quote(f"كشف حضور TEST GUARD {ARABIC_MONTHS[6]}") in response.headers["content-disposition"]
+    )
+    workbook = load_workbook(io.BytesIO(response.content))
+    try:
+        assert (workbook.active["C6"].value, workbook.active["F6"].value) == ("TEST GUARD", "P")
+    finally:
+        workbook.close()
+
+
+def test_a_backdated_move_still_routes_a_sealed_extract_to_the_effective_sheet(client, db_session):
+    _guard(db_session)
+    svc.close_month(db_session, 2026, 7)
+    driver = db_session.query(TimesheetDesignation).filter_by(name_en="Driver").one()
+    move = TimesheetRosterAssignmentWrite(employee_id="G1001", designation_id=driver.id)
+    svc.set_roster_assignments(db_session, 2026, 6, [move], actor_id=None)
+
+    response = client.get("/api/v1/timesheet/employee/G1001/2026/7/export")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "EMPLOYEE_NOT_ON_SHEET"
+
+
 def test_the_employee_export_freezes_nothing(client, db_session):
     _guard(db_session)
     client.get("/api/v1/timesheet/employee/G1001/2026/7/export")
@@ -989,8 +1067,8 @@ def test_two_month_export_resolves_each_month_sheet_after_assignment_change(clie
     assert response.status_code == 200
     workbook = load_workbook(io.BytesIO(response.content))
     assert workbook.sheetnames == ["JUL", "AUG"]
-    assert workbook["JUL"]["B6"].value == "G1001"
-    assert workbook["AUG"]["B6"].value == "G1001"
+    assert (workbook["JUL"]["B6"].value, workbook["JUL"]["E6"].value) == ("G1001", "Security Guard")
+    assert (workbook["AUG"]["B6"].value, workbook["AUG"]["E6"].value) == ("G1001", "Driver")
 
 
 def test_two_months_are_one_workbook_earlier_sheet_first(client, db_session):
@@ -1121,6 +1199,8 @@ def test_a_reopen_while_the_employee_export_reads_the_seal_returns_the_sealed_sh
     reader, writer = wal_sessions
     viewer = User(email="viewer@x.ae", password_hash="x", role="operator", status="active")
     svc.close_month(writer, 2026, 7)
+    writer.add(_annual_leave("G1001", 1, 1))
+    writer.commit()
 
     def export() -> list[list[tuple[object, ...]]]:
         response = timesheet_api.export_employee("G1001", 2026, 7, reader, viewer, months=months)
@@ -1131,38 +1211,39 @@ def test_a_reopen_while_the_employee_export_reads_the_seal_returns_the_sealed_sh
             workbook.close()
 
     sealed = export()
-    read_sealed_rows = svc._sealed_rows
+    read_period = svc._period
     reopened: list[bool] = []
 
-    def reopen_then_read(*args, **kwargs):
-        if not reopened:
-            svc.reopen_month(writer, 2026, 7)
+    def period_then_reopen(db, year, month):
+        period = read_period(db, year, month)
+        if db is reader and period is not None and period.closed_at is not None and not reopened:
+            svc.reopen_month(writer, year, month)
             reopened.append(True)
-        return read_sealed_rows(*args, **kwargs)
+        return period
 
-    monkeypatch.setattr(svc, "_sealed_rows", reopen_then_read)
+    monkeypatch.setattr(svc, "_period", period_then_reopen)
 
     assert export() == sealed
     assert reopened
-    assert svc.build_month(writer, 2026, 7).closed_at is None  # the reopen landed
+    assert export() != sealed  # a new snapshot sees the live leave after the reopen
 
 
 def _move_to_drivers_after_the_lookup(monkeypatch, writer: Session) -> list[str]:
     """Commit G1001's Main→Drivers move on ``writer`` right after a route picks his sheet."""
 
-    sheet_of = timesheet_api._sheet_of
+    employee_and_designation = svc._employee_and_designation_on
     looked_up: list[str] = []
 
-    def lookup_then_move(db, year, month, employee_id):
-        sheet = sheet_of(db, year, month, employee_id)
+    def lookup_then_move(db, month_start, employee_id):
+        employee, designation = employee_and_designation(db, month_start, employee_id)
         if not looked_up:
             driver = writer.query(TimesheetDesignation).filter_by(name_en="Driver").one()
             move = TimesheetRosterAssignmentWrite(employee_id=employee_id, designation_id=driver.id)
-            svc.set_roster_assignments(writer, year, month, [move], actor_id=None)
-            looked_up.append(sheet)
-        return sheet
+            svc.set_roster_assignments(writer, 2026, 7, [move], actor_id=None)
+            looked_up.append(designation.sheet)
+        return employee, designation
 
-    monkeypatch.setattr(timesheet_api, "_sheet_of", lookup_then_move)
+    monkeypatch.setattr(svc, "_employee_and_designation_on", lookup_then_move)
     return looked_up
 
 
@@ -1196,12 +1277,15 @@ def test_a_roster_move_while_a_start_ack_checks_the_roster_still_saves_it(
     assert writer.query(TimesheetStartAck).count() == 1
 
 
-def test_a_roster_move_while_the_employee_export_reads_keeps_his_sheet(wal_sessions, monkeypatch):
+@pytest.mark.parametrize("months", [1, 2])
+def test_a_roster_move_while_the_employee_export_reads_keeps_his_sheet(
+    wal_sessions, monkeypatch, months
+):
     reader, writer = wal_sessions
     viewer = User(email="viewer@x.ae", password_hash="x", role="operator", status="active")
 
     def export() -> list[list[tuple[object, ...]]]:
-        response = timesheet_api.export_employee("G1001", 2026, 7, reader, viewer, months=1)
+        response = timesheet_api.export_employee("G1001", 2026, 7, reader, viewer, months=months)
         workbook = load_workbook(io.BytesIO(response.body))
         try:
             return [list(sheet.iter_rows(values_only=True)) for sheet in workbook.worksheets]

@@ -16,9 +16,11 @@ export function localized(
   return first?.trim() || second?.trim() || ''
 }
 
-/** Whole number in the UI language's digits (`ar-AE` / `en-AE`). */
+const wholeNumbers = {
+  ar: new Intl.NumberFormat('ar-AE', { maximumFractionDigits: 0, numberingSystem: 'latn' }),
+  en: new Intl.NumberFormat('en-AE', { maximumFractionDigits: 0, numberingSystem: 'latn' }),
+}
+
 export function formatNumber(value: number, language: string): string {
-  return new Intl.NumberFormat(isArabic(language) ? 'ar-AE' : 'en-AE', {
-    maximumFractionDigits: 0,
-  }).format(value)
+  return wholeNumbers[isArabic(language) ? 'ar' : 'en'].format(value)
 }

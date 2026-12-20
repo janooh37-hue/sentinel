@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import {
   MARGIN,
   buildForest,
-  directReports,
   isBelow,
   layoutForest,
   supervisorChain,
@@ -123,6 +122,5 @@ describe('orgTree', () => {
 
     expect(isBelow(people, 'G-4', 'G-1')).toBe(true)
     expect(isBelow(people, 'G-3', 'G-2')).toBe(false)
-    expect(directReports(people, 'G-1').map((entry) => entry.id)).toEqual(['G-2', 'G-3'])
   })
 })

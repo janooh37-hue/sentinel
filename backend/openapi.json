@@ -2078,9 +2078,19 @@
           "announcements"
         ],
         "summary": "Gateway Status",
-        "description": "Return the current OpenWA session state.",
+        "description": "Return the latest OpenWA status; pairing operators can wait for a live probe.",
         "operationId": "gateway_status_api_v1_announcements_status_get",
         "parameters": [
+          {
+            "name": "fresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Fresh"
+            }
+          },
           {
             "name": "gssg_session",
             "in": "cookie",
@@ -7054,7 +7064,7 @@
           "timesheet"
         ],
         "summary": "Export Employee",
-        "description": "One employee's own sheet. Freezes nothing, so ``timesheet.view`` is enough.\n\n``months=2`` is the resignation and termination handover HR asked for: the\nmonth of departure and the one before it, earlier sheet first, named for the\nlater month. ``render_single`` cannot produce a second sheet, so the span\nrenderer takes both grids.\n\nThe span renderer tolerates a month he was not on the roster for, and the\nname follows it: someone who finished in the **earlier** month is exactly the\nhandover this parameter exists for, so the later month's name is used\nwhenever it can be resolved and the earlier grid names the file otherwise.\nA man on neither month still 404s, out of ``render_single_span``.",
+        "description": "One employee's own sheet. Freezes nothing, so ``timesheet.view`` is enough.\n\n``months=2`` exports the previous and requested months, earlier sheet first.\nA month off the roster produces a blank sheet. The file uses the employee's\nname from the latest month on the roster. No matching month returns 404.",
         "operationId": "export_employee_api_v1_timesheet_employee__employee_id___year___month__export_get",
         "parameters": [
           {
@@ -32338,6 +32348,45 @@
               "title": "To"
             },
             "description": "Inclusive event-date upper bound."
+          },
+          {
+            "name": "item_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Match an item without filtering the movement's lines.",
+              "title": "Item Id"
+            },
+            "description": "Match an item without filtering the movement's lines."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 500,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Maximum number of newest matching movements.",
+              "title": "Limit"
+            },
+            "description": "Maximum number of newest matching movements."
           },
           {
             "name": "gssg_session",
@@ -66307,11 +66356,28 @@
           "state": {
             "type": "string",
             "title": "State"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
           }
         },
         "type": "object",
         "required": [
-          "state"
+          "state",
+          "stale"
         ],
         "title": "GatewayStatusOut"
       },

@@ -59,12 +59,7 @@ def build_unit_digest(db: Session, duty_unit: str, month: date) -> list[tuple[Em
     leaves = leave_service.list_annual_overlapping(
         db, month_start=ms, month_end=me, duty_unit=duty_unit
     )
-    pairs: list[tuple[Employee, Leave]] = []
-    for lv in leaves:
-        emp = db.get(Employee, lv.employee_id)
-        if emp is not None:
-            pairs.append((emp, lv))
-    return pairs
+    return [(lv.employee, lv) for lv in leaves]
 
 
 @dataclass

@@ -11,7 +11,10 @@ from __future__ import annotations
 import base64
 import logging
 import time
+from concurrent.futures import Future
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from threading import Lock, Thread
 
 import httpx
 
@@ -309,30 +312,113 @@ def session_state() -> str:
 
 
 _STATUS_TTL = 15.0
-_status_cache: tuple[float, str] | None = None
+_STATUS_MAX_AGE = 75.0  # one 60 s header poll plus the fresh window
 _QR_RESTART_COOLDOWN = 15.0
+
+
+@dataclass(frozen=True, slots=True)
+class SessionStatus:
+    state: str
+    checked_at: datetime | None
+    _checked_tick: float
+
+    def age(self) -> float:
+        return time.monotonic() - self._checked_tick
+
+    @property
+    def stale(self) -> bool:
+        return self.checked_at is not None and self.age() >= _STATUS_TTL
+
+
+_DISABLED_STATUS = SessionStatus("disabled", None, 0.0)
+_status_lock = Lock()
+_status_cache: SessionStatus | None = None
+_status_flight: Future[SessionStatus | None] | None = None
+_status_generation = 0
 _last_qr_restart_at: float | None = None
+_qr_restarting = False
 
 
 def reset_status_cache() -> None:
-    global _status_cache, _last_qr_restart_at
-    _status_cache = None
-    _last_qr_restart_at = None
+    """Invalidate observations made before unlink and allow a new pairing attempt."""
+    global _status_cache, _status_generation, _last_qr_restart_at
+    with _status_lock:
+        _status_cache = None
+        _status_generation += 1
+        _last_qr_restart_at = None
 
 
-def cached_session_state() -> str:
-    """session_state() memoised for _STATUS_TTL seconds (per process).
+def _refresh_status(flight: Future[SessionStatus | None], generation: int) -> None:
+    global _status_cache, _status_flight
+    try:
+        state = session_state()
+        sample: SessionStatus | None = (
+            _DISABLED_STATUS
+            if state == "disabled"
+            else SessionStatus(state, datetime.now(UTC), time.monotonic())
+        )
+    except BaseException as exc:
+        # An unexpected exception must still release callers waiting on this flight.
+        with _status_lock:
+            _status_flight = None
+            flight.set_exception(exc)
+        raise
 
-    Collapses bursts of polling clients into one upstream probe per window so a
-    dead gateway can't pin workers on the probe timeout. Never raises.
+    with _status_lock:
+        if generation == _status_generation:
+            _status_cache = sample
+        else:
+            sample = None
+        _status_flight = None
+        flight.set_result(sample)
+
+
+def read_session_status(*, fresh: bool = False) -> SessionStatus:
+    """Serve recent observations while one probe refreshes them, up to the age limit.
+
+    Pairing and cold or hard-expired reads wait for that same probe. Unreachable
+    is a new observation, not a reason to keep reporting an old connected state.
     """
-    global _status_cache
-    now = time.monotonic()
-    if _status_cache is not None and now - _status_cache[0] < _STATUS_TTL:
-        return _status_cache[1]
-    state = session_state()
-    _status_cache = (now, state)
-    return state
+    global _status_flight
+    while get_settings().openwa_enabled:
+        with _status_lock:
+            stale = None
+            if not fresh and (cached := _status_cache) is not None:
+                age = cached.age()
+                if age < _STATUS_TTL:
+                    return cached
+                if age < _STATUS_MAX_AGE:
+                    stale = cached
+
+            flight = _status_flight
+            leader = flight is None
+            if flight is None:
+                flight = _status_flight = Future()
+            generation = _status_generation
+
+        if leader:
+            if stale is not None:
+                try:
+                    Thread(
+                        target=_refresh_status,
+                        args=(flight, generation),
+                        name="openwa-status",
+                        daemon=True,
+                    ).start()
+                except RuntimeError:
+                    log.warning("openwa: could not start status worker; probing inline")
+                else:
+                    return stale
+            _refresh_status(flight, generation)
+        elif stale is not None:
+            return stale
+
+        sample = flight.result()
+        if sample is not None:
+            return sample
+        # A reset happened before the probe finished. Join/lead a new observation.
+
+    return _DISABLED_STATUS
 
 
 def logout() -> bool:
@@ -342,6 +428,8 @@ def logout() -> bool:
     against the reconciled WAHA client / dumped OpenAPI. Returns False on any error.
     """
     cfg = get_settings()
+    if not cfg.openwa_enabled:
+        return False
     url = f"{_base()}/api/sessions/{cfg.openwa_session}/logout"
     try:
         with _client() as c:
@@ -373,7 +461,17 @@ def _raw_status() -> str | None:
     return str(status).strip().upper() if status else None
 
 
-def _restart_session() -> bool:
+def _restart_for_qr(generation: int) -> bool:
+    global _last_qr_restart_at, _qr_restarting
+    with _status_lock:
+        if generation != _status_generation or _qr_restarting:
+            return False
+        now = time.monotonic()
+        if _last_qr_restart_at is not None and now - _last_qr_restart_at < _QR_RESTART_COOLDOWN:
+            return False
+        _qr_restarting = True
+        _last_qr_restart_at = now
+
     cfg = get_settings()
     url = f"{_base()}/api/sessions/{cfg.openwa_session}/restart"
     try:
@@ -385,6 +483,9 @@ def _restart_session() -> bool:
     except httpx.HTTPError as e:
         log.warning("openwa: session restart transport error: %s", e)
         return False
+    finally:
+        with _status_lock:
+            _qr_restarting = False
     return resp.status_code // 100 == 2
 
 
@@ -406,28 +507,19 @@ def fetch_qr() -> str | None:
     Returns a ``data:image/png;base64,...`` URL built from WAHA's binary QR response.
     Never raises.
     """
-    global _last_qr_restart_at
     cfg = get_settings()
     if not cfg.openwa_enabled:
         return None
+
+    with _status_lock:
+        generation = _status_generation
     status = _raw_status()
-    if status is None or status in _CONNECTED_STATUSES:
-        if status in _CONNECTED_STATUSES:
-            _last_qr_restart_at = None
-        return None
     if status in _QR_RESTARTABLE:
-        now = time.monotonic()
-        if _last_qr_restart_at is not None and now - _last_qr_restart_at < _QR_RESTART_COOLDOWN:
-            return None
-        _last_qr_restart_at = now
-        if not _restart_session():
+        if not _restart_for_qr(generation):
             return None
         status = _raw_status()
     if status != _QR_READY_STATUS:
-        if status in _CONNECTED_STATUSES:
-            _last_qr_restart_at = None
         return None
-    _last_qr_restart_at = None
     url = f"{_base()}/api/{cfg.openwa_session}/auth/qr"
     try:
         with _client() as c:
@@ -437,6 +529,9 @@ def fetch_qr() -> str | None:
         return None
     if resp.status_code // 100 != 2 or not resp.content:
         return None
+    with _status_lock:
+        if generation != _status_generation:
+            return None
     ctype = resp.headers.get("content-type", "image/png")
     return f"data:{ctype};base64," + base64.b64encode(resp.content).decode("ascii")
 

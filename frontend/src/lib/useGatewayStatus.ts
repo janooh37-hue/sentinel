@@ -5,15 +5,16 @@ import { useCapabilities } from '@/lib/useCapabilities'
 
 export type GatewayState = 'disabled' | 'unreachable' | 'disconnected' | 'connected'
 
-/** 60s poll cadence, or a permanent stop once the feature is disabled (dormant). */
-export function pollInterval(state: GatewayState | undefined): number | false {
-  return state === 'disabled' ? false : 60_000
+export function pollInterval(state: GatewayState | undefined, stale = false): number | false {
+  if (state === 'disabled') return false
+  // Revisit an old sample promptly rather than waiting a full poll interval.
+  return stale ? 4_000 : 60_000
 }
 
 /**
  * Shared gateway-status query. All consumers hit the same ['gateway-status'] cache;
- * pass { poll: true } on the one always-mounted observer (the header indicator) to
- * drive app-wide refresh — other observers piggyback the shared cache for free.
+ * the desktop header drives regular polling. A stale observation always needs a
+ * follow-up, even on phones where the header indicator isn't mounted.
  */
 export function useGatewayStatus(opts?: { poll?: boolean }): UseQueryResult<GatewayStatusOut> {
   const { has } = useCapabilities()
@@ -22,8 +23,10 @@ export function useGatewayStatus(opts?: { poll?: boolean }): UseQueryResult<Gate
     queryKey: ['gateway-status'],
     queryFn: api.gatewayStatus,
     enabled: has('messages.broadcast'),
-    staleTime: 30_000,
+    staleTime: (q) => q.state.data?.stale ? 0 : 30_000,
     refetchOnWindowFocus: poll,
-    refetchInterval: poll ? (q) => pollInterval(q.state.data?.state as GatewayState | undefined) : false,
+    refetchInterval: ({ state: { data } }) => poll || data?.stale
+      ? pollInterval(data?.state as GatewayState | undefined, data?.stale)
+      : false,
   })
 }

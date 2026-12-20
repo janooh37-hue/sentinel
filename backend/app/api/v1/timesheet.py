@@ -25,19 +25,17 @@ Every write passes the signed-in user down for audit columns.
 """
 
 import logging
-from datetime import date
 from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Path, Query, status
 from fastapi.responses import Response
-from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_capability
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core import timesheet_xlsx
-from app.db.models import Employee, TimesheetDesignation, TimesheetRosterAssignment, User
+from app.db.models import TimesheetDesignation, User
 from app.db.session import get_db
 from app.schemas.timesheet import (
     Sheet,
@@ -112,42 +110,6 @@ def _workbook(grid: svc.MonthGrid, variant: str) -> Response:
     )
 
 
-def _sheet_of(db: Session, year: int, month: int, employee_id: str) -> str:
-    """Resolve one employee's latest effective designation for this month."""
-
-    month_start = date(year, month, 1)
-    latest = (
-        select(func.max(TimesheetRosterAssignment.effective_from))
-        .where(
-            TimesheetRosterAssignment.employee_id == employee_id,
-            TimesheetRosterAssignment.effective_from <= month_start,
-        )
-        .scalar_subquery()
-    )
-    employee_and_designation = db.execute(
-        select(Employee, TimesheetDesignation)
-        .select_from(Employee)
-        .outerjoin(
-            TimesheetRosterAssignment,
-            and_(
-                TimesheetRosterAssignment.employee_id == employee_id,
-                TimesheetRosterAssignment.effective_from == latest,
-            ),
-        )
-        .outerjoin(
-            TimesheetDesignation,
-            TimesheetDesignation.id == TimesheetRosterAssignment.designation_id,
-        )
-        .where(Employee.id == employee_id)
-    ).one_or_none()
-    if employee_and_designation is None:
-        raise NotFoundError(
-            "EMPLOYEE_NOT_FOUND", f"No employee {employee_id!r}", employee_id=employee_id
-        )
-    _, designation = employee_and_designation
-    return svc.SHEETS[0] if designation is None else designation.sheet
-
-
 def _require_on_roster(db: Session, year: int, month: int, employee_id: str) -> None:
     """Refuse an acknowledgement for a month the employee is not on.
 
@@ -165,7 +127,8 @@ def _require_on_roster(db: Session, year: int, month: int, employee_id: str) -> 
     # The sheet choice and its rows come from one snapshot, so a move between
     # sheets committed in between cannot refuse someone who is on the roster.
     with svc.read_snapshot(db):
-        grid = svc.build_month(db, year, month, sheet=_sheet_of(db, year, month, employee_id))
+        sheet = svc.employee_sheet(db, year, month, employee_id)
+        grid = svc.build_month(db, year, month, sheet=sheet)
     if not any(row.employee_id == employee_id for row in grid.rows):
         raise NotFoundError(
             "EMPLOYEE_NOT_ON_SHEET",
@@ -401,30 +364,21 @@ def export_employee(
 ) -> Response:
     """One employee's own sheet. Freezes nothing, so ``timesheet.view`` is enough.
 
-    ``months=2`` is the resignation and termination handover HR asked for: the
-    month of departure and the one before it, earlier sheet first, named for the
-    later month. ``render_single`` cannot produce a second sheet, so the span
-    renderer takes both grids.
-
-    The span renderer tolerates a month he was not on the roster for, and the
-    name follows it: someone who finished in the **earlier** month is exactly the
-    handover this parameter exists for, so the later month's name is used
-    whenever it can be resolved and the earlier grid names the file otherwise.
-    A man on neither month still 404s, out of ``render_single_span``.
+    ``months=2`` exports the previous and requested months, earlier sheet first.
+    A month off the roster produces a blank sheet. The file uses the employee's
+    name from the latest month on the roster. No matching month returns 404.
     """
 
     span = [(year, month)] if months == 1 else [svc.previous_month(year, month), (year, month)]
-    # Every month's sheet choice and rows come from one snapshot, released before rendering.
-    with svc.read_snapshot(db):
-        grids = [svc.build_month(db, y, m, sheet=_sheet_of(db, y, m, employee_id)) for y, m in span]
-    grid = grids[-1]
+    extracts = svc.build_employee_months(db, employee_id, span)
+    latest = extracts[-1]
     if months == 1:
         return _attachment(
-            timesheet_xlsx.render_single(grid, employee_id),
-            timesheet_xlsx.filename_for_single(grid, employee_id),
+            timesheet_xlsx.render_single(latest, employee_id),
+            timesheet_xlsx.filename_for_single(latest, employee_id),
         )
-    payload = timesheet_xlsx.render_single_span(grids, employee_id)
-    named = grid if any(row.employee_id == employee_id for row in grid.rows) else grids[0]
+    payload = timesheet_xlsx.render_single_span(extracts, employee_id)
+    named = latest if latest.row is not None else extracts[0]
     return _attachment(payload, timesheet_xlsx.filename_for_single(named, employee_id))
 
 

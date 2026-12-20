@@ -247,7 +247,3 @@ export function supervisorChain(people: readonly OrgPerson[], id: string): OrgPe
 export function isBelow(people: readonly OrgPerson[], candidateId: string, ofId: string): boolean {
   return candidateId === ofId || supervisorChain(people, candidateId).some((person) => person.id === ofId)
 }
-
-export function directReports(people: readonly OrgPerson[], id: string): OrgPerson[] {
-  return people.filter((person) => person.supervisor_id === id).toSorted(compareOrgPeople)
-}

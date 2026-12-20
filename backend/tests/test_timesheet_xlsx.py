@@ -26,7 +26,13 @@ from app.api.errors import NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import timesheet_xlsx
 from app.core.timesheet_codes import CODE_PRESENT, CODE_SICK
-from app.services.timesheet_service import CODE_BLOCKED, GridRow, MonthGrid
+from app.services.timesheet_service import (
+    CODE_BLOCKED,
+    AttendanceRow,
+    EmployeeMonth,
+    GridRow,
+    MonthGrid,
+)
 
 # --------------------------------------------------------------------------- #
 # Grids, built without a database
@@ -94,6 +100,12 @@ def _grid(
         closed_at=None,
         closed_by=None,
     )
+
+
+def _employee_month(
+    row: AttendanceRow | None = None, *, month: int = 7, days: int = 31
+) -> EmployeeMonth:
+    return EmployeeMonth(2026, month, days, "main", row)
 
 
 def _sheet(payload: bytes) -> Any:
@@ -412,7 +424,10 @@ def test_filenames_are_the_arabic_names_in_use() -> None:
     grid = _grid(_row())
     assert timesheet_xlsx.filename_for(grid) == "كشف حضور شهر يوليو.xlsx"
     assert timesheet_xlsx.filename_for(grid, variant="statistics") == "الاحصائية شهر يوليو.xlsx"
-    assert timesheet_xlsx.filename_for_single(grid, "G1001") == "كشف حضور TEST GUARD يوليو.xlsx"
+    assert (
+        timesheet_xlsx.filename_for_single(_employee_month(_row()), "G1001")
+        == "كشف حضور TEST GUARD يوليو.xlsx"
+    )
 
 
 def test_drivers_filename_has_its_own_suffix() -> None:
@@ -430,10 +445,10 @@ def test_drivers_filename_has_its_own_suffix() -> None:
 
 
 def test_a_single_employee_sheet_has_one_row() -> None:
-    """Three on the roster, one on the paper — the middle one."""
+    """An individual sheet keeps the employee's position in the full roster."""
 
-    grid = _grid(_row("G1001", 1), _row("G1002", 2), _row("G1003", 3))
-    sheet = _sheet(timesheet_xlsx.render_single(grid, "G1002"))
+    month = _employee_month(_row("G1002", 2))
+    sheet = _sheet(timesheet_xlsx.render_single(month, "G1002"))
     assert sheet["B6"].value == "G1002"
     assert sheet["A6"].value == 2  # his position on the roster, kept
     assert sheet["B7"].value is None
@@ -444,11 +459,8 @@ def test_a_single_employee_sheet_has_one_row() -> None:
 def test_a_two_month_extract_carries_a_sheet_per_month() -> None:
     """The resignation and termination handover: month of departure + the one before."""
 
-    grids = [
-        _grid(_row("G1001", 1, days=30), _row("G1002", 2, days=30), month=6, days=30),
-        _grid(_row("G1001", 1), _row("G1002", 2), month=7),
-    ]
-    workbook = load_workbook(io.BytesIO(timesheet_xlsx.render_single_span(grids, "G1001")))
+    months = [_employee_month(_row(days=30), month=6, days=30), _employee_month(_row())]
+    workbook = load_workbook(io.BytesIO(timesheet_xlsx.render_single_span(months, "G1001")))
     assert workbook.sheetnames == ["JUN", "JUL"]
     assert workbook["JUN"]["B6"].value == "G1001"
     assert workbook["JUL"]["D4"].value == "For the Month of :JUL-2026"
@@ -473,21 +485,21 @@ def test_a_two_month_extract_carries_a_sheet_per_month() -> None:
 def test_a_span_month_the_employee_missed_is_an_empty_sheet() -> None:
     """Joined in July: June is his sheet with nothing on it, not a failure."""
 
-    grids = [_grid(month=6, days=30), _grid(_row("G1001", 1), month=7)]
-    workbook = load_workbook(io.BytesIO(timesheet_xlsx.render_single_span(grids, "G1001")))
+    months = [_employee_month(month=6, days=30), _employee_month(_row())]
+    workbook = load_workbook(io.BytesIO(timesheet_xlsx.render_single_span(months, "G1001")))
     assert workbook.sheetnames == ["JUN", "JUL"]
     assert workbook["JUN"]["B6"].value is None
     assert workbook["JUL"]["B6"].value == "G1001"
 
 
 def test_an_employee_off_the_sheet_is_not_found() -> None:
-    grid = _grid(_row("G1001", 1))
+    month = _employee_month()
     with pytest.raises(NotFoundError):
-        timesheet_xlsx.render_single(grid, "G9999")
+        timesheet_xlsx.render_single(month, "G9999")
     with pytest.raises(NotFoundError):
-        timesheet_xlsx.filename_for_single(grid, "G9999")
+        timesheet_xlsx.filename_for_single(month, "G9999")
     with pytest.raises(NotFoundError):
-        timesheet_xlsx.render_single_span([grid], "G9999")
+        timesheet_xlsx.render_single_span([month], "G9999")
 
 
 def test_a_span_needs_at_least_one_month() -> None:
@@ -509,7 +521,9 @@ def test_the_template_file_is_never_rewritten() -> None:
     before = hashlib.sha256(_template().read_bytes()).hexdigest()
     timesheet_xlsx.render(_grid(_row()))
     timesheet_xlsx.render(_grid(_row()), variant="statistics")
-    timesheet_xlsx.render_single_span([_grid(_row()), _grid(_row(), month=8)], "G1001")
+    timesheet_xlsx.render_single_span(
+        [_employee_month(_row()), _employee_month(_row(), month=8)], "G1001"
+    )
     assert hashlib.sha256(_template().read_bytes()).hexdigest() == before
 
 

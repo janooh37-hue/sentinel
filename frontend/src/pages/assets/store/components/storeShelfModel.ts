@@ -4,16 +4,45 @@ import { itemName } from '../storeUtils'
 
 export type ShelfFilter = 'all' | 'expired' | 'expiring' | 'low'
 
-export function availableStock(itemId: number, batches: StoreBatchRead[]): number {
-  return batches.reduce((sum, batch) => batch.item_id === itemId && (batch.days_to_expiry == null || batch.days_to_expiry >= 0) ? sum + Math.max(0, batch.on_hand) : sum, 0)
+export function stockByItem(batches: Pick<StoreBatchRead, 'item_id' | 'days_to_expiry' | 'on_hand'>[]) {
+  const stock = new Map<number, number>()
+  for (const { item_id, on_hand, days_to_expiry } of batches) {
+    if (on_hand <= 0 || (days_to_expiry != null && days_to_expiry < 0)) continue
+    stock.set(item_id, (stock.get(item_id) ?? 0) + on_hand)
+  }
+  return stock
 }
 
-export function itemFlags(itemId: number, dashboard: StoreDashboard): Exclude<ShelfFilter, 'all'>[] {
-  const flags: Exclude<ShelfFilter, 'all'>[] = []
-  if (dashboard.expired.some(batch => batch.item_id === itemId)) flags.push('expired')
-  if (dashboard.expiring_soon.some(batch => batch.item_id === itemId)) flags.push('expiring')
-  if (dashboard.low_stock.some(item => item.item_id === itemId)) flags.push('low')
-  return flags
+export type ShelfStatus = {
+  flags: Exclude<ShelfFilter, 'all'>[]
+  soonest?: { batch: StoreDashboard['expiring_soon'][number]; days: number; quantity: number }
+}
+
+export function statusByItem(dashboard: Pick<StoreDashboard, 'expired' | 'expiring_soon' | 'low_stock'>) {
+  const statuses = new Map<number, ShelfStatus>()
+  function flagItem(id: number, flag: ShelfStatus['flags'][number]) {
+    let status = statuses.get(id)
+    if (!status) {
+      status = { flags: [] }
+      statuses.set(id, status)
+    }
+    if (!status.flags.includes(flag)) status.flags.push(flag)
+    return status
+  }
+
+  // The first flag is the shelf badge. The drawer shows every flag in this order.
+  for (const batch of dashboard.expired) flagItem(batch.item_id, 'expired')
+  for (const batch of dashboard.expiring_soon) {
+    const status = flagItem(batch.item_id, 'expiring')
+    const days = batch.days_left ?? 0
+    if (!status.soonest || days < status.soonest.days) {
+      status.soonest = { batch, days, quantity: batch.on_hand }
+    } else if (days === status.soonest.days) {
+      status.soonest.quantity += batch.on_hand
+    }
+  }
+  for (const item of dashboard.low_stock) flagItem(item.item_id, 'low')
+  return statuses
 }
 
 /**

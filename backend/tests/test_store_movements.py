@@ -87,6 +87,60 @@ def test_store_movements_kind_filter(
     assert editor.get("/api/v1/store/movements", params={"kind": "wrong"}).status_code == 422
 
 
+def test_recent_handovers_limit_by_item_before_reading_full_records(
+    editor: TestClient, category: StoreCategory, api_db: Session
+) -> None:
+    coffee = _item(editor, category, "Coffee")["id"]
+    tea = _item(editor, category, "Tea")["id"]
+    opening = _deliver(
+        editor,
+        TODAY - timedelta(days=4),
+        (coffee, "2027-02-01", 2),
+        (coffee, None, 20),
+        (tea, None, 20),
+    )
+    assert opening.status_code == 201, opening.text
+
+    def handover(on: date, hour: int, *lines: tuple[int, int], **extra: str) -> int:
+        response = _handover(editor, on, *lines, **extra)
+        assert response.status_code == 201, response.text
+        handover_id: int = response.json()["id"]
+        row = api_db.get(StoreHandover, handover_id)
+        assert row is not None
+        row.created_at = datetime(2026, 12, 15, hour)
+        api_db.commit()
+        return handover_id
+
+    earlier = TODAY - timedelta(days=1)
+    oldest = handover(TODAY - timedelta(days=2), 15, (coffee, 1))
+    later_recorded = handover(earlier, 14, (coffee, 2))
+    mixed = handover(earlier, 13, (coffee, 2), (tea, 1), note="Straße")
+    higher_id = handover(earlier, 13, (coffee, 1))
+    latest = [handover(TODAY, 12, (tea, 1)) for _ in range(4)]
+
+    path = "/api/v1/store/movements"
+    all_handovers = editor.get(path, params={"kind": "out"}).json()
+    assert [row["id"] for row in all_handovers] == [
+        *reversed(latest),
+        later_recorded,
+        higher_id,
+        mixed,
+        oldest,
+    ]
+    assert editor.get(path, params={"kind": "out", "limit": 4}).json() == all_handovers[:4]
+    selected = editor.get(path, params={"kind": "out", "item_id": coffee, "limit": 3}).json()
+    assert selected == all_handovers[4:7]
+    assert [(line["item_id"], line["quantity"]) for line in selected[-1]["lines"]] == [
+        (coffee, 2),
+        (tea, 1),
+    ]
+    params = {"item_id": coffee, "limit": 1, "from": earlier.isoformat(), "q": "STRASSE"}
+    assert editor.get(path, params=params).json() == [selected[-1]]
+    incoming = editor.get(path, params={"item_id": coffee, "kind": "in", "limit": 1})
+    assert [row["kind"] for row in incoming.json()] == ["in"]
+    assert editor.get(path, params={"item_id": 99999, "limit": 1}).json() == []
+
+
 @pytest.mark.parametrize(
     "params, kinds",
     [
@@ -120,9 +174,12 @@ def test_store_movements_inclusive_event_date_filter(
         {"from": TODAY.isoformat(), "to": (TODAY - timedelta(days=1)).isoformat()},
         {"from": "not-a-date"},
         {"to": "2026-02-30"},
+        {"limit": "0"},
+        {"limit": "501"},
+        {"item_id": "0"},
     ],
 )
-def test_store_movements_rejects_invalid_date_range(
+def test_store_movements_rejects_invalid_filters(
     editor: TestClient, params: dict[str, str]
 ) -> None:
     assert editor.get("/api/v1/store/movements", params=params).status_code == 422

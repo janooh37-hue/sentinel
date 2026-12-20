@@ -281,7 +281,7 @@ def test_best_printed_number_reraises_ocr_unavailable(monkeypatch):
     def boom(_page):
         raise OcrUnavailableError("no tesseract")
 
-    monkeypatch.setattr(ps, "extract_text", boom)
+    monkeypatch.setattr(ps, "extract_text_only", boom)
     with pytest.raises(OcrUnavailableError):
         ps.best_printed_number(["p"])
 
@@ -290,9 +290,9 @@ def test_best_printed_number_skips_page_on_generic_error(monkeypatch):
     def flaky(page):
         if page == "bad":
             raise ValueError("tesseract choked")
-        return type("R", (), {"text": "Passport No: A7654321"})
+        return "Passport No: A7654321"
 
-    monkeypatch.setattr(ps, "extract_text", flaky)
+    monkeypatch.setattr(ps, "extract_text_only", flaky)
     got = ps.best_printed_number(["bad", "good"])
     assert got is not None and got[0] == "A7654321"
 
@@ -302,7 +302,7 @@ def test_best_printed_prefers_mrz_context_page(monkeypatch):
         "cover": "Reference Passport No: X0000000 cover sheet",
         "bio": "Passport No: A7654321\nP<UAEDOE<<JOHN<<<<<<<<<<<<<<<<<<<<<<<<",
     }
-    monkeypatch.setattr(ps, "extract_text", lambda page: type("R", (), {"text": texts[page]}))
+    monkeypatch.setattr(ps, "extract_text_only", texts.__getitem__)
     # Guard: the cover fixture must itself yield a number, else the preference
     # assertions below would be vacuously satisfied.
     cover_only = ps.best_printed_number(["cover"])

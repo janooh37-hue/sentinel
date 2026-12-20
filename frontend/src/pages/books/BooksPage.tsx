@@ -336,8 +336,8 @@ function BooksRegister(): React.JSX.Element {
   )
 
   // ── Debounced server search (desktop, >= 2 chars) ───────────────────────────
-  // Mirror BooksFilterBar's 300 ms debounce. When active, desktopRows comes
-  // from the server query (which carries search_snippet) instead of allRows.
+  // Keep the debounced term ready when switching layouts. The phone filters
+  // allRows locally; only desktop needs server results and body-hit snippets.
   const [debouncedSearch, setDebouncedSearch] = useState(search)
   const handleSearchChange = useCallback((val: string) => {
     setSearchParam(val || null)
@@ -346,16 +346,18 @@ function BooksRegister(): React.JSX.Element {
     const handle = window.setTimeout(() => setDebouncedSearch(search), 300)
     return () => window.clearTimeout(handle)
   }, [search])
-  const serverSearchActive = debouncedSearch.trim().length >= 2
+  const serverSearch = isDesktop ? debouncedSearch : ''
+  const serverSearchActive = serverSearch.trim().length >= 2
   const searchQuery = useQuery({
-    queryKey: ['books', 'search', debouncedSearch, mine, dashboardScope],
-    queryFn: () => fetchBooks({ q: debouncedSearch, limit: 500, ...serverScope, ...dashboardScope }),
+    queryKey: ['books', 'search', serverSearch, mine, dashboardScope],
+    queryFn: () => fetchBooks({ q: serverSearch, limit: 500, ...serverScope, ...dashboardScope }),
     enabled: serverSearchActive,
     staleTime: 30_000,
   })
+  const searchData = serverSearchActive ? searchQuery.data : undefined
   const searchItems: BookRead[] | undefined = useMemo(
-    () => searchQuery.data?.items.filter((row) => !pendingIds.has(row.id)),
-    [searchQuery.data, pendingIds],
+    () => searchData?.items.filter((row) => !pendingIds.has(row.id)),
+    [searchData, pendingIds],
   )
 
   const categoriesQuery = useQuery({
@@ -451,7 +453,7 @@ function BooksRegister(): React.JSX.Element {
     }
     // When a debounced server search is active (>= 2 chars), use server results
     // (which carry search_snippet on body-hit rows) instead of client filtering.
-    if (serverSearchActive && searchItems) {
+    if (searchItems) {
       // The debounced search hits the server unscoped by service, so (unlike
       // the main list query below) this branch still needs a client guard.
       return searchItems
@@ -472,13 +474,12 @@ function BooksRegister(): React.JSX.Element {
     // so unsorted input would split a day into duplicate sections (key collision).
     // `filtered` is already a copy; never mutate allRows.
     return filtered.sort((a, b) => b.created_at.localeCompare(a.created_at))
-  }, [allRows, filters, spineState, railService, search, showDrafts, serverSearchActive, searchItems])
+  }, [allRows, filters, spineState, railService, search, showDrafts, searchItems])
   const desktopRowIds = useMemo(() => desktopRows.map((row) => row.id), [desktopRows])
 
   const selectedBook = useMemo(() => {
-    const pool = serverSearchActive && searchItems ? searchItems : allRows
-    return pool.find((r) => r.id === selectedId) ?? allRows.find((r) => r.id === selectedId) ?? null
-  }, [allRows, selectedId, serverSearchActive, searchItems])
+    return searchItems?.find((r) => r.id === selectedId) ?? allRows.find((r) => r.id === selectedId) ?? null
+  }, [allRows, selectedId, searchItems])
   // Selection alone (auto-select, deep link, Back) never opens the preview.
   const drawerOpen = drawerTier && paneOpen && selectedBook !== null
 
@@ -671,11 +672,14 @@ function BooksRegister(): React.JSX.Element {
   // No `open` at all, or an `open` whose record is gone (Created-by-me / service
   // change dropped it) → pick the first row.
   const selectionGone = openParam ? listQuery.isSuccess && selectedBook === null : true
+  // Local matches may fill the list before the first desktop search completes
+  // (including on rotation). Pick the first settled result, not a fallback row.
   const needsAutoSelect =
     inlinePane &&
     !returnPending &&
     selectionGone &&
     firstRowId !== null &&
+    (search.trim().length < 2 || (search === debouncedSearch && !searchQuery.isLoading)) &&
     (selectedId === null || !desktopRows.some((r) => r.id === selectedId))
   useEffect(() => {
     // A deep link that is bouncing to the record page (declared above, so it has

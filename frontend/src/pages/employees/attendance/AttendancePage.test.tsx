@@ -258,17 +258,22 @@ describe('AttendancePage', () => {
     print.mockRestore()
   })
 
-  it('filters to one shift and keeps the request count at one', async () => {
+  it('filters the register by shift without refetching the whole-day exceptions', async () => {
     const user = userEvent.setup()
     renderPage()
 
     await waitFor(() => expect(screen.getAllByTestId('attendance-register-unit')).toHaveLength(2))
-    await user.click(screen.getByRole('button', { name: /^Morning/ }))
+    const queue = within(screen.getByTestId('attendance-attention-queue'))
+    await queue.findByRole('button', { name: 'Review Ahmed Ali' })
+    await user.click(screen.getByRole('button', { name: /^Night/ }))
 
     await waitFor(() => expect(screen.getAllByTestId('attendance-register-unit')).toHaveLength(1))
     const [unit] = screen.getAllByTestId('attendance-register-unit')
-    expect(within(unit).queryByText('Night Person')).not.toBeInTheDocument()
+    expect(within(unit).getByText('Night Person')).toBeInTheDocument()
+    expect(within(unit).queryByText('Ahmed Ali')).not.toBeInTheDocument()
+    expect(queue.getByRole('button', { name: 'Review Ahmed Ali' })).toBeInTheDocument()
     expect(listAttendanceDay).toHaveBeenCalledTimes(1)
+    expect(listAttendanceExceptions).toHaveBeenCalledTimes(1)
   })
 
   it('switches to Board and Timeline without another request', async () => {
@@ -299,6 +304,9 @@ describe('AttendancePage', () => {
     await waitFor(() => expect(listAttendanceDay).toHaveBeenCalledTimes(2))
     const secondDate = listAttendanceDay.mock.calls[1][0].operational_date
     expect(new Date(secondDate).getTime()).toBeLessThan(new Date(firstDate).getTime())
+    await waitFor(() =>
+      expect(listAttendanceExceptions).toHaveBeenLastCalledWith({ operational_date: secondDate, limit: 500 }),
+    )
   })
 
   it.each(['next-day button', 'ArrowRight'])('returns to the default date and stops at today with %s', async (method) => {
