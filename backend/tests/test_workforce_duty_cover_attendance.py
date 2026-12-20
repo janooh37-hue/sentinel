@@ -379,10 +379,10 @@ def test_next_shift_keeps_incoming_partial_assignment_for_receiving_scope(
     ) == (at(0, 10), at(0, 14), 1)
 
 
-@pytest.mark.parametrize("future_member", [False, True])
+@pytest.mark.parametrize("membership", ["none", "future", "incoming_tomorrow"])
 def test_scoped_next_shift_is_not_displaced_by_256_earlier_unrelated_occurrences(
     db_session: Session,
-    future_member: bool,
+    membership: str,
 ) -> None:
     pilot = Pilot(db_session)
     pilot.crew("home", hour=8, home=True)
@@ -401,7 +401,43 @@ def test_scoped_next_shift_is_not_displaced_by_256_earlier_unrelated_occurrences
         created_by_user_id=pilot.actor.id,
     )
     db_session.add(noise_schedule)
-    if future_member:
+    if membership == "incoming_tomorrow":
+        other = Employee(
+            id="G-NOISE",
+            name_en="Future visitor",
+            status="Active",
+            department="Operations",
+            duty_unit="Host",
+            duty_post="Gate B",
+        )
+        db_session.add(other)
+        db_session.flush()
+        db_session.add(
+            WorkCrewMembership(
+                crew_id=noise.id,
+                employee_id=other.id,
+                effective_from=at(-1, 0),
+                created_by_user_id=pilot.actor.id,
+                updated_by_user_id=pilot.actor.id,
+            )
+        )
+        db_session.add(
+            DutyCover(
+                employee_id=other.id,
+                mode="partial",
+                whole_days=False,
+                starts_at=at(1, 8),
+                ends_at=at(1, 12),
+                requested_end_at=at(1, 12),
+                home_department="Operations",
+                home_unit="Host",
+                home_post="Gate B",
+                to_department="Operations",
+                to_unit="Home",
+                to_post="Gate A",
+            )
+        )
+    if membership == "future":
         home_member = db_session.scalar(select(WorkCrewMembership))
         assert home_member is not None
         home_member.effective_to = at(1, 8)
@@ -639,14 +675,18 @@ def test_manual_extension_early_return_and_same_start_cancellation_restore_home(
     assert pilot.publish(at(1, 17)) == {}
 
 
+@pytest.mark.parametrize("fresh_until", [16, 17])
 def test_replacement_conflicts_with_worked_home_duty_before_case_materialization(
     api_db: Session,
     monkeypatch: pytest.MonkeyPatch,
+    fresh_until: int,
 ) -> None:
     pilot = Pilot(api_db)
     pilot.crew("home", hour=8, home=True)
     pilot.punch(at(0, 8))
     pilot.punch(at(0, 16))
+    stream = api_db.scalars(select(AttendanceSyncState)).one()
+    stream.fresh_through = at(0, fresh_until)
     api_db.commit()
     assert api_db.scalar(select(func.count(AttendanceCase.id))) == 0
     monkeypatch.setattr(clock, "utcnow", lambda: at(0, 17))

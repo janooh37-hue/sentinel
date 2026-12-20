@@ -792,14 +792,14 @@ def _planned_shifts(
 ) -> tuple[set[int], list[_NextDuty]]:
     if scope is None and self_employee_id is None:
         return set(), []
-    current_occurrences = list(
-        db.scalars(
-            select(WorkShiftOccurrence).where(
+    start = (
+        db.scalar(
+            select(func.min(WorkShiftOccurrence.starts_at)).where(
                 WorkShiftOccurrence.starts_at <= as_of, WorkShiftOccurrence.ends_at > as_of
             )
         )
+        or as_of
     )
-    start = min((row.starts_at for row in current_occurrences), default=as_of)
     covers = cover_schedule.covers_between(
         db,
         starts_at=cover_schedule.day_start(cover_schedule.site_day(start)),
@@ -840,32 +840,26 @@ def _planned_shifts(
         )
     ):
         members[row.crew_id].append(row)
-    upcoming = (
-        list(
-            db.scalars(
-                select(WorkShiftOccurrence)
-                .where(
-                    WorkShiftOccurrence.starts_at > as_of,
-                    select(WorkCrewMembership.id)
-                    .where(
-                        WorkCrewMembership.crew_id == WorkShiftOccurrence.crew_id,
-                        WorkCrewMembership.employee_id.in_(people),
-                        WorkCrewMembership.effective_from <= WorkShiftOccurrence.starts_at,
-                        or_(
-                            WorkCrewMembership.effective_to.is_(None),
-                            WorkCrewMembership.effective_to > WorkShiftOccurrence.starts_at,
-                        ),
-                    )
-                    .exists(),
-                )
-                .order_by(WorkShiftOccurrence.starts_at, WorkShiftOccurrence.id)
-                .limit(256)
-            )
+    scheduled = (
+        WorkShiftOccurrence.starts_at >= start,
+        WorkShiftOccurrence.ends_at > as_of,
+        select(WorkCrewMembership.id)
+        .where(
+            WorkCrewMembership.crew_id == WorkShiftOccurrence.crew_id,
+            WorkCrewMembership.employee_id.in_(people),
+            WorkCrewMembership.effective_from <= WorkShiftOccurrence.starts_at,
+            or_(
+                WorkCrewMembership.effective_to.is_(None),
+                WorkCrewMembership.effective_to > WorkShiftOccurrence.starts_at,
+            ),
         )
-        if members
-        else []
+        .exists(),
     )
-    end = max(as_of + timedelta(days=28), max((row.ends_at for row in upcoming), default=as_of))
+    end = as_of + timedelta(days=28)
+    if members and any(c.mode == "replacement" for key in people for c in covers.get(key, ())):
+        last_end = db.scalar(select(func.max(WorkShiftOccurrence.ends_at)).where(*scheduled))
+        if last_end is not None:
+            end = max(end, last_end)
     current: set[int] = set()
     future: list[_NextDuty] = []
     windows: dict[int, list[tuple[datetime, datetime]]] = {}
@@ -904,37 +898,27 @@ def _planned_shifts(
                 elif duty.ends_at > as_of and cover.crew_id is not None:
                     current.add(cover.crew_id)
 
-    occurrences = [*current_occurrences, *upcoming]
-    shifts = (
-        {
-            shift.id: shift.code
-            for shift in db.scalars(
-                select(WorkShiftDefinition).where(
-                    WorkShiftDefinition.id.in_({row.shift_definition_id for row in occurrences})
-                )
-            )
-        }
-        if occurrences
-        else {}
-    )
-    crew_codes = (
-        {
-            crew.id: crew.code
-            for crew in db.scalars(
-                select(WorkCrew).where(WorkCrew.id.in_({row.crew_id for row in occurrences}))
-            )
-        }
-        if occurrences
-        else {}
-    )
-    for occurrence in occurrences:
-        begins, ends = occurrence.starts_at, occurrence.ends_at
-        holiday_home = is_office_holiday(
-            db,
-            occurrence.operational_date,
-            shifts.get(occurrence.shift_definition_id, ""),
-            crew_codes.get(occurrence.crew_id),
+    if not members:
+        return current, future
+    # The first visible block can be arbitrarily far down the schedule. Stream
+    # starts in order and include every crew tied at the earliest visible start.
+    occurrences = (
+        select(WorkShiftOccurrence, WorkShiftDefinition.code, WorkCrew.code)
+        .where(*scheduled)
+        .join(
+            WorkShiftDefinition, WorkShiftDefinition.id == WorkShiftOccurrence.shift_definition_id
         )
+        .join(WorkCrew, WorkCrew.id == WorkShiftOccurrence.crew_id)
+        .order_by(WorkShiftOccurrence.starts_at, WorkShiftOccurrence.id)
+        .execution_options(yield_per=256)
+    )
+    next_start = min((duty.starts_at for duty in future), default=None)
+    for row_data in db.execute(occurrences):
+        occurrence, shift_code, crew_code = row_data[0], row_data[1], row_data[2]
+        begins, ends = occurrence.starts_at, occurrence.ends_at
+        if next_start is not None and begins > next_start:
+            break
+        holiday_home = is_office_holiday(db, occurrence.operational_date, shift_code, crew_code)
         for member in members[occurrence.crew_id]:
             employee_id = member.employee_id
             if member.effective_from > begins or (
@@ -973,6 +957,8 @@ def _planned_shifts(
                 if last.ends_at <= as_of:
                     continue
                 if first.starts_at > as_of:
+                    if next_start is None or first.starts_at < next_start:
+                        next_start = first.starts_at
                     future.append(
                         _NextDuty(
                             employee_id,
@@ -980,7 +966,7 @@ def _planned_shifts(
                             last.ends_at,
                             occurrence.operational_date,
                             occurrence.crew_id,
-                            shifts[occurrence.shift_definition_id],
+                            shift_code,
                         )
                     )
                 else:

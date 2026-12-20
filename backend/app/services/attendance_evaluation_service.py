@@ -805,8 +805,17 @@ def _confirmed_home_attendance(db: Session, cases: list[AttendanceCase], *, now:
     for case in cases:
         if case.scheduled_start_at >= now_db:
             continue
-        result = _decide_case(db, case, evaluated_at=now).result
+        decision = _decide_case(db, case, evaluated_at=now)
+        result = decision.result
         first_in, final_out = result["first_in_at"], result["final_out_at"]
+        # Do not discard a recorded span while the checkout watermark catches
+        # up. This protects the evidence without inferring a verdict or hours.
+        if (
+            result["reason_code"] == "SYNC_STALE"
+            and first_in is not None
+            and any(first_in < punch.occurred_at <= now_db for punch in decision.punches)
+        ):
+            return True
         if (
             result["presence_state"] == "completed"
             and not result["missing_checkout"]
