@@ -8,6 +8,7 @@ import { workbookMetadata } from './sheetMetadata'
 const MAX_TEXT = 4_000_000
 const MAX_CELL_TEXT = 32_767
 const MAX_SHEETS = 128
+const PARSED_ROWS = MAX_SHEET_ROWS + 1
 
 interface SheetData {
   meta: GridSheet
@@ -78,7 +79,7 @@ function readWorkbook(bytes: Uint8Array, extension: string, password?: string): 
       cellStyles: true,
       cellFormula: true,
       sheetStubs: extension !== 'ods',
-      sheetRows: MAX_SHEET_ROWS + 1,
+      sheetRows: PARSED_ROWS,
       password,
     })
   } catch (error) {
@@ -98,7 +99,8 @@ function readWorkbook(bytes: Uint8Array, extension: string, password?: string): 
     const range = XLSX.utils.decode_range(source?.['!fullref'] ?? source?.['!ref'] ?? 'A1')
     const rows = range.e.r - range.s.r + 1
     const columns = range.e.c - range.s.c + 1
-    if (rows > MAX_SHEET_ROWS || columns > MAX_SHEET_COLUMNS) throw new PreviewError('limit')
+    // SheetJS cuts off at an absolute row, not a span from the first cell.
+    if (range.e.r >= PARSED_ROWS || rows > MAX_SHEET_ROWS || columns > MAX_SHEET_COLUMNS) throw new PreviewError('limit')
     if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(columns) || rows < 1 || columns < 1) throw new PreviewError('invalid')
     const cells = new Map<number, GridCell>()
     if (source) for (const address in source) {

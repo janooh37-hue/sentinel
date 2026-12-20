@@ -31,7 +31,7 @@ interface Selection {
   name: string | undefined
   size: number | undefined
   activation: number
-  direction?: 'previous' | 'next'
+  direction?: 'previous' | 'next' | 'external'
 }
 
 function selected(files: PreviewFile[], index: number, activation: number, direction?: Selection['direction']): Selection {
@@ -51,7 +51,7 @@ export function UnifiedPreview({ files, startIndex, request, onClose, inline = f
   // Reset before committing a frame of the previous file. Internal next/previous
   // navigation leaves the external request alone.
   if (selection.request !== request || selection.startIndex !== startIndex) {
-    setSelection({ request, startIndex, ...selected(files, startIndex, selection.activation + 1) })
+    setSelection({ request, startIndex, ...selected(files, startIndex, selection.activation + 1, 'external') })
   }
   const [expanded, setExpanded] = useState(false)
   const index = selection.id === undefined ? selection.index : files.findIndex((file) => file.id === selection.id)
@@ -183,7 +183,8 @@ function OpenedFile({ file, index, count, direction, canExpand, expanded, onExpa
 
   useLayoutEffect(() => {
     if (!direction && !denied) return
-    const action = denied ? 'close' : direction === 'next' && index === count - 1 ? 'previous'
+    if (direction === 'external' && !denied) header.current?.scrollIntoView({ block: 'nearest' })
+    const action = denied || direction === 'external' ? 'close' : direction === 'next' && index === count - 1 ? 'previous'
       : direction === 'previous' && index === 0 ? 'next' : direction
     const selector = action === 'close' ? '[data-preview-close]' : `[data-file-nav="${action}"]`
     header.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
