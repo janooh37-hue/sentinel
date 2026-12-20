@@ -10,6 +10,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from itertools import batched
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -27,6 +28,9 @@ from app.services.attendance_provider import (
     ProviderPerson,
     ProviderPunch,
 )
+
+#: Leave room for the provider bind even under SQLite's 999-variable limit.
+_LOOKUP_BATCH_SIZE = 900
 
 
 class ProviderContractDriftError(RuntimeError):
@@ -173,15 +177,51 @@ def _read_page[T](read: Callable[[], ProviderPage[T]], *, stream: str) -> Provid
     return page
 
 
-def _upsert_person(
-    db: Session, *, provider: str, person: ProviderPerson, seen_at: datetime
-) -> AttendanceProviderPerson:
-    row = db.scalar(
-        select(AttendanceProviderPerson).where(
-            AttendanceProviderPerson.provider == provider,
-            AttendanceProviderPerson.external_person_id == person.external_person_id,
+def _provider_people_by_external_id(
+    db: Session, *, provider: str, external_person_ids: set[str]
+) -> dict[str, AttendanceProviderPerson]:
+    return {
+        row.external_person_id: row
+        for ids in batched(external_person_ids, _LOOKUP_BATCH_SIZE)
+        for row in db.scalars(
+            select(AttendanceProviderPerson).where(
+                AttendanceProviderPerson.provider == provider,
+                AttendanceProviderPerson.external_person_id.in_(ids),
+            )
         )
-    )
+    }
+
+
+def _punch_hashes_by_external_id(
+    db: Session, *, provider: str, external_event_ids: set[str]
+) -> dict[str, str]:
+    return {
+        external_event_id: payload_hash
+        for ids in batched(external_event_ids, _LOOKUP_BATCH_SIZE)
+        for external_event_id, payload_hash in db.execute(
+            select(
+                AttendancePunch.external_event_id, AttendancePunch.normalized_payload_hash
+            ).where(
+                AttendancePunch.provider == provider,
+                AttendancePunch.external_event_id.in_(ids),
+            )
+        ).tuples()
+    }
+
+
+def _upsert_person(
+    db: Session,
+    *,
+    people: dict[str, AttendanceProviderPerson],
+    provider: str,
+    person: ProviderPerson,
+    seen_at: datetime,
+) -> None:
+    # The per-item read used to flush the previous item only with autoflush.
+    # Otherwise a new duplicate still fails the page's uniqueness check.
+    if db.autoflush:
+        db.flush()
+    row = people.get(person.external_person_id)
     if row is None:
         row = AttendanceProviderPerson(
             provider=provider,
@@ -194,7 +234,9 @@ def _upsert_person(
             last_seen_at=seen_at,
         )
         db.add(row)
-        return row
+        if db.autoflush:
+            people[person.external_person_id] = row
+        return
 
     # Provider refreshes only provider-owned snapshots.  No import can infer, clear, or replace a
     # Sentinel mapping; verified state and its audit fields are therefore left untouched.
@@ -202,18 +244,17 @@ def _upsert_person(
     row.display_name_snapshot = person.display_name_snapshot
     row.active = person.active
     row.last_seen_at = seen_at
-    return row
 
 
 def _provider_person_for_punch(
-    db: Session, *, provider: str, external_person_id: str, seen_at: datetime
+    db: Session,
+    *,
+    people: dict[str, AttendanceProviderPerson],
+    provider: str,
+    external_person_id: str,
+    seen_at: datetime,
 ) -> AttendanceProviderPerson:
-    row = db.scalar(
-        select(AttendanceProviderPerson).where(
-            AttendanceProviderPerson.provider == provider,
-            AttendanceProviderPerson.external_person_id == external_person_id,
-        )
-    )
+    row = people.get(external_person_id)
     if row is not None:
         row.last_seen_at = seen_at
         return row
@@ -230,6 +271,7 @@ def _provider_person_for_punch(
     )
     db.add(row)
     db.flush()
+    people[external_person_id] = row
     return row
 
 
@@ -265,8 +307,15 @@ def sync_people(db: Session, *, provider: AttendanceProvider, now: datetime) -> 
         # No flush or import savepoint before the read and any transport retry.
         page = _read_page(lambda: provider.list_people(cursor=cursor), stream="people")
         with db.begin_nested():
+            people = _provider_people_by_external_id(
+                db,
+                provider=provider_code,
+                external_person_ids={person.external_person_id for person in page.items},
+            )
             for person in page.items:
-                _upsert_person(db, provider=provider_code, person=person, seen_at=persisted_now)
+                _upsert_person(
+                    db, people=people, provider=provider_code, person=person, seen_at=persisted_now
+                )
             state.cursor = None if page.exhausted else page.next_cursor
             _advance_fresh_through(state, page.fresh_through)
             _finish_success(state, now=now, imported_count=len(page.items))
@@ -349,30 +398,42 @@ def sync_punches(
             stream="punches",
         )
         with db.begin_nested():
-            imported_count = 0
+            punch_hashes = _punch_hashes_by_external_id(
+                db,
+                provider=provider_code,
+                external_event_ids={punch.external_event_id for punch in page.items},
+            )
+            people = _provider_people_by_external_id(
+                db,
+                provider=provider_code,
+                external_person_ids={
+                    punch.external_person_id
+                    for punch in page.items
+                    if punch.external_event_id not in punch_hashes
+                },
+            )
             imported_punches: list[AttendancePunch] = []
             for provider_punch in page.items:
+                event_id = provider_punch.external_event_id
                 payload_hash = _normalized_punch_hash(provider_punch)
-                existing = db.scalar(
-                    select(AttendancePunch).where(
-                        AttendancePunch.provider == provider_code,
-                        AttendancePunch.external_event_id == provider_punch.external_event_id,
-                    )
-                )
-                if existing is not None:
-                    if existing.normalized_payload_hash != payload_hash:
+                existing_hash = punch_hashes.get(event_id)
+                if existing_hash is not None:
+                    if existing_hash != payload_hash:
+                        # A constraint failure on an earlier item still takes precedence.
+                        db.flush()
                         raise ProviderContractDriftError()
                     continue
 
                 provider_person = _provider_person_for_punch(
                     db,
+                    people=people,
                     provider=provider_code,
                     external_person_id=provider_punch.external_person_id,
                     seen_at=persisted_now,
                 )
                 punch = AttendancePunch(
                     provider=provider_code,
-                    external_event_id=provider_punch.external_event_id,
+                    external_event_id=event_id,
                     provider_person_id=provider_person.id,
                     occurred_at=_naive_utc(provider_punch.occurred_at),
                     direction=_normalize_direction(provider_punch.direction),
@@ -387,9 +448,8 @@ def sync_punches(
                     normalized_payload_hash=payload_hash,
                 )
                 db.add(punch)
-                db.flush()
+                punch_hashes[event_id] = payload_hash
                 imported_punches.append(punch)
-                imported_count += 1
                 if state.last_event_at is None or _aware_utc(punch.occurred_at) > _aware_utc(
                     state.last_event_at
                 ):
@@ -402,7 +462,10 @@ def sync_punches(
             if page.exhausted:
                 state.window_since = None
                 state.window_until = None
+            imported_count = len(imported_punches)
             _finish_success(state, now=now, imported_count=imported_count)
+            # Flush import constraints and generated IDs before classifying enqueue failures.
+            db.flush()
             phase = "enqueue"
             for punch in imported_punches:
                 _enqueue_imported_punch(db, punch=punch, now=now)

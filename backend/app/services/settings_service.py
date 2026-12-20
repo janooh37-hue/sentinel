@@ -50,22 +50,24 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 _DEFAULTS: dict[str, object] = {
-    "settings.stamp_style": STAMP_STYLE_HEADER,
-    "settings.theme": "light",
-    "settings.language": "en",
-    "settings.font_scale": 16,
-    "settings.manager_hand_sign_default": False,
-    "settings.default_manager_id": None,
-    "settings.sig_personnel_path": None,
-    "settings.sig_admin_path": None,
-    "settings.legacy_signature_path": None,
-    "settings.sentry_opt_in": False,
-    "settings.sms_autosend_enabled": True,
-    "settings.signature_size_mm": 45,
-    "settings.signature_boldness": 1,
-    "settings.vehicles_notify_days": 30,
-    "settings.inmate_reporter_manager_user_id": None,
+    "stamp_style": STAMP_STYLE_HEADER,
+    "theme": "light",
+    "language": "en",
+    "font_scale": 16,
+    "manager_hand_sign_default": False,
+    "default_manager_id": None,
+    "sig_personnel_path": None,
+    "sig_admin_path": None,
+    "legacy_signature_path": None,
+    "sentry_opt_in": False,
+    "sms_autosend_enabled": True,
+    "email_signature": "",
+    "signature_size_mm": 45,
+    "signature_boldness": 1,
+    "inmate_reporter_manager_user_id": None,
 }
+_SETTINGS_KEYS = tuple(f"settings.{field}" for field in _DEFAULTS)
+_VEHICLE_NOTIFY_DAYS_DEFAULT = 30
 
 # ---------------------------------------------------------------------------
 # Admin-gate (soft file-existence gate, matches v3 behaviour)
@@ -179,37 +181,16 @@ def _set_workforce_configuration_value(db: Session, key: str, value: object) -> 
 
 def get_settings(db: Session) -> AppSettingsRead:
     """Read all settings from DB, falling back to defaults for missing keys."""
-    sentry_opt_in = bool(_get(db, "settings.sentry_opt_in", False))
-    if sentry_opt_in:
+    raw = _DEFAULTS.copy()
+    for row in db.scalars(select(AppSetting).where(AppSetting.key.in_(_SETTINGS_KEYS))):
+        raw[row.key.removeprefix("settings.")] = json.loads(row.value)
+
+    raw["admin_gate_enabled"] = is_admin_gate_enabled()
+    raw["sentry_opt_in"] = bool(raw["sentry_opt_in"])
+    if raw["sentry_opt_in"]:
         log.info("Sentry would initialize here — actual SDK integration is Phase 10+.")
-    raw: dict[str, object] = {
-        "stamp_style": _get(db, "settings.stamp_style", _DEFAULTS["settings.stamp_style"]),
-        "default_manager_id": _get(db, "settings.default_manager_id", None),
-        "manager_hand_sign_default": _get(
-            db,
-            "settings.manager_hand_sign_default",
-            _DEFAULTS["settings.manager_hand_sign_default"],
-        ),
-        "theme": _get(db, "settings.theme", _DEFAULTS["settings.theme"]),
-        "language": _get(db, "settings.language", _DEFAULTS["settings.language"]),
-        "font_scale": _get(db, "settings.font_scale", _DEFAULTS["settings.font_scale"]),
-        "sig_personnel_path": _get(db, "settings.sig_personnel_path", None),
-        "sig_admin_path": _get(db, "settings.sig_admin_path", None),
-        "legacy_signature_path": _get(db, "settings.legacy_signature_path", None),
-        "admin_gate_enabled": is_admin_gate_enabled(),
-        "sentry_opt_in": sentry_opt_in,
-        "sms_autosend_enabled": bool(_get(db, "settings.sms_autosend_enabled", True)),
-        "email_signature": _get(db, "settings.email_signature", "") or "",
-        "signature_size_mm": _get(
-            db, "settings.signature_size_mm", _DEFAULTS["settings.signature_size_mm"]
-        ),
-        "signature_boldness": _get(
-            db, "settings.signature_boldness", _DEFAULTS["settings.signature_boldness"]
-        ),
-        "inmate_reporter_manager_user_id": _get(
-            db, "settings.inmate_reporter_manager_user_id", None
-        ),
-    }
+    raw["sms_autosend_enabled"] = bool(raw["sms_autosend_enabled"])
+    raw["email_signature"] = raw["email_signature"] or ""
     # Legacy rows can hold font_scale below the schema floor of 16 (the
     # 0015 enum→int remap / manual edits). Clamp on read so GET /settings
     # never 500s (2026-07-19 fresh-install audit).
@@ -223,15 +204,11 @@ def get_settings(db: Session) -> AppSettingsRead:
 
 def get_vehicle_notify_days(db: Session) -> int:
     """Return the fleet reminder window, clamped to one year."""
-    raw = _get(
-        db,
-        "settings.vehicles_notify_days",
-        _DEFAULTS["settings.vehicles_notify_days"],
-    )
+    raw = _get(db, "settings.vehicles_notify_days", _VEHICLE_NOTIFY_DAYS_DEFAULT)
     try:
         days = int(str(raw))
     except ValueError:
-        days = 30
+        days = _VEHICLE_NOTIFY_DAYS_DEFAULT
     return max(1, min(days, 365))
 
 

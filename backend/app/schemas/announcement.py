@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
+
+from app.schemas._base import ORMBase
 
 
 class GroupOut(BaseModel):
@@ -36,8 +40,10 @@ class AnnouncementOut(BaseModel):
     direct_results: list[DirectSendOut] = Field(default_factory=list)
 
 
-class GatewayStatusOut(BaseModel):
+class GatewayStatusOut(ORMBase):
     state: str
+    checked_at: datetime | None = None
+    stale: bool
 
 
 class GatewayQrOut(BaseModel):

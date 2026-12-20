@@ -11,6 +11,7 @@ in every ordinary test invocation without Microsoft Word installed.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import shutil
 from collections.abc import Callable
@@ -652,44 +653,59 @@ def test_move_signature_with_width_resizes_and_records_sizes(
 
 
 # ---------------------------------------------------------------------------
-# _find_probe — measurement must not mistake the transparent spacer for a probe
+# Measure the actual layout from a synthetic replica of Word's probe PDF.
 # ---------------------------------------------------------------------------
 
 
-def test_find_probe_skips_overlapping_transparent_spacer(tmp_path: Path) -> None:
-    """A nudged signature overlaps the transparent spacer its first move left
-    at the original rect. The spacer comes first in the page and the probe
-    shows through its center, but the probe's OWN rect must be reported."""
-    from app.core.signature_layout import (
-        _distinct_rgb,
-        _find_probe,
-        _probe_png_bytes,
-        _transparent_png_bytes,
-    )
+def test_measure_layout_uses_first_opaque_probe_and_docx_anchor_order(tmp_path: Path) -> None:
+    from docx import Document as DocxFile
+    from docx.oxml.ns import qn
+    from PIL import Image
 
-    rgb = _distinct_rgb(3)
-    spacer_rect = pymupdf.Rect(90, 420, 180, 456)  # the original position
-    probe_rect = pymupdf.Rect(120, 420, 210, 456)  # nudged right, covering its center
-    pdf_path = tmp_path / "measure.pdf"
-    doc = pymupdf.open()
-    try:
-        page = doc.new_page(width=595, height=842)
-        page.insert_image(spacer_rect, stream=_transparent_png_bytes())
-        page.insert_image(probe_rect, stream=_probe_png_bytes(rgb))
-        doc.save(pdf_path)
-    finally:
-        doc.close()
+    from app.core.signature_layout import _probe_png_bytes, measure_signature_layout
 
-    measured = pymupdf.open(pdf_path)
-    try:
-        located = _find_probe(measured, rgb)
-    finally:
-        measured.close()
+    source = _inline_signed_docx(tmp_path / "source.docx", tmp_path)
+    source_doc = DocxFile(source)
+    source_doc.add_table(rows=1, cols=1)
+    source_doc.add_paragraph("First page")
+    source_doc.add_paragraph("Anchor not emitted into the PDF")
+    source_doc.save(source)
 
-    assert located is not None
-    page_index, bbox = located
-    assert page_index == 0
-    assert bbox == pytest.approx(tuple(probe_rect))
+    def convert(probed_docx: Path) -> Path:
+        doc = DocxFile(probed_docx)
+        paragraphs = doc.paragraphs
+
+        def probe(paragraph: int, drawing: int = 0) -> bytes:
+            image = list(paragraphs[paragraph]._p.iter(qn("a:blip")))[drawing]
+            return doc.part.rels[image.get(qn("r:embed"))].target_part.blob
+
+        with Image.open(io.BytesIO(probe(1))) as image:
+            r, g, b = image.getpixel((0, 0))
+        with io.BytesIO() as masked, Image.new("RGBA", (24, 24), (r, g, b, 128)) as spacer:
+            spacer.save(masked, format="PNG")
+            spacer_stream = masked.getvalue()
+        matching = _probe_png_bytes((r + 10, g - 10, b + 10))
+        out_of_tolerance = _probe_png_bytes((r + 11, g, b))
+        anchor_rect = pymupdf.Rect(20, 20, 26, 26)
+        pdf_path = probed_docx.with_suffix(".pdf")
+        with pymupdf.open() as pdf:
+            page = pdf.new_page(width=595, height=842)
+            page.insert_image(pymupdf.Rect(90, 420, 180, 456), stream=spacer_stream)
+            page.insert_image(pymupdf.Rect(25, 40, 45, 60), stream=out_of_tolerance)
+            page.insert_image(pymupdf.Rect(120, 420, 210, 456), stream=matching)
+            page.insert_image(anchor_rect, stream=probe(2))
+            page = pdf.new_page(width=612, height=792)
+            page.insert_image(pymupdf.Rect(30, 40, 130, 90), stream=matching)
+            page.insert_image(anchor_rect, stream=probe(1, drawing=1))
+            page.insert_image(pymupdf.Rect(20, 36, 26, 42), stream=probe(0))
+            pdf.new_page()
+            pdf.save(pdf_path)
+        return pdf_path
+
+    layout = measure_signature_layout(source, converter=convert)
+
+    assert layout.pages == (SignaturePageInfo(1, 595, 842, 3), SignaturePageInfo(2, 612, 792, 0))
+    assert layout.drawings == {_SIG_ID: SignatureGeometry(1, 120 / 595, 420 / 842, 90, 36)}
 
 
 # ---------------------------------------------------------------------------

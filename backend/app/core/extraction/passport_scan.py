@@ -26,7 +26,7 @@ from app.core.extraction.ocr import (
     OcrTimeoutError,
     OcrUnavailableError,
     _resolve_tesseract_cmd,
-    extract_text,
+    extract_text_only,
     load_image,
     pdf_to_images,
 )
@@ -495,7 +495,7 @@ def best_printed_number(pages: list[Image.Image]) -> tuple[str, str] | None:
     for page in pages:
         try:
             with OCR_GATE:
-                text = extract_text(page).text
+                text = extract_text_only(page)
         except OcrUnavailableError:
             raise
         except Exception:

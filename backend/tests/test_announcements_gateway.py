@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -70,10 +73,42 @@ def client(api_db) -> TestClient:
 # ---------------------------------------------------------------------------
 
 
-def test_status(admin_client, monkeypatch):
-    monkeypatch.setattr(openwa_client, "session_state", lambda: "connected")
-    r = admin_client.get("/api/v1/announcements/status")
-    assert r.status_code == 200 and r.json() == {"state": "connected"}
+def _mock_gateway(monkeypatch, handler, *, enabled=True):
+    settings = SimpleNamespace(
+        openwa_enabled=enabled,
+        openwa_api_base="http://gateway.invalid",
+        openwa_api_key="synthetic",
+        openwa_session="fixture",
+    )
+    monkeypatch.setattr(openwa_client, "get_settings", lambda: settings)
+    monkeypatch.setattr(openwa_client, "_transport", httpx.MockTransport(handler))
+
+
+def test_pairing_status_bypasses_cached_disconnection(admin_client, monkeypatch):
+    raw_state = "SCAN_QR_CODE"
+    _mock_gateway(monkeypatch, lambda request: httpx.Response(200, json={"status": raw_state}))
+    path = "/api/v1/announcements/status"
+
+    initial = admin_client.get(path)
+    assert initial.status_code == 200 and initial.json()["state"] == "disconnected"
+    raw_state = "WORKING"
+
+    assert admin_client.get(path).json() == initial.json()
+    paired = admin_client.get(path, params={"fresh": "true"})
+    assert paired.status_code == 200 and paired.json()["state"] == "connected"
+    assert paired.json()["checked_at"] != initial.json()["checked_at"]
+    assert admin_client.get(path).json() == paired.json()
+
+
+def test_status_disabled_is_not_reported_as_checked(admin_client, monkeypatch):
+    def unexpected_request(request):
+        pytest.fail("Disabled status must not contact the gateway")
+
+    _mock_gateway(monkeypatch, unexpected_request, enabled=False)
+    status = admin_client.get("/api/v1/announcements/status", params={"fresh": "true"})
+    assert status.status_code == 200
+    assert status.json()["state"] == "disabled"
+    assert status.json()["checked_at"] is None
 
 
 def test_qr_admin_only(admin_client, monkeypatch):
@@ -112,11 +147,13 @@ def test_qr_forbidden_for_broadcast_only_user(api_db, monkeypatch):
     r_qr = bc_client.get("/api/v1/announcements/qr")
     assert r_qr.status_code == 403, f"expected 403, got {r_qr.status_code}: {r_qr.text}"
 
-    # /status requires messages.broadcast — must be 200.
-    monkeypatch.setattr(openwa_client, "session_state", lambda: "connected")
-    r_status = bc_client.get("/api/v1/announcements/status")
+    # Broadcast operators can read status but cannot force a pairing probe.
+    _mock_gateway(monkeypatch, lambda request: httpx.Response(200, json={"status": "WORKING"}))
+    path = "/api/v1/announcements/status"
+    r_status = bc_client.get(path)
     assert r_status.status_code == 200, f"expected 200, got {r_status.status_code}: {r_status.text}"
-    assert r_status.json() == {"state": "connected"}
+    assert r_status.json()["state"] == "connected"
+    assert bc_client.get(path, params={"fresh": "true"}).status_code == 403
 
 
 @pytest.fixture(autouse=True)
@@ -129,9 +166,22 @@ def _reset_status_cache():
 def test_unlink_admin_ok(admin_client, monkeypatch, api_db):
     from app.db.models import AuditLog
 
-    monkeypatch.setattr(openwa_client, "logout", lambda: True)
+    raw_state = "WORKING"
+
+    def handler(request):
+        nonlocal raw_state
+        if request.method == "POST":
+            raw_state = "SCAN_QR_CODE"
+            return httpx.Response(200)
+        return httpx.Response(200, json={"status": raw_state})
+
+    _mock_gateway(monkeypatch, handler)
+    path = "/api/v1/announcements/status"
+    assert admin_client.get(path).json()["state"] == "connected"
+
     r = admin_client.post("/api/v1/announcements/unlink")
     assert r.status_code == 200 and r.json() == {"ok": True}
+    assert admin_client.get(path).json()["state"] == "disconnected"
     row = api_db.query(AuditLog).filter_by(action="unlink_whatsapp").one()
     assert row.entity_type == "gateway"
 

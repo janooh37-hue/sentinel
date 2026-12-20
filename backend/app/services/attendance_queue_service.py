@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -168,13 +168,30 @@ def _enqueue_crossed_cases(
             AttendanceCase.employee_id, AttendanceCase.scheduled_start_at, AttendanceCase.id
         ).execution_options(yield_per=FRESHNESS_BATCH_SIZE)
     )
+
+    # Reuse policy across employees and batches in this pass only. Cache the
+    # offset (including None for missing policy), not ORM rows.
+    offsets: dict[tuple[date, int | None, int | None, str], timedelta | None] = {}
     for attendance_case in cases:
-        policy = policy_for_case(db, attendance_case)
-        match_after = policy.match_after_minutes if policy is not None else 0
+        # Friday overrides can use a different policy even without an occurrence.
+        key = (
+            attendance_case.operational_date,
+            attendance_case.shift_occurrence_id,
+            attendance_case.shift_override_id,
+            attendance_case.shift_code_snapshot,
+        )
+        if key not in offsets:
+            policy = policy_for_case(db, attendance_case)
+            if len(offsets) >= FRESHNESS_BATCH_SIZE:
+                offsets.clear()
+            offsets[key] = (
+                timedelta(minutes=policy.match_after_minutes) if policy is not None else None
+            )
+        offset = offsets[key]
         starts_at = _as_db_utc(attendance_case.scheduled_start_at)
         ends_at = _as_db_utc(attendance_case.scheduled_end_at)
-        checkout_at = ends_at + timedelta(minutes=match_after)
-        boundaries = (starts_at, ends_at, checkout_at) if match_after else (starts_at, ends_at)
+        checkout_at = ends_at + offset if offset else ends_at
+        boundaries = (starts_at, ends_at, checkout_at) if offset else (starts_at, ends_at)
         crossed_boundary = any(
             (previous is None or previous < boundary) and boundary <= current
             for boundary in boundaries
@@ -184,7 +201,7 @@ def _enqueue_crossed_cases(
         # interval visible to the evaluator as an explicit POLICY_MISSING
         # result rather than silently skipping it.
         active_without_policy = (
-            policy is None
+            offset is None
             and starts_at <= current
             and ends_at > (previous if previous is not None else current)
         )

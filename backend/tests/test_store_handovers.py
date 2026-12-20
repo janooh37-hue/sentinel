@@ -18,6 +18,7 @@ from app.db.models import (
     StoreItem,
 )
 from app.schemas.store import StoreHandoverCreate
+from app.services import store_service
 from tests.test_store_api import (
     TODAY,
     _client_for,
@@ -232,6 +233,32 @@ def test_store_handover_same_day_count_and_usage_unchanged(
     assert editor.get("/api/v1/store/dashboard").json()["usage"] == before
     _count(editor, date(2026, 12, 1), (item, None, 5))
     assert editor.get("/api/v1/store/dashboard").json()["usage"]["rows"][0]["values"] == [10, 5]
+
+
+def test_current_inventory_uses_latest_count_applicable_on_read_day(
+    editor: TestClient,
+    category: StoreCategory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coffee = _item(editor, category, "Coffee")["id"]
+    tea = _item(editor, category, "Tea")["id"]
+    first = date(2026, 10, 1)
+    second = date(2026, 11, 1)
+    opening = _deliver(editor, first - timedelta(days=1), (coffee, None, 20), (tea, None, 7))
+    assert opening.status_code == 201, opening.text
+    assert _count(editor, first, (coffee, None, 10), (tea, None, 5)).status_code == 201
+    assert _deliver(editor, first, (coffee, None, 4)).status_code == 201
+    assert _handover(editor, first, (coffee, 3), (tea, 1)).status_code == 201
+    assert _dispose(editor, first, coffee, None, 2).status_code == 201
+    assert _count(editor, second, (coffee, None, 18), (tea, None, 6)).status_code == 201
+    assert _deliver(editor, second, (coffee, None, 10)).status_code == 201
+
+    monkeypatch.setattr(store_service, "organization_today", lambda: first)
+    items = _items_by_code(editor)
+    assert {row["id"]: row["on_hand"] for row in items.values()} == {coffee: 9, tea: 4}
+    response = editor.get("/api/v1/store/batches", params={"item_id": coffee})
+    assert response.status_code == 200, response.text
+    assert [(row["item_id"], row["on_hand"]) for row in response.json()] == [(coffee, 9)]
 
 
 def test_store_handover_takers_distinct_recent_and_list_order(

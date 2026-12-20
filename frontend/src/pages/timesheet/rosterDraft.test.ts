@@ -7,7 +7,7 @@
  * moment later. The backend prints by `rank_order` and then by the numeric part
  * of the G-number, lists an employee with no designation on the main sheet only,
  * and routes a Drivers designation to its own workbook
- * (`timesheet_service._row_sort_key`, `._lists_on`, `._id_sort_key`). A
+ * (`timesheet_service._row_sort_key`, `._designation_sheet`, `._id_sort_key`). A
  * transform that sorted ids as strings, grouped by designation name, or left a
  * drivers row on the main sheet would show a roster that Save silently
  * rearranges — the operator would be approving an order he never saw.

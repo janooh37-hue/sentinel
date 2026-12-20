@@ -145,12 +145,15 @@ def test_usage_follows_count_windows_with_same_day_events_after_the_count(
     editor: TestClient, category: StoreCategory
 ) -> None:
     item = _item(editor, category)["id"]
+    transient_item = _item(editor, category, "Tea")["id"]
     assert _count(editor, date(2026, 10, 1), (item, None, 10)).status_code == 201
     # Same day as the October count: happens after it, so it belongs to Oct→Nov.
     assert _deliver(editor, date(2026, 10, 1), (item, None, 5)).status_code == 201
     assert _dispose(editor, date(2026, 10, 20), item, None, 2).status_code == 201
     assert _count(editor, date(2026, 11, 1), (item, None, 6)).status_code == 201
-    assert _deliver(editor, date(2026, 11, 1), (item, None, 4)).status_code == 201
+    delivered = _deliver(editor, date(2026, 11, 1), (item, None, 4), (transient_item, None, 2))
+    assert delivered.status_code == 201, delivered.text
+    assert _dispose(editor, date(2026, 11, 2), transient_item, None, 2).status_code == 201
     # More on the shelf than the arithmetic allows: negative usage, not clamped.
     assert _count(editor, date(2026, 12, 1), (item, None, 12)).status_code == 201
     assert _dispose(editor, date(2026, 12, 1), item, None, 1).status_code == 201
@@ -158,7 +161,10 @@ def test_usage_follows_count_windows_with_same_day_events_after_the_count(
     dashboard = editor.get("/api/v1/store/dashboard").json()
     assert dashboard["usage"]["months"] == ["2026-11", "2026-12"]
     # Nov: 10 + 5 - 2 (disposal is not usage) - 6 = 7; Dec: 6 + 4 - 12 = -2.
-    assert [row["values"] for row in dashboard["usage"]["rows"]] == [[7, -2]]
+    assert {row["item_id"]: row["values"] for row in dashboard["usage"]["rows"]} == {
+        item: [7, -2],
+        transient_item: [None, 0],
+    }
     # Current on-hand: December count 12, minus the same-day disposal.
     assert _items_by_code(editor)["ST-0001"]["on_hand"] == 11
     batches = editor.get("/api/v1/store/batches", params={"item_id": item}).json()

@@ -309,8 +309,16 @@ def list_store_movements(
     to_date: Annotated[
         date_t | None, Query(alias="to", description="Inclusive event-date upper bound.")
     ] = None,
+    item_id: Annotated[
+        int | None, Query(ge=1, description="Match an item without filtering the movement's lines.")
+    ] = None,
+    limit: Annotated[
+        int | None, Query(ge=1, le=500, description="Maximum number of newest matching movements.")
+    ] = None,
 ) -> list[StoreMovementRead]:
-    return store_service.list_movements(db, kind=kind, q=q, from_date=from_date, to_date=to_date)
+    return store_service.list_movements(
+        db, kind=kind, q=q, from_date=from_date, to_date=to_date, item_id=item_id, limit=limit
+    )
 
 
 # ── Dashboard ────────────────────────────────────────────────────────────────

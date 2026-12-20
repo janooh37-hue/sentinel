@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_capability
+from app.api.errors import AppError
 from app.db.models import AuditLog, User
 from app.db.session import get_db
 from app.schemas.announcement import (
@@ -28,6 +29,7 @@ from app.services import (
     inmate_violation_whatsapp,
     notify_dispatch,
     openwa_client,
+    perm_service,
 )
 
 router = APIRouter(prefix="/announcements", tags=["announcements"])
@@ -44,10 +46,20 @@ def list_groups(
 
 @router.get("/status", response_model=GatewayStatusOut)
 def gateway_status(
-    _user: Annotated[User, Depends(require_capability("messages.broadcast"))],
+    user: Annotated[User, Depends(require_capability("messages.broadcast"))],
+    db: Annotated[Session, Depends(get_db)],
+    fresh: bool = False,
 ) -> GatewayStatusOut:
-    """Return the current OpenWA session state."""
-    return GatewayStatusOut(state=openwa_client.cached_session_state())
+    """Return the latest OpenWA status; pairing operators can wait for a live probe."""
+    if fresh and not perm_service.has_capability(db, user, "settings.edit"):
+        raise AppError(
+            "FORBIDDEN",
+            "Missing capability: settings.edit",
+            http_status=403,
+            details={"capability": "settings.edit"},
+        )
+    status = openwa_client.read_session_status(fresh=fresh)
+    return GatewayStatusOut(state=status.state, checked_at=status.checked_at, stale=status.stale)
 
 
 @router.get("/qr", response_model=GatewayQrOut)

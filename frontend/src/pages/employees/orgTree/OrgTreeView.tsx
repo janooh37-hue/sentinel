@@ -16,7 +16,6 @@ import {
   STEM,
   buildForest,
   compareOrgPeople,
-  directReports,
   isBelow,
   layoutForest,
   supervisorChain,
@@ -63,6 +62,23 @@ export function OrgTreeView({ unit }: OrgTreeViewProps): React.JSX.Element {
 
   const treeQuery = useQuery({ queryKey: ['org-tree'], queryFn: api.listOrgTree })
   const people = useMemo(() => (treeQuery.data ?? []).filter((person) => person.duty_unit === unit), [treeQuery.data, unit])
+  // Count the unit's stored links, not the visible forest (which can hide or cut links).
+  const { reportCounts, supervisors, widestSpan } = useMemo(() => {
+    const reportCounts = new Map<string, number>()
+    for (const { supervisor_id: supervisorId } of people) {
+      if (supervisorId !== null) reportCounts.set(supervisorId, (reportCounts.get(supervisorId) ?? 0) + 1)
+    }
+
+    let supervisors = 0
+    let widestSpan = 0
+    for (const { id } of people) {
+      const count = reportCounts.get(id)
+      if (count === undefined) continue
+      supervisors += 1
+      widestSpan = Math.max(widestSpan, count)
+    }
+    return { reportCounts, supervisors, widestSpan }
+  }, [people])
   const canEdit = has('employees.edit')
   const lang = i18n.language
   const nameOf = useCallback(
@@ -305,8 +321,6 @@ export function OrgTreeView({ unit }: OrgTreeViewProps): React.JSX.Element {
   )
   if (people.length === 0) return <p className="py-12 text-center text-sm text-muted-foreground">{t('employees.orgTree.empty')}</p>
 
-  const supervisors = people.filter((person) => directReports(people, person.id).length > 0).length
-  const widestSpan = Math.max(0, ...people.map((person) => directReports(people, person.id).length))
   const postCount = new Set(people.map((person) => person.duty_post?.trim()).filter(Boolean)).size
   const planeWidth = Math.max(layout.width, 600)
   const rtl = document.documentElement.dir === 'rtl'
@@ -384,12 +398,18 @@ export function OrgTreeView({ unit }: OrgTreeViewProps): React.JSX.Element {
           <div className={`org-layer org-node-layer${lineage ? ' is-tracing' : ''}`}>
             {layout.nodes.map((entry) => {
               const person = entry.node.person
+              const reportCount = reportCounts.get(person.id) ?? 0
               const matching = matches(person, search)
               const traced = Boolean(lineage?.has(person.id))
               const invalidDrop = drag?.targetId === person.id && isBelow(people, person.id, drag.employee.id)
               const validDrop = drag?.targetId === person.id && !invalidDrop && person.id !== drag.employee.id
               return <div key={person.id} className="org-item" style={{ width: entry.w, height: entry.h, transform: `translate(${mirrorX(entry.x, planeWidth, rtl, entry.w)}px, ${entry.y}px)` }}><article data-person-id={person.id} tabIndex={0} className={`org-card${traced ? ' is-traced' : ''}${!matching ? ' is-dimmed' : ''}${drag?.active && drag.employee.id === person.id ? ' is-dragging' : ''}${validDrop ? ' is-drop' : ''}${invalidDrop ? ' is-nodrop' : ''}`} onPointerDown={(event) => startDrag(event, person)} onClick={(event) => { event.stopPropagation(); if (movedRef.current) { movedRef.current = false; return } setTracedId((current) => current === person.id ? null : person.id) }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setTracedId((current) => current === person.id ? null : person.id) } }}>
-                <div className="org-card-main"><span className="org-avatar">{initials(person, lang)}</span><div className="min-w-0"><p dir="auto" title={nameOf(person)}>{nameOf(person)}</p><small dir="auto" title={positionOf(person) ?? undefined}>{positionOf(person)}</small></div></div><div className="org-card-foot"><span>{person.id}</span><em dir="auto" title={person.duty_post ?? undefined}>{person.duty_post}</em>{directReports(people, person.id).length > 0 && <button type="button" data-org-no-drag onClick={(event) => { event.stopPropagation(); setScopeId(person.id) }}>{directReports(people, person.id).length} ▾</button>}</div>
+                <div className="org-card-main"><span className="org-avatar">{initials(person, lang)}</span><div className="min-w-0"><p dir="auto" title={nameOf(person)}>{nameOf(person)}</p><small dir="auto" title={positionOf(person) ?? undefined}>{positionOf(person)}</small></div></div>
+                <div className="org-card-foot">
+                  <span>{person.id}</span>
+                  <em dir="auto" title={person.duty_post ?? undefined}>{person.duty_post}</em>
+                  {reportCount > 0 && <button type="button" data-org-no-drag onClick={(event) => { event.stopPropagation(); setScopeId(person.id) }}>{reportCount} ▾</button>}
+                </div>
                 {editMode && canEdit && <><GripVertical className="org-grip" size={14} /><button type="button" data-org-no-drag className="org-edit-button" aria-label={t('employees.orgTree.pickTitle')} onClick={(event) => { event.stopPropagation(); setPicker({ employee: person, anchor: event.currentTarget.closest<HTMLElement>('.org-card'), boundsEl: viewportRef.current }) }}><Pencil size={12} /></button></>}
               </article>{entry.hasChildren && <button type="button" className="org-collapse-pip" aria-expanded={!collapsed.has(person.id)} aria-label={t(`employees.orgTree.${collapsed.has(person.id) ? 'expandReports' : 'collapseReports'}`)} onClick={(event) => { event.stopPropagation(); toggleCollapsed(person.id) }}>{collapsed.has(person.id) ? '+' : '−'}</button>}</div>
             })}

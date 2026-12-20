@@ -30,7 +30,7 @@ export function GatewayIndicator(): React.JSX.Element | null {
   const panelRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLElement | null>(null)
 
-  const { data, isLoading, dataUpdatedAt } = useGatewayStatus({ poll: true })
+  const { data, isLoading } = useGatewayStatus({ poll: true })
   const state = data?.state as GatewayState | undefined
 
   // Outside-click / Escape — mirrors NavBellPopover.
@@ -65,7 +65,9 @@ export function GatewayIndicator(): React.JSX.Element | null {
   if (isLoading || !state || state === 'disabled') return null
 
   const label = t(`gateway.indicator.${state}`)
-  const checked = t('gateway.indicator.checkedAgo', { count: secsSince(dataUpdatedAt) })
+  const checked = data?.checked_at
+    ? t('gateway.indicator.checkedAgo', { count: secsSince(Date.parse(data.checked_at)) })
+    : null
 
   return (
     <div ref={rootRef} className="relative">
@@ -74,7 +76,7 @@ export function GatewayIndicator(): React.JSX.Element | null {
         aria-label={t('gateway.indicator.menuLabel')}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={`${label} · ${checked}`}
+        title={checked ? `${label} · ${checked}` : label}
         onClick={() => setOpen((v) => !v)}
         className="relative rounded-lg p-2 text-foreground transition-colors hover:bg-surface-tinted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:items-center pointer-coarse:justify-center"
       >
@@ -104,7 +106,7 @@ export function GatewayIndicator(): React.JSX.Element | null {
             />
             <div className="flex min-w-0 flex-col">
               <span className="truncate text-[0.85em] font-semibold text-foreground">{label}</span>
-              <span className="text-[0.72em] text-muted-foreground">{checked}</span>
+              {checked && <span className="text-[0.72em] text-muted-foreground">{checked}</span>}
             </div>
           </div>
 

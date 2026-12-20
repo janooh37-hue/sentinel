@@ -24,6 +24,9 @@ export function StoreMovementsPage() {
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
   const compact = useCompactStore()
+  const monthLabel = useMemo(() => new Intl.DateTimeFormat(i18n.language, {
+    month: 'long', year: 'numeric', numberingSystem: compact ? 'latn' : undefined,
+  }), [compact, i18n.language])
   const [kind, setKind] = useState<(typeof KINDS)[number]>('all')
   const [search, setSearch] = useState('')
   const [from, setFrom] = useState('')
@@ -133,7 +136,7 @@ export function StoreMovementsPage() {
     </div>
     <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{query.isSuccess && (resultCount ? <Trans i18nKey="assets.store.movements.recordCount" count={resultCount} components={{ count: <bdi dir="ltr" /> }} /> : emptyMessage)}</p>
     <StoreQueryState isPending={query.isPending} error={query.error} onRetry={() => { void query.refetch() }} isEmpty={groups.size === 0} emptyMessage={emptyMessage} emptyDescription={t(`assets.store.movements.${filtered ? 'filteredEmptyDescription' : 'trueEmptyDescription'}`)}>
-      {[...groups].map(([month, movements]) => <section key={month}><h2 className={cn('mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:tracking-normal', !compact && 'mt-3')}><bdi dir="ltr">{new Intl.DateTimeFormat(i18n.language, { month: 'long', year: 'numeric', numberingSystem: compact ? 'latn' : undefined }).format(new Date(`${month}-01T12:00:00`))}</bdi></h2><div className="overflow-hidden rounded-xl border border-border bg-card">{movements.map(movement => <MovementRow key={`${movement.kind}-${movement.id}`} movement={movement} onSelect={setSelected} />)}</div></section>)}
+      {[...groups].map(([month, movements]) => <section key={month}><h2 className={cn('mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:tracking-normal', !compact && 'mt-3')}><bdi dir="ltr">{monthLabel.format(new Date(`${month}-01T12:00:00`))}</bdi></h2><div className="overflow-hidden rounded-xl border border-border bg-card">{movements.map(movement => <MovementRow key={`${movement.kind}-${movement.id}`} movement={movement} onSelect={setSelected} />)}</div></section>)}
     </StoreQueryState><MovementDetailDialog movement={selected} open={selected !== null} onOpenChange={open => { if (!open) setSelected(null) }} />
   </StoreShell>
 }

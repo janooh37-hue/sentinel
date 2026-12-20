@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDownToLine, Boxes, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +16,7 @@ import { canOpenHqMaterialRequest, openHqMaterialRequest } from './hqRequest'
 import { itemName, storeKeys } from './storeUtils'
 import { StoreQuantity } from './components/RecordParts'
 import { StoreShelves } from './components/StoreShelves'
-import { availableStock, itemFlags, type ShelfFilter } from './components/storeShelfModel'
+import { statusByItem, stockByItem, type ShelfFilter, type ShelfStatus } from './components/storeShelfModel'
 import { HandoverTray, type HandoverDraft } from './components/HandoverTray'
 import { ItemDrawer } from './components/ItemDrawer'
 import { MovementRow, MovementDetailDialog } from './components/MovementRow'
@@ -72,13 +72,19 @@ export function StoreDashboardPage() {
   const items = useQuery({ queryKey: storeKeys.items(false), queryFn: () => api.listStoreItems() })
   const categories = useQuery({ queryKey: storeKeys.categories, queryFn: api.listStoreCategories })
   const batches = useQuery({ queryKey: storeKeys.batches(), queryFn: () => api.listStoreBatches() })
-  const handovers = useQuery({ queryKey: [...storeKeys.movements, { kind: 'out' }], queryFn: () => api.listStoreMovements({ kind: 'out' }) })
-  const maximum = (id: number) => availableStock(id, batches.data ?? [])
+  const handovers = useQuery({
+    queryKey: [...storeKeys.movements, { kind: 'out', limit: 4 }],
+    queryFn: () => api.listStoreMovements({ kind: 'out', limit: 4 }),
+    enabled: !picking,
+  })
+  const stock = useMemo(() => stockByItem(batches.data ?? []), [batches.data])
+  const maximum = (id: number) => stock.get(id) ?? 0
   const effectivePicked = Object.fromEntries(Object.entries(picked).map(([id, quantity]) => [id, Math.min(quantity, maximum(Number(id)))]))
   const changeQuantity = (id: number, quantity: number) => setPicked(previous => ({ ...previous, [id]: Math.max(0, Math.min(quantity, maximum(id))) }))
   const startPicking = () => { setSearch(previous => { const next = new URLSearchParams(previous); next.set('pick', '1'); return next }) }
   const stopPicking = () => { setPicked({}); setHandoverDraft({ takenBy: '', note: '' }); setSearch(previous => { const next = new URLSearchParams(previous); next.delete('pick'); return next }) }
   const data = query.data
+  const statuses = useMemo(() => data ? statusByItem(data) : new Map<number, ShelfStatus>(), [data])
   const empty = items.data?.length === 0
   const pending = query.isPending || items.isPending || categories.isPending || batches.isPending
   const error = query.error || items.error || categories.error || batches.error
@@ -115,7 +121,9 @@ export function StoreDashboardPage() {
       emptyDescription={t(editable ? 'assets.store.items.emptyDescription' : 'assets.store.items.emptyReadOnly')}>
       {data && <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">{(['all', 'expired', 'expiring', 'low'] as const).map(key => {
-          const count = key === 'all' ? items.data?.length ?? 0 : items.data?.filter(item => itemFlags(item.id, data).includes(key)).length ?? 0
+          const count = key === 'all' ? items.data?.length ?? 0 : items.data?.reduce(
+            (total, item) => statuses.get(item.id)?.flags.includes(key) ? total + 1 : total, 0,
+          ) ?? 0
           return <Button key={key} variant="ghost" aria-pressed={filter === key} onClick={() => setFilter(key)}
             className="min-h-11 px-2.5 text-sm hover:bg-surface aria-pressed:bg-primary-soft aria-pressed:font-semibold aria-pressed:text-primary-text">
             <Run>{count}</Run>{' '}{label({ all: 'allItems', expired: 'expiredStatus', expiring: 'soonStatus', low: 'belowMinimum' }[key])}
@@ -125,11 +133,11 @@ export function StoreDashboardPage() {
           {t(hasStock ? 'assets.store.handovers.pickingHint' : 'assets.store.handovers.noStock')}
           {!hasStock && <Link to="/holdings/store/deliveries" className="inline-flex min-h-11 items-center text-primary-text underline">{t('assets.store.deliveries.title')}</Link>}
         </div>}
-        <StoreShelves items={items.data ?? []} categories={categories.data ?? []} batches={batches.data ?? []} dashboard={data} filter={filter} picking={picking} picked={effectivePicked} busy={busy} onSelect={(item, opener) => { itemOpener.current = opener; setSelected(item); setHandoverDraft({ takenBy: '', note: '' }) }} onAdd={item => changeQuantity(item.id, (effectivePicked[item.id] ?? 0) + 1)} />
+        <StoreShelves items={items.data ?? []} categories={categories.data ?? []} stock={stock} statuses={statuses} filter={filter} picking={picking} picked={effectivePicked} busy={busy} onSelect={(item, opener) => { itemOpener.current = opener; setSelected(item); setHandoverDraft({ takenBy: '', note: '' }) }} onAdd={item => changeQuantity(item.id, (effectivePicked[item.id] ?? 0) + 1)} />
         {!picking && <>
         <section aria-label={label('recentHandovers')} className="rounded-lg border border-border bg-surface p-4"><header className="mb-3 flex flex-wrap items-start justify-between gap-2"><h2 className="font-semibold">{label('recentHandovers')}</h2><Link to="/holdings/store/movements" className="inline-flex min-h-11 items-center text-sm text-primary-text underline">{label('seeAll')}</Link></header>
           <StoreQueryState isPending={handovers.isPending} error={handovers.error} onRetry={() => { void handovers.refetch() }} isEmpty={handovers.data?.length === 0} emptyMessage={t('assets.store.handovers.noneYet')} emptyDescription={label('recentHint')}>
-            {handovers.data?.slice(0, 4).map(record => <MovementRow key={record.id} movement={record} showLineUnits onSelect={setMovement} />)}
+            {handovers.data?.map(record => <MovementRow key={record.id} movement={record} showLineUnits onSelect={setMovement} />)}
           </StoreQueryState>
         </section>
         <dl aria-label={label('monthStrip')} className="grid grid-cols-2 gap-4 border-y py-4 md:grid-cols-4">
@@ -152,7 +160,7 @@ export function StoreDashboardPage() {
         {data.suggestions.length > 0 && <p className="text-sm text-muted-foreground">{label('averageNote')}</p>}
         </>}
       </div>}
-      {data && selected && <ItemDrawer key={selected.id} item={items.data?.find(item => item.id === selected.id) ?? selected} batches={batches.data ?? []} dashboard={data} movements={handovers.data ?? []} editable={editable} open={!disposal} returnFocusRef={itemOpener} draft={handoverDraft} onDraftChange={setHandoverDraft} onClose={() => { setSelected(null); setHandoverDraft({ takenBy: '', note: '' }) }} onAddMulti={(item, quantity) => { changeQuantity(item.id, quantity); setSelected(null); startPicking() }} onMovement={record => { setSelected(null); setMovement(record) }} onDisposal={() => setDisposal(true)} />}
+      {data && selected && <ItemDrawer key={selected.id} item={items.data?.find(item => item.id === selected.id) ?? selected} batches={batches.data ?? []} dashboard={data} maximum={maximum(selected.id)} status={statuses.get(selected.id)} editable={editable} open={!disposal} returnFocusRef={itemOpener} draft={handoverDraft} onDraftChange={setHandoverDraft} onClose={() => { setSelected(null); setHandoverDraft({ takenBy: '', note: '' }) }} onAddMulti={(item, quantity) => { changeQuantity(item.id, quantity); setSelected(null); startPicking() }} onMovement={record => { setSelected(null); setMovement(record) }} onDisposal={() => setDisposal(true)} />}
       {showTray && <HandoverTray items={items.data ?? []} picked={effectivePicked} maximum={maximum} draft={handoverDraft} onDraftChange={setHandoverDraft} onChange={changeQuantity} onCancel={stopPicking} onSuccess={stopPicking} busy={busy} busyChanged={setBusy} />}
       <MovementDetailDialog movement={movement} open={movement != null} onOpenChange={open => { if (!open) setMovement(null) }} />
       {editable && disposal && <DisposalDialog open={disposal} itemId={selected?.id} onOpenChange={setDisposal} />}

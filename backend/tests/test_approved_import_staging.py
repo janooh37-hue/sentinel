@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -67,6 +67,37 @@ def test_inspect_stages_normalized_pdf_and_extracts_editable_metadata(
     claim = approved_import_service.claim_staged(result.token, owner_user_id=17)
     assert claim.ocr_text.endswith("Violation details")
     approved_import_service.release_claim(claim)
+
+
+def test_inspect_preserves_scan_metadata_when_tesseract_cannot_supply_confidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import pytesseract
+
+    _data_dir(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        ocr, "_resolve_tesseract_cmd", lambda: pytesseract.pytesseract.tesseract_cmd
+    )
+    monkeypatch.setattr(
+        pytesseract,
+        "image_to_string",
+        lambda *_args, **_kwargs: "Date: 10/08/2026\nInmate Name: Test Person",
+    )
+
+    def missing_confidence(*_args: object, **_kwargs: object) -> None:
+        raise pytesseract.TesseractError(1, "Could not create confidence output")
+
+    monkeypatch.setattr(pytesseract, "image_to_data", missing_confidence)
+
+    result = approved_import_service.inspect_upload(
+        owner_user_id=17,
+        filename="approved.pdf",
+        data=_blank_pdf(width=180, height=100),
+    )
+
+    assert result.report_date == date(2026, 8, 10)
+    assert [item.name for item in result.inmate_names] == ["Test Person"]
+    assert result.warnings == []
 
 
 def test_staged_import_is_scoped_to_uploading_user(
@@ -264,7 +295,7 @@ def test_multipage_pdf_is_rejected_when_cumulative_raster_budget_is_exceeded(
             samples=b"\0\0\0",
         ),
     )
-    monkeypatch.setattr(ocr, "extract_text", lambda _image: SimpleNamespace(text=""))
+    monkeypatch.setattr(ocr, "extract_text_only", lambda _image: "")
 
     with pytest.raises(approved_import_service.StagedApprovedImportError) as exc:
         approved_import_service.inspect_upload(

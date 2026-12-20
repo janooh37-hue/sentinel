@@ -166,8 +166,9 @@ function AttendancePageBody(): React.JSX.Element | null {
     refetchInterval: refresh,
   })
 
+  // The attention queue covers the whole day; shift only filters the register.
   const exceptionsQuery = useQuery({
-    queryKey: ['attendance-exceptions', operationalDate, shiftCode] as const,
+    queryKey: ['attendance-exceptions', operationalDate] as const,
     queryFn: () => api.listAttendanceExceptions({ operational_date: operationalDate, limit: 500 }),
     refetchInterval: refresh,
     enabled: canReview,

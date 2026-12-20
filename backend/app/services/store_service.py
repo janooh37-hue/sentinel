@@ -12,16 +12,18 @@ from __future__ import annotations
 import math
 import re
 import uuid
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal
 
 from rapidfuzz import fuzz, process
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import InstrumentedAttribute, Session, selectinload
 from sqlalchemy.sql import Select
@@ -163,12 +165,15 @@ class _Count:
     lines: dict[int, int]
 
 
+type _EventKind = Literal["in", "out", "disposed"]
+
+
 @dataclass(frozen=True)
 class _Event:
     batch_id: int
     on: date
     delta: int
-    kind: Literal["in", "out", "disposed"]
+    kind: _EventKind
 
 
 @dataclass
@@ -230,30 +235,73 @@ class _Ledger:
             lowest = min(lowest, balance)
         return lowest
 
-    def usage_windows(self, item_of: dict[int, int]) -> list[tuple[str, dict[int, int | None]]]:
+    def usage_windows(self, item_of: dict[int, int]) -> list[tuple[str, dict[int, int]]]:
         """Monthly usage per item for each pair of consecutive Stock counts.
 
         Σc₁ + deliveries in [c₁, c₂) - disposals in [c₁, c₂) - Σc₂, labelled
         with c₂'s month. An item with no line in either count and no movement in
-        the window has no value (None), as opposed to a usage of zero.
+        the window is absent from the totals, as opposed to a usage of zero.
         """
-        windows: list[tuple[str, dict[int, int | None]]] = []
-        for first, second in zip(self.counts, self.counts[1:], strict=False):
-            totals: dict[int, int] = defaultdict(int)
-            seen: set[int] = set()
+        if len(self.counts) < 2:
+            return []
+
+        windows: list[tuple[str, dict[int, int]]] = []
+        for first, second in pairwise(self.counts):
+            totals: dict[int, int] = {}
             for batch_id, quantity in first.lines.items():
-                totals[item_of[batch_id]] += quantity
-                seen.add(item_of[batch_id])
+                item_id = item_of[batch_id]
+                totals[item_id] = totals.get(item_id, 0) + quantity
             for batch_id, quantity in second.lines.items():
-                totals[item_of[batch_id]] -= quantity
-                seen.add(item_of[batch_id])
-            for event in self.events:
-                if event.kind != "out" and first.counted_on <= event.on < second.counted_on:
-                    totals[item_of[event.batch_id]] += event.delta
-                    seen.add(item_of[event.batch_id])
-            values: dict[int, int | None] = {item_id: totals[item_id] for item_id in seen}
-            windows.append((second.month, values))
+                item_id = item_of[batch_id]
+                totals[item_id] = totals.get(item_id, 0) - quantity
+            windows.append((second.month, totals))
+
+        boundaries = [count.counted_on for count in self.counts]
+        start, end = boundaries[0], boundaries[-1]
+        for event in self.events:
+            if event.kind != "out" and start <= event.on < end:
+                totals = windows[bisect_right(boundaries, event.on) - 1][1]
+                item_id = item_of[event.batch_id]
+                totals[item_id] = totals.get(item_id, 0) + event.delta
         return windows
+
+
+def _stock_event_queries() -> tuple[
+    tuple[Select[int, date, int], InstrumentedAttribute[date], _EventKind], ...
+]:
+    """Signed stock movements, shared by historical and current balance reads."""
+    return (
+        (
+            select(
+                StoreDeliveryLine.batch_id,
+                StoreDelivery.received_on,
+                StoreDeliveryLine.quantity.label("delta"),
+            )
+            .join(StoreDelivery, StoreDelivery.id == StoreDeliveryLine.delivery_id)
+            # A zero-received line would mark a fake usage window.
+            .where(StoreDeliveryLine.quantity > 0),
+            StoreDelivery.received_on,
+            "in",
+        ),
+        (
+            select(
+                StoreDisposal.batch_id,
+                StoreDisposal.disposed_on,
+                (-StoreDisposal.quantity).label("delta"),
+            ),
+            StoreDisposal.disposed_on,
+            "disposed",
+        ),
+        (
+            select(
+                StoreHandoverLine.batch_id,
+                StoreHandover.handed_on,
+                (-StoreHandoverLine.quantity).label("delta"),
+            ).join(StoreHandover, StoreHandover.id == StoreHandoverLine.handover_id),
+            StoreHandover.handed_on,
+            "out",
+        ),
+    )
 
 
 def _load_ledger(db: Session) -> _Ledger:
@@ -271,32 +319,45 @@ def _load_ledger(db: Session) -> _Ledger:
         ).all()
     ]
     events = [
-        _Event(batch_id, received_on, quantity, "in")
-        for batch_id, received_on, quantity in db.execute(
-            select(
-                StoreDeliveryLine.batch_id, StoreDelivery.received_on, StoreDeliveryLine.quantity
-            )
-            .join(StoreDelivery, StoreDelivery.id == StoreDeliveryLine.delivery_id)
-            # A zero-received line ("on the note, nothing arrived") is not a
-            # stock movement; as an event it would mark a fake usage window.
-            .where(StoreDeliveryLine.quantity > 0)
-        ).all()
+        _Event(batch_id, on, delta, kind)
+        for statement, _day, kind in _stock_event_queries()
+        for batch_id, on, delta in db.execute(statement)
     ]
-    events.extend(
-        _Event(batch_id, disposed_on, -quantity, "disposed")
-        for batch_id, disposed_on, quantity in db.execute(
-            select(StoreDisposal.batch_id, StoreDisposal.disposed_on, StoreDisposal.quantity)
-        ).all()
-    )
-    events.extend(
-        _Event(batch_id, handed_on, -quantity, "out")
-        for batch_id, handed_on, quantity in db.execute(
-            select(
-                StoreHandoverLine.batch_id, StoreHandover.handed_on, StoreHandoverLine.quantity
-            ).join(StoreHandover, StoreHandover.id == StoreHandoverLine.handover_id)
-        ).all()
-    )
     return _Ledger(counts=counts, events=events)
+
+
+def _current_balances(db: Session, as_of: date, *, item_id: int | None = None) -> dict[int, int]:
+    """Read the latest applicable count and its movements in one snapshot."""
+    latest = (
+        select(StoreCount.id, StoreCount.counted_on)
+        .where(StoreCount.counted_on <= as_of)
+        .order_by(StoreCount.counted_on.desc(), StoreCount.id.desc())
+        .limit(1)
+        .cte("latest_count")
+    )
+    # With no count, all movement through as_of still contributes to stock.
+    since = func.coalesce(select(latest.c.counted_on).scalar_subquery(), date.min)
+    batch_ids = (
+        select(StoreBatch.id).where(StoreBatch.item_id == item_id) if item_id is not None else None
+    )
+    count_lines = select(StoreCountLine.batch_id, StoreCountLine.quantity).join(
+        latest, latest.c.id == StoreCountLine.count_id
+    )
+    if batch_ids is not None:
+        count_lines = count_lines.where(StoreCountLine.batch_id.in_(batch_ids))
+
+    parts: list[Select[int, int]] = [count_lines]
+    for statement, day, _kind in _stock_event_queries():
+        batch_column = statement.selected_columns.batch_id
+        statement = statement.where(day >= since, day <= as_of)
+        if batch_ids is not None:
+            statement = statement.where(batch_column.in_(batch_ids))
+        parts.append(statement.with_only_columns(batch_column, statement.selected_columns.delta))
+
+    balances: dict[int, int] = defaultdict(int)
+    for batch_id, quantity in db.execute(union_all(*parts)):
+        balances[batch_id] += quantity
+    return balances
 
 
 def _require_stock_available(
@@ -337,8 +398,7 @@ def _item_totals(per_batch: dict[int, int], item_of: dict[int, int]) -> defaultd
     return totals
 
 
-def _item_on_hand(db: Session, ledger: _Ledger, as_of: date) -> dict[int, int]:
-    per_batch = ledger.on_hand(as_of)
+def _item_on_hand(db: Session, per_batch: dict[int, int]) -> dict[int, int]:
     if not per_batch:
         return {}
     item_of: dict[int, int] = dict(
@@ -588,7 +648,7 @@ def get_item(db: Session, item_id: int) -> StoreItem:
 
 
 def item_read(db: Session, row: StoreItem) -> StoreItemRead:
-    on_hand = _item_on_hand(db, _load_ledger(db), organization_today()).get(row.id, 0)
+    on_hand = _item_on_hand(db, _load_ledger(db).on_hand(organization_today())).get(row.id, 0)
     return _item_read(row, on_hand)
 
 
@@ -597,7 +657,9 @@ def list_items(db: Session, *, include_archived: bool = False) -> list[StoreItem
     if not include_archived:
         stmt = stmt.where(StoreItem.archived_at.is_(None))
     rows = db.scalars(stmt).all()
-    on_hand = _item_on_hand(db, _load_ledger(db), organization_today())
+    if not rows:
+        return []
+    on_hand = _item_on_hand(db, _current_balances(db, organization_today()))
     return [_item_read(row, on_hand.get(row.id, 0)) for row in rows]
 
 
@@ -784,7 +846,8 @@ def archive_item(db: Session, item_id: int, *, actor: str | None = None) -> Stor
     with _write(db):
         row = get_item(db, item_id)
         if row.archived_at is None:
-            on_hand = _item_on_hand(db, _load_ledger(db), organization_today()).get(row.id, 0)
+            per_batch = _load_ledger(db).on_hand(organization_today())
+            on_hand = _item_on_hand(db, per_batch).get(row.id, 0)
             if on_hand > 0:
                 raise ConflictError(
                     "STORE_ITEM_HAS_STOCK",
@@ -915,8 +978,10 @@ def list_batches(db: Session, *, item_id: int | None = None) -> list[StoreBatchR
         get_item(db, item_id)
         stmt = stmt.where(StoreBatch.item_id == item_id)
     current = organization_today()
-    on_hand = _load_ledger(db).on_hand(current)
     rows = sorted(db.scalars(stmt).all(), key=_batch_sort_key)
+    if not rows:
+        return []
+    on_hand = _current_balances(db, current, item_id=item_id)
     return [
         StoreBatchRead(
             **_item_ref(row.item),
@@ -1775,6 +1840,8 @@ def list_movements(
     q: str | None = None,
     from_date: date | None = None,
     to_date: date | None = None,
+    item_id: int | None = None,
+    limit: int | None = None,
 ) -> list[StoreMovementRead]:
     if from_date is not None and to_date is not None and from_date > to_date:
         raise ValidationFailedError(
@@ -1782,38 +1849,60 @@ def list_movements(
             "The start date must be on or before the end date.",
         )
 
+    query = (q or "").strip().casefold()
+    batch_ids = (
+        select(StoreBatch.id).where(StoreBatch.item_id == item_id) if item_id is not None else None
+    )
+
     def dated[M: StoreDelivery | StoreHandover | StoreDisposal](
-        statement: Select[M], event_date: InstrumentedAttribute[date]
+        statement: Select[M], model: type[M], event_date: InstrumentedAttribute[date]
     ) -> Sequence[M]:
         if from_date is not None:
             statement = statement.where(event_date >= from_date)
         if to_date is not None:
             statement = statement.where(event_date <= to_date)
+        # A global top N cannot contain more than N records of any kind. Free-text
+        # matching still uses complete hydrated rows and Python's Unicode casefold.
+        if limit is not None and not query:
+            statement = statement.order_by(
+                event_date.desc(), model.created_at.desc(), model.id.desc()
+            ).limit(limit)
         return db.scalars(statement).all()
 
     records: list[StoreDelivery | StoreHandover | StoreDisposal] = []
     if kind in (None, "in"):
-        records.extend(
-            dated(
-                select(StoreDelivery).options(
-                    selectinload(StoreDelivery.lines).options(_line_options())
-                ),
-                StoreDelivery.received_on,
+        deliveries = select(StoreDelivery).options(
+            selectinload(StoreDelivery.lines).options(_line_options())
+        )
+        if batch_ids is not None:
+            deliveries = deliveries.where(
+                StoreDelivery.id.in_(
+                    select(StoreDeliveryLine.delivery_id).where(
+                        StoreDeliveryLine.batch_id.in_(batch_ids)
+                    )
+                )
             )
-        )
+        records.extend(dated(deliveries, StoreDelivery, StoreDelivery.received_on))
     if kind in (None, "out"):
-        records.extend(
-            dated(select(StoreHandover).options(_handover_options()), StoreHandover.handed_on)
-        )
+        handovers = select(StoreHandover).options(_handover_options())
+        if batch_ids is not None:
+            handovers = handovers.where(
+                StoreHandover.id.in_(
+                    select(StoreHandoverLine.handover_id).where(
+                        StoreHandoverLine.batch_id.in_(batch_ids)
+                    )
+                )
+            )
+        records.extend(dated(handovers, StoreHandover, StoreHandover.handed_on))
     if kind in (None, "disposed"):
-        records.extend(
-            dated(select(StoreDisposal).options(_disposal_options()), StoreDisposal.disposed_on)
-        )
+        disposals = select(StoreDisposal).options(_disposal_options())
+        if batch_ids is not None:
+            disposals = disposals.where(StoreDisposal.batch_id.in_(batch_ids))
+        records.extend(dated(disposals, StoreDisposal, StoreDisposal.disposed_on))
     ids = {row.created_by_user_id for row in records if row.created_by_user_id is not None}
     names = book_service.resolve_names_by_ids(db, ids)
     names_ar = book_service.resolve_names_ar_by_ids(db, ids)
     movements = []
-    query = (q or "").strip().casefold()
     for record in records:
         note_file = None
         taken_by = None
@@ -1865,6 +1954,8 @@ def list_movements(
                 continue
         movements.append(movement)
     movements.sort(key=lambda row: (row.on, row.created_at, row.id, row.kind), reverse=True)
+    if limit is not None:
+        del movements[limit:]
     return movements
 
 

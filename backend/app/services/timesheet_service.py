@@ -34,7 +34,8 @@ from itertools import chain, repeat
 from typing import Final, cast
 
 from sqlalchemy import and_, func, select, text
-from sqlalchemy.orm import Session, SessionTransactionOrigin
+from sqlalchemy.orm import Session, SessionTransactionOrigin, outerjoin
+from sqlalchemy.sql import ColumnElement, Join
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.constants import DESIGNATION_SEED, TIMESHEET_SHEETS, nationality_en
@@ -105,15 +106,19 @@ _UNRANKED: Final[int] = 10**9
 
 
 @dataclass(frozen=True, slots=True)
-class GridRow:
+class AttendanceRow:
     employee_id: str
     row_no: int
     name_en: str
     nationality_en: str | None
     designation_en: str | None
+    codes: list[str | None]  # 31 entries, None past month end
+
+
+@dataclass(frozen=True, slots=True)
+class GridRow(AttendanceRow):
     designation_ar: str | None
     rank_order: int | None
-    codes: list[str | None]  # 31 entries, None past month end
     stat_codes: list[str | None]  # the client variant of the same row
     stat_block: int  # 1 = billable block, 2 = below the post line
     joined_day: int | None  # doj falls inside this month -> NG head
@@ -180,6 +185,17 @@ class MonthGrid:
     removed: list[Removed]  # departures that took effect before this month
     closed_at: datetime | None
     closed_by: str | None  # the display name behind TimesheetPeriod.closed_by
+
+
+@dataclass(frozen=True, slots=True)
+class EmployeeMonth:
+    """An individual attendance sheet, blank if the employee missed the month."""
+
+    year: int
+    month: int
+    days_in_month: int
+    sheet: str
+    row: AttendanceRow | None
 
 
 # --------------------------------------------------------------------------- #
@@ -349,26 +365,20 @@ def _covers_day(employee: Employee, day: date) -> bool:
     return in_roster(doj=employee.doj, end_date=employee.end_date, month_start=day, month_end=day)
 
 
-def _lists_on(designation: TimesheetDesignation | None, sheet: str) -> bool:
-    """Whether a roster member is printed on ``sheet``.
+def _sheet_or_main(designation_sheet: str | None) -> str:
+    """Someone with no designation belongs on Main, where preflight can flag him."""
 
-    A designation routes to its own workbook. An employee with **no** designation
-    is listed on the main sheet only — where he also raises a blocking issue —
-    rather than silently vanishing from both deliverables.
-    """
-
-    if designation is None:
-        return sheet == SHEETS[0]
-    return designation.sheet == sheet
+    return SHEETS[0] if designation_sheet is None else designation_sheet
 
 
-def _row_sort_key(
-    employee: Employee, designation: TimesheetDesignation | None
-) -> tuple[int, tuple[int, str]]:
+def _designation_sheet(designation: TimesheetDesignation | None) -> str:
+    return _sheet_or_main(designation.sheet if designation is not None else None)
+
+
+def _row_sort_key(employee_id: str, rank: int | None) -> tuple[int, tuple[int, str]]:
     """Rank first, then the numeric part of the ID; unranked and non-numeric last."""
 
-    rank = designation.rank_order if designation is not None else None
-    return (_UNRANKED if rank is None else rank, _id_sort_key(employee.id))
+    return (_UNRANKED if rank is None else rank, _id_sort_key(employee_id))
 
 
 def _leave_spans(leaves: Iterable[Leave]) -> list[LeaveSpan]:
@@ -423,6 +433,56 @@ def _designation_for(
     return designations.get(assignment.designation_id)
 
 
+def _employee_designations_on(month_start: date) -> Join:
+    """Employees with their latest effective assignment, if any."""
+
+    latest = (
+        select(func.max(TimesheetRosterAssignment.effective_from))
+        .where(
+            TimesheetRosterAssignment.employee_id == Employee.id,
+            TimesheetRosterAssignment.effective_from <= month_start,
+        )
+        .correlate(Employee)
+        .scalar_subquery()
+    )
+    roster = outerjoin(
+        Employee,
+        TimesheetRosterAssignment,
+        and_(
+            TimesheetRosterAssignment.employee_id == Employee.id,
+            TimesheetRosterAssignment.effective_from == latest,
+        ),
+    )
+    return outerjoin(
+        roster,
+        TimesheetDesignation,
+        TimesheetDesignation.id == TimesheetRosterAssignment.designation_id,
+    )
+
+
+def _employee_and_designation_on(
+    db: Session, month_start: date, employee_id: str
+) -> tuple[Employee, TimesheetDesignation | None]:
+    result = db.execute(
+        select(Employee, TimesheetDesignation)
+        .select_from(_employee_designations_on(month_start))
+        .where(Employee.id == employee_id)
+    ).one_or_none()
+    if result is None:
+        raise NotFoundError(
+            "EMPLOYEE_NOT_FOUND", f"No employee {employee_id!r}", employee_id=employee_id
+        )
+    employee, designation = result
+    return employee, designation
+
+
+def employee_sheet(db: Session, year: int, month: int, employee_id: str) -> str:
+    """The workbook selected by an employee's effective designation for the month."""
+
+    _, designation = _employee_and_designation_on(db, date(year, month, 1), employee_id)
+    return _designation_sheet(designation)
+
+
 def _period(db: Session, year: int, month: int) -> TimesheetPeriod | None:
     return db.execute(
         select(TimesheetPeriod).where(TimesheetPeriod.year == year, TimesheetPeriod.month == month)
@@ -455,10 +515,10 @@ def _departed_from_loaned(db: Session) -> set[str]:
     )
 
 
-def _paid_on_timesheet(employee: Employee, departed_from_loaned: set[str]) -> bool:
+def _paid_on_timesheet(employee_id: str, status: str, departed_from_loaned: set[str]) -> bool:
     # ponytail: regenerated unsealed historical months follow current status/last working exit;
     # resolve EmployeeStatusEvent history per month if historical eligibility is needed.
-    return employee.status != EMPLOYEE_STATUS_LOANED and employee.id not in departed_from_loaned
+    return status != EMPLOYEE_STATUS_LOANED and employee_id not in departed_from_loaned
 
 
 def _roster(
@@ -480,7 +540,7 @@ def _roster(
     return [
         employee
         for employee in db.execute(select(Employee)).scalars()
-        if _paid_on_timesheet(employee, departed_from_loaned)
+        if _paid_on_timesheet(employee.id, employee.status, departed_from_loaned)
         and in_roster(
             doj=employee.doj,
             end_date=employee.end_date,
@@ -490,14 +550,16 @@ def _roster(
     ]
 
 
+def _undeleted_leaves_in_month(month_start: date, month_end: date) -> ColumnElement[bool]:
+    return and_(
+        Leave.deleted_at.is_(None),
+        Leave.start_date <= month_end,
+        Leave.end_date >= month_start,
+    )
+
+
 def _leaves_by_employee(db: Session, month_start: date, month_end: date) -> dict[str, list[Leave]]:
-    rows = db.execute(
-        select(Leave).where(
-            Leave.deleted_at.is_(None),
-            Leave.start_date <= month_end,
-            Leave.end_date >= month_start,
-        )
-    ).scalars()
+    rows = db.scalars(select(Leave).where(_undeleted_leaves_in_month(month_start, month_end)))
     out: dict[str, list[Leave]] = defaultdict(list)
     for row in rows:
         out[row.employee_id].append(row)
@@ -817,8 +879,8 @@ def _warning_issues(
         )
         for employee in departed
         if employee.end_date is not None
-        and _paid_on_timesheet(employee, departed_from_loaned)
-        and _lists_on(_designation_for(employee.id, assignments, designations), sheet)
+        and _paid_on_timesheet(employee.id, employee.status, departed_from_loaned)
+        and _designation_sheet(_designation_for(employee.id, assignments, designations)) == sheet
     )
     return issues
 
@@ -872,11 +934,12 @@ def _removed(
 
     out: list[Removed] = []
     for employee in candidates:
-        if not _paid_on_timesheet(employee, departed_from_loaned) or employee.end_date is None:
+        if employee.end_date is None or not _paid_on_timesheet(
+            employee.id, employee.status, departed_from_loaned
+        ):
             continue
         designation = _designation_for(employee.id, assignments, designations)
-        # Unlike _lists_on, no departure is reported without a designation:
-        # the employee never had a post to replace.
+        # Without a designation there was no post to replace.
         if designation is None or designation.sheet != sheet:
             continue
         out.append(
@@ -927,9 +990,13 @@ def _members(
             )
             for employee in _roster(db, month_start, month_end, departed_from_loaned)
         )
-        if _lists_on(designation, sheet)
+        if _designation_sheet(designation) == sheet
     ]
-    members.sort(key=lambda member: _row_sort_key(*member))
+    members.sort(
+        key=lambda member: _row_sort_key(
+            member[0].id, member[1].rank_order if member[1] is not None else None
+        )
+    )
     return members
 
 
@@ -1074,6 +1141,109 @@ def _sealed_rows(
             )
         )
     return rows
+
+
+def _frozen_attendance_row(
+    db: Session, period_id: int, employee_id: str, sheet: str
+) -> AttendanceRow | None:
+    result = db.execute(
+        select(
+            TimesheetSnapshotRow.row_no,
+            TimesheetSnapshotRow.name_en,
+            TimesheetSnapshotRow.nationality_en,
+            TimesheetSnapshotRow.designation_en,
+            TimesheetSnapshotRow.codes,
+        ).where(
+            TimesheetSnapshotRow.period_id == period_id,
+            TimesheetSnapshotRow.employee_id == employee_id,
+            TimesheetSnapshotRow.sheet == sheet,
+        )
+    ).one_or_none()
+    if result is None:
+        return None
+    row_no, name_en, nationality, designation, codes = result
+    return AttendanceRow(employee_id, row_no, name_en, nationality, designation, codes)
+
+
+def _live_attendance_row(
+    db: Session,
+    employee: Employee,
+    designation: TimesheetDesignation | None,
+    month_start: date,
+    month_end: date,
+    *,
+    sheet: str,
+) -> AttendanceRow | None:
+    if not in_roster(
+        doj=employee.doj, end_date=employee.end_date, month_start=month_start, month_end=month_end
+    ):
+        return None
+    departed = _departed_from_loaned(db)
+    if not _paid_on_timesheet(employee.id, employee.status, departed):
+        return None
+
+    # Only the position depends on the rest of the roster, not the day codes.
+    peers = db.execute(
+        select(
+            Employee.id,
+            Employee.status,
+            Employee.doj,
+            Employee.end_date,
+            TimesheetDesignation.sheet,
+            TimesheetDesignation.rank_order,
+        ).select_from(_employee_designations_on(month_start))
+    )
+    target_key = _row_sort_key(
+        employee.id, designation.rank_order if designation is not None else None
+    )
+    row_no = 1
+    before_target = True
+    for employee_id, status, doj, end_date, assigned_sheet, rank in peers:
+        if employee_id == employee.id:
+            before_target = False
+            continue
+        if (
+            _sheet_or_main(assigned_sheet) != sheet
+            or not _paid_on_timesheet(employee_id, status, departed)
+            or not in_roster(
+                doj=doj, end_date=end_date, month_start=month_start, month_end=month_end
+            )
+        ):
+            continue
+        # The grid's stable sort keeps the employee scan order for equal keys.
+        key = _row_sort_key(employee_id, rank)
+        if key < target_key or (before_target and key == target_key):
+            row_no += 1
+
+    return AttendanceRow(
+        employee.id,
+        row_no,
+        employee.name_en,
+        nationality_en(employee.nationality),
+        designation.name_en if designation is not None else None,
+        _employee_month_codes(db, employee, month_start, month_end, include_overrides=True),
+    )
+
+
+def _build_employee_month(db: Session, year: int, month: int, employee_id: str) -> EmployeeMonth:
+    days, month_start, month_end = _month_bounds(year, month)
+    employee, designation = _employee_and_designation_on(db, month_start, employee_id)
+    sheet = _designation_sheet(designation)
+    period = _period(db, year, month)
+    if period is not None and period.closed_at is not None:
+        row = _frozen_attendance_row(db, period.id, employee_id, sheet)
+    else:
+        row = _live_attendance_row(db, employee, designation, month_start, month_end, sheet=sheet)
+    return EmployeeMonth(year, month, days, sheet, row)
+
+
+def build_employee_months(
+    db: Session, employee_id: str, span: Iterable[tuple[int, int]]
+) -> list[EmployeeMonth]:
+    """Read just one employee's attendance, with every month on the same snapshot."""
+
+    with read_snapshot(db):
+        return [_build_employee_month(db, year, month, employee_id) for year, month in span]
 
 
 def build_month(db: Session, year: int, month: int, *, sheet: str = "main") -> MonthGrid:
@@ -1586,40 +1756,50 @@ def set_roster_assignments(
     db.commit()
 
 
-def _derived_cell_code(
+def _employee_month_codes(
     db: Session,
-    year: int,
-    month: int,
     employee: Employee,
-    day: int,
-) -> str | None:
-    """Resolve one employee-month without the override layer."""
-
-    _, month_start, month_end = _month_bounds(year, month)
+    month_start: date,
+    month_end: date,
+    *,
+    include_overrides: bool,
+) -> list[str | None]:
     leaves = db.execute(
-        select(Leave).where(
+        select(Leave.leave_type, Leave.start_date, Leave.end_date, Leave.status).where(
             Leave.employee_id == employee.id,
-            Leave.deleted_at.is_(None),
-            Leave.start_date <= month_end,
-            Leave.end_date >= month_start,
+            _undeleted_leaves_in_month(month_start, month_end),
         )
-    ).scalars()
-    absences = db.execute(
-        select(Absence).where(
+    )
+    absences = db.scalars(
+        select(Absence.date).where(
             Absence.employee_id == employee.id,
-            Absence.date >= month_start,
-            Absence.date <= month_end,
+            Absence.date.between(month_start, month_end),
         )
-    ).scalars()
-    codes = month_codes(
+    ).all()
+    year, month = month_start.year, month_start.month
+    overrides = (
+        {
+            day: code
+            for day, code in db.execute(
+                select(TimesheetOverride.day, TimesheetOverride.code).where(
+                    TimesheetOverride.employee_id == employee.id,
+                    TimesheetOverride.year == year,
+                    TimesheetOverride.month == month,
+                )
+            )
+        }
+        if include_overrides
+        else None
+    )
+    return month_codes(
         year,
         month,
         doj=employee.doj,
         end_date=employee.end_date,
-        leaves=_leave_spans(_live_leaves(leaves)),
-        absences=[row.date for row in absences],
+        leaves=(LeaveSpan(kind, start, end, status) for kind, start, end, status in leaves),
+        absences=absences,
+        overrides=overrides,
     )
-    return codes[day - 1]
 
 
 def set_cell(
@@ -1650,7 +1830,7 @@ def set_cell(
     at the edges, which is the intended answer.
     """
 
-    days_in_month, _, _ = _month_bounds(year, month)
+    days_in_month, month_start, month_end = _month_bounds(year, month)
     if not 1 <= day <= days_in_month:
         raise ValidationFailedError(
             "TIMESHEET_BAD_DAY",
@@ -1697,7 +1877,10 @@ def set_cell(
             db.delete(stale)
     db.flush()
 
-    derived = _derived_cell_code(db, year, month, employee, day)
+    derived_codes = _employee_month_codes(
+        db, employee, month_start, month_end, include_overrides=False
+    )
+    derived = derived_codes[day - 1]
     before = (
         override.code if override is not None else CODE_ABSENT if absence is not None else derived
     )

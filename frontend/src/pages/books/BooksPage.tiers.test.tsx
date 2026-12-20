@@ -93,11 +93,11 @@ function Probe(): React.JSX.Element {
   )
 }
 
-function renderPage(): void {
+function renderPage(path = '/books?status=pending'): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/books?status=pending']}>
+      <MemoryRouter initialEntries={[path]}>
         <KeyboardShortcutsProvider>
           <Probe />
           <RecordDeleteProvider>
@@ -131,6 +131,30 @@ describe('Records page tiers', () => {
     expect(screen.getByTestId('pane')).toHaveAttribute('data-mode', 'inline')
     expect(document.querySelector('[data-records-page]')).toHaveAttribute('data-tier', 'full')
     expect(openParam()).toBe('3')
+  })
+
+  it('auto-selects the first desktop search result rather than a temporary local match', async () => {
+    setWidth(1400)
+    const list = vi.mocked(api.listBooks)
+    const regularPage = await list()
+    let resolveSearch!: (page: typeof regularPage) => void
+    const search = new Promise<typeof regularPage>((resolve) => { resolveSearch = resolve })
+    list.mockResolvedValueOnce(regularPage).mockReturnValueOnce(search)
+    renderPage('/books?status=pending&q=Subject')
+
+    expect(await screen.findByRole('link', { name: /GS-0003/ })).toBeVisible()
+    expect(openParam()).toBeNull()
+
+    const bodyHit = {
+      ...regularPage.items[0],
+      id: 4,
+      ref_number: 'GS-0004',
+      subject: 'Archived document',
+      search_snippet: 'Subject mentioned in the body',
+      created_at: '2026-01-04T10:00:00',
+    }
+    resolveSearch({ ...regularPage, items: [bodyHit, ...regularPage.items] })
+    await waitFor(() => expect(openParam()).toBe('4'))
   })
 
   it('icons (64–80rem): still an inline pane with auto-select', async () => {

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
@@ -33,7 +33,7 @@ function renderPicker(): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected' })
+  vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'connected', stale: false })
   vi.mocked(api.listGroups).mockResolvedValue([
     { id: '1@g.us', name: 'Alpha' },
     { id: '2@g.us', name: 'Bravo' },
@@ -43,7 +43,7 @@ beforeEach(() => {
 
 describe('InmateViolationGroupPicker', () => {
   it('shows the not-connected state with sending off and the picker disabled', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disabled' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disabled', stale: false })
     renderPicker()
     expect(await screen.findByText('application.violationWhatsApp.notConnected')).toBeInTheDocument()
     const select = screen.getByRole('combobox', { name: 'application.violationWhatsApp.label' })
@@ -53,7 +53,7 @@ describe('InmateViolationGroupPicker', () => {
   })
 
   it('lets a configured group be turned off while not connected', async () => {
-    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disconnected' })
+    vi.mocked(api.gatewayStatus).mockResolvedValue({ state: 'disconnected', stale: false })
     vi.mocked(api.getInmateViolationGroup).mockResolvedValue({ group: { id: '1@g.us', name: 'Alpha' } })
     vi.mocked(api.setInmateViolationGroup).mockResolvedValue({ group: null })
     renderPicker()
@@ -62,6 +62,22 @@ describe('InmateViolationGroupPicker', () => {
     await userEvent.selectOptions(select, '')
     await waitFor(() => expect(api.setInmateViolationGroup).toHaveBeenCalledWith(null))
     await waitFor(() => expect(select).toHaveValue(''))
+  })
+
+  it('recovers from a stale disconnection without a desktop header or a remount', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(api.gatewayStatus).mockResolvedValueOnce({ state: 'disconnected', stale: true })
+      renderPicker()
+      await act(() => vi.advanceTimersByTimeAsync(50))
+      expect(screen.getByText('application.violationWhatsApp.notConnected')).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      expect(screen.getByRole('option', { name: 'Bravo' })).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(65_000))
+      expect(api.gatewayStatus).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('saves the selected group and reflects it', async () => {

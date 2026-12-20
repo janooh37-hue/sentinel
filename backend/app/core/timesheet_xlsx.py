@@ -78,7 +78,7 @@ from app.core.timesheet_codes import (
     CODE_NEW,
     CODE_SICK,
 )
-from app.services.timesheet_service import CODE_BLOCKED, GridRow, MonthGrid
+from app.services.timesheet_service import CODE_BLOCKED, AttendanceRow, EmployeeMonth, MonthGrid
 
 # --------------------------------------------------------------------------- #
 # The paper's geometry
@@ -267,14 +267,21 @@ def _style_row(sheet: Any, specimens: tuple[_Specimen, _Specimen], row: int) -> 
         sheet.cell(row, column)._style = copy(style)
 
 
-def _write_row(sheet: Any, row: int, entry: GridRow, *, statistics: bool, days: int) -> None:
+def _write_row(
+    sheet: Any,
+    row: int,
+    entry: AttendanceRow,
+    *,
+    designation: str | None,
+    codes: list[str | None],
+    days: int,
+) -> None:
     sheet.cell(row, 1, entry.row_no)
     sheet.cell(row, 2, entry.employee_id)
     sheet.cell(row, 3, entry.name_en)
     sheet.cell(row, 4, entry.nationality_en)
-    sheet.cell(row, 5, entry.designation_ar if statistics else entry.designation_en)
+    sheet.cell(row, 5, designation)
 
-    codes = entry.stat_codes if statistics else entry.codes
     for day, code in enumerate(codes[:days], start=1):
         if code is not None:
             sheet.cell(row, _FIRST_DAY_COLUMN + day - 1, code)
@@ -283,9 +290,7 @@ def _write_row(sheet: Any, row: int, entry: GridRow, *, statistics: bool, days: 
         sheet.cell(row, column, formula.format(row=row))
 
 
-def _write_band(
-    sheet: Any, parts: Any, grid: MonthGrid, rows: Sequence[GridRow], *, statistics: bool
-) -> int:
+def _write_band(sheet: Any, parts: Any, grid: MonthGrid, *, statistics: bool) -> int:
     """Write the data rows and return the last one.
 
     The statistics variant separates the surplus block from the contracted posts
@@ -298,14 +303,21 @@ def _write_band(
     target = _FIRST_DATA_ROW
     pending_gap = statistics
 
-    for entry in rows:
+    for entry in grid.rows:
         if pending_gap and entry.stat_block != 1:
             for _ in range(_GAP_ROWS):
                 _style_row(sheet, specimens, target)
                 target += 1
             pending_gap = False
         _style_row(sheet, specimens, target)
-        _write_row(sheet, target, entry, statistics=statistics, days=grid.days_in_month)
+        _write_row(
+            sheet,
+            target,
+            entry,
+            designation=entry.designation_ar if statistics else entry.designation_en,
+            codes=entry.stat_codes if statistics else entry.codes,
+            days=grid.days_in_month,
+        )
         target += 1
 
     if target == _FIRST_DATA_ROW:
@@ -425,28 +437,40 @@ def _require_variant(variant: str) -> None:
         )
 
 
-def _month(grid: MonthGrid) -> str:
-    return ARABIC_MONTHS[grid.month - 1]
+def _month(month: MonthGrid | EmployeeMonth) -> str:
+    return ARABIC_MONTHS[month.month - 1]
 
 
-def _row_of(grid: MonthGrid, employee_id: str) -> GridRow:
-    for entry in grid.rows:
-        if entry.employee_id == employee_id:
-            return entry
-    raise NotFoundError(
-        "EMPLOYEE_NOT_ON_SHEET",
-        f"{employee_id!r} is not on the {grid.month}/{grid.year} {grid.sheet} sheet",
-        employee_id=employee_id,
-    )
+def _require_row(month: EmployeeMonth, employee_id: str) -> AttendanceRow:
+    if month.row is None:
+        raise NotFoundError(
+            "EMPLOYEE_NOT_ON_SHEET",
+            f"{employee_id!r} is not on the {month.month}/{month.year} {month.sheet} sheet",
+            employee_id=employee_id,
+        )
+    return month.row
 
 
-def _fill(
-    sheet: Any, parts: Any, grid: MonthGrid, rows: Sequence[GridRow], *, statistics: bool
+def _complete_sheet(
+    sheet: Any, parts: Any, month: MonthGrid | EmployeeMonth, last_row: int
 ) -> None:
-    sheet["D4"] = f"For the Month of :{_MONTH_ABBR[grid.month - 1]}-{grid.year}"
-    last_row = _write_band(sheet, parts, grid, rows, statistics=statistics)
+    sheet["D4"] = f"For the Month of :{_MONTH_ABBR[month.month - 1]}-{month.year}"
     _write_footer(sheet, parts, last_row)
     _write_rules(sheet, last_row)
+
+
+def _fill_single(sheet: Any, parts: Any, month: EmployeeMonth) -> None:
+    _style_row(sheet, _specimens(parts), _FIRST_DATA_ROW)
+    if (row := month.row) is not None:
+        _write_row(
+            sheet,
+            _FIRST_DATA_ROW,
+            row,
+            designation=row.designation_en,
+            codes=row.codes,
+            days=month.days_in_month,
+        )
+    _complete_sheet(sheet, parts, month, _FIRST_DATA_ROW)
 
 
 def render(grid: MonthGrid, *, variant: str = VARIANT_ATTENDANCE) -> bytes:
@@ -454,11 +478,12 @@ def render(grid: MonthGrid, *, variant: str = VARIANT_ATTENDANCE) -> bytes:
 
     _require_variant(variant)
     workbook, sheet, parts = _load()
-    _fill(sheet, parts, grid, grid.rows, statistics=variant == VARIANT_STATISTICS)
+    last_row = _write_band(sheet, parts, grid, statistics=variant == VARIANT_STATISTICS)
+    _complete_sheet(sheet, parts, grid, last_row)
     return _finish(workbook)
 
 
-def render_single(grid: MonthGrid, employee_id: str) -> bytes:
+def render_single(month: EmployeeMonth, employee_id: str) -> bytes:
     """One employee's attendance row on its own sheet.
 
     Column A keeps his position on the month's roster rather than renumbering to
@@ -466,13 +491,14 @@ def render_single(grid: MonthGrid, employee_id: str) -> bytes:
     finds him on it.
     """
 
+    _require_row(month, employee_id)
     workbook, sheet, parts = _load()
-    _fill(sheet, parts, grid, [_row_of(grid, employee_id)], statistics=False)
+    _fill_single(sheet, parts, month)
     return _finish(workbook)
 
 
-def render_single_span(grids: Sequence[MonthGrid], employee_id: str) -> bytes:
-    """One employee, one sheet per grid, named by the English month abbreviation.
+def render_single_span(months: Sequence[EmployeeMonth], employee_id: str) -> bytes:
+    """One employee, one sheet per month, named by the English month abbreviation.
 
     The resignation and termination handover: the month of departure and the one
     before it, in the order given. A month he was not on the roster for is his
@@ -480,22 +506,19 @@ def render_single_span(grids: Sequence[MonthGrid], employee_id: str) -> bytes:
     but a span that never finds him at all is a miss.
     """
 
-    if not grids:
+    if not months:
         raise ValueError("a span needs at least one month")
-
-    workbook, template_sheet, parts = _load()
-    found = False
-    for sheet, grid in zip(_sheets(workbook, template_sheet, len(grids)), grids, strict=True):
-        sheet.title = _MONTH_ABBR[grid.month - 1]
-        rows = [entry for entry in grid.rows if entry.employee_id == employee_id]
-        found = found or bool(rows)
-        _fill(sheet, parts, grid, rows, statistics=False)
-    if not found:
+    if not any(month.row is not None for month in months):
         raise NotFoundError(
             "EMPLOYEE_NOT_ON_SHEET",
             f"{employee_id!r} is not on any month of the span",
             employee_id=employee_id,
         )
+
+    workbook, template_sheet, parts = _load()
+    for sheet, month in zip(_sheets(workbook, template_sheet, len(months)), months, strict=True):
+        sheet.title = _MONTH_ABBR[month.month - 1]
+        _fill_single(sheet, parts, month)
     return _finish(workbook)
 
 
@@ -510,8 +533,8 @@ def filename_for(grid: MonthGrid, *, variant: str = VARIANT_ATTENDANCE) -> str:
     return " ".join(words) + ".xlsx"
 
 
-def filename_for_single(grid: MonthGrid, employee_id: str) -> str:
+def filename_for_single(month: EmployeeMonth, employee_id: str) -> str:
     """The single-employee extract's name: the man, not the roster, so no
     drivers suffix — it disambiguates two roster workbooks in one folder."""
 
-    return f"{_SINGLE_STEM} {_row_of(grid, employee_id).name_en} {_month(grid)}.xlsx"
+    return f"{_SINGLE_STEM} {_require_row(month, employee_id).name_en} {_month(month)}.xlsx"

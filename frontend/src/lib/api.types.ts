@@ -659,7 +659,7 @@ export interface paths {
         };
         /**
          * Gateway Status
-         * @description Return the current OpenWA session state.
+         * @description Return the latest OpenWA status; pairing operators can wait for a live probe.
          */
         get: operations["gateway_status_api_v1_announcements_status_get"];
         put?: never;
@@ -1669,16 +1669,9 @@ export interface paths {
          * Export Employee
          * @description One employee's own sheet. Freezes nothing, so ``timesheet.view`` is enough.
          *
-         *     ``months=2`` is the resignation and termination handover HR asked for: the
-         *     month of departure and the one before it, earlier sheet first, named for the
-         *     later month. ``render_single`` cannot produce a second sheet, so the span
-         *     renderer takes both grids.
-         *
-         *     The span renderer tolerates a month he was not on the roster for, and the
-         *     name follows it: someone who finished in the **earlier** month is exactly the
-         *     handover this parameter exists for, so the later month's name is used
-         *     whenever it can be resolved and the earlier grid names the file otherwise.
-         *     A man on neither month still 404s, out of ``render_single_span``.
+         *     ``months=2`` exports the previous and requested months, earlier sheet first.
+         *     A month off the roster produces a blank sheet. The file uses the employee's
+         *     name from the latest month on the roster. No matching month returns 404.
          */
         get: operations["export_employee_api_v1_timesheet_employee__employee_id___year___month__export_get"];
         put?: never;
@@ -16577,6 +16570,10 @@ export interface components {
         GatewayStatusOut: {
             /** State */
             state: string;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Stale */
+            stale: boolean;
         };
         /** GatewayUnlinkOut */
         GatewayUnlinkOut: {
@@ -25472,7 +25469,9 @@ export interface operations {
     };
     gateway_status_api_v1_announcements_status_get: {
         parameters: {
-            query?: never;
+            query?: {
+                fresh?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -41048,6 +41047,10 @@ export interface operations {
                 from?: string | null;
                 /** @description Inclusive event-date upper bound. */
                 to?: string | null;
+                /** @description Match an item without filtering the movement's lines. */
+                item_id?: number | null;
+                /** @description Maximum number of newest matching movements. */
+                limit?: number | null;
             };
             header?: never;
             path?: never;
