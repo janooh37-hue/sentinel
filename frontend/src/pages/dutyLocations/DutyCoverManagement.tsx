@@ -509,6 +509,7 @@ export function DutyCoverManagement({
   if (activeDialog !== null && !dialogCover) {
     setActiveDialog(null)
   }
+  const retryCover = openList.query.isError ? () => void openList.query.refetch() : undefined
 
   const activeFilterCount =
     Number(canViewIncoming && effectiveDirection !== 'all') + Number(canOpenLetter && Boolean(effectiveLetter))
@@ -1442,6 +1443,7 @@ export function DutyCoverManagement({
       {dialogCover && activeDialog?.kind === 'extend' && (
         <DutyCoverExtendDialog
           cover={dialogCover}
+          retryCover={retryCover}
           returnFocusRef={dialogReturnRef}
           fallbackFocusRef={activeTabRef}
           onClose={() => handleDialogClose(false)}
@@ -1453,6 +1455,7 @@ export function DutyCoverManagement({
         (activeDialog.kind !== 'letter' || (canIssueLetter && dialogCover.can_issue_letter)) && (
           <DutyCoverConfirmDialog
             cover={dialogCover}
+            retryCover={retryCover}
             action={activeDialog.kind}
             returnFocusRef={dialogReturnRef}
             fallbackFocusRef={activeTabRef}

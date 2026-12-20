@@ -72,15 +72,20 @@ function useScopedCoverRead<T>(
       }
     },
   })
-  const fresh = active && result.isFetchedAfterMount && result.isSuccess
-  const unavailable = fresh && result.data === null
+  // A failed first refetch also sets isFetchedAfterMount. Only retain a result
+  // we already showed for this mounted observer, never a pre-mount cache hit.
+  const [authorized, setAuthorized] = useState(false)
+  const verified = active && result.isFetchedAfterMount && result.data != null
+    && (result.isSuccess || authorized)
+  if (verified !== authorized) setAuthorized(verified)
+  const unavailable = active && result.isFetchedAfterMount && result.data === null
   const query = {
     isLoading: active && !result.isFetchedAfterMount && !result.isError,
     isFetching: result.isFetching,
     isError: unavailable || result.isError,
     refetch: result.refetch,
   }
-  return { query, data: fresh ? result.data : undefined, unavailable }
+  return { query, data: verified ? result.data : undefined, unavailable }
 }
 
 export function useDutyCovers(enabled: boolean, employeeId?: string, state?: DutyCoverStateParam) {

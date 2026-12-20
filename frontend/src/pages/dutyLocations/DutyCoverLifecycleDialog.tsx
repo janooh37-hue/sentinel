@@ -23,6 +23,7 @@ export type DutyCoverAction = 'extend' | 'return' | 'cancel' | 'letter'
 
 interface ActionProps {
   cover: DutyCover
+  retryCover?: () => void
   returnFocusRef: RefObject<HTMLElement | null>
   fallbackFocusRef?: RefObject<HTMLElement | null>
   onClose: () => void
@@ -63,7 +64,17 @@ function handleDialogCloseAutoFocus(
   }
 }
 
-export function DutyCoverExtendDialog({ cover, returnFocusRef, fallbackFocusRef, onClose }: ActionProps): React.JSX.Element {
+function CoverRefreshWarning({ retry }: { retry: () => void }): React.JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 px-4 pt-3 text-sm">
+      <span>{t('dutyLocations.cover.refreshFailed')}</span>
+      <Button type="button" size="sm" variant="outline" onClick={retry}>{t('common.retry')}</Button>
+    </div>
+  )
+}
+
+export function DutyCoverExtendDialog({ cover, returnFocusRef, fallbackFocusRef, onClose, retryCover }: ActionProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const id = useId()
@@ -121,7 +132,7 @@ export function DutyCoverExtendDialog({ cover, returnFocusRef, fallbackFocusRef,
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     setTouched(true)
-    if (!candidateBoundary || !isLater) return
+    if (!candidateBoundary || !isLater || retryCover) return
     extend.mutate(candidateBoundary)
   }
 
@@ -146,6 +157,7 @@ export function DutyCoverExtendDialog({ cover, returnFocusRef, fallbackFocusRef,
             </span>
           </DialogDescription>
         </DialogHeader>
+        {retryCover && <CoverRefreshWarning retry={retryCover} />}
         <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-col">
           <fieldset disabled={extend.isPending} className="min-w-0 space-y-3 overflow-y-auto p-4">
             <div className={cover.whole_days ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}>
@@ -209,7 +221,7 @@ export function DutyCoverExtendDialog({ cover, returnFocusRef, fallbackFocusRef,
             <Button type="button" variant="outline" onClick={onClose} disabled={extend.isPending}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={extend.isPending || !canSubmit}>
+            <Button type="submit" disabled={extend.isPending || !canSubmit || Boolean(retryCover)}>
               {t(extend.isPending ? 'common.loading' : 'dutyLocations.cover.extend')}
             </Button>
           </div>
@@ -219,7 +231,7 @@ export function DutyCoverExtendDialog({ cover, returnFocusRef, fallbackFocusRef,
   )
 }
 
-export function DutyCoverConfirmDialog({ cover, action, returnFocusRef, fallbackFocusRef, onClose, onLetter, onCompleted }: ActionProps & {
+export function DutyCoverConfirmDialog({ cover, action, returnFocusRef, fallbackFocusRef, onClose, onLetter, onCompleted, retryCover }: ActionProps & {
   action: Exclude<DutyCoverAction, 'extend'>
   onLetter: (result: DutyCoverLetter) => void
   onCompleted?: () => void
@@ -275,6 +287,7 @@ export function DutyCoverConfirmDialog({ cover, action, returnFocusRef, fallback
             <span className="mt-1 block">{t(`dutyLocations.cover.${action}Hint`)}</span>
           </DialogDescription>
         </DialogHeader>
+        {retryCover && <CoverRefreshWarning retry={retryCover} />}
         {action === 'letter' && (
           <FormProvider {...letterForm}>
             <fieldset disabled={confirm.isPending} className="min-w-0 px-4 pt-3">
@@ -288,7 +301,7 @@ export function DutyCoverConfirmDialog({ cover, action, returnFocusRef, fallback
           <Button
             type="button"
             variant={action === 'letter' ? 'default' : 'destructive'}
-            disabled={confirm.isPending}
+            disabled={confirm.isPending || Boolean(retryCover)}
             onClick={() => confirm.mutate()}
           >
             {confirm.isPending ? t('common.loading') : label}

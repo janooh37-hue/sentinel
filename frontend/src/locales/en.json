@@ -9110,6 +9110,7 @@
     "cover": {
       "title": "Temporary duty cover",
       "loadError": "Could not load temporary duty cover.",
+      "refreshFailed": "Could not refresh this assignment. Retry before saving.",
       "loadingCrews": "Loading receiving crews…",
       "crewLoadError": "Could not load receiving crews.",
       "create": "Assign temporary cover",
