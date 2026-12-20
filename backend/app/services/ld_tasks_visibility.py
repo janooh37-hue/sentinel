@@ -383,16 +383,6 @@ def record_read_times(db: Session, rows: Sequence[BookRecipient]) -> dict[int, d
     return times
 
 
-def record_recipient(db: Session, user: User, book_id: int) -> BookRecipient | None:
-    return db.scalar(
-        select(BookRecipient).where(
-            BookRecipient.book_id == book_id,
-            BookRecipient.user_id == user.id,
-            BookRecipient.revoked_at.is_(None),
-        )
-    )
-
-
 def post_preference(db: Session, user_id: int, post_id: int) -> LedgerPostPreference:
     pref = db.get(LedgerPostPreference, (post_id, user_id))
     if pref is None:
@@ -433,15 +423,20 @@ def clear_mirror_read_override(db: Session, row: BookRecipient) -> None:
 
 def opened_record(db: Session, user: User, book_id: int) -> None:
     """Called after full access to the intentionally opened Record is verified."""
-    row = record_recipient(db, user, book_id)
-    if row is None:
-        return
-    clear_mirror_read_override(db, row)
-    pref = record_preference(db, row.id)
+    rows = db.scalars(
+        select(BookRecipient).where(
+            BookRecipient.book_id == book_id,
+            BookRecipient.user_id == user.id,
+            BookRecipient.revoked_at.is_(None),
+        )
+    )
     opened_at = utcnow()
-    if pref.opened_at is None:
-        pref.opened_at = opened_at
-    if row.read_at is None:
-        row.read_at = opened_at
-    pref.read_overridden = False
-    pref.read_at = None
+    for row in rows:
+        clear_mirror_read_override(db, row)
+        pref = record_preference(db, row.id)
+        if pref.opened_at is None:
+            pref.opened_at = opened_at
+        if row.read_at is None:
+            row.read_at = opened_at
+        pref.read_overridden = False
+        pref.read_at = None
