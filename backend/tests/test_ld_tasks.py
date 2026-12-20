@@ -410,5 +410,8 @@ def test_bulk_record_completion_requires_a_real_open_of_that_receipt(db_session:
     assert book_send_service.unread_received_count(db, user) == 1
     assert book_send_service.unread_received(db, user) == []
     assert db.scalar(select(ld_tasks.record_read_at_expr()).select_from(BookRecipient)) is None
+    assert book_send_service.mark_read(db, user.id, book.id) == real_first_read
+    assert book_send_service.unread_received_count(db, user) == 0
+    assert row.read_at == real_first_read
     _bulk(db, user, LedgerBulkRequest(kind="record", ids=[book.id], action="complete"), change=True)
     assert row.done_at is not None and row.read_at == real_first_read

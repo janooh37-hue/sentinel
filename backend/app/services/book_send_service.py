@@ -22,6 +22,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.api.errors import AppError, ConflictError, NotFoundError
 from app.core.roles import ADMIN_ROLE, MANAGER_ROLE
 from app.core.scoped_roles import SCOPED_ROLES, is_scoped_role
+from app.db.ld_tasks import LedgerRecordPreference
 from app.db.models import (
     AuditLog,
     Book,
@@ -652,22 +653,34 @@ def set_inbox_state(
 
 
 def mark_read(db: Session, user_id: int, book_id: int) -> datetime | None:
-    """Stamp legacy inbox read state without logging a correspondence view."""
-    rows = db.scalars(
-        select(BookRecipient).where(
+    """Clear personal reminders without inventing document views or replacing receipts."""
+    rows = db.execute(
+        select(BookRecipient, LedgerRecordPreference)
+        .outerjoin(LedgerRecordPreference, LedgerRecordPreference.recipient_id == BookRecipient.id)
+        .where(
             BookRecipient.book_id == book_id,
             BookRecipient.user_id == user_id,
             BookRecipient.revoked_at.is_(None),
-            BookRecipient.read_at.is_(None),
         )
+        .order_by(BookRecipient.created_at.desc(), BookRecipient.id.desc())
     ).all()
     if not rows:
         return None
-    now = _now()
-    for row in rows:
-        row.read_at = now
-    db.commit()
-    return now
+    now = None
+    changed = False
+    for row, pref in rows:
+        if row.read_at is None:
+            now = now or _now()
+            row.read_at = now
+            changed = True
+        if pref is not None and pref.read_overridden:
+            pref.read_overridden = False
+            pref.read_at = None
+            changed = True
+    first_read = rows[0][0].read_at
+    if changed:
+        db.commit()
+    return first_read
 
 
 def _received_stmt(

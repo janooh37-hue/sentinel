@@ -93,14 +93,22 @@ def invalid_origin_ids(
     if not rows:
         return set()
     org = ld_org.Organization.load(db)
-    return {
-        post_id
-        for post_id, department, reviewer, needs_membership, sender in rows
-        if department is None
-        or reviewer is None
-        or (needs_membership and department not in org.departments.get(reviewer, []))
-        or ld_org.department_reviewer(db, org, department, sender) != reviewer
-    }
+    bindings: dict[tuple[str, int], int | None] = {}
+    invalid: set[int] = set()
+    for post_id, department, reviewer, needs_membership, sender in rows:
+        if (
+            department is None
+            or reviewer is None
+            or (needs_membership and department not in org.departments.get(reviewer, []))
+        ):
+            invalid.add(post_id)
+            continue
+        key = (department, sender.id)
+        if key not in bindings:
+            bindings[key] = ld_org.department_reviewer(db, org, department, sender)
+        if bindings[key] != reviewer:
+            invalid.add(post_id)
+    return invalid
 
 
 def review_holder(db: Session, flow: LedgerFlow) -> int | None:
