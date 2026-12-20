@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
@@ -5,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError
-from app.db.models import Employee
+from app.db.models import AppSetting, Employee
 from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluation,
@@ -21,6 +22,7 @@ from app.db.workforce_models import (
     WorkRotationPattern,
     WorkRotationStep,
     WorkShiftDefinition,
+    WorkShiftOccurrence,
 )
 from app.schemas.workforce import WorkforceConfiguration
 from app.services import (
@@ -44,6 +46,7 @@ from app.services import (
 )
 from app.services.workforce_access_service import organization_scope
 from app.services.workforce_scope_service import WorkforceScope, WorkforceScopeEntry
+from app.services.workforce_seed_service import OFFICE_CREW_CODE, SHIFT_OFFICE
 from tests.conftest import make_user
 from tests.factories.attendance import add_punch, local, utc_naive
 
@@ -127,7 +130,15 @@ class Pilot:
             actor=self.actor.email,
         )
 
-    def crew(self, code: str, *, hour: int, cycle_days: int = 1, home: bool = False) -> WorkCrew:
+    def crew(
+        self,
+        code: str,
+        *,
+        hour: int,
+        cycle_days: int = 1,
+        home: bool = False,
+        shift_code: str | None = None,
+    ) -> WorkCrew:
         db = self.db
         begins = at(-2, hour)
         crew = WorkCrew(code=code, name_en=code.title())
@@ -138,7 +149,9 @@ class Pilot:
             timezone="Asia/Dubai",
         )
         shift = WorkShiftDefinition(
-            code=f"{code}_shift", start_local_time=time(hour), duration_minutes=480
+            code=shift_code or f"{code}_shift",
+            start_local_time=time(hour),
+            duration_minutes=480,
         )
         db.add_all((crew, pattern, shift))
         db.flush()
@@ -362,6 +375,79 @@ def test_next_shift_keeps_incoming_partial_assignment_for_receiving_scope(
         snapshot["next_shift"]["ends_at"],
         snapshot["next_shift"]["scheduled"],
     ) == (at(0, 10), at(0, 14), 1)
+
+
+def test_scoped_next_shift_is_not_displaced_by_256_earlier_unrelated_occurrences(
+    db_session: Session,
+) -> None:
+    pilot = Pilot(db_session)
+    pilot.crew("home", hour=8, home=True)
+    home_schedule = db_session.scalar(select(WorkCrewSchedule))
+    shift = db_session.scalar(select(WorkShiftDefinition))
+    assert home_schedule is not None and shift is not None
+    noise = WorkCrew(code="noise", name_en="Noise", name_ar="ضجيج")
+    db_session.add(noise)
+    db_session.flush()
+    noise_schedule = WorkCrewSchedule(
+        crew_id=noise.id,
+        pattern_id=home_schedule.pattern_id,
+        anchor_at=home_schedule.anchor_at,
+        effective_from=home_schedule.effective_from,
+        version=1,
+        created_by_user_id=pilot.actor.id,
+    )
+    db_session.add(noise_schedule)
+    db_session.flush()
+    start = at(0, 7)
+    db_session.add_all(
+        WorkShiftOccurrence(
+            crew_id=noise.id,
+            crew_schedule_id=noise_schedule.id,
+            shift_definition_id=shift.id,
+            starts_at=start + timedelta(seconds=index + 1),
+            ends_at=start + timedelta(seconds=index + 1, hours=1),
+            operational_date=DAY,
+            pattern_code_snapshot="noise",
+            crew_schedule_version_snapshot=noise_schedule.version,
+            source_anchor_at=noise_schedule.anchor_at,
+        )
+        for index in range(256)
+    )
+    db_session.flush()
+
+    payload = pilot.snapshot(at(0, 7), HOME)["next_shift"]
+
+    assert (payload["starts_at"], payload["ends_at"], payload["scheduled"]) == (
+        at(0, 8),
+        at(0, 16),
+        1,
+    )
+
+
+def test_current_office_holiday_does_not_project_duty_after_a_partial_cover(
+    db_session: Session,
+) -> None:
+    pilot = Pilot(db_session)
+    db_session.add(
+        AppSetting(
+            key="office_holidays.2026",
+            value=json.dumps(
+                {DAY.isoformat(): {"en": "Site closure", "ar": "إغلاق الموقع"}},
+                ensure_ascii=False,
+            ),
+        )
+    )
+    pilot.crew(OFFICE_CREW_CODE, hour=8, home=True, shift_code=SHIFT_OFFICE)
+    cover = pilot.cover(at(0, 10), at(0, 14), mode="partial")
+    evaluation.reconcile_duty_cover_cases(db_session, cover=cover, now=at(0, 11))
+
+    payload = pilot.snapshot(at(0, 11), HOME)["next_shift"]
+
+    assert (payload["starts_at"], payload["ends_at"], payload["scheduled"]) == (
+        at(1, 8),
+        at(1, 16),
+        1,
+    )
 
 
 def test_replacement_suppresses_disjoint_home_duty_and_receiving_rest_preserves_overnight(
