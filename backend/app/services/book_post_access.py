@@ -17,6 +17,7 @@ from sqlalchemy.sql.selectable import ScalarSelect
 from app.api.errors import ConflictError, NotFoundError
 from app.config import get_settings
 from app.core.scoped_roles import is_scoped_role
+from app.db.ld_record_route import RecordRoute
 from app.db.models import Book, BookPost, BookVersion, Document, PostBook, PostDelivery, User
 from app.schemas.book_post import PostLink, PostPermit, PostWarning
 from app.services import book_service, perm_service
@@ -193,6 +194,22 @@ def bind(
         }
     else:
         pins = _authorized_pins(db, user, list(dict.fromkeys(book_ids)), inherited | previous)
+    # Only the original sender correcting a returned official Record can
+    # replace its revision. Ordinary attachments retain their historical pins.
+    if flow is not None and (flow.state == "returned" or reviewer):
+        route = db.get(RecordRoute, post.id)
+        if route is not None and route.book_id in book_ids:
+            if not reviewer:
+                current = _authorized_pins(db, user, [route.book_id], {})[route.book_id]
+                if current != route.version_id:
+                    route.version_id = current
+                    flow.approved = []
+                    flow.permits = [p for p in flow.permits if p["book_id"] != route.book_id]
+                pins[route.book_id] = current
+            # Later saves and reviewer edits must preserve the corrected pin,
+            # not revert to the version attached to the parent conversation.
+            if pins[route.book_id] == route.version_id:
+                inherited.pop(route.book_id, None)
     if any(pins[bid] != version for bid, version in inherited.items()):
         raise ConflictError("POST_LINK_CHANGED", "The original revision is unavailable.")
     if list(previous.items()) != list(pins.items()):

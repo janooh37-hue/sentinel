@@ -42,7 +42,7 @@ class _SharedAction:
 
 @dataclass(slots=True)
 class _Target:
-    record: BookRecipient | None = None
+    records: tuple[BookRecipient, ...] = ()
     post: BookPost | None = None
     delivery: PostDelivery | None = None
     record_opened: bool = False
@@ -54,7 +54,7 @@ class _Target:
 
     def actions(self) -> set[BulkAction]:
         actions: set[BulkAction] = set()
-        if self.record is not None or self.delivery is not None:
+        if self.records or self.delivery is not None:
             actions.add("read" if self.read_at is None else "unread")
         if self.personal_archive_allowed:
             actions.add("archive" if self.archived_at is None else "restore")
@@ -68,9 +68,10 @@ class _Target:
 
 
 def _record_target(db: Session, user: User, book_id: int) -> _Target | None:
-    row = db.scalar(
-        select(BookRecipient)
+    rows = db.execute(
+        select(BookRecipient, visibility.record_read_at_expr(), LedgerRecordPreference.opened_at)
         .join(Book, Book.id == BookRecipient.book_id)
+        .outerjoin(LedgerRecordPreference, LedgerRecordPreference.recipient_id == BookRecipient.id)
         .where(
             Book.id == book_id,
             Book.deleted_at.is_(None),
@@ -78,16 +79,20 @@ def _record_target(db: Session, user: User, book_id: int) -> _Target | None:
             BookRecipient.user_id == user.id,
             book_service.full_read_access_clause(db, user),
         )
-    )
-    if row is None:
+    ).all()
+    if not rows:
         return None
-    pref = db.get(LedgerRecordPreference, row.id)
+    # Pre-uniqueness sends can share a Record. One active reminder or
+    # unarchived delivery keeps that Record in the corresponding queue.
+    records = tuple(row for row, _, _ in rows)
     return _Target(
-        record=row,
-        record_opened=pref is not None and pref.opened_at is not None,
-        independently_completable=row.done_at is None,
-        read_at=pref.read_at if pref is not None and pref.read_overridden else row.read_at,
-        archived_at=row.archived_at,
+        records=records,
+        record_opened=all(opened is not None for row, _, opened in rows if row.done_at is None),
+        independently_completable=any(row.done_at is None for row in records),
+        read_at=rows[0][1] if all(read is not None for _, read, _ in rows) else None,
+        archived_at=records[0].archived_at
+        if all(row.archived_at is not None for row in records)
+        else None,
         personal_archive_allowed=True,
     )
 
@@ -160,7 +165,7 @@ def bulk_options(db: Session, user: User, payload: LedgerBulkSelection) -> Ledge
 def _skip_reason(db: Session, target: _Target, action: BulkAction) -> BulkReason | None:
     if action in target.actions():
         if action == "complete":
-            if target.record is not None:
+            if target.records:
                 opened = target.record_opened
             else:
                 assert target.delivery is not None
@@ -178,12 +183,9 @@ def _skip_reason(db: Session, target: _Target, action: BulkAction) -> BulkReason
                 return "open_required"
         return None
     if (
-        (
-            action in ("read", "unread")
-            and (target.record is not None or target.delivery is not None)
-        )
+        (action in ("read", "unread") and (target.records or target.delivery is not None))
         or (action in ("archive", "restore") and target.personal_archive_allowed)
-        or (action == "complete" and target.record is not None)
+        or (action == "complete" and target.records)
         or (
             action == "complete"
             and target.delivery is not None
@@ -195,7 +197,7 @@ def _skip_reason(db: Session, target: _Target, action: BulkAction) -> BulkReason
 
 
 def _apply(db: Session, user: User, target: _Target, action: BulkAction) -> None:
-    record, post = target.record, target.post
+    records, post = target.records, target.post
     match action:
         case "read" | "unread":
             if (
@@ -204,28 +206,35 @@ def _apply(db: Session, user: User, target: _Target, action: BulkAction) -> None
                 and target.delivery is not None
                 and target.delivery.legacy_id is not None
             ):
-                record = db.get_one(BookRecipient, target.delivery.legacy_id)
-            if record is not None:
-                visibility.clear_mirror_read_override(db, record)
-                record_pref = visibility.record_preference(db, record.id)
-                record_pref.read_overridden = True
-                record_pref.read_at = utcnow() if action == "read" else None
+                records = (db.get_one(BookRecipient, target.delivery.legacy_id),)
+            if records:
+                read_at = utcnow() if action == "read" else None
+                for record in records:
+                    visibility.clear_mirror_read_override(db, record)
+                    record_pref = visibility.record_preference(db, record.id)
+                    record_pref.read_overridden = True
+                    record_pref.read_at = read_at
             else:
                 assert post is not None
                 post_pref = visibility.post_preference(db, user.id, post.id)
                 post_pref.read_overridden = True
                 post_pref.read_at = utcnow() if action == "read" else None
         case "archive" | "restore":
-            if record is not None:
-                visibility.set_record_archive(db, record, action == "archive")
+            if records:
+                for record in records:
+                    visibility.set_record_archive(db, record, action == "archive")
             else:
                 assert post is not None
                 visibility.set_post_archive(db, user.id, post, target.delivery, action == "archive")
         case "complete" | "archive_department" | "restore_department":
-            if record is not None:
+            if records:
                 from app.services import book_post_legacy
 
-                record.done_at = book_post_legacy.mirror_done(db, user, record, True) or utcnow()
+                for record in records:
+                    if record.done_at is None:
+                        record.done_at = (
+                            book_post_legacy.mirror_done(db, user, record, True) or utcnow()
+                        )
             elif action == "complete" and target.independently_completable:
                 from app.services import book_post_activity
 
