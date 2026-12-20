@@ -157,7 +157,13 @@ def _authorized_pins(
 
 
 def bind(
-    db: Session, user: User, post: BookPost, book_ids: list[int], *, reviewer: bool = False
+    db: Session,
+    user: User,
+    post: BookPost,
+    book_ids: list[int],
+    *,
+    reviewer: bool = False,
+    current_record_id: int | None = None,
 ) -> None:
     from app.services import ld_flow_policy as policy
 
@@ -171,11 +177,18 @@ def bind(
             raise ConflictError("POST_LINK_CHANGED", "Sent post links cannot be changed.")
     previous = _pins(db, post)
     inherited: dict[int, int] = {}
-    if post.kind == "forward" and post.parent_id and book_ids:
+    # A new official send grants the current Record. Only attached references
+    # (and all links on ordinary correspondence) inherit the parent's pins.
+    historical = (
+        [bid for bid in book_ids if bid != current_record_id]
+        if current_record_id is not None
+        else book_ids
+    )
+    if post.kind == "forward" and post.parent_id and historical:
         inherited = dict(
             db.execute(
                 select(PostBook.book_id, PostBook.version_id).where(
-                    PostBook.post_id == post.parent_id, PostBook.book_id.in_(book_ids)
+                    PostBook.post_id == post.parent_id, PostBook.book_id.in_(historical)
                 )
             )
             .tuples()
