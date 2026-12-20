@@ -36,6 +36,30 @@ def test_embedded_manager_signature_and_asset_do_not_leave_the_original():
         uploaded_docx(original, "signed.docx")
 
 
+@pytest.mark.parametrize("header_marked", [False, True])
+def test_signature_image_shared_across_body_and_header(header_marked):
+    image = BytesIO()
+    Image.new("RGB", (9, 5), "navy").save(image, "PNG")
+    doc = Document()
+    body = doc.add_picture(image)
+    body._inline.docPr.set("descr", marker_descr("manager", "1" * 32))
+    header = doc.sections[0].header.paragraphs[0].add_run().add_picture(image)
+    if header_marked:
+        header._inline.docPr.set("descr", marker_descr("manager", "2" * 32))
+    original = BytesIO()
+    doc.save(original)
+    original.seek(0)
+
+    if not header_marked:
+        with pytest.raises(ConflictError) as exc:
+            unsigned_source(original, manager_sig_embedded=True)
+        assert exc.value.code == "LEDGER_COPY_SOURCE_SIGNATURE_UNSAFE"
+    else:
+        copy = unsigned_source(original, manager_sig_embedded=True)
+        with ZipFile(BytesIO(copy)) as package:
+            assert not any(part.startswith("word/media/") for part in package.namelist())
+
+
 def test_unmarked_auto_signatures_are_not_guessed():
     data = BytesIO()
     Document().save(data)

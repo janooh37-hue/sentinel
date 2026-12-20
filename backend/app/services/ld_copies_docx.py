@@ -216,6 +216,7 @@ def unsigned_source(stream: BinaryIO, *, manager_sig_embedded: bool) -> bytes:
         return data
     document = WordDocument(BytesIO(data))
     manager_removed = False
+    signature_images: set[bytes] = set()
     for part in document.part.package.parts:
         if not isinstance(part, XmlPart):
             continue
@@ -245,7 +246,18 @@ def unsigned_source(stream: BinaryIO, *, manager_sig_embedded: bool) -> bytes:
             if not touched.isdisjoint(retained):
                 raise _unavailable_signature()
             for rid in touched:
-                part.rels.pop(rid, None)
+                relation = part.rels.pop(rid, None)
+                if relation is not None and not relation.is_external:
+                    target = relation.target_part
+                    if target.content_type.startswith("image/"):
+                        signature_images.add(target.blob)
+    # Relationship IDs are local to each XML part. A header or footer can
+    # retain the same image via another ID, or even a second media part.
+    if signature_images and any(
+        part.content_type.startswith("image/") and part.blob in signature_images
+        for part in document.part.package.parts
+    ):
+        raise _unavailable_signature()
     if manager_sig_embedded and not manager_removed:
         raise _unavailable_signature()
     out = BytesIO()
