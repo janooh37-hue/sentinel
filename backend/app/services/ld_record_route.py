@@ -81,7 +81,7 @@ def submit(
         if book.confidentiality == "directed"
         else "general",
     )
-    post = book_post_service.save(db, sender, draft)
+    post = book_post_service.save(db, sender, draft, current_record_id=book.id)
     version_id = db.scalars(
         select(PostBook.version_id).where(PostBook.post_id == post.id, PostBook.book_id == book.id)
     ).one()

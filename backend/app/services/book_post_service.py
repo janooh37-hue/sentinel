@@ -80,6 +80,7 @@ def apply_content(
     data: PostDraft,
     *,
     reviewer: bool = False,
+    current_record_id: int | None = None,
 ) -> None:
     flow = policy.get_flow(db, post.id)
     assert flow is not None
@@ -87,7 +88,14 @@ def apply_content(
         raise ConflictError("POST_SOURCE", "Cannot change the original conversation.")
     if not policy.cleared(db, user, data.level):
         raise ValidationFailedError("POST_CLEARANCE", "Secret clearance is required.")
-    access.bind(db, user, post, list(dict.fromkeys(data.book_ids)), reviewer=reviewer)
+    access.bind(
+        db,
+        user,
+        post,
+        list(dict.fromkeys(data.book_ids)),
+        reviewer=reviewer,
+        current_record_id=current_record_id,
+    )
     post.subject = data.subject.strip()
     post.body_html = nh3.clean(data.body_html, tags=TAGS, attributes={}, link_rel=None)
     post.body_text = unescape(
@@ -99,7 +107,14 @@ def apply_content(
     post.draft_ids = flow.named_ids
 
 
-def save(db: Session, user: User, data: PostDraft, post_id: int | None = None) -> BookPost:
+def save(
+    db: Session,
+    user: User,
+    data: PostDraft,
+    post_id: int | None = None,
+    *,
+    current_record_id: int | None = None,
+) -> BookPost:
     flow: LedgerFlow | None
     if post_id is None:
         department = audience.origin(db, user, data.department)
@@ -142,7 +157,7 @@ def save(db: Session, user: User, data: PostDraft, post_id: int | None = None) -
         sending=False,
         resolve_route=False,
     )
-    apply_content(db, user, post, data)
+    apply_content(db, user, post, data, current_record_id=current_record_id)
     if post_id is not None:
         history.record_edit(db, post, user, "correct")
     db.flush()
