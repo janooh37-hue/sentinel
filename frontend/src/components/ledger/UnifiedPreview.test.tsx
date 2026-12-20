@@ -21,7 +21,8 @@ describe('UnifiedPreview', () => {
     const files = ['First letter', 'Second letter'].map((text, id) => ({
       id, name: `${id}.txt`, size: source(text).size, load: async () => source(text),
     }))
-    const viewer = (startIndex: number, request?: object) => <UnifiedPreview inline files={files} startIndex={startIndex} request={request} onClose={() => undefined} />
+    const onClose = vi.fn()
+    const viewer = (startIndex: number, request?: object) => <UnifiedPreview inline files={files} startIndex={startIndex} request={request} onClose={onClose} />
     const { rerender } = render(viewer(0))
     expect(await screen.findByText('First letter')).toBeVisible()
     rerender(viewer(1))
@@ -29,8 +30,13 @@ describe('UnifiedPreview', () => {
     expect(screen.queryByText('First letter')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.viewer.previousFile') }))
     expect(await screen.findByText('First letter')).toBeVisible()
+    // A second list click moves focus out of the inline dialog.
+    const opener = render(<button>Open second</button>)
+    await userEvent.click(opener.getByText('Open second'))
     rerender(viewer(1, { index: 1 }))
     expect(await screen.findByText('Second letter')).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it('ignores a stale load and records each successful deliberate file activation separately', async () => {

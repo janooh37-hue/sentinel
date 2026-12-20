@@ -62,6 +62,17 @@ describe('spreadsheet file adapters', () => {
     ])
   })
 
+  it('rejects an offset range that SheetJS would silently truncate at the absolute row cutoff', async () => {
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, {
+      '!ref': 'A50000:A120000',
+      A50000: { t: 's', v: 'First entry' },
+      A120000: { t: 's', v: 'Total due' },
+    }, 'Payments')
+    const bytes: ArrayBuffer = XLSX.write(book, { type: 'array', bookType: 'xlsx' })
+    expect(await open(bytes, 'xlsx')).toMatchObject({ kind: 'error', reason: 'limit' })
+  })
+
   it('reads real BIFF XLS cached values and formats', async () => {
     const bytes: ArrayBuffer = XLSX.write(workbook(), { type: 'array', bookType: 'biff8' })
     const value = await open(bytes, 'xls')
