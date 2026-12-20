@@ -240,6 +240,7 @@ export function LedgerAttachments({
           scope={scope}
           attachments={attachments}
           startIndex={preview.index}
+          request={preview}
           onClose={() => setPreview(null)}
         />
       )}

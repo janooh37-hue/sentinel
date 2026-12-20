@@ -328,7 +328,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const markAllMutation = useMutation({
     mutationFn: () => Promise.all([
       ...(canViewLedger ? [api.markAllLedgerRead()] : []),
-      ...(postTotal > 0 ? [api.markBookPostNoticesSeen([])] : []),
+      ...(canViewBooks ? [api.markBookPostNoticesSeen([])] : []),
       api.markDecisionsSeen(),
     ]),
     onSuccess: () => {

@@ -19,6 +19,8 @@ export type { PreviewFile } from './previewTransport'
 interface UnifiedPreviewProps {
   files: PreviewFile[]
   startIndex: number
+  /** Stable for one external click, even if the parent refreshes its file list. */
+  request?: object
   onClose: () => void
   inline?: boolean
 }
@@ -37,13 +39,20 @@ function selected(files: PreviewFile[], index: number, activation: number, direc
   return { id: file?.id, index, name: file?.name, size: file?.size, activation, direction }
 }
 
-export function UnifiedPreview({ files, startIndex, onClose, inline = false }: UnifiedPreviewProps): React.JSX.Element | null {
+export function UnifiedPreview({ files, startIndex, request, onClose, inline = false }: UnifiedPreviewProps): React.JSX.Element | null {
   const context = useContext(AuthContext)
   const locked = useContext(AppLockContext)
   const mobile = useIsMobile()
   const userId = context?.user?.id
   const [openingUser] = useState(userId)
-  const [selection, setSelection] = useState(() => selected(files, startIndex, 0))
+  const [selection, setSelection] = useState(() => ({
+    request, startIndex, ...selected(files, startIndex, 0),
+  }))
+  // Reset before committing a frame of the previous file. Internal next/previous
+  // navigation leaves the external request alone.
+  if (selection.request !== request || selection.startIndex !== startIndex) {
+    setSelection({ request, startIndex, ...selected(files, startIndex, selection.activation + 1) })
+  }
   const [expanded, setExpanded] = useState(false)
   const index = selection.id === undefined ? selection.index : files.findIndex((file) => file.id === selection.id)
   const file = files[index]
@@ -67,7 +76,9 @@ export function UnifiedPreview({ files, startIndex, onClose, inline = false }: U
         onExpand={() => setExpanded((value) => !value)}
         onNavigate={(delta) => {
           const next = index + delta
-          if (next >= 0 && next < files.length) setSelection(selected(files, next, selection.activation + 1, delta < 0 ? 'previous' : 'next'))
+          if (next >= 0 && next < files.length) {
+            setSelection({ request, startIndex, ...selected(files, next, selection.activation + 1, delta < 0 ? 'previous' : 'next') })
+          }
         }}
         onClose={onClose}
       />

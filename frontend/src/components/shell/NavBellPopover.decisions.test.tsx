@@ -394,6 +394,25 @@ it('does not revive older overflow or silence new arrivals after reading cleared
   expect(await screen.findByRole('button', { name: 'Notifications, 2 unread' })).toBeVisible()
 })
 
+it('marks locally cleared correspondence read when a new email makes Mark all read available', async () => {
+  auth.canViewBooks = true
+  const receive = mailbox([])
+  vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [], total: 0 })
+  const post = { id: 37, kind: 'forward' as const, url: '/ledger?tab=books&post=12', created_at: '2026-10-27T09:00:00Z' }
+  vi.mocked(api.getBookPostNotices).mockImplementation(async afterId => afterId === 37
+    ? { items: [], total: 0, has_earlier: true }
+    : { items: [post], total: 1, has_earlier: false })
+  const qc = renderBell(false, 0)
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+  await screen.findByRole('button', { name: 'Show cleared notifications' })
+  expect(api.markBookPostNoticesSeen).not.toHaveBeenCalled()
+  await receive(qc, [42])
+  await userEvent.click(await screen.findByRole('button', { name: 'Mark all read' }))
+  expect(api.markAllLedgerRead).toHaveBeenCalledOnce()
+  expect(api.markBookPostNoticesSeen).toHaveBeenCalledExactlyOnceWith([])
+})
+
 it('marks emails and decisions read and refreshes their unread queries', async () => {
   vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 2 })
   vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [], total_unread: 2 })
@@ -408,6 +427,7 @@ it('marks emails and decisions read and refreshes their unread queries', async (
   await waitFor(() => {
     expect(api.markAllLedgerRead).toHaveBeenCalledOnce()
     expect(api.markDecisionsSeen).toHaveBeenCalledOnce()
+    expect(api.markBookPostNoticesSeen).not.toHaveBeenCalled()
     expect(screen.getByText('No unread notifications')).toBeVisible()
     expect(api.getLedgerUnreadCount).toHaveBeenCalledTimes(2)
   })
