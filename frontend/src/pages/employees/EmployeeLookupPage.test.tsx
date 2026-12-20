@@ -73,6 +73,7 @@ vi.mock('@/lib/api', async (orig) => {
   }
 })
 
+vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 7 } }) }))
 let canCreate = false
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({

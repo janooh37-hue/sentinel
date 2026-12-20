@@ -10,12 +10,17 @@ import { StatusActivity } from './StatusActivity'
 import { StatusPill } from './StatusPill'
 import { ACTIVITY_FILTERS, type ActivityFilter } from './employeeActivityModel'
 import { EMPLOYEE_STATUSES } from './schema'
-import { api, type EmployeeActivityItemRead, type EmployeeActivityKind, type EmployeeListItem } from '@/lib/api'
+import { ApiError, api, type EmployeeActivityItemRead, type EmployeeActivityKind, type EmployeeListItem } from '@/lib/api'
+import { useAuth } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { bidi } from '@/lib/bidi'
 import { todayIso } from '@/lib/leaveDateMath'
 
 const PAGE_SIZE = 25
+
+function accessLost(error: unknown): boolean {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status)
+}
 
 const KIND_STYLES: Record<EmployeeActivityKind, { soft: string; color: string; icon: React.JSX.Element }> = {
   employee_added: {
@@ -105,6 +110,7 @@ export function EmployeeActivitySection({
   const lang = i18n.language.startsWith('ar') ? 'ar' : 'en'
   const chipGroupRef = useRef<HTMLDivElement>(null)
   const employeeId = employee?.id
+  const { user } = useAuth()
 
   useLayoutEffect(() => {
     // Keep a shared link's selected chip visible without scrolling the page.
@@ -119,14 +125,28 @@ export function EmployeeActivitySection({
   }, [employeeId, kind, lang])
 
   const activityQuery = useInfiniteQuery({
-    queryKey: ['employee-activity', employee?.id ?? null, kind, canReadCover],
+    queryKey: ['employee-activity', user?.id, employeeId ?? null, kind, canReadCover],
+    enabled: user !== null,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => api.listEmployeeActivity({
-      ...(employee ? { employee_id: employee.id } : {}),
-      ...(kind === 'all' ? {} : { kind }),
-      limit: PAGE_SIZE,
-      offset: pageParam,
-    }),
+    // Never resume a denied pagination request with its old pages.
+    retry: (failures, error) => failures < 1 && !accessLost(error),
+    queryFn: async ({ client, queryKey, pageParam, signal }) => {
+      try {
+        return await api.listEmployeeActivity({
+          ...(employeeId ? { employee_id: employeeId } : {}),
+          ...(kind === 'all' ? {} : { kind }),
+          limit: PAGE_SIZE,
+          offset: pageParam,
+        })
+      } catch (error) {
+        if (!signal.aborted && accessLost(error)) {
+          // A denial while loading more also invalidates the pages already shown.
+          client.removeQueries({ queryKey: ['employee-activity', user?.id], type: 'inactive' })
+          client.setQueryData(queryKey, { pages: [], pageParams: [] })
+        }
+        throw error
+      }
+    },
     getNextPageParam: (lastPage, pages) => {
       const loaded = pages.reduce((count, page) => count + page.items.length, 0)
       return loaded < lastPage.total ? loaded : undefined
@@ -151,7 +171,8 @@ export function EmployeeActivitySection({
     }),
     [lang],
   )
-  const pages = activityQuery.data?.pages
+  const loading = activityQuery.isPending || !activityQuery.isFetchedAfterMount
+  const pages = !loading && activityQuery.isSuccess ? activityQuery.data.pages : undefined
   const items = useMemo(
     () => pages?.flatMap((page) => canReadCover ? page.items : page.items.filter((item) => item.kind !== 'duty_cover')) ?? [],
     [canReadCover, pages],
@@ -192,7 +213,7 @@ export function EmployeeActivitySection({
               <h2 id="employee-activity-title" className="text-2xl font-bold tracking-tight text-foreground rtl:tracking-normal md:text-3xl lookup-phone:text-lg/normal lookup-phone:wrap-anywhere">{t('employees.activity.title')}</h2>
               {!employee && <p className="mt-2 max-w-2xl text-sm text-muted-foreground lookup-phone:hidden">{t('employees.activity.subtitle')}</p>}
             </div>
-            {!activityQuery.isPending && !activityQuery.isError && (
+            {!loading && !activityQuery.isError && (
               <p className={`min-w-0 text-sm font-medium text-muted-foreground lookup-phone:text-xs lookup-phone:wrap-anywhere ${total === 0 ? 'lookup-phone:hidden' : ''}`}>
                 <span className={`${employee ? 'hidden sm:inline' : ''} ${allItemsShown ? 'lookup-phone:inline' : 'lookup-phone:hidden'}`}>
                   {t('employees.activity.resultCount', { count: total })}<span className="lookup-phone:hidden">{' · '}</span>
@@ -241,7 +262,7 @@ export function EmployeeActivitySection({
             ))}
           </div>
 
-          {activityQuery.isPending && (
+          {loading && (
             <div role="status" aria-label={t('employees.activity.loading')} className="space-y-3">
               <div className="h-16 rounded-xl bg-surface-raised motion-safe:animate-pulse" />
               <div className="h-16 rounded-xl bg-surface-raised motion-safe:animate-pulse" />
@@ -261,7 +282,7 @@ export function EmployeeActivitySection({
             </div>
           )}
 
-          {!activityQuery.isPending && !activityQuery.isError && items.length === 0 && (
+          {!loading && !activityQuery.isError && items.length === 0 && (
             <div className="rounded-2xl border border-border bg-surface p-8 text-center">
               <p className="text-sm text-muted-foreground">
                 {t(filtered ? 'employees.activity.emptyFiltered' : 'employees.activity.empty')}
@@ -278,7 +299,7 @@ export function EmployeeActivitySection({
             </div>
           )}
 
-          {!activityQuery.isPending && !activityQuery.isError && items.length > 0 && (
+          {!loading && !activityQuery.isError && items.length > 0 && (
             <div className="overflow-hidden rounded-2xl border border-border bg-surface">
               {dayGroups.map((group) => (
                 <div key={group.day}>
