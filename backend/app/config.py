@@ -86,6 +86,14 @@ class Settings(BaseSettings):
     secure_cookies: bool = False
     disable_scheduler: bool = False  # GSSG_DISABLE_SCHEDULER=1 skips background jobs
 
+    # Deployment-bound account, not a role grant. Unset means no Direct oversight.
+    ledger_direct_owner: str = ""
+
+    # On-demand attachment rendering is separate from the interactive Word service.
+    preview_wsl_distro: str = ""  # Dedicated image imported only for preview on Windows
+    preview_image: str = ""  # Immutable local OCI image ID for Linux
+    preview_docker_socket: str = "/var/run/docker.sock"  # Local engine only
+
     # --- SMS via on-site Android SIM gateway (SMS Gate, local mode) -----------
     # All GSSG_SMS_* env vars. Disabled by default so the "Send SMS" button is
     # hidden until an operator provisions the gateway URL + credentials.
