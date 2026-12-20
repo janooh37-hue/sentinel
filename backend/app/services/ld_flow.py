@@ -13,6 +13,7 @@ from app.db.ld_flow import (
     LedgerRestrictedAttempt,
     RestrictedOutcome,
 )
+from app.db.ld_record_route import RecordRoute
 from app.db.models import Book, BookPost, PostDelivery, PostNotice, User
 from app.schemas.book_post import PostDraft, PostNoticeKind, PostSend, PostWarning
 from app.schemas.ld_flow import PostFlowAction, PostRoutePreview, PostRouteRequest
@@ -335,6 +336,12 @@ def submit(db: Session, user: User, post: BookPost, data: PostSend) -> None:
         raise
     service.require_message(db, post)
     service.validate_reshares(db, post, flow, targets)
+    if (
+        flow.state == "returned"
+        and not remaining(flow, targets.steps)
+        and db.get(RecordRoute, post.id) is not None
+    ):
+        raise ConflictError("LEDGER_ROUTE_CHANGED", "The corrected Record requires renewed review.")
     if flow.original_revision is None:
         access._sendable_pins(db, user, post)
     flow.permits = access.routed_permits(
