@@ -29,7 +29,12 @@ def _request() -> tuple[dict, Path]:
         raise Rejected("INVALID")
     header = json.loads(raw)
     name, size, mode = header["name"], header["size"], header["mode"]
-    if not isinstance(name, str) or not name or len(name) > 255 or any(ch in name for ch in "/\\\x00\r\n"):
+    if (
+        not isinstance(name, str)
+        or not name
+        or len(name) > 255
+        or any(ch in name for ch in "/\\\x00\r\n")
+    ):
         raise Rejected("INVALID")
     if type(size) is not int or not 0 < size <= MAX_INPUT:
         raise Rejected("LIMIT")

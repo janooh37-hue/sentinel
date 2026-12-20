@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -1904,8 +1904,8 @@ def get_book(
     item = _build_book_response(db, row, user, version_id=version_id)
     if mark_read and item.my_inbox is not None:
         first_read = book_send_service.mark_read(db, user.id, row.id)
-        if item.my_inbox.read_at is None:
-            item.my_inbox.read_at = first_read
+        if first_read is not None:
+            item.my_inbox.read_at = first_read.replace(tzinfo=UTC)
     return item
 
 

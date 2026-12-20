@@ -92,7 +92,10 @@ def _audience(
                     LedgerDepartmentTask.state == "completed",
                 )
             case "active":
-                snapshot = snapshot.where(LedgerDepartmentTask.state != "completed")
+                snapshot = snapshot.where(
+                    LedgerDepartmentTask.archived_at.is_(None),
+                    LedgerDepartmentTask.state != "completed",
+                )
     return snapshot.exists()
 
 

@@ -16,10 +16,18 @@ from app.db.models import (
     BookVersion,
 )
 from app.schemas.book import BookRead
-from app.services import book_send_service, book_service, notification_service
+from app.services import book_post_activity, book_send_service, book_service, notification_service
 from tests.conftest import make_user
 
 STAMP = datetime(2026, 8, 3, 10)
+
+
+def test_quiet_bell_does_not_resolve_organization_or_review_history(db_session, count_queries):
+    actor = make_user(db_session, role="admin", email="quiet-bell@example.test")
+    db_session.refresh(actor)
+    with count_queries() as queries:
+        assert book_post_activity.unseen_notice_count(db_session, actor) == 0
+    assert queries.count == 1
 
 
 def test_folder_search_only_snippets_its_current_visible_page(db_session: Session) -> None:
