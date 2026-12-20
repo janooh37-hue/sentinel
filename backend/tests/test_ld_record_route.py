@@ -1,13 +1,20 @@
 import pytest
 from sqlalchemy import select, text
 
-from app.api.errors import ConflictError
+from app.api.errors import ConflictError, ValidationFailedError
 from app.db.ld_flow import LedgerFlow
-from app.db.models import BookPost, BookRecipient, BookVersion, Employee, PostDelivery
+from app.db.models import BookPost, BookRecipient, BookVersion, Employee, PostDelivery, PostView
 from app.schemas.book_post import PostDraft, PostPermit, PostSend
 from app.schemas.ld_flow import PostFlowAction
 from app.schemas.ld_tasks import BulkAction, LedgerBulkRequest
-from app.services import book_post_service, book_send_service, ld_flow, ld_tasks, ld_tasks_bulk
+from app.services import (
+    book_post_legacy,
+    book_post_service,
+    book_send_service,
+    ld_flow,
+    ld_tasks,
+    ld_tasks_bulk,
+)
 from tests.test_book_confidentiality import API, ApiHarness, _listing, _send
 from tests.test_book_confidentiality import confidentiality_api as confidentiality_api
 
@@ -88,17 +95,90 @@ def test_returned_record_requires_renewed_review_of_the_current_version(
     assert api.client.get(f"{API}/books/{book.id}").status_code == 200
 
 
+def test_directed_record_grant_is_not_a_general_forward_permission(confidentiality_api: ApiHarness):
+    api = confidentiality_api
+    db = api.db
+    sender, reviewer, recipient, final = (api.users[key] for key in ("A", "B", "C", "C2"))
+    for actor, code, title, department in [
+        (reviewer, "G3010", "Supervisor", "Finance"),
+        (sender, "G3011", "Accountant", "Finance"),
+        (recipient, "G3012", "Supervisor", "Operations"),
+        (final, "G3013", "Project Manager", "Projects"),
+    ]:
+        actor.employee = Employee(
+            id=code,
+            name_en=code,
+            position=title,
+            department=department,
+            status="Active",
+            supervisor_id="G3010" if actor in (sender, recipient) else None,
+        )
+        db.flush()
+    db.commit()
+    book = api.records["directed"]
+    version = db.scalars(select(BookVersion).where(BookVersion.book_id == book.id)).one()
+    permit = PostPermit(user_id=reviewer.id, book_id=book.id, version_id=version.id)
+
+    def route(to: str):
+        response = _send(api, "directed", [to], review_permits=[permit.model_dump()])
+        flow = db.scalars(
+            select(LedgerFlow).where(
+                LedgerFlow.ref == response["review_ref"], LedgerFlow.state == "review"
+            )
+        ).one()
+        assert flow.reviewer_id == reviewer.id
+        return db.get_one(BookPost, flow.post_id)
+
+    first = route("C")
+    ld_flow.perform(
+        db, reviewer, first.id, PostFlowAction(action="approve", revision=first.revision)
+    )
+    db.commit()
+    api.as_user("C")
+    ordinary = book_post_service.save(
+        db,
+        recipient,
+        PostDraft(
+            kind="forward",
+            parent_id=first.id,
+            revision=0,
+            subject="Forward",
+            body_html="Ordinary correspondence",
+            recipient_ids=[final.id],
+            book_ids=[],
+            level="directed",
+        ),
+    )
+    with pytest.raises(ValidationFailedError) as denied:
+        book_post_service.send(
+            db, recipient, ordinary, PostSend(revision=ordinary.revision, permits=[])
+        )
+    assert denied.value.code == "POST_AUDIENCE_CHANGED"
+    db.rollback()
+    second = route("C2")
+    assert second.parent_id == first.id
+    assert db.get_one(LedgerFlow, second.id).forward_depends_on_delivery
+    api.as_user("C2")
+    assert api.client.get(f"{API}/books/{book.id}").status_code == 404
+    ld_flow.perform(
+        db, reviewer, second.id, PostFlowAction(action="approve", revision=second.revision)
+    )
+    db.commit()
+    assert api.client.get(f"{API}/books/{book.id}").status_code == 200
+
+
 def test_bulk_record_actions_cover_all_active_receipts(confidentiality_api: ApiHarness):
     api = confidentiality_api
     db = api.db
     _send(api, "directed", ["B", "C"])
     actor, book = api.users["B"], api.records["directed"]
     db.execute(text("DROP INDEX uq_book_recipients_active"))
-    db.add(
-        BookRecipient(
-            book_id=book.id, user_id=actor.id, sent_by_user_id=api.users["A"].id, purpose="action"
-        )
+    other = BookRecipient(
+        book_id=book.id, user_id=actor.id, sent_by_user_id=api.users["A"].id, purpose="action"
     )
+    db.add(other)
+    db.flush()
+    book_post_legacy.mirror_send(db, api.users["A"], book, [other], include_references=False)
     db.commit()
     api.as_user("B")
 
@@ -117,8 +197,21 @@ def test_bulk_record_actions_cover_all_active_receipts(confidentiality_api: ApiH
     assert book_send_service.unread_received_count(db, actor) == 0
     change("unread")
     assert book_send_service.unread_received_count(db, actor) == 2
+    book_post_legacy.open_source(db, actor, book.id)
     ld_tasks.opened_record(db, actor, book.id)
     db.commit()
+    receipts = db.scalars(select(BookRecipient).where(BookRecipient.user_id == actor.id)).all()
+    first_reads = [row.read_at for row in receipts]
+    assert len(first_reads) == 2 and all(first_reads)
+    book_post_legacy.open_source(db, actor, book.id)
+    db.commit()
+    assert [row.read_at for row in receipts] == first_reads
+    for row in receipts:
+        delivery = db.scalars(select(PostDelivery).where(PostDelivery.legacy_id == row.id)).one()
+        assert delivery.read_at is None
+        assert list(
+            db.scalars(select(PostView.book_id).where(PostView.delivery_id == delivery.id))
+        ) == [book.id, book.id]
     change("complete")
     _listing(api, set(), "received")
     _listing(api, {"directed"}, "done")
