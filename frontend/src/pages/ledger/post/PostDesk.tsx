@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, apiErrorMessage, request } from '@/lib/api'
+import { api, ApiError, apiErrorMessage, request } from '@/lib/api'
 import type { components } from '@/lib/api.types'
 import { useAuth } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -107,8 +107,8 @@ function PostPage({ value, close, show, initial, expand, expanded, department }:
     refetchInterval: query => !writing && query.state.data?.ref && !query.state.error ? 30000 : false,
     queryFn: async () => {
       if (writing || created || opened.current) return postApi.detail(id)
-      opened.current = true
       const result = await postApi.open(id)
+      opened.current = true
       if (result.ref) refresh()
       return result
     },
@@ -123,15 +123,31 @@ function PostPage({ value, close, show, initial, expand, expanded, department }:
     queryFn: () => api.getBook(created!.id, undefined, { markRead: false }),
   })
   const createdBook = attach && record.data?.access_scope === 'full' && record.data.deleted_at === null ? record.data : null
-  const failure = current.error ?? book.error ?? parent.error
+  // Keep the editor mounted on transient refresh failures, never on a denial.
+  const primary = link ? book : current
+  const secondary = draft?.parent_id ? parent : null
+  const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404, 410].includes(error.status)
+  const refused = denied(primary.error) ? primary : denied(secondary?.error) ? secondary : null
+  const denial = refused?.error
+  useEffect(() => {
+    // A subsequent network failure must not reveal a previously denied payload.
+    if (denial) qc.removeQueries({ queryKey: ['book-post'], predicate: query => query.state.error === denial })
+  }, [denial, qc])
+  const failure = refused ?? (primary.error && !primary.data ? primary : secondary?.error && !secondary.data ? secondary : null)
+  const stale = primary.error ? primary : secondary?.error ? secondary : null
   if (failure || (value !== 'new' && !valid) || (link && book.data && book.data.access_scope !== 'full')) return <div className="space-y-4 p-6">
     <Button variant="ghost" onClick={close}><ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t(prefix + 'back')}</Button>
-    <p role="alert">{failure ? apiErrorMessage(failure) : t(prefix + 'missing')}</p>
+    <p role="alert">{failure ? apiErrorMessage(failure.error) : t(prefix + 'missing')}</p>
+    {failure && <Button variant="outline" disabled={failure.isFetching} onClick={() => void failure.refetch()}>{t('ledger.booksDesk.retry')}</Button>}
   </div>
   if ((value !== 'new' && (link ? !book.data : !current.data)) || (draft?.parent_id && parent.isPending) || (attach && record.isPending)) return <Loading />
   function changed() { refresh(); void current.refetch() }
   const Expand = expanded ? Minimize2 : Maximize2
   return <Suspense fallback={<Loading />}>
+    {stale && <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-4 py-2 text-sm">
+      {t(prefix + 'refreshFailed')}
+      <Button variant="outline" className="min-h-11" disabled={stale.isFetching} onClick={() => void stale.refetch()}>{t('ledger.booksDesk.retry')}</Button>
+    </div>}
     {current.data?.ref && !writing ? <Reader post={current.data} onClose={close} canSend onCompose={kind => show(`${kind}:${id}`)} onChange={changed}
       toolbar={<>
         <Button variant="ghost" className="hidden size-11 xl:inline-flex" aria-label={t(desk + (expanded ? 'collapse' : 'expand'))} onClick={expand}><Expand aria-hidden className="size-4" /></Button>
@@ -355,7 +371,7 @@ export function PostDesk({ direct, switcher, settings }: {
         <Button variant="ghost" className="size-11" aria-label={t(prefix + 'next')} disabled={offset + pageSize >= total} onClick={() => setOffset(offset + pageSize)}><ChevronRight className="size-4 rtl:rotate-180" aria-hidden /></Button>
       </div>}
     </div>
-    {page.value ? <div className="flex min-h-0 min-w-0 flex-1"><PostPage key={page.value} value={page.value} close={page.close} show={show} initial={sent?.id === Number(page.value) ? sent : undefined} expand={() => setExpanded(!expanded)} expanded={expanded} department={department} /></div>
+    {page.value ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><PostPage key={page.value} value={page.value} close={page.close} show={show} initial={sent?.id === Number(page.value) ? sent : undefined} expand={() => setExpanded(!expanded)} expanded={expanded} department={department} /></div>
       : <div className="hidden min-w-0 flex-1 place-content-center justify-items-center gap-4 px-6 text-center text-muted-foreground xl:grid"><MailOpen strokeWidth={1.25} className="size-10" aria-hidden /><p>{t(desk + 'choose')}</p></div>}
   </section>
 }
