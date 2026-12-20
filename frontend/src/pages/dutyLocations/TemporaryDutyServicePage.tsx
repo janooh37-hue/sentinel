@@ -4,8 +4,18 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, Plus } from 'lucide-react'
 import { FormProvider, useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { SavedRecordActions } from '@/components/books/SavedRecordActions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -43,7 +53,7 @@ import {
   type CoverDraft,
   type TimingWindow,
 } from './temporaryDutyDraft'
-import { COVER_LETTER_DEFAULTS_KEY, loadTransferDefaults, saveTransferDefaults } from './transferDefaults'
+import { coverLetterDefaultsKey, loadTransferDefaults, saveTransferDefaults } from './transferDefaults'
 import { useDutyCoverDestinations } from './useDutyCoverDestinations'
 
 const LEAVE_SERVICES = '/services?group=leave'
@@ -155,8 +165,15 @@ function TemporaryDutyWorkspace({ userId }: { userId: number }): React.JSX.Eleme
 
   const closeForm = useCallback(() => {
     if (formSubmitting) return
-    formOverlay.close()
-  }, [formOverlay, formSubmitting])
+    if ((location.state as { overlay?: boolean } | null)?.overlay === true) {
+      navigate(-1)
+      return
+    }
+    const next = new URLSearchParams(location.search)
+    next.delete('view')
+    const search = next.toString()
+    navigate({ search: search ? `?${search}` : '' }, { replace: true, state: location.state })
+  }, [formSubmitting, location.search, location.state, navigate])
 
   const handleCreated = useCallback((batch: DutyCoverBatch) => {
     if (batch.letter?.book_id != null && batch.letter.ref) {
@@ -280,8 +297,11 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
   const id = useId()
   const submissionLocked = useRef(false)
   const mountedRef = useRef(true)
+  const allowLeave = useRef(false)
+  const [saving, setSaving] = useState(false)
   const [needsDepartment, setNeedsDepartment] = useState(false)
-  const [letterDefaults] = useState(() => loadTransferDefaults(COVER_LETTER_DEFAULTS_KEY))
+  const defaultsKey = coverLetterDefaultsKey(userId)
+  const [letterDefaults] = useState(() => loadTransferDefaults(defaultsKey))
 
   useEffect(() => {
     mountedRef.current = true
@@ -295,7 +315,7 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
     resolver: zodResolver(draftSchema),
     defaultValues: emptyDraft(letterDefaults),
   })
-  const { register, control, handleSubmit, setError, formState: { errors } } = methods
+  const { register, control, handleSubmit, setError, formState: { errors, isDirty } } = methods
   const [unit, sharedMode, rows, letter] = useWatch({ control, name: ['unit', 'shared.mode', 'rows', 'letter'] })
   const { units, posts } = useDutyCoverDestinations(userId, unit)
   const crews = useDutyCoverCrews(
@@ -327,10 +347,12 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
       refreshAfterDutyCoverChange(queryClient, ...batch.covers.map((cover) => cover.employee_id))
       if (request.letter) {
         const { recipient_id, manager_id, cc } = request.letter
-        saveTransferDefaults({ recipientId: recipient_id ?? null, managerId: manager_id ?? null, cc: cc ?? [] }, COVER_LETTER_DEFAULTS_KEY)
+        saveTransferDefaults({ recipientId: recipient_id ?? null, managerId: manager_id ?? null, cc: cc ?? [] }, defaultsKey)
       }
       toast.success(t('dutyLocations.cover.createdCount', { count: batch.covers.length }))
       if (mountedRef.current) {
+        allowLeave.current = true
+        setSaving(false)
         onSubmittingChange(false)
         onCreated(batch)
       }
@@ -338,6 +360,7 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
     onError: (error) => {
       submissionLocked.current = false
       if (mountedRef.current) {
+        setSaving(false)
         onSubmittingChange(false)
         if (error instanceof ApiError && error.code === 'DUTY_COVER_INVALID_DEPARTMENT') setNeedsDepartment(true)
       }
@@ -345,6 +368,24 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
   })
   const failedEmployee = create.error ? dutyCoverErrorEmployee(create.error) : null
   const rowError = failedEmployee ? { employeeId: failedEmployee, message: dutyCoverErrorMessage(create.error) } : null
+  const pending = saving || create.isPending
+  const shouldBlock = useCallback(() => !allowLeave.current && (isDirty || pending), [isDirty, pending])
+  const blocker = useBlocker(shouldBlock)
+
+  useEffect(() => {
+    if (blocker.state === 'blocked' && pending) blocker.reset()
+  }, [blocker, pending])
+
+  useEffect(() => {
+    if (!isDirty && !pending) return
+    const warnBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (allowLeave.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warnBeforeUnload)
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload)
+  }, [isDirty, pending])
 
   function submit(draft: CoverDraft): void {
     if (submissionLocked.current) return
@@ -361,6 +402,7 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
       windows.push(window)
     }
     submissionLocked.current = true
+    setSaving(true)
     create.mutate(buildCoverRequest(draft, windows, canLetter))
   }
 
@@ -450,6 +492,30 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
           </Button>
         </div>
       </form>
+      <AlertDialog
+        open={blocker.state === 'blocked' && !pending}
+        onOpenChange={(open) => {
+          if (!open && blocker.state === 'blocked') blocker.reset()
+        }}
+      >
+        <AlertDialogContent role="alertdialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('books.includedPapers.discardTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('books.includedPapers.discardConfirm')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => { if (blocker.state === 'blocked') blocker.reset() }}>
+              {t('common.cancel')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive active:bg-destructive hover:underline"
+              onClick={() => { if (blocker.state === 'blocked') blocker.proceed() }}
+            >
+              {t('books.includedPapers.discard')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </FormProvider>
   )
 }

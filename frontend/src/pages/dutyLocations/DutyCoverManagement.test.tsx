@@ -377,6 +377,7 @@ afterEach(async () => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  localStorage.clear()
   await i18n.changeLanguage('en')
 })
 
@@ -566,7 +567,8 @@ describe('DutyCoverManagement permissions and workflows', () => {
 
   it('uses localized Filters (count) accessible name on phone and opens phone action sheet to issue a letter', async () => {
     uiState.phone = true
-    installApi()
+    localStorage.setItem('gssg.dutyCover.letterDefaults', JSON.stringify({ cc: ['Other account'] }))
+    const { fetchApi } = installApi()
     const user = userEvent.setup()
     renderPage('/services/temporary-duty-cover?tab=upcoming')
 
@@ -586,5 +588,7 @@ describe('DutyCoverManagement permissions and workflows', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Issue General Book letter' }))
     expect(await screen.findByText(/Reference.*12\/1\/0500/)).toBeVisible()
     expect(screen.getByRole('link', { name: 'Open cover letter 12/1/0500' })).toHaveAttribute('href', '/books/500')
+    const issued = fetchApi.mock.calls.find(([url]) => String(url).endsWith('/letter'))
+    expect(JSON.parse(String(issued?.[1]?.body))).toEqual({ recipient_id: null, manager_id: null, cc: null })
   })
 })

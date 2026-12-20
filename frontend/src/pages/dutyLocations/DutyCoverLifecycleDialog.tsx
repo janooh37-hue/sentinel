@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { useAuth } from '@/lib/authContext'
 import { ltr } from '@/lib/bidi'
 import { dutyCoverApi, dutyCoverErrorMessage, type DutyCover, type DutyCoverLetter } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -16,7 +17,7 @@ import { DutyCoverLetterFields } from './DutyCoverLetterFields'
 import { coverBoundary, DUBAI_OFFSET, dubaiInputParts } from './dutyCoverDates'
 import { manageDateFormatters } from './dutyCoverList'
 import { refreshAfterDutyCoverChange, refreshDutyCoverRows } from './dutyCoverQueries'
-import { COVER_LETTER_DEFAULTS_KEY, loadTransferDefaults, saveTransferDefaults } from './transferDefaults'
+import { coverLetterDefaultsKey, loadTransferDefaults, saveTransferDefaults } from './transferDefaults'
 
 export type DutyCoverAction = 'extend' | 'return' | 'cancel' | 'letter'
 
@@ -225,7 +226,9 @@ export function DutyCoverConfirmDialog({ cover, action, returnFocusRef, fallback
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
-  const [defaults] = useState(() => loadTransferDefaults(COVER_LETTER_DEFAULTS_KEY))
+  const { user } = useAuth()
+  const defaultsKey = coverLetterDefaultsKey(user?.id ?? 0)
+  const [defaults] = useState(() => loadTransferDefaults(defaultsKey))
   const letterForm = useForm<{ recipient_id: number | null; manager_id: number | null; cc: string[] }>({
     defaultValues: { recipient_id: defaults.recipientId, manager_id: defaults.managerId, cc: defaults.cc },
   })
@@ -241,7 +244,7 @@ export function DutyCoverConfirmDialog({ cover, action, returnFocusRef, fallback
     onSuccess: (result) => {
       if (result) {
         const { recipient_id, manager_id, cc } = letterForm.getValues()
-        saveTransferDefaults({ recipientId: recipient_id, managerId: manager_id, cc }, COVER_LETTER_DEFAULTS_KEY)
+        saveTransferDefaults({ recipientId: recipient_id, managerId: manager_id, cc }, defaultsKey)
         void refreshDutyCoverRows(queryClient)
         onLetter(result)
         toast.success(t('dutyLocations.cover.letterIssued'))

@@ -8,7 +8,9 @@ export interface TransferDefaults {
 
 const KEY = 'gssg.dutyTransfer.defaults'
 /** Temporary cover letters usually go to different people than transfers. */
-export const COVER_LETTER_DEFAULTS_KEY = 'gssg.dutyCover.letterDefaults'
+export function coverLetterDefaultsKey(userId: number): string {
+  return `gssg.dutyCover.letterDefaults.${userId}`
+}
 const EMPTY: TransferDefaults = { recipientId: null, managerId: null, cc: [] }
 
 export function loadTransferDefaults(key = KEY): TransferDefaults {

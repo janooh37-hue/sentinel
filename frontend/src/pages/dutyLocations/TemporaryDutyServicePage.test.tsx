@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import i18n from 'i18next'
-import { MemoryRouter } from 'react-router-dom'
+import { createMemoryRouter, Link, RouterProvider, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionUser } from '@/lib/api'
@@ -17,7 +17,7 @@ import {
 import { toast } from '@/lib/toast'
 import ar from '@/locales/ar.json'
 import { TemporaryDutyServicePage } from './TemporaryDutyServicePage'
-import { COVER_LETTER_DEFAULTS_KEY } from './transferDefaults'
+import { coverLetterDefaultsKey } from './transferDefaults'
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -135,6 +135,10 @@ function installApi(
 
 function show(initialEntry = FORM_URL) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createMemoryRouter([{
+    path: '*',
+    element: <><TemporaryDutyServicePage /><LocationProbe /></>,
+  }], { initialEntries: [initialEntry] })
   function tree(id: number) {
     const user = { ...SESSION, id }
     return (
@@ -142,13 +146,23 @@ function show(initialEntry = FORM_URL) {
         <AuthContext.Provider value={{
           user, status: 'authed', login: async () => user, logout: async () => {}, refetch: async () => {}, setUser: async () => {},
         }}>
-          <MemoryRouter initialEntries={[initialEntry]}><TemporaryDutyServicePage /></MemoryRouter>
+          <RouterProvider router={router} />
         </AuthContext.Provider>
       </QueryClientProvider>
     )
   }
   const view = render(tree(SESSION.id))
-  return { client, changeUser: (id: number) => view.rerender(tree(id)) }
+  return { client, router, changeUser: (id: number) => view.rerender(tree(id)) }
+}
+
+function LocationProbe(): React.JSX.Element {
+  const location = useLocation()
+  return (
+    <>
+      <output data-testid="location">{location.pathname}{location.search}</output>
+      <Link to="/services?group=leave" data-testid="in-app-destination">In-app destination</Link>
+    </>
+  )
 }
 
 function coverLabel(key: string, options?: Record<string, unknown>): string {
@@ -185,6 +199,15 @@ function setManualPeriod(scope: HTMLElement, end: string): void {
   setDateOrTime(scope, 'startTime', '13:15')
   setDateOrTime(scope, 'endDate', '2026-12-08')
   setDateOrTime(scope, 'endTime', end)
+}
+
+async function fillDirtyDraft(user: UserEvent): Promise<void> {
+  await screen.findByRole('form')
+  await addEmployee(user, 'Salem', SALEM)
+  await user.type(screen.getByLabelText(coverLabel('receivingUnit')), 'Receiving Annex')
+  const shared = region('sharedTiming')
+  setDateOrTime(shared, 'firstDay', '2026-12-08')
+  setDateOrTime(shared, 'lastDay', '2026-12-08')
 }
 
 const originalDirection = document.documentElement.dir
@@ -441,7 +464,7 @@ describe('temporary duty cover service', () => {
   })
 
   it('issues one letter with the remembered defaults and keeps SavedRecordActions visible on the list', async () => {
-    localStorage.setItem(COVER_LETTER_DEFAULTS_KEY, JSON.stringify({ recipientId: 3, managerId: 5, cc: ['Operations'] }))
+    localStorage.setItem(coverLetterDefaultsKey(SESSION.id), JSON.stringify({ recipientId: 3, managerId: 5, cc: ['Operations'] }))
     const api = installApi(LETTER_CAPS, {
       letterResult: { book_id: 42, ref: '12/1/GSSG/42', document_id: 6, moved: [] },
     })
@@ -456,6 +479,24 @@ describe('temporary duty cover service', () => {
     await user.click(screen.getByRole('button', { name: coverLabel('assignCount', { count: 1 }) }))
     expect(await screen.findByText(/Reference.*12\/1\/GSSG\/42/)).toBeVisible()
     expect(api.assignments.at(-1)?.letter).toEqual({ recipient_id: 3, manager_id: 5, cc: ['Operations'] })
+  })
+
+  it('never sends the previous account’s letter recipients after switching users', async () => {
+    const previous = JSON.stringify({ recipientId: 3, managerId: 5, cc: ['Operations'] })
+    localStorage.setItem('gssg.dutyCover.letterDefaults', previous)
+    localStorage.setItem(coverLetterDefaultsKey(SESSION.id), previous)
+    const api = installApi(LETTER_CAPS)
+    const user = userEvent.setup()
+    const { changeUser } = show()
+    await screen.findByRole('region', { name: coverLabel('letterSection') })
+    changeUser(SESSION.id + 1)
+    await screen.findByRole('region', { name: coverLabel('letterSection') })
+    await addEmployee(user, 'Salem', SALEM)
+    await user.type(screen.getByLabelText(coverLabel('receivingUnit')), 'Receiving Annex')
+    setDateOrTime(region('sharedTiming'), 'firstDay', '2026-12-08')
+    setDateOrTime(region('sharedTiming'), 'lastDay', '2026-12-08')
+    await user.click(screen.getByRole('button', { name: coverLabel('assignCount', { count: 1 }) }))
+    await waitFor(() => expect(api.assignments.at(-1)?.letter).toEqual({ recipient_id: null, manager_id: null, cc: null }))
   })
 
   it('lands on Upcoming with highlight when every newly assigned cover starts in the future', async () => {
@@ -483,4 +524,130 @@ describe('temporary duty cover service', () => {
       expect(screen.queryByRole('region', { name: coverLabel('letterSection') })).not.toBeInTheDocument()
     },
   )
+
+  it('guards browser Back with a discard prompt, keeps the draft while staying, and discards on confirmation', async () => {
+    installApi()
+    const user = userEvent.setup()
+    const { router } = show(SERVICE)
+    const [assign] = await screen.findAllByRole('button', { name: coverLabel('manage.assign') })
+    await user.click(assign!)
+    await fillDirtyDraft(user)
+    expect(screen.getByLabelText(coverLabel('receivingUnit'))).toHaveValue('Receiving Annex')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+
+    await act(async () => { await router.navigate(-1) })
+    const prompt = await screen.findByRole('alertdialog')
+    expect(prompt).toHaveTextContent(i18n.t('books.includedPapers.discardTitle'))
+    expect(prompt).toHaveTextContent(i18n.t('books.includedPapers.discardConfirm'))
+    expect(router.state.location.search).toContain('view=new')
+    await user.click(within(prompt).getByRole('button', { name: i18n.t('common.cancel') }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(router.state.location.search).toContain('view=new')
+    expect(screen.getByLabelText(coverLabel('receivingUnit'))).toHaveValue('Receiving Annex')
+    expect(row('Salem Saif')).toBeVisible()
+
+    await act(async () => { await router.navigate(-1) })
+    const again = await screen.findByRole('alertdialog')
+    await user.click(within(again).getByRole('button', { name: i18n.t('books.includedPapers.discard') }))
+    expect(await screen.findByRole('heading', { level: 1, name: coverLabel('title') })).toBeVisible()
+    expect(router.state.location.search).not.toContain('view=new')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+  })
+
+  it('keeps Cancel working after dismissing the discard prompt and deletes the draft only after confirmation', async () => {
+    installApi()
+    const user = userEvent.setup()
+    const { router } = show(FORM_URL)
+    await fillDirtyDraft(user)
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
+    const first = await screen.findByRole('alertdialog')
+    expect(first).toHaveTextContent(i18n.t('books.includedPapers.discardTitle'))
+    await user.click(within(first).getByRole('button', { name: i18n.t('common.cancel') }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(router.state.location.search).toContain('view=new')
+    expect(screen.getByLabelText(coverLabel('receivingUnit'))).toHaveValue('Receiving Annex')
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
+    const second = await screen.findByRole('alertdialog')
+    await user.click(within(second).getByRole('button', { name: i18n.t('books.includedPapers.discard') }))
+    expect(await screen.findByRole('heading', { level: 1, name: coverLabel('title') })).toBeVisible()
+    expect(router.state.location.pathname).toBe(SERVICE)
+    expect(router.state.location.search).not.toContain('view=new')
+  })
+
+  it('blocks browser and in-app navigation while saving and allows the acknowledged success redirect', async () => {
+    const api = installApi()
+    let releaseSave!: () => void
+    api.deferSaveUntil(new Promise<void>((resolve) => { releaseSave = resolve }))
+    const user = userEvent.setup()
+    const { router } = show(SERVICE)
+    const [assign] = await screen.findAllByRole('button', { name: coverLabel('manage.assign') })
+    await user.click(assign!)
+    await fillDirtyDraft(user)
+
+    fireEvent.submit(screen.getByRole('form', { name: coverLabel('manage.assign') }))
+    await waitFor(() => expect(api.assignments).toHaveLength(1))
+    expect(screen.getByRole('button', { name: i18n.t('common.loading') })).toBeDisabled()
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+
+    await act(async () => { await router.navigate(-1) })
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(router.state.location.search).toContain('view=new')
+    await user.click(screen.getByTestId('in-app-destination'))
+    await waitFor(() => expect(router.state.location.search).toContain('view=new'))
+    expect(router.state.location.pathname).toBe(SERVICE)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByLabelText(coverLabel('receivingUnit'))).toHaveValue('Receiving Annex')
+    expect(row('Salem Saif')).toBeVisible()
+
+    releaseSave()
+    expect(await screen.findByRole('tab', { name: /Current/, selected: true })).toBeVisible()
+    expect(router.state.location.search).not.toContain('view=new')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the draft and navigation guard after a failed save', async () => {
+    const api = installApi()
+    api.rejectNextAssignment('DUTY_COVER_OVERLAP')
+    const user = userEvent.setup()
+    const { router } = show(SERVICE)
+    const [assign] = await screen.findAllByRole('button', { name: coverLabel('manage.assign') })
+    await user.click(assign!)
+    await fillDirtyDraft(user)
+
+    await user.click(screen.getByRole('button', { name: coverLabel('assignCount', { count: 1 }) }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(coverLabel('errors.overlap'))
+    expect(screen.getByLabelText(coverLabel('receivingUnit'))).toHaveValue('Receiving Annex')
+    expect(row('Salem Saif')).toBeVisible()
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
+    const prompt = await screen.findByRole('alertdialog')
+    expect(prompt).toHaveTextContent(i18n.t('books.includedPapers.discardTitle'))
+    await user.click(within(prompt).getByRole('button', { name: i18n.t('common.cancel') }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(router.state.location.search).toContain('view=new')
+    expect(screen.getByLabelText(coverLabel('receivingUnit'))).toHaveValue('Receiving Annex')
+  })
+
+  it('clears the unsaved draft and navigation guard when the signed-in user changes', async () => {
+    installApi()
+    const user = userEvent.setup()
+    const { router, changeUser } = show(SERVICE)
+    const [assign] = await screen.findAllByRole('button', { name: coverLabel('manage.assign') })
+    await user.click(assign!)
+    await fillDirtyDraft(user)
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+
+    changeUser(SESSION.id + 1)
+    expect(await screen.findByRole('heading', { level: 1, name: coverLabel('manage.assign') })).toBeVisible()
+    expect(screen.getByLabelText(coverLabel('receivingUnit'))).toHaveValue('')
+    expect(within(region('employees')).queryAllByRole('listitem')).toHaveLength(0)
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+    await user.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
+    expect(await screen.findByRole('heading', { level: 1, name: coverLabel('title') })).toBeVisible()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(router.state.location.search).not.toContain('view=new')
+  })
 })
