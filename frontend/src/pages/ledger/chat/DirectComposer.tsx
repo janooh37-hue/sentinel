@@ -92,12 +92,11 @@ export function DirectComposer({ userId, threadId, onPreview, onSend }: {
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   })
-  const writer = useMemo(() => new DirectDraftWriter(cache, userId, threadId), [cache, threadId, userId])
+  const writer = useMemo(() => DirectDraftWriter.forThread(cache, userId, threadId), [cache, threadId, userId])
   const state = useSyncExternalStore(writer.subscribe, writer.snapshot)
   const fileInput = useRef<HTMLInputElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const [recordPicker, setRecordPicker] = useState(false)
-  const [picked, setPicked] = useState<Chat['ChatRecord'][]>([])
   const hintId = useId()
   useEffect(() => writer.flush, [writer])
 
@@ -115,7 +114,7 @@ export function DirectComposer({ userId, threadId, onPreview, onSend }: {
   const conflict = errorKey === label + 'draftConflict'
   const busy = !!state.action || state.retrySend || conflict
   const chosen = content.book_ids.flatMap(id => {
-    const record = draft?.records.find(item => item.book_id === id) ?? picked.find(item => item.book_id === id)
+    const record = draft?.records.find(item => item.book_id === id) ?? state.picked.find(item => item.book_id === id)
     return record ? [record] : []
   })
 
@@ -123,7 +122,6 @@ export function DirectComposer({ userId, threadId, onPreview, onSend }: {
     if (!canSubmit || conflict) return
     const sent = await writer.send()
     if (sent) {
-      setPicked([])
       onSend()
       input.current?.focus()
     }
@@ -213,8 +211,7 @@ export function DirectComposer({ userId, threadId, onPreview, onSend }: {
       {recordPicker && <RecordPicker userId={userId} threadId={threadId} selected={content.book_ids}
         onClose={() => setRecordPicker(false)} onSelect={record => {
           setRecordPicker(false)
-          setPicked(previous => [...previous, record])
-          writer.edit({ ...content, book_ids: [...content.book_ids, record.book_id] })
+          writer.edit({ ...content, book_ids: [...content.book_ids, record.book_id] }, record)
         }} />}
     </form>
   )

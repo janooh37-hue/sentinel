@@ -1,7 +1,8 @@
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, MailOpen, MessageSquarePlus, MessagesSquare, Search, ShieldCheck } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useBlocker } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
@@ -13,6 +14,8 @@ import { useUrlOverlay } from '@/lib/urlState'
 import { cn } from '@/lib/utils'
 
 import { useLedgerDirectory } from '../org/directory'
+import { PostComposeLeaveDialog } from '../post/PostComposeDialogs'
+import { pendingDirectKey } from './directDraft'
 import { DirectAvatar, DirectThread } from './DirectThread'
 import { type Chat, type ChatPerson, directApi, directErrorKey, directLabel as label, directRoot } from './directApi'
 import { chatDate, chatTime, displayName } from './directDisplay'
@@ -115,6 +118,13 @@ function ContactPicker({ contacts, onClose, onPick }: {
 function DirectWorkspace({ userId, navigation }: { userId: number; navigation: ReactNode }) {
   const { t } = useTranslation()
   const { value, open, close } = useUrlOverlay('chat')
+  const cache = useQueryClient()
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    const params = new URLSearchParams(nextLocation.search)
+    if (nextLocation.pathname === currentLocation.pathname && params.get('workspace') === 'direct'
+      && params.get('tab') === 'books' && !params.has('post') && !params.has('box')) return false
+    return !!cache.getQueryCache().find({ queryKey: pendingDirectKey(userId), exact: false })
+  })
   const parsed = Number(value)
   const selected = value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(parsed) ? parsed : null
   const [search, setSearch] = useState('')
@@ -197,6 +207,8 @@ function DirectWorkspace({ userId, navigation }: { userId: number; navigation: R
           <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />{t(label + 'disclosure')}
         </p>
       </aside>
+      {blocker.state === 'blocked' && <PostComposeLeaveDialog open saving={false} locked={false}
+        error={null} onCancel={blocker.reset} onLeave={blocker.proceed} />}
       {selected !== null ? <DirectThread key={selected} id={selected} userId={userId} onBack={close} />
         : <div className="hidden min-w-0 flex-1 flex-col items-center justify-center gap-2 bg-surface-tinted px-10 text-center lg:flex">
           <MessagesSquare className="size-8 text-muted-foreground" aria-hidden />

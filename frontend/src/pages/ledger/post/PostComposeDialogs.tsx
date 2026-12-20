@@ -175,7 +175,7 @@ export function PostComposeLeaveDialog({
           </p>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={locked}>{t('keepEditing')}</AlertDialogCancel>
+          <AlertDialogCancel disabled={locked} onClick={onCancel}>{t('keepEditing')}</AlertDialogCancel>
           <Button
             type="button"
             variant="ghost"
