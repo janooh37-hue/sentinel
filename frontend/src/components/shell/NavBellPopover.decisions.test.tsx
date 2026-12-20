@@ -63,7 +63,7 @@ function LocationProbe() {
 const counts: NotificationCounts = {
   approvals: 0, decisions: 1, emails: 0, inbox: 0, leaves: 0, scans: 0,
   feedback_mine: 0, feedback_inbox: 0,
-  monthly_reviews: 0, monthly_approvals: 0,
+  monthly_reviews: 0, monthly_approvals: 0, book_post: 0,
 }
 
 function renderBell(phone = false, decisionCount = 1) {

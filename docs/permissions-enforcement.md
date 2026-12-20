@@ -51,6 +51,24 @@ permission requests. Admins and managers grant or remove it with
 audited as `set_permission`). Holders can open, create, and receive Secret records; see
 `book_service.user_visibility_clause` for the full record-level access rule.
 
+**Direct oversight.** `books.routing_admin` alone does not grant access to Direct
+oversight, its audit log, or the exception to Direct contact rules. Only the active
+routing administrator bound by `GSSG_LEDGER_DIRECT_OWNER` (`user ID:created_at`
+with the stored creation time in ISO format) has these rights. Leave it unset to
+disable them. The recipient still needs an eligible account. Oversight covers sent
+messages only, checks linked Record visibility and the shared version again at
+open, and logs access separately from participant read and file receipts.
+
+**Books Ledger messages.** Non-scoped employees with `books.view` can send and receive
+internal correspondence. Drafts are private. A forward carries correspondence and files
+along its delivery path; tracking shows forwarding notes but not private reply text.
+Linking a book does not send the record or grant Records access. A full reader can
+explicitly permit a recipient to view only the attached revision of a Directed book.
+This permit cannot override a service or category denial, Secret clearance, or a
+withdrawn record. Other recipients see only a restricted attachment notice. Recall
+withdraws the selected deliveries and their dependent forwards, including permits;
+it does not remove independent access or erase tracking history.
+
 `default_caps_for_role()` falls back to the **operator** preset for an unknown role —
 fail-soft, not fail-closed. Worth remembering if a new role is ever added.
 
