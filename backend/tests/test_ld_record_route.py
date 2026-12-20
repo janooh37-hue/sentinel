@@ -25,7 +25,8 @@ from app.services import (
     ld_tasks,
     ld_tasks_bulk,
 )
-from tests.test_book_confidentiality import API, ApiHarness, _listing, _send
+from tests.conftest import make_user
+from tests.test_book_confidentiality import API, ApiHarness, _error, _listing, _send
 from tests.test_book_confidentiality import confidentiality_api as confidentiality_api
 from tests.test_books_desk_list import _create_folder
 
@@ -67,12 +68,17 @@ def test_returned_record_requires_renewed_review_of_the_current_version(
     )
     db.add(newer)
     db.commit()
-    with pytest.raises(ConflictError) as error:
-        ld_flow.perform(
-            db, reviewer, post.id, PostFlowAction(action="approve", revision=post.revision)
-        )
-    assert error.value.code == "POST_LINK_CHANGED"
+    # Exercise the request boundary: retaining an exception traceback here also
+    # retains the expired PostBook instance across the sender's next draft save.
+    api.as_user("B")
+    rejected = api.client.post(
+        f"{API}/book-post/flow/{post.id}/actions",
+        json={"revision": post.revision, "action": "approve"},
+    )
+    _error(rejected, 409, "POST_LINK_CHANGED")
     db.rollback()
+    api.as_user("C")
+    assert api.client.get(f"{API}/books/{book.id}").status_code == 404
     ld_flow.perform(
         db,
         reviewer,
@@ -107,15 +113,20 @@ def test_returned_record_requires_renewed_review_of_the_current_version(
     assert api.client.get(f"{API}/books/{book.id}").status_code == 200
 
 
-def test_directed_record_grant_is_not_a_general_forward_permission(confidentiality_api: ApiHarness):
+@pytest.mark.parametrize("approve_forward", [True, False], ids=["released", "in-review"])
+def test_directed_record_grant_is_not_a_general_forward_permission(
+    confidentiality_api: ApiHarness, approve_forward: bool
+):
     api = confidentiality_api
     db = api.db
     sender, reviewer, recipient, final = (api.users[key] for key in ("A", "B", "C", "C2"))
+    sibling = api.users["S"] = make_user(db, role="operator", email="sibling@test.ae")
     for actor, code, title, department in [
         (reviewer, "G3010", "Supervisor", "Finance"),
         (sender, "G3011", "Accountant", "Finance"),
         (recipient, "G3012", "Supervisor", "Operations"),
         (final, "G3013", "Project Manager", "Projects"),
+        (sibling, "G3014", "Accountant", "Operations"),
     ]:
         actor.employee = Employee(
             id=code,
@@ -131,8 +142,8 @@ def test_directed_record_grant_is_not_a_general_forward_permission(confidentiali
     version = db.scalars(select(BookVersion).where(BookVersion.book_id == book.id)).one()
     permit = PostPermit(user_id=reviewer.id, book_id=book.id, version_id=version.id)
 
-    def route(to: str):
-        response = _send(api, "directed", [to], review_permits=[permit.model_dump()])
+    def route(*targets: str):
+        response = _send(api, "directed", list(targets), review_permits=[permit.model_dump()])
         flow = db.scalars(
             select(LedgerFlow).where(
                 LedgerFlow.ref == response["review_ref"], LedgerFlow.state == "review"
@@ -141,7 +152,9 @@ def test_directed_record_grant_is_not_a_general_forward_permission(confidentiali
         assert flow.reviewer_id == reviewer.id
         return db.get_one(BookPost, flow.post_id)
 
-    first = route("C")
+    first = route("C", "S")
+    api.as_user("S")
+    assert api.client.get(f"{API}/books/{book.id}").status_code == 404
     ld_flow.perform(
         db, reviewer, first.id, PostFlowAction(action="approve", revision=first.revision)
     )
@@ -194,11 +207,12 @@ def test_directed_record_grant_is_not_a_general_forward_permission(confidentiali
     assert db.get_one(LedgerFlow, second.id).forward_depends_on_delivery
     api.as_user("C2")
     assert api.client.get(f"{API}/books/{book.id}").status_code == 404
-    ld_flow.perform(
-        db, reviewer, second.id, PostFlowAction(action="approve", revision=second.revision)
-    )
-    db.commit()
-    assert api.client.get(f"{API}/books/{book.id}").status_code == 200
+    if approve_forward:
+        ld_flow.perform(
+            db, reviewer, second.id, PostFlowAction(action="approve", revision=second.revision)
+        )
+        db.commit()
+        assert api.client.get(f"{API}/books/{book.id}").status_code == 200
 
     # Both reviewed and direct onward sends depend on C's original receipt.
     api.as_user("C")
@@ -210,6 +224,17 @@ def test_directed_record_grant_is_not_a_general_forward_permission(confidentiali
     for key in ("C", "C2", "M"):
         api.as_user(key)
         assert api.client.get(f"{API}/books/{book.id}").status_code == 404
+        _listing(api, set(), "received")
+    recalled = db.get_one(LedgerFlow, second.id)
+    assert recalled.state == "recalled" and recalled.reviewer_id is None
+    assert db.get_one(LedgerFlow, first.id).state == "released"
+    api.as_user("S")
+    _listing(api, {"directed"}, "received")
+    assert api.client.get(f"{API}/books/{book.id}").status_code == 200
+    ld_flow.recall(db, sender, first, [sibling.id])
+    db.commit()
+    assert db.get_one(LedgerFlow, first.id).state == "recalled"
+    assert api.client.get(f"{API}/books/{book.id}").status_code == 404
 
 
 def test_bulk_record_actions_cover_all_active_receipts(confidentiality_api: ApiHarness):
@@ -259,15 +284,31 @@ def test_bulk_record_actions_cover_all_active_receipts(confidentiality_api: ApiH
     first = db.scalars(
         select(BookRecipient).where(BookRecipient.user_id == actor.id, BookRecipient.id != other.id)
     ).one()
-    first.archived_at = first.created_at
-    db.commit()
-    _listing(api, {"directed"}, "received")
-    assert not matching_rules()
-    first.archived_at = None
+    # The listing, facets and filing preview must agree regardless of receipt order.
+    rules_by_queue = {"received": set(), "done": {"completed"}, "archived": {"archived"}}
+    for left, right, expected in [
+        ("pending", "archived", "received"),
+        ("pending", "done", "received"),
+        ("archived", "done", "done"),
+        ("done+archived", "archived", "archived"),
+        ("done+archived", "done", "done"),
+        ("revoked", "done", "done"),
+        ("revoked", "archived", "archived"),
+    ]:
+        for a, b in ((first, other), (other, first)):
+            for row, state in ((a, left), (b, right)):
+                row.archived_at = row.created_at if "archived" in state else None
+                row.done_at = row.created_at if "done" in state else None
+                row.revoked_at = row.created_at if state == "revoked" else None
+            db.commit()
+            for queue in ("received", "done", "archived"):
+                _listing(api, {"directed"} if queue == expected else set(), queue)
+            assert matching_rules() == rules_by_queue[expected], (left, right, a.id)
+
+    for row in (first, other):
+        row.revoked_at = row.archived_at = row.done_at = None
     first.done_at = first.created_at
     db.commit()
-    _listing(api, set(), "done")
-    assert not matching_rules()
     change("archive")
     _listing(api, set(), "received")
     _listing(api, {"directed"}, "archived")

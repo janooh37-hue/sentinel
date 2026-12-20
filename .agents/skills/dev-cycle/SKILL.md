@@ -41,12 +41,13 @@ When the user says "put it on dev", "add this to the worktree too", or "make the
 4. **Build:** in the feature worktree, own hunks only, one commit per change.
 5. **Verify:**
    - Backend: narrowest pytest in the feature worktree.
+   - Before submitting a branch, run `venv/bin/python scripts/check_chunk.py` (Windows: `venv/Scripts/python.exe`). For stacked work, run it in **each** chunk with the immediate parent ref as its argument. Stop on failure. This checks changed Python formatting, capability references, timestamp schemas and the Record routing matrix; still run the feature's own tests.
    - Documents: generate → PDF → PNG → inspect the reported defect (laptop; needs Word).
    - Required `AGENTS.md` reviews.
 6. **Preview:** `dev-channel.ps1 preview <branch>` on the laptop. It reads the branch straight from dtop, so no push is needed first. Tell the user what to test and give the dev URL.
 7. **Fix what testing finds:** in the same feature worktree. Commit, then `preview <branch>` again.
 8. **PR (gate):** after the user approves what they saw. From the feature worktree: `git fetch origin && git merge origin/main` if main moved, re-run the checks, run the routing audit below, `git push -u origin <branch>`, `gh pr create --base main`. The PR contains exactly the commits the user tested.
-9. **Merge (gate):** only when the user says so. The `main` ruleset (`.github/rulesets/main.json`) allows the merge, as a merge commit, only when:
+9. **Merge (gate):** only when the user says so. Require PR Agent 5/5 on the exact head and all specialist reviews complete. The `main` ruleset (`.github/rulesets/main.json`) also requires:
    - the required checks `backend-static`, `frontend-static`, `backend-tests`, `frontend-tests` and `api-contract` are green on the PR's head commit;
    - every review conversation is resolved: fix the finding and push, or resolve the thread to dismiss it;
    - the branch is up to date with `main`: "Update branch" on the PR, or `git merge origin/main` and push. Two PRs that each add a migration cannot both merge on a stale base.
