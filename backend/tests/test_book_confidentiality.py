@@ -23,6 +23,8 @@ from app.db.models import (
     BookRecipient,
     BookVersion,
     Document,
+    Employee,
+    PostDelivery,
     User,
     UserPermission,
 )
@@ -229,6 +231,68 @@ def test_word_reopen_visibility_matrix(
         _error(response, 404, "BOOK_NOT_FOUND")
 
 
+def test_record_forward_waits_for_line_manager_and_preserves_recall_holder(
+    confidentiality_api: ApiHarness,
+) -> None:
+    api = confidentiality_api
+    for index, (who, position) in enumerate(
+        [("B", "Supervisor"), ("A", "Accountant"), ("C", "Project Manager")]
+    ):
+        employee = Employee(
+            id=f"G200{index}",
+            name_en=who,
+            position=position,
+            department="Finance" if who != "C" else "Operations",
+            status="Active",
+            supervisor_id="G2000" if who == "A" else None,
+        )
+        api.users[who].employee = employee
+        api.db.add(employee)
+        api.db.flush()
+    api.db.commit()
+    path = f"{API}/books/{api.records['directed'].id}"
+    target = api.users["C"].id
+    submission = api.client.post(
+        f"{path}/send", json={"user_ids": [target], "purpose": "action", "note": "Check totals"}
+    )
+    assert submission.status_code == 409, submission.text
+    warning = submission.json()["error"]["details"]["warnings"][0]
+    assert warning["eligible"] and warning["user_id"] == api.users["B"].id
+    permit = {key: warning[key] for key in ("user_id", "book_id", "version_id")}
+    submission = api.client.post(
+        f"{path}/send", json={"user_ids": [target], "purpose": "action", "review_permits": [permit]}
+    )
+    assert submission.status_code == 200, submission.text
+    ref = submission.json()["review_ref"]
+    assert ref and not submission.json()["sent"]
+    api.as_user("C")
+    assert api.client.get(path).status_code == 404
+    api.as_user("B")
+    review = api.client.get(f"{API}/book-post?workspace=review&scope=all").json()["items"]
+    assert [row["ref"] for row in review] == [ref]
+    post_id = review[0]["id"]
+    detail = api.client.post(f"{API}/book-post/{post_id}/open").json()
+    approval = api.client.post(
+        f"{API}/book-post/flow/{post_id}/actions",
+        json={"revision": detail["revision"], "action": "approve"},
+    )
+    assert approval.status_code in {200, 204}, approval.text
+    api.as_user("C")
+    assert api.client.get(path).status_code == 200
+    delivered = api.client.get(f"{API}/book-post/{post_id}").json()
+    assert delivered["sender"]["id"] == api.users["A"].id
+    assert delivered["ref"] == ref and not delivered["permissions"]["recall"]
+    api.as_user("A")
+    row = api.client.get(f"{path}/recipients").json()[0]
+    assert row["user_id"] == target and not row["can_recall"]
+    assert api.client.delete(f"{path}/recipients/{row['id']}").status_code == 409
+    api.as_user("B")
+    recall = api.client.post(f"{API}/book-post/{post_id}/recall", json={"user_ids": [target]})
+    assert recall.status_code in {200, 204}, recall.text
+    api.as_user("C")
+    assert api.client.get(path).status_code == 404
+
+
 def test_directed_send_inboxes_and_first_read(confidentiality_api: ApiHarness) -> None:
     api = confidentiality_api
     sent = _send(api, "directed", ["B"], purpose="action", note="Please act")
@@ -366,12 +430,16 @@ def test_send_rejects_inactive_recipient(confidentiality_api: ApiHarness) -> Non
     assert not api.pushes
 
 
-def test_sender_recall_removes_directed_access_and_audits(confidentiality_api: ApiHarness) -> None:
+@pytest.mark.parametrize("actor", ("A", "M", "D"))
+def test_recall_removes_directed_access_and_audits(
+    confidentiality_api: ApiHarness, actor: str
+) -> None:
     api = confidentiality_api
-    row = _send(api, "directed", ["B"])["sent"][0]
+    targets = ["B", "C", "M"] if actor == "M" else ["B", "C"]
+    row, other, *_ = _send(api, "directed", targets)["sent"]
     api.as_user("B")
     assert api.client.get(f"{API}/books/{api.records['directed'].id}").status_code == 200
-    api.as_user("A")
+    api.as_user(actor)
     response = api.client.delete(f"{API}/books/{api.records['directed'].id}/recipients/{row['id']}")
     assert response.status_code == 204, response.text
     assert _audits(api, "directed", "book_send_recalled") == [
@@ -383,7 +451,14 @@ def test_sender_recall_removes_directed_access_and_audits(confidentiality_api: A
     ]
     stored = api.db.get(BookRecipient, row["id"])
     assert stored.revoked_at is not None
-    assert stored.revoked_by_user_id == api.users["A"].id
+    assert stored.revoked_by_user_id == api.users[actor].id
+    revoked, unchanged = api.db.scalars(
+        select(PostDelivery)
+        .where(PostDelivery.legacy_id.in_([row["id"], other["id"]]))
+        .order_by(PostDelivery.legacy_id)
+    ).all()
+    assert revoked.revoked_at == stored.revoked_at
+    assert unchanged.revoked_at is None
     api.as_user("B")
     _error(api.client.get(f"{API}/books/{api.records['directed'].id}"), 404, "BOOK_NOT_FOUND")
     _listing(api, {"general"})

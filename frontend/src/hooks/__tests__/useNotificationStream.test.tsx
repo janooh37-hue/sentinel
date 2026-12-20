@@ -28,6 +28,7 @@ const ZERO: NotificationCounts = {
   inbox: 0,
   feedback_mine: 0,
   feedback_inbox: 0,
+  book_post: 0,
 }
 
 // The tsconfig lib predates Promise.withResolvers.
@@ -102,6 +103,18 @@ describe('useNotificationStream', () => {
     es.emit({ ...ZERO, scans: 1, emails: 2 })
     expect(invalidated).toEqual([['ledger', 'unread-recent'], ['ledger-unread-count']])
     expect(qc.getQueryData(['notifications', 'counts'])).toEqual({ ...ZERO, scans: 1, emails: 2 })
+  })
+
+  it('refreshes correspondence notices without sending a browser notification', () => {
+    const notify = vi.fn()
+    vi.stubGlobal('Notification', Object.assign(notify, { permission: 'granted' }))
+    getCounts.mockReturnValue(NEVER)
+    const { invalidated } = mount(true, false)
+    const es = FakeEventSource.last!
+    es.emit(ZERO)
+    es.emit({ ...ZERO, book_post: 1 })
+    expect(invalidated).toEqual([['book-post', 'notices'], ['book-post', 'list'], ['book-post', 'message']])
+    expect(notify).not.toHaveBeenCalled()
   })
 
   it('refreshes decisions and the Sent log when a decision count changes', () => {

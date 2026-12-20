@@ -380,6 +380,16 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         requestable=False,
     ),
     Capability(
+        "books.routing_admin",
+        "books",
+        "Manage departments and routing",
+        "إدارة الأقسام ومسارات المراسلات",
+        "Manage departments, configure routing and resolve missing reviewers.",
+        "إدارة الأقسام وضبط مسارات المراسلات ومعالجة غياب المراجع.",
+        sensitive=True,
+        requestable=False,
+    ),
+    Capability(
         "books.secret",
         "books",
         "Secret clearance",

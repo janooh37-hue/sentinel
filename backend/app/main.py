@@ -23,6 +23,7 @@ from app.api.v1 import absences as absences_v1
 from app.api.v1 import announcements as announcements_v1
 from app.api.v1 import armory as armory_v1
 from app.api.v1 import auth as auth_v1
+from app.api.v1 import book_post as book_post_v1
 from app.api.v1 import books as books_v1
 from app.api.v1 import correspondence as correspondence_v1
 from app.api.v1 import dashboard as dashboard_v1
@@ -42,6 +43,7 @@ from app.api.v1 import identity as identity_v1
 from app.api.v1 import inmate_statistics as inmate_statistics_v1
 from app.api.v1 import intake as intake_v1
 from app.api.v1 import item_permits as item_permits_v1
+from app.api.v1 import ld_chat, ld_copies, ld_files, ld_flow, ld_folders, ld_org, ld_tasks
 from app.api.v1 import leaves as leaves_v1
 from app.api.v1 import ledger as ledger_v1
 from app.api.v1 import managers as managers_v1
@@ -312,6 +314,10 @@ def create_app() -> FastAPI:
     app.include_router(digests_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(submitters_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(recipients_v1.router, prefix="/api/v1", dependencies=auth_gate)
+    # Static workspace paths take precedence over /book-post/{post_id}.
+    for workspace in (ld_org, ld_flow, ld_tasks, ld_folders, ld_chat, ld_files, ld_copies):
+        app.include_router(workspace.router, prefix="/api/v1", dependencies=auth_gate)
+    app.include_router(book_post_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(books_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(books_v1.categories_router, prefix="/api/v1", dependencies=auth_gate)
     # Smart folders mount BEFORE the ledger router so the static

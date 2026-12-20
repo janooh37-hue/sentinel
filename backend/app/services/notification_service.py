@@ -17,9 +17,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import leave_lifecycle
+from app.core.scoped_roles import is_scoped_role
 from app.db.models import Book, BookRecipient, Leave, User
 from app.schemas.notifications import NotificationCounts
 from app.services import (
+    book_post_activity,
     book_send_service,
     book_service,
     feedback_service,
@@ -315,7 +317,12 @@ def relevant_counts(
         leaves=leaves,
         scans=scans,
         emails=emails,
-        inbox=len(book_send_service.unread_received(db, user)),
+        inbox=book_send_service.unread_received_count(db, user),
+        book_post=(
+            book_post_activity.unseen_notice_count(db, user)
+            if not is_scoped_role(user) and perm_service.has_capability(db, user, "books.view")
+            else 0
+        ),
         monthly_reviews=sum(item.kind == "monthly_review" for item in monthly),
         monthly_approvals=sum(item.kind == "monthly_approval" for item in monthly),
         feedback_mine=feedback_mine,
