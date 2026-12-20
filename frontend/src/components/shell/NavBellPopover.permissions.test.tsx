@@ -20,6 +20,7 @@ vi.mock('@/lib/api', () => ({
     getLedgerUnreadRecent: vi.fn().mockResolvedValue({ items: [], total_unread: 0 }),
     getLedgerUnreadCount: vi.fn().mockResolvedValue({ count: 0 }),
     getDecisionNotices: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    getBookPostNotices: vi.fn().mockResolvedValue({ items: [], total: 0, has_earlier: false }),
     getInmateRegisterAwaitingClose: vi.fn().mockResolvedValue({ months: [], count: 0 }),
     getInboxSummary: vi.fn().mockResolvedValue({ unread: 0 }),
     listAuthUsers: vi.fn().mockResolvedValue([]),

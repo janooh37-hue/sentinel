@@ -7,6 +7,7 @@ interface BellSnapshot {
   day: string
   summaries: Record<string, string>
   mailAfterId?: number
+  postAfterId?: number
   decisionsAfter?: string
 }
 
@@ -36,10 +37,11 @@ export function useBellDismissals(
 
   return {
     cleared, visible,
-    clear: (latestMailId?: number, latestDecision?: string) => setSaved({
+    clear: (latestMailId?: number, latestDecision?: string, latestPostId?: number) => setSaved({
       day, summaries,
       mailAfterId: Math.max(latestMailId ?? 0, cleared?.mailAfterId ?? 0) || undefined,
       decisionsAfter: latestDecision ?? cleared?.decisionsAfter,
+      postAfterId: Math.max(latestPostId ?? 0, cleared?.postAfterId ?? 0) || undefined,
     }),
     restore: () => setSaved(null),
   }

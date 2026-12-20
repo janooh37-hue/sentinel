@@ -11,11 +11,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useController } from 'react-hook-form'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ApiModule from '@/lib/api'
 import { api, ApiError } from '@/lib/api'
 import i18n from '@/lib/i18n'
+import { installDialogTestDom } from '@/components/ledger/previewTestDom'
 import * as refPdfAttachments from '@/lib/refPdfAttachments'
 import { toast } from '@/lib/toast'
 import { OutlookComposePage } from './OutlookComposePage'
@@ -426,23 +427,33 @@ describe('OutlookComposePage mailto encoding helpers', () => {
 })
 
 describe('OutlookComposePage attachment preview', () => {
-  it('opens a PDF in a tab but downloads an HTML attachment instead of rendering it in the app origin', async () => {
+  let restoreDialog: () => void
+  beforeAll(() => { restoreDialog = installDialogTestDom() })
+  afterAll(() => { restoreDialog() })
+
+  it('reads HTML as source without leaving the draft, and warns about attachments Email cannot keep', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }))
     renderDialog({ prefill: { to: ['hr@gssg.ae'], subject: 'Files' } })
     await waitFor(() => expect(draftRadio()).toBeChecked())
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    await userEvent.upload(input, [
-      new File(['%PDF'], 'form.pdf', { type: 'application/pdf' }),
-      new File(['<script>x</script>'], 'notice.html', { type: 'text/html' }),
-    ])
+    const source = '<script>window.executed = true</script>'
+    const html = Object.assign(new File([source], 'notice.html', { type: 'text/html' }), {
+      arrayBuffer: async () => new TextEncoder().encode(source).buffer,
+    })
+    await userEvent.upload(input, [html, new File(['hand off only'], 'handoff.custom')])
+    expect(screen.getByText(i18n.t('ledger.viewer.emailNotStored'))).toBeVisible()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Open notice.html' }))
+    const attachment = screen.getByRole('button', { name: 'Open notice.html' })
+    await userEvent.click(attachment)
+    expect(await screen.findByText(source)).toBeVisible()
+    expect(screen.getByRole('dialog', { name: i18n.t('ledger.viewer.title') }).querySelector('script')).toBeNull()
     expect(open).not.toHaveBeenCalled()
-    expect(click).toHaveBeenCalledTimes(1)
+    expect(click).not.toHaveBeenCalled()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Open form.pdf' }))
-    expect(open).toHaveBeenCalledWith('blob:x', '_blank', 'noopener')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: i18n.t('ledger.viewer.title') })).not.toBeInTheDocument()
+    expect(attachment).toHaveFocus()
+    expect(api.emailHandoff).not.toHaveBeenCalled()
   })
 })

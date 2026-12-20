@@ -8,13 +8,15 @@ import { api, type DecisionNotice, type NotificationCounts } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { NavBellPopover } from './NavBellPopover'
 
-const auth = vi.hoisted(() => ({ role: 'staff', scoped_role: null as 'inmate_reporter' | 'fleet_reporter' | null }))
+const auth = vi.hoisted(() => ({ role: 'staff', scoped_role: null as 'inmate_reporter' | 'fleet_reporter' | null, canViewBooks: false }))
 vi.mock('@/lib/authContext', () => ({
   useAuth: () => ({ status: 'authed', user: { id: 7, role: auth.role, scoped_role: auth.scoped_role } }),
 }))
 vi.mock('@/lib/api', () => ({
   api: {
     getDecisionNotices: vi.fn(),
+    getBookPostNotices: vi.fn(),
+    markBookPostNoticesSeen: vi.fn().mockResolvedValue(undefined),
     getLedgerUnreadRecent: vi.fn(),
     getLedgerUnreadCount: vi.fn(),
     getApprovalSummary: vi.fn(),
@@ -28,7 +30,7 @@ vi.mock('@/lib/api', () => ({
   apiErrorMessage: (error: unknown) => String(error),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ has: (cap: string) => cap === 'ledger.view' }),
+  useCapabilities: () => ({ has: (cap: string) => cap === 'ledger.view' || (cap === 'books.view' && auth.canViewBooks) }),
 }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ isAdmin: false }) }))
 vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: () => ({ data: undefined }) }))
@@ -81,11 +83,53 @@ beforeEach(async () => {
   vi.clearAllMocks()
   auth.role = 'staff'
   auth.scoped_role = null
+  auth.canViewBooks = false
   await i18n.changeLanguage('en')
   vi.mocked(api.getLedgerUnreadCount).mockResolvedValue({ count: 0 })
   vi.mocked(api.getLedgerUnreadRecent).mockResolvedValue({ items: [], total_unread: 0 })
   vi.mocked(api.getDecisionNotices).mockImplementation(async after =>
     after ? { items: [], total: 0 } : { items: [notice()], total: 1 })
+  vi.mocked(api.getBookPostNotices).mockResolvedValue({ items: [], total: 0, has_earlier: false })
+})
+
+it('uses the live correspondence count and acknowledges the specific notice when opened', async () => {
+  auth.canViewBooks = true
+  vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [], total: 0 })
+  vi.mocked(api.getBookPostNotices).mockResolvedValue({
+    has_earlier: false,
+    items: [{
+      id: 37, kind: 'forward', url: '/ledger?tab=books&post=12', created_at: '2026-10-27T09:00:00Z',
+    }],
+    total: 1,
+  })
+  const qc = renderBell(true, 0)
+  act(() => { qc.setQueryData(['notifications', 'counts'], { ...counts, decisions: 0, book_post: 1 }) })
+  const bell = await screen.findByRole('button', { name: 'Notifications, 1 unread' })
+  expect(api.getBookPostNotices).not.toHaveBeenCalled()
+  await userEvent.click(bell)
+  await userEvent.click(await screen.findByRole('button', { name: name => name.startsWith(i18n.t('ledger.post.notices.forward')) }))
+  expect(screen.getByTestId('location')).toHaveTextContent('/ledger?tab=books&post=12')
+  expect(api.markBookPostNoticesSeen).toHaveBeenCalledWith([37])
+})
+
+it('clears correspondence locally and counts arrivals beyond the preview without acknowledging it', async () => {
+  auth.canViewBooks = true
+  vi.mocked(api.getDecisionNotices).mockResolvedValue({ items: [], total: 0 })
+  const post = { id: 37, kind: 'forward' as const, url: '/ledger?tab=books&post=12', created_at: '2026-10-27T09:00:00Z' }
+  vi.mocked(api.getBookPostNotices).mockImplementation(async afterId => afterId === 37
+    ? { items: [], total: 0, has_earlier: true }
+    : { items: [post], total: 1, has_earlier: false })
+  const qc = renderBell(false, 0)
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+  expect(await screen.findByRole('button', { name: 'Show cleared notifications' })).toBeVisible()
+  expect(api.markBookPostNoticesSeen).not.toHaveBeenCalled()
+  vi.mocked(api.getBookPostNotices).mockResolvedValue({
+    items: [43, 42, 41, 40, 39].map(id => ({ ...post, id })), total: 6, has_earlier: false,
+  })
+  await act(async () => { await qc.invalidateQueries({ queryKey: ['book-post', 'notices'] }) })
+  expect(await screen.findByRole('button', { name: 'Notifications, 6 unread' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Show cleared notifications' })).not.toBeInTheDocument()
 })
 
 it('keeps the closed badge live without loading previews, then loads both feeds on open', async () => {

@@ -6,7 +6,8 @@
  * Directed to be sent; the dialog says so and the send button carries the
  * switch (`make_directed`). Callers show the trigger only when `book.can_send`.
  */
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import type { PostPerson, PostPermit } from '@/pages/ledger/post/postApi'
 import * as RadixDialog from '@radix-ui/react-dialog'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -26,13 +27,18 @@ import {
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { cn } from '@/lib/utils'
+import { postFlowApi } from '@/pages/ledger/post/postFlowApi'
 
+type ReviewAccess = PostPermit & { eligible: boolean; person: PostPerson; ref: string }
 const MAX_RECIPIENTS = 50
 const MAX_NOTE = 500
 const SEND_ERROR_KEYS: Record<string, string | undefined> = {
   RECIPIENT_NOT_CLEARED: 'books.send.errors.notCleared',
   RECIPIENT_INVALID: 'books.send.errors.invalid',
   PERSONAL_REQUIRES_DIRECTED: 'books.send.errors.personal',
+  LEDGER_NO_DEPARTMENT: 'ledger.desk.routeUnavailable',
+  LEDGER_LINK_LIMIT: 'ledger.desk.tooMany',
+  LEDGER_ROUTE_CHANGED: 'ledger.desk.routeChanged',
 }
 
 interface Props {
@@ -66,6 +72,7 @@ function SendBody({ book, close, replyTo, referenceCount, candidatesQuery }: Pic
   const qc = useQueryClient()
   const noteId = useId()
   const searchId = useId()
+  const referenceNoticeId = useId()
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<number[]>(() =>
     replyTo != null && candidatesQuery.data?.some((candidate) =>
@@ -77,6 +84,20 @@ function SendBody({ book, close, replyTo, referenceCount, candidatesQuery }: Pic
   const isPersonal = book.confidentiality === 'personal'
   const isSecret = book.confidentiality === 'secret'
   const [includeReferences, setIncludeReferences] = useState(true)
+  const [warnings, setWarnings] = useState<ReviewAccess[]>()
+  const [permits, setPermits] = useState<PostPermit[]>([])
+  const reviewRef = useRef<HTMLDivElement>(null)
+  function resetConsent() { setWarnings(undefined); setPermits([]) }
+  const route = useQuery({
+    queryKey: ['book-post-route', 'record', book.id, book.confidentiality, picked],
+    queryFn: ({ signal }) => postFlowApi.route({
+      recipient_ids: picked, departments: [], kind: 'new',
+      level: isSecret ? 'secret' : isPersonal ? 'directed' : book.confidentiality,
+    }, signal),
+    enabled: picked.length > 0,
+    retry: false,
+    gcTime: 0,
+  })
 
   const candidates = (candidatesQuery.data ?? []).filter((c) => !isSecret || c.has_secret_clearance)
   const nameOf = (c: RecipientCandidateRead): string => pickEmployeeName({ name_en: c.name, name_ar: c.name_ar }, i18n.language)
@@ -87,8 +108,10 @@ function SendBody({ book, close, replyTo, referenceCount, candidatesQuery }: Pic
       )
     : candidates
 
-  const toggle = (id: number): void =>
+  const toggle = (id: number): void => {
+    resetConsent()
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -97,39 +120,45 @@ function SendBody({ book, close, replyTo, referenceCount, candidatesQuery }: Pic
         purpose,
         note: note.trim() || null,
         make_directed: isPersonal,
-        include_references: includeReferences,
+        include_references: referenceCount > 0 && includeReferences,
+        ...(warnings && { review_permits: permits }),
       }),
     onMutate: () => toast.loading(t('books.send.sending')),
     onSuccess: (res, _vars, toastId) => {
       void qc.invalidateQueries({ queryKey: ['books'] })
+      if (res.sent.length || res.review_ref) void qc.invalidateQueries({ queryKey: ['book-post'] })
       reportResult(res, toastId)
       close()
     },
     onError: (err, _vars, toastId) => {
+      if (err instanceof ApiError && err.code === 'LEDGER_REVIEW_ACCESS' && Array.isArray(err.details.warnings)) {
+        setWarnings(err.details.warnings as ReviewAccess[])
+        setPermits([])
+        toast.info(t('ledger.desk.reviewAccess'), { id: toastId })
+        requestAnimationFrame(() => reviewRef.current?.focus())
+        return
+      }
+      resetConsent()
       const key = err instanceof ApiError ? SEND_ERROR_KEYS[err.code] : undefined
       toast.error(key ? t(key) : apiErrorMessage(err), { id: toastId, reference: book.ref_number })
     },
   })
 
   function reportResult(res: BookSendResult, toastId: string | number | undefined): void {
-    const byId = new Map(candidates.map((c) => [c.id, nameOf(c)]))
-    const skipped = res.skipped
-      .map((s) =>
-        s.reason === 'self'
-          ? t('books.send.skippedSelf')
-          : t('books.send.skippedAlready', { name: bidi(byId.get(s.user_id) ?? `#${s.user_id}`) }),
-      )
-      .join(isAr ? '، ' : ', ')
-    const references = res.references ?? []
-    const referenceSent = references.reduce((count, item) => count + item.sent_user_ids.length, 0)
-    const referenceSkipped = references.flatMap((item) => item.skipped.map((skip) =>
-      t(`books.thread.skipped.${skip.reason}`, { ref: bidi(item.ref_number), name: bidi(byId.get(skip.user_id) ?? `#${skip.user_id}`) }),
-    ))
-    const description = [
-      skipped ? t('books.send.skipped', { list: skipped }) : '',
-      references.length ? t('books.thread.sendSummary', { sent: referenceSent, skipped: referenceSkipped.length }) : '',
-      referenceSkipped.join(isAr ? '، ' : ', '),
-    ].filter(Boolean).join(' · ') || undefined
+    if (res.review_ref) {
+      toast.success(t('ledger.desk.routed'), { id: toastId, reference: res.review_ref })
+      return
+    }
+    let description: string | undefined
+    if (res.skipped.length > 0) {
+      const byId = new Map(candidates.map((c) => [c.id, c]))
+      const list = res.skipped.map((skip) => {
+        if (skip.reason === 'self') return t('books.send.skippedSelf')
+        const candidate = byId.get(skip.user_id)
+        return t('books.send.skippedAlready', { name: bidi(candidate ? nameOf(candidate) : `#${skip.user_id}`) })
+      }).join(isAr ? '، ' : ', ')
+      description = t('books.send.skipped', { list })
+    }
     if (res.sent.length > 0) toast.success(t('books.send.sent', { count: res.sent.length }), { id: toastId, description, reference: book.ref_number })
     else toast.info(t('books.send.nothingSent'), { id: toastId, description, reference: book.ref_number })
   }
@@ -193,10 +222,22 @@ function SendBody({ book, close, replyTo, referenceCount, candidatesQuery }: Pic
               <p className="text-[0.78em] text-muted-foreground">{t('books.send.secretNotice')}</p>
             )}
             {referenceCount > 0 && (
-              <label className="flex min-h-10 items-center gap-2 text-[0.84em]">
-                <input type="checkbox" checked={includeReferences} disabled={mutation.isPending} onChange={(e) => setIncludeReferences(e.target.checked)} className="h-4 w-4 accent-primary" />
-                {t('books.thread.alsoSend', { count: referenceCount })}
-              </label>
+              <div>
+                <label className="flex min-h-11 items-center gap-2 text-[0.84em]">
+                  <input
+                    type="checkbox"
+                    checked={includeReferences}
+                    disabled={mutation.isPending}
+                    aria-describedby={referenceNoticeId}
+                    onChange={(e) => { resetConsent(); setIncludeReferences(e.target.checked) }}
+                    className="h-4 w-4 shrink-0 accent-primary"
+                  />
+                  {t('books.thread.includeReferenceLinks', { total: referenceCount })}
+                </label>
+                <p id={referenceNoticeId} className="ps-6 text-[0.76em] text-muted-foreground">
+                  {t('books.thread.referenceLinksNotice')}
+                </p>
+              </div>
             )}
 
             {/* Recipients */}
@@ -265,6 +306,35 @@ function SendBody({ book, close, replyTo, referenceCount, candidatesQuery }: Pic
                 </div>
               )}
             </div>
+
+            {route.data?.steps.length ? (
+              <section aria-live="polite" className="space-y-1 border-s-2 border-primary bg-muted/50 px-3 py-2 text-sm">
+                <h3 className="font-semibold">{t('ledger.desk.route')}</h3>
+                <ol className="list-inside list-decimal">
+                  {route.data.steps.map((step, index) => (
+                    <li className="wrap-anywhere" key={index}>
+                      <bdi>{step ? pickEmployeeName({ name_en: step.name, name_ar: step.name_ar }, i18n.language) : t('ledger.desk.vacant')}</bdi>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ) : null}
+
+            {warnings && <div ref={reviewRef} tabIndex={-1} className="rounded-lg border border-hairline bg-warning-soft p-3 text-sm">
+              <p className="font-medium">{t('ledger.desk.reviewAccess')}</p>
+              <p className="mt-1 text-muted-foreground">{t('ledger.desk.reviewExplain')}</p>
+              {warnings.map(({ book_id, version_id, user_id, eligible, ref, person }) => {
+                const match = (entry: PostPermit) => entry.book_id === book_id && entry.user_id === user_id
+                return <div className="mt-2 border-t pt-2" key={`${user_id}:${book_id}`}>
+                  <bdi>{pickEmployeeName({ name_en: person.name, name_ar: person.name_ar }, i18n.language)}</bdi> · <bdi>{ref}</bdi>
+                  {eligible ? <label className="flex min-h-11 items-center gap-2">
+                    <input type="checkbox" checked={permits.some(match)} onChange={e => setPermits(e.target.checked
+                      ? [...permits, { user_id, book_id, version_id }] : permits.filter(item => !match(item)))} />
+                    {t('ledger.post.compose.limitedView')}
+                  </label> : <p>{t('ledger.desk.noPermit')}</p>}
+                </div>
+              })}
+            </div>}
 
             {/* Purpose */}
             <fieldset>

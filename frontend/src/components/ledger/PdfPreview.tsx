@@ -1,0 +1,276 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+
+import { base64ToBytes } from '@/lib/pdf'
+import { getDocument } from '@/lib/pdfRuntime'
+
+import { PasswordPrompt, PreviewNotice, PreviewPending, ZoomTools, previewBarClass, previewToolClass } from './PreviewControls'
+import { PreviewError, type PreviewFailure } from './previewFormats'
+import { usePreviewSize } from './usePreviewSize'
+
+type Size = { width: number; height: number }
+const MAX_PAGES = 5_000
+const MAX_RASTER_PIXELS = 3_000_000
+const PAGE_GAP = 12
+
+interface LoadedPdf {
+  document: PDFDocumentProxy
+  first: Size
+}
+
+export default function PdfPreview({ blob, base64Url, slides = false, onReady, onFailure }: {
+  blob?: Blob
+  base64Url?: string
+  slides?: boolean
+  onReady?: () => void
+  onFailure?: (reason: PreviewFailure) => void
+}): React.JSX.Element {
+  const [loaded, setLoaded] = useState<LoadedPdf | null>(null)
+  const [failure, setFailure] = useState<PreviewFailure | null>(null)
+  const [locked, setLocked] = useState<{ unlock: (password: string) => void; incorrect: boolean } | null>(null)
+  const fail = useEffectEvent((reason: PreviewFailure) => {
+    setFailure(reason)
+    onFailure?.(reason)
+  })
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    let task: PDFDocumentLoadingTask | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stopTimer = () => clearTimeout(timer)
+    const deadline = () => {
+      stopTimer()
+      timer = setTimeout(() => {
+        fail('limit')
+        controller.abort()
+        void task?.destroy().catch(() => undefined)
+      }, 25_000)
+    }
+    void (async () => {
+      try {
+        const data = blob ? new Uint8Array(await blob.arrayBuffer()) : await (async () => {
+          // Vault previews still use the existing WebView/IDM-safe URL.
+          const response = await fetch(base64Url ?? '', { credentials: 'same-origin', cache: 'no-store', signal })
+          if (!response.ok) throw new PreviewError(response.status === 401 || response.status === 403 || response.status === 404 ? 'access' : 'unavailable')
+          return base64ToBytes(await response.text())
+        })()
+        signal.throwIfAborted()
+        const header = new TextDecoder().decode(data.subarray(0, 1024))
+        if (!header.includes('%PDF-')) throw new PreviewError('invalid')
+        deadline()
+        task = getDocument({ data, disableFontFace: true, enableXfa: false, maxImageSize: 20_000_000 })
+        task.onPassword = (updatePassword: (password: string) => void, reason: number) => {
+          if (signal.aborted) return
+          stopTimer()
+          setLocked({
+            incorrect: reason === 2,
+            unlock: (password) => {
+              setLocked(null)
+              deadline()
+              updatePassword(password)
+            },
+          })
+        }
+        const document = await task.promise
+        if (!document.numPages) throw new PreviewError('invalid')
+        if (document.numPages > MAX_PAGES) throw new PreviewError('limit')
+        const first = (await document.getPage(1)).getViewport({ scale: 1 })
+        if (!first.width || !first.height) throw new PreviewError('invalid')
+        if (!signal.aborted) setLoaded({ document, first })
+      } catch (error) {
+        if (!signal.aborted) fail(error instanceof PreviewError ? error.reason : 'invalid')
+      } finally {
+        stopTimer()
+      }
+    })()
+    return () => {
+      controller.abort()
+      stopTimer()
+      // The loading task owns the worker/document in PDF.js 6.
+      void task?.destroy().catch(() => undefined)
+    }
+  }, [blob, base64Url])
+
+  if (failure) return <PreviewNotice reason={failure} />
+  if (locked) return <PasswordPrompt invalid={locked.incorrect} onUnlock={locked.unlock} />
+  if (!loaded) return <PreviewPending />
+  return <PdfPages {...loaded} slides={slides} onReady={onReady} onFailure={(reason) => {
+    setFailure(reason)
+    onFailure?.(reason)
+  }} />
+}
+
+function fittedSize(page: Size, bounds: Size, zoom: number): Size {
+  const scale = Math.min(bounds.width / page.width, bounds.height / page.height) * zoom
+  return { width: Math.max(1, Math.round(page.width * scale)), height: Math.max(1, Math.round(page.height * scale)) }
+}
+
+function PdfPages({ document, first, slides, onReady, onFailure }: LoadedPdf & {
+  slides: boolean
+  onReady?: () => void
+  onFailure?: (reason: PreviewFailure) => void
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const viewport = useRef<HTMLDivElement>(null)
+  const size = usePreviewSize(viewport)
+  const [zoom, setZoom] = useState(1)
+  const [page, setPage] = useState(0)
+  const [pageInput, setPageInput] = useState<string | null>(null)
+  const count = document.numPages
+  const bounds = { width: Math.max(1, size.width - 24), height: Math.max(1, size.height - 24) }
+  const firstSize = fittedSize(first, bounds, zoom)
+  // TanStack's hook owns an instance with mutable measurements. It is not
+  // compatible with compiler memoization of reads on that instance.
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const rows = useVirtualizer({
+    count,
+    getScrollElement: () => viewport.current,
+    estimateSize: () => Math.max(48, firstSize.height) + PAGE_GAP,
+    overscan: 1,
+    paddingStart: PAGE_GAP,
+    onChange(instance) {
+      const current = instance.getVirtualItemForOffset((instance.scrollOffset ?? 0) + PAGE_GAP + 2)
+      if (current) setPage(current.index)
+    },
+  })
+
+  const width = Math.max(size.width, Math.round(bounds.width * zoom) + 24)
+  useEffect(() => {
+    const current = rows.getVirtualItemForOffset((rows.scrollOffset ?? 0) + PAGE_GAP + 2)
+    rows.measure()
+    if (current && size.width > 0) rows.scrollToIndex(current.index, { align: 'start' })
+  }, [rows, size.width, size.height, zoom])
+
+  function go(index: number): void {
+    rows.scrollToIndex(Math.max(0, Math.min(count - 1, index)), { align: 'start' })
+  }
+
+  function commitPage(): void {
+    if (pageInput !== null && /^\d+$/.test(pageInput)) go(Number(pageInput) - 1)
+    setPageInput(null)
+  }
+
+  return (
+    <>
+      <div className={previewBarClass}>
+        <div className="flex shrink-0 items-center gap-1">
+          <button type="button" className={previewToolClass} disabled={page === 0} onClick={() => go(page - 1)} aria-label={t(slides ? 'ledger.viewer.previousSlide' : 'ledger.viewer.previousPage')}><ChevronLeft aria-hidden className="rtl:rotate-180" /></button>
+          <span dir="ltr" className="inline-flex items-center gap-1">
+          <input
+            type="text"
+            inputMode="numeric"
+            dir="ltr"
+            className="h-8 w-12 rounded-md border border-border bg-surface text-center text-base tabular-nums"
+            aria-label={t(slides ? 'ledger.viewer.slideNumber' : 'ledger.viewer.pageNumber')}
+            value={pageInput ?? String(page + 1)}
+            maxLength={String(count).length}
+            onChange={(event) => setPageInput(event.target.value.replace(/[٠-٩۰-۹]/gu, (digit) => String(digit.charCodeAt(0) & 15)))}
+            onBlur={commitPage}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return
+              event.preventDefault()
+              commitPage()
+            }}
+          />
+          <bdi className="text-xs tabular-nums text-muted-foreground" dir="ltr">/ {count}</bdi>
+          </span>
+          <button type="button" className={previewToolClass} disabled={page >= count - 1} onClick={() => go(page + 1)} aria-label={t(slides ? 'ledger.viewer.nextSlide' : 'ledger.viewer.nextPage')}><ChevronRight aria-hidden className="rtl:rotate-180" /></button>
+        </div>
+        <span className="mx-1 h-5 shrink-0 border-s border-hairline" aria-hidden />
+        <ZoomTools zoom={zoom} onZoom={setZoom} onFit={() => setZoom(1)} />
+      </div>
+      <div ref={viewport} dir="ltr" role="region" aria-label={t(slides ? 'ledger.viewer.slides' : 'ledger.viewer.pages')} tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain">
+        {size.width > 0 && (
+          <div className="relative" style={{ width, height: rows.getTotalSize() }}>
+            {rows.getVirtualItems().map((row) => (
+              <div key={row.key} data-index={row.index} ref={rows.measureElement} className="absolute left-0 top-0 flex w-full justify-center" style={{ minHeight: 48 + PAGE_GAP, paddingBottom: PAGE_GAP, transform: `translateY(${row.start}px)` }}>
+                <PdfRaster document={document} number={row.index + 1} first={first} bounds={bounds} zoom={zoom} onReady={onReady} onFailure={onFailure} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {slides && <SlideStrip document={document} first={first} active={page} onSelect={go} />}
+    </>
+  )
+}
+
+function SlideStrip({ document, first, active, onSelect }: LoadedPdf & { active: number; onSelect: (index: number) => void }): React.JSX.Element {
+  const { t } = useTranslation()
+  const scroll = useRef<HTMLDivElement>(null)
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const columns = useVirtualizer({ count: document.numPages, horizontal: true, getScrollElement: () => scroll.current, estimateSize: () => 98, overscan: 1 })
+  useEffect(() => { columns.scrollToIndex(active, { align: 'auto' }) }, [active, columns])
+  return (
+    <div ref={scroll} className="h-24 shrink-0 overflow-x-auto overflow-y-hidden border-t border-hairline bg-surface" dir="ltr" role="region" aria-label={t('ledger.viewer.slideStrip')}>
+      <div className="relative h-full" style={{ width: columns.getTotalSize() }}>
+        {columns.getVirtualItems().map((column) => (
+          <button key={column.key} type="button" aria-pressed={active === column.index} aria-label={t('ledger.viewer.slideLabel', { number: column.index + 1 })} onClick={() => onSelect(column.index)} className="absolute left-1 top-1 flex h-[82px] w-[90px] flex-col items-center justify-center gap-0.5 rounded-md border border-hairline text-xs tabular-nums text-muted-foreground hover:bg-surface-tinted aria-pressed:border-primary aria-pressed:text-primary" style={{ transform: `translateX(${column.start}px)` }}>
+            <PdfRaster document={document} number={column.index + 1} first={first} bounds={{ width: 80, height: 57 }} zoom={1} />
+            {column.index + 1}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function PdfRaster({ document, number, first, bounds, zoom, onReady, onFailure }: LoadedPdf & {
+  number: number
+  bounds: Size
+  zoom: number
+  onReady?: () => void
+  onFailure?: (reason: PreviewFailure) => void
+}): React.JSX.Element {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [measured, setMeasured] = useState<Size | null>(null)
+  const { width, height } = fittedSize(measured ?? first, bounds, zoom)
+  const ready = useEffectEvent(() => onReady?.())
+  const fail = useEffectEvent(() => onFailure?.('invalid'))
+
+  useEffect(() => {
+    const node = canvas.current
+    if (!node) return
+    let alive = true
+    let task: RenderTask | undefined
+    let page: PDFPageProxy | undefined
+    const timer = setTimeout(() => { if (alive) { task?.cancel(); fail() } }, 20_000)
+    void (async () => {
+      try {
+        page = await document.getPage(number)
+        if (!alive) return
+        const unit = page.getViewport({ scale: 1 })
+        if (!Number.isFinite(unit.width) || !Number.isFinite(unit.height) || unit.width <= 0 || unit.height <= 0) throw new PreviewError('invalid')
+        setMeasured({ width: unit.width, height: unit.height })
+        const display = fittedSize(unit, { width: bounds.width, height: bounds.height }, zoom)
+        // Cap the raster, not the CSS zoom, so zooming cannot allocate a giant bitmap.
+        const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_RASTER_PIXELS / (display.width * display.height)))
+        const viewport = page.getViewport({ scale: display.width / unit.width * dpr })
+        node.width = Math.max(1, Math.floor(viewport.width))
+        node.height = Math.max(1, Math.floor(viewport.height))
+        task = page.render({ canvas: node, viewport, background: 'white' })
+        await task.promise
+        if (alive) ready()
+      } catch {
+        if (alive) fail()
+      } finally {
+        clearTimeout(timer)
+        if (!alive) page?.cleanup()
+      }
+    })()
+    return () => {
+      alive = false
+      clearTimeout(timer)
+      task?.cancel()
+      node.width = 0
+      node.height = 0
+      page?.cleanup()
+    }
+  }, [document, number, bounds.width, bounds.height, zoom])
+
+  return <canvas ref={canvas} aria-hidden="true" className="block max-w-none shrink-0 bg-white" style={{ width, height }} />
+}
