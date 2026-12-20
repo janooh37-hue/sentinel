@@ -11,7 +11,7 @@ import contextlib
 import json
 import logging
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
@@ -23,17 +23,20 @@ from sqlalchemy import (
     Select,
     and_,
     case,
+    column,
     exists,
     false,
     func,
+    literal_column,
     not_,
     or_,
     select,
-    text,
+    table,
     true,
     update,
 )
-from sqlalchemy.orm import Session, aliased, selectinload
+from sqlalchemy.exc import DatabaseError
+from sqlalchemy.orm import Session, aliased, defer, selectinload
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Subquery
 
@@ -105,6 +108,7 @@ from app.services import (
     user_signature_service,
 )
 from app.services import notify_format as nf
+from app.services.ld_tasks_visibility import record_read_at_expr
 
 log = logging.getLogger(__name__)
 
@@ -181,38 +185,30 @@ def derive_subject(book: Book) -> str | None:
     return book.subject
 
 
-def _fts_query_books(db: Session, q: str) -> dict[int, str]:
-    """Run an FTS5 query on books_fts; return {book_id: snippet}.
+_BOOKS_FTS = table("books_fts", column("rowid", Integer))
+_BOOKS_FTS_NAME: ColumnElement[str] = literal_column(_BOOKS_FTS.name)
 
-    Normalises the query with normalize_ar, then matches every whitespace-separated
-    token as an FTS5 *literal* (so ``E-40817`` or ``a OR b`` are data, not syntax),
-    appending ``*`` to the last token only for prefix-match typing
-    (e.g. ``تصريح أمن*``). Text containing a NUL matches nothing: the NUL check runs
-    on the raw input, before normalisation can rewrite it.
 
-    Falls back to {} on any error (missing FTS table, etc.) so the caller's ilike
-    path still works.
-    """
+def _fts_query_books(q: str) -> Select[int] | None:
+    """Match literal tokens (Arabic-normalized), with a prefix on the last token."""
     from app.core.book_text import normalize_ar
 
+    # Check raw input before normalization can rewrite a NUL.
     if has_nul(q):
-        return {}
+        return None
     match_str = and_prefix_query(normalize_ar(q.strip()))
     if match_str is None:
-        return {}
+        return None
+    return select(_BOOKS_FTS.c.rowid).where(_BOOKS_FTS_NAME.match(match_str))
 
-    try:
-        rows = db.execute(
-            text(
-                "SELECT rowid, snippet(books_fts, 0, '[', ']', '…', 12) AS snip"
-                " FROM books_fts WHERE books_fts MATCH :m"
-            ),
-            {"m": match_str},
-        ).all()
-        return {int(r.rowid): (r.snip or "") for r in rows}
-    except Exception:
-        log.warning("books FTS query failed for %r; falling back to ilike-only", q, exc_info=True)
+
+def _page_snippets(db: Session, matches: Select[int], rows: list[Book]) -> dict[int, str]:
+    if not rows:
         return {}
+    row_id: ColumnElement[int] = _BOOKS_FTS.c.rowid
+    excerpt: ColumnElement[str] = func.snippet(_BOOKS_FTS_NAME, 0, "[", "]", "…", 12)
+    stmt = matches.with_only_columns(row_id, excerpt).where(row_id.in_([book.id for book in rows]))
+    return {book_id: snippet or "" for book_id, snippet in db.execute(stmt)}
 
 
 def _active_word_draft_clause() -> ColumnElement[bool]:
@@ -1350,12 +1346,14 @@ def _purposes_named(q: str) -> list[str]:
     ]
 
 
-def _my_send_rows(user: User, inbox: InboxFilter | None) -> Any:
+def _my_send_rows(user: User, inbox: InboxFilter | None) -> Select[int]:
     """Correlated select over the caller's active sends of ``Book`` for ``inbox``."""
-    mine = {
-        "sent": BookRecipient.sent_by_user_id == user.id,
-        "any": or_(BookRecipient.user_id == user.id, BookRecipient.sent_by_user_id == user.id),
-    }.get(inbox or "any", BookRecipient.user_id == user.id)
+    if inbox == "sent":
+        mine = BookRecipient.sent_by_user_id == user.id
+    elif inbox is None or inbox == "any":
+        mine = or_(BookRecipient.user_id == user.id, BookRecipient.sent_by_user_id == user.id)
+    else:
+        mine = BookRecipient.user_id == user.id
     return select(BookRecipient.id).where(
         BookRecipient.book_id == Book.id, BookRecipient.revoked_at.is_(None), mine
     )
@@ -1365,36 +1363,31 @@ def inbox_clause(user: User | None, inbox: InboxFilter) -> ColumnElement[bool]:
     """Caller-owned incoming states; archive takes precedence over done."""
     if user is None:
         return false()
-    if inbox in ("received", "done", "archived"):
-        unarchived_stmt = (
-            select(BookRecipient.id)
-            .where(
-                BookRecipient.book_id == Book.id,
-                BookRecipient.user_id == user.id,
-                BookRecipient.revoked_at.is_(None),
-                BookRecipient.archived_at.is_(None),
-            )
-            .correlate_except(BookRecipient)
-        )
-        if inbox in ("received", "done"):
-            done_clause = (
-                BookRecipient.done_at.is_not(None)
-                if inbox == "done"
-                else BookRecipient.done_at.is_(None)
-            )
-            return exists(unarchived_stmt.where(done_clause))
-        return active_recipient_clause(user.id) & ~exists(unarchived_stmt)
+
+    # Find candidate books from the caller's sends rather than probing each
+    # record in the register. IN also deduplicates sends to multiple recipients.
+    active = select(BookRecipient.book_id).where(BookRecipient.revoked_at.is_(None))
+    if inbox == "sent":
+        return Book.id.in_(active.where(BookRecipient.sent_by_user_id == user.id))
     if inbox == "any":
-        return active_recipient_clause(user.id) | inbox_clause(user, "sent")
-    return exists(
-        select(BookRecipient.id)
-        .where(
-            BookRecipient.book_id == Book.id,
-            BookRecipient.sent_by_user_id == user.id,
-            BookRecipient.revoked_at.is_(None),
+        return Book.id.in_(
+            active.where(
+                or_(BookRecipient.user_id == user.id, BookRecipient.sent_by_user_id == user.id)
+            )
         )
-        .correlate_except(BookRecipient)
+
+    mine = active.where(BookRecipient.user_id == user.id)
+    if inbox == "archived":
+        # Legacy duplicates belong in Archive only after every live send is archived.
+        return Book.id.in_(
+            mine.where(BookRecipient.archived_at.is_not(None)).except_(
+                mine.where(BookRecipient.archived_at.is_(None))
+            )
+        )
+    done = (
+        BookRecipient.done_at.is_not(None) if inbox == "done" else BookRecipient.done_at.is_(None)
     )
+    return Book.id.in_(mine.where(BookRecipient.archived_at.is_(None), done))
 
 
 def service_facets(
@@ -1404,50 +1397,42 @@ def service_facets(
     created_by_me: bool = False,
     inbox: InboxFilter | None = None,
 ) -> tuple[ServiceCount, list[ServiceCount]]:
-    """`(all_records, per_service)` over EVERY non-deleted book.
-
-    Deliberately unpaginated: these are the numbers the Records rail and the
-    status spine display, and computing them from a page window is what made
-    them disagree with the page's own total.
-
-    "The book's template" is its NEWEST version's template_id, defined exactly
-    as `service_clause` and `BookRead.service_id` define it — highest
-    `version_no`. Do NOT use `func.max(BookVersion.template_id)`: that is the
-    lexicographic max across all versions, which reintroduces the any-vs-newest
-    divergence Task 3 removed, and would let a multi-template book be counted
-    under a service it no longer belongs to. The separate version count
-    distinguishes "no version at all" from "has a version whose template is
-    NULL" — the two resolve differently.
-
-    # ponytail: one full scan with three correlated subqueries per row — 629 rows
-    # today, and book_versions.book_id is indexed. If books pass ~50k,
-    # denormalise service_id onto `books`.
-    """
-    newest_template_id = (
-        select(BookVersion.template_id)
+    """Unpaginated counts for the Records rail and status spine."""
+    latest = aliased(BookVersion)
+    latest_id = (
+        select(BookVersion.id)
         .where(BookVersion.book_id == Book.id)
         .order_by(BookVersion.version_no.desc())
         .limit(1)
+        .correlate(Book)
         .scalar_subquery()
     )
-    n_versions = (
-        select(func.count())
-        .select_from(BookVersion)
-        .where(BookVersion.book_id == Book.id)
-        .scalar_subquery()
+    draft = _active_word_draft_clause()
+    # Aggregate the resolver's inputs in SQL. A versioned book needs only its
+    # newest template (which can be NULL); only imports and live Word drafts
+    # need text/markers. Keep legacy case and whitespace handling in the resolver.
+    stmt = (
+        select(
+            Book.approval_state,
+            latest.id.is_not(None).label("versioned"),
+            latest.template_id,
+            case((latest.id.is_(None), Book.subject)).label("legacy_subject"),
+            case((draft, Book.ref_number)).label("draft_ref"),
+            case((draft, Book.classification_code)).label("draft_classification"),
+            func.count(),
+        )
+        .select_from(Book)
+        .outerjoin(latest, latest.id == latest_id)
+        .where(Book.deleted_at.is_(None))
+        .group_by(
+            Book.approval_state,
+            "versioned",
+            latest.template_id,
+            "legacy_subject",
+            "draft_ref",
+            "draft_classification",
+        )
     )
-    active_word_draft = _active_word_draft_clause()
-    # Eight columns is past select()'s typed overloads; spell out the row type.
-    stmt: Select[str | None, str, str | None, int, str, str, str | None, bool] = select(
-        Book.subject,
-        Book.approval_state,
-        newest_template_id,
-        n_versions,
-        Book.category_id,
-        Book.ref_number,
-        Book.classification_code,
-        active_word_draft,
-    ).where(Book.deleted_at.is_(None))
     if user is not None:
         visibility = user_visibility_clause(db, user)
         if visibility is not None:
@@ -1458,25 +1443,19 @@ def service_facets(
         stmt = stmt.where(inbox_clause(user, inbox))
 
     all_states: Counter[str] = Counter()
-    per_service: dict[str, Counter[str]] = {}
-    for (
-        subject,
-        approval_state,
-        template_id,
-        version_count,
-        category_id,
-        ref_number,
-        classification_code,
-        active_draft,
-    ) in db.execute(stmt):
-        service_id = (
-            word_draft_service(category_id, ref_number, classification_code)
-            if active_draft
-            else None
-        ) or resolve_service(subject, template_id, versioned=version_count > 0)
-        state = approval_state or "none"
-        all_states[state] += 1
-        per_service.setdefault(service_id, Counter())[state] += 1
+    per_service: dict[str, Counter[str]] = defaultdict(Counter)
+    for row in db.execute(stmt):
+        # SQLAlchemy types a seven-expression SELECT as a variadic object row.
+        state, versioned, template_id, subject, draft_ref, classification, n = cast(
+            tuple[str, bool, str | None, str | None, str | None, str | None, int], row._tuple()
+        )
+        draft_service = (
+            word_draft_service("GS", draft_ref, classification) if draft_ref is not None else None
+        )
+        service_id = draft_service or resolve_service(subject, template_id, versioned=versioned)
+        state = state or "none"
+        all_states[state] += n
+        per_service[service_id][state] += n
 
     ordered = [*SERVICE_IDS, OTHER_SERVICE_ID]
     services = [
@@ -1486,6 +1465,45 @@ def service_facets(
     ]
     all_records = ServiceCount("all", sum(all_states.values()), dict(all_states))
     return all_records, services
+
+
+def _book_search_clause(user: User | None, q: str) -> ColumnElement[bool]:
+    needle = f"%{q.strip()}%"
+    branches: list[ColumnElement[bool]] = [
+        Book.subject.ilike(needle),
+        Book.ref_number.ilike(needle),
+        # The employee this record is about: G-number, snapshot and live names.
+        Book.employee_id.ilike(needle),
+        Book.employee_name_snapshot.ilike(needle),
+        Book.employee_id.in_(
+            select(Employee.id).where(
+                or_(Employee.name_en.ilike(needle), Employee.name_ar.ilike(needle))
+            )
+        ),
+    ]
+    if user is not None:
+        # Search only the caller's own routing notes, purposes and counterparties.
+        people = (
+            select(User.id)
+            .outerjoin(Employee, User.employee_id == Employee.id)
+            .where(
+                or_(
+                    User.display_name.ilike(needle),
+                    Employee.name_en.ilike(needle),
+                    Employee.name_ar.ilike(needle),
+                )
+            )
+        )
+        sends = _my_send_rows(user, "any").correlate_except(BookRecipient)
+        send_match = [
+            BookRecipient.note.ilike(needle),
+            BookRecipient.sent_by_user_id.in_(people),
+            BookRecipient.user_id.in_(people),
+        ]
+        if purposes := _purposes_named(q):
+            send_match.append(BookRecipient.purpose.in_(purposes))
+        branches += [exists(sends.where(or_(*send_match))), Book.created_by_user_id.in_(people)]
+    return or_(*branches)
 
 
 def list_books(
@@ -1510,31 +1528,20 @@ def list_books(
 ) -> tuple[list[Book], int, dict[int, str]]:
     """Paginated list with optional filters.
 
-    Returns ``(rows, total, snippet_map)`` where ``snippet_map`` maps book
-    id → FTS snippet string for rows that matched via body search.  Rows that
-    matched only via ilike (ref/subject) are absent from the map.
+    Returns ``(rows, total, snippet_map)`` with FTS snippets only for body
+    matches on the authorized page, not for other matches in ``total``.
     """
     limit = max(1, min(limit, LIST_MAX_LIMIT))
     offset = max(0, offset)
 
-    # FTS body search — run first so we know which ids matched body text.
-    fts_snippets: dict[int, str] = {}
-    fts_ids: set[int] = set()
-    if q:
-        fts_snippets = _fts_query_books(db, q)
-        fts_ids = set(fts_snippets)
-
     stmt = select(Book)
-    count_stmt = select(func.count()).select_from(Book)
 
     if user is not None:
         visibility = user_visibility_clause(db, user)
         if visibility is not None:
             stmt = stmt.where(visibility)
-            count_stmt = count_stmt.where(visibility)
     if not include_deleted:
         stmt = stmt.where(Book.deleted_at.is_(None))
-        count_stmt = count_stmt.where(Book.deleted_at.is_(None))
 
     if folder_id is not None:
         from app.services import book_folder_service
@@ -1542,28 +1549,17 @@ def list_books(
         if user is None:
             raise NotFoundError("FOLDER_NOT_FOUND", "Folder not found")
         book_folder_service.get_folder(db, user, folder_id)
-        filed = exists(
-            select(BookFolderItem.id).where(
-                BookFolderItem.folder_id == folder_id, BookFolderItem.book_id == Book.id
-            )
-        )
-        stmt = stmt.where(filed)
-        count_stmt = count_stmt.where(filed)
+        filed = select(BookFolderItem.book_id).where(BookFolderItem.folder_id == folder_id)
+        stmt = stmt.where(Book.id.in_(filed))
 
     if created_by_me:
-        mine = _created_by_clause(user)
-        stmt = stmt.where(mine)
-        count_stmt = count_stmt.where(mine)
+        stmt = stmt.where(_created_by_clause(user))
 
     if drafts:
-        draft_filter = and_(Book.voided_at.is_(None), ~Book.versions.any())
-        stmt = stmt.where(draft_filter)
-        count_stmt = count_stmt.where(draft_filter)
+        stmt = stmt.where(Book.voided_at.is_(None), ~Book.versions.any())
 
     if inbox is not None:
-        inbox_filter = inbox_clause(user, inbox)
-        stmt = stmt.where(inbox_filter)
-        count_stmt = count_stmt.where(inbox_filter)
+        stmt = stmt.where(inbox_clause(user, inbox))
 
     if category_id is not None:
         category_clause = (
@@ -1572,69 +1568,18 @@ def list_books(
             else Book.category_id == category_id
         )
         stmt = stmt.where(category_clause)
-        count_stmt = count_stmt.where(category_clause)
 
     if service_id is not None:
-        svc_clause = service_clause(service_id)
-        stmt = stmt.where(svc_clause)
-        count_stmt = count_stmt.where(svc_clause)
+        stmt = stmt.where(service_clause(service_id))
 
     if direction is not None:
         stmt = stmt.where(Book.direction == direction)
-        count_stmt = count_stmt.where(Book.direction == direction)
 
     if approval_state is not None:
         stmt = stmt.where(Book.approval_state == approval_state)
-        count_stmt = count_stmt.where(Book.approval_state == approval_state)
-
-    if q:
-        needle = f"%{q.strip()}%"
-        branches: list[ColumnElement[bool]] = [
-            Book.subject.ilike(needle),
-            Book.ref_number.ilike(needle),
-            # The employee the record is about: G-number, name as filed, and the
-            # live employee's English/Arabic names.
-            Book.employee_id.ilike(needle),
-            Book.employee_name_snapshot.ilike(needle),
-            Book.employee_id.in_(
-                select(Employee.id).where(
-                    or_(Employee.name_en.ilike(needle), Employee.name_ar.ilike(needle))
-                )
-            ),
-        ]
-        # Union: ilike OR FTS body match (fts_ids empty = ilike only).
-        if fts_ids:
-            branches.append(Book.id.in_(fts_ids))
-        if user is not None:
-            # The caller's own sends: routing note, purpose, and the person on
-            # the other end (sender of a received book, recipient of a sent one).
-            people = (
-                select(User.id)
-                .outerjoin(Employee, User.employee_id == Employee.id)
-                .where(
-                    or_(
-                        User.display_name.ilike(needle),
-                        Employee.name_en.ilike(needle),
-                        Employee.name_ar.ilike(needle),
-                    )
-                )
-            )
-            sends = _my_send_rows(user, "any").correlate_except(BookRecipient)
-            send_match = [
-                BookRecipient.note.ilike(needle),
-                BookRecipient.sent_by_user_id.in_(people),
-                BookRecipient.user_id.in_(people),
-            ]
-            if purposes := _purposes_named(q):
-                send_match.append(BookRecipient.purpose.in_(purposes))
-            branches += [exists(sends.where(or_(*send_match))), Book.created_by_user_id.in_(people)]
-        clause = or_(*branches)
-        stmt = stmt.where(clause)
-        count_stmt = count_stmt.where(clause)
 
     if from_date is not None:
         stmt = stmt.where(Book.created_at >= from_date)
-        count_stmt = count_stmt.where(Book.created_at >= from_date)
 
     if to_date is not None:
         # ``to_date`` is a calendar day; include the whole day by using an
@@ -1642,7 +1587,6 @@ def list_books(
         # ``created_at <= to_date`` coerces to midnight and drops same-day rows).
         upper = datetime.combine(to_date, datetime.min.time()) + timedelta(days=1)
         stmt = stmt.where(Book.created_at < upper)
-        count_stmt = count_stmt.where(Book.created_at < upper)
 
     # Inbox scopes order by when the book reached (or left) the caller, which is
     # the date the desk shows; other lists keep the record's creation time.
@@ -1685,7 +1629,7 @@ def list_books(
                 case(
                     (BookRecipient.archived_at.is_not(None), 3),
                     (BookRecipient.done_at.is_not(None), 2),
-                    (BookRecipient.read_at.is_not(None), 1),
+                    (record_read_at_expr().is_not(None), 1),
                     else_=0,
                 )
             )
@@ -1700,24 +1644,44 @@ def list_books(
             .scalar_subquery()
         )
         sort_column = func.coalesce(status, 4)
-    order: list[Any] = [
-        sort_column.desc() if sort.startswith("-") else sort_column.asc(),
-        when.desc(),
-        Book.id.desc(),
-    ]
-    stmt = (
-        stmt.options(
-            selectinload(Book.category),
-            selectinload(Book.versions).selectinload(BookVersion.approval_steps),
-        )
-        .order_by(*order)
-        .limit(limit)
-        .offset(offset)
-    )
+    order: list[Any] = [sort_column.desc() if sort.startswith("-") else sort_column.asc()]
+    if sort_column is not when:
+        order.append(when.desc())
+    order.append(Book.id.desc())
 
-    rows = list(db.execute(stmt).scalars().all())
-    total = int(db.execute(count_stmt).scalar_one())
-    return rows, total, fts_snippets
+    def read_page(filtered: Select[Book]) -> tuple[list[Book], int]:
+        count = db.execute(
+            filtered.with_only_columns(func.count(), maintain_column_froms=True)
+        ).scalar_one()
+        if offset >= count:
+            return [], count
+        page = (
+            filtered.options(
+                defer(Book.search_text),
+                selectinload(Book.category),
+                selectinload(Book.approval_steps),
+                selectinload(Book.versions).selectinload(BookVersion.approval_steps),
+            )
+            .order_by(*order)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(db.scalars(page)), count
+
+    if q:
+        fields = _book_search_clause(user, q)
+        matches = _fts_query_books(q)
+        if matches is not None:
+            try:
+                rows, total = read_page(stmt.where(or_(Book.id.in_(matches), fields)))
+                return rows, total, _page_snippets(db, matches, rows)
+            except DatabaseError:
+                # A missing/broken index must not take ordinary field search down.
+                log.warning("books FTS search failed; falling back to field search", exc_info=True)
+        stmt = stmt.where(fields)
+
+    rows, total = read_page(stmt)
+    return rows, total, {}
 
 
 def get_book(

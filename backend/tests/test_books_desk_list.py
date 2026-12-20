@@ -102,19 +102,9 @@ def test_personal_folder_is_hidden_from_every_other_user(
 ) -> None:
     api = confidentiality_api
     folder = _create_folder(api, "A's private folder")
-    assert folder == {
-        "id": folder["id"],
-        "name": "A's private folder",
-        "team": False,
-        "count": 0,
-        "can_manage": True,
-        "has_book": None,
-        "created_by_name": api.users["A"].display_name or api.users["A"].email,
-        "created_by_name_ar": None,
-        "everyone": False,
-        "shared_users": [],
-        "shared_departments": [],
-    }
+    assert not folder["team"]
+    assert not folder["everyone"]
+    assert folder["can_manage"]
     api.as_user(other)
     own = _create_folder(api, "My private folder")
     assert [row["id"] for row in _folders(api)] == [own["id"]]

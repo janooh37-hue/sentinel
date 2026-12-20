@@ -1001,6 +1001,17 @@ def _run_leave_ending_reminder() -> None:
             log.exception("scheduler: leave-ending reminder failed")
 
 
+def _reconcile_department_tasks() -> None:
+    """Return orphaned assignments to the queue. Reads always check membership live."""
+    from app.db.repos._locking import begin_immediate_if_idle
+    from app.services import ld_tasks
+
+    with SessionLocal() as session:
+        begin_immediate_if_idle(session)
+        ld_tasks.reconcile_departures(session)
+        session.commit()
+
+
 def _run_vehicle_reminders() -> None:
     """Daily 09:10 Asia/Dubai — send due vehicle licence and maintenance pushes."""
     with SessionLocal() as session:
@@ -1298,6 +1309,12 @@ def start() -> None:
                 replace_existing=True,
             )
             log.info("scheduler: pending-departure flip daily at 09:05 Asia/Dubai")
+            _scheduler.add_job(
+                _reconcile_department_tasks,
+                trigger=IntervalTrigger(minutes=15),
+                id="ledger_department_tasks",
+                replace_existing=True,
+            )
             _scheduler.add_job(
                 _run_vehicle_reminders,
                 trigger=CronTrigger(hour=9, minute=10, timezone="Asia/Dubai"),

@@ -2092,7 +2092,7 @@ def send_book(
     user: Annotated[User, Depends(get_current_user)],
 ) -> BookSendResponse:
     row = book_service.get_book(db, book_id)
-    sent, skipped, references = book_send_service.send(
+    return book_send_service.send(
         db,
         user,
         row,
@@ -2101,8 +2101,8 @@ def send_book(
         note=payload.note,
         make_directed=payload.make_directed,
         include_references=payload.include_references,
+        review_permits=payload.review_permits,
     )
-    return BookSendResponse(sent=sent, skipped=skipped, references=references)
 
 
 @router.get("/{book_id}/recipients", response_model=list[BookRecipientRead])

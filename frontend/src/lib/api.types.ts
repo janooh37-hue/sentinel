@@ -12674,6 +12674,13 @@ export interface components {
             count: number;
             /** Can Manage */
             can_manage: boolean;
+            /** Parent Id */
+            parent_id?: number | null;
+            /**
+             * Retains Audience
+             * @default false
+             */
+            retains_audience: boolean;
             /** Has Book */
             has_book?: boolean | null;
             /** Created By Name */
@@ -13115,6 +13122,8 @@ export interface components {
              * @default true
              */
             include_references: boolean;
+            /** Review Permits */
+            review_permits?: components["schemas"]["PostPermit"][] | null;
         };
         /** BookSendResponse */
         BookSendResponse: {
@@ -13124,6 +13133,8 @@ export interface components {
             skipped: components["schemas"]["BookSendSkipped"][];
             /** References */
             references?: components["schemas"]["BookReferenceSendResult"][];
+            /** Review Ref */
+            review_ref?: string | null;
         };
         /** BookSendSkipped */
         BookSendSkipped: {
@@ -18847,6 +18858,15 @@ export interface components {
             uae_id?: string | null;
             /** Nationality */
             nationality?: string | null;
+        };
+        /** PostPermit */
+        PostPermit: {
+            /** Book Id */
+            book_id: number;
+            /** Version Id */
+            version_id: number;
+            /** User Id */
+            user_id: number;
         };
         /**
          * PrepareIn

@@ -1,13 +1,14 @@
 """Personal and shared desk folders; filing never changes a book's workflow."""
 
-from sqlalchemy import and_, case, delete, exists, func, or_, select
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.errors import AppError, NotFoundError
 from app.core.scoped_roles import SCOPED_ROLES, is_scoped_role
+from app.db.ld_folders import BookFolderTree
 from app.db.models import Book, BookFolder, BookFolderItem, BookFolderShare, Employee, User
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.book import (
     BookFolderRead,
     BookFolderShareOption,
@@ -15,7 +16,7 @@ from app.schemas.book import (
     BookFolderSharesUpdate,
     BookFolderShareUser,
 )
-from app.services import book_send_service, book_service
+from app.services import book_send_service, book_service, ld_folders_record
 
 
 def require_folder_access(user: User) -> None:
@@ -28,38 +29,11 @@ def require_folder_access(user: User) -> None:
 
 
 def visibility_clause(user: User) -> ColumnElement[bool]:
-    """One folder access rule shared by lists and every folder operation."""
-    team_visible: ColumnElement[bool] = ~exists(
-        select(BookFolderShare.id)
-        .where(BookFolderShare.folder_id == BookFolder.id)
-        .correlate(BookFolder)
-    )
-    if book_send_service._is_manager_or_admin(user):
-        team_visible = BookFolder.owner_user_id.is_(None)
-    else:
-        department = (
-            select(func.lower(func.trim(Employee.department)))
-            .where(Employee.id == user.employee_id)
-            .scalar_subquery()
-        )
-        team_visible = or_(
-            team_visible,
-            exists(
-                select(BookFolderShare.id)
-                .where(
-                    BookFolderShare.folder_id == BookFolder.id,
-                    or_(
-                        BookFolderShare.user_id == user.id,
-                        func.lower(func.trim(BookFolderShare.department)) == department,
-                    ),
-                )
-                .correlate(BookFolder)
-            ),
-        )
-    return or_(
-        BookFolder.owner_user_id == user.id,
-        and_(BookFolder.owner_user_id.is_(None), team_visible),
-    )
+    """Keep legacy manager visibility; ordinary team users inherit every ancestor's limits."""
+    team: ColumnElement[bool] = BookFolder.owner_user_id.is_(None)
+    if not book_send_service._is_manager_or_admin(user):
+        team = and_(team, ld_folders_record.team_visibility(user))
+    return or_(BookFolder.owner_user_id == user.id, team)
 
 
 def get_folder(db: Session, user: User, folder_id: int, *, manage: bool = False) -> BookFolder:
@@ -90,6 +64,13 @@ def list_folders(
     ).all()
     if not folders:
         return []
+    folder_ids = [folder.id for folder in folders]
+    trees = {
+        tree.folder_id: tree
+        for tree in db.scalars(
+            select(BookFolderTree).where(BookFolderTree.folder_id.in_(folder_ids))
+        )
+    }
     counts_stmt = (
         select(
             BookFolderItem.folder_id,
@@ -97,17 +78,18 @@ def list_folders(
             func.max(case((Book.id == book_id, 1), else_=0)),
         )
         .join(Book, Book.id == BookFolderItem.book_id)
-        .where(BookFolderItem.folder_id.in_([f.id for f in folders]), Book.deleted_at.is_(None))
+        .where(
+            BookFolderItem.folder_id.in_(folder_ids),
+            Book.deleted_at.is_(None),
+            book_service.full_read_access_clause(db, user),
+        )
         .group_by(BookFolderItem.folder_id)
     )
-    visibility = book_service.user_visibility_clause(db, user)
-    if visibility is not None:
-        counts_stmt = counts_stmt.where(visibility)
     counts = {folder: (count, has_book) for folder, count, has_book in db.execute(counts_stmt)}
     shares: dict[int, list[BookFolderShare]] = {}
     for share in db.scalars(
         select(BookFolderShare)
-        .where(BookFolderShare.folder_id.in_([f.id for f in folders]))
+        .where(BookFolderShare.folder_id.in_(folder_ids))
         .order_by(BookFolderShare.id)
     ):
         shares.setdefault(share.folder_id, []).append(share)
@@ -124,6 +106,8 @@ def list_folders(
             team=f.owner_user_id is None,
             count=counts.get(f.id, (0, 0))[0],
             can_manage=f.owner_user_id == user.id or book_send_service._is_manager_or_admin(user),
+            parent_id=trees[f.id].parent_id if f.id in trees else None,
+            retains_audience=f.id in trees and bool(trees[f.id].retained_audience),
             has_book=bool(counts.get(f.id, (0, 0))[1]) if book_id is not None else None,
             created_by_name=names.get(f.created_by_user_id),
             created_by_name_ar=names_ar.get(f.created_by_user_id),
@@ -166,6 +150,8 @@ def create_folder(db: Session, user: User, *, name: str, team: bool) -> BookFold
 
 
 def rename_folder(db: Session, user: User, folder_id: int, *, name: str) -> BookFolderRead:
+    if begin_immediate_if_idle(db):
+        db.expire_all()
     folder = get_folder(db, user, folder_id, manage=True)
     folder.name = name
     db.commit()
@@ -173,31 +159,21 @@ def rename_folder(db: Session, user: User, folder_id: int, *, name: str) -> Book
 
 
 def delete_folder(db: Session, user: User, folder_id: int) -> None:
-    folder = get_folder(db, user, folder_id, manage=True)
-    db.execute(delete(BookFolderItem).where(BookFolderItem.folder_id == folder.id))
-    db.execute(delete(BookFolderShare).where(BookFolderShare.folder_id == folder.id))
-    db.delete(folder)
+    if begin_immediate_if_idle(db):
+        db.expire_all()
+    ld_folders_record.remove_folder(db, user, folder_id, None)
     db.commit()
 
 
 def file_book(
     db: Session, user: User, book_id: int, folder_id: int, *, remove: bool = False
 ) -> None:
+    if begin_immediate_if_idle(db):
+        db.expire_all()
     folder = get_folder(db, user, folder_id)
     book = book_service.get_book(db, book_id)
     book_service.require_full_book_access(db, user, book)
-    if remove:
-        db.execute(
-            delete(BookFolderItem).where(
-                BookFolderItem.folder_id == folder.id, BookFolderItem.book_id == book.id
-            )
-        )
-    else:
-        db.execute(
-            insert(BookFolderItem)
-            .values(folder_id=folder.id, book_id=book.id, added_by_user_id=user.id)
-            .on_conflict_do_nothing(index_elements=["folder_id", "book_id"])
-        )
+    ld_folders_record.stage_filing(db, user.id, book.id, folder.id, remove=remove)
     db.commit()
 
 
@@ -242,6 +218,8 @@ def share_options(db: Session, user: User) -> BookFolderShareOptions:
 def update_shares(
     db: Session, user: User, folder_id: int, body: BookFolderSharesUpdate
 ) -> BookFolderRead:
+    if begin_immediate_if_idle(db):
+        db.expire_all()
     folder = get_folder(db, user, folder_id)
     _require_team_manager(user)
     if folder.owner_user_id is not None:
@@ -273,6 +251,8 @@ def update_shares(
         raise AppError(
             "FOLDER_SHARE_USER_INVALID", "Shared users must be active users.", http_status=422
         )
+    group = ld_folders_record.audience_group(user_ids, departments.values())
+    ld_folders_record.require_narrower_shares(db, folder_id, group)
     db.execute(delete(BookFolderShare).where(BookFolderShare.folder_id == folder.id))
     db.add_all(BookFolderShare(folder_id=folder.id, user_id=uid) for uid in sorted(user_ids))
     db.add_all(
