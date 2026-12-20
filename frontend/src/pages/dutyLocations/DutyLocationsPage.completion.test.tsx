@@ -11,6 +11,11 @@ import { api } from '@/lib/api'
 import type { DutyTransferResult } from '@/lib/api'
 import { DutyLocationsPage } from './DutyLocationsPage'
 
+vi.mock('@/lib/authContext', async (original) => ({
+  ...(await original<object>()),
+  useAuth: () => ({ user: { id: 7 } }),
+}))
+
 const DOCUMENT_RESULT = {
   book_id: 42,
   ref: '1/12/GSSG/106',

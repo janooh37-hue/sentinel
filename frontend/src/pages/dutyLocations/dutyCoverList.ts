@@ -213,24 +213,40 @@ export function formatDateTimeText(
   return t('dutyLocations.cover.manage.at', { date, time })
 }
 
+type CoverPeriod = Pick<DutyCover, 'whole_days' | 'starts_at' | 'ends_at' | 'requested_end_at' | 'outcome' | 'ended_at'>
+
+/** Only a planned whole-day end is exclusive. A return is an exact instant, even at midnight. */
+export function coverPeriodBounds(cover: CoverPeriod) {
+  const returned = cover.outcome === 'returned'
+  const endsMs = returned
+    ? parseUtcMs(cover.ended_at ?? cover.ends_at)
+    : cover.whole_days ? inclusiveLastDayMs(cover.requested_end_at, true) : parseUtcMs(cover.ends_at)
+  return { startsMs: parseUtcMs(cover.starts_at), endsMs, wholeDays: cover.whole_days, returned }
+}
+
 export function formatCoverPeriodText(
-  cover: Pick<DutyCover, 'whole_days' | 'starts_at' | 'ends_at' | 'requested_end_at'>,
+  cover: CoverPeriod,
   formatters: ManageDateFormatters,
   t: TFunction,
 ): string {
-  const startsMs = parseUtcMs(cover.starts_at)
-  if (cover.whole_days) {
-    const lastMs = inclusiveLastDayMs(cover.requested_end_at, true)
-    if (dubaiDayNumber(startsMs) === dubaiDayNumber(lastMs)) {
-      return formatters.short.format(startsMs)
+  const { startsMs, endsMs, wholeDays, returned } = coverPeriodBounds(cover)
+  const sameDay = dubaiDayNumber(startsMs) === dubaiDayNumber(endsMs)
+  if (wholeDays) {
+    if (returned) {
+      return sameDay
+        ? formatDateTimeText(endsMs, formatters, t, false)
+        : t('dutyLocations.cover.manage.range', {
+            from: formatters.short.format(startsMs),
+            to: formatDateTimeText(endsMs, formatters, t, false),
+          })
     }
+    if (sameDay) return formatters.short.format(startsMs)
     return t('dutyLocations.cover.manage.range', {
       from: formatters.short.format(startsMs),
-      to: formatters.short.format(lastMs),
+      to: formatters.short.format(endsMs),
     })
   }
-  const endsMs = parseUtcMs(cover.ends_at)
-  if (dubaiDayNumber(startsMs) === dubaiDayNumber(endsMs)) {
+  if (sameDay) {
     return t('dutyLocations.cover.manage.sameDayHours', {
       date: formatters.short.format(startsMs),
       from: isolateTime(formatters.time.format(startsMs), formatters.isAr),

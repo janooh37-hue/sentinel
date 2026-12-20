@@ -46,14 +46,14 @@ export type DutyCoverLetterRequest = Schemas['DutyCoverLetterRequest']
 const COVER_PATH = '/duty/covers'
 
 export const dutyCoverApi = {
-  list: (employeeId?: string, state?: DutyCoverStateParam) => {
+  list: (employeeId?: string, state?: DutyCoverStateParam, signal?: AbortSignal) => {
     const params = new URLSearchParams()
     if (employeeId) params.set('employee_id', employeeId)
     if (state) params.set('state', state)
     const query = params.toString()
-    return request<DutyCover[]>('GET', query ? `${COVER_PATH}?${query}` : COVER_PATH)
+    return request<DutyCover[]>('GET', query ? `${COVER_PATH}?${query}` : COVER_PATH, undefined, signal)
   },
-  events: (id: number) => request<DutyCoverEvent[]>('GET', `${COVER_PATH}/${id}/events`),
+  events: (id: number, signal?: AbortSignal) => request<DutyCoverEvent[]>('GET', `${COVER_PATH}/${id}/events`, undefined, signal),
   employees: (q?: string) => request<DutyCoverEmployee[]>(
     'GET', q ? `${COVER_PATH}/manageable?${new URLSearchParams({ q })}` : `${COVER_PATH}/manageable`,
   ),

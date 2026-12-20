@@ -386,6 +386,49 @@ describe('dutyCoverList logic', () => {
     expect(formatCoverRelativeText(cancelled, NOW, fmtAr, tAr)).toBe('أُلغي في 6 ديسمبر')
   })
 
+  it('uses the actual return boundary and time for returned whole-day covers without changing planned ends', async () => {
+    const tEn = await translator('en')
+    const tAr = await translator('ar')
+    const fmtEn = manageDateFormatters('en')
+    const fmtAr = manageDateFormatters('ar')
+
+    const returned = makeCover({
+      id: 30,
+      employee_id: 'GZ115',
+      whole_days: true,
+      starts_at: '2026-12-02T03:00:00Z',
+      ends_at: '2026-12-08T20:00:00Z',
+      requested_end_at: '2026-12-08T20:00:00Z',
+      outcome: 'returned',
+      ended_at: '2026-12-05T09:45:00Z',
+    })
+    expect(formatCoverPeriodText(returned, fmtEn, tEn)).toBe('2 Dec – 5 Dec at 13:45')
+    expect(formatCoverPeriodText(returned, fmtAr, tAr)).toBe(
+      `من 2 ديسمبر إلى 5 ديسمبر، ${ltr('13:45')}`,
+    )
+
+    const actualEndOnly = makeCover({ ...returned, ended_at: null, ends_at: '2026-12-05T09:45:00Z' })
+    expect(formatCoverPeriodText(actualEndOnly, fmtEn, tEn)).toBe('2 Dec – 5 Dec at 13:45')
+
+    const sameDay = makeCover({
+      ...returned,
+      id: 31,
+      starts_at: '2026-12-05T03:00:00Z',
+      ended_at: '2026-12-05T09:45:00Z',
+    })
+    expect(formatCoverPeriodText(sameDay, fmtEn, tEn)).toBe('5 Dec at 13:45')
+    expect(formatCoverPeriodText(sameDay, fmtAr, tAr)).toBe(`5 ديسمبر، ${ltr('13:45')}`)
+
+    const planned = makeCover({
+      ...returned,
+      id: 32,
+      outcome: null,
+      ended_at: null,
+      ends_at: '2026-12-05T09:45:00Z',
+    })
+    expect(formatCoverPeriodText(planned, fmtEn, tEn)).toBe('2 Dec – 8 Dec')
+  })
+
   it('covers every Arabic plural form (0, 1, 2, 5, 12, 100) for leftDays and startsDays without English leakage', async () => {
     const tAr = await translator('ar')
     const fmtAr = manageDateFormatters('ar')

@@ -18,6 +18,10 @@ import { api } from '@/lib/api'
 import { DutyLocationsPage } from './DutyLocationsPage'
 
 vi.mock('@/lib/api', () => ({ api: { lookupEmployees: vi.fn() } }))
+vi.mock('@/lib/authContext', async (original) => ({
+  ...(await original<object>()),
+  useAuth: () => ({ user: { id: 7 } }),
+}))
 const grants = new Set<string>()
 vi.mock('@/components/shell/CapabilityGate', () => ({
   CapabilityGate: ({ cap, children }: { cap: string; children: ReactNode }) =>

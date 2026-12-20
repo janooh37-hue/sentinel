@@ -49,12 +49,13 @@ import {
   DutyCoverExtendDialog,
   type DutyCoverAction,
 } from './DutyCoverLifecycleDialog'
-import { dubaiDayNumber, inclusiveLastDayMs } from './dutyCoverDates'
+import { dubaiDayNumber } from './dutyCoverDates'
 import {
   allowedCoverActions,
   availableLetterRefs,
   COVER_DIRECTIONS,
   COVER_TABS,
+  coverPeriodBounds,
   coverStatusOf,
   coverTabOf,
   ENDED_WINDOW_DAYS,
@@ -206,21 +207,30 @@ function CoverPeriodDisplay({ cover, formatters }: {
   formatters: ManageDateFormatters
 }): React.JSX.Element {
   const { t } = useTranslation()
-  const startsMs = parseUtcMs(cover.starts_at)
-  if (cover.whole_days) {
-    const lastMs = inclusiveLastDayMs(cover.requested_end_at, true)
-    if (dubaiDayNumber(startsMs) === dubaiDayNumber(lastMs)) {
+  const { startsMs, endsMs, wholeDays, returned } = coverPeriodBounds(cover)
+  const sameDay = dubaiDayNumber(startsMs) === dubaiDayNumber(endsMs)
+  if (wholeDays) {
+    if (returned) {
+      const returnNode = <ShortDateTimeNode instantMs={endsMs} formatters={formatters} />
+      if (sameDay) return returnNode
+      return (
+        <RangeChunks
+          fromNode={formatters.short.format(startsMs)}
+          toNode={returnNode}
+        />
+      )
+    }
+    if (sameDay) {
       return <span className="whitespace-nowrap">{formatters.short.format(startsMs)}</span>
     }
     return (
       <RangeChunks
         fromNode={formatters.short.format(startsMs)}
-        toNode={formatters.short.format(lastMs)}
+        toNode={formatters.short.format(endsMs)}
       />
     )
   }
-  const endsMs = parseUtcMs(cover.ends_at)
-  if (dubaiDayNumber(startsMs) === dubaiDayNumber(endsMs)) {
+  if (sameDay) {
     const dateText = formatters.short.format(startsMs)
     const fromTime = formatters.time.format(startsMs)
     const toTime = formatters.time.format(endsMs)
@@ -443,8 +453,9 @@ export function DutyCoverManagement({
     [allCovers, selectedCoverId, canViewIncoming],
   )
 
-  const isTransitionRefetching =
+  const isTransitionRefetching = !openList.unavailable && !endedList.unavailable && (
     openList.query.isFetching || (endedEnabled && (endedList.query.isLoading || endedList.query.isFetching))
+  )
 
   // Retain the open detail sheet while a cover transitions from open to ended during refetch.
   if (selectedCoverId === null && retainedCover !== null) {

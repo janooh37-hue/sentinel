@@ -11,6 +11,10 @@ import { ProfileTab } from '@/pages/employees/tabs/ProfileTab'
 import { DutyLocationsPage } from './DutyLocationsPage'
 
 const auth = vi.hoisted(() => ({ caps: new Set<string>(), phone: false }))
+vi.mock('@/lib/authContext', async (original) => ({
+  ...(await original<object>()),
+  useAuth: () => ({ user: { id: 7 } }),
+}))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => auth.caps.has(cap) }) }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => auth.phone }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))

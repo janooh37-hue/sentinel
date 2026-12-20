@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import { ApiError } from '@/lib/api'
+import { useAuth } from '@/lib/authContext'
 import { dutyCoverApi, type DutyCover, type DutyCoverEvent, type DutyCoverStateParam } from '@/lib/dutyCover'
 import { parseUtcMs } from '@/lib/time'
 import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
@@ -49,41 +50,65 @@ function useCoverClock(rows: readonly DutyCover[], enabled: boolean, queryClient
   return now
 }
 
+function useScopedCoverRead<T>(
+  key: readonly unknown[],
+  enabled: boolean,
+  read: (signal: AbortSignal) => Promise<T[]>,
+) {
+  const { user } = useAuth()
+  const active = enabled && user !== null
+  const result = useQuery({
+    queryKey: [...key, user?.id],
+    enabled: active,
+    refetchOnMount: 'always',
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      try {
+        return await read(signal)
+      } catch (error) {
+        // A refetch error normally preserves the last payload. A denial must replace it.
+        if (lostAccess(error) || isNotFoundError(error)) return null
+        throw error
+      }
+    },
+  })
+  const fresh = active && result.isFetchedAfterMount && result.isSuccess
+  const unavailable = fresh && result.data === null
+  const query = {
+    isLoading: active && !result.isFetchedAfterMount && !result.isError,
+    isFetching: result.isFetching,
+    isError: unavailable || result.isError,
+    refetch: result.refetch,
+  }
+  return { query, data: fresh ? result.data : undefined, unavailable }
+}
+
 export function useDutyCovers(enabled: boolean, employeeId?: string, state?: DutyCoverStateParam) {
   const queryClient = useQueryClient()
-  const query = useQuery({
-    queryKey: [...COVER_ROWS, state ?? 'open', employeeId ?? null],
-    queryFn: () => dutyCoverApi.list(employeeId, state),
-    enabled,
-  })
-  const rows = enabled && !lostAccess(query.error) ? query.data ?? NO_COVERS : NO_COVERS
+  const { query, data, unavailable } = useScopedCoverRead(
+    [...COVER_ROWS, state ?? 'open', employeeId ?? null], enabled,
+    (signal) => dutyCoverApi.list(employeeId, state, signal),
+  )
+  const rows = data ?? NO_COVERS
   const isEnded = state === 'ended'
   const now = useCoverClock(isEnded ? NO_COVERS : rows, enabled && !isEnded, queryClient)
   const visible = useMemo(
     () => (isEnded ? rows : rows.filter((row) => parseUtcMs(row.ends_at) > now)),
     [isEnded, rows, now],
   )
-  return { query, rows: visible, now }
+  return { query, rows: visible, now, unavailable }
 }
 
 export function useDutyCoverEvents(coverId: number | null) {
-  const queryClient = useQueryClient()
-  const defaultRetry = queryClient.getDefaultOptions().queries?.retry
-  const query = useQuery({
-    queryKey: [...COVER_EVENTS, coverId],
-    queryFn: () => dutyCoverApi.events(coverId!),
-    enabled: coverId !== null,
-    retry: defaultRetry === false
-      ? false
-      : (failureCount, error) => !lostAccess(error) && !isNotFoundError(error) && failureCount < 2,
-  })
-  const unavailable = lostAccess(query.error) || isNotFoundError(query.error)
-  const events = coverId !== null && !unavailable ? query.data ?? NO_EVENTS : NO_EVENTS
-  return { query, events, unavailable }
+  const { query, data, unavailable } = useScopedCoverRead(
+    [...COVER_EVENTS, coverId], coverId !== null, (signal) => dutyCoverApi.events(coverId!, signal),
+  )
+  return { query, events: data ?? NO_EVENTS, unavailable }
 }
 
 export function useDutyCoverCrews(enabled: boolean) {
-  return useQuery({ queryKey: ['duty-covers', 'crews'], queryFn: dutyCoverApi.crews, enabled })
+  const { user } = useAuth()
+  return useQuery({ queryKey: ['duty-covers', 'crews', user?.id], queryFn: dutyCoverApi.crews, enabled: enabled && user !== null })
 }
 
 export function refreshDutyCoverRows(queryClient: QueryClient): Promise<void> {

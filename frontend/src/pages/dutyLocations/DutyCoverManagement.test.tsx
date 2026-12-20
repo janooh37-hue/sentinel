@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from 'i18next'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -342,15 +342,21 @@ function installApi({
   return { fetchApi, extendPayloads }
 }
 
+function deferredResponse() {
+  let resolve!: (response: Response) => void
+  const promise = new Promise<Response>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
 function renderPage(initialEntry = '/services/temporary-duty-cover') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  const page = (user: SessionUser) => (
     <QueryClientProvider client={client}>
       <AuthContext.Provider
         value={{
-          user: SESSION,
+          user,
           status: 'authed',
-          login: async () => SESSION,
+          login: async () => user,
           logout: async () => {},
           refetch: async () => {},
           setUser: async () => {},
@@ -361,9 +367,10 @@ function renderPage(initialEntry = '/services/temporary-duty-cover') {
           <LocationProbe />
         </MemoryRouter>
       </AuthContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return { client }
+  const view = render(page(SESSION))
+  return { client, switchAccount: (id: number) => view.rerender(page({ ...SESSION, id })) }
 }
 
 beforeEach(async () => {
@@ -382,6 +389,58 @@ afterEach(async () => {
 })
 
 describe('DutyCoverManagement permissions and workflows', () => {
+  it('hides previous rows on account switch, including a failed refresh and a return to the original account', async () => {
+    const { fetchApi } = installApi()
+    const { client, switchAccount } = renderPage()
+    const previous = /Khalid Nasser, GZ101/
+    await screen.findByRole('button', { name: previous })
+    const pending = deferredResponse()
+    fetchApi.mockReturnValueOnce(pending.promise)
+    client.setQueryData(['my-capabilities'], [DUTY_COVER_RECEIVE_CAP])
+    switchAccount(8)
+    expect(screen.queryByRole('button', { name: previous })).not.toBeInTheDocument()
+    pending.resolve(new Response(null, { status: 503 }))
+    await screen.findByRole('alert')
+    expect(screen.queryByText('Khalid Nasser')).not.toBeInTheDocument()
+    fetchApi.mockResolvedValueOnce(Response.json([CURRENT_INCOMING]))
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByRole('button', { name: /Haris Bashir, GZ107/ })
+    const returning = deferredResponse()
+    fetchApi.mockReturnValueOnce(returning.promise)
+    switchAccount(SESSION.id)
+    expect(screen.queryByRole('button', { name: previous })).not.toBeInTheDocument()
+    expect(screen.queryByText('Haris Bashir')).not.toBeInTheDocument()
+    returning.resolve(Response.json([CURRENT_OUTGOING]))
+    expect(await screen.findByRole('button', { name: previous })).toBeVisible()
+  })
+
+  it('withholds event authors until the new account can read the cover history', async () => {
+    const { fetchApi } = installApi()
+    const { switchAccount } = renderPage('/services/temporary-duty-cover?tab=current&cover=101')
+    await screen.findByText(/Rashid Nouri/)
+    const history = deferredResponse()
+    const serve = fetchApi.getMockImplementation()!
+    fetchApi.mockImplementation((url, init) => url.endsWith('/events') ? history.promise : serve(url, init))
+    switchAccount(8)
+    await waitFor(() => expect(fetchApi.mock.calls.filter(([url]) => url.endsWith('/events'))).toHaveLength(2))
+    expect(screen.queryByText(/Rashid Nouri/)).not.toBeInTheDocument()
+    history.resolve(new Response(null, { status: 404 }))
+    await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('cover=101'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it.each([401, 403])('evicts protected rows and closes the detail sheet on a %i refresh', async (status) => {
+    const { fetchApi } = installApi()
+    const { client } = renderPage('/services/temporary-duty-cover?tab=current&cover=101')
+    await screen.findByText(/Rashid Nouri/)
+    fetchApi.mockImplementation(async () => new Response(null, { status }))
+    await act(async () => { await client.refetchQueries({ queryKey: ['duty-covers'] }) })
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Khalid Nasser')).not.toBeInTheDocument()
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ['duty-covers'] }))).not.toMatch(/Rashid Nouri|Khalid Nasser/)
+  })
+
   it('enforces view-only permissions: direction filter visible, no Assign, no row menu, no Letter column without books caps, and ?view=new falls back to list', async () => {
     installApi({ caps: [DUTY_COVER_RECEIVE_CAP] })
     renderPage('/services/temporary-duty-cover?view=new')
@@ -590,5 +649,21 @@ describe('DutyCoverManagement permissions and workflows', () => {
     expect(screen.getByRole('link', { name: 'Open cover letter 12/1/0500' })).toHaveAttribute('href', '/books/500')
     const issued = fetchApi.mock.calls.find(([url]) => String(url).endsWith('/letter'))
     expect(JSON.parse(String(issued?.[1]?.body))).toEqual({ recipient_id: null, manager_id: null, cc: null })
+  })
+
+  it('shows the actual return day and time for returned whole-day covers in the row and accessible description', async () => {
+    installApi()
+    renderPage('/services/temporary-duty-cover?tab=ended')
+    const rowButton = await screen.findByRole('button', { name: /Nabil Sami, GZ115/ })
+
+    expect(rowButton).toHaveAccessibleDescription(/Period: 2 Dec – 5 Dec at 13:45/)
+    expect(rowButton).not.toHaveAccessibleDescription(/8 Dec/)
+    const row = rowButton.closest('li')!
+    const clone = row.cloneNode(true) as HTMLElement
+    clone.querySelectorAll('[hidden]').forEach((node) => node.remove())
+    const visible = (clone.textContent ?? '').replace(/\s+/g, ' ').trim()
+    expect(visible).toContain('2 Dec – 5 Dec at 13:45')
+    expect(visible).not.toContain('8 Dec')
+    expect(visible).toContain('Ended 5 Dec')
   })
 })
