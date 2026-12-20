@@ -846,7 +846,17 @@ def _planned_shifts(
                 select(WorkShiftOccurrence)
                 .where(
                     WorkShiftOccurrence.starts_at > as_of,
-                    WorkShiftOccurrence.crew_id.in_(list(members)),
+                    select(WorkCrewMembership.id)
+                    .where(
+                        WorkCrewMembership.crew_id == WorkShiftOccurrence.crew_id,
+                        WorkCrewMembership.employee_id.in_(people),
+                        WorkCrewMembership.effective_from <= WorkShiftOccurrence.starts_at,
+                        or_(
+                            WorkCrewMembership.effective_to.is_(None),
+                            WorkCrewMembership.effective_to > WorkShiftOccurrence.starts_at,
+                        ),
+                    )
+                    .exists(),
                 )
                 .order_by(WorkShiftOccurrence.starts_at, WorkShiftOccurrence.id)
                 .limit(256)

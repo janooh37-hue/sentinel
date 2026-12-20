@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError
+from app.core import clock
 from app.db.models import AppSetting, Employee
 from app.db.workforce_models import (
     AttendanceCase,
@@ -49,6 +50,7 @@ from app.services.workforce_scope_service import WorkforceScope, WorkforceScopeE
 from app.services.workforce_seed_service import OFFICE_CREW_CODE, SHIFT_OFFICE
 from tests.conftest import make_user
 from tests.factories.attendance import add_punch, local, utc_naive
+from tests.test_duty_cover_lifecycle import _BASE, _client, _duty
 
 DAY = date(2026, 8, 17)
 ONE_DAY = timedelta(days=1)
@@ -377,8 +379,10 @@ def test_next_shift_keeps_incoming_partial_assignment_for_receiving_scope(
     ) == (at(0, 10), at(0, 14), 1)
 
 
+@pytest.mark.parametrize("future_member", [False, True])
 def test_scoped_next_shift_is_not_displaced_by_256_earlier_unrelated_occurrences(
     db_session: Session,
+    future_member: bool,
 ) -> None:
     pilot = Pilot(db_session)
     pilot.crew("home", hour=8, home=True)
@@ -397,6 +401,19 @@ def test_scoped_next_shift_is_not_displaced_by_256_earlier_unrelated_occurrences
         created_by_user_id=pilot.actor.id,
     )
     db_session.add(noise_schedule)
+    if future_member:
+        home_member = db_session.scalar(select(WorkCrewMembership))
+        assert home_member is not None
+        home_member.effective_to = at(1, 8)
+        db_session.add(
+            WorkCrewMembership(
+                crew_id=noise.id,
+                employee_id=pilot.employee.id,
+                effective_from=at(1, 8),
+                created_by_user_id=pilot.actor.id,
+                updated_by_user_id=pilot.actor.id,
+            )
+        )
     db_session.flush()
     start = at(0, 7)
     db_session.add_all(
@@ -620,6 +637,46 @@ def test_manual_extension_early_return_and_same_start_cancellation_restore_home(
     )
     assert [row["case_id"] for row in pilot.register(1)] == [home[DAY + ONE_DAY].id]
     assert pilot.publish(at(1, 17)) == {}
+
+
+def test_replacement_conflicts_with_worked_home_duty_before_case_materialization(
+    api_db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pilot = Pilot(api_db)
+    pilot.crew("home", hour=8, home=True)
+    pilot.punch(at(0, 8))
+    pilot.punch(at(0, 16))
+    api_db.commit()
+    assert api_db.scalar(select(func.count(AttendanceCase.id))) == 0
+    monkeypatch.setattr(clock, "utcnow", lambda: at(0, 17))
+    body = _duty(pilot.employee.id, start=f"{DAY}T18:00:00+04:00", end=f"{DAY}T22:00:00+04:00")
+    response = _client(pilot.actor).post(_BASE, json=body)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "DUTY_COVER_HOME_ATTENDANCE_CONFLICT"
+    api_db.expire_all()
+    assert api_db.scalar(select(func.count(AttendanceCase.id))) == 0
+    assert api_db.scalar(select(func.count(DutyCover.id))) == 0
+    assert api_db.scalar(select(func.count(AttendancePunch.id))) == 2
+
+
+def test_replacement_allows_unworked_home_duty_before_case_materialization(
+    db_session: Session,
+) -> None:
+    pilot = Pilot(db_session)
+    pilot.crew("home", hour=8, home=True)
+    assert db_session.scalar(select(func.count(AttendanceCase.id))) == 0
+    cover = pilot.cover(at(0, 18), at(0, 22))
+    evaluation.reconcile_duty_cover_cases(db_session, cover=cover, now=at(0, 17))
+
+    (receiving,) = pilot.register(0, HOST)
+    assert (receiving["scheduled_start_at"], receiving["duty_post"]) == (at(0, 18), "Gate B")
+    suppressed = list(
+        db_session.scalars(select(AttendanceCase).where(AttendanceCase.cover_suppressed.is_(True)))
+    )
+    assert [(row.scheduled_start_at, row.scheduled_end_at) for row in suppressed] == [
+        (at(0, 8), at(0, 16))
+    ]
 
 
 @pytest.mark.parametrize("evidence", ["completed", "reviewed", "punches_pending"])

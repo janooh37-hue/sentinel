@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from itertools import chain
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -623,7 +624,6 @@ def _case_for_source(
     starts_at: datetime,
     ends_at: datetime,
     cover: DutyCover | None = None,
-    suppressed: bool = False,
 ) -> AttendanceCase:
     if cover is not None:
         path = workforce_cover_schedule.receiving_path(cover)
@@ -638,7 +638,7 @@ def _case_for_source(
         shift_occurrence_id=source.id if isinstance(source, WorkShiftOccurrence) else None,
         shift_override_id=source.id if isinstance(source, WorkShiftOverride) else None,
         duty_cover_id=cover.id if cover is not None else None,
-        cover_suppressed=suppressed,
+        cover_suppressed=False,
         duty_assignment_event_id=duty_event.id if duty_event is not None else None,
         employee_status_snapshot=employee.status,
         crew_code_snapshot=crew.code if crew is not None else None,
@@ -857,10 +857,68 @@ def _materialize_cases(
             db, employee_id=employee.id, covers=covers, earliest=earliest, horizon=horizon
         )
     }
+    working = employee.status.lower() in _WORKING_EMPLOYEE_STATUSES
+    new_home_rows: list[AttendanceCase] = []
+    if working:
+        new_home = _home_sources(db, employee_id=employee.id, earliest=earliest, horizon=horizon)
+        event = None
+        events = (
+            iter(
+                db.scalars(
+                    select(DutyAssignmentEvent)
+                    .where(
+                        DutyAssignmentEvent.employee_id == employee.id,
+                        DutyAssignmentEvent.effective_at <= new_home[-1].starts_at,
+                    )
+                    .order_by(DutyAssignmentEvent.effective_at, DutyAssignmentEvent.id)
+                )
+            )
+            if new_home
+            else iter(())
+        )
+        next_event = next(events, None)
+        for source in new_home:
+            while next_event is not None and next_event.effective_at <= source.starts_at:
+                event, next_event = next_event, next(events, None)
+            crew = db.get(WorkCrew, source.crew_id) if source.crew_id is not None else None
+            shift = (
+                db.get(WorkShiftDefinition, source.shift_definition_id)
+                if source.shift_definition_id is not None
+                else None
+            )
+            if shift is not None and shift.code in NON_ATTENDANCE_SHIFT_CODES:
+                continue
+            # A legacy direct edit may not have a journal entry. At creation only, the
+            # last directory save proves its placement was already in effect by this
+            # shift. Never date the move itself or re-evaluate a captured assignment
+            # from a later employee edit.
+            assignment = event
+            if (
+                assignment is not None
+                and assignment.effective_at < employee.updated_at <= source.starts_at
+                and assignment.created_at < employee.updated_at
+                and (assignment.to_department, assignment.to_unit, assignment.to_post)
+                != (employee.department, employee.duty_unit, employee.duty_post)
+            ):
+                assignment = None
+            row = _case_for_source(
+                employee,
+                source=source,
+                crew=crew,
+                shift=shift,
+                duty_event=assignment,
+                starts_at=source.starts_at,
+                ends_at=source.ends_at,
+            )
+            db.add(row)
+            new_home_rows.append(row)
+
     if protect_home_for is not None and protect_home_for.id in receiving_windows:
+        if new_home_rows:
+            db.flush()
         affected_home = [
             row
-            for row in existing.values()
+            for row in chain(existing.values(), new_home_rows)
             if row.duty_cover_id is None
             and not row.cover_suppressed
             and cover_schedule.replacement_suppresses_home(
@@ -890,64 +948,13 @@ def _materialize_cases(
             row.cover_suppressed = suppressed
             changes.append(row)
             reallocate.update((row.scheduled_start_at, row.scheduled_end_at))
+    for row in new_home_rows:
+        row.cover_suppressed = suppress_home(row.scheduled_start_at, row.scheduled_end_at)
+        changes.append(row)
 
-    if employee.status.lower() not in _WORKING_EMPLOYEE_STATUSES:
+    if not working:
         db.flush()
         return changes, reallocate
-
-    new_home = _home_sources(db, employee_id=employee.id, earliest=earliest, horizon=horizon)
-    event = None
-    events = (
-        iter(
-            db.scalars(
-                select(DutyAssignmentEvent)
-                .where(
-                    DutyAssignmentEvent.employee_id == employee.id,
-                    DutyAssignmentEvent.effective_at <= new_home[-1].starts_at,
-                )
-                .order_by(DutyAssignmentEvent.effective_at, DutyAssignmentEvent.id)
-            )
-        )
-        if new_home
-        else iter(())
-    )
-    next_event = next(events, None)
-    for source in new_home:
-        while next_event is not None and next_event.effective_at <= source.starts_at:
-            event, next_event = next_event, next(events, None)
-        crew = db.get(WorkCrew, source.crew_id) if source.crew_id is not None else None
-        shift = (
-            db.get(WorkShiftDefinition, source.shift_definition_id)
-            if source.shift_definition_id is not None
-            else None
-        )
-        if shift is not None and shift.code in NON_ATTENDANCE_SHIFT_CODES:
-            continue
-        # A legacy direct edit may not have a journal entry. At creation only, the
-        # last directory save proves its placement was already in effect by this
-        # shift. Never date the move itself or re-evaluate a captured assignment
-        # from a later employee edit.
-        assignment = event
-        if (
-            assignment is not None
-            and assignment.effective_at < employee.updated_at <= source.starts_at
-            and assignment.created_at < employee.updated_at
-            and (assignment.to_department, assignment.to_unit, assignment.to_post)
-            != (employee.department, employee.duty_unit, employee.duty_post)
-        ):
-            assignment = None
-        row = _case_for_source(
-            employee,
-            source=source,
-            crew=crew,
-            shift=shift,
-            duty_event=assignment,
-            starts_at=source.starts_at,
-            ends_at=source.ends_at,
-            suppressed=suppress_home(source.starts_at, source.ends_at),
-        )
-        db.add(row)
-        changes.append(row)
 
     for cover in covers:
         for start, end, occurrence in receiving[cover.id]:
