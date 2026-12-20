@@ -240,7 +240,7 @@ class _Ledger:
 
         Σc₁ + deliveries in [c₁, c₂) - disposals in [c₁, c₂) - Σc₂, labelled
         with c₂'s month. An item with no line in either count and no movement in
-        the window has no value (None), as opposed to a usage of zero.
+        the window is absent from the totals, as opposed to a usage of zero.
         """
         if len(self.counts) < 2:
             return []
