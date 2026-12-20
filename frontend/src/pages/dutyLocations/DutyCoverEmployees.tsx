@@ -27,8 +27,10 @@ export interface RowError {
 }
 
 /** Employees in letter order; each follows the shared working time or its own. */
-export function DutyCoverEmployees({ source, getEmployee, crews, rowError }: {
+export function DutyCoverEmployees({ source, getEmployee, crews, rowError, adding, setAdding }: {
   source: EmployeePickerSource
+  adding: boolean
+  setAdding: (adding: boolean) => void
   getEmployee: (id: string) => Promise<DutyCoverEmployee>
   crews: UseQueryResult<DutyCoverCrew[]>
   rowError: RowError | null
@@ -40,7 +42,6 @@ export function DutyCoverEmployees({ source, getEmployee, crews, rowError }: {
   const { fields, append, move, remove } = useFieldArray({ control, name: 'rows' })
   const rows = useWatch({ control, name: 'rows' })
   const { errors } = useFormState({ control, name: 'rows' })
-  const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
   const added = new Set(rows.map((row) => row.employee.employee_id))
 
@@ -84,7 +85,7 @@ export function DutyCoverEmployees({ source, getEmployee, crews, rowError }: {
   const missing = Boolean(listError && 'type' in listError && listError.type === 'too_small')
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5">
+      <fieldset disabled={adding} className="min-w-0 space-y-1.5">
         <label htmlFor={`${id}-search`} className="block text-sm font-medium">{t('dutyLocations.cover.addEmployee')}</label>
         <EmployeePicker
           inputId={`${id}-search`}
@@ -100,7 +101,7 @@ export function DutyCoverEmployees({ source, getEmployee, crews, rowError }: {
           {adding ? t('dutyLocations.cover.checkingEmployee')
             : addError ?? t(missing ? 'dutyLocations.cover.pickEmployee' : 'dutyLocations.cover.employeeSearchHint')}
         </p>
-      </div>
+      </fieldset>
 
       {fields.length > 0 && (
         <ol className="divide-y divide-hairline border-y border-hairline">

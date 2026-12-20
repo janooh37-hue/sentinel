@@ -327,6 +327,36 @@ describe('temporary duty cover service', () => {
     expect(row('Salem Saif')).toBeVisible()
   })
 
+  it.each([true, false])('waits for the second employee before assigning (eligible: %s)', async (eligible) => {
+    const api = installApi()
+    const user = userEvent.setup()
+    show()
+    await fillDirtyDraft(user)
+    const serve = api.fetchApi.getMockImplementation()!
+    let finish!: (response: Response) => void
+    const lookup = new Promise<Response>((resolve) => { finish = resolve })
+    api.fetchApi.mockImplementation((url, init) =>
+      url.endsWith(`${MANAGEABLE}/${HAMAD.employee_id}`) ? lookup : serve(url, init))
+    await user.click(picker())
+    await user.type(picker(), HAMAD.employee_id)
+    await user.click(await screen.findByRole('option', { name: /G4825/ }))
+    await screen.findByText(coverLabel('checkingEmployee'))
+
+    const form = screen.getByRole('form', { name: coverLabel('manage.assign') })
+    await act(async () => { fireEvent.submit(form) })
+    expect(api.assignments).toEqual([])
+    expect(screen.getByRole('button', { name: coverLabel('assignCount', { count: 1 }) })).toBeDisabled()
+    expect(picker()).toBeDisabled()
+    finish(eligible ? Response.json(HAMAD) : new Response(null, { status: 404 }))
+    if (eligible) await within(region('employees')).findByText(HAMAD.home_unit!)
+    else expect(await screen.findByRole('alert')).toHaveTextContent(coverLabel('errors.ineligible'))
+    expect(api.assignments).toEqual([])
+    const selected = eligible ? [SALEM.employee_id, HAMAD.employee_id] : [SALEM.employee_id]
+    await user.click(screen.getByRole('button', { name: coverLabel('assignCount', { count: selected.length }) }))
+    await waitFor(() => expect(api.assignments).toHaveLength(1))
+    expect(api.assignments[0]?.items.map((item) => item.employee_id)).toEqual(selected)
+  })
+
   it('does not list an employee whose eligibility cannot be confirmed', async () => {
     const api = installApi()
     api.refuseLookup()

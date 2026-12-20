@@ -299,6 +299,7 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
   const mountedRef = useRef(true)
   const allowLeave = useRef(false)
   const [saving, setSaving] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [needsDepartment, setNeedsDepartment] = useState(false)
   const defaultsKey = coverLetterDefaultsKey(userId)
   const [letterDefaults] = useState(() => loadTransferDefaults(defaultsKey))
@@ -388,7 +389,7 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
   }, [isDirty, pending])
 
   function submit(draft: CoverDraft): void {
-    if (submissionLocked.current) return
+    if (adding || submissionLocked.current) return
     const shared = draft.rows.some((row) => !row.own) ? timingWindow(draft.shared) : null
     const windows: TimingWindow[] = []
     for (const [index, row] of draft.rows.entries()) {
@@ -410,12 +411,12 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
     <FormProvider {...methods}>
       <form
         aria-labelledby={titleId}
-        aria-busy={create.isPending}
+        aria-busy={adding || pending}
         onSubmit={(event) => void handleSubmit(submit)(event)}
         noValidate
         className="rounded-xl border border-hairline bg-surface p-4 sm:p-6"
       >
-        <fieldset disabled={create.isPending} className="min-w-0 space-y-6">
+        <fieldset disabled={pending} className="min-w-0 space-y-6">
           <FormSection
             first
             headingId={`${id}-where`}
@@ -461,6 +462,8 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
           >
             <DutyCoverEmployees
               source={employeeSource}
+              adding={adding}
+              setAdding={setAdding}
               getEmployee={employeeSource.get}
               crews={crews}
               rowError={rowError}
@@ -486,7 +489,7 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
         <div className="sticky bottom-0 z-10 -mx-4 -mb-4 mt-6 flex flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-hairline bg-surface px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6">
           {rowError && <p className="me-auto text-sm text-destructive-text">{t('dutyLocations.cover.nothingSaved')}</p>}
           <Button type="button" variant="outline" disabled={create.isPending} onClick={onCancel}>{t('common.cancel')}</Button>
-          <Button type="submit" disabled={create.isPending}>
+          <Button type="submit" disabled={adding || pending}>
             {create.isPending ? t('common.loading')
               : rows.length ? t('dutyLocations.cover.assignCount', { count: rows.length }) : t('dutyLocations.cover.create')}
           </Button>
