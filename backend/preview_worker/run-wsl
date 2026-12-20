@@ -32,6 +32,9 @@ mount --bind /usr "$root/usr"
 mount -o remount,bind,ro,nosuid,nodev "$root/usr"
 # Debian's registry, font configuration and bundled extensions live outside
 # /usr. Mount only those data directories, never the distro's whole /etc.
+# umask 077 would otherwise keep the worker from traversing the mount parents.
+mkdir -p "$root/var/lib" "$root/var/spool"
+chmod 711 "$root/var" "$root/var/lib" "$root/var/spool"
 for data in /etc/fonts /etc/libreoffice /var/lib/libreoffice /var/spool/libreoffice; do
     mkdir -p "$root$data"
     mount --bind "$data" "$root$data"
