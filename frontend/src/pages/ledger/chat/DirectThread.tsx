@@ -214,8 +214,7 @@ export function DirectThread({ userId, id, onBack }: { userId: number; id: numbe
       {latest.can_send ? <DirectComposer userId={userId} threadId={id}
         onPreview={(files, index) => setPreview({ files, index, draft: true })} onSend={() => setAtEnd(true)} />
         : <p className="shrink-0 border-t border-hairline p-4 text-sm text-muted-foreground">{t(label + 'noSend')}</p>}
-      {preview && (!preview.draft || latest.can_send) && <DirectFilePreview threadId={id} files={preview.files}
-        index={preview.index} draft={preview.draft} onClose={() => setPreview(null)} />}
+      {preview && (!preview.draft || latest.can_send) && <DirectFilePreview threadId={id} preview={preview} onClose={() => setPreview(null)} />}
       {activity && <DirectFileActivity userId={userId} threadId={id} file={activity} onClose={() => setActivity(null)} />}
       {info && <DialogRoot open onOpenChange={open => { if (!open) setInfo(false) }}>
         <DialogContent>

@@ -58,7 +58,7 @@ function InspectedMessages({ id, items }: { id: number; items: Chat['ChatMessage
       ...file,
       previewPath: directApi.oversightPreview(id, file.id),
       load: (signal, action = 'preview') => directApi.inspectFile(id, file.id, file.name, action, signal),
-    }))} startIndex={preview.index} onClose={() => setPreview(null)} />}
+    }))} startIndex={preview.index} request={preview} onClose={() => setPreview(null)} />}
   </>
 }
 

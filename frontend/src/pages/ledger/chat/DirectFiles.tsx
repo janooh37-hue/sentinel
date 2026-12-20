@@ -9,13 +9,12 @@ import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle
 import { type Chat, directApi, directErrorKey, directLabel as label, directRoot } from './directApi'
 import { chatDate, chatTime, displayName } from './directDisplay'
 
-export function DirectFilePreview({ threadId, files, index, draft, onClose }: {
+export function DirectFilePreview({ threadId, preview, onClose }: {
   threadId: number
-  files: Chat['PostFile'][]
-  index: number
-  draft: boolean
+  preview: { files: Chat['PostFile'][]; index: number; draft: boolean }
   onClose: () => void
 }) {
+  const { files, index, draft } = preview
   const sources = useMemo(() => files.map(file => ({
     id: file.id,
     name: file.name,
@@ -25,7 +24,7 @@ export function DirectFilePreview({ threadId, files, index, draft, onClose }: {
     canDownload: true,
     onEvent: draft ? undefined : (action: 'preview' | 'download') => directApi.fileEvent(threadId, file.id, action),
   })), [draft, files, threadId])
-  return <UnifiedPreview files={sources} startIndex={index} onClose={onClose} inline />
+  return <UnifiedPreview files={sources} startIndex={index} request={preview} onClose={onClose} inline />
 }
 
 export function DirectFileActivity({ userId, threadId, file, onClose }: {
