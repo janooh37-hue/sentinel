@@ -1,0 +1,19 @@
+FROM debian:trixie-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      coreutils util-linux libreoffice-writer libreoffice-calc libreoffice-impress \
+      python3-uno python3-venv python3-pil python3-olefile python3-vobject python3-defusedxml \
+      libarchive13t64 librsvg2-bin fonts-noto-core fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv --system-site-packages /usr/local/lib/ledger-preview/venv \
+    && /usr/local/lib/ledger-preview/venv/bin/pip install --no-cache-dir \
+        extract-msg==0.55.0 pillow-heif==1.2.0
+
+COPY render.py archives.py documents.py policy.py /usr/local/lib/ledger-preview/
+COPY --chmod=0755 run-wsl /usr/local/bin/ledger-preview
+COPY wsl.conf /etc/wsl.conf
+WORKDIR /work
+ENV HOME=/work TMPDIR=/work LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
+    MALLOC_ARENA_MAX=2 OMP_NUM_THREADS=1 SAL_USE_VCLPLUGIN=svp
+USER 65534:65534
+ENTRYPOINT ["/usr/bin/timeout", "--kill-after=2s", "25s", "/usr/local/lib/ledger-preview/venv/bin/python", "/usr/local/lib/ledger-preview/render.py"]

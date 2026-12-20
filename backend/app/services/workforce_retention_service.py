@@ -165,6 +165,11 @@ def _purge_unreferenced_duty_events(db: Session, *, cutoff: datetime, batch_size
         .order_by(DutyAssignmentEvent.effective_at, DutyAssignmentEvent.id)
         .limit(batch_size)
     ).all()
+    if candidates:
+        from app.services.ld_org import preserve_membership_cutoffs
+
+        # Removing historical transfers must never reopen a previous stint's mail.
+        preserve_membership_cutoffs(db, {event.employee_id for event in candidates})
     deleted = 0
     for event in candidates:
         referenced_case = db.scalar(

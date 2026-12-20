@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import datetime as dt
 from datetime import date, datetime
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from sqlalchemy import (
     JSON,
@@ -35,6 +35,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     Time,
@@ -571,6 +572,106 @@ class BookRevisionAccess(Base):
             name="ck_book_revision_access_state",
         ),
     )
+
+
+class BookPost(Base):
+    """A private draft until stamped; one immutable send regardless of audience."""
+
+    __tablename__ = "book_posts"
+    __table_args__ = (
+        Index("ix_book_posts_sender_updated", "sender_id", "updated_at"),
+        Index("ix_book_posts_parent", "parent_id"),
+        {"sqlite_autoincrement": True},
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("book_posts.id"))
+    source_book_id: Mapped[int | None]
+    ref: Mapped[str | None] = mapped_column(String(32), unique=True)
+    kind: Mapped[Literal["new", "reply", "reply_all", "forward"]] = mapped_column(String(12))
+    subject: Mapped[str] = mapped_column(Text)
+    body_html: Mapped[str] = mapped_column(Text)
+    body_text: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    revision: Mapped[int] = mapped_column(default=1)
+    draft_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+
+
+class PostDelivery(Base):
+    __tablename__ = "post_deliveries"
+    __table_args__ = (
+        UniqueConstraint("post_id", "user_id"),
+        Index("ix_post_deliveries_user_active", "user_id", "revoked_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("book_posts.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    legacy_id: Mapped[int | None] = mapped_column(unique=True)
+    read_at: Mapped[datetime | None]
+    done_at: Mapped[datetime | None]
+    revoked_at: Mapped[datetime | None]
+    # A limited permit belongs to this delivery, never to the user's general Records access.
+    permits: Mapped[list[dict[str, int]]] = mapped_column(JSON, default=list)
+
+
+class PostNotice(Base):
+    __tablename__ = "post_notices"
+    __table_args__ = (
+        Index("ix_post_notices_user_seen", "user_id", "seen_at"),
+        {"sqlite_autoincrement": True},
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    post_id: Mapped[int] = mapped_column(ForeignKey("book_posts.id", ondelete="CASCADE"))
+    kind: Mapped[
+        Literal[
+            "new",
+            "opened",
+            "forward",
+            "reply",
+            "done",
+            "unassigned",
+            "review",
+            "reviewed",
+            "returned",
+            "rejected",
+            "reminder",
+            "vacancy",
+        ]
+    ] = mapped_column(String(12))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    seen_at: Mapped[datetime | None]
+
+
+class PostView(Base):
+    __tablename__ = "post_views"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    delivery_id: Mapped[int] = mapped_column(
+        ForeignKey("post_deliveries.id", ondelete="CASCADE"), index=True
+    )
+    book_id: Mapped[int | None]
+    viewed_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class PostBook(Base):
+    __tablename__ = "post_books"
+    __table_args__ = (UniqueConstraint("post_id", "book_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("book_posts.id", ondelete="CASCADE"))
+    book_id: Mapped[int]
+    version_id: Mapped[int]
+
+
+class PostAttachment(Base):
+    __tablename__ = "post_attachments"
+    __table_args__ = ({"sqlite_autoincrement": True},)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(
+        ForeignKey("book_posts.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int]
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
 
 class BookRecipient(Base):
@@ -4421,6 +4522,18 @@ class FeedbackBrief(Base):
         UniqueConstraint("submission_id", "url", name="uq_feedback_briefs_submission_url"),
     )
 
+
+# Register workspace tables for metadata-based database creation and Alembic.
+from app.db import (  # noqa: E402, F401
+    ld_chat,
+    ld_copies,
+    ld_files,
+    ld_flow,
+    ld_folders,
+    ld_org,
+    ld_record_route,
+    ld_tasks,
+)
 
 # Imported last on purpose: workforce models reference tables defined above, so
 # a top-of-module import would close a circular import at class-definition time.

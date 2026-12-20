@@ -1,0 +1,60 @@
+#!/bin/sh
+# Installed only in the dedicated, no-interop WSL distro. No bytes are read
+# before the mount, PID, network and privilege boundaries are in place.
+set -eu
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+if [ "$#" -eq 0 ]; then
+    exec /usr/bin/env -i PATH="$PATH" /usr/bin/timeout --kill-after=2s 25s \
+        /usr/bin/unshare --mount --net --pid --ipc --uts --fork --kill-child=KILL \
+        --propagation private /usr/local/bin/ledger-preview --isolated
+fi
+if [ "$#" -ne 1 ] || [ "$1" != --isolated ] || [ "$$" -ne 1 ]; then
+    exit 64
+fi
+
+# Root is used for namespace setup only. The worker sees no WSL/Windows mounts,
+# credentials, sockets, application data or host processes inside this root.
+mount -t tmpfs -o size=192m,mode=0700,nosuid,nodev tmpfs /tmp
+root=/tmp/ledger-preview-root
+mkdir -p "$root/usr" "$root/etc/fonts" "$root/dev" "$root/proc" "$root/work"
+chmod 755 "$root" "$root/etc" "$root/dev" "$root/proc"
+printf '%s\n' 'nobody:x:65534:65534:Preview:/work:/usr/sbin/nologin' > "$root/etc/passwd"
+printf '%s\n' 'nogroup:x:65534:' > "$root/etc/group"
+chmod 644 "$root/etc/passwd" "$root/etc/group"
+ln -s usr/bin "$root/bin"
+ln -s usr/sbin "$root/sbin"
+ln -s usr/lib "$root/lib"
+ln -s usr/lib64 "$root/lib64"
+ln -s work "$root/tmp"
+mount --bind /usr "$root/usr"
+mount -o remount,bind,ro,nosuid,nodev "$root/usr"
+# Debian's registry, font configuration and bundled extensions live outside
+# /usr. Mount only those data directories, never the distro's whole /etc.
+# umask 077 would otherwise keep the worker from traversing the mount parents.
+mkdir -p "$root/var/lib" "$root/var/spool"
+chmod 711 "$root/var" "$root/var/lib" "$root/var/spool"
+for data in /etc/fonts /etc/libreoffice /var/lib/libreoffice /var/spool/libreoffice; do
+    mkdir -p "$root$data"
+    mount --bind "$data" "$root$data"
+    mount -o remount,bind,ro,nosuid,nodev,noexec "$root$data"
+done
+cp /etc/ld.so.cache "$root/etc/ld.so.cache"
+mount -t proc -o ro,nosuid,nodev,noexec proc "$root/proc"
+for device in null zero urandom random; do
+    touch "$root/dev/$device"
+    mount --bind "/dev/$device" "$root/dev/$device"
+done
+chown 65534:65534 "$root/work"
+chmod 700 "$root/work"
+
+# The PID namespace ensures all grandchildren die when this launcher exits.
+# Files, including disposable LibreOffice profiles, exist only on its tmpfs.
+exec chroot "$root" /usr/bin/setpriv --reuid 65534 --regid 65534 --clear-groups \
+    --no-new-privs --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+    /usr/bin/prlimit --as=4294967296:4294967296 --nproc=40:40 --cpu=20:22 \
+    --nofile=128:128 --fsize=33554432:33554432 --core=0:0 \
+    /usr/bin/env HOME=/work TMPDIR=/work LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
+    MALLOC_ARENA_MAX=2 OMP_NUM_THREADS=1 SAL_USE_VCLPLUGIN=svp \
+    /usr/local/lib/ledger-preview/venv/bin/python /usr/local/lib/ledger-preview/render.py
