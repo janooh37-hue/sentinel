@@ -993,6 +993,7 @@ export interface ScanInboxCount {
 export type NotificationCounts = components['schemas']['NotificationCounts']
 export type DecisionNotice = components['schemas']['DecisionNotice']
 export type DecisionNoticesResponse = components['schemas']['DecisionNoticesResponse']
+export type PostNotices = components['schemas']['PostNotices']
 
 // Phase 05 — Books
 // ``attachment_paths`` (Task 1 / migration 0023) is not yet in api.types.ts;
@@ -1277,6 +1278,23 @@ const ARABIC_LETTER = /(?=\p{L})\p{Script=Arabic}/u
 /** Refusals whose code says more than "no permission": translated text that
  * replaces the server detail, so they stay specific in both languages. */
 const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
+  DRAFT_CHANGED: 'ledger.post.errors.DRAFT_CHANGED',
+  DRAFT_NOT_FOUND: 'ledger.post.errors.DRAFT_NOT_FOUND',
+  POST_RECIPIENT: 'ledger.post.errors.POST_RECIPIENT',
+  POST_REPLY_ALL: 'ledger.post.errors.POST_REPLY_ALL',
+  LEDGER_RECALL_IN_REVIEW: 'ledger.desk.recallPath',
+  POST_AUDIENCE_CHANGED: 'ledger.post.errors.POST_AUDIENCE_CHANGED',
+  POST_SOURCE: 'ledger.post.errors.POST_SOURCE',
+  POST_PERMIT_INVALID: 'ledger.post.errors.POST_PERMIT_INVALID',
+  POST_LINK_CHANGED: 'ledger.post.errors.POST_LINK_CHANGED',
+  POST_LINK_NOT_FOUND: 'ledger.post.errors.POST_LINK_NOT_FOUND',
+  POST_NOT_FOUND: 'ledger.post.errors.POST_NOT_FOUND',
+  POST_FILE_NOT_FOUND: 'ledger.post.errors.POST_FILE_NOT_FOUND',
+  POST_FILE_TYPE: 'ledger.post.errors.POST_FILE_TYPE',
+  POST_FILE_SIZE: 'ledger.post.errors.POST_FILE_SIZE',
+  POST_FILE_LIMIT: 'ledger.post.errors.POST_FILE_LIMIT',
+  POST_EMPTY: 'ledger.post.compose.contentRequired',
+  POST_SUBJECT: 'ledger.post.compose.subjectRequired',
   ACCOUNT_PENDING: 'auth.errPending',
   ACCOUNT_REJECTED: 'auth.errRejected',
   ACCOUNT_DISABLED: 'auth.errDisabled',
@@ -1437,7 +1455,7 @@ function requireEtag(etag: string): string {
 }
 
 
-async function multipart<T>(path: string, form: FormData, method = 'POST', signal?: AbortSignal): Promise<T> {
+export async function multipart<T>(path: string, form: FormData, method = 'POST', signal?: AbortSignal): Promise<T> {
   return unwrap<T>(
     await fetch(`${BASE}${path}`, { method, body: form, credentials: 'same-origin', signal }),
   )
@@ -3727,6 +3745,10 @@ export const api = {
     request<DecisionNoticesResponse>('GET', `/notifications/decisions${qs({ after })}`),
   markDecisionsSeen: () =>
     request<void>('POST', '/notifications/decisions/seen'),
+  getBookPostNotices: (afterId?: number) =>
+    request<PostNotices>('GET', `/book-post/notices${qs({ after_id: afterId })}`),
+  markBookPostNoticesSeen: (ids: number[]) =>
+    request<void>('POST', '/book-post/notices/seen', { ids }),
 
   // --- web push (Phase 5 LAN) ---
   getVapidPublicKey: (signal?: AbortSignal) => request<{ public_key: string }>('GET', '/push/vapid-public-key', undefined, signal),

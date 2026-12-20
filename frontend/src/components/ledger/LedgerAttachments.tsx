@@ -38,7 +38,8 @@ export function LedgerAttachments({
     index: number
     filename: string
   } | null>(null)
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null)
+  const [preview, setPreview] = useState<{ entryId: number; scope: typeof scope; index: number } | null>(null)
+  const openHere = preview?.entryId === entryId && preview.scope === scope
 
   if (attachments.length === 0) return null
 
@@ -105,11 +106,10 @@ export function LedgerAttachments({
                 key={`${att.name}-${idx}`}
                 className="group flex items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2.5 transition hover:border-border-strong hover:bg-surface-tinted motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-sm"
               >
-                {/* Click the file to preview it in-app (images/PDF/Excel
-                 * render; other types show a can't-preview note). */}
+                {/* Opening the attachment is separate from downloading it. */}
                 <button
                   type="button"
-                  onClick={() => setPreviewIndex(idx)}
+                  onClick={() => setPreview({ entryId, scope, index: idx })}
                   className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title={t('ledger.attachments.preview', { defaultValue: 'Preview' })}
                   aria-label={`${t('ledger.attachments.preview', { defaultValue: 'Preview' })}: ${att.name}`}
@@ -119,7 +119,7 @@ export function LedgerAttachments({
                 <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                   <button
                     type="button"
-                    onClick={() => setPreviewIndex(idx)}
+                    onClick={() => setPreview({ entryId, scope, index: idx })}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-foreground"
                     aria-label={t('ledger.attachments.preview', {
                       defaultValue: 'Preview',
@@ -187,7 +187,7 @@ export function LedgerAttachments({
                 {/* Filename + size */}
                 <button
                   type="button"
-                  onClick={() => setPreviewIndex(idx)}
+                  onClick={() => setPreview({ entryId, scope, index: idx })}
                   className="min-w-0 flex-1 text-start"
                   aria-label={`${t('ledger.attachments.preview', { defaultValue: 'Preview' })}: ${att.name}`}
                 >
@@ -234,13 +234,14 @@ export function LedgerAttachments({
         />
       )}
 
-      {previewIndex !== null && (
+      {openHere && (
         <AttachmentPreviewDialog
           entryId={entryId}
           scope={scope}
           attachments={attachments}
-          startIndex={previewIndex}
-          onClose={() => setPreviewIndex(null)}
+          startIndex={preview.index}
+          request={preview}
+          onClose={() => setPreview(null)}
         />
       )}
     </>

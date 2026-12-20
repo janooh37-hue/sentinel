@@ -29,13 +29,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useBlocker } from 'react-router-dom'
 import { toast } from '@/lib/toast'
-import { ArrowLeft, Check, ExternalLink, Loader2, Paperclip, Plus, Send, X } from 'lucide-react'
+import { ArrowLeft, Check, Eye, Loader2, Paperclip, Plus, Send, X } from 'lucide-react'
 
-import { api, ApiError, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage, request } from '@/lib/api'
 import type { EmployeeLookupItem, LedgerEntryRead } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { base64PdfToFile, desiredRefPdfDocIds, mergeFiles } from '@/lib/refPdfAttachments'
-import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useIdentity } from '@/lib/useIdentity'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -47,6 +46,8 @@ import { Input } from '@/components/ui/input'
 import { RecipientChipsInput } from '@/components/ledger/RecipientChipsInput'
 import { RecipientListsMenu } from '@/components/ledger/RecipientListsMenu'
 import { ReferencePicker, type ComposeReference } from '@/components/ledger/ReferencePicker'
+import { UnifiedPreview, type PreviewFile } from '@/components/ledger/UnifiedPreview'
+import { previewKind } from '@/components/ledger/previewFormats'
 import { RichEditor } from '@/components/ui/rich-editor'
 import {
   AlertDialog,
@@ -75,10 +76,6 @@ export type HandoffMode = 'draft' | 'mailto'
 const MAX_ATTACHMENTS_BYTES = 20 * 1024 * 1024
 
 const SIGNATURE_MARKER = '<!-- gssg-signature -->'
-
-/** How long an opened attachment's object URL stays valid for its new tab. */
-const PREVIEW_URL_TTL_MS = 60_000
-
 
 const EMAIL_LIKE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -190,26 +187,6 @@ function tagToMessageId(tags: string[]): string | null {
   return tag ? `<${tag.slice('msgid:'.length)}>` : null
 }
 
-/** Types a browser renders without running scripts. SVG and HTML are
- *  deliberately absent: a blob URL shares the app's origin, so an attached
- *  page could read storage and call the API as the operator. */
-const PREVIEWABLE_TYPES: Record<string, true> = {
-  'application/pdf': true,
-  'image/png': true,
-  'image/jpeg': true,
-  'image/gif': true,
-  'image/webp': true,
-}
-
-/** Let the operator check an attachment before handoff: passive types open in
- *  a new tab; anything else is downloaded, never rendered in the app's origin. */
-function openFile(file: File): void {
-  saveOrShareBlob(file, file.name, {
-    openInTab: Object.hasOwn(PREVIEWABLE_TYPES, file.type),
-    revokeAfterMs: PREVIEW_URL_TTL_MS,
-  })
-}
-
 // ─── component ───────────────────────────────────────────────────────────────
 
 export function OutlookComposePage({
@@ -278,6 +255,7 @@ export function OutlookComposePage({
   } = methods
 
   const [files, setFiles] = useState<File[]>([])
+  const [previewFile, setPreviewFile] = useState<File | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [useSignature, setUseSignature] = useState(true)
   const [showCc, setShowCc] = useState<boolean>(initial.cc.length > 0)
@@ -642,6 +620,27 @@ export function OutlookComposePage({
         : null
 
   const totalBytes = allFiles.reduce((sum, file) => sum + file.size, 0)
+  const hasUnstoredAttachment = allFiles.some((file) => !previewKind(file.name))
+  const manualIndex = previewFile ? files.indexOf(previewFile) : -1
+  const referenceIndex = previewFile && manualIndex < 0 ? refPdfList.indexOf(previewFile) : -1
+  const previewIndex = referenceIndex < 0 ? manualIndex : files.length + referenceIndex
+  const previewFiles: PreviewFile[] | null = previewIndex < 0 ? null : [
+    ...files.map((file) => ({
+      id: JSON.stringify(['draft', file.name, file.size, file.lastModified]),
+      name: file.name,
+      size: file.size,
+      load: async () => file,
+    })),
+    ...Array.from(refPdfFiles, ([documentId, file]) => ({
+      id: `reference:${documentId}`,
+      name: file.name,
+      size: file.size,
+      // Preview the exact PDF this draft will send. Recheck the same document
+      // gate before exposing the already captured attachment for that reference.
+      load: async () => file,
+      checkAccess: (signal: AbortSignal) => request<void>('GET', `/documents/${documentId}`, undefined, signal),
+    })),
+  ]
 
   return (
     <section
@@ -649,7 +648,7 @@ export function OutlookComposePage({
       aria-labelledby="ledger-compose-title"
       className="flex h-full min-h-0 flex-1 flex-col bg-background"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented && !discardOpen && blocker.state !== 'blocked' && !refPickerOpen) handleClose()
+        if (e.key === 'Escape' && !e.defaultPrevented && !discardOpen && blocker.state !== 'blocked' && !refPickerOpen && !previewFiles) handleClose()
       }}
     >
       <FormProvider {...methods}>
@@ -973,12 +972,18 @@ export function OutlookComposePage({
                         </span>
                       )}
                     </h3>
+                    {hasUnstoredAttachment && (
+                      <p role="status" className="rounded-md bg-warning-soft px-2.5 py-2 text-sm text-warning">
+                        {t('ledger.viewer.emailNotStored')}
+                      </p>
+                    )}
                     {allFiles.length > 0 && (
                       <ul className="flex flex-col gap-1.5">
                         {files.map((f, i) => (
                           <AttachmentRow
                             key={`${f.name}-${f.size}-${i}`}
                             file={f}
+                            onOpen={() => setPreviewFile(f)}
                             openLabel={t('compose.openAttachment', { name: f.name })}
                             removeLabel={t('compose.removeAttachment', { name: f.name })}
                             onRemove={() => setFiles(files.filter((_, x) => x !== i))}
@@ -988,6 +993,7 @@ export function OutlookComposePage({
                           <AttachmentRow
                             key={`refpdf-${f.name}`}
                             file={f}
+                            onOpen={() => setPreviewFile(f)}
                             openLabel={t('compose.openAttachment', { name: f.name })}
                             badge={refLabel}
                           />
@@ -1043,6 +1049,10 @@ export function OutlookComposePage({
           </div>
         </form>
       </FormProvider>
+
+      {previewFiles && effectiveMode === 'draft' && (
+        <UnifiedPreview files={previewFiles} startIndex={previewIndex} onClose={() => setPreviewFile(null)} />
+      )}
 
       <AlertDialog open={discardOpen || blocker.state === 'blocked'} onOpenChange={(open) => { if (!open) keepEditing() }}>
         <AlertDialogContent>
@@ -1140,12 +1150,14 @@ function ModeOption({
  *  reference PDFs follow their reference chip instead and carry its badge. */
 function AttachmentRow({
   file,
+  onOpen,
   openLabel,
   removeLabel,
   onRemove,
   badge,
 }: {
   file: File
+  onOpen: () => void
   openLabel: string
   removeLabel?: string
   onRemove?: () => void
@@ -1155,12 +1167,12 @@ function AttachmentRow({
     <li className="flex items-center gap-2 rounded-lg bg-surface-tinted px-2.5 py-2 text-sm">
       <button
         type="button"
-        onClick={() => openFile(file)}
+        onClick={onOpen}
         aria-label={openLabel}
         title={openLabel}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded text-start hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded text-start hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       >
-        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden />
+        <Eye className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden />
         <span className="min-w-0 flex-1 truncate" dir="auto">
           {file.name}
         </span>

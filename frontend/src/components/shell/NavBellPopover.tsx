@@ -17,7 +17,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, CalendarClock, Check, ClipboardCheck, FileInput, Flag, Inbox, MessageSquare, MessageSquareDot, Paperclip, Printer, ScanLine, ShieldCheck, Stamp, Undo2, X } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
-import { notificationCountsOptions } from '@/hooks/useNotificationStream'
+import { bookPostNoticesKey, notificationCountsOptions } from '@/hooks/useNotificationStream'
 import { api, apiErrorMessage, type ApprovalSummaryResponse, type InmateAwaitingMonth, type NotificationCounts } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { FEEDBACK_MANAGE_CAP, FEEDBACK_MINE_KEY } from '@/lib/feedback'
@@ -70,9 +70,9 @@ function shortDateLabel(iso: string, locale: string): string {
       d.getMonth() === now.getMonth() &&
       d.getDate() === now.getDate()
     ) {
-      return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+      return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', numberingSystem: 'latn' })
     }
-    return d.toLocaleDateString(locale, { day: '2-digit', month: 'short' })
+    return d.toLocaleDateString(locale, { day: '2-digit', month: 'short', numberingSystem: 'latn' })
   } catch {
     return iso.slice(0, 10)
   }
@@ -199,7 +199,10 @@ function useDefaultBellSignals(): BellSignals {
   }
 }
 
-const selectDecisionCount = (counts: NotificationCounts): number => counts.decisions
+const selectBellCounts = (counts: NotificationCounts) => ({
+  decisions: counts.decisions,
+  bookPost: counts.book_post ?? 0,
+})
 
 function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSignals }): React.JSX.Element {
   const place = headerPopoverStyle(phone)
@@ -227,7 +230,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const countsQuery = useQuery({
     ...notificationCountsOptions,
     enabled: false, // Observe the shell's SSE/poll cache without starting a request.
-    select: selectDecisionCount,
+    select: selectBellCounts,
   })
   const feedbackReady = decisionsOnly
     ? qc.getQueryData(FEEDBACK_MINE_KEY) !== undefined
@@ -256,7 +259,14 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const decisionTotal = decisionsQuery.data?.total ?? 0
   const decisionBadgeCount = after || decisionsOnly || decisionsQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
     ? decisionTotal
-    : countsQuery.data ?? decisionTotal
+    : countsQuery.data?.decisions ?? decisionTotal
+  const postAfterId = cleared?.postAfterId
+  const postNoticesQuery = useQuery({
+    queryKey: [...bookPostNoticesKey, postAfterId],
+    queryFn: () => api.getBookPostNotices(postAfterId),
+    enabled: canViewBooks && (open || postAfterId !== undefined),
+    refetchInterval: 15_000,
+  })
   const afterId = cleared?.mailAfterId
   // Keep the lock-screen digest's shared inbox count live, never filtered.
   const inboxCount = useLedgerUnreadCount(canViewLedger)
@@ -265,6 +275,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feeds = open ? [
     ...(signals?.feeds ?? []),
     ...(canViewLedger ? [recentQuery, unreadCount] : []),
+    ...(canViewBooks ? [postNoticesQuery] : []),
     allDecisions,
     ...(after ? [arrivals] : []),
   ] : []
@@ -281,6 +292,12 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feedbackMine = visible('mine', mine)
   const awaitingApproval = visible('approvals', signals?.awaitingApproval)
   const moreDecisions = Math.max(0, decisionTotal - decisions.length)
+  const postNotices = canViewBooks ? postNoticesQuery.data?.items ?? [] : []
+  const postTotal = canViewBooks ? postNoticesQuery.data?.total ?? 0 : 0
+  const postBadgeCount = !canViewBooks || postAfterId !== undefined || postNoticesQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
+    ? postTotal
+    : countsQuery.data?.bookPost ?? postTotal
+  const morePostNotices = Math.max(0, postTotal - postNotices.length)
 
   const openDecision = (item: (typeof decisions)[number]): void => {
     setOpen(false)
@@ -297,9 +314,21 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
       .catch((err: unknown) => toast.error(apiErrorMessage(err)))
   }
 
+  const openPostNotice = (id: number, url: string): void => {
+    setOpen(false)
+    navigate(url)
+    api.markBookPostNoticesSeen([id])
+      .then(() => {
+        void qc.invalidateQueries({ queryKey: bookPostNoticesKey })
+        void qc.invalidateQueries({ queryKey: notificationCountsOptions.queryKey })
+      })
+      .catch((err: unknown) => toast.error(apiErrorMessage(err)))
+  }
+
   const markAllMutation = useMutation({
     mutationFn: () => Promise.all([
       ...(canViewLedger ? [api.markAllLedgerRead()] : []),
+      ...(canViewBooks ? [api.markBookPostNoticesSeen([])] : []),
       api.markDecisionsSeen(),
     ]),
     onSuccess: () => {
@@ -307,6 +336,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
         void qc.invalidateQueries({ queryKey: ['ledger'] })
         void qc.invalidateQueries({ queryKey: ledgerUnreadCountKey })
       }
+      if (canViewBooks) void qc.invalidateQueries({ queryKey: bookPostNoticesKey })
       void qc.invalidateQueries({ queryKey: ['notifications', 'decisions'] })
       if (!decisionsOnly) void qc.invalidateQueries({ queryKey: notificationCountsOptions.queryKey })
       void qc.invalidateQueries({ queryKey: ['books', 'approval-log'] })
@@ -347,8 +377,9 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const moreCount = Math.max(0, previewUnread - items.length)
   const reminders = pendingRequests + expiryUrgent + awaitingReturn + scanInbox + awaitingApproval +
     followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine
-  const hasNothing = previewUnread + decisionTotal + reminders === 0
+  const hasNothing = previewUnread + decisionTotal + postTotal + reminders === 0
   const hasHidden = cleared && (
+    (canViewBooks && postNoticesQuery.data?.has_earlier) ||
     rawUnread > previewUnread || (after && (allDecisions.data?.total ?? 0) > decisionTotal) ||
     mine > feedbackMine ||
     (signals && (
@@ -361,7 +392,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   return (
     <div ref={rootRef} className={place.root}>
       <NavBell
-        count={totalUnread + decisionBadgeCount + reminders}
+        count={totalUnread + decisionBadgeCount + postBadgeCount + reminders}
         onClick={() => setOpen((v) => !v)}
         expanded={open}
         className={phone ? 'text-foreground' : undefined}
@@ -382,7 +413,8 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
               {t('appBar.notifications', { defaultValue: 'Notifications' })}
             </h3>
             <div className="flex flex-wrap items-center gap-x-3">
-              {!decisionsQuery.isError && !(canViewLedger && recentQuery.isError) && (previewUnread > 0 || decisionTotal > 0) && (
+              {!decisionsQuery.isError && !(canViewLedger && recentQuery.isError) &&
+                !(canViewBooks && postNoticesQuery.isError) && (previewUnread > 0 || decisionTotal > 0 || postTotal > 0) && (
                 <button
                   type="button"
                   onClick={() => markAllMutation.mutate()}
@@ -399,7 +431,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                   className="text-xs font-semibold text-primary hover:underline disabled:opacity-60 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
                   onClick={() => {
                     panelRef.current?.focus({ preventScroll: true })
-                    clear(mail?.items[0]?.id, decisions[0]?.decided_at)
+                    clear(mail?.items[0]?.id, decisions[0]?.decided_at, postNotices[0]?.id)
                   }}
                 >
                   {t('appBar.clearAll')}
@@ -817,6 +849,33 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
             // capped to the viewport turns the lower rows and the footer link into a two-stage drag. A mouse on
             // the TopNav keeps the capped list.
             <ul className={place.list}>
+              {postNotices.map((notice) => (
+                <li key={`post:${notice.id}`} className="border-b border-hairline">
+                  <button
+                    type="button"
+                    onClick={() => openPostNotice(notice.id, notice.url)}
+                    className="flex w-full items-center gap-3 px-4 py-3 @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-[44px]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                      <FileInput className="h-4 w-4" strokeWidth={1.8} aria-hidden />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="text-[0.9em] font-semibold text-foreground [overflow-wrap:anywhere]">
+                        {t(`ledger.post.notices.${notice.kind}`)}
+                      </span>
+                      <time dateTime={notice.created_at} className="font-mono text-[0.7em] text-muted-foreground">
+                        {shortDateLabel(notice.created_at, i18n.language)}
+                      </time>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180" strokeWidth={1.8} aria-hidden />
+                  </button>
+                </li>
+              ))}
+              {morePostNotices > 0 && (
+                <li className="border-b border-hairline px-4 py-2 text-[0.72em] text-muted-foreground">
+                  {t('appBar.moreUnread', { count: morePostNotices })}
+                </li>
+              )}
               {items.map((item) => {
                 const displayName =
                   item.counterparty_name?.trim() ||

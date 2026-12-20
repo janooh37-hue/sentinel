@@ -356,46 +356,40 @@ describe('reference picker and thread', () => {
   })
 })
 
-describe('send with references', () => {
-  it('initializes reply defaults on opening, defaults references on, sends opt-out and reports skip reasons', async () => {
+describe('send with reference links', () => {
+  it('starts with reply defaults, lets the sender omit reference links, and reports skipped recipients', async () => {
     vi.mocked(toast.loading).mockReturnValueOnce('send-toast')
     vi.mocked(api.getBookThread).mockResolvedValue([REFERENCE])
     vi.spyOn(api, 'listRecipientCandidates').mockResolvedValue([
       { id: 12, name: 'Recipient', name_ar: 'المستلم', role: 'operator', has_secret_clearance: false },
     ])
     const send = vi.spyOn(api, 'sendBook').mockResolvedValue({
-      sent: [], skipped: [], references: [{ book_id: 8, ref_number: 'REF-8', sent_user_ids: [12], skipped: [
-        { user_id: 12, reason: 'not_cleared' }, { user_id: 12, reason: 'personal' },
-      ] }],
+      sent: [], skipped: [{ user_id: 12, reason: 'already_recipient' }], references: [],
     })
     const { view } = mount(<SendRecordDialog book={BOOK} open onOpenChange={vi.fn()} />)
     expect(await screen.findByRole('checkbox', { name: 'Recipient' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'For reply' })).toBeChecked()
-    const references = await screen.findByRole('checkbox', { name: 'Also send referenced records (1)' })
+    const references = screen.getByRole('checkbox', { name: /reference links/i })
     expect(references).toBeChecked()
     await userEvent.click(references)
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(send).toHaveBeenCalledWith(7, {
       user_ids: [12], purpose: 'reply', note: null, make_directed: false, include_references: false,
     }))
-    expect(toast.loading).toHaveBeenCalledWith('Sending record…')
-    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Nothing new was sent', {
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith(expect.any(String), {
       id: 'send-toast',
       reference: BOOK.ref_number,
-      description: expect.stringContaining('Reference deliveries: 1 sent, 2 skipped.'),
+      description: expect.stringContaining('Recipient'),
     }))
-    const description = vi.mocked(toast.info).mock.calls[0]?.[1]?.description
-    expect(description).toEqual(expect.stringContaining('does not have Secret clearance'))
-    expect(description).toEqual(expect.stringContaining('Personal records cannot be sent'))
     view.rerender(<SendRecordDialog book={BOOK} open={false} onOpenChange={vi.fn()} />)
     vi.mocked(api.getBookThread).mockResolvedValue([])
     view.rerender(<SendRecordDialog book={{ ...BOOK, id: 9 }} open onOpenChange={vi.fn()} />)
     expect(await screen.findByRole('radio', { name: 'For information' })).toBeChecked()
     expect(await screen.findByRole('checkbox', { name: 'Recipient' })).not.toBeChecked()
-    expect(screen.queryByRole('checkbox', { name: /Also send referenced records/ })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /reference links/i })).toBeNull()
   })
 
-  it('includes live references by default without inventing reply defaults for ordinary references', async () => {
+  it('includes reference links by default without preselecting a reply for ordinary references', async () => {
     vi.mocked(api.getBookThread).mockResolvedValue([{ ...REFERENCE, kind: 'reference', addressee_user_id: null }])
     vi.spyOn(api, 'listRecipientCandidates').mockResolvedValue([
       { id: 12, name: 'Recipient', role: 'operator', has_secret_clearance: false },
