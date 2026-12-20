@@ -19,6 +19,7 @@ frontend/.vite/
 # Stray root-level npm/pnpm installs (the project's only package.json lives
 # in frontend/; a root one is always an accidental `npm install` here)
 /node_modules/
+.pnpm-store/
 /package.json
 /package-lock.json
 /pnpm-lock.yaml

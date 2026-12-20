@@ -1,68 +1,18 @@
-# GSSG Manager
+# GSSG Manager · Sentinel
 
-Local/LAN HR and document console: FastAPI (Python 3.12) backend, React/Vite/TypeScript frontend (built into the backend and served same-origin), SQLite, and Microsoft Word COM.
+FastAPI (Python 3.12) → SQLite and Word COM. React/Vite builds into the backend for same-origin serving.
 
-## Hosts & git workflow
+## Work and release
 
-- **One branch per change (`dev-cycle` skill):** cut every feature worktree from a freshly fetched `origin/main` (`git fetch origin && git worktree add -b <branch> .worktrees/<name> origin/main`) so migration and ADR numbers never collide with a lagging local `main`. Commit all edits on the feature branch; treat `dev` as a script-managed preview only.
-- **Production (`GSSGIT`):** the main checkout is live production. Use a Git worktree for feature work, and ship only changes merged to `origin/main` (`deploy` skill) so `mng update` never overwrites them.
-- **Heavy work (`dtop-writers` skill):** run parallel agents and full test suites on `dtop` (Linux), not on the laptop `GSSGLT`, which OOMs on combined frontend checks and takes ~25 min for full backend pytest.
-- **Dev channel (`GSSGLT`):** read `docs/adr/0004-dev-channel-on-laptop-with-production-snapshot.md` before changing dev-channel setup (scheduler disabled, no `.email_key`/`.vapid_key`, tailnet-only).
-- **Server migration:** read and follow `SERVER-MIGRATION.md` before starting any service, scheduler, sender, or connector against a copied production DB.
-- **Remote Codex transports:** reach remotely only through Codex Remote Control's authenticated relay or SSH/VPN.
-- **Working tree hygiene:** revert accidental Word resaves of `backend/templates/*.docx` before committing (commit only intentional template edits); keep `data/`, local PII, and generated static assets untracked.
+- Follow `.agents/skills/dev-cycle/SKILL.md` for feature branches from fresh `origin/main`, preflight, preview and separate PR/merge approvals. `dev` is script-managed. For parallel writers or heavy checks use `.agents/skills/dtop-writers/SKILL.md` on dtop, not the laptop. For outstanding work run `bash scripts/unshipped.sh` across both desktop clones.
+- Production is the GSSGIT main checkout. Deploy only on explicit request via `.agents/skills/deploy/SKILL.md` after merged-main CI. Before running services, schedulers, senders or connectors on a copied production database require `SERVER-MIGRATION.md`; stop if unavailable. Keep a single writer. For the isolated laptop preview read `docs/adr/0004-dev-channel-on-laptop-with-production-snapshot.md`.
+- Remote Codex access: authenticated Remote Control relay or SSH/VPN only. Keep data, PII, generated static assets and accidental Word resaves out of commits.
 
-## Commands & checks
+## Navigate and verify
 
-- **Python venv:** `venv/bin/` on Linux (`dtop`); `venv/Scripts/` on Windows (`GSSGIT`/`GSSGLT`, use forward slashes). Frontend uses `pnpm -C frontend`; Windows service operations use `scripts/mng.ps1`.
-- **Iteration & CI gotchas:** run the narrowest relevant test while iterating. `main` is not format-clean, so format only changed files (`ruff format <files>`). `mypy` is strict and `pytest` runs with `filterwarnings=error`. See `.github/workflows/checks.yml` for the PR gate list.
-
-## Architecture & invariants
-
-The full backend suite takes about 25 minutes on `GSSGLT`: run it once, in the background, with no timeout. Combined frontend checks can exhaust memory on this host.
-
-A green PR does not mean every test ran. `scripts/ci_scope.py` selects pytest, Vitest and Windows Pester jobs from the changed paths; unknown inputs and pushes to `main` run all three. When a test starts reading files from the other stack, update its routing and check the shared pytest list in `.github/workflows/checks.yml`. Static checks run on every PR. For an `api-contract` failure, inspect `backend-static` for the OpenAPI diff and `frontend-static` for the TypeScript diff; use the `sync-api-types` skill to regenerate locally.
-
-`mypy` checks against SQLAlchemy 2.1 typing, which is what CI installs: 2.1's `Select[A, B]` is variadic, while 2.0's `Select[tuple[A, B]]` is not, and no spelling fits both without losing row types. Production stays on 2.0.x, and `requirements.txt` allows both. A venv still on 2.0.x reports `Select` errors that CI does not; to type-check there, run `venv/Scripts/python.exe -m pip install "sqlalchemy>=2.1"` in that dev venv only, never on `GSSGIT`. Issue #360 tracks this gap between CI and production.
-
-`main` is protected by a ruleset (`.github/rulesets/main.json`). It refuses direct pushes, force-pushes and deletion, so every change reaches `main` through a PR, merged as a merge commit. A PR can merge only when `backend-static`, `frontend-static`, `backend-tests` (the job that rolls up the shards), `frontend-tests` and `api-contract` are green; when every review conversation is resolved (fix the finding or resolve the thread to dismiss it); and when it is up to date with `main` ("Update branch", or `git merge origin/main` and push). No approval is required. The repository admin can bypass these rules only through a PR, never by pushing to `main`: use it when a required check cannot report or in an emergency, and the bypass shows on the PR. `python scripts/apply_ruleset.py` creates or updates the ruleset by name and sets the merge options (update branch, auto-merge and delete-branch-on-merge on; merge commits only); roll it back with `gh api -X DELETE repos/janooh37-hue/sentinel/rulesets/<id>` (ids from `gh api repos/janooh37-hue/sentinel/rulesets`).
-
-Service operations:
-
-```powershell
-scripts/mng.ps1 status
-scripts/mng.ps1 deploy
-scripts/mng.ps1 update
-scripts/mng.ps1 logs
-```
-
-`update` ships `origin/main` only when its GitHub checks are green; `update -Force` skips that check with a warning, for a hotfix while CI or GitHub is down. Deploys stay manual (`docs/adr/0011-deploys-stay-manual-no-runner-on-production.md`).
-
-## Architecture
-
-- Backend request flow: `backend/app/main.py` -> `backend/app/api/v1/` -> `backend/app/services/` -> `backend/app/core/` and `backend/app/db/repos/`.
-- Generated API contract: FastAPI -> `backend/openapi.json` -> `frontend/src/lib/api.types.ts`. After route or Pydantic schema changes, use the `sync-api-types` skill and commit the generated TypeScript types.
-- Frontend server state uses React Query; forms use react-hook-form and Zod.
-- Record actions often have desktop and mobile surfaces. Update and verify both.
-- Permissions: a user without the capability never sees the feature; no disabled, read-only, or locked copies of things they cannot do. Read the `permissions` skill before adding a gated feature, a capability, or a role preset, or before changing record visibility.
-- DOCX rendering uses templates in `backend/templates/`; PDF conversion depends on Word COM running as the interactive `Admin` user.
-
-## Brand
-
-- Use the GSSG wordmark: `frontend/public/brand/gssg-wordmark.png` for light surfaces, `frontend/public/brand/gssg-wordmark-on-dark.png` for dark surfaces.
-- The globe emblem is retired (`docs/brand/retired/`). Use it only when the user says "use the old logo".
-
-## Required reviews
-
-Reviewer prompts live in `.codex/agents/<name>.toml` (outside Codex, pass `developer_instructions` plus the diff against `origin/main` to a read-only reviewer):
-
-- **UI strings, layouts, documents, or notifications** -> `i18n-rtl-reviewer` (Arabic and English are peers; `frontend/src/locales/{en,ar}.json`).
-- **SMS, WhatsApp, push, or notification copy** -> `notification-template-reviewer` (`backend/app/services/notify_format.py`, `backend/app/services/sms_templates.py`).
-- **Migrations or schema changes** -> `alembic-migration-reviewer`, the `new-migration` skill, and `backend/app/db/migrations/CLAUDE.md`.
-
-## Pointers
-
-- **Skills:** author in `.agents/skills/<name>/SKILL.md`. `.claude/skills/<name>/SKILL.md` is a generated pointer file holding only that skill's front matter; run `scripts/sync_claude_skills.py` after adding a skill or changing its front matter (CI checks `--check`). A body-only edit leaves the pointer files unchanged.
-- **Plans:** keep planning docs in `mockups/plan/`.
-- **Sentinel quality campaign:** read `mockups/plan/sentinel-quality-campaign.md` (or issue #203 if missing) before campaign work.
-- **Product & UI tokens:** read `PRODUCT.md` and `DESIGN.md` when present.
+- Backend: `backend/app/main.py` → `api/v1/` → `services/` → `core/` and `db/repos/`. Use `venv/bin/` on Linux or `venv/Scripts/` on Windows. Run focused `python -m pytest` and format changed files only. CI mypy uses SQLAlchemy 2.1; production stays on 2.0.x (#360).
+- Frontend: `pnpm -C frontend exec vitest run <test paths>`. For UI read `PRODUCT.md` and `DESIGN.md` when present. Use the light/dark GSSG wordmarks in `frontend/public/brand/`; the retired globe requires an explicit request.
+- Route/schema changes: `sync-api-types` regenerates `backend/openapi.json` and `frontend/src/lib/api.types.ts` together. Capability or visibility changes: `permissions`. Database changes: `new-migration` and `backend/app/db/migrations/CLAUDE.md`.
+- CI: `scripts/ci_scope.py` selects test jobs; update it and the shared pytest list in `.github/workflows/checks.yml` for new cross-stack dependencies. For contract failures inspect both static jobs.
+- Routing and editor changes: use the workflow cases in `CODING_STANDARDS.md` before submission. Reviewers use that file for standards and the required `.codex/agents/` specialist prompts.
+- Plans belong in `mockups/plan/`. For quality campaign work start at `mockups/plan/sentinel-quality-campaign.md` or issue #203. Author repo skills in `.agents/skills/`; after adding one or changing front matter run `python scripts/sync_claude_skills.py`. `.claude/skills/` contains generated pointers, not body copies.
