@@ -38,7 +38,7 @@ const BOOK: BookRead = {
 }
 
 const FOLDER: BookFolderRead = {
-  id: 3, name: 'Personnel', team: false, count: 2, can_manage: true,
+  id: 3, name: 'Personnel', team: false, count: 2, can_manage: true, retains_audience: false,
   created_by_name: 'Khalid', created_by_name_ar: 'خالد',
   everyone: false, shared_users: [], shared_departments: [],
 }

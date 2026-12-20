@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 from alembic import command
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
-from app.db.models import BookRecipient
-from app.services import notification_service
+from app.db.models import BookRecipient, PostDelivery, PostView
+from app.services import book_post_legacy, notification_service
 from tests.test_book_confidentiality import (
     API,
     ApiHarness,
@@ -58,14 +58,20 @@ def test_detail_peek_does_not_mark_recipient_read(confidentiality_api: ApiHarnes
 
 def test_done_marks_read_and_undo_preserves_first_read(confidentiality_api: ApiHarness) -> None:
     api = confidentiality_api
-    _send(api, "directed", ["B", "C"], purpose="action")
+    sent = _send(api, "directed", ["B", "C"], purpose="action")["sent"]
+    delivery = api.db.scalars(
+        select(PostDelivery).where(PostDelivery.legacy_id == sent[0]["id"])
+    ).one()
+    book_id = api.records["directed"].id
     api.as_user("B")
-    path = f"{API}/books/{api.records['directed'].id}/inbox/done"
+    path = f"{API}/books/{book_id}/inbox/done"
     done = api.client.post(path)
     assert done.status_code == 200, done.text
     state = done.json()
     assert state["done_at"] is not None
     assert state["read_at"] == state["done_at"]
+    assert delivery.done_at == datetime.fromisoformat(state["done_at"]).replace(tzinfo=None)
+    assert delivery.read_at is None
     summary = api.client.get(f"{API}/books/inbox/summary").json()
     assert summary["unread"] == 0
     assert summary["received"] == summary["by_purpose"]["action"] == 0
@@ -78,9 +84,21 @@ def test_done_marks_read_and_undo_preserves_first_read(confidentiality_api: ApiH
     assert undo.status_code == 200, undo.text
     assert undo.json()["done_at"] is None
     assert undo.json()["read_at"] == state["read_at"]
+    assert delivery.done_at is None
     redone = api.client.post(path)
     assert redone.status_code == 200, redone.text
     assert redone.json()["read_at"] == state["read_at"]
+    assert api.client.get(f"{API}/books/{book_id}").status_code == 200
+    assert api.db.scalar(select(PostView).where(PostView.delivery_id == delivery.id)) is None
+    book_post_legacy.open_source(api.db, api.actor, book_id)
+    book_post_legacy.open_source(api.db, api.actor, book_id)
+    api.db.commit()
+    views = api.db.scalars(
+        select(PostView).where(PostView.delivery_id == delivery.id).order_by(PostView.id)
+    ).all()
+    # Opening the Record audits both document views, not a correspondence receipt.
+    assert [view.book_id for view in views] == [book_id, book_id]
+    assert delivery.read_at is None
     api.as_user("A")
     recipients = api.client.get(f"{API}/books/{api.records['directed'].id}/recipients").json()
     own = next(row for row in recipients if row["user_id"] == api.users["B"].id)

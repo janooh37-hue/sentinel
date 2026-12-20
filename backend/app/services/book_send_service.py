@@ -17,39 +17,43 @@ from typing import Literal, NamedTuple
 
 from sqlalchemy import Select, event, func, select
 from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy.sql.elements import ColumnElement
 
-from app.api.errors import AppError, NotFoundError
+from app.api.errors import AppError, ConflictError, NotFoundError
 from app.core.roles import ADMIN_ROLE, MANAGER_ROLE
 from app.core.scoped_roles import SCOPED_ROLES, is_scoped_role
+from app.db.ld_tasks import LedgerRecordPreference
 from app.db.models import (
     AuditLog,
     Book,
     BookEditSession,
-    BookLink,
     BookRecipient,
     Document,
     Employee,
     User,
 )
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.book import (
     BookInboxRead,
     BookRecipientRead,
-    BookReferenceSendResult,
-    BookReferenceSkipped,
+    BookSendResponse,
     BookSendSkipped,
     InboxPurposeCounts,
     InboxSummaryRead,
     SendPurpose,
 )
+from app.schemas.book_post import PostPermit
 from app.services import (
     artifact_service,
     book_link_service,
+    book_post_legacy,
     book_service,
     document_service,
     included_papers_service,
     perm_service,
     word_book_service,
 )
+from app.services.ld_tasks_visibility import record_read_at_expr
 
 log = logging.getLogger(__name__)
 
@@ -316,6 +320,9 @@ def recipient_candidates(db: Session, user: User, level: str | None) -> list[Dir
 
 
 def _recipient_reads(db: Session, user: User, rows: list[BookRecipient]) -> list[BookRecipientRead]:
+    from app.services.ld_record_route import reviewed_ids
+
+    reviewed = reviewed_ids(db, rows)
     names = book_service.resolve_names_by_ids(
         db, {r.user_id for r in rows} | {r.sent_by_user_id for r in rows}
     )
@@ -342,6 +349,7 @@ def _recipient_reads(db: Session, user: User, rows: list[BookRecipient]) -> list
             archived_at=r.archived_at,
             revoked_at=r.revoked_at,
             can_recall=r.revoked_at is None
+            and r.id not in reviewed
             and (r.sent_by_user_id == user.id or _is_manager_or_admin(user)),
         )
         for r in rows
@@ -358,8 +366,14 @@ def send(
     note: str | None,
     make_directed: bool,
     include_references: bool = True,
-) -> tuple[list[BookRecipientRead], list[BookSendSkipped], list[BookReferenceSendResult]]:
-    """Send (or forward) ``book`` to users. Anyone with full access may send."""
+    review_permits: list[PostPermit] | None = None,
+) -> BookSendResponse:
+    """Send uncovered destinations now, or submit the entire batch to review."""
+    from app.services import ld_flow, ld_folders, ld_org, ld_record_route
+
+    # A concurrent recall must not detach this forward from its parent.
+    if begin_immediate_if_idle(db):
+        db.expire_all()
     if is_scoped_role(user):
         raise AppError("FORBIDDEN", "This role cannot send records.", http_status=403)
     book_service.require_full_book_access(db, user, book)
@@ -400,6 +414,9 @@ def send(
             if not perm_service.has_capability(db, found[uid], "books.secret")
         ]
         if uncleared:
+            for uid in uncleared:
+                ld_flow.restricted_attempt(db, user, uid, book, "blocked")
+            db.commit()
             raise AppError(
                 "RECIPIENT_NOT_CLEARED",
                 "Every recipient of a Secret record needs Secret clearance.",
@@ -420,9 +437,31 @@ def send(
         BookSendSkipped(user_id=uid, reason="already_recipient") for uid in targets if uid in active
     ]
     new_ids = [uid for uid in targets if uid not in active]
+    if not new_ids:
+        return BookSendResponse(sent=[], skipped=skipped)
 
-    if book.confidentiality == "personal" and new_ids:
+    covered = ld_org.requires_review(db, user, new_ids)
+    if not covered and review_permits is not None:
+        raise ConflictError("LEDGER_ROUTE_CHANGED", "Review requirements changed.")
+    if book.confidentiality == "personal":
         _change_level(db, user, book, "directed")
+    if covered:
+        ref = ld_record_route.submit(
+            db,
+            user,
+            book,
+            new_ids,
+            purpose,
+            note,
+            include_references=include_references,
+            review_permits=review_permits,
+        )
+        _audit(db, user, "book_routed", book, {"user_ids": new_ids, "ref": ref, "purpose": purpose})
+        db.commit()
+        return BookSendResponse(sent=[], skipped=skipped, review_ref=ref)
+    if book.confidentiality in ("secret", "directed"):
+        for uid in new_ids:
+            ld_flow.restricted_attempt(db, user, uid, book, "full")
     now = _now()
     rows = [
         BookRecipient(
@@ -436,82 +475,14 @@ def send(
         for uid in new_ids
     ]
     db.add_all(rows)
-    if rows:
-        _audit(db, user, "book_sent", book, {"user_ids": new_ids, "purpose": purpose})
+    book_post_legacy.mirror_send(db, user, book, rows, include_references=include_references)
+    db.flush()
+    ld_folders.apply_record(db, book)
+    _audit(db, user, "book_sent", book, {"user_ids": new_ids, "purpose": purpose})
     db.commit()
     _push_new(db, book, rows, user)
-    references = (
-        _send_references(db, user, book, wanted, purpose=purpose, note=note)
-        if include_references
-        else []
-    )
-    return _recipient_reads(db, user, rows), skipped, references
-
-
-def _send_references(
-    db: Session,
-    user: User,
-    book: Book,
-    user_ids: list[int],
-    *,
-    purpose: SendPurpose,
-    note: str | None,
-) -> list[BookReferenceSendResult]:
-    references = db.scalars(
-        select(Book)
-        .join(BookLink, BookLink.target_book_id == Book.id)
-        .where(BookLink.book_id == book.id, BookLink.attached.is_(True), Book.deleted_at.is_(None))
-        .order_by(Book.created_at, Book.id)
-    ).all()
-    results = []
-    for reference in references:
-        try:
-            book_service.require_full_book_access(db, user, reference)
-        except AppError:
-            continue
-        skipped: list[BookReferenceSkipped] = []
-        eligible = []
-        for uid in user_ids:
-            reason = None
-            if uid == user.id:
-                reason = "self"
-            elif reference.confidentiality == "personal":
-                reason = "personal"
-            elif reference.confidentiality == "secret" and not _secret_cleared(db, uid):
-                reason = "not_cleared"
-            elif book_service.is_active_recipient(db, uid, reference.id):
-                reason = "already_recipient"
-            if reason is None:
-                eligible.append(uid)
-            else:
-                skipped.append(BookReferenceSkipped(user_id=uid, reason=reason))
-        sent: list[BookRecipientRead] = []
-        if eligible:
-            sent, _, _ = send(
-                db,
-                user,
-                reference,
-                user_ids=eligible,
-                purpose=purpose,
-                note=note,
-                make_directed=False,
-                include_references=False,
-            )
-        results.append(
-            BookReferenceSendResult(
-                book_id=reference.id,
-                ref_number=reference.ref_number,
-                sent_user_ids=[row.user_id for row in sent],
-                skipped=skipped,
-            )
-        )
-    return results
-
-
-def _secret_cleared(db: Session, user_id: int) -> bool:
-    """A missing user is not cleared; ``send`` has already rejected unknown recipients."""
-    recipient = db.get(User, user_id)
-    return recipient is not None and perm_service.has_capability(db, recipient, "books.secret")
+    # Reference links live on the post and never generate legacy recipient rows.
+    return BookSendResponse(sent=_recipient_reads(db, user, rows), skipped=skipped)
 
 
 def _push_new(db: Session, book: Book, rows: list[BookRecipient], sender: User) -> None:
@@ -542,6 +513,8 @@ def _get_row(db: Session, book: Book, recipient_id: int) -> BookRecipient:
 
 def recall(db: Session, user: User, book: Book, recipient_id: int) -> None:
     """Sender, manager, or admin revokes one active send (history row stays)."""
+    if begin_immediate_if_idle(db):
+        db.expire_all()
     book_service.require_full_book_access(db, user, book)
     row = _get_row(db, book, recipient_id)
     if row.sent_by_user_id != user.id and not _is_manager_or_admin(user):
@@ -552,7 +525,10 @@ def recall(db: Session, user: User, book: Book, recipient_id: int) -> None:
         )
     if row.revoked_at is not None:
         return
-    row.revoked_at = _now()
+    from app.services.ld_record_route import require_recall_path
+
+    require_recall_path(db, row)
+    row.revoked_at = book_post_legacy.mirror_recall(db, user, row) or _now()
     row.revoked_by_user_id = user.id
     _audit(db, user, "book_send_recalled", book, {"recipient_id": row.id, "user_id": row.user_id})
     db.flush()
@@ -621,6 +597,9 @@ def my_inbox(db: Session, user_id: int, book_ids: list[int]) -> dict[int, BookIn
     names = book_service.resolve_names_by_ids(db, {r.sent_by_user_id for r in rows})
     names_ar = book_service.resolve_names_ar_by_ids(db, {r.sent_by_user_id for r in rows})
     titles = book_service.resolve_titles_by_ids(db, {r.sent_by_user_id for r in rows})
+    from app.services.ld_tasks import record_read_times
+
+    read_times = record_read_times(db, rows)
     return {
         r.book_id: BookInboxRead(
             id=r.id,
@@ -632,7 +611,7 @@ def my_inbox(db: Session, user_id: int, book_ids: list[int]) -> dict[int, BookIn
             sent_by_title=titles.get(r.sent_by_user_id, (None, None))[0],
             sent_by_title_ar=titles.get(r.sent_by_user_id, (None, None))[1],
             sent_at=r.created_at,
-            read_at=r.read_at,
+            read_at=read_times.get(r.id, r.read_at),
             done_at=r.done_at,
             archived_at=r.archived_at,
         )
@@ -649,6 +628,8 @@ def set_inbox_state(
     enabled: bool,
 ) -> BookInboxRead:
     """Change only the caller's active sends, without changing record access."""
+    from app.services.ld_tasks_visibility import set_record_archive
+
     book_service.require_full_book_access(db, user, book)
     rows = db.scalars(
         select(BookRecipient).where(
@@ -659,84 +640,115 @@ def set_inbox_state(
     ).all()
     if not rows:
         raise NotFoundError("RECIPIENT_NOT_FOUND", "Recipient not found")
-    now = _now()
     for row in rows:
-        setattr(row, field, now if enabled else None)
-        if field == "done_at" and enabled and row.read_at is None:
-            row.read_at = now
+        if field == "done_at":
+            mirrored_at = book_post_legacy.mirror_done(db, user, row, enabled)
+            row.done_at = (mirrored_at or _now()) if enabled else None
+            if enabled and row.read_at is None:
+                row.read_at = row.done_at
+        else:
+            set_record_archive(db, row, enabled)
     db.commit()
     return my_inbox(db, user.id, [book.id])[book.id]
 
 
 def mark_read(db: Session, user_id: int, book_id: int) -> datetime | None:
-    """Stamp first open on the caller's unread active rows; returns the stamp."""
-    rows = db.scalars(
-        select(BookRecipient).where(
+    """Clear personal reminders without inventing document views or replacing receipts."""
+    rows = db.execute(
+        select(BookRecipient, LedgerRecordPreference)
+        .outerjoin(LedgerRecordPreference, LedgerRecordPreference.recipient_id == BookRecipient.id)
+        .where(
             BookRecipient.book_id == book_id,
             BookRecipient.user_id == user_id,
             BookRecipient.revoked_at.is_(None),
-            BookRecipient.read_at.is_(None),
         )
+        .order_by(BookRecipient.created_at.desc(), BookRecipient.id.desc())
     ).all()
     if not rows:
         return None
-    now = _now()
-    for row in rows:
-        row.read_at = now
-    db.commit()
-    return now
+    now = None
+    changed = False
+    for row, pref in rows:
+        if row.read_at is None:
+            now = now or _now()
+            row.read_at = now
+            changed = True
+        if pref is not None and pref.read_overridden:
+            pref.read_overridden = False
+            pref.read_at = None
+            changed = True
+    first_read = rows[0][0].read_at
+    if changed:
+        db.commit()
+    return first_read
 
 
-def _received_stmt(db: Session, user: User) -> Select[BookRecipient, Book]:
+def _received_stmt(
+    user_id: int, visibility: ColumnElement[bool] | None
+) -> Select[BookRecipient, Book]:
     stmt = (
         select(BookRecipient, Book)
+        .select_from(BookRecipient)
         .join(Book, Book.id == BookRecipient.book_id)
         .where(
-            BookRecipient.user_id == user.id,
+            BookRecipient.user_id == user_id,
             BookRecipient.revoked_at.is_(None),
             BookRecipient.archived_at.is_(None),
             BookRecipient.done_at.is_(None),
             Book.deleted_at.is_(None),
         )
     )
-    visibility = book_service.user_visibility_clause(db, user)
     return stmt if visibility is None else stmt.where(visibility)
 
 
+def _unread_received_stmt(db: Session, user: User) -> Select[BookRecipient, Book]:
+    return _received_stmt(user.id, book_service.user_visibility_clause(db, user)).where(
+        record_read_at_expr().is_(None)
+    )
+
+
 def unread_received(db: Session, user: User) -> list[tuple[BookRecipient, Book]]:
-    """Unread, not-done incoming sends on visible records (push + bell)."""
-    stmt = _received_stmt(db, user).where(BookRecipient.read_at.is_(None))
-    return [(row, book) for row, book in db.execute(stmt.order_by(BookRecipient.id.desc()))]
+    """Unread, not-done incoming sends on visible records for push delivery."""
+    # A manual unread marker must not make an opened Record a new delivery.
+    stmt = (
+        _unread_received_stmt(db, user)
+        .where(BookRecipient.read_at.is_(None))
+        .order_by(BookRecipient.id.desc())
+    )
+    return [(row, book) for row, book in db.execute(stmt)]
+
+
+def unread_received_count(db: Session, user: User) -> int:
+    """Personal unread count, including reminders set with Mark unread."""
+    stmt = _unread_received_stmt(db, user).with_only_columns(func.count())
+    return db.execute(stmt).scalar_one()
 
 
 def inbox_summary(db: Session, user: User) -> InboxSummaryRead:
-    received = [row for row, _book in db.execute(_received_stmt(db, user))]
-    by_purpose = InboxPurposeCounts()
-    for row in received:
-        setattr(by_purpose, row.purpose, getattr(by_purpose, row.purpose) + 1)
-    sent_stmt = (
-        select(func.count(func.distinct(BookRecipient.book_id)))
-        .join(Book, Book.id == BookRecipient.book_id)
-        .where(
-            BookRecipient.sent_by_user_id == user.id,
-            BookRecipient.revoked_at.is_(None),
-            Book.deleted_at.is_(None),
-        )
-    )
     visibility = book_service.user_visibility_clause(db, user)
-    if visibility is not None:
-        sent_stmt = sent_stmt.where(visibility)
-    archived_stmt = (
-        select(func.count())
-        .select_from(Book)
-        .where(Book.deleted_at.is_(None), book_service.inbox_clause(user, "archived"))
+    groups = (
+        _received_stmt(user.id, visibility)
+        .with_only_columns(
+            BookRecipient.purpose,
+            func.count(),
+            func.count().filter(record_read_at_expr().is_(None)),
+        )
+        .group_by(BookRecipient.purpose)
     )
+    by_purpose = InboxPurposeCounts()
+    received = unread = 0
+    for purpose, count, unread_count in db.execute(groups):
+        setattr(by_purpose, purpose, count)
+        received += count
+        unread += unread_count
+
+    counts = select(func.count()).select_from(Book).where(Book.deleted_at.is_(None))
     if visibility is not None:
-        archived_stmt = archived_stmt.where(visibility)
+        counts = counts.where(visibility)
     return InboxSummaryRead(
-        unread=sum(row.read_at is None for row in received),
-        received=len(received),
-        sent=int(db.scalar(sent_stmt) or 0),
-        archived=int(db.scalar(archived_stmt) or 0),
+        unread=unread,
+        received=received,
+        sent=db.execute(counts.where(book_service.inbox_clause(user, "sent"))).scalar_one(),
+        archived=db.execute(counts.where(book_service.inbox_clause(user, "archived"))).scalar_one(),
         by_purpose=by_purpose,
     )

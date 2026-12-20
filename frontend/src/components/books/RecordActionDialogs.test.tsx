@@ -75,11 +75,11 @@ describe('FileInFolderDialog', () => {
   it('lists personal and team folders, uses the non-ellipsis title and toggles filing', async () => {
     vi.spyOn(api, 'listBookFolders').mockResolvedValue([
       {
-        id: 1, name: 'My Folder', team: false, count: 1, has_book: false, can_manage: true,
+        id: 1, name: 'My Folder', team: false, count: 1, has_book: false, can_manage: true, retains_audience: false,
         created_by_name: null, created_by_name_ar: null, everyone: false, shared_users: [], shared_departments: [],
       },
       {
-        id: 2, name: 'Team Folder', team: true, count: 2, has_book: true, can_manage: true,
+        id: 2, name: 'Team Folder', team: true, count: 2, has_book: true, can_manage: true, retains_audience: false,
         created_by_name: null, created_by_name_ar: null, everyone: true, shared_users: [], shared_departments: [],
       },
     ])

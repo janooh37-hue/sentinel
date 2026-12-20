@@ -1,4 +1,4 @@
-"""Reply, derivation, live references, confidentiality floors and reference sends."""
+"""Reply, derivation, live references, confidentiality floors and reference links on sends."""
 
 from __future__ import annotations
 
@@ -22,10 +22,13 @@ from app.db.models import (
     BookCategory,
     BookEditSession,
     BookLink,
+    BookPost,
     BookRecipient,
     BookVersion,
     Document,
     Employee,
+    PostBook,
+    PostDelivery,
     User,
     UserPermission,
 )
@@ -726,7 +729,7 @@ def test_thread_omits_soft_deleted_links_and_deleted_root_is_hidden(links_api: L
     _error(api.client.get(f"{API}/{target.id}/thread"), 404, "BOOK_NOT_FOUND")
 
 
-def test_send_references_skips_uncleared_personal_existing_and_self(links_api: LinkApi) -> None:
+def test_direct_send_includes_reference_links_without_granting_access(links_api: LinkApi) -> None:
     api = links_api
     main, reference = api.records["general"], api.records["secret"]
     # The original can become secret after a general record has referenced it.
@@ -749,34 +752,38 @@ def test_send_references_skips_uncleared_personal_existing_and_self(links_api: L
     )
     api.db.commit()
     user_ids = [api.users[name].id for name in ("receiver", "cleared", "creator")]
+    note = "نفس <الملاحظة>\nA & B"
     response = api.client.post(
         f"{API}/{main.id}/send",
-        json={"user_ids": user_ids, "purpose": "reply", "note": "نفس الملاحظة"},
+        json={"user_ids": user_ids, "purpose": "reply", "note": note},
     )
     assert response.status_code == 200, response.text
     result = response.json()
     assert {row["user_id"] for row in result["sent"]} == set(user_ids[:-1])
-    references = {item["book_id"]: item for item in result["references"]}
-    secret = references[reference.id]
-    assert secret["sent_user_ids"] == [api.users["cleared"].id]
-    assert secret["skipped"] == [
-        {"user_id": api.users["receiver"].id, "reason": "not_cleared"},
-        {"user_id": api.actor.id, "reason": "self"},
-    ]
-    personal = references[api.records["personal"].id]
-    assert personal["sent_user_ids"] == []
-    assert [skip["reason"] for skip in personal["skipped"]] == ["personal", "personal", "self"]
-    directed = references[api.records["directed"].id]
-    assert directed["sent_user_ids"] == [api.users["cleared"].id]
-    assert [skip["reason"] for skip in directed["skipped"]] == ["already_recipient", "self"]
-    for book_id in (reference.id, api.records["directed"].id):
-        sent = api.db.scalar(
-            select(BookRecipient).where(
-                BookRecipient.book_id == book_id,
-                BookRecipient.user_id == api.users["cleared"].id,
-            )
-        )
-        assert sent.purpose == "reply" and sent.note == "نفس الملاحظة"
+    assert result["references"] == []
+    post = api.db.scalars(select(BookPost)).one()
+    assert post.source_book_id == main.id
+    assert post.ref and post.ref.startswith("SND-")
+    assert (post.kind, post.parent_id, post.body_text) == ("new", None, note)
+    assert "&lt;الملاحظة&gt;" in post.body_html
+    assert {
+        (row.user_id, row.legacy_id)
+        for row in api.db.scalars(select(PostDelivery).where(PostDelivery.post_id == post.id))
+    } == {(row["user_id"], row["id"]) for row in result["sent"]}
+    assert {
+        (link.book_id, link.version_id)
+        for link in api.db.scalars(select(PostBook).where(PostBook.post_id == post.id))
+    } == {(book.id, book.versions[-1].id) for book in api.records.values()}
+    assert [
+        (row.book_id, row.user_id)
+        for row in api.db.scalars(select(BookRecipient).where(BookRecipient.book_id != main.id))
+    ] == [(api.records["directed"].id, api.users["receiver"].id)]
+    api.as_user("cleared")
+    for target in (api.records["personal"], api.records["directed"]):
+        _error(api.client.get(f"{API}/{target.id}"), 404, "BOOK_NOT_FOUND")
+    api.as_user("receiver")
+    _error(api.client.get(f"{API}/{reference.id}"), 404, "BOOK_NOT_FOUND")
+    assert api.client.get(f"{API}/{api.records['directed'].id}").status_code == 200
 
 
 def test_send_reference_opt_out_and_hidden_sender_references(links_api: LinkApi) -> None:
@@ -798,17 +805,25 @@ def test_send_reference_opt_out_and_hidden_sender_references(links_api: LinkApi)
         },
     )
     assert response.status_code == 200, response.text
-    assert response.json()["references"] == []
-    assert not api.db.scalars(select(BookRecipient).where(BookRecipient.book_id != main.id)).all()
     api.as_user("receiver")
     response = api.client.post(
         f"{API}/{main.id}/send", json={"user_ids": [api.users["cleared"].id], "purpose": "info"}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["references"] == []
+    original, forwarded = api.db.scalars(select(BookPost).order_by(BookPost.id)).all()
+    assert forwarded.parent_id == original.id
+    assert forwarded.kind == "forward"
+    # The first sender opted out; the second sender cannot open either reference.
+    assert [
+        (link.post_id, link.book_id)
+        for link in api.db.scalars(select(PostBook).order_by(PostBook.id))
+    ] == [(original.id, main.id), (forwarded.id, main.id)]
+    assert not api.db.scalars(select(BookRecipient).where(BookRecipient.book_id != main.id)).all()
 
 
-def test_detached_derivation_stays_in_thread_but_is_not_sent(links_api: LinkApi) -> None:
+def test_detached_derivation_stays_in_thread_but_is_not_included_in_send(
+    links_api: LinkApi,
+) -> None:
     api = links_api
     response = api.derive("general", attach_reference=False)
     assert response.status_code == 201, response.text
@@ -818,8 +833,8 @@ def test_detached_derivation_stays_in_thread_but_is_not_sent(links_api: LinkApi)
         json={"user_ids": [api.users["receiver"].id], "purpose": "reply"},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["references"] == []
     assert api.thread(draft_id)[0]["attached"] is False
+    assert api.db.scalars(select(PostBook.book_id)).all() == [draft_id]
     assert (
         api.db.scalar(
             select(BookRecipient).where(

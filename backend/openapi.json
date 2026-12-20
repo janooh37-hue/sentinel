@@ -53993,6 +53993,22 @@
             "type": "boolean",
             "title": "Can Manage"
           },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "retains_audience": {
+            "type": "boolean",
+            "title": "Retains Audience",
+            "default": false
+          },
           "has_book": {
             "anyOf": [
               {
@@ -55498,6 +55514,21 @@
             "type": "boolean",
             "title": "Include References",
             "default": true
+          },
+          "review_permits": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PostPermit"
+                },
+                "type": "array",
+                "maxItems": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Permits"
           }
         },
         "type": "object",
@@ -55529,6 +55560,17 @@
             },
             "type": "array",
             "title": "References"
+          },
+          "review_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Ref"
           }
         },
         "type": "object",
@@ -73246,6 +73288,29 @@
         "type": "object",
         "title": "PersonIdScan",
         "description": "OCR pre-fill result for an Emirates ID."
+      },
+      "PostPermit": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "version_id": {
+            "type": "integer",
+            "title": "Version Id"
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "version_id",
+          "user_id"
+        ],
+        "title": "PostPermit"
       },
       "PrepareIn": {
         "properties": {

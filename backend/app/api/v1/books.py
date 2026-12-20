@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -1904,8 +1904,8 @@ def get_book(
     item = _build_book_response(db, row, user, version_id=version_id)
     if mark_read and item.my_inbox is not None:
         first_read = book_send_service.mark_read(db, user.id, row.id)
-        if item.my_inbox.read_at is None:
-            item.my_inbox.read_at = first_read
+        if first_read is not None:
+            item.my_inbox.read_at = first_read.replace(tzinfo=UTC)
     return item
 
 
@@ -2092,7 +2092,7 @@ def send_book(
     user: Annotated[User, Depends(get_current_user)],
 ) -> BookSendResponse:
     row = book_service.get_book(db, book_id)
-    sent, skipped, references = book_send_service.send(
+    return book_send_service.send(
         db,
         user,
         row,
@@ -2101,8 +2101,8 @@ def send_book(
         note=payload.note,
         make_directed=payload.make_directed,
         include_references=payload.include_references,
+        review_permits=payload.review_permits,
     )
-    return BookSendResponse(sent=sent, skipped=skipped, references=references)
 
 
 @router.get("/{book_id}/recipients", response_model=list[BookRecipientRead])

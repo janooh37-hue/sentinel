@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_f
 
 from app.core.form_kind import resolve_service, word_draft_service
 from app.schemas._base import ORMBase
+from app.schemas.book_post import PostPermit
 from app.schemas.notify import NotifyMessageRead
 
 # Direction must be one of these two values.
@@ -80,6 +81,8 @@ class BookFolderRead(BaseModel):
     team: bool
     count: int
     can_manage: bool
+    parent_id: int | None = None
+    retains_audience: bool = False
     has_book: bool | None = None
     created_by_name: str | None
     created_by_name_ar: str | None
@@ -491,6 +494,7 @@ class BookSendRequest(BaseModel):
     # Personal records only: switch the level to directed in the same send.
     make_directed: bool = False
     include_references: bool = True
+    review_permits: list[PostPermit] | None = Field(default=None, max_length=2000)
 
 
 class BookSendSkipped(BaseModel):
@@ -514,6 +518,7 @@ class BookSendResponse(BaseModel):
     sent: list[BookRecipientRead]
     skipped: list[BookSendSkipped]
     references: list[BookReferenceSendResult] = Field(default_factory=list)
+    review_ref: str | None = None
 
 
 class BookDeriveRequest(BaseModel):
