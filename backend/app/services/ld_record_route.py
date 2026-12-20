@@ -23,6 +23,7 @@ from app.schemas.book import SendPurpose
 from app.schemas.book_post import PostDraft, PostPermit, PostSend
 from app.services import (
     book_post_access,
+    book_post_legacy,
     book_post_service,
     book_service,
     ld_folders,
@@ -64,18 +65,7 @@ def submit(
         )
     if len(ids) > 20:
         raise ConflictError("LEDGER_LINK_LIMIT", "Choose at most 20 linked Records for review.")
-    parent = db.scalar(
-        select(PostDelivery.post_id)
-        .join(BookRecipient, BookRecipient.id == PostDelivery.legacy_id)
-        .where(
-            BookRecipient.user_id == sender.id,
-            BookRecipient.book_id == book.id,
-            BookRecipient.revoked_at.is_(None),
-            PostDelivery.revoked_at.is_(None),
-        )
-        .order_by(PostDelivery.id.desc())
-        .limit(1)
-    )
+    parent = book_post_legacy.received_parent(db, sender, book)
     draft = PostDraft(
         subject=(book.subject or "").strip() or book.ref_number,
         body_html=escape(note or "").replace("\n", "<br>"),

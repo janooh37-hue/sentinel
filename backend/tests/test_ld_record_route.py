@@ -166,6 +166,17 @@ def test_directed_record_grant_is_not_a_general_forward_permission(confidentiali
     db.commit()
     assert api.client.get(f"{API}/books/{book.id}").status_code == 200
 
+    # Both reviewed and direct onward sends depend on C's original receipt.
+    api.as_user("C")
+    assert _send(api, "directed", ["M"])["sent"]
+    api.as_user("M")
+    assert api.client.get(f"{API}/books/{book.id}").status_code == 200
+    ld_flow.recall(db, sender, first, [recipient.id])
+    db.commit()
+    for key in ("C", "C2", "M"):
+        api.as_user(key)
+        assert api.client.get(f"{API}/books/{book.id}").status_code == 404
+
 
 def test_bulk_record_actions_cover_all_active_receipts(confidentiality_api: ApiHarness):
     api = confidentiality_api
