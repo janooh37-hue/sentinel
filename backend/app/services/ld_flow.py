@@ -141,6 +141,7 @@ def _submission_targets(
         post.parent_id,
         sending=sending,
         clearance_actor=reviewer,
+        post_id=post.id,
     )
 
 
@@ -199,6 +200,7 @@ def preview(db: Session, user: User, data: PostRouteRequest) -> PostRoutePreview
         parent_id,
         sending=flow is not None and bool(data.recipient_ids or data.departments),
         clearance_actor=user,
+        post_id=data.post_id,
     )
     route = remaining(flow, targets.steps) if flow is not None else targets.steps
     if flow is not None and flow.steps:
