@@ -17,7 +17,7 @@ export function activityStatementQueryKey(
   toDate: string,
   canReadCover: boolean,
 ) {
-  return [ACTIVITY_STATEMENT_QUERY, employeeId, fromDate, toDate, canReadCover, userId] as const
+  return [ACTIVITY_STATEMENT_QUERY, employeeId, userId, fromDate, toDate, canReadCover] as const
 }
 
 interface UseScopedActivityStatementOptions {
@@ -46,7 +46,7 @@ export function useScopedActivityStatement({
     enabled: active,
     refetchOnMount: canReadCover ? 'always' : true,
     ...(staleTime !== undefined ? { staleTime } : {}),
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
       try {
         return await api.getActivityStatement(employeeId, {
           ...(fromDate ? { from_date: fromDate } : {}),
@@ -54,7 +54,11 @@ export function useScopedActivityStatement({
         })
       } catch (error) {
         // A refetch error normally preserves the last payload. A denial must replace it.
-        if (lostAccess(error)) return null
+        if (lostAccess(error)) {
+          // The denial covers the employee, not just the currently selected dates.
+          client.removeQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY, employeeId, userId], type: 'inactive' })
+          return null
+        }
         throw error
       }
     },

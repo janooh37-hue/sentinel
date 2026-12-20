@@ -348,8 +348,8 @@ function deferredResponse() {
   return { promise, resolve }
 }
 
-function renderPage(initialEntry = '/services/temporary-duty-cover') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderPage(initialEntry = '/services/temporary-duty-cover', retry = 0) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry, retryDelay: 0 } } })
   const page = (user: SessionUser) => (
     <QueryClientProvider client={client}>
       <AuthContext.Provider
@@ -431,17 +431,25 @@ describe('DutyCoverManagement permissions and workflows', () => {
 
   it('keeps an edited extension through a failed refresh and retry, then closes on scope loss', async () => {
     const { fetchApi } = installApi()
-    const { client } = renderPage('/services/temporary-duty-cover?tab=current&cover=101')
+    const { client } = renderPage('/services/temporary-duty-cover?tab=current&cover=101', 1)
     const user = userEvent.setup()
     const detail = await screen.findByRole('dialog')
     await user.click(within(detail).getByRole('button', { name: 'Extend cover' }))
     const input = () => screen.getByLabelText('New last day (included)')
     fireEvent.change(input(), { target: { value: '2026-12-16' } })
-    fetchApi.mockResolvedValueOnce(new Response(null, { status: 503 }))
-    await act(async () => { await client.refetchQueries({ queryKey: ['duty-covers', 'rows'] }) })
+    const save = () => screen.getByRole('button', { name: 'Extend cover' })
+    expect(save()).toBeEnabled()
+    const retry = deferredResponse()
+    fetchApi.mockResolvedValueOnce(new Response(null, { status: 503 })).mockReturnValueOnce(retry.promise)
+    const refresh = client.refetchQueries({ queryKey: ['duty-covers', 'rows'] })
+    await waitFor(() => expect(save()).toBeDisabled())
+    expect(input()).toHaveValue('2026-12-16')
+    await act(async () => {
+      retry.resolve(new Response(null, { status: 503 }))
+      await refresh
+    })
     await screen.findAllByRole('alert', { hidden: true })
     expect(input()).toHaveValue('2026-12-16')
-    const save = () => screen.getByRole('button', { name: 'Extend cover' })
     expect(save()).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(save()).toBeEnabled())

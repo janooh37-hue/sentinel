@@ -220,6 +220,9 @@ describe('activity print setup', () => {
   it('hides and evicts restricted paper rows after scope denial and recovers on retry without clearing other caches', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['unrelated-paper-cache'], { keep: true })
+    client.setQueryData(activityStatementQueryKey(7, 'G3190', null, '2026-10-27', true), withCovers)
+    const otherEmployee = activityStatementQueryKey(7, 'G3191', null, '2026-10-27', true)
+    client.setQueryData(otherEmployee, { items: ITEMS })
     getActivityStatement
       .mockResolvedValueOnce(withCovers)
       .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'Denied'))
@@ -229,7 +232,7 @@ describe('activity print setup', () => {
     expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled()
 
     await act(async () => {
-      await client.refetchQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] })
+      await client.refetchQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY], type: 'active' })
     })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
@@ -237,6 +240,7 @@ describe('activity print setup', () => {
     expect(sheet()).toBeNull()
     expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Restricted receiving post')
     expect(client.getQueryData(['unrelated-paper-cache'])).toEqual({ keep: true })
+    expect(client.getQueryData(otherEmployee)).toEqual({ items: ITEMS })
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))

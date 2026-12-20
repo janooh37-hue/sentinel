@@ -82,7 +82,7 @@ function useScopedCoverRead<T>(
   const query = {
     isLoading: active && !result.isFetchedAfterMount && !result.isError,
     isFetching: result.isFetching,
-    isError: unavailable || result.isError,
+    isError: unavailable || result.isError || (verified && result.failureCount > 0),
     refetch: result.refetch,
   }
   return { query, data: verified ? result.data : undefined, unavailable }
