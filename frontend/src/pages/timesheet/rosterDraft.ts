@@ -8,7 +8,7 @@
  * document: this ordering deliberately mirrors `timesheet_service`, which prints
  * by `rank_order` and then by the numeric part of the G-number (`_row_sort_key`,
  * `_id_sort_key`) and lists a man with no designation on the main sheet only
- * (`_lists_on`). Sorting ids as strings, or keeping a drivers row among the
+ * (`_designation_sheet`). Sorting ids as strings, or keeping a drivers row among the
  * guards, would show an order that Save silently rewrites.
  *
  * Two things it deliberately does not do. It never touches its inputs: the rows
@@ -88,7 +88,7 @@ export function applyRosterDraft(
       staged.push({ row, next, rank: row.rank_order ?? LAST, tie })
       continue
     }
-    // `_lists_on`: a designation routes to its own workbook, and a man with no
+    // `_designation_sheet`: a designation routes to its own workbook, and a man with no
     // designation at all is printed on the main sheet only.
     if (next === null ? sheet !== 'main' : next.sheet !== sheet) continue
     staged.push({ row, next, rank: next?.rank_order ?? LAST, tie })
