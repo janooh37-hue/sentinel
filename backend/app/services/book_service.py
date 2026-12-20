@@ -1384,10 +1384,11 @@ def inbox_clause(user: User | None, inbox: InboxFilter) -> ColumnElement[bool]:
                 mine.where(BookRecipient.archived_at.is_(None))
             )
         )
-    done = (
-        BookRecipient.done_at.is_not(None) if inbox == "done" else BookRecipient.done_at.is_(None)
-    )
-    return Book.id.in_(mine.where(BookRecipient.archived_at.is_(None), done))
+    unarchived = mine.where(BookRecipient.archived_at.is_(None))
+    pending = unarchived.where(BookRecipient.done_at.is_(None))
+    if inbox == "done":
+        return Book.id.in_(unarchived.except_(pending))
+    return Book.id.in_(pending)
 
 
 def service_facets(

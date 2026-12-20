@@ -349,15 +349,21 @@ class _RecordFields(_Fields):
         if field == "has_attachment":
             return ("yes" if book.attachment_paths or book.merged_attachment_paths else "no",)
         if field == "status":
-            mine = next((row for row in self.deliveries if row.user_id == self.user.id), None)
-            queue = (
-                "archived"
-                if mine and mine.archived_at
-                else "completed"
-                if mine and mine.done_at
-                else None
-            )
-            return ("voided",) if book.voided_at else (book.approval_state, book.send_state, queue)
+            if book.voided_at:
+                return ("voided",)
+            # Match inbox_clause: unfinished, then completed, then all archived.
+            queue = None
+            for receipt in self.deliveries:
+                if receipt.user_id != self.user.id:
+                    continue
+                if receipt.archived_at is not None:
+                    queue = queue or "archived"
+                elif receipt.done_at is not None:
+                    queue = "completed"
+                else:
+                    queue = None
+                    break
+            return (book.approval_state, book.send_state, queue)
         return super().get(field)
 
 

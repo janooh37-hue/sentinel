@@ -6,17 +6,20 @@ from app.db.ld_flow import LedgerFlow
 from app.db.models import BookPost, BookRecipient, BookVersion, Employee, PostDelivery, PostView
 from app.schemas.book_post import PostDraft, PostPermit, PostSend
 from app.schemas.ld_flow import PostFlowAction
+from app.schemas.ld_folders import FolderCondition, FolderRuleWrite
 from app.schemas.ld_tasks import BulkAction, LedgerBulkRequest
 from app.services import (
     book_post_legacy,
     book_post_service,
     book_send_service,
     ld_flow,
+    ld_folders_rules,
     ld_tasks,
     ld_tasks_bulk,
 )
 from tests.test_book_confidentiality import API, ApiHarness, _listing, _send
 from tests.test_book_confidentiality import confidentiality_api as confidentiality_api
+from tests.test_books_desk_list import _create_folder
 
 
 def test_returned_record_requires_renewed_review_of_the_current_version(
@@ -200,10 +203,46 @@ def test_bulk_record_actions_cover_all_active_receipts(confidentiality_api: ApiH
         db.commit()
         assert result.changed == [book.id]
 
+    folder = _create_folder(api, "Triage")["id"]
+    rules = {
+        value: ld_folders_rules.save_rule(
+            db,
+            actor,
+            "record",
+            FolderRuleWrite(
+                name=value,
+                folder_ids=[folder],
+                conditions=[FolderCondition(field="status", value=value)],
+            ),
+        )
+        for value in ("archived", "completed")
+    }
+
+    def matching_rules():
+        return {
+            status
+            for status, rule in rules.items()
+            if ld_folders_rules.preview_rule(db, actor, "record", rule.id).count
+        }
+
+    first = db.scalars(
+        select(BookRecipient).where(BookRecipient.user_id == actor.id, BookRecipient.id != other.id)
+    ).one()
+    first.archived_at = first.created_at
+    db.commit()
+    _listing(api, {"directed"}, "received")
+    assert not matching_rules()
+    first.archived_at = None
+    first.done_at = first.created_at
+    db.commit()
+    _listing(api, set(), "done")
+    assert not matching_rules()
     change("archive")
     _listing(api, set(), "received")
     _listing(api, {"directed"}, "archived")
+    assert matching_rules() == {"archived"}
     change("restore")
+    assert api.client.delete(f"{API}/books/{book.id}/inbox/done").status_code == 200
     change("read")
     assert book_send_service.unread_received_count(db, actor) == 0
     change("unread")
@@ -226,5 +265,6 @@ def test_bulk_record_actions_cover_all_active_receipts(confidentiality_api: ApiH
     change("complete")
     _listing(api, set(), "received")
     _listing(api, {"directed"}, "done")
+    assert matching_rules() == {"completed"}
     api.as_user("C")
     _listing(api, {"directed"}, "received")
