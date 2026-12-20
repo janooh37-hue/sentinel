@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ValidationFailedError
 from app.db.ld_flow import LedgerPostReference, PostLevel
-from app.db.models import BookPost, PostDelivery, User
+from app.db.ld_record_route import RecordRoute
+from app.db.models import BookPost, PostBook, PostDelivery, User
 from app.schemas.book_post import PostKind, PostReplyAudience
 from app.services import ld_flow_policy as policy
 
@@ -109,6 +110,7 @@ def _validate_parent(
     destinations: list[str],
     *,
     sending: bool,
+    post_id: int | None,
 ) -> None:
     from app.services import book_post_read as read
     from app.services import ld_tasks
@@ -141,6 +143,20 @@ def _validate_parent(
                 "POST_LEVEL", "Personal correspondence cannot be forwarded."
             )
         if protected == "directed" and sending:
+            # A reviewed Record send grants only its originally named targets.
+            # It is not permission to widen an ordinary Directed forward.
+            if post_id is not None and not destinations:
+                grant = db.scalar(
+                    select(RecordRoute)
+                    .join(PostBook, PostBook.post_id == RecordRoute.post_id)
+                    .where(
+                        RecordRoute.post_id == post_id,
+                        PostBook.book_id == RecordRoute.book_id,
+                        PostBook.version_id == RecordRoute.version_id,
+                    )
+                )
+                if grant is not None and set(named).issubset(grant.recipient_ids):
+                    return
             source = _participants(db, parent) | {parent.sender_id}
             users = db.scalars(select(User).where(User.id.in_(named))).all()
             if (
@@ -196,6 +212,7 @@ def targets(
     sending: bool,
     resolve_route: bool = True,
     clearance_actor: User | None = None,
+    post_id: int | None = None,
 ) -> Targets:
     from app.services import ld_org
 
@@ -207,7 +224,9 @@ def targets(
         raise ValidationFailedError("POST_LEVEL", "This confidentiality requires named recipients.")
     if not policy.cleared(db, clearance_actor or actor, level):
         raise ValidationFailedError("POST_CLEARANCE", "Secret clearance is required.")
-    _validate_parent(db, actor, kind, parent_id, level, named, destinations, sending=sending)
+    _validate_parent(
+        db, actor, kind, parent_id, level, named, destinations, sending=sending, post_id=post_id
+    )
     if named and policy.eligible_reviewers(db, set(named), "general") != set(named):
         raise ValidationFailedError(
             "POST_RECIPIENT", "Choose active employees with access to Books Ledger."
