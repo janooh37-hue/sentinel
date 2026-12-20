@@ -144,7 +144,9 @@ def mirror_recall(db: Session, actor: User, recipient: BookRecipient) -> datetim
 
 def open_source(db: Session, user: User, book_id: int) -> None:
     """Stage an intentional dossier open after the caller has authorized the record."""
-    match = db.execute(
+    from app.services import ld_flow_policy as policy
+
+    matches = db.execute(
         select(BookRecipient, BookPost)
         .select_from(BookRecipient)
         .outerjoin(
@@ -157,14 +159,9 @@ def open_source(db: Session, user: User, book_id: int) -> None:
             BookRecipient.user_id == user.id,
             BookRecipient.revoked_at.is_(None),
         )
-    ).one_or_none()
-    if match is None:
-        return
-    recipient, post = match
-    if post is not None:
-        from app.services import ld_flow_policy as policy
-
-        if policy.can_view(db, user, post):
+    )
+    for recipient, post in matches:
+        if post is not None and policy.can_view(db, user, post):
             book_post_activity.opened(db, user, post, book_id=book_id, document_only=True)
-    if recipient.read_at is None:
-        recipient.read_at = book_post_common.now()
+        if recipient.read_at is None:
+            recipient.read_at = book_post_common.now()
