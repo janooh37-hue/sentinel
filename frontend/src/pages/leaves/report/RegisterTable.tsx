@@ -36,7 +36,7 @@ import { LEAVE_EDIT_CAP, leaveErrorToast } from '../useLeaveDecisionActions'
 import { EmployeeProfileStrip } from './EmployeeProfileStrip'
 import { PeriodRun } from './PeriodRun'
 import { RecordExpansion } from './RecordExpansion'
-import { dateLocale, fmtMonthYear } from './fmt'
+import { dateLocale, fmtDayMonthYear, fmtMonthYear } from './fmt'
 import { CANONICAL_KINDS, classifyLeaveType, kindMeta, type KindId } from './kinds'
 import {
   CHIP_BASE, CHIP_OFF, CHIP_ON, GROUP_LABEL_KEYS, SEGMENT_BUTTON, SEGMENT_GROUP, SEGMENT_OFF,
@@ -78,7 +78,7 @@ interface RegisterTableProps {
   /** Clears every facet (chips + search + month + employee — prototype `data-clear`). */
   onClearScope: () => void
   expandedId: number | null
-  onExpand: (id: number | null) => void
+  onExpand: (id: number | null, preview?: boolean) => void
   profileEmployeeId: string | null
   onProfile: (employeeId: string | null) => void
   onFilterEmployee: (employeeId: string) => void
@@ -398,13 +398,12 @@ export function RegisterTable({
                             // A click that ends a text selection (copying a
                             // G-number) must not toggle the expansion.
                             if (window.getSelection()?.isCollapsed === false) return
-                            // Row click = expansion toggle. The chevron is the
-                            // focus-return target even for row-surface clicks.
+                            // The row opens papers first; the chevron goes straight to decisions.
                             const chevron = e.currentTarget.querySelector<HTMLButtonElement>(
                               '[data-row-chevron]',
                             )
                             if (chevron) expandInvokerRef.current = chevron
-                            onExpand(open ? null : row.id)
+                            onExpand(open ? null : row.id, !open)
                           }}
                           className={cn(
                             GRID,
@@ -450,11 +449,21 @@ export function RegisterTable({
                             )}
                           </div>
                           {/* kind */}
-                          <div role="cell" className="min-w-0 truncate text-[0.85em] text-foreground max-md:hidden">
-                            <span className="me-1" aria-hidden="true">
-                              {kindMeta(classifyLeaveType(row.leave_type)).emoji}
-                            </span>
-                            {kind}
+                          <div role="cell" className="min-w-0 text-[0.85em] text-foreground max-md:hidden">
+                            <button
+                              type="button"
+                              className="block min-h-11 w-full truncate rounded-sm text-start hover:text-primary"
+                              aria-label={t('leaves.report.openLeave', {
+                                employee: leaveEmployeeName(row, i18n.language),
+                                kind,
+                                date: fmtDayMonthYear(row.start_date, locale),
+                              })}
+                            >
+                              <span className="me-1" aria-hidden="true">
+                                {kindMeta(classifyLeaveType(row.leave_type)).emoji}
+                              </span>
+                              {kind}
+                            </button>
                           </div>
                           {/* period */}
                           <div role="cell" className="min-w-0">

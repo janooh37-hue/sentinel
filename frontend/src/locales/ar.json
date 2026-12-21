@@ -4864,6 +4864,8 @@
       "quickApprove": "قبول",
       "quickReject": "رفض",
       "expandRow": "عرض تفاصيل السجل",
+      "openLeave": "فتح الإجازة: {{employee}} · {{kind}} · {{date}}",
+      "paperFallback": "مستند إجازة",
       "notes": "ملاحظات",
       "cancelReasonHint": "سبب الإلغاء إلزامي — يُرسل إلى الموظف.",
       "filed": "تاريخ التقديم",

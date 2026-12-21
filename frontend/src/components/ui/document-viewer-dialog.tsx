@@ -30,6 +30,8 @@ export interface DocViewerItem {
 export interface DocumentViewerDialogProps {
   items: DocViewerItem[]
   startIndex?: number
+  /** Keep navigation beside the action, clear of the paper on narrow screens. */
+  footerAction?: React.ReactNode
   onClose: () => void
 }
 
@@ -48,6 +50,7 @@ const ZOOM_STEP = 0.25
 export function DocumentViewerDialog({
   items,
   startIndex = 0,
+  footerAction,
   onClose,
 }: DocumentViewerDialogProps): React.JSX.Element | null {
   const { t } = useTranslation()
@@ -74,8 +77,10 @@ export function DocumentViewerDialog({
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
       if (e.key === 'Escape') onClose()
-      else if (e.key === 'ArrowRight') go(1)
-      else if (e.key === 'ArrowLeft') go(-1)
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const forward = document.documentElement.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+        go(e.key === forward ? 1 : -1)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -85,6 +90,23 @@ export function DocumentViewerDialog({
   if (!current) return null
 
   const previewable = current.kind === 'image' || current.kind === 'pdf'
+  const pageButton = (delta: -1 | 1) => {
+    if (count < 2) return null
+    const previous = delta === -1
+    const Icon = previous ? ChevronLeft : ChevronRight
+    const position = footerAction ? '' : previous ? 'absolute start-0 z-10' : 'absolute end-0 z-10'
+    return (
+      <button
+        type="button"
+        onClick={() => go(delta)}
+        disabled={previous ? index === 0 : index === count - 1}
+        aria-label={previous ? t('common.previous', { defaultValue: 'Previous' }) : t('common.next', { defaultValue: 'Next' })}
+        className={`${position} inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-30`}
+      >
+        <Icon className="h-6 w-6 rtl:rotate-180" strokeWidth={1.8} aria-hidden />
+      </button>
+    )
+  }
 
   const downloadFallback = (
     <div className="flex flex-col items-center gap-4 rounded-2xl bg-surface px-10 py-12 text-center">
@@ -105,7 +127,7 @@ export function DocumentViewerDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex flex-col bg-black/80 pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] ps-[max(1rem,var(--safe-left),var(--safe-right))] pe-[max(1rem,var(--safe-left),var(--safe-right))]"
+      className={`fixed inset-0 z-[90] flex flex-col ${footerAction ? 'bg-neutral-900' : 'bg-black/80'} pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] ps-[max(1rem,var(--safe-left),var(--safe-right))] pe-[max(1rem,var(--safe-left),var(--safe-right))]`}
       role="dialog"
       aria-modal="true"
       aria-label={t('viewer.title', { defaultValue: 'Preview' })}
@@ -124,7 +146,7 @@ export function DocumentViewerDialog({
             {current.name}
           </div>
           {count > 1 && (
-            <div className="font-mono text-xs tabular-nums text-white/60">
+            <div dir="ltr" className="w-fit font-mono text-xs tabular-nums text-white/60">
               {index + 1} / {count}
             </div>
           )}
@@ -207,17 +229,7 @@ export function DocumentViewerDialog({
         className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        {count > 1 && (
-          <button
-            type="button"
-            onClick={() => go(-1)}
-            disabled={index === 0}
-            aria-label={t('common.previous', { defaultValue: 'Previous' })}
-            className="absolute start-0 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-30"
-          >
-            <ChevronLeft className="h-6 w-6 rtl:rotate-180" strokeWidth={1.8} />
-          </button>
-        )}
+        {!footerAction && pageButton(-1)}
 
         {current.kind === 'image' && current.imageUrl && !imgError ? (
           <div
@@ -246,18 +258,18 @@ export function DocumentViewerDialog({
           downloadFallback
         )}
 
-        {count > 1 && (
-          <button
-            type="button"
-            onClick={() => go(1)}
-            disabled={index === count - 1}
-            aria-label={t('common.next', { defaultValue: 'Next' })}
-            className="absolute end-0 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-30"
-          >
-            <ChevronRight className="h-6 w-6 rtl:rotate-180" strokeWidth={1.8} />
-          </button>
-        )}
+        {!footerAction && pageButton(1)}
       </div>
+      {footerAction && (
+        <div
+          className="mx-auto flex shrink-0 items-center justify-center gap-3 pt-2 text-white"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {pageButton(-1)}
+          {footerAction}
+          {pageButton(1)}
+        </div>
+      )}
     </div>,
     document.body,
   )

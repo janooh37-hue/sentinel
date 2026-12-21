@@ -16,7 +16,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { useUrlOverlay } from '@/lib/urlState'
+import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
 
@@ -38,6 +38,7 @@ import { LeaveDetailDraftContext, useRetainLeaveDetail } from './leaveDetailDraf
 import { leaveEmployeeName } from './leaveEmployeeName'
 import { useLeaveSnapshot } from './useLeaveSnapshot'
 import { LeaveRefreshNotice } from './LeaveRefreshNotice'
+import { LeavePaperPreview } from './LeavePaperPreview'
 import { LeavesReport } from './report/LeavesReport'
 import { dateLocale, fmtDayMonthYear } from './report/fmt'
 import { SendButton } from '@/components/notify/SendButton'
@@ -426,13 +427,16 @@ export function TabRecords(): React.JSX.Element {
   const [params, setSearchParams] = useSearchParams()
   const { state } = useLocation()
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
-  const { value: detailValue, open: openDetail, close: closeDetail } = useUrlOverlay('open')
+  const { value: detailValue, open: openDetail, close: closeDetail } = useUrlOverlay('open', ['papers'])
+  const [papers, setPapers] = useSearchParam('papers')
   const { value: actionValue, close: closeAction } = useUrlOverlay('action')
   const { value: reportView, open: openReport, close: closeReport } = useUrlOverlay('view')
   const compactViewport = useCompactLeaveRecords()
 
   const requestedId = Number(detailValue)
   const selectedId = Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : null
+  const previewing = selectedId !== null && papers === '1' && reportView !== 'report'
+  const showDetails = useCallback(() => setPapers(null), [setPapers])
   const [heldLayout, setHeldLayout] = useState<{ id: number | null; compact: boolean; drafts: number } | null>(null)
   const compact = heldLayout?.id === selectedId ? heldLayout.compact : compactViewport
   // Multiple controls in the same detail can be active (e.g. NS dates and
@@ -448,14 +452,16 @@ export function TabRecords(): React.JSX.Element {
   }, [selectedId, compact])
   const draftLayout = useMemo(() => ({ compactViewport, retain }), [compactViewport, retain])
 
-  const selectRecord = useCallback((id: number | null) => {
+  const selectRecord = useCallback((id: number | null, preview = false) => {
     if (id === null) closeDetail()
-    else if (detailValue === null) openDetail(String(id))
+    else if (detailValue === null) openDetail(String(id), { papers: preview ? '1' : null })
     else {
       // A deep link isn't a pushed overlay. Switching rows must not make
       // closing the new row reopen the original one.
       const next = new URLSearchParams(params)
       next.set('open', String(id))
+      if (preview) next.set('papers', '1')
+      else next.delete('papers')
       setSearchParams(next, { replace: true, state })
     }
   }, [closeDetail, detailValue, openDetail, params, setSearchParams, state])
@@ -473,19 +479,19 @@ export function TabRecords(): React.JSX.Element {
   }, [actionValue, capabilitiesLoading, closeAction, has])
 
   return (
-    <div className="flex h-full flex-col gap-2 overflow-hidden px-4 pb-6 pt-3 md:gap-3 md:px-6 md:pt-4">
+    <div inert={previewing} className="flex h-full flex-col gap-2 overflow-hidden px-4 pb-6 pt-3 md:gap-3 md:px-6 md:pt-4">
       <LeaveDetailDraftContext.Provider value={draftLayout}>
         {reportView === 'report' ? (
           <MobileLeavePrintReport onBack={closeReport} />
         ) : compact ? (
           <>
-            <MobileLeaveRecords onRowClick={selectRecord} onShowReport={() => openReport('report', { open: null })} />
-            {selectedId !== null && recordDrawer(selectedId)}
+            <MobileLeaveRecords onRowClick={(id) => selectRecord(id, true)} onShowReport={() => openReport('report', { open: null })} />
+            {!previewing && selectedId !== null && recordDrawer(selectedId)}
           </>
         ) : (
           <div className="h-full overflow-auto">
             <LeavesReport
-              openId={selectedId}
+              openId={previewing ? null : selectedId}
               onOpenChange={selectRecord}
               renderUnlistedRecord={recordDrawer}
               retainOpenDetail={heldLayout?.id === selectedId}
@@ -494,8 +500,11 @@ export function TabRecords(): React.JSX.Element {
         )}
       </LeaveDetailDraftContext.Provider>
 
+      {previewing && (
+        <LeavePaperPreview key={selectedId} leaveId={selectedId} onDetails={showDetails} onClose={closeDetail} />
+      )}
       <NationalServiceDialog
-        open={actionValue === 'ns-new' && !capabilitiesLoading && has('leaves.create')}
+        open={!previewing && actionValue === 'ns-new' && !capabilitiesLoading && has('leaves.create')}
         onClose={closeAction}
         onCreated={(id) => {
           setSearchParams((prev) => {

@@ -4477,6 +4477,8 @@
       "quickApprove": "Approve",
       "quickReject": "Reject",
       "expandRow": "Show record details",
+      "openLeave": "Open leave: {{employee}} · {{kind}} · {{date}}",
+      "paperFallback": "Leave document",
       "notes": "Notes",
       "cancelReasonHint": "A reason is required to cancel — it is sent to the employee.",
       "filed": "Filed",
