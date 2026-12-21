@@ -206,6 +206,9 @@ def test_document_metadata_uses_exact_owning_revision_on_every_employee_route(re
             for document in all_documents:
                 response = records.client.get(f"/api/v1/documents/{document.id}")
                 assert (response.status_code == 200) == (document.id in expected_ids), response.text
+            response = records.client.get(f"/api/v1/leaves/{records.leave.id}")
+            assert response.status_code == 200, response.text
+            assert {doc["id"] for doc in response.json()["linked_documents"]} == expected_ids
             for section in ("leaves", "violations"):
                 response = records.client.get(f"/api/v1/employees/{records.employee.id}/{section}")
                 assert response.status_code == 200, response.text

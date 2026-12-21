@@ -38,7 +38,7 @@ export function serviceArtwork(serviceId: string): ServiceArtworkId | undefined 
  * `(serviceId) => localized label`. Shares the `['templates']` query key with
  * the Services gallery, so this costs no extra request in practice.
  */
-export function useServiceLabel(): (serviceId: string) => string {
+export function useServiceLabel(fallback?: string): (serviceId: string) => string {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const { data } = useQuery({
@@ -51,14 +51,14 @@ export function useServiceLabel(): (serviceId: string) => string {
       if (serviceId === OTHER_SERVICE_ID) return t('books.formKind.other')
       // No templates yet (pending or errored `data`) means no name in ANY
       // language — rendering the raw (English) id would leak into the AR UI.
-      if (!data) return t('books.record.loading')
+      if (!data) return fallback ?? t('books.record.loading')
       const tpl = data.items.find((x) => x.id === serviceId)
-      if (!tpl) return serviceId
+      if (!tpl) return fallback ?? serviceId
       // Never cross-fall to the other language's name: an empty name_ar must
       // not resolve to the English name under an Arabic UI.
-      return (isAr ? tpl.name_ar : tpl.name_en) || serviceId
+      return (isAr ? tpl.name_ar : tpl.name_en) || fallback || serviceId
     },
-    [data, isAr, t],
+    [data, fallback, isAr, t],
   )
 }
 

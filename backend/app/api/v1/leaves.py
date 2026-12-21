@@ -187,7 +187,10 @@ def get_leave(
     _user: Annotated[User, Depends(require_capability("leaves.view"))],
 ) -> LeaveRead:
     row = leave_service.get_leave(db, leave_id)
-    return _with_employee_name(LeaveRead.model_validate(row), row, db)
+    detail = _with_employee_name(LeaveRead.model_validate(row), row, db)
+    documents = document_service.documents_for_leaves(db, [row.id], user=_user)
+    detail.linked_documents = documents.get(row.id, [])
+    return detail
 
 
 @router.patch("/{leave_id}", response_model=LeaveRead)
