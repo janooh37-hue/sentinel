@@ -175,7 +175,7 @@ function MobileLeaveFilters({ filters, onChange }: {
 
 function MobileLeaveList({ rows, onRowClick, children }: {
   rows: LeaveListItem[]
-  onRowClick: (id: number, previewButton: HTMLButtonElement) => void
+  onRowClick: (id: number) => void
   children: ReactNode
 }): React.JSX.Element {
   const parentRef = useRef<HTMLDivElement>(null)
@@ -217,13 +217,13 @@ function MobileLeaveList({ rows, onRowClick, children }: {
 
 function LeaveMobileCard({ row, onRowClick }: {
   row: LeaveListItem
-  onRowClick: (id: number, previewButton: HTMLButtonElement) => void
+  onRowClick: (id: number) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   return (
     <button
       type="button"
-      onClick={(event) => onRowClick(row.id, event.currentTarget)}
+      onClick={() => onRowClick(row.id)}
       className="flex w-full flex-col gap-2 rounded-2xl border border-hairline bg-surface p-3.5 text-start transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-center justify-between gap-2">
@@ -256,7 +256,7 @@ function LeaveMobileCard({ row, onRowClick }: {
 }
 
 export function MobileLeaveRecords({ onRowClick, onShowReport }: {
-  onRowClick: (id: number, previewButton: HTMLButtonElement) => void
+  onRowClick: (id: number) => void
   onShowReport: () => void
 }): React.JSX.Element {
   const { t } = useTranslation()

@@ -21,9 +21,10 @@ interface LoadedPdf {
   first: Size
 }
 
-export default function PdfPreview({ blob, base64Url, slides = false, onReady, onFailure }: {
+export default function PdfPreview({ blob, base64Url, embedded = false, slides = false, onReady, onFailure }: {
   blob?: Blob
   base64Url?: string
+  embedded?: boolean
   slides?: boolean
   onReady?: () => void
   onFailure?: (reason: PreviewFailure) => void
@@ -106,7 +107,7 @@ export default function PdfPreview({ blob, base64Url, slides = false, onReady, o
   } : undefined} />
   if (locked) return <PasswordPrompt invalid={locked.incorrect} onUnlock={locked.unlock} />
   if (!loaded) return <PreviewPending />
-  return <PdfPages {...loaded} slides={slides} onReady={onReady} onFailure={(reason) => {
+  return <PdfPages {...loaded} embedded={embedded} slides={slides} onReady={onReady} onFailure={(reason) => {
     setFailure(reason)
     onFailure?.(reason)
   }} />
@@ -120,7 +121,8 @@ function fittedSize(page: Size, bounds: Size, zoom: number, rotation: number): S
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
-function PdfPages({ document, first, slides, onReady, onFailure }: LoadedPdf & {
+function PdfPages({ document, first, embedded, slides, onReady, onFailure }: LoadedPdf & {
+  embedded: boolean
   slides: boolean
   onReady?: () => void
   onFailure?: (reason: PreviewFailure) => void
@@ -130,7 +132,8 @@ function PdfPages({ document, first, slides, onReady, onFailure }: LoadedPdf & {
   const size = usePreviewSize(viewport)
   const [zoom, setZoom] = useState(1)
   const [rotation, setRotation] = useState(0)
-  const [widthFit, setWidthFit] = useState(false)
+  // Fitting a whole sheet into a short detail panel makes the text unreadable.
+  const [widthFit, setWidthFit] = useState(embedded)
   const [page, setPage] = useState(0)
   const [pageInput, setPageInput] = useState<string | null>(null)
   const count = document.numPages
@@ -215,7 +218,7 @@ function PdfPages({ document, first, slides, onReady, onFailure }: LoadedPdf & {
           </button>
         </ZoomTools>
       </div>
-      <div ref={viewport} dir="ltr" role="region" aria-label={t(slides ? 'ledger.viewer.slides' : 'ledger.viewer.pages')} tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain">
+      <div ref={viewport} dir="ltr" role="region" aria-label={t(slides ? 'ledger.viewer.slides' : 'ledger.viewer.pages')} tabIndex={0} className={`min-h-0 flex-1 overflow-auto ${embedded ? '' : 'overscroll-contain'}`}>
         {size.width > 0 && (
           <div className="relative" style={{ height: rows.getTotalSize() }}>
             {rows.getVirtualItems().map((row) => (

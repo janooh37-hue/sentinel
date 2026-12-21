@@ -21,7 +21,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     ...mod,
     api: {
       ...mod.api,
-      getLeave: vi.fn(),
+      getLeave: vi.fn().mockResolvedValue({ linked_documents: [] }),
       getLeaveBalance: vi.fn().mockResolvedValue({}),
       updateLeave: vi.fn().mockResolvedValue({}),
     },

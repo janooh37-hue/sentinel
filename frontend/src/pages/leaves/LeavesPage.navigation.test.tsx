@@ -26,7 +26,7 @@ vi.mock('@/lib/api', async (original) => {
       listTemplates: vi.fn().mockResolvedValue({ items: [] }),
       getLeave: vi.fn(),
       updateLeave: vi.fn(),
-      leaveBalance: vi.fn().mockResolvedValue([]),
+      getLeaveBalance: vi.fn().mockResolvedValue({}),
     },
   }
 })
@@ -132,28 +132,27 @@ describe.each([390, 1440])('leave papers at %ipx', (width) => {
     vi.mocked(api.getLeave).mockResolvedValue({ ...detail, linked_documents: papers })
   })
 
-  it('previews the newest paper, opens the selected PDF and keeps the leave actions reachable', async () => {
+  it('opens details and the newest paper together, without a separate preview dialog', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     renderLeaves('/leaves')
     fireEvent.click(await screen.findByRole('button', { name: trigger }))
     expect(await screen.findByText(`${api.documentDownloadUrl(72, 'pdf')}&encoding=base64`)).toBeVisible()
-    const preview = within(screen.getByRole('dialog', { name: i18n.t('viewer.title') }))
-    expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('leaves.report.paperFallback'))
+    const region = screen.getByRole('region', { name: i18n.t('viewer.title') })
+    const preview = within(region)
+    expect(region).toHaveTextContent(i18n.t('leaves.report.paperFallback'))
+    expect(screen.queryByRole('dialog', { name: i18n.t('viewer.title') })).toBeNull()
+    expect(screen.getByTestId('location').textContent).toBe('/leaves?open=7')
+    const notes = screen.getByRole('textbox', { name: i18n.t('leaves.report.notes') })
+    fireEvent.change(notes, { target: { value: 'Pending cover' } })
     fireEvent.click(preview.getByRole('button', { name: i18n.t('common.next') }))
     expect(await preview.findByText(`${api.documentDownloadUrl(51, 'pdf')}&encoding=base64`)).toBeVisible()
     fireEvent.click(preview.getByRole('button', { name: i18n.t('viewer.openNewTab') }))
     expect(open).toHaveBeenCalledWith(api.documentDownloadUrl(51, 'pdf'), '_blank', 'noopener')
-    const originalDir = document.documentElement.dir
-    try {
-      document.documentElement.dir = 'rtl'
-      fireEvent.keyDown(window, { key: 'ArrowRight' })
-      expect(preview.getByRole('link')).toHaveAttribute('href', api.documentDownloadUrl(72, 'pdf'))
-    } finally {
-      document.documentElement.dir = originalDir
-    }
-    fireEvent.click(preview.getByRole('button', { name: i18n.t('leaves.report.expandRow') }))
-    expect(await screen.findByRole('textbox', { name: i18n.t('leaves.report.notes') })).toBeVisible()
-    expect(screen.getByTestId('location').textContent).toBe('/leaves?open=7')
+    fireEvent.keyDown(notes, { key: 'ArrowLeft' })
+    expect(preview.getByRole('link')).toHaveAttribute('href', api.documentDownloadUrl(51, 'pdf'))
+    fireEvent.click(preview.getByRole('button', { name: i18n.t('common.previous') }))
+    expect(preview.getByRole('link')).toHaveAttribute('href', api.documentDownloadUrl(72, 'pdf'))
+    expect(notes).toHaveValue('Pending cover')
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/leaves'))
   })
@@ -165,7 +164,7 @@ describe.each([390, 1440])('leave papers at %ipx', (width) => {
     })
     renderLeaves('/leaves?open=7&papers=1')
     expect(await screen.findByText('/api/v1/leaves/7/certificate?encoding=base64')).toBeVisible()
-    expect(screen.getByRole('dialog')).not.toHaveTextContent('leave_certificates/')
+    expect(screen.getByRole('region', { name: i18n.t('viewer.title') })).not.toHaveTextContent('leave_certificates/')
   })
 
   it.each(['Escape', 'Back'])('returns focus to the leave after %s', async (dismiss) => {
@@ -178,7 +177,7 @@ describe.each([390, 1440])('leave papers at %ipx', (width) => {
     expect(next).toHaveFocus()
     if (dismiss === 'Escape') fireEvent.keyDown(next, { key: 'Escape' })
     else fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('region', { name: i18n.t('viewer.title') })).toBeNull())
     expect(button).toHaveFocus()
   })
 
@@ -199,10 +198,10 @@ describe.each([390, 1440])('leave papers at %ipx', (width) => {
     vi.mocked(api.getLeave).mockReturnValueOnce(pending.response)
     renderLeaves('/leaves?status=Pending')
     fireEvent.click(await screen.findByRole('button', { name: trigger }))
-    await screen.findByRole('dialog')
+    await waitFor(() => expect(api.getLeave).toHaveBeenCalledWith(item.id))
     fireEvent.click(screen.getByRole('button', { name: 'Back', hidden: true }))
     await act(async () => pending.resolve({ ...detail, linked_documents: papers }))
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('region', { name: i18n.t('viewer.title') })).toBeNull()
     expect(screen.getByTestId('location').textContent).toBe('/leaves?status=Pending')
   })
 
@@ -215,8 +214,9 @@ describe.each([390, 1440])('leave papers at %ipx', (width) => {
     const retry = await screen.findByRole('button', { name: i18n.t('common.retry') })
     expect(screen.queryByRole('link', { name: i18n.t('common.download') })).toBeNull()
     fireEvent.click(retry)
+    await waitFor(() => expect(api.getLeave).toHaveBeenCalledTimes(2))
     expect(await screen.findByRole('textbox', { name: i18n.t('leaves.report.notes') })).toBeVisible()
-    expect(screen.queryByRole('dialog', { name: i18n.t('viewer.title') })).toBeNull()
+    expect(screen.queryByRole('region', { name: i18n.t('viewer.title') })).toBeNull()
   })
 })
 
@@ -309,7 +309,7 @@ describe('Desktop leave details during register refreshes', () => {
 
   beforeEach(() => resize(844))
 
-  it('closes only the paper preview on Escape above an employee profile', async () => {
+  it('opens details from the row body and leaves the employee profile open on Escape', async () => {
     vi.mocked(api.listLeaves).mockResolvedValue(populatedPage)
     vi.mocked(api.getLeave).mockResolvedValue({
       ...detail, linked_documents: [{ id: 51, template_id: 'Leave Application Form', created_at: item.created_at }],
@@ -317,10 +317,11 @@ describe('Desktop leave details during register refreshes', () => {
     renderLeaves('/leaves')
     fireEvent.click(await screen.findByRole('button', { name: 'Test Employee' }))
     const closeProfile = screen.getByRole('button', { name: i18n.t('leaves.report.profileClose') })
-    fireEvent.click(screen.getByRole('button', { name: /Test Employee.*Annual Leave/i }))
+    fireEvent.click(screen.getByRole('row', { name: /Test Employee.*Annual Leave/i }))
     await screen.findByRole('button', { name: i18n.t('viewer.openNewTab') })
+    expect(screen.getByRole('button', { name: 'Show record details', expanded: true })).toBeVisible()
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('region', { name: i18n.t('viewer.title') })).toBeNull())
     expect(closeProfile).toBeVisible()
   })
 

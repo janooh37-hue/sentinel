@@ -10,7 +10,7 @@
  *
  * The expanded row is shared with the phone drawer through `?open=<id>`.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -42,7 +42,7 @@ const SCOPE_CHIP =
 
 interface LeavesReportProps {
   openId: number | null
-  onOpenChange: (id: number | null, previewButton?: HTMLButtonElement) => void
+  onOpenChange: (id: number | null) => void
   renderUnlistedRecord: (id: number) => React.JSX.Element
   retainOpenDetail: boolean
 }
@@ -67,7 +67,6 @@ export function LeavesReport({
   const { scope, setMonth, setEmployeeId, setKinds, setStatuses, setQ, sort, setSort } = report
 
   const [group, setGroup] = useState<GroupMode>('none')
-  const clickedRow = useRef<number | null>(null)
   const [profileEmployeeId, setProfileEmployeeId] = useState<string | null>(null)
   const [printing, setPrinting] = useState(false)
   const [view, setView] = useState<'register' | 'report'>('register')
@@ -81,10 +80,6 @@ export function LeavesReport({
   const locale = dateLocale(i18n.language)
   const currentMonthIndex = Number(report.today.slice(5, 7)) - 1
 
-  const handleExpand = (id: number | null, previewButton?: HTMLButtonElement): void => {
-    clickedRow.current = id
-    onOpenChange(id, previewButton)
-  }
 
   // The sheet mounts on `beforeprint`, not in the button handler, so Ctrl+P and
   // the browser menu print it too, and a non-blocking `print()` can't unmount
@@ -196,14 +191,12 @@ export function LeavesReport({
   )
   const expandedId = inlineRow?.id ?? null
 
-  // Center a shared/rotated selection when its actual row becomes available.
-  // Clicking an already visible row expands in place just as before.
+  // Keep the selected row and the beginning of its detail together, even
+  // when the user opened the last visible row in the register.
   useEffect(() => {
-    const fromRegister = clickedRow.current === expandedId
-    clickedRow.current = null
-    if (fromRegister || expandedId === null) return
+    if (expandedId === null) return
     const raf = requestAnimationFrame(() => {
-      document.querySelector(`[data-leave-row-id="${expandedId}"]`)?.scrollIntoView({ block: 'center' })
+      document.querySelector(`[data-leave-row-id="${expandedId}"]`)?.scrollIntoView({ block: 'start' })
     })
     return () => cancelAnimationFrame(raf)
   }, [expandedId])
@@ -359,7 +352,7 @@ export function LeavesReport({
             onQChange={setQ}
             onClearScope={clearScope}
             expandedId={expandedId}
-            onExpand={handleExpand}
+            onExpand={onOpenChange}
             profileEmployeeId={profileEmployeeId}
             onProfile={setProfileEmployeeId}
             onFilterEmployee={setEmployeeId}

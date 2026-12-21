@@ -31,9 +31,6 @@ export interface DocViewerItem {
 export interface DocumentViewerDialogProps {
   items: DocViewerItem[]
   startIndex?: number
-  /** Record context shown below the current file name. */
-  subtitle?: string
-  footerAction?: React.ReactNode
   onClose: () => void
 }
 
@@ -51,17 +48,20 @@ const ZOOM_MIN = 0.25
 const ZOOM_MAX = 4
 const ZOOM_STEP = 0.25
 
-export function DocumentViewerDialog({
+export function DocumentViewerDialog(props: DocumentViewerDialogProps): React.JSX.Element {
+  return createPortal(<DocumentViewer {...props} />, document.body)
+}
+
+/** Inside a record the parent owns focus, Escape and scrolling. */
+export function DocumentViewer({
   items,
   startIndex = 0,
-  subtitle,
-  footerAction,
   onClose,
-}: DocumentViewerDialogProps): React.JSX.Element | null {
+}: Omit<DocumentViewerDialogProps, 'onClose'> & { onClose?: () => void }): React.JSX.Element | null {
   const { t } = useTranslation()
   const count = items.length
   const [index, setIndex] = useState(startIndex)
-  const dialog = useFocusTrap<HTMLDivElement>(!!items[index], '[data-viewer-close]')
+  const dialog = useFocusTrap<HTMLDivElement>(!!onClose && !!items[index], '[data-viewer-close]')
   const [imgError, setImgError] = useState(false)
   const [rotation, setRotation] = useState(0)
   const [zoom, setZoom] = useState(1)
@@ -81,7 +81,8 @@ export function DocumentViewerDialog({
   )
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
+    if (!onClose) return
+    const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented) return
       if (e.key === 'Escape') {
         // Claim Escape before an underlying profile or record handles it.
@@ -136,13 +137,15 @@ export function DocumentViewerDialog({
     </div>
   )
 
-  return createPortal(
+  return (
     <div
       ref={dialog}
-      tabIndex={-1}
-      className="pointer-events-auto fixed inset-0 z-[90] flex flex-col bg-surface text-foreground pt-[var(--safe-top)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)]"
-      role="dialog"
-      aria-modal="true"
+      tabIndex={onClose ? -1 : undefined}
+      className={onClose
+        ? 'pointer-events-auto fixed inset-0 z-[90] flex flex-col bg-surface text-foreground pt-[var(--safe-top)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)]'
+        : 'flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-hairline bg-surface text-foreground'}
+      role={onClose ? 'dialog' : 'region'}
+      aria-modal={onClose ? true : undefined}
       aria-label={t('viewer.title', { defaultValue: 'Preview' })}
       onClick={onClose}
     >
@@ -156,7 +159,6 @@ export function DocumentViewerDialog({
         </span>
         <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
           <div className="line-clamp-2 wrap-anywhere text-sm font-semibold" dir="auto" title={current.name}>{current.name}</div>
-          {subtitle && <div className="truncate text-xs text-muted-foreground" dir="auto" title={subtitle}>{subtitle}</div>}
         </div>
         {current.kind === 'image' && (
         <div className="order-last flex w-full items-center justify-center sm:order-none sm:w-auto">
@@ -220,9 +222,9 @@ export function DocumentViewerDialog({
           download
         >
           <Download className="size-5" strokeWidth={1.7} aria-hidden />
-          <span className="hidden sm:inline">{t('common.download')}</span>
+          {onClose && <span className="hidden sm:inline">{t('common.download')}</span>}
         </a>
-        <button
+        {onClose && <button
           data-viewer-close
           type="button"
           onClick={onClose}
@@ -230,7 +232,7 @@ export function DocumentViewerDialog({
           aria-label={t('common.close', { defaultValue: 'Close' })}
         >
           <X className="h-5 w-5" strokeWidth={1.8} />
-        </button>
+        </button>}
       </div>
 
       {/* Stage */}
@@ -243,13 +245,13 @@ export function DocumentViewerDialog({
           <div
             data-testid="viewer-stage"
             style={{ transform: `rotate(${rotation}deg) scale(${zoom})`, transformOrigin: 'center center' }}
-            className="flex items-center justify-center"
+            className="flex max-h-full items-center justify-center"
           >
             <img
               src={current.imageUrl}
               alt={current.name}
               onError={() => setImgError(true)}
-              className="max-h-[80vh] max-w-full rounded-lg object-contain shadow-2xl"
+              className={onClose ? 'max-h-[80vh] max-w-full rounded-lg object-contain shadow-2xl' : 'max-h-full max-w-full object-contain'}
             />
           </div>
         ) : current.kind === 'pdf' && current.pdfBase64Url ? (
@@ -258,7 +260,7 @@ export function DocumentViewerDialog({
             className="h-full min-w-0 w-full"
           >
             <Suspense fallback={<ViewerSpinner />}>
-              <PdfViewer base64Url={current.pdfBase64Url} />
+              <PdfViewer base64Url={current.pdfBase64Url} embedded={!onClose} />
             </Suspense>
           </div>
         ) : (
@@ -266,24 +268,18 @@ export function DocumentViewerDialog({
         )}
 
       </div>
-      {(footerAction || count > 1) && (
+      {count > 1 && (
         <div
-          className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-hairline px-2 py-1"
+          className="flex shrink-0 items-center justify-center gap-2 border-t border-hairline px-2 py-1"
           onClick={(event) => event.stopPropagation()}
         >
-          {count > 1 && (
-            <div className="flex items-center gap-2">
-              {fileButton(-1)}
-              <span className="text-sm font-medium tabular-nums" role="status">
-                {t('viewer.filePosition', { current: index + 1, total: count })}
-              </span>
-              {fileButton(1)}
-            </div>
-          )}
-          {footerAction}
+          {fileButton(-1)}
+          <span className="text-sm font-medium tabular-nums" role="status">
+            {t('viewer.filePosition', { current: index + 1, total: count })}
+          </span>
+          {fileButton(1)}
         </div>
       )}
-    </div>,
-    document.body,
+    </div>
   )
 }
