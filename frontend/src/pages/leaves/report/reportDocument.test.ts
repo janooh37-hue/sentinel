@@ -5,7 +5,7 @@ import type { LeaveListItem } from '@/lib/api'
 import ar from '@/locales/ar.json'
 
 import { reportBodyHtml } from './reportDocument'
-import type { ReportSection } from './reportData'
+import { buildReportSections } from './reportData'
 
 let t: TFunction
 beforeAll(async () => {
@@ -31,13 +31,6 @@ const leave = (over: Partial<LeaveListItem> = {}): LeaveListItem =>
   }) as LeaveListItem
 
 const august = { start: '2026-08-01', end: '2026-08-31' }
-const section = (row: LeaveListItem): ReportSection => ({
-  month: '2026-08',
-  lines: [{ row, unit: row.employee_duty_unit ?? '', days: row.days }],
-  units: [{ unit: row.employee_duty_unit ?? '', days: row.days, employees: 1 }],
-  days: row.days,
-})
-
 const body = (rows: LeaveListItem[], employee: boolean, company?: string): string =>
   reportBodyHtml({
     t,
@@ -49,7 +42,7 @@ const body = (rows: LeaveListItem[], employee: boolean, company?: string): strin
       employee: employee ? { id: 'G1', name: 'سالم' } : undefined,
       limits: [],
     },
-    sections: rows.map(section),
+    sections: buildReportSections(rows, { mode: 'month', month: '2026-08' }, { key: 'days', dir: 'desc' }, (r) => r.employee_id, 'ar'),
     rows,
     window: august,
     employee: employee ? { emp: undefined, all: rows, today: '2026-10-14' } : undefined,
@@ -85,6 +78,25 @@ describe('reportBodyHtml', () => {
     const returned = body([leave({ return_date: '2026-08-20' })], true)
     expect(returned).toContain(returnCol)
     expect(returned).toContain('20/08/2026')
+  })
+
+  it.each([true, false])('keeps both dated reasons, including zero-day permits (employee: %s)', (employee) => {
+    const permit = leave({
+      days: 0, end_date: '2026-08-13', leave_type: 'Leave Permit',
+      report_papers: [{ document_id: 21, ref: 'HR21', has_pdf: true, permit_reason: 'Clinic <visit>' }],
+    })
+    const admin = leave({
+      id: 2, leave_type: 'Administrative Leave',
+      report_papers: [{ document_id: 22, ref: 'HR22', has_pdf: true, permit_reason: 'ظرف عائلي' }],
+    })
+    const html = body([permit, admin], employee)
+    expect(html).toContain(t('leaves.report.colReason'))
+    expect(html).toContain('Clinic &lt;visit&gt;')
+    expect(html).toContain('ظرف عائلي')
+    expect(body([leave()], employee)).not.toContain(t('leaves.report.colReason'))
+    expect(body([permit], employee)).toContain('Clinic &lt;visit&gt;')
+    expect(body([permit], employee)).not.toContain(t('leaves.report.daysByUnit'))
+    if (!employee) expect(body([permit], employee)).toContain(t('leaves.report.colRecords'))
   })
 
   it('escapes stored text so a name cannot inject markup into the filed book', () => {

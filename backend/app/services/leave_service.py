@@ -26,6 +26,7 @@ from app.config import get_settings
 from app.core import leave_lifecycle
 from app.core.leave_calc import TOTAL_AVAILABLE_CAP, LeaveBalance
 from app.db.models import AuditLog, Book, BookVersion, Document, Employee, Leave, Manager, User
+from app.schemas.book import GenerateAttachmentSpec
 from app.schemas.leave import LeaveBalanceRead, LeaveCreate, LeaveStatus, LeaveUpdate
 from app.services import book_service, document_service, leave_record_sync, user_signature_service
 
@@ -1004,6 +1005,7 @@ def send_report_for_approval(
     subject: str,
     body_html: str,
     approver_user_id: int,
+    attachments: Sequence[GenerateAttachmentSpec] = (),
 ) -> tuple[int, str]:
     """File the leave report as a General Book signed by its preparer and send
     it to *approver_user_id*, whose approval embeds the manager signature.
@@ -1047,6 +1049,8 @@ def send_report_for_approval(
         current_user=user,
         commit=True,
         classification_code=REPORT_CLASSIFICATION,
+        attachments=attachments,
+        record_access_user=user,
     )
     assert result.book_id is not None  # commit=True always files a book
     book_service.submit_for_approval(

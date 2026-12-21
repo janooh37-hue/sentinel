@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, apiErrorMessage, type GenerateAttachmentSpec } from '@/lib/api'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 
@@ -27,6 +27,9 @@ interface SendReportDialogProps {
   scope: string[]
   /** Built on send, so the body is the report as it stands then. */
   buildBody: () => string
+  documentIds: number[]
+  attachments: GenerateAttachmentSpec[]
+  onSent: () => void
 }
 
 export function SendReportDialog({ open, onOpenChange, ...rest }: SendReportDialogProps): React.JSX.Element {
@@ -41,6 +44,9 @@ function Body({
   subject,
   scope,
   buildBody,
+  documentIds,
+  attachments,
+  onSent,
   close,
 }: Omit<SendReportDialogProps, 'open' | 'onOpenChange'> & { close: () => void }): React.JSX.Element {
   const { t } = useTranslation()
@@ -59,11 +65,15 @@ function Body({
 
   const send = useMutation({
     mutationFn: () =>
-      api.sendLeaveReport({ subject, body_html: buildBody(), approver_user_id: Number(approverId) }),
+      api.sendLeaveReport({
+        subject, body_html: buildBody(), approver_user_id: Number(approverId),
+        document_ids: documentIds, attachments,
+      }),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ['books'] })
       void qc.invalidateQueries({ queryKey: ['dashboard'] })
       toast.success(t('leaves.report.sendDone'), { reference: res.ref })
+      onSent()
       close()
     },
     onError: (err) => toast.error(apiErrorMessage(err)),

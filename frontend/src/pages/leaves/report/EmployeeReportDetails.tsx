@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 
 import { addDays, dateLocale, fmtDayMonthYear } from './fmt'
 import { kindMeta } from './kinds'
-import { employeeProfile, kindAggregates, periodLeaves, type DayWindow } from './reportData'
+import { employeeProfile, isPermit, kindAggregates, periodLeaves, permitReason, type DayWindow } from './reportData'
 import { employeeFacts, kindLabel, leaveCells } from './reportDocument'
 import { CELL, NAVY } from './ReportPaper'
 
@@ -50,6 +50,8 @@ export function EmployeeReportDetails({
   const profile = employeeProfile(all, employeeId, today)
   const kinds = kindAggregates(rows, window)
   const leaves = periodLeaves(rows, window)
+  const withReason = leaves.some(isPermit)
+  const withReturn = !withReason || leaves.some((r) => r.return_date)
   const date = (iso: string | null | undefined): React.ReactNode =>
     iso ? <bdi className="tabular-nums">{fmtDayMonthYear(iso, locale)}</bdi> : '—'
   const leaveLine = (r: LeaveListItem): React.ReactNode => (
@@ -149,18 +151,20 @@ export function EmployeeReportDetails({
             <th className={CELL}>{t('leaves.report.colTo')}</th>
             <th className={cn(CELL, 'text-end')}>{t('leaves.report.colDays')}</th>
             <th className={CELL}>{t('leaves.columns.status')}</th>
-            <th className={CELL}>{t('leaves.report.colReturn')}</th>
+            {withReturn && <th className={CELL}>{t('leaves.report.colReturn')}</th>}
+            {withReason && <th className={cn(CELL, 'w-[28%]')}>{t('leaves.report.colReason')}</th>}
           </tr>
         </thead>
         <tbody>
           {leaves.map((r, i) => (
             <tr key={r.id} className="break-inside-avoid">
               <td className={cn(CELL, 'text-center tabular-nums')}>{i + 1}</td>
-              {leaveCells(t, lang, locale, r).map((c, j) => (
+              {leaveCells(t, lang, locale, r).slice(0, withReturn ? 6 : 5).map((c, j) => (
                 <td key={j} className={cn(CELL, LEAVE_CELL[j])}>
                   <bdi>{c}</bdi>
                 </td>
               ))}
+              {withReason && <td className={cn(CELL, 'wrap-anywhere')}><bdi>{permitReason(r)}</bdi></td>}
             </tr>
           ))}
           {leaves.length === 0 && (

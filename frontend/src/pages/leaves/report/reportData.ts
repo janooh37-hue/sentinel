@@ -390,15 +390,25 @@ export interface ReportSort { key: ReportSortKey; dir: 'asc' | 'desc' }
 
 /** One employee in one month: `row` is their first record (name + G-number),
  * `unit` their duty unit ('' = unassigned). */
-export interface ReportLine { row: LeaveListItem; unit: string; days: number }
+export interface ReportLine { row: LeaveListItem; unit: string; days: number; permits: LeaveListItem[] }
 export interface UnitTotal { unit: string; days: number; employees: number }
 export interface ReportSection { month: string; lines: ReportLine[]; units: UnitTotal[]; days: number }
+
+export function isPermit(row: LeaveListItem): boolean {
+  const kind = classifyLeaveType(row.leave_type)
+  return kind === 'Leave Permit' || kind === 'Administrative Leave'
+}
+
+export function permitReason(row: LeaveListItem): string {
+  return row.report_papers?.find((paper) => paper.permit_reason)?.permit_reason ?? '—'
+}
 
 /** The printable report: one section per calendar month the period touches
  * (an open range is bounded by the rows themselves). A section counts only
  * the days that fall inside both its month and the period, so a leave across
  * a month end splits between the two sections and every total adds up.
- * Employees appear once per section; months without a counted day drop out.
+ * Employees appear once per section. Hourly permits appear on their date
+ * without becoming a day of absence.
  * ponytail: groups by the employee's CURRENT duty unit, not the unit they
  * held on the leave dates; needs duty-assignment history if that matters. */
 export function buildReportSections(
@@ -442,10 +452,14 @@ export function buildReportSections(
     const byEmployee = new Map<string, ReportLine>()
     for (const r of rows) {
       const days = daysInWindow(r, span)
-      if (days === 0) continue
-      const line = byEmployee.get(r.employee_id)
-      if (line) line.days += days
-      else byEmployee.set(r.employee_id, { row: r, unit: (r.employee_duty_unit ?? '').trim(), days })
+      if (days === 0 && (r.start_date > span.end || r.end_date < span.start || !isPermit(r))) continue
+      let line = byEmployee.get(r.employee_id)
+      if (!line) {
+        line = { row: r, unit: (r.employee_duty_unit ?? '').trim(), days: 0, permits: [] }
+        byEmployee.set(r.employee_id, line)
+      }
+      line.days += days
+      if (isPermit(r)) line.permits.push(r)
     }
     if (byEmployee.size > 0) {
       const lines = [...byEmployee.values()].sort((a, b) => dir * cmp(a, b) || byName(a, b))

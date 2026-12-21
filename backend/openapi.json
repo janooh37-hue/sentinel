@@ -5381,6 +5381,16 @@
             }
           },
           {
+            "name": "include_report_papers",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Report Papers"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -78891,6 +78901,13 @@
               }
             ],
             "title": "Submitted By G"
+          },
+          "report_papers": {
+            "items": {
+              "$ref": "#/components/schemas/LeaveReportPaper"
+            },
+            "type": "array",
+            "title": "Report Papers"
           }
         },
         "type": "object",
@@ -79112,8 +79129,57 @@
         ],
         "title": "LeaveRead"
       },
+      "LeaveReportPaper": {
+        "properties": {
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "has_pdf": {
+            "type": "boolean",
+            "title": "Has Pdf"
+          },
+          "permit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permit Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "ref",
+          "has_pdf"
+        ],
+        "title": "LeaveReportPaper",
+        "description": "Current, readable form. A missing rendition cannot be appended."
+      },
       "LeaveReportPdfRequest": {
         "properties": {
+          "document_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Document Ids"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/GenerateAttachmentSpec"
+            },
+            "type": "array",
+            "title": "Attachments"
+          },
           "html": {
             "type": "string",
             "maxLength": 5000000,
@@ -79139,6 +79205,20 @@
       },
       "LeaveReportSendRequest": {
         "properties": {
+          "document_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Document Ids"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/GenerateAttachmentSpec"
+            },
+            "type": "array",
+            "title": "Attachments"
+          },
           "subject": {
             "type": "string",
             "maxLength": 300,

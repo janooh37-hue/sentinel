@@ -19808,6 +19808,8 @@ export interface components {
             created_at: string;
             /** Submitted By G */
             submitted_by_g?: string | null;
+            /** Report Papers */
+            report_papers?: components["schemas"]["LeaveReportPaper"][];
         };
         /** LeaveListResponse */
         LeaveListResponse: {
@@ -19871,11 +19873,29 @@ export interface components {
             linked_documents?: components["schemas"]["LinkedDocumentRead"][];
         };
         /**
+         * LeaveReportPaper
+         * @description Current, readable form. A missing rendition cannot be appended.
+         */
+        LeaveReportPaper: {
+            /** Document Id */
+            document_id: number;
+            /** Ref */
+            ref: string;
+            /** Has Pdf */
+            has_pdf: boolean;
+            /** Permit Reason */
+            permit_reason?: string | null;
+        };
+        /**
          * LeaveReportPdfRequest
          * @description POST /leaves/report/pdf — the printable report sheet (the DOM «Print»
          *     prints) as HTML, printed to PDF by the server's own browser.
          */
         LeaveReportPdfRequest: {
+            /** Document Ids */
+            document_ids?: number[];
+            /** Attachments */
+            attachments?: components["schemas"]["GenerateAttachmentSpec"][];
             /** Html */
             html: string;
             /**
@@ -19890,6 +19910,10 @@ export interface components {
          *     send it for approval. The server appends the preparer's signature block.
          */
         LeaveReportSendRequest: {
+            /** Document Ids */
+            document_ids?: number[];
+            /** Attachments */
+            attachments?: components["schemas"]["GenerateAttachmentSpec"][];
             /** Subject */
             subject: string;
             /** Body Html */
@@ -30974,6 +30998,7 @@ export interface operations {
                 end_to?: string | null;
                 q?: string | null;
                 include_deleted?: boolean;
+                include_report_papers?: boolean;
                 limit?: number;
                 offset?: number;
             };

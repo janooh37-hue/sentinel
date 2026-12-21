@@ -20,7 +20,8 @@ import { cn } from '@/lib/utils'
 
 import { leaveEmployeeName } from '../leaveEmployeeName'
 import { dateLocale, fmtDayMonthYear, fmtMonthYear } from './fmt'
-import type { ReportSection } from './reportData'
+import { permitReason, type ReportSection } from './reportData'
+import { permitLabel } from './reportDocument'
 
 const INK = '#1c1f24'
 export const NAVY = '#0d2845'
@@ -101,7 +102,7 @@ export function ReportPaper({
   )
 
   return (
-    <div className={cn('print-leave-report', onScreen ? 'flex flex-col gap-6' : 'hidden print:block')}>
+    <div className={cn('print-leave-report', onScreen ? 'flex flex-col gap-6 print:block' : 'hidden print:block')}>
       {lead && sheet('lead', lead.heading, lead.body)}
       {sections.length === 0
         ? !lead &&
@@ -111,7 +112,8 @@ export function ReportPaper({
             <p className="py-10 text-center text-neutral-600">{t('leaves.report.emptyReport')}</p>,
           )
         : sections.map((s) => {
-            const maxUnitDays = Math.max(...s.units.map((u) => u.days))
+            const withReason = s.lines.some((line) => line.permits.length > 0)
+            const maxUnitDays = s.units[0].days
             return sheet(
               s.month,
               fmtMonthYear(s.month, locale),
@@ -123,7 +125,10 @@ export function ReportPaper({
                       <th className={cn(CELL, 'w-20')}>{t('leaves.report.colId')}</th>
                       <th className={CELL}>{t('leaves.report.colName')}</th>
                       <th className={CELL}>{t('leaves.report.colUnit')}</th>
-                      <th className={cn(CELL, 'w-24 text-end')}>{t('leaves.report.colTotalDays')}</th>
+                      {withReason && <th className={cn(CELL, 'w-[36%]')}>{t('leaves.report.colReason')}</th>}
+                      <th className={cn(CELL, 'w-24 text-end')}>
+                        {t(s.days ? 'leaves.report.colTotalDays' : 'leaves.report.colRecords')}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -139,19 +144,31 @@ export function ReportPaper({
                         <td className={CELL}>
                           <bdi>{l.unit || t('dutyLocations.unassigned')}</bdi>
                         </td>
-                        <td className={cn(CELL, 'text-end font-bold tabular-nums')}>{l.days}</td>
+                        {withReason && (
+                          <td className={cn(CELL, 'wrap-anywhere')}>
+                            {l.permits.length === 0 ? '—' : l.permits.map((row) => (
+                              <p key={row.id} className="not-first:mt-1.5">
+                                <span className="block text-[9px] text-neutral-600">{permitLabel(t, i18n.language, row)}</span>
+                                <bdi className="text-[11px] font-medium">{permitReason(row)}</bdi>
+                              </p>
+                            ))}
+                          </td>
+                        )}
+                        <td className={cn(CELL, 'text-end font-bold tabular-nums')}>{s.days ? l.days : l.permits.length}</td>
                       </tr>
                     ))}
                     <tr className="break-inside-avoid bg-neutral-50 font-bold">
-                      <td className={CELL} colSpan={4}>
+                      <td className={CELL} colSpan={withReason ? 5 : 4}>
                         {t('leaves.report.totalEmployees', { count: s.lines.length })}
                       </td>
-                      <td className={cn(CELL, 'text-end tabular-nums')}>{s.days}</td>
+                      <td className={cn(CELL, 'text-end tabular-nums')}>
+                        {s.days || s.lines.reduce((n, line) => n + line.permits.length, 0)}
+                      </td>
                     </tr>
                   </tbody>
                 </table>
 
-                <section className="mt-6 break-inside-avoid">
+                {s.days > 0 && <section className="mt-6 break-inside-avoid">
                   <h2 className="mb-2 text-[11px] font-bold" style={{ color: NAVY }}>
                     {t('leaves.report.daysByUnit')}
                   </h2>
@@ -176,7 +193,7 @@ export function ReportPaper({
                       </div>
                     ))}
                   </div>
-                </section>
+                </section>}
 
                 {signatures && (
                   <section className="mt-10 grid break-inside-avoid grid-cols-2 gap-10">

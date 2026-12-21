@@ -19,11 +19,13 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { canonStatus } from '../lifecycle'
 import { leaveEmployeeName } from '../leaveEmployeeName'
 import { addDays, fmtDayMonthYear, fmtMonthYear } from './fmt'
-import { kindMeta } from './kinds'
+import { classifyLeaveType, kindMeta } from './kinds'
 import {
   employeeProfile,
+  isPermit,
   kindAggregates,
   periodLeaves,
+  permitReason,
   type DayWindow,
   type ReportPeriod,
   type ReportSection,
@@ -31,6 +33,7 @@ import {
 
 /** A stored leave type, translated when known, else its half in the UI language. */
 export function kindLabel(t: TFunction, lang: string, raw: string): string {
+  if (classifyLeaveType(raw) === 'Leave Permit') return t('leaves.report.permit')
   return t(`leaves.type.${raw}`, { defaultValue: splitBilingual(raw, lang) })
 }
 
@@ -44,6 +47,11 @@ const wordDate =
 /** "13/08/2026", the Report paper's compact date: Word shows it as
  * 2026/08/13 in an Arabic line, and it never wraps inside a table cell. */
 const numDate: DateFmt = (iso) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—')
+
+/** Identify each form within a monthly row without implying a fixed hourly duration. */
+export function permitLabel(t: TFunction, lang: string, row: LeaveListItem): string {
+  return `${numDate(row.start_date)} · ${kindLabel(t, lang, row.leave_type)}`
+}
 
 /** The employee header card: label → value. */
 export function employeeFacts(
@@ -180,6 +188,7 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
     )
     const leaves = periodLeaves(rows, window)
     const withReturn = leaves.some((r) => r.return_date)
+    const withReason = leaves.some(isPermit)
     out.push(
       heading(t('leaves.report.empDetails')),
       table(
@@ -218,29 +227,43 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
           t('leaves.report.colDays'),
           t('leaves.columns.status'),
           ...(withReturn ? [t('leaves.report.colReturn')] : []),
+          ...(withReason ? [t('leaves.report.colReason')] : []),
         ],
-        withReturn ? [5, 25, 16, 16, 8, 14, 16] : [6, 30, 18, 18, 10, 18],
-        leaves.map((r, i) => [String(i + 1), ...leaveCells(t, lang, locale, r, numDate).slice(0, withReturn ? 6 : 5)]),
+        withReason
+          ? [4, 16, 15, 15, 7, 11, ...(withReturn ? [15, 17] : [32])]
+          : withReturn ? [5, 25, 16, 16, 8, 14, 16] : [6, 30, 18, 18, 10, 18],
+        leaves.map((r, i) => [
+          String(i + 1),
+          ...leaveCells(t, lang, locale, r, numDate).slice(0, withReturn ? 6 : 5),
+          ...(withReason ? [permitReason(r)] : []),
+        ]),
       ),
     )
     return out.join('')
   }
 
   for (const s of sections) {
+    const withReason = s.lines.some((line) => line.permits.length > 0)
     out.push(
       heading(fmtMonthYear(s.month, locale)),
       table(
-        ['#', t('leaves.report.colId'), t('leaves.report.colName'), t('leaves.report.colUnit'), t('leaves.report.colTotalDays')],
-        [6, 13, 43, 24, 14],
+        ['#', t('leaves.report.colId'), t('leaves.report.colName'), t('leaves.report.colUnit'),
+          ...(withReason ? [t('leaves.report.colReason')] : []),
+          t(s.days ? 'leaves.report.colTotalDays' : 'leaves.report.colRecords')],
+        withReason ? [5, 12, 23, 17, 32, 11] : [6, 13, 43, 24, 14],
         s.lines.map((l, i) => [
           String(i + 1),
           l.row.employee_id,
           leaveEmployeeName(l.row, lang),
           l.unit || t('dutyLocations.unassigned'),
-          String(l.days),
+          ...(withReason ? [l.permits.map((r) => `${permitLabel(t, lang, r)}: ${permitReason(r)}`).join('؛ ') || '—'] : []),
+          String(s.days ? l.days : l.permits.length),
         ]),
-        [`${t('leaves.report.total')}: ${t('leaves.report.totalsEmployees', { count: s.lines.length })}`, String(s.days)],
+        [`${t('leaves.report.total')}: ${t('leaves.report.totalsEmployees', { count: s.lines.length })}`,
+          String(s.days || s.lines.reduce((n, line) => n + line.permits.length, 0))],
       ),
+    )
+    if (s.days > 0) out.push(
       heading(t('leaves.report.daysByUnit')),
       table(
         [t('leaves.report.colUnit'), t('leaves.report.colEmployees'), t('leaves.report.colTotalDays')],
