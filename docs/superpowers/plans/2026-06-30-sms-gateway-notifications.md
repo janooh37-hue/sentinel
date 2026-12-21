@@ -14,7 +14,7 @@
 - Default message language is `ar` when `employee.msg_language` is null/`"ar"`, else `en`.
 - Date format is `dd/mm/yyyy`; weekday tables are Monday-first to match `datetime.weekday()` and `app.core.constants.ARABIC_WEEKDAYS`.
 - Signature lines, exact: EN `Al Wathba Rehabilitation Centre`; AR `إدارة مركز الإصلاح والتأهيل بالوثبة`.
-- SMS message bodies must match the six WhatsApp template bodies verbatim (`deploy/WHATSAPP-SETUP.md`).
+- SMS message bodies must match the six WhatsApp template bodies verbatim.
 - SMS gateway base URL defaults to scheme `http://` when none given (SMS Gate local server is plain HTTP), unlike the WhatsApp client which defaults to `https://`.
 - Send authorization requires the `employees.notify` capability.
 - The existing WhatsApp test suites must stay green after the `notify_format` extraction.
