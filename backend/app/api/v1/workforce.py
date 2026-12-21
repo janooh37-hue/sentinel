@@ -1323,6 +1323,7 @@ def get_integration_status(
 @router.post("/integration/test")
 def test_integration(
     _user: Annotated[User, Depends(require_capability("workforce.integration.manage"))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> dict[str, Any]:
     """Probe the configured provider without exposing credentials or vendor detail."""
     provider = scheduler_service._resolve_verified_attendance_provider()
@@ -1330,8 +1331,16 @@ def test_integration(
         raise ValidationFailedError(
             "ATTENDANCE_PROVIDER_NOT_CONFIGURED", "Attendance provider is not configured."
         )
-    health = provider.test_connection()
-    return {"status": health.status, "summary": health.summary}
+    try:
+        configuration = scheduler_service._load_workforce_configuration(db)
+        health = (
+            provider.test_connection(stale_after_minutes=configuration.stale_after_minutes)
+            if configuration
+            else provider.test_connection()
+        )
+        return {"status": health.status, "summary": health.summary}
+    finally:
+        provider.close()
 
 
 @router.post("/integration/sync", status_code=status.HTTP_202_ACCEPTED)
@@ -1344,26 +1353,45 @@ def start_integration_sync(
     Bounded on purpose: the request path must not hold a transaction open for a
     full backfill. The scheduled job drains the remaining pages.
     """
-    provider = scheduler_service._resolve_verified_attendance_provider()
-    if provider is None:
-        raise ValidationFailedError(
-            "ATTENDANCE_PROVIDER_NOT_CONFIGURED", "Attendance provider is not configured."
-        )
-    configuration = settings_service.get_workforce_configuration(db)
-    if configuration is None:
-        raise ValidationFailedError(
-            "WORKFORCE_NOT_CONFIGURED", "Workforce configuration is incomplete."
-        )
-    now = datetime.now(UTC)
-    people = attendance_sync_service.sync_people(db, provider=provider, now=now)
-    punches = attendance_sync_service.sync_punches(
-        db,
-        provider=provider,
-        now=now,
-        backfill_start=configuration.initial_backfill_start_at,
-    )
-    db.commit()
-    return {"imported_people": people, "imported_punches": punches}
+    if not scheduler_service._attendance_sync_lock.acquire(blocking=False):
+        raise ConflictError("ATTENDANCE_SYNC_RUNNING", "Attendance sync is already running.")
+    try:
+        provider = scheduler_service._resolve_verified_attendance_provider()
+        if provider is None:
+            raise ValidationFailedError(
+                "ATTENDANCE_PROVIDER_NOT_CONFIGURED", "Attendance provider is not configured."
+            )
+        try:
+            configuration = settings_service.get_workforce_configuration(db)
+            if configuration is None:
+                raise ValidationFailedError(
+                    "WORKFORCE_NOT_CONFIGURED", "Workforce configuration is incomplete."
+                )
+            now = datetime.now(UTC)
+            people = attendance_sync_service.sync_people(db, provider=provider, now=now)
+            db.commit()
+            punches = attendance_sync_service.sync_punches(
+                db,
+                provider=provider,
+                now=now,
+                backfill_start=configuration.initial_backfill_start_at,
+                stale_after_minutes=configuration.stale_after_minutes,
+            )
+            db.commit()
+            return {"imported_people": people, "imported_punches": punches}
+        except (
+            attendance_sync_service.ProviderSyncFailedError,
+            attendance_sync_service.ProviderContractDriftError,
+        ) as exc:
+            if exc.state_recorded:
+                db.commit()
+            raise AppError(
+                exc.code, str(exc), http_status=status.HTTP_503_SERVICE_UNAVAILABLE
+            ) from None
+        finally:
+            provider.close()
+    finally:
+        scheduler_service._attendance_sync_lock.release()
 
 
 @router.get("/integration/people", response_model=CursorPage[ProviderPersonRead])

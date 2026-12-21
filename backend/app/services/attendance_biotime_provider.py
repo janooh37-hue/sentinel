@@ -55,6 +55,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from app.services.attendance_provider import (
+    DEFAULT_STALE_AFTER_MINUTES,
     ProviderHealth,
     ProviderPage,
     ProviderPerson,
@@ -68,6 +69,7 @@ PROVIDER_CODE = "biotime"
 _AUTH_PATH = "/jwt-api-token-auth/"
 _PEOPLE_PATH = "/personnel/api/employees/"
 _PUNCH_PATH = "/iclock/api/transactions/"
+_TERMINAL_PATH = "/iclock/api/terminals/"
 
 # The wall-clock format the server both emits and accepts.
 _WALL_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -127,7 +129,7 @@ class BioTimeContractError(RuntimeError):
         summary: str,
         *,
         category: Literal["auth", "http", "contract", "timeout", "transport"] = "contract",
-        phase: Literal["auth", "read"] = "read",
+        phase: Literal["auth", "read", "heartbeat"] = "read",
         http_status: int | None = None,
     ) -> None:
         super().__init__(summary)
@@ -455,12 +457,46 @@ class BioTimeAttendanceProvider:
 
     # -- AttendanceProvider ------------------------------------------------
 
-    def test_connection(self) -> ProviderHealth:
-        """Authenticate and read one bounded page, without leaking vendor detail."""
+    def punch_coverage(self) -> datetime | None:
+        """The hosted API can stay up long after a clock stops uploading.
+
+        The installed terminals endpoint reports device-local last_activity.
+        Do not infer connectivity from a vendor state number or lack of scans.
+        """
+        required = self._scope.terminal_sns
+        if not required:
+            return None
+        payload = self._get(_TERMINAL_PATH, {"page": 1, "page_size": _MAX_PAGE_SIZE})
+        contacts: dict[str, datetime] = {}
+        for row in payload["data"]:
+            if not isinstance(row, dict):
+                continue
+            serial = _text(row, "sn")
+            if serial is None or serial not in required:
+                continue
+            contact = _parse_wall_time(row.get("last_activity"), self._zone)
+            if contact is None or serial in contacts:
+                raise BioTimeContractError("Invalid terminal activity.", phase="heartbeat")
+            contacts[serial] = contact
+        if contacts.keys() != required:
+            raise BioTimeContractError("Configured terminal not found.", phase="heartbeat")
+        return min(contacts.values())
+
+    def test_connection(
+        self, *, stale_after_minutes: int = DEFAULT_STALE_AFTER_MINUTES
+    ) -> ProviderHealth:
+        """Check both the hosted account and any explicitly required clocks."""
         started = monotonic()
         try:
             self._token = None
             self._read_page(_PEOPLE_PATH, cursor=None)
+            contact = self.punch_coverage()
+            if contact is not None and contact < datetime.now(UTC) - timedelta(
+                minutes=stale_after_minutes
+            ):
+                raise BioTimeContractError(
+                    "An attendance terminal has stopped reporting.", phase="heartbeat"
+                )
         except BioTimeContractError as exc:
             log.warning(
                 "biotime: connection test failed phase=%s category=%s http_status=%s elapsed_ms=%d",

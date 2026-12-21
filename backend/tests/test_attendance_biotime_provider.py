@@ -285,6 +285,25 @@ def test_terminal_serial_also_admits_a_punch():
     assert len(page.items) == 1
 
 
+def test_connection_reports_offline_clock_even_when_people_endpoint_works():
+    def handler(request):
+        if auth := _auth_ok(request):
+            return auth
+        if request.url.path == "/iclock/api/terminals/":
+            rows = [{"sn": "fixture-device", "last_activity": "2020-08-18 09:11:32"}]
+        else:
+            rows = [_person_row()]
+        return httpx.Response(200, json=_envelope(rows))
+
+    provider = _provider(handler, scope=SiteScope(terminal_sns=frozenset({"fixture-device"})))
+    try:
+        health = provider.test_connection()
+        assert health.status == "error"
+        assert health.summary and "fixture-device" not in health.summary
+    finally:
+        provider.close()
+
+
 def test_person_uses_emp_join_key_and_employee_code():
     def handler(request: httpx.Request) -> httpx.Response:
         auth = _auth_ok(request)

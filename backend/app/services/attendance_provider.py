@@ -4,6 +4,7 @@ This module intentionally defines no BioTime transport, configuration, or payloa
 An installed provider implementation can only be added after its documented contract has
 been verified against sanitized fixtures.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -12,6 +13,7 @@ from datetime import datetime
 from typing import Literal, Protocol, TypeVar
 
 T = TypeVar("T")
+DEFAULT_STALE_AFTER_MINUTES = 90
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +64,10 @@ class AttendanceProvider(Protocol):
     code: str
 
     def test_connection(self) -> ProviderHealth: ...
+
+    def punch_coverage(self) -> datetime | None:
+        """Oldest required clock contact, or None for a feed without named clocks."""
+        ...
 
     def list_people(self, *, cursor: str | None) -> ProviderPage[ProviderPerson]: ...
 

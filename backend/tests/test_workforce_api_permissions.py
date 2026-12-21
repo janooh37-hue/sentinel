@@ -239,6 +239,43 @@ def test_department_manager_retains_capability_global_metadata_reads(
     assert detail.status_code == 200, detail.text
 
 
+def test_manual_sync_reports_and_persists_offline_terminal(api_db, monkeypatch):
+    from tests.fakes.attendance_provider import DeterministicAttendanceProvider
+
+    manager = _user(api_db, email="manual-integration@test.ae", role="admin")
+
+    class Source(DeterministicAttendanceProvider):
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    now = datetime.now(UTC)
+    source = Source(coverage=now - timedelta(minutes=30))
+    monkeypatch.setattr(scheduler_service, "_resolve_verified_attendance_provider", lambda: source)
+    monkeypatch.setattr(
+        settings_service,
+        "get_workforce_configuration",
+        lambda _db: SimpleNamespace(
+            initial_backfill_start_at=now - timedelta(days=1),
+            stale_after_minutes=10,
+            integration_enabled=True,
+        ),
+    )
+    client = _client(api_db, manager)
+    with scheduler_service._attendance_sync_lock:
+        busy = client.post("/api/v1/workforce/integration/sync")
+    assert busy.status_code == 409
+    response = client.post("/api/v1/workforce/integration/sync")
+    assert source.closed
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "TERMINAL_STALE"
+    api_db.expire_all()
+    streams = client.get("/api/v1/workforce/integration/status").json()["streams"]
+    assert streams["punches"]["state"] == "error"
+    assert streams["punches"]["last_error_code"] == "TERMINAL_STALE"
+
+
 def test_department_manager_integration_actions_keep_queue_retry_organization_scoped(
     api_db: Session, monkeypatch
 ) -> None:
@@ -263,8 +300,11 @@ def test_department_manager_integration_actions_keep_queue_retry_organization_sc
     api_db.commit()
 
     class Provider:
-        def test_connection(self):
+        def test_connection(self, *, stale_after_minutes):
             return SimpleNamespace(status="ok", summary="Synthetic provider")
+
+        def close(self):
+            self.closed = True
 
     monkeypatch.setattr(
         scheduler_service, "_resolve_verified_attendance_provider", lambda: Provider()
@@ -272,7 +312,9 @@ def test_department_manager_integration_actions_keep_queue_retry_organization_sc
     monkeypatch.setattr(
         settings_service,
         "get_workforce_configuration",
-        lambda _db: SimpleNamespace(initial_backfill_start_at=now - timedelta(days=30)),
+        lambda _db: SimpleNamespace(
+            initial_backfill_start_at=now - timedelta(days=30), stale_after_minutes=90
+        ),
     )
     monkeypatch.setattr(attendance_sync_service, "sync_people", lambda *args, **kwargs: 2)
     monkeypatch.setattr(attendance_sync_service, "sync_punches", lambda *args, **kwargs: 3)
