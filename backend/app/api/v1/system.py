@@ -19,7 +19,7 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.crash import CrashReportPayload
 from app.schemas.migration import MigrateRequest, MigrationResult, MigrationStatus
-from app.schemas.system import SystemInfo, UpdateCheckResult
+from app.schemas.system import SystemInfo
 from app.services import crash_service, migration_service, settings_service, system_service
 
 router = APIRouter(prefix="/system", tags=["system"])
@@ -64,14 +64,6 @@ def system_info(
     # Settings page.
     settings = get_settings()
     return system_service.get_system_info(settings)
-
-
-@router.get("/update-check", response_model=UpdateCheckResult)
-def update_check(
-    _user: Annotated[User, Depends(get_current_user)],
-) -> UpdateCheckResult:
-    settings = get_settings()
-    return system_service.check_for_updates(settings)
 
 
 @router.post("/admin-key", response_model=AdminKeyResponse)

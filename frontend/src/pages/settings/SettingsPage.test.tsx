@@ -56,7 +56,6 @@ vi.mock('@/lib/api', () => ({
       platform: 'Windows',
       uptime_seconds: 60,
     }),
-    checkForUpdates: vi.fn(),
     setAdminKey: vi.fn(),
     listSubmitters: vi.fn().mockResolvedValue([]),
     createSubmitter: vi.fn(),
