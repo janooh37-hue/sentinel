@@ -416,6 +416,7 @@ export function buildReportSections(
   sort: ReportSort,
   nameOf: (r: LeaveListItem) => string,
   lang: string,
+  individual = false,
 ): ReportSection[] {
   if (rows.length === 0) return []
   const w = periodWindow(period)
@@ -462,7 +463,7 @@ export function buildReportSections(
       else {
         const line = { row: r, unit, days, permit }
         lines.push(line)
-        if (!permit) ordinary.set(r.employee_id, line)
+        if (!individual && !permit) ordinary.set(r.employee_id, line)
       }
       const total = byUnit.get(unit) ?? { unit, days: 0, employees: 0 }
       total.days += days

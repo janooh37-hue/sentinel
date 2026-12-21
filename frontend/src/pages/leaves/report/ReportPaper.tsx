@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 
 import { leaveEmployeeName } from '../leaveEmployeeName'
+import { BoldRosterPrototype } from './BoldRosterPrototype'
 import { dateLocale, fmtDayMonthYear, fmtMonthYear } from './fmt'
 import { permitReason, type ReportSection } from './reportData'
 import { kindLabel, numDate } from './reportDocument'
@@ -33,6 +34,7 @@ const SHEET = cn(
 )
 
 interface ReportPaperProps {
+  bold?: boolean
   sections: ReportSection[]
   /** "Leave report: Sick Leave". */
   title: string
@@ -58,15 +60,27 @@ export function ReportPaper({
   signatures,
   lead,
   onScreen = false,
+  bold = false,
 }: ReportPaperProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const locale = dateLocale(i18n.language)
 
   const sheet = (key: string, heading: string, body: React.ReactNode): React.JSX.Element => (
-    <table key={key} className={SHEET} style={{ color: INK }}>
+    <table key={key} className={cn(SHEET, bold && 'bg-white')} style={{ color: INK }}>
       <thead>
         <tr>
           <td className="px-[12mm] pt-[10mm] print:px-0 print:pt-0">
+            {bold ? (
+              <div className="mb-5 flex items-center justify-between gap-5">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-bold text-[#ae1723]">{title}</p>
+                  <p className="my-1 text-[28px] leading-tight font-extrabold">{heading}</p>
+                  <p className="text-[11px] text-[#505a67]">{facts.join(' · ')}</p>
+                </div>
+                <img src="/brand/protect-logo.png" alt="PROTECT" width="556" height="726" className="h-[19mm] w-auto shrink-0" />
+              </div>
+            ) : (
+              <>
             <div className="flex items-end justify-between gap-6 pb-2">
               <div className="flex min-w-0 items-center gap-4">
                 <img src="/brand/protect-logo.png" alt="PROTECT" width="556" height="726" className="h-[16mm] w-auto shrink-0" />
@@ -80,6 +94,8 @@ export function ReportPaper({
               </p>
             </div>
             <div className="mb-4 border-b-2" style={{ borderColor: NAVY }} />
+              </>
+            )}
           </td>
         </tr>
       </thead>
@@ -118,6 +134,7 @@ export function ReportPaper({
               s.month,
               fmtMonthYear(s.month, locale),
               <>
+                {bold ? <BoldRosterPrototype section={s} /> : (
                 <table className="w-full border-collapse">
                   <thead>
                     <tr className="bg-neutral-100">
@@ -170,6 +187,7 @@ export function ReportPaper({
                     </tr>
                   </tbody>
                 </table>
+                )}
 
                 {s.days > 0 && <section className="mt-6 break-inside-avoid">
                   <h2 className="mb-2 text-[11px] font-bold" style={{ color: NAVY }}>

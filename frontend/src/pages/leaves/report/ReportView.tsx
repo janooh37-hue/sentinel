@@ -16,6 +16,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useId, useMemo, useRef, useS
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 import { FileDown, Loader2, Paperclip, PenLine, Printer } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
@@ -82,6 +83,14 @@ interface ReportViewProps {
 export function ReportView({ all, today, seed, paperOnly = false }: ReportViewProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const ids = useId()
+  const [params, setParams] = useSearchParams()
+  const prototype = import.meta.env.VITE_LEAVE_REPORT_PROTOTYPE === '1'
+  const bold = prototype && params.get('variant') === 'B'
+  function changeDesign(variant: 'A' | 'B') {
+    const next = new URLSearchParams(params)
+    next.set('variant', variant)
+    setParams(next, { replace: true })
+  }
 
   const [periodMode, setPeriodMode] = useState<ReportPeriod['mode']>(seed.month ? 'month' : 'year')
   const [month, setMonth] = useState(
@@ -121,9 +130,9 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
         !(excludeDeparted && isDeparted(r)) &&
         (statuses.length > 0 || !NOT_TAKEN.includes(canonStatus(r.status))),
     )
-    const sections = buildReportSections(picked, period, sort, (r) => leaveEmployeeName(r, i18n.language), i18n.language)
+    const sections = buildReportSections(picked, period, sort, (r) => leaveEmployeeName(r, i18n.language), i18n.language, bold)
     return { period, picked, sections }
-  }, [all, periodMode, year, month, from, to, employeeId, kinds, statuses, staff, company, excludeDeparted, sort, i18n.language])
+  }, [all, periodMode, year, month, from, to, employeeId, kinds, statuses, staff, company, excludeDeparted, sort, i18n.language, bold])
 
   const companies = useMemo(() => unitOptions(all.map((r) => ({ duty_unit: r.employee_duty_unit }))), [all])
 
@@ -216,6 +225,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
       locale: dateLocale('ar'),
       scope: filedScope,
       sections,
+      bold,
       rows: picked,
       window: periodWindow(period),
       employee: employeeId ? { emp, all, today } : undefined,
@@ -275,6 +285,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
   const paper = (
     <ReportPaper
       sections={sections}
+      bold={bold}
       title={title}
       facts={facts}
       emptyHeading={periodLabel ?? title}
@@ -521,6 +532,29 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
       </section>
 
       <div ref={sheetRef} className="flex min-w-0 flex-col gap-4 print:block">
+        {prototype && !printJob && (
+          <div data-print-hide className="mx-auto flex w-full max-w-[210mm] items-center gap-2 print:hidden">
+            <span className="me-auto text-sm font-medium">{i18n.dir() === 'rtl' ? 'تصميم التقرير' : 'Report design'}</span>
+            <div className="flex rounded-xl border border-hairline bg-surface p-1"
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                  event.preventDefault()
+                  event.currentTarget.querySelector<HTMLButtonElement>('button[aria-pressed=false]')?.focus()
+                  changeDesign(bold ? 'A' : 'B')
+                }
+              }}>
+              {(['A', 'B'] as const).map((variant) => (
+                <button key={variant} type="button" aria-pressed={bold === (variant === 'B')}
+                  className="min-h-11 cursor-pointer rounded-lg px-3 text-sm font-medium aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                  onClick={() => changeDesign(variant)}>
+                  <bdi dir="ltr">{variant}</bdi>{' · '}{i18n.dir() === 'rtl'
+                    ? variant === 'A' ? 'الأصلي' : 'الجريء'
+                    : variant === 'A' ? 'Original' : 'Bold'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {/* Same width as the sheet, so the row starts at the paper's edge. */}
         <div className="mx-auto flex w-full max-w-[210mm] flex-wrap items-center gap-2 print:hidden" data-print-hide>
           <Button type="button" disabled={disabled || !!printJob} onClick={() => fileCount ? savePdf.mutate(true) : window.print()}>

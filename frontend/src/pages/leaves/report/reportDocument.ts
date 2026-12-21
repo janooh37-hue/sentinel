@@ -128,6 +128,7 @@ const esc = (s: string): string =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
 
 interface ReportBodyInput {
+  bold?: boolean
   t: TFunction
   lang: string
   locale: string
@@ -140,7 +141,10 @@ interface ReportBodyInput {
   employee?: { emp: EmployeeRead | undefined; all: LeaveListItem[]; today: string }
 }
 
-export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window, employee }: ReportBodyInput): string {
+export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window, employee, bold }: ReportBodyInput): string {
+  const header = bold ? 'background:#20364d;color:#ffffff;text-align:center;font-weight:bold;border:1px solid #20364d' : TH
+  const totalStyle = bold ? 'background:#e8edf2;color:#20364d;text-align:center;font-weight:bold;border:1px solid #bac6d0' : TH
+  const detail = bold ? 'border:1px solid #bac6d0;text-align:center;font-size:11pt' : TD
   const dir = lang.startsWith('ar') ? 'rtl' : 'ltr'
   const para = (text: string, bold = false): string =>
     `<p dir="${dir}">${bold ? `<b>${esc(text)}</b>` : esc(text)}</p>`
@@ -157,7 +161,7 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
   type Cell = string | { kind: string; record?: LeaveListItem }
   const cellText = (cell: Cell): string => {
     if (typeof cell === 'string') return esc(cell)
-    const label = `<b>${esc(cell.kind)}</b>`
+    const label = bold ? `<b style="color:#a81b27">${esc(cell.kind)}</b>` : `<b>${esc(cell.kind)}</b>`
     return cell.record
       ? `${esc(numDate(cell.record.start_date))} · ${label}: ${esc(permitReason(cell.record))}`
       : label
@@ -165,10 +169,10 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
   /** `widths`: relative column widths (the docx renderer reads `<col width>`). */
   const table = (head: string[], widths: number[], body: Cell[][], total?: [string, string]): string => {
     const cols = widths.map((w) => `<col width="${w}">`).join('')
-    const th = head.map((h) => `<th style="${TH}">${esc(h)}</th>`).join('')
-    const tr = body.map((r) => `<tr>${r.map((c) => `<td style="${TD}">${cellText(c)}</td>`).join('')}</tr>`).join('')
+    const th = head.map((h) => `<th style="${header}">${esc(h)}</th>`).join('')
+    const tr = body.map((r) => `<tr>${r.map((c) => `<td style="${detail}">${cellText(c)}</td>`).join('')}</tr>`).join('')
     const foot = total
-      ? `<tr><td style="${TH}" colspan="${head.length - 1}">${esc(total[0])}</td><td style="${TH}">${esc(total[1])}</td></tr>`
+      ? `<tr><td style="${totalStyle}" colspan="${head.length - 1}">${esc(total[0])}</td><td style="${totalStyle}">${esc(total[1])}</td></tr>`
       : ''
     return `<table dir="${dir}" style="border-collapse:collapse"><colgroup>${cols}</colgroup><thead><tr>${th}</tr></thead><tbody>${tr}${foot}</tbody></table>`
   }
@@ -255,7 +259,19 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
     const withReason = s.lines.some((line) => line.permit)
     out.push(
       heading(fmtMonthYear(s.month, locale)),
-      table(
+      bold ? table(
+        ['colName', 'colUnit', 'colKind', 'colFrom', 'colReason', 'colDays'].map((key) => t(`leaves.report.${key}`)),
+        [22, 16, 16, 15, 24, 7],
+        s.lines.map(({ row, unit, permit, days }) => [
+          `${leaveEmployeeName(row, lang)} · ${row.employee_id}`,
+          unit || t('dutyLocations.unassigned'),
+          { kind: kindLabel(t, lang, row.leave_type) },
+          numDate(row.start_date),
+          permit ? permitReason(row) : '—',
+          String(days),
+        ]),
+        [`${t('leaves.report.colEmployees')}: ${s.employees}    ·    ${t('leaves.report.colRecords')}: ${s.lines.length}`, String(s.days)],
+      ) : table(
         ['#', t('leaves.report.colId'), t('leaves.report.colName'), t('leaves.report.colUnit'),
           ...(withReason ? [t('leaves.report.colReason')] : []),
           t(s.days ? 'leaves.report.colTotalDays' : 'leaves.report.colRecords')],

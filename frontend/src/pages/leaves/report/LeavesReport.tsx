@@ -69,7 +69,9 @@ export function LeavesReport({
   const [group, setGroup] = useState<GroupMode>('none')
   const [profileEmployeeId, setProfileEmployeeId] = useState<string | null>(null)
   const [printing, setPrinting] = useState(false)
-  const [view, setView] = useState<'register' | 'report'>('register')
+  const [view, setView] = useState<'register' | 'report'>(() =>
+    import.meta.env.VITE_LEAVE_REPORT_PROTOTYPE && searchParams.has('variant') ? 'report' : 'register',
+  )
   const [lastDetail, setLastDetail] = useState<{ id: number; row: LeaveListItem | null } | null>(null)
   // Pre-activate the awaiting-return filter when navigating from the bell /
   // dashboard attention area (they pass `{ state: { awaitingReturn: true } }`).
