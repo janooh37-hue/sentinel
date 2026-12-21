@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import io
 from datetime import datetime
 from pathlib import Path
@@ -26,7 +27,7 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.main import create_app
-from app.services import book_service
+from app.services import book_service, scan_triage_service
 
 
 def _barcode_pdf(ref: str, paper_date: str = "20260921") -> bytes:
@@ -175,7 +176,14 @@ def test_scan_back_route_files_exact_awaiting_scan_match(
     monkeypatch.setenv("GSSG_DATA_DIR", str(tmp_path))
     get_settings.cache_clear()
     book = _book(api_db)
+    classify = scan_triage_service.classify
 
+    def classify_off_loop(*args, **kwargs):
+        with pytest.raises(RuntimeError):
+            asyncio.get_running_loop()
+        return classify(*args, **kwargs)
+
+    monkeypatch.setattr(scan_triage_service, "classify", classify_off_loop)
     response = _client(api_db, _user(api_db)).post(
         "/api/v1/books/scan-back",
         files={"file": ("signed.pdf", _barcode_pdf(book.ref_number), "application/pdf")},
