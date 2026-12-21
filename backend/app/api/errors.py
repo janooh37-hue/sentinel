@@ -92,6 +92,16 @@ def _envelope(code: str, message: str, **details: Any) -> dict[str, Any]:
     return {"error": {"code": code, "message": message, "details": details}}
 
 
+def _redact_dav(path: str, trace: str) -> tuple[str, str]:
+    """An exception message can echo the request path or the bearer itself."""
+    if path.startswith("/dav/"):
+        tail = path.removeprefix("/dav/")
+        token = tail.partition("/")[0]
+        if token:
+            return "/dav/" + tail.replace(token, "[REDACTED]"), trace.replace(token, "[REDACTED]")
+    return path, trace
+
+
 def install_handlers(app: FastAPI) -> None:
     """Register the three handlers needed for a consistent error envelope."""
 
@@ -131,12 +141,8 @@ def install_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
-        log.error(
-            "Unhandled exception on %s %s\n%s",
-            request.method,
-            request.url.path,
-            traceback.format_exc(),
-        )
+        path, trace = _redact_dav(request.scope["path"], traceback.format_exc())
+        log.error("Unhandled exception on %s %s\n%s", request.method, path, trace)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=_envelope("INTERNAL_ERROR", "An unexpected error occurred."),
