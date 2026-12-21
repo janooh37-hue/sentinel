@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, type LeaveListItem } from '@/lib/api'
+import { api, ApiError, type LeaveListItem } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { todayIso } from '@/lib/leaveDateMath'
 import { LeavesPage } from './LeavesPage'
@@ -158,6 +158,32 @@ describe.each([390, 1440])('leave papers at %ipx', (width) => {
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/leaves'))
   })
 
+  it.each(['Escape', 'Back'])('returns focus to the leave after %s', async (dismiss) => {
+    renderLeaves('/leaves')
+    const button = await screen.findByRole('button', { name: trigger })
+    button.focus()
+    fireEvent.click(button)
+    const next = await screen.findByRole('button', { name: i18n.t('common.next') })
+    next.focus()
+    expect(next).toHaveFocus()
+    if (dismiss === 'Escape') fireEvent.keyDown(next, { key: 'Escape' })
+    else fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(button).toHaveFocus()
+  })
+
+  it.each([401, 403, 404, 410])('evicts previously visible leave data on %i', async (status) => {
+    const client = createClient()
+    client.setQueryData(['leave', item.id], { ...detail, linked_documents: papers, notes: 'Private' })
+    vi.mocked(api.getLeave).mockRejectedValueOnce(new ApiError(status, 'LEAVE_DENIED', 'Unavailable'))
+    renderLeaves('/leaves', client)
+    fireEvent.click(await screen.findByRole('button', { name: trigger }))
+    const alert = await screen.findByRole('alert')
+    expect(client.getQueryData(['leave', item.id])).toBeUndefined()
+    expect(within(alert).queryByRole('button', { name: i18n.t('common.retry') })).toBeNull()
+    expect(screen.queryByRole('link', { name: i18n.t('common.download') })).toBeNull()
+  })
+
   it('does not reopen a dismissed preview when a slow response arrives', async () => {
     const pending = deferred<ApiModule.LeaveRead>()
     vi.mocked(api.getLeave).mockReturnValueOnce(pending.response)
@@ -272,6 +298,21 @@ describe('Desktop leave details during register refreshes', () => {
   const startLabel = i18n.t('leaves.edit.startDate')
 
   beforeEach(() => resize(844))
+
+  it('closes only the paper preview on Escape above an employee profile', async () => {
+    vi.mocked(api.listLeaves).mockResolvedValue(populatedPage)
+    vi.mocked(api.getLeave).mockResolvedValue({
+      ...detail, linked_documents: [{ id: 51, template_id: 'Leave Application Form', created_at: item.created_at }],
+    })
+    renderLeaves('/leaves')
+    fireEvent.click(await screen.findByRole('button', { name: 'Test Employee' }))
+    const closeProfile = screen.getByRole('button', { name: i18n.t('leaves.report.profileClose') })
+    fireEvent.click(screen.getByRole('button', { name: /Test Employee.*Annual Leave/i }))
+    await screen.findByRole('button', { name: i18n.t('viewer.openNewTab') })
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(closeProfile).toBeVisible()
+  })
 
   it('does not open a fallback from an empty cache while the report is still loading', async () => {
     const register = deferred<typeof populatedPage>()

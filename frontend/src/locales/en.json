@@ -4479,6 +4479,7 @@
       "expandRow": "Show record details",
       "openLeave": "Open leave: {{employee}} · {{kind}} · {{date}}",
       "paperFallback": "Leave document",
+      "leaveUnavailable": "This leave is no longer available or you don’t have permission to view it.",
       "notes": "Notes",
       "cancelReasonHint": "A reason is required to cancel — it is sent to the employee.",
       "filed": "Filed",

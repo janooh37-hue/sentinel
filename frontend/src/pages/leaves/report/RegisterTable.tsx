@@ -78,7 +78,7 @@ interface RegisterTableProps {
   /** Clears every facet (chips + search + month + employee — prototype `data-clear`). */
   onClearScope: () => void
   expandedId: number | null
-  onExpand: (id: number | null, preview?: boolean) => void
+  onExpand: (id: number | null, previewButton?: HTMLButtonElement) => void
   profileEmployeeId: string | null
   onProfile: (employeeId: string | null) => void
   onFilterEmployee: (employeeId: string) => void
@@ -403,7 +403,8 @@ export function RegisterTable({
                               '[data-row-chevron]',
                             )
                             if (chevron) expandInvokerRef.current = chevron
-                            onExpand(open ? null : row.id, !open)
+                            if (open) onExpand(null)
+                            else onExpand(row.id, e.currentTarget.querySelector<HTMLButtonElement>('[data-preview-leave]') ?? undefined)
                           }}
                           className={cn(
                             GRID,
@@ -452,7 +453,8 @@ export function RegisterTable({
                           <div role="cell" className="min-w-0 text-[0.85em] text-foreground max-md:hidden">
                             <button
                               type="button"
-                              className="block min-h-11 w-full truncate rounded-sm text-start hover:text-primary"
+                              data-preview-leave
+                              className="block min-h-11 w-full truncate rounded-sm text-start underline decoration-dotted underline-offset-4 hover:decoration-solid"
                               aria-label={t('leaves.report.openLeave', {
                                 employee: leaveEmployeeName(row, i18n.language),
                                 kind,

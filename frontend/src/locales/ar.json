@@ -4866,6 +4866,7 @@
       "expandRow": "عرض تفاصيل السجل",
       "openLeave": "فتح الإجازة: {{employee}} · {{kind}} · {{date}}",
       "paperFallback": "مستند إجازة",
+      "leaveUnavailable": "لم تعد هذه الإجازة متاحة أو لا تملك صلاحية عرضها.",
       "notes": "ملاحظات",
       "cancelReasonHint": "سبب الإلغاء إلزامي — يُرسل إلى الموظف.",
       "filed": "تاريخ التقديم",

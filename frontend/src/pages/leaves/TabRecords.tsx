@@ -12,7 +12,7 @@
  * mounted. Resume following the viewport once that work is done.
  */
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -452,15 +452,23 @@ export function TabRecords(): React.JSX.Element {
   }, [selectedId, compact])
   const draftLayout = useMemo(() => ({ compactViewport, retain }), [compactViewport, retain])
 
-  const selectRecord = useCallback((id: number | null, preview = false) => {
+  const previewInvoker = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    if (previewing) return
+    if (selectedId === null) previewInvoker.current?.focus({ preventScroll: true })
+    previewInvoker.current = null
+  }, [previewing, selectedId])
+
+  const selectRecord = useCallback((id: number | null, previewButton?: HTMLButtonElement) => {
+    if (previewButton) previewInvoker.current = previewButton
     if (id === null) closeDetail()
-    else if (detailValue === null) openDetail(String(id), { papers: preview ? '1' : null })
+    else if (detailValue === null) openDetail(String(id), { papers: previewButton ? '1' : null })
     else {
       // A deep link isn't a pushed overlay. Switching rows must not make
       // closing the new row reopen the original one.
       const next = new URLSearchParams(params)
       next.set('open', String(id))
-      if (preview) next.set('papers', '1')
+      if (previewButton) next.set('papers', '1')
       else next.delete('papers')
       setSearchParams(next, { replace: true, state })
     }
@@ -485,7 +493,7 @@ export function TabRecords(): React.JSX.Element {
           <MobileLeavePrintReport onBack={closeReport} />
         ) : compact ? (
           <>
-            <MobileLeaveRecords onRowClick={(id) => selectRecord(id, true)} onShowReport={() => openReport('report', { open: null })} />
+            <MobileLeaveRecords onRowClick={selectRecord} onShowReport={() => openReport('report', { open: null })} />
             {!previewing && selectedId !== null && recordDrawer(selectedId)}
           </>
         ) : (

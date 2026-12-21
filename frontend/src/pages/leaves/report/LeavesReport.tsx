@@ -42,7 +42,7 @@ const SCOPE_CHIP =
 
 interface LeavesReportProps {
   openId: number | null
-  onOpenChange: (id: number | null, preview?: boolean) => void
+  onOpenChange: (id: number | null, previewButton?: HTMLButtonElement) => void
   renderUnlistedRecord: (id: number) => React.JSX.Element
   retainOpenDetail: boolean
 }
@@ -81,9 +81,9 @@ export function LeavesReport({
   const locale = dateLocale(i18n.language)
   const currentMonthIndex = Number(report.today.slice(5, 7)) - 1
 
-  const handleExpand = (id: number | null, preview?: boolean): void => {
+  const handleExpand = (id: number | null, previewButton?: HTMLButtonElement): void => {
     clickedRow.current = id
-    onOpenChange(id, preview)
+    onOpenChange(id, previewButton)
   }
 
   // The sheet mounts on `beforeprint`, not in the button handler, so Ctrl+P and

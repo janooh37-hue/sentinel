@@ -76,14 +76,18 @@ export function DocumentViewerDialog({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') onClose()
-      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (e.defaultPrevented) return
+      if (e.key === 'Escape') {
+        // Claim Escape before an underlying profile or record handles it.
+        e.preventDefault()
+        onClose()
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         const forward = document.documentElement.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
         go(e.key === forward ? 1 : -1)
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose, go])
 
   const current = items[index]

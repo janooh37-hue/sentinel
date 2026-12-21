@@ -1,5 +1,4 @@
 import { useEffect } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -9,6 +8,7 @@ import { api } from '@/lib/api'
 import { generatedDocViewerItem } from '@/lib/docPreview'
 import { useServiceLabel } from '@/pages/books/serviceLabels'
 import { dateLocale, fmtDayMonthYear } from './report/fmt'
+import { useLeaveSnapshot } from './useLeaveSnapshot'
 
 interface Props {
   leaveId: number
@@ -21,13 +21,9 @@ export function LeavePaperPreview({ leaveId, onDetails, onClose }: Props): React
   const label = useServiceLabel(t('leaves.report.paperFallback'))
   // A cached decision response may have no links. Ask for the viewer's current
   // readable papers on each intentional open, never for the entire register.
-  const detail = useQuery({
-    queryKey: ['leave', leaveId],
-    queryFn: () => api.getLeave(leaveId),
-    refetchOnMount: 'always',
-  })
+  const detail = useLeaveSnapshot(['leave', leaveId], () => api.getLeave(leaveId), 'fresh')
   const documents = detail.data?.linked_documents
-  const ready = detail.isFetchedAfterMount && detail.isSuccess
+  const ready = detail.data !== undefined
   useEffect(() => {
     if (ready && !documents?.length) onDetails()
   }, [ready, documents, onDetails])
@@ -37,7 +33,9 @@ export function LeavePaperPreview({ leaveId, onDetails, onClose }: Props): React
       <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
         <DialogContent>
           <DialogTitle>{t('viewer.title')}</DialogTitle>
-          {detail.isError ? (
+          {detail.unavailable ? (
+            <div role="alert">{t('leaves.report.leaveUnavailable')}</div>
+          ) : detail.isError ? (
             <div role="alert" className="flex items-center justify-between gap-3">
               {t('common.loadError')}
               <Button onClick={() => void detail.refetch()}>{t('common.retry')}</Button>
