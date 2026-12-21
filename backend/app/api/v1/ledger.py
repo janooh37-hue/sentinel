@@ -143,11 +143,13 @@ def list_entries(
 @router.get("/counterparties", response_model=list[str])
 def list_counterparties(
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("ledger.view"))],
+    current_user: Annotated[User, Depends(require_capability("ledger.view"))],
     q: str | None = None,
     limit: int = Query(20, ge=1, le=100),
 ) -> list[str]:
-    return ledger_service.list_counterparties(db, q=q, limit=limit)
+    return ledger_service.list_counterparties(
+        db, owner_user_id=resolve_mail_scope(current_user, "mine"), q=q, limit=limit
+    )
 
 
 @router.get("/contacts", response_model=list[AddressBookContactRead])
