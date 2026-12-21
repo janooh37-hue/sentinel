@@ -4880,7 +4880,6 @@
       "extendWeek": "+ أسبوع",
       "extendCustom": "تاريخ نهاية مخصص",
       "uploadCertificate": "إضافة شهادة",
-      "viewCertificate": "عرض الشهادة",
       "awaitingCertificate": "انتهت الخدمة — أضف شهادة الإتمام لإغلاق هذا السجل"
     },
     "ns": {
@@ -6622,7 +6621,7 @@
       "collapse": "العودة إلى لوحة القراءة",
       "zoomOut": "تصغير",
       "zoomIn": "تكبير",
-      "fit": "ملاءمة العرض",
+      "fit": "ملاءمة الصفحة",
       "rotate": "تدوير",
       "image": "صورة المرفق",
       "password": "كلمة مرور الملف",
@@ -7964,6 +7963,8 @@
   "viewer": {
     "title": "معاينة",
     "unavailable": "المعاينة غير متاحة لهذا النوع من الملفات",
+    "filePosition": "الملف {{current}} من {{total}}",
+    "fitWidth": "ملاءمة العرض",
     "rotate": "تدوير",
     "zoomIn": "تكبير",
     "zoomOut": "تصغير",

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient, type QueryFunction, type QueryKey } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api'
 
@@ -18,10 +18,15 @@ export function useLeaveSnapshot<T>(
     // Do not let a later network failure bring a revoked or deleted record back.
     if (unavailable && data !== undefined) client.removeQueries({ queryKey, exact: true })
   }, [client, queryKey, unavailable, data])
-  const waitingForFresh = mode === 'fresh' && (!isFetchedAfterMount || !isSuccess)
+  // Detail owners are keyed by leave ID. Require one authorized response per
+  // open, but don't unmount a verified editor on a later transient failure.
+  const [verified, setVerified] = useState(false)
+  const fresh = isFetchedAfterMount && isSuccess
+  if (mode === 'fresh' && !verified && fresh) setVerified(true)
+  const waitingForFresh = mode === 'fresh' && !verified && !fresh
   const snapshot = unavailable || waitingForFresh ? undefined : data
   return {
-    data: snapshot, isPending, refetch, unavailable,
+    data: snapshot, isPending: isPending || (waitingForFresh && !isError), refetch, unavailable,
     isError: isError && snapshot === undefined,
     isSettledSuccess: isSuccess && fetchStatus === 'idle',
     refreshFailed: isError && snapshot !== undefined,

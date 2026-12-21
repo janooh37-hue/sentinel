@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MoveHorizontal, RotateCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { base64ToBytes } from '@/lib/pdf'
@@ -21,13 +21,15 @@ interface LoadedPdf {
   first: Size
 }
 
-export default function PdfPreview({ blob, base64Url, slides = false, onReady, onFailure }: {
+export default function PdfPreview({ blob, base64Url, embedded = false, slides = false, onReady, onFailure }: {
   blob?: Blob
   base64Url?: string
+  embedded?: boolean
   slides?: boolean
   onReady?: () => void
   onFailure?: (reason: PreviewFailure) => void
 }): React.JSX.Element {
+  const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState<LoadedPdf | null>(null)
   const [failure, setFailure] = useState<PreviewFailure | null>(null)
   const [locked, setLocked] = useState<{ unlock: (password: string) => void; incorrect: boolean } | null>(null)
@@ -45,7 +47,7 @@ export default function PdfPreview({ blob, base64Url, slides = false, onReady, o
     const deadline = () => {
       stopTimer()
       timer = setTimeout(() => {
-        fail('limit')
+        fail(task ? 'limit' : 'unavailable')
         controller.abort()
         void task?.destroy().catch(() => undefined)
       }, 25_000)
@@ -54,9 +56,13 @@ export default function PdfPreview({ blob, base64Url, slides = false, onReady, o
       try {
         const data = blob ? new Uint8Array(await blob.arrayBuffer()) : await (async () => {
           // Vault previews still use the existing WebView/IDM-safe URL.
+          deadline()
           const response = await fetch(base64Url ?? '', { credentials: 'same-origin', cache: 'no-store', signal })
-          if (!response.ok) throw new PreviewError(response.status === 401 || response.status === 403 || response.status === 404 ? 'access' : 'unavailable')
-          return base64ToBytes(await response.text())
+          if (response.status === 401 || response.status === 403) throw new PreviewError('access')
+          if (!response.ok || response.status === 204) throw new PreviewError('unavailable')
+          const text = await response.text()
+          if (!text) throw new PreviewError('unavailable')
+          return base64ToBytes(text)
         })()
         signal.throwIfAborted()
         const header = new TextDecoder().decode(data.subarray(0, 1024))
@@ -82,7 +88,7 @@ export default function PdfPreview({ blob, base64Url, slides = false, onReady, o
         if (!first.width || !first.height) throw new PreviewError('invalid')
         if (!signal.aborted) setLoaded({ document, first })
       } catch (error) {
-        if (!signal.aborted) fail(error instanceof PreviewError ? error.reason : 'invalid')
+        if (!signal.aborted) fail(error instanceof PreviewError ? error.reason : error instanceof TypeError && !task ? 'unavailable' : 'invalid')
       } finally {
         stopTimer()
       }
@@ -93,23 +99,30 @@ export default function PdfPreview({ blob, base64Url, slides = false, onReady, o
       // The loading task owns the worker/document in PDF.js 6.
       void task?.destroy().catch(() => undefined)
     }
-  }, [blob, base64Url])
+  }, [blob, base64Url, attempt])
 
-  if (failure) return <PreviewNotice reason={failure} />
+  if (failure) return <PreviewNotice reason={failure} onRetry={base64Url && failure === 'unavailable' ? () => {
+    setFailure(null)
+    setAttempt((value) => value + 1)
+  } : undefined} />
   if (locked) return <PasswordPrompt invalid={locked.incorrect} onUnlock={locked.unlock} />
   if (!loaded) return <PreviewPending />
-  return <PdfPages {...loaded} slides={slides} onReady={onReady} onFailure={(reason) => {
+  return <PdfPages {...loaded} embedded={embedded} slides={slides} onReady={onReady} onFailure={(reason) => {
     setFailure(reason)
     onFailure?.(reason)
   }} />
 }
 
-function fittedSize(page: Size, bounds: Size, zoom: number): Size {
-  const scale = Math.min(bounds.width / page.width, bounds.height / page.height) * zoom
-  return { width: Math.max(1, Math.round(page.width * scale)), height: Math.max(1, Math.round(page.height * scale)) }
+function fittedSize(page: Size, bounds: Size, zoom: number, rotation: number): Size {
+  const sideways = rotation % 180 !== 0
+  const width = sideways ? page.height : page.width
+  const height = sideways ? page.width : page.height
+  const scale = Math.min(bounds.width / width, bounds.height / height) * zoom
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
-function PdfPages({ document, first, slides, onReady, onFailure }: LoadedPdf & {
+function PdfPages({ document, first, embedded, slides, onReady, onFailure }: LoadedPdf & {
+  embedded: boolean
   slides: boolean
   onReady?: () => void
   onFailure?: (reason: PreviewFailure) => void
@@ -118,35 +131,50 @@ function PdfPages({ document, first, slides, onReady, onFailure }: LoadedPdf & {
   const viewport = useRef<HTMLDivElement>(null)
   const size = usePreviewSize(viewport)
   const [zoom, setZoom] = useState(1)
+  const [rotation, setRotation] = useState(0)
+  // Fitting a whole sheet into a short detail panel makes the text unreadable.
+  const [widthFit, setWidthFit] = useState(embedded)
   const [page, setPage] = useState(0)
   const [pageInput, setPageInput] = useState<string | null>(null)
   const count = document.numPages
-  const bounds = { width: Math.max(1, size.width - 24), height: Math.max(1, size.height - 24) }
-  const firstSize = fittedSize(first, bounds, zoom)
+  const width = Math.max(1, size.width - 2 * PAGE_GAP)
+  const height = Math.max(1, size.height - 2 * PAGE_GAP)
+  // Refit each page at its own aspect ratio, also after a viewport resize.
+  // Still bound pathological tall/narrow pages before rasterization.
+  const bounds = { width, height: widthFit ? Math.max(height, 4 * width) : height }
+  const firstSize = fittedSize(first, bounds, zoom, rotation)
+  // Give even a short or rotated page its own scroll position. Otherwise the
+  // last page cannot reach the top and Next keeps selecting the same page.
+  const rowHeight = Math.max(48, height) + 2 * PAGE_GAP
   // TanStack's hook owns an instance with mutable measurements. It is not
   // compatible with compiler memoization of reads on that instance.
   // eslint-disable-next-line react-hooks/incompatible-library
   const rows = useVirtualizer({
     count,
     getScrollElement: () => viewport.current,
-    estimateSize: () => Math.max(48, firstSize.height) + PAGE_GAP,
+    estimateSize: () => Math.max(rowHeight, firstSize.height + 2 * PAGE_GAP),
     overscan: 1,
-    paddingStart: PAGE_GAP,
     onChange(instance) {
       const current = instance.getVirtualItemForOffset((instance.scrollOffset ?? 0) + PAGE_GAP + 2)
       if (current) setPage(current.index)
     },
   })
 
-  const width = Math.max(size.width, Math.round(bounds.width * zoom) + 24)
-  useEffect(() => {
-    const current = rows.getVirtualItemForOffset((rows.scrollOffset ?? 0) + PAGE_GAP + 2)
+  const restorePage = useEffectEvent(() => {
     rows.measure()
-    if (current && size.width > 0) rows.scrollToIndex(current.index, { align: 'start' })
-  }, [rows, size.width, size.height, zoom])
+    if (size.width > 0) rows.scrollToIndex(page, { align: 'start' })
+  })
+  useEffect(() => {
+    restorePage()
+  }, [size.width, size.height, zoom, rotation, widthFit])
 
   function go(index: number): void {
     rows.scrollToIndex(Math.max(0, Math.min(count - 1, index)), { align: 'start' })
+  }
+
+  function fit(toWidth: boolean): void {
+    setWidthFit(toWidth)
+    setZoom(1)
   }
 
   function commitPage(): void {
@@ -156,8 +184,8 @@ function PdfPages({ document, first, slides, onReady, onFailure }: LoadedPdf & {
 
   return (
     <>
-      <div className={previewBarClass}>
-        <div className="flex shrink-0 items-center gap-1">
+      <div className={`${previewBarClass} flex-wrap justify-center gap-y-0`}>
+        {count > 1 && <div className="flex shrink-0 items-center gap-1">
           <button type="button" className={previewToolClass} disabled={page === 0} onClick={() => go(page - 1)} aria-label={t(slides ? 'ledger.viewer.previousSlide' : 'ledger.viewer.previousPage')}><ChevronLeft aria-hidden className="rtl:rotate-180" /></button>
           <span dir="ltr" className="inline-flex items-center gap-1">
           <input
@@ -179,16 +207,23 @@ function PdfPages({ document, first, slides, onReady, onFailure }: LoadedPdf & {
           <bdi className="text-xs tabular-nums text-muted-foreground" dir="ltr">/ {count}</bdi>
           </span>
           <button type="button" className={previewToolClass} disabled={page >= count - 1} onClick={() => go(page + 1)} aria-label={t(slides ? 'ledger.viewer.nextSlide' : 'ledger.viewer.nextPage')}><ChevronRight aria-hidden className="rtl:rotate-180" /></button>
-        </div>
-        <span className="mx-1 h-5 shrink-0 border-s border-hairline" aria-hidden />
-        <ZoomTools zoom={zoom} onZoom={setZoom} onFit={() => setZoom(1)} />
+        </div>}
+        {count > 1 && <span className="mx-2 hidden h-5 border-s border-hairline sm:block" aria-hidden />}
+        <ZoomTools zoom={zoom} onZoom={setZoom} onFit={() => fit(false)}>
+          <button type="button" className={`${previewToolClass} aria-pressed:bg-primary/10 aria-pressed:text-primary`} aria-label={t('viewer.fitWidth')} title={t('viewer.fitWidth')} aria-pressed={widthFit} onClick={() => fit(true)}>
+            <MoveHorizontal aria-hidden /><span className="hidden md:inline">{t('viewer.fitWidth')}</span>
+          </button>
+          <button type="button" className={previewToolClass} aria-label={t('ledger.viewer.rotate')} title={t('ledger.viewer.rotate')} onClick={() => setRotation((r) => (r + 90) % 360)}>
+            <RotateCw aria-hidden />
+          </button>
+        </ZoomTools>
       </div>
-      <div ref={viewport} dir="ltr" role="region" aria-label={t(slides ? 'ledger.viewer.slides' : 'ledger.viewer.pages')} tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain">
+      <div ref={viewport} dir="ltr" role="region" aria-label={t(slides ? 'ledger.viewer.slides' : 'ledger.viewer.pages')} tabIndex={0} className={`min-h-0 flex-1 overflow-auto ${embedded ? '' : 'overscroll-contain'}`}>
         {size.width > 0 && (
-          <div className="relative" style={{ width, height: rows.getTotalSize() }}>
+          <div className="relative" style={{ height: rows.getTotalSize() }}>
             {rows.getVirtualItems().map((row) => (
-              <div key={row.key} data-index={row.index} ref={rows.measureElement} className="absolute left-0 top-0 flex w-full justify-center" style={{ minHeight: 48 + PAGE_GAP, paddingBottom: PAGE_GAP, transform: `translateY(${row.start}px)` }}>
-                <PdfRaster document={document} number={row.index + 1} first={first} bounds={bounds} zoom={zoom} onReady={onReady} onFailure={onFailure} />
+              <div key={row.key} data-index={row.index} ref={rows.measureElement} className="absolute left-0 top-0 flex w-max min-w-full items-center justify-center" style={{ minHeight: rowHeight, padding: PAGE_GAP, transform: `translateY(${row.start}px)` }}>
+                <PdfRaster document={document} number={row.index + 1} first={first} bounds={bounds} zoom={zoom} rotation={rotation} onReady={onReady} onFailure={onFailure} />
               </div>
             ))}
           </div>
@@ -219,7 +254,8 @@ function SlideStrip({ document, first, active, onSelect }: LoadedPdf & { active:
   )
 }
 
-function PdfRaster({ document, number, first, bounds, zoom, onReady, onFailure }: LoadedPdf & {
+function PdfRaster({ document, number, first, bounds, zoom, rotation = 0, onReady, onFailure }: LoadedPdf & {
+  rotation?: number
   number: number
   bounds: Size
   zoom: number
@@ -228,7 +264,7 @@ function PdfRaster({ document, number, first, bounds, zoom, onReady, onFailure }
 }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [measured, setMeasured] = useState<Size | null>(null)
-  const { width, height } = fittedSize(measured ?? first, bounds, zoom)
+  const { width, height } = fittedSize(measured ?? first, bounds, zoom, rotation)
   const ready = useEffectEvent(() => onReady?.())
   const fail = useEffectEvent(() => onFailure?.('invalid'))
 
@@ -245,11 +281,14 @@ function PdfRaster({ document, number, first, bounds, zoom, onReady, onFailure }
         if (!alive) return
         const unit = page.getViewport({ scale: 1 })
         if (!Number.isFinite(unit.width) || !Number.isFinite(unit.height) || unit.width <= 0 || unit.height <= 0) throw new PreviewError('invalid')
-        setMeasured({ width: unit.width, height: unit.height })
-        const display = fittedSize(unit, { width: bounds.width, height: bounds.height }, zoom)
+        setMeasured((old) => old?.width === unit.width && old.height === unit.height ? old : { width: unit.width, height: unit.height })
+        const display = fittedSize(unit, { width: bounds.width, height: bounds.height }, zoom, rotation)
         // Cap the raster, not the CSS zoom, so zooming cannot allocate a giant bitmap.
-        const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_RASTER_PIXELS / (display.width * display.height)))
-        const viewport = page.getViewport({ scale: display.width / unit.width * dpr })
+        const dpr = Math.min(2, Math.sqrt(MAX_RASTER_PIXELS / (display.width * display.height)))
+        const viewport = page.getViewport({
+          rotation: (page.rotate + rotation) % 360,
+          scale: display.width / (rotation % 180 ? unit.height : unit.width) * dpr,
+        })
         node.width = Math.max(1, Math.floor(viewport.width))
         node.height = Math.max(1, Math.floor(viewport.height))
         task = page.render({ canvas: node, viewport, background: 'white' })
@@ -270,7 +309,7 @@ function PdfRaster({ document, number, first, bounds, zoom, onReady, onFailure }
       node.height = 0
       page?.cleanup()
     }
-  }, [document, number, bounds.width, bounds.height, zoom])
+  }, [document, number, bounds.width, bounds.height, zoom, rotation])
 
-  return <canvas ref={canvas} aria-hidden="true" className="block max-w-none shrink-0 bg-white" style={{ width, height }} />
+  return <canvas ref={canvas} aria-hidden="true" className="block max-w-none shrink-0 bg-white shadow-md" style={{ width, height }} />
 }

@@ -2,11 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { LeaveListItem } from '@/lib/api'
+import { api, type LeaveListItem } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { RecordExpansion } from './RecordExpansion'
 
 vi.mock('./BalanceMeters', () => ({ BalanceMeters: () => null }))
+vi.mock('@/components/ledger/PdfViewer', () => ({
+  default: ({ base64Url }: { base64Url: string }) => <output>{base64Url}</output>,
+}))
+vi.mock('@/pages/books/serviceLabels', () => ({ useServiceLabel: () => () => 'Leave' }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => cap === 'leaves.view' }),
 }))
@@ -28,6 +32,9 @@ const row: LeaveListItem = {
 }
 
 function renderExpansion(submittedBy: string | null = 'G200') {
+  vi.spyOn(api, 'getLeave').mockResolvedValue({
+    ...row, request_date: null, doc_path: null, certificate_path: null,
+  })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
@@ -36,10 +43,14 @@ function renderExpansion(submittedBy: string | null = 'G200') {
   )
 }
 
-afterEach(async () => { await i18n.changeLanguage('en') })
+afterEach(async () => { vi.restoreAllMocks(); await i18n.changeLanguage('en') })
 
 describe('submission date provenance', () => {
-  it('keeps certificate access without offering writes to a viewer', () => {
+  it('shows the certificate inline without offering writes to a viewer', async () => {
+    vi.spyOn(api, 'getLeave').mockResolvedValue({
+      ...row, leave_type: 'National Service', status: 'Pending',
+      request_date: null, doc_path: null, certificate_path: 'proof.pdf',
+    })
     const client = new QueryClient()
     render(
       <QueryClientProvider client={client}>
@@ -50,7 +61,7 @@ describe('submission date provenance', () => {
         />
       </QueryClientProvider>,
     )
-    expect(screen.getByRole('button', { name: i18n.t('leaves.report.viewCertificate') })).toBeVisible()
+    expect(await screen.findByText('/api/v1/leaves/1/certificate?encoding=base64')).toBeVisible()
     expect(screen.queryByRole('button', { name: i18n.t('leaves.report.uploadCertificate') })).toBeNull()
     expect(screen.queryByRole('button', { name: i18n.t('leaves.report.fileReturn') })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()

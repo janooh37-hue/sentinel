@@ -10,7 +10,7 @@
  * except delete.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/lib/api'
@@ -25,6 +25,9 @@ import { actionsFor, canonStatus, displayState, lifecycleGroup } from '../lifecy
 import { leaveApprovalEvent, useApprovalNotify } from '../approvalNotify'
 import { LEAVE_DELETE_CAP, LEAVE_EDIT_CAP, useLeaveDecisionActions } from '../useLeaveDecisionActions'
 import { NsControls } from '../NsControls'
+import { LeavePaperPreview } from '../LeavePaperPreview'
+import { LeaveRefreshNotice } from '../LeaveRefreshNotice'
+import { useLeaveSnapshot } from '../useLeaveSnapshot'
 import { AmendLeaveDialog } from '../AmendLeaveDialog'
 import { EditLeaveDialog } from '../EditLeaveDialog'
 import { ReturnFormDialog } from '../ReturnFormDialog'
@@ -109,16 +112,9 @@ export function RecordExpansion({
   // Lifecycle-driven actions.
   const isNs = lifecycleGroup(row.leave_type) === 'ns'
 
-  // The register includes certificate presence; only editing needs the full notes.
-  const detail = useQuery({
-    queryKey: ['leave', row.id],
-    queryFn: () => api.getLeave(row.id),
-    enabled: false,
-  })
-  async function openEditor(): Promise<void> {
-    const result = await detail.refetch()
-    if (result.isSuccess) setEditOpen(true)
-  }
+  const detail = useLeaveSnapshot(['leave', row.id], () => api.getLeave(row.id), 'fresh')
+  const leave = detail.data
+  if (editOpen && detail.isError) setEditOpen(false)
 
   const hasCertificate = row.has_certificate
   const acts = canEdit ? actionsFor(row.leave_type, row.status, row.end_date, today, hasCertificate) : []
@@ -133,7 +129,7 @@ export function RecordExpansion({
   const compactViewport = useRetainLeaveDetail(
     (hasRequestActions && notes !== '') ||
     (acts.includes('approve') && approvalNotify.hasChoice) ||
-    (acts.includes('edit') && (editOpen || detail.isFetching)) ||
+    (acts.includes('edit') && editOpen) ||
     (acts.includes('amend') && amendOpen) ||
     (acts.includes('return') && returnOpen) ||
     (canDelete && confirmDelete) ||
@@ -154,11 +150,14 @@ export function RecordExpansion({
     displayState(row.leave_type, row.status, row.end_date, today, hasCertificate) === 'AwaitingCertificate'
 
   const sendEvent = leaveApprovalEvent(row.leave_type)
+  if (detail.unavailable) {
+    return <div role="alert" className="p-5 text-sm">{t('leaves.report.leaveUnavailable')}</div>
+  }
 
   return (
     <>
-    <div className="border-t border-hairline bg-surface-raised px-5 py-4">
-      <div className="grid grid-cols-[1fr_1fr_auto] gap-6 max-lg:grid-cols-1">
+    <div className="grid min-w-0 items-start gap-5 border-t border-hairline bg-surface-raised px-5 py-4 lg:has-[[data-leave-papers]]:grid-cols-[minmax(0,4fr)_minmax(0,5fr)]">
+      <div className="grid min-w-0 grid-cols-1 gap-5 lg:only:grid-cols-[1fr_1fr_auto]">
         {/* 1 — record facts */}
         <dl className="grid grid-cols-2 content-start gap-x-4 gap-y-3">
           <div className="flex flex-col gap-0.5">
@@ -244,8 +243,8 @@ export function RecordExpansion({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => void openEditor()}
-                  disabled={updateMutation.isPending || detail.isFetching}
+                  onClick={() => setEditOpen(true)}
+                  disabled={updateMutation.isPending || detail.isError}
                 >
                   {t('leaves.edit.action')}
                 </Button>
@@ -287,13 +286,14 @@ export function RecordExpansion({
             </div>
           )}
 
-          {acts.includes('edit') && detail.isFetching && (
+          {detail.isPending && (
             <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>
           )}
-          {acts.includes('edit') && detail.isError && (
+          {detail.refreshFailed && <LeaveRefreshNotice retry={() => void detail.refetch()} />}
+          {detail.isError && (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
               <p>{t('common.loadError')}</p>
-              <Button variant="secondary" size="sm" onClick={() => void openEditor()}>
+              <Button variant="secondary" size="sm" onClick={() => void detail.refetch()}>
                 {t('common.retry')}
               </Button>
             </div>
@@ -331,16 +331,10 @@ export function RecordExpansion({
             </div>
           )}
 
-          {/* NS controls: Delay / Extend / Certificate.
-              Also rendered for Completed NS rows with a certificate so the
-              user can always access View certificate (acts=[] once Completed,
-              but hasCertificate is true). */}
-          {isNs && (acts.length > 0 || hasCertificate) && (
+          {isNs && acts.includes('delay') && (
             <div className="border-t border-hairline pt-3">
               <NsControls
                 row={row}
-                canEdit={acts.includes('delay')}
-                hasCertificate={hasCertificate}
                 awaitingCert={awaitingCert}
                 onMutated={onMutated}
               />
@@ -385,6 +379,7 @@ export function RecordExpansion({
           </div>}
         </div>
       </div>
+      {leave && <LeavePaperPreview leave={leave} />}
     </div>
     {acts.includes('return') && (
       <ReturnFormDialog open={returnOpen} leave={row} onOpenChange={setReturnOpen} onFiled={onMutated} />
@@ -392,14 +387,14 @@ export function RecordExpansion({
     {acts.includes('amend') && (
       <AmendLeaveDialog open={amendOpen} leave={row} onOpenChange={setAmendOpen} onAmended={onMutated} />
     )}
-    {acts.includes('edit') && detail.isSuccess && (
+    {acts.includes('edit') && leave && (
       <EditLeaveDialog
         open={editOpen}
-        leave={detail.data}
+        leave={leave}
         onOpenChange={setEditOpen}
         onEdited={() => {
           const updatedNotes = queryClient.getQueryData<LeaveRead>(['leave', row.id])?.notes ?? ''
-          if (updatedNotes !== (detail.data.notes ?? '')) setNotes(updatedNotes)
+          if (updatedNotes !== (leave.notes ?? '')) setNotes(updatedNotes)
           onMutated()
         }}
       />

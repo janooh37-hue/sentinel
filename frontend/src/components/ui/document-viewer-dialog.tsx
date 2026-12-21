@@ -14,6 +14,7 @@ import { ChevronLeft, ChevronRight, Download, ExternalLink, Loader2, Maximize, R
 
 import { FileTypeIcon } from '@/components/ledger/FileTypeIcon'
 import type { FileKind } from '@/lib/fileTypes'
+import { useFocusTrap } from '@/lib/useFocusTrap'
 import { downloadOrShareUrl, interceptPwaFileClick, isIosStandalonePwa } from '@/lib/pwaFileTransfer'
 
 const PdfViewer = lazy(() => import('@/components/ledger/PdfViewer'))
@@ -30,15 +31,15 @@ export interface DocViewerItem {
 export interface DocumentViewerDialogProps {
   items: DocViewerItem[]
   startIndex?: number
-  /** Keep navigation beside the action, clear of the paper on narrow screens. */
-  footerAction?: React.ReactNode
   onClose: () => void
 }
 
 function ViewerSpinner(): React.JSX.Element {
+  const { t } = useTranslation()
   return (
-    <div className="flex h-full w-full items-center justify-center text-white/70">
-      <Loader2 className="h-6 w-6 animate-spin" />
+    <div role="status" className="flex h-full w-full items-center justify-center gap-2 text-muted-foreground">
+      <Loader2 aria-hidden className="h-5 w-5 motion-safe:animate-spin" />
+      {t('ledger.viewer.loading')}
     </div>
   )
 }
@@ -47,15 +48,20 @@ const ZOOM_MIN = 0.25
 const ZOOM_MAX = 4
 const ZOOM_STEP = 0.25
 
-export function DocumentViewerDialog({
+export function DocumentViewerDialog(props: DocumentViewerDialogProps): React.JSX.Element {
+  return createPortal(<DocumentViewer {...props} />, document.body)
+}
+
+/** Inside a record the parent owns focus, Escape and scrolling. */
+export function DocumentViewer({
   items,
   startIndex = 0,
-  footerAction,
   onClose,
-}: DocumentViewerDialogProps): React.JSX.Element | null {
+}: Omit<DocumentViewerDialogProps, 'onClose'> & { onClose?: () => void }): React.JSX.Element | null {
   const { t } = useTranslation()
   const count = items.length
   const [index, setIndex] = useState(startIndex)
+  const dialog = useFocusTrap<HTMLDivElement>(!!onClose && !!items[index], '[data-viewer-close]')
   const [imgError, setImgError] = useState(false)
   const [rotation, setRotation] = useState(0)
   const [zoom, setZoom] = useState(1)
@@ -75,37 +81,39 @@ export function DocumentViewerDialog({
   )
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
+    if (!onClose) return
+    const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented) return
       if (e.key === 'Escape') {
         // Claim Escape before an underlying profile or record handles it.
         e.preventDefault()
         onClose()
-      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      } else if (count > 1 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+        if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], [role="region"]')) return
+        e.preventDefault()
         const forward = document.documentElement.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
         go(e.key === forward ? 1 : -1)
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose, go])
+  }, [onClose, go, count])
 
   const current = items[index]
   if (!current) return null
 
   const previewable = current.kind === 'image' || current.kind === 'pdf'
-  const pageButton = (delta: -1 | 1) => {
-    if (count < 2) return null
+  const fileButton = (delta: -1 | 1) => {
     const previous = delta === -1
     const Icon = previous ? ChevronLeft : ChevronRight
-    const position = footerAction ? '' : previous ? 'absolute start-0 z-10' : 'absolute end-0 z-10'
     return (
       <button
         type="button"
         onClick={() => go(delta)}
         disabled={previous ? index === 0 : index === count - 1}
         aria-label={previous ? t('common.previous', { defaultValue: 'Previous' }) : t('common.next', { defaultValue: 'Next' })}
-        className={`${position} inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-30`}
+        className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tinted disabled:opacity-30"
       >
         <Icon className="h-6 w-6 rtl:rotate-180" strokeWidth={1.8} aria-hidden />
       </button>
@@ -129,40 +137,36 @@ export function DocumentViewerDialog({
     </div>
   )
 
-  return createPortal(
+  return (
     <div
-      className={`fixed inset-0 z-[90] flex flex-col ${footerAction ? 'bg-neutral-900' : 'bg-black/80'} pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] ps-[max(1rem,var(--safe-left),var(--safe-right))] pe-[max(1rem,var(--safe-left),var(--safe-right))]`}
-      role="dialog"
-      aria-modal="true"
+      ref={dialog}
+      tabIndex={onClose ? -1 : undefined}
+      className={onClose
+        ? 'pointer-events-auto fixed inset-0 z-[90] flex flex-col bg-surface text-foreground pt-[var(--safe-top)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)]'
+        : 'flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-hairline bg-surface text-foreground'}
+      role={onClose ? 'dialog' : 'region'}
+      aria-modal={onClose ? true : undefined}
       aria-label={t('viewer.title', { defaultValue: 'Preview' })}
       onClick={onClose}
     >
       {/* Header */}
       <div
-        className="mx-auto flex w-full max-w-5xl shrink-0 flex-wrap items-center gap-3 py-2 text-white"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-3 py-1.5 sm:gap-3 sm:px-5"
         onClick={(e) => e.stopPropagation()}
       >
         <span className="shrink-0">
           <FileTypeIcon kind={current.kind} size={24} />
         </span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium" dir="auto" title={current.name}>
-            {current.name}
-          </div>
-          {count > 1 && (
-            <div dir="ltr" className="w-fit font-mono text-xs tabular-nums text-white/60">
-              {index + 1} / {count}
-            </div>
-          )}
+        <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
+          <div className="line-clamp-2 wrap-anywhere text-sm font-semibold" dir="auto" title={current.name}>{current.name}</div>
         </div>
-        <div className="order-4 flex w-full flex-wrap items-center justify-between gap-2 sm:order-none sm:w-auto">
-        {previewable && (
-        <div className="flex items-center">
+        {current.kind === 'image' && (
+        <div className="order-last flex w-full items-center justify-center sm:order-none sm:w-auto">
           <button
             type="button"
             onClick={() => setRotation((r) => (r + 90) % 360)}
             aria-label={t('viewer.rotate', { defaultValue: 'Rotate' })}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-white/20"
+            className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-tinted"
           >
             <RotateCw className="h-5 w-5" strokeWidth={1.8} aria-hidden />
           </button>
@@ -171,7 +175,7 @@ export function DocumentViewerDialog({
             onClick={() => setZoom((z) => Math.max(ZOOM_MIN, +(z - ZOOM_STEP).toFixed(2)))}
             disabled={zoom <= ZOOM_MIN}
             aria-label={t('viewer.zoomOut', { defaultValue: 'Zoom out' })}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-white/20 disabled:opacity-30"
+            className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-tinted disabled:opacity-30"
           >
             <ZoomOut className="h-5 w-5" strokeWidth={1.8} aria-hidden />
           </button>
@@ -180,7 +184,7 @@ export function DocumentViewerDialog({
             onClick={() => setZoom((z) => Math.min(ZOOM_MAX, +(z + ZOOM_STEP).toFixed(2)))}
             disabled={zoom >= ZOOM_MAX}
             aria-label={t('viewer.zoomIn', { defaultValue: 'Zoom in' })}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-white/20 disabled:opacity-30"
+            className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-tinted disabled:opacity-30"
           >
             <ZoomIn className="h-5 w-5" strokeWidth={1.8} aria-hidden />
           </button>
@@ -188,10 +192,13 @@ export function DocumentViewerDialog({
             type="button"
             onClick={resetView}
             aria-label={t('viewer.reset', { defaultValue: 'Fit / reset' })}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-white/20"
+            className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-tinted"
           >
             <Maximize className="h-5 w-5" strokeWidth={1.8} aria-hidden />
           </button>
+        </div>
+        )}
+        {previewable && (
           <button
             type="button"
             onClick={() => {
@@ -200,81 +207,79 @@ export function DocumentViewerDialog({
               else window.open(targetUrl, '_blank', 'noopener')
             }}
             aria-label={t('viewer.openNewTab', { defaultValue: 'Open in new tab' })}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-white/20"
+            className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-tinted"
           >
             <ExternalLink className="h-5 w-5" strokeWidth={1.8} aria-hidden />
           </button>
-        </div>
         )}
         <a
           href={current.downloadUrl}
           onClick={(e) => {
             interceptPwaFileClick(e, current.downloadUrl, current.name)
           }}
-          className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white/10 px-3 text-sm font-medium hover:bg-white/20"
+          className="inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-lg bg-surface-tinted px-3 text-sm font-medium hover:bg-primary/10"
+          aria-label={t('common.download')}
           download
         >
-          <Download className="h-4 w-4" strokeWidth={1.7} />
-          {t('common.download')}
+          <Download className="size-5" strokeWidth={1.7} aria-hidden />
+          {onClose && <span className="hidden sm:inline">{t('common.download')}</span>}
         </a>
-        </div>
-        <button
+        {onClose && <button
+          data-viewer-close
           type="button"
           onClick={onClose}
-          className="order-3 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-white/20 sm:order-none"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tinted"
           aria-label={t('common.close', { defaultValue: 'Close' })}
         >
           <X className="h-5 w-5" strokeWidth={1.8} />
-        </button>
+        </button>}
       </div>
 
       {/* Stage */}
       <div
-        className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto"
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto bg-surface-tinted"
         onClick={(e) => e.stopPropagation()}
       >
-        {!footerAction && pageButton(-1)}
 
         {current.kind === 'image' && current.imageUrl && !imgError ? (
           <div
             data-testid="viewer-stage"
             style={{ transform: `rotate(${rotation}deg) scale(${zoom})`, transformOrigin: 'center center' }}
-            className="flex items-center justify-center"
+            className="flex max-h-full items-center justify-center"
           >
             <img
               src={current.imageUrl}
               alt={current.name}
               onError={() => setImgError(true)}
-              className="max-h-[80vh] max-w-full rounded-lg object-contain shadow-2xl"
+              className={onClose ? 'max-h-[80vh] max-w-full rounded-lg object-contain shadow-2xl' : 'max-h-full max-w-full object-contain'}
             />
           </div>
         ) : current.kind === 'pdf' && current.pdfBase64Url ? (
           <div
             data-testid="viewer-stage"
-            style={{ transform: `rotate(${rotation}deg) scale(${zoom})`, transformOrigin: 'center center' }}
-            className="h-full w-full max-w-5xl"
+            className="h-full min-w-0 w-full"
           >
             <Suspense fallback={<ViewerSpinner />}>
-              <PdfViewer base64Url={current.pdfBase64Url} />
+              <PdfViewer base64Url={current.pdfBase64Url} embedded={!onClose} />
             </Suspense>
           </div>
         ) : (
           downloadFallback
         )}
 
-        {!footerAction && pageButton(1)}
       </div>
-      {footerAction && (
+      {count > 1 && (
         <div
-          className="mx-auto flex shrink-0 items-center justify-center gap-3 pt-2 text-white"
+          className="flex shrink-0 items-center justify-center gap-2 border-t border-hairline px-2 py-1"
           onClick={(event) => event.stopPropagation()}
         >
-          {pageButton(-1)}
-          {footerAction}
-          {pageButton(1)}
+          {fileButton(-1)}
+          <span className="text-sm font-medium tabular-nums" role="status">
+            {t('viewer.filePosition', { current: index + 1, total: count })}
+          </span>
+          {fileButton(1)}
         </div>
       )}
-    </div>,
-    document.body,
+    </div>
   )
 }

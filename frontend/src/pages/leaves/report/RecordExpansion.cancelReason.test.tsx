@@ -22,7 +22,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     ...mod,
     api: {
       ...mod.api,
-      getLeave: vi.fn(),
+      getLeave: vi.fn(async () => row),
       getLeaveBalance: vi.fn().mockResolvedValue({}),
       updateLeave: vi.fn().mockResolvedValue({}),
     },

@@ -11,7 +11,6 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage } from '@/lib/api'
-import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { Button } from '@/components/ui/button'
 
 import { addDays } from './report/fmt'
@@ -39,16 +38,12 @@ function spanDays(start: string, end: string): number {
 
 export interface NsControlsProps {
   row: NsLeaveRow
-  hasCertificate: boolean
-  canEdit: boolean
   awaitingCert: boolean
   onMutated?: () => void
 }
 
 export function NsControls({
   row,
-  hasCertificate,
-  canEdit,
   awaitingCert,
   onMutated,
 }: NsControlsProps): React.JSX.Element {
@@ -101,12 +96,6 @@ export function NsControls({
     e.target.value = ''
   }
 
-  function handleViewCert(): void {
-    void api.fetchLeaveCertificateBlob(row.id).then((blob) => {
-      saveOrShareBlob(blob, `leave-certificate-${row.id}.pdf`, { openInTab: true, revokeAfterMs: 1000 })
-    })
-  }
-
   function handleDelay(): void {
     const span = spanDays(row.start_date, row.end_date)
     const newEnd = addDays(delayStart, span)
@@ -115,13 +104,7 @@ export function NsControls({
 
   const extendEndIsValid = extendEnd > row.end_date
   const anyPending = datesMutation.isPending || certUploadMutation.isPending
-  useRetainLeaveDetail(canEdit && (delayStart !== row.start_date || extendEnd !== defaultExtendEnd || anyPending))
-  const viewCertificate = hasCertificate ? (
-    <Button size="sm" variant="secondary" onClick={handleViewCert}>
-      {t('leaves.report.viewCertificate')}
-    </Button>
-  ) : null
-  if (!canEdit) return <>{viewCertificate}</>
+  useRetainLeaveDetail(delayStart !== row.start_date || extendEnd !== defaultExtendEnd || anyPending)
 
   return (
     <div className="flex flex-col gap-3">
@@ -202,10 +185,9 @@ export function NsControls({
           </p>
         )}
         <div className="flex items-center gap-2">
-          {viewCertificate}
           <Button
             size="sm"
-            variant={hasCertificate ? 'ghost' : 'secondary'}
+            variant="secondary"
             onClick={() => certInputRef.current?.click()}
             disabled={certUploadMutation.isPending}
             className="rounded-full"

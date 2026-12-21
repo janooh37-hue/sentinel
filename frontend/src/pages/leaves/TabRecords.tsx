@@ -12,11 +12,13 @@
  * mounted. Resume following the viewport once that work is done.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
+import { useFocusTrap } from '@/lib/useFocusTrap'
+import { useUrlOverlay } from '@/lib/urlState'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
 
@@ -106,7 +108,8 @@ function LeaveDetailDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, editOpen, amendOpen, returnOpen, confirmDelete])
 
-  const detailQuery = useLeaveSnapshot(['leave', leaveId], () => api.getLeave(leaveId))
+  const drawer = useFocusTrap<HTMLDivElement>(!editOpen && !amendOpen && !returnOpen)
+  const detailQuery = useLeaveSnapshot(['leave', leaveId], () => api.getLeave(leaveId), 'fresh')
   const leave = detailQuery.data
   const approvalNotify = useApprovalNotify(leave?.leave_type ?? '')
   const savedNotes = leave?.notes ?? ''
@@ -144,6 +147,7 @@ function LeaveDetailDrawer({
     <>
     {/* Overlay */}
     <div
+      ref={drawer}
       className="fixed inset-0 z-50 flex justify-end"
       data-print-hide
       role="dialog"
@@ -158,8 +162,8 @@ function LeaveDetailDrawer({
       />
 
       {/* Sheet */}
-      <div className="relative z-10 flex h-full w-full max-w-md flex-col overflow-y-auto bg-background shadow-xl">
-        <div className="flex items-center justify-between border-b border-hairline bg-surface px-5 py-4">
+      <div className="relative z-10 flex h-full w-full max-w-lg flex-col overflow-y-auto overscroll-contain bg-background pb-[var(--safe-bottom)] shadow-xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-hairline bg-surface px-5 pb-2 pt-[max(.5rem,var(--safe-top))]">
           <h2 className="text-base font-semibold text-foreground">
             <span className="font-mono">#{leaveId}</span>
             <span className="ms-2 text-muted-foreground">{t('leaves.columns.id')}</span>
@@ -180,10 +184,12 @@ function LeaveDetailDrawer({
           </div>
         ) : !leave ? (
           <div role="alert" className="p-5">
-            <EmptyState message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void detailQuery.refetch()} />
+            {detailQuery.unavailable ? t('leaves.report.leaveUnavailable') : (
+              <EmptyState message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void detailQuery.refetch()} />
+            )}
           </div>
         ) : (
-          <div className="flex flex-1 flex-col gap-5 p-5">
+          <div className="flex flex-1 flex-col gap-4 p-4">
             {detailQuery.refreshFailed && <LeaveRefreshNotice retry={() => void detailQuery.refetch()} />}
             {/* Fields */}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -225,6 +231,8 @@ function LeaveDetailDrawer({
                 </div>
               ))}
             </dl>
+
+            <LeavePaperPreview leave={leave} />
 
             {/* Notes — shown for request actions */}
             {hasRequestActions && (
@@ -342,15 +350,10 @@ function LeaveDetailDrawer({
               <SendButton eventType="duty_resumption" recordId={leave.id} />
             )}
 
-            {/* NS controls: Delay / Extend / Certificate.
-                Also rendered for Completed NS rows with a certificate so the
-                user can always access View certificate. */}
-            {isNs && (acts.length > 0 || hasCertificate) && (
+            {isNs && acts.includes('delay') && (
               <div className="border-t border-hairline pt-3">
                 <NsControls
                   row={leave}
-                  canEdit={acts.includes('delay')}
-                  hasCertificate={hasCertificate}
                   awaitingCert={awaitingCert}
                 />
               </div>
@@ -428,15 +431,12 @@ export function TabRecords(): React.JSX.Element {
   const { state } = useLocation()
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const { value: detailValue, open: openDetail, close: closeDetail } = useUrlOverlay('open', ['papers'])
-  const [papers, setPapers] = useSearchParam('papers')
   const { value: actionValue, close: closeAction } = useUrlOverlay('action')
   const { value: reportView, open: openReport, close: closeReport } = useUrlOverlay('view')
   const compactViewport = useCompactLeaveRecords()
 
   const requestedId = Number(detailValue)
   const selectedId = Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : null
-  const previewing = selectedId !== null && papers === '1' && reportView !== 'report'
-  const showDetails = useCallback(() => setPapers(null), [setPapers])
   const [heldLayout, setHeldLayout] = useState<{ id: number | null; compact: boolean; drafts: number } | null>(null)
   const compact = heldLayout?.id === selectedId ? heldLayout.compact : compactViewport
   // Multiple controls in the same detail can be active (e.g. NS dates and
@@ -452,29 +452,21 @@ export function TabRecords(): React.JSX.Element {
   }, [selectedId, compact])
   const draftLayout = useMemo(() => ({ compactViewport, retain }), [compactViewport, retain])
 
-  const previewInvoker = useRef<HTMLButtonElement | null>(null)
-  useEffect(() => {
-    if (previewing) return
-    if (selectedId === null) previewInvoker.current?.focus({ preventScroll: true })
-    previewInvoker.current = null
-  }, [previewing, selectedId])
-
-  const selectRecord = useCallback((id: number | null, previewButton?: HTMLButtonElement) => {
-    if (previewButton) previewInvoker.current = previewButton
+  const selectRecord = useCallback((id: number | null) => {
     if (id === null) closeDetail()
-    else if (detailValue === null) openDetail(String(id), { papers: previewButton ? '1' : null })
+    else if (detailValue === null) openDetail(String(id))
     else {
       // A deep link isn't a pushed overlay. Switching rows must not make
       // closing the new row reopen the original one.
       const next = new URLSearchParams(params)
       next.set('open', String(id))
-      if (previewButton) next.set('papers', '1')
-      else next.delete('papers')
+      next.delete('papers')
       setSearchParams(next, { replace: true, state })
     }
   }, [closeDetail, detailValue, openDetail, params, setSearchParams, state])
+  // Escape the phone tab's transformed scroll container and bottom dock.
   const recordDrawer = (id: number): React.JSX.Element =>
-    <LeaveDetailDrawer key={id} leaveId={id} onClose={closeDetail} />
+    createPortal(<LeaveDetailDrawer key={id} leaveId={id} onClose={closeDetail} />, document.body)
 
   useEffect(() => {
     if (detailValue !== null && selectedId === null) closeDetail()
@@ -487,19 +479,19 @@ export function TabRecords(): React.JSX.Element {
   }, [actionValue, capabilitiesLoading, closeAction, has])
 
   return (
-    <div inert={previewing} className="flex h-full flex-col gap-2 overflow-hidden px-4 pb-6 pt-3 md:gap-3 md:px-6 md:pt-4">
+    <div className="flex h-full flex-col gap-2 overflow-hidden px-4 pb-6 pt-3 md:gap-3 md:px-6 md:pt-4">
       <LeaveDetailDraftContext.Provider value={draftLayout}>
         {reportView === 'report' ? (
           <MobileLeavePrintReport onBack={closeReport} />
         ) : compact ? (
           <>
             <MobileLeaveRecords onRowClick={selectRecord} onShowReport={() => openReport('report', { open: null })} />
-            {!previewing && selectedId !== null && recordDrawer(selectedId)}
+            {selectedId !== null && recordDrawer(selectedId)}
           </>
         ) : (
           <div className="h-full overflow-auto">
             <LeavesReport
-              openId={previewing ? null : selectedId}
+              openId={selectedId}
               onOpenChange={selectRecord}
               renderUnlistedRecord={recordDrawer}
               retainOpenDetail={heldLayout?.id === selectedId}
@@ -508,11 +500,8 @@ export function TabRecords(): React.JSX.Element {
         )}
       </LeaveDetailDraftContext.Provider>
 
-      {previewing && (
-        <LeavePaperPreview key={selectedId} leaveId={selectedId} onDetails={showDetails} onClose={closeDetail} />
-      )}
       <NationalServiceDialog
-        open={!previewing && actionValue === 'ns-new' && !capabilitiesLoading && has('leaves.create')}
+        open={actionValue === 'ns-new' && !capabilitiesLoading && has('leaves.create')}
         onClose={closeAction}
         onCreated={(id) => {
           setSearchParams((prev) => {

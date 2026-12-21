@@ -10,7 +10,7 @@
  *
  * Focus contract: when an expansion or the profile strip closes (toggle, ✕,
  * Escape, post-mutation collapse), focus returns to the button that opened it
- * (chevron / name button), tracked via refs at click time.
+ * (leave type, chevron or employee name), tracked via refs at click time.
  */
 import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
 import { Fragment, useContext, useEffect, useId, useMemo, useRef } from 'react'
@@ -78,7 +78,7 @@ interface RegisterTableProps {
   /** Clears every facet (chips + search + month + employee — prototype `data-clear`). */
   onClearScope: () => void
   expandedId: number | null
-  onExpand: (id: number | null, previewButton?: HTMLButtonElement) => void
+  onExpand: (id: number | null) => void
   profileEmployeeId: string | null
   onProfile: (employeeId: string | null) => void
   onFilterEmployee: (employeeId: string) => void
@@ -398,17 +398,13 @@ export function RegisterTable({
                             // A click that ends a text selection (copying a
                             // G-number) must not toggle the expansion.
                             if (window.getSelection()?.isCollapsed === false) return
-                            // The row opens papers first; the chevron goes straight to decisions.
-                            const chevron = e.currentTarget.querySelector<HTMLButtonElement>(
-                              '[data-row-chevron]',
-                            )
-                            if (chevron) expandInvokerRef.current = chevron
-                            if (open) onExpand(null)
-                            else onExpand(row.id, e.currentTarget.querySelector<HTMLButtonElement>('[data-preview-leave]') ?? undefined)
+                            expandInvokerRef.current = (e.target as Element).closest('button') ??
+                              e.currentTarget.querySelector<HTMLButtonElement>('[data-row-chevron]')
+                            onExpand(open ? null : row.id)
                           }}
                           className={cn(
                             GRID,
-                            'min-h-[52px] cursor-pointer border-b border-hairline transition-colors hover:bg-surface-tinted motion-reduce:transition-none',
+                            'min-h-[52px] scroll-mt-10 cursor-pointer border-b border-hairline transition-colors hover:bg-surface-tinted motion-reduce:transition-none',
                             open && 'bg-surface-raised',
                             // Subtle warning-soft row tint (the Records page's
                             // amber-row pattern) — the StatusBadge + quick
@@ -453,8 +449,8 @@ export function RegisterTable({
                           <div role="cell" className="min-w-0 text-[0.85em] text-foreground max-md:hidden">
                             <button
                               type="button"
-                              data-preview-leave
-                              className="block min-h-11 w-full truncate rounded-sm text-start underline decoration-dotted underline-offset-4 hover:decoration-solid"
+                              aria-expanded={open}
+                              className="block min-h-11 w-full truncate rounded-sm text-start"
                               aria-label={t('leaves.report.openLeave', {
                                 employee: leaveEmployeeName(row, i18n.language),
                                 kind,
@@ -540,7 +536,7 @@ export function RegisterTable({
                                 expandInvokerRef.current = e.currentTarget
                                 onExpand(open ? null : row.id)
                               }}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-faint transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                              className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-tinted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                             >
                               <ChevronRight
                                 aria-hidden="true"

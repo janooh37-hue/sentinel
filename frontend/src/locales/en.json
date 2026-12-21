@@ -4493,7 +4493,6 @@
       "extendWeek": "+1 week",
       "extendCustom": "Custom end date",
       "uploadCertificate": "Add certificate",
-      "viewCertificate": "View certificate",
       "awaitingCertificate": "Service ended — add the completion certificate to close this record"
     },
     "ns": {
@@ -7392,6 +7391,8 @@
   "viewer": {
     "title": "Preview",
     "unavailable": "Preview isn't available for this file type",
+    "filePosition": "File {{current}} of {{total}}",
+    "fitWidth": "Fit width",
     "rotate": "Rotate",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
