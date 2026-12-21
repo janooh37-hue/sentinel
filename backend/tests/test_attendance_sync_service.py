@@ -43,6 +43,9 @@ class _ScriptedAttendanceProvider:
     punch_calls: list[tuple[str | None, datetime | None, datetime]] = field(default_factory=list)
     code: str = "biotime"
 
+    def punch_coverage(self):
+        return None
+
     def test_connection(self):  # pragma: no cover - sync must not need a health probe.
         raise AssertionError("sync must only call the requested list operation")
 
@@ -206,6 +209,56 @@ def test_next_punch_window_resumes_at_freshness_and_stays_bounded(db_session):
     sync_punches(db_session, provider=provider, now=NOW, backfill_start=NOW - timedelta(days=365))
 
     assert provider.punch_calls == [(None, fresh, fresh + MAX_PUNCH_WINDOW)]
+
+
+def test_clock_returns_after_more_than_a_week_without_certifying_a_quiet_week(db_session):
+    from tests.fakes.attendance_provider import DeterministicAttendanceProvider
+
+    contact = NOW - timedelta(days=9)
+    db_session.add(
+        AttendanceSyncState(
+            provider="biotime",
+            stream="punches",
+            fresh_through=contact.replace(tzinfo=None),
+            last_error_code="TERMINAL_STALE",
+        )
+    )
+    db_session.commit()
+    provider = DeterministicAttendanceProvider(coverage=NOW, punches=[_punch(event_id="later")])
+    with pytest.raises(ProviderSyncFailedError):
+        sync_punches(db_session, provider=provider, now=NOW, backfill_start=contact)
+    db_session.commit()
+    assert _as_utc(_state(db_session, "punches").fresh_through) == contact
+    assert sync_punches(db_session, provider=provider, now=NOW, backfill_start=contact) == 1
+    assert _as_utc(_state(db_session, "punches").fresh_through) == NOW
+    assert provider.punch_calls[-1][1] == contact + MAX_PUNCH_WINDOW
+
+
+def test_late_device_upload_behind_newer_punch_is_reconciled_once(db_session):
+    from tests.fakes.attendance_provider import DeterministicAttendanceProvider
+
+    before = NOW.replace(hour=23, minute=55)
+    recent = _punch(event_id="recent", occurred_at=before - timedelta(minutes=1))
+    provider = DeterministicAttendanceProvider(coverage=before, punches=[recent])
+    start = before - timedelta(days=4)
+
+    def poll(at):
+        provider.coverage = at
+        count = sync_punches(db_session, provider=provider, now=at, backfill_start=start)
+        db_session.commit()
+        return count
+
+    assert poll(before) == 1
+    delayed = _punch(event_id="delayed", occurred_at=before - timedelta(days=3))
+    provider.punches = [recent, delayed]
+    assert poll(before + timedelta(minutes=10)) == 1
+    assert provider.punch_calls[-1][1] == start
+    assert poll(before + timedelta(minutes=20)) == 0
+    assert set(db_session.scalars(select(AttendancePunch.external_event_id))) == {
+        "recent",
+        "delayed",
+    }
+    assert _as_utc(_state(db_session, "punches").last_event_at) == recent.occurred_at
 
 
 def test_a_stream_fresh_through_now_asks_the_provider_for_nothing(db_session):

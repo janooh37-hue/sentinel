@@ -24,6 +24,7 @@ from app.db.workforce_models import (
     AttendanceEvaluation,
     AttendanceProviderPerson,
     AttendancePunch,
+    AttendanceSyncState,
     DutyAssignmentEvent,
     UserWorkforceScope,
     WorkAttendancePolicy,
@@ -38,6 +39,7 @@ from app.schemas.employee import EmployeeUpdate
 from app.schemas.workforce import WorkforceConfiguration
 from app.services import (
     attendance_evaluation_service,
+    attendance_queue_service,
     attendance_sync_service,
     employee_service,
     scheduler_service,
@@ -317,6 +319,101 @@ def test_absence_lands_at_shift_end_and_delayed_punch_evidence_replaces_it(seede
     assert late.presence_state == "on_duty"
     assert late.late_minutes == 7 * 60 - GRACE_MINUTES
     assert late.revision > absent.revision
+
+
+def test_late_directionless_upload_rechecks_already_settled_absence(seeded, db_session):
+    now = SHIFT_END + timedelta(hours=11, minutes=55)
+    _import(db_session, people=[person("bio-smoke-1")], now=now)
+    _map_identity(db_session, seeded["employee"].id, actor=seeded["actor"])
+    attendance_queue_service.drain_evaluation_queue(db_session, now=now)
+    db_session.commit()
+    source = DeterministicAttendanceProvider(
+        coverage=now + timedelta(minutes=10),
+        punches=[
+            punch("first", external_person_id="bio-smoke-1", occurred_at=SHIFT_START),
+            punch("last", external_person_id="bio-smoke-1", occurred_at=SHIFT_END),
+        ],
+    )
+    attendance_sync_service.sync_punches(
+        db_session,
+        provider=source,
+        now=source.coverage,
+        backfill_start=SHIFT_START - timedelta(hours=1),
+    )
+    attendance_queue_service.drain_evaluation_queue(db_session, now=source.coverage)
+    db_session.commit()
+    assert db_session.scalars(
+        select(AttendanceEvaluation.presence_state).order_by(AttendanceEvaluation.revision)
+    ).all() == ["absent", "completed"]
+
+
+def test_offline_terminal_retracts_false_absence_and_recovers_buffered_scans(seeded, db_session):
+    """Replay the production failure, including the already advanced legacy checkpoint."""
+    contact = SHIFT_START - timedelta(minutes=5)
+    now = SHIFT_END + timedelta(days=3)
+    _import(db_session, people=[person("bio-smoke-1")], now=now)
+    _map_identity(db_session, seeded["employee"].id, actor=seeded["actor"])
+    attendance_queue_service.drain_evaluation_queue(db_session, now=now)
+    db_session.commit()
+
+    def verdicts():
+        return db_session.scalars(
+            select(AttendanceEvaluation.presence_state).order_by(AttendanceEvaluation.revision)
+        ).all()
+
+    assert verdicts() == ["absent"]
+    source = DeterministicAttendanceProvider(coverage=contact, page_size=1)
+
+    def poll(at):
+        return attendance_sync_service.sync_punches(
+            db_session, provider=source, now=at, backfill_start=contact - timedelta(days=30)
+        )
+
+    for minute in (10, 20):
+        checked = now + timedelta(minutes=minute)
+        with pytest.raises(attendance_sync_service.ProviderSyncFailedError) as failed:
+            poll(checked)
+        assert failed.value.state_recorded
+        db_session.commit()
+        state = db_session.get(AttendanceSyncState, ("biotime", "punches"))
+        assert state.fresh_through == contact
+        assert state.last_error_code == "TERMINAL_STALE"
+        drained = attendance_queue_service.drain_evaluation_queue(db_session, now=checked)
+        assert drained.completed == (1 if minute == 10 else 0)
+        db_session.commit()
+        assert verdicts() == ["absent", "unknown"]
+
+    # A heartbeat can arrive before the offline transaction buffer.
+    source.coverage = now + timedelta(minutes=30)
+    with pytest.raises(attendance_sync_service.ProviderSyncFailedError):
+        poll(source.coverage)
+    db_session.commit()
+    assert state.fresh_through == contact
+
+    source.punches = [
+        punch("in", external_person_id="bio-smoke-1", occurred_at=SHIFT_START, direction="in"),
+        punch("out", external_person_id="bio-smoke-1", occurred_at=SHIFT_END, direction="out"),
+    ]
+    source.coverage += timedelta(minutes=10)
+    assert poll(source.coverage) == 1
+    db_session.commit()
+    assert state.fresh_through == contact
+    assert state.cursor is not None
+    frozen = source.punch_calls[-1][1:]
+    source.coverage += timedelta(minutes=10)
+    assert poll(source.coverage) == 1
+    db_session.commit()
+    assert source.punch_calls[-1][1:] == frozen
+    assert state.fresh_through == frozen[1].replace(tzinfo=None)
+    assert state.last_error_code is None and state.cursor is None
+    assert (
+        attendance_queue_service.drain_evaluation_queue(db_session, now=source.coverage).completed
+        == 1
+    )
+    db_session.commit()
+    assert verdicts() == ["absent", "unknown", "completed"]
+    assert poll(source.coverage) == 0
+    assert sorted(db_session.scalars(select(AttendancePunch.external_event_id))) == ["in", "out"]
 
 
 def test_stale_punch_freshness_suppresses_the_dashboard_judgment(seeded, db_session):

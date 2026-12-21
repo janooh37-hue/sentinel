@@ -55,6 +55,11 @@ class DeterministicAttendanceProvider:
         default_factory=list
     )
 
+    coverage: datetime | None = None
+
+    def punch_coverage(self) -> datetime | None:
+        return self.coverage
+
     def test_connection(self) -> ProviderHealth:
         return self.health
 
@@ -139,8 +144,7 @@ class DeterministicAttendanceProvider:
         selected = [
             punch
             for punch in self.punches
-            if punch.external_person_id in codes
-            and lower <= _aware(punch.occurred_at) < upper
+            if punch.external_person_id in codes and lower <= _aware(punch.occurred_at) < upper
         ]
         selected.sort(key=lambda punch: (_aware(punch.occurred_at), punch.external_event_id))
         items, next_cursor, exhausted = self._page(selected, self._offset(cursor))

@@ -539,7 +539,11 @@ def _sync_attendance_stream(
                     attendance_sync_service.sync_people(session, provider=provider, now=now)
                     if stream == "people"
                     else attendance_sync_service.sync_punches(
-                        session, provider=provider, now=now, backfill_start=backfill_start
+                        session,
+                        provider=provider,
+                        now=now,
+                        backfill_start=backfill_start,
+                        stale_after_minutes=stale_after_minutes,
                     )
                 )
             except (

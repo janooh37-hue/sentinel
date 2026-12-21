@@ -23,6 +23,7 @@ from app.db.workforce_models import (
 )
 from app.services.attendance_biotime_provider import BioTimeContractError
 from app.services.attendance_provider import (
+    DEFAULT_STALE_AFTER_MINUTES,
     AttendanceProvider,
     ProviderPage,
     ProviderPerson,
@@ -65,6 +66,18 @@ class ProviderSyncFailedError(RuntimeError):
         self.http_status = http_status
         self.state_recorded = False
         super().__init__(f"Provider {stream} page import failed")
+
+
+class TerminalStaleError(ProviderSyncFailedError):
+    """API access alone does not establish coverage for automatic absences."""
+
+    code = "TERMINAL_STALE"
+
+    def __init__(self) -> None:
+        super().__init__("punches", category="terminal", phase="heartbeat")
+
+    def __str__(self) -> str:
+        return "Attendance terminal coverage is incomplete. Check connectivity and pending uploads."
 
 
 def _aware_utc(value: datetime) -> datetime:
@@ -139,8 +152,11 @@ def _record_failure(
 ) -> None:
     if db.is_active:
         try:
-            state.last_error_code = error.code
-            state.last_error_summary = str(error)
+            # A transport failure while waiting for a terminal's offline buffer
+            # must not let the next empty page certify the outage.
+            if state.last_error_code != TerminalStaleError.code:
+                state.last_error_code = error.code
+                state.last_error_summary = str(error)
             state.consecutive_failures += 1
             db.flush()
         except SQLAlchemyError:
@@ -275,22 +291,50 @@ def _provider_person_for_punch(
     return row
 
 
-def _enqueue_imported_punch(db: Session, *, punch: AttendancePunch, now: datetime) -> None:
+def _enqueue_imported_punch(
+    db: Session, *, punch: AttendancePunch, now: datetime, previous_fresh: datetime | None
+) -> None:
     """Allocate the known punch once, then queue the presently selected case."""
 
-    from app.services.attendance_punch_service import select_punch_case, store_punch_assignment
-
-    case = select_punch_case(db, punch=punch)
-    if case is None:
-        return
-    store_punch_assignment(db, punch_id=punch.id, case=case, current=None, now=now)
+    from app.services.attendance_punch_service import (
+        match_margins,
+        select_punch_case,
+        store_punch_assignment,
+    )
     from app.services.attendance_queue_service import enqueue_evaluation
 
+    case = select_punch_case(db, punch=punch)
+    if case is not None:
+        store_punch_assignment(db, punch_id=punch.id, case=case, current=None, now=now)
+        employee_id = case.employee_id
+        start, end = case.scheduled_start_at, case.scheduled_end_at
+    else:
+        # Ordinary directionless scans intentionally have no assignment. A
+        # late upload cannot rely on an already crossed evaluation boundary.
+        if (
+            punch.direction != "unknown"
+            or previous_fresh is None
+            or _aware_utc(punch.occurred_at) > _aware_utc(previous_fresh)
+        ):
+            return
+        person = db.get(AttendanceProviderPerson, punch.provider_person_id)
+        if (
+            not person
+            or not person.active
+            or person.mapping_state != "verified"
+            or not person.employee_id
+        ):
+            return
+        employee_id = person.employee_id
+        before, after = match_margins(db)
+        edge = timedelta(microseconds=1)
+        start = punch.occurred_at - after - edge
+        end = punch.occurred_at + before + edge
     enqueue_evaluation(
         db,
-        employee_id=case.employee_id,
-        window_start_at=_aware_utc(case.scheduled_start_at),
-        window_end_at=_aware_utc(case.scheduled_end_at),
+        employee_id=employee_id,
+        window_start_at=_aware_utc(start),
+        window_end_at=_aware_utc(end),
         reason_code="PUNCH_IMPORTED",
         now=now,
     )
@@ -337,15 +381,44 @@ def sync_people(db: Session, *, provider: AttendanceProvider, now: datetime) -> 
 MAX_PUNCH_WINDOW = timedelta(days=7)
 
 
-def _open_or_resume_punch_window(
-    state: AttendanceSyncState, *, now: datetime, backfill_start: datetime
-) -> tuple[datetime, datetime] | None:
-    """Resume the frozen window, or open the next one; ``None`` when caught up.
+def _terminal_contact(provider: AttendanceProvider) -> datetime | None:
+    try:
+        contact = provider.punch_coverage()
+    except BioTimeContractError as exc:
+        raise ProviderSyncFailedError(
+            "punches", category=exc.category, phase="heartbeat", http_status=exc.http_status
+        ) from None
+    return _aware_utc(contact) if contact is not None else None
 
-    A stream that has never been fresh starts at the configured initial backfill
-    bound. Afterwards it resumes exactly where freshness ended, so no interval is
-    ever skipped and none is imported twice.
-    """
+
+def _retract_unverified_coverage(
+    db: Session, state: AttendanceSyncState, *, contact: datetime, now: datetime
+) -> bool:
+    """Repair a legacy checkpoint that certified empty pages past the last heartbeat."""
+    from app.services.attendance_queue_service import enqueue_all_freshness_boundary_crossings
+
+    previous = state.fresh_through
+    if previous is None or _aware_utc(previous) <= contact:
+        return False
+    with db.begin_nested():
+        state.fresh_through = _naive_utc(contact)
+        state.cursor = state.window_since = state.window_until = None
+        # Re-evaluate the same boundaries the premature advance crossed. The
+        # evaluator appends revisions and never changes manual corrections.
+        enqueue_all_freshness_boundary_crossings(
+            db, previous_fresh_through=contact, fresh_through=previous, now=now
+        )
+    return True
+
+
+def _open_or_resume_punch_window(
+    state: AttendanceSyncState,
+    *,
+    now: datetime,
+    backfill_start: datetime,
+    contact: datetime | None,
+) -> tuple[datetime, datetime] | None:
+    """Resume exact frozen bounds; only a new window can overlap prior reads."""
     if (state.window_since is None) != (state.window_until is None):
         raise ValueError("Attendance punch sync state has an incomplete frozen window")
     if state.window_since is not None and state.window_until is not None:
@@ -357,8 +430,24 @@ def _open_or_resume_punch_window(
         else _aware_utc(backfill_start)
     )
     until = min(_aware_utc(now), since + MAX_PUNCH_WINDOW)
+    if contact is not None:
+        until = min(until, contact)
     if until <= since:
         return None
+    if (
+        contact is not None
+        and state.fresh_through is not None
+        and state.last_error_code != TerminalStaleError.code
+    ):
+        # BioTime filters by scan time, not upload time. Recheck normal upload
+        # lag, or a longer quiet interval when the clock buffered its scans.
+        # Once per UTC day also catch uploads that arrived behind newer scans.
+        overlap = since - timedelta(minutes=15)
+        if state.last_event_at is not None:
+            overlap = min(overlap, _aware_utc(state.last_event_at))
+        if since.date() != until.date():
+            overlap = until - MAX_PUNCH_WINDOW
+        since = min(since, max(_aware_utc(backfill_start), until - MAX_PUNCH_WINDOW, overlap))
     state.window_since = _naive_utc(since)
     state.window_until = _naive_utc(until)
     return since, until
@@ -370,34 +459,57 @@ def sync_punches(
     provider: AttendanceProvider,
     now: datetime,
     backfill_start: datetime,
+    stale_after_minutes: int = DEFAULT_STALE_AFTER_MINUTES,
 ) -> int:
-    """Import one frozen punch page, retaining the cursor on immutable-contract drift.
-
-    ``backfill_start`` is the configured bound the very first window opens at; a
-    stream that is already fresh resumes from its own high-water mark instead.
-    """
+    """Import one frozen punch page, retaining the cursor on immutable-contract drift."""
 
     provider_code = provider.code
     persisted_now = _naive_utc(now)
     state = _state(db, provider=provider_code, stream="punches")
     state.last_attempt_at = persisted_now
-    window = _open_or_resume_punch_window(state, now=now, backfill_start=backfill_start)
-    if window is None:
-        # Freshness already reaches `now`: there is no interval to ask for, and
-        # opening an empty window would violate the persisted window invariant.
-        _finish_success(state, now=now, imported_count=0)
-        db.flush()
-        return 0
-    since, until = window
-    cursor = state.cursor
-    phase = "import"
+    phase = "heartbeat"
     try:
+        contact = _terminal_contact(provider)
+        if contact is not None and (
+            _retract_unverified_coverage(db, state, contact=contact, now=now)
+            or contact < _aware_utc(now) - timedelta(minutes=stale_after_minutes)
+        ):
+            raise TerminalStaleError()
+        window = _open_or_resume_punch_window(
+            state, now=now, backfill_start=backfill_start, contact=contact
+        )
+        if window is None:
+            if state.last_error_code == TerminalStaleError.code:
+                raise TerminalStaleError()
+            _finish_success(state, now=now, imported_count=0)
+            db.flush()
+            return 0
+        since, until = window
+        cursor = state.cursor
+        phase = "import"
         # The ORM has staged the frozen window but has not flushed it. Only
         # open the page savepoint after the provider has finished reading.
         page = _read_page(
             lambda: provider.list_punches(cursor=cursor, since=since, until=until),
             stream="punches",
         )
+        if (
+            state.last_error_code == TerminalStaleError.code
+            and contact is not None
+            and not page.items
+        ):
+            # Contact can resume before buffered transactions arrive. Search
+            # past filtered pages and whole quiet weeks without certifying
+            # absences. At the live edge retry from the last verified point.
+            state.cursor = page.next_cursor
+            if page.exhausted:
+                end = min(contact, _aware_utc(now))
+                if until < end and until - since >= MAX_PUNCH_WINDOW:
+                    state.window_since = _naive_utc(until)
+                    state.window_until = _naive_utc(min(end, until + MAX_PUNCH_WINDOW))
+                else:
+                    state.window_since = state.window_until = None
+            raise TerminalStaleError()
         with db.begin_nested():
             punch_hashes = _punch_hashes_by_external_id(
                 db,
@@ -456,9 +568,10 @@ def sync_punches(
                 ):
                     state.last_event_at = punch.occurred_at
 
-            previous_fresh_through, fresh_through = _advance_fresh_through(
-                state, page.fresh_through
-            )
+            covered = page.fresh_through
+            if covered is not None and contact is not None:
+                covered = min(_aware_utc(covered), contact)
+            previous_fresh_through, fresh_through = _advance_fresh_through(state, covered)
             state.cursor = None if page.exhausted else page.next_cursor
             if page.exhausted:
                 state.window_since = None
@@ -469,7 +582,9 @@ def sync_punches(
             db.flush()
             phase = "enqueue"
             for punch in imported_punches:
-                _enqueue_imported_punch(db, punch=punch, now=now)
+                _enqueue_imported_punch(
+                    db, punch=punch, now=now, previous_fresh=previous_fresh_through
+                )
             if page.exhausted:
                 from app.services.attendance_queue_service import (
                     enqueue_all_freshness_boundary_crossings,

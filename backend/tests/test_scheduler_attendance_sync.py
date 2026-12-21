@@ -27,12 +27,13 @@ def scheduler_sessions(api_db, monkeypatch):
     return sessions
 
 
-def _provider(handler, *, retry_transient_reads=True):
+def _provider(handler, *, retry_transient_reads=True, serials=()):
     base_url = "http://biotime.test"
     return BioTimeAttendanceProvider(
         base_url=base_url,
         username="fixture-user",
         password=PRIVATE,
+        scope=attendance_biotime_provider.SiteScope(terminal_sns=frozenset(serials)),
         client=httpx.Client(base_url=base_url, transport=httpx.MockTransport(handler)),
         retry_transient_reads=retry_transient_reads,
     )
@@ -55,6 +56,71 @@ def _run_stream(provider, *, stream="punches"):
         )
     finally:
         provider.close()
+
+
+def test_first_contact_after_offline_setup_waits_for_scans(api_db, scheduler_sessions):
+    def handler(request):
+        if request.url.path == "/iclock/api/terminals/":
+            return _ok(request, data=[{"sn": "clock", "last_activity": activity}])
+        return _ok(request)
+
+    activity = "2026-08-14 16:00:00"
+    assert _run_stream(_provider(handler, serials=["clock"])) is None
+    activity = "2026-08-17 16:00:00"
+    assert _run_stream(_provider(handler, serials=["clock"])) is None
+    state = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert state.fresh_through is None and state.last_error_code == "TERMINAL_STALE"
+
+
+def test_required_terminal_on_second_inventory_page(api_db, scheduler_sessions):
+    def handler(request):
+        if request.url.path != "/iclock/api/terminals/":
+            return _ok(request)
+        if request.url.params["page"] == "1":
+            return httpx.Response(200, json={"data": [{"sn": "other"}], "next": "?page=2"})
+        return _ok(request, data=[{"sn": "clock", "last_activity": "2026-08-17 16:00:00"}])
+
+    assert _run_stream(_provider(handler, serials=["clock"])) == 0
+    state = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert state.fresh_through == NOW.replace(tzinfo=None)
+
+
+@pytest.mark.parametrize("activity", [None, "invalid", "2026-08-14 16:00:00"])
+def test_scheduler_rejects_unverified_terminal_coverage(
+    api_db, scheduler_sessions, caplog, activity
+):
+    def handler(request):
+        if request.url.path == "/iclock/api/terminals/":
+            rows = [{"sn": "other", "last_activity": "2026-08-17 16:00:00"}]
+            if activity is not None:
+                rows.append({"sn": PRIVATE, "last_activity": activity})
+            return _ok(request, data=rows)
+        return _ok(request)
+
+    assert _run_stream(_provider(handler, serials=[PRIVATE])) is None
+    state = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert state.fresh_through is None and state.last_success_at is None
+    assert state.consecutive_failures == 1
+    assert "phase=heartbeat" in caplog.text and PRIVATE not in caplog.text
+
+
+def test_quiet_terminal_uses_oldest_configured_heartbeat_not_poll_time(api_db, scheduler_sessions):
+    def handler(request):
+        if request.url.path == "/iclock/api/terminals/":
+            return _ok(
+                request,
+                data=[
+                    {"sn": "a", "last_activity": "2026-08-17 15:50:00"},
+                    {"sn": "b", "last_activity": "2026-08-17 15:59:00"},
+                    {"sn": "unrelated", "last_activity": None},
+                ],
+            )
+        return _ok(request)
+
+    assert _run_stream(_provider(handler, serials=["a", "b"])) == 0
+    state = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert state.fresh_through == (NOW - timedelta(minutes=10)).replace(tzinfo=None)
+    assert state.last_error_code is None
 
 
 def test_scheduler_retries_before_writing_and_reports_streak_and_freshness_recovery(
