@@ -71,7 +71,14 @@ def enqueue_email_attachment(
         return None
     content_hash = hashlib.sha256(data).hexdigest()
     dup = db.execute(
-        select(ScanInbox.id).where(ScanInbox.content_hash == content_hash).limit(1)
+        select(ScanInbox.id)
+        .where(
+            ScanInbox.content_hash == content_hash,
+            ScanInbox.owner_user_id.is_(None)
+            if owner_user_id is None
+            else ScanInbox.owner_user_id == owner_user_id,
+        )
+        .limit(1)
     ).first()
     if dup is not None:
         return None

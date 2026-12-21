@@ -84,6 +84,26 @@ def _awaiting_scan_book(db: Session) -> Book:
     return book
 
 
+def test_attachment_dedup_is_per_owner(db_session: Session) -> None:
+    def enqueue(owner_id: int | None) -> ScanInbox | None:
+        return scan_inbox_service.enqueue_email_attachment(
+            db_session,
+            ledger_entry_id=None,
+            owner_user_id=owner_id,
+            rel_path=f"mail/{owner_id}/form.pdf",
+            filename="form.pdf",
+            data=b"same synthetic attachment",
+            is_inline=False,
+        )
+
+    owners = [_user(db_session).id, _user(db_session, email="other@test.ae").id, None]
+    for owner_id in owners:
+        item = enqueue(owner_id)
+        assert item is not None and item.owner_user_id == owner_id
+        assert enqueue(owner_id) is None
+    assert db_session.query(ScanInbox).count() == 3
+
+
 def test_drain_exact_live_book_preserves_row_and_file_effects(
     db_session: Session,
     isolated_data_dir: Path,
