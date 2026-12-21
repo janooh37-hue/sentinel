@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, type LeaveListItem } from '@/lib/api'
+import { api, ApiError, type LeaveListItem } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { todayIso } from '@/lib/leaveDateMath'
 import { LeavesPage } from './LeavesPage'
@@ -23,6 +23,7 @@ vi.mock('@/lib/api', async (original) => {
     api: {
       ...actual.api,
       listLeaves: vi.fn(),
+      listTemplates: vi.fn().mockResolvedValue({ items: [] }),
       getLeave: vi.fn(),
       updateLeave: vi.fn(),
       leaveBalance: vi.fn().mockResolvedValue([]),
@@ -33,6 +34,9 @@ vi.mock('@/lib/api', async (original) => {
 const caps = vi.hoisted((): { has: (capability: string) => boolean } => ({ has: () => true }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ capabilities: new Set(['leaves.create', 'leaves.view']), isLoading: false, has: (capability: string) => caps.has(capability) }),
+}))
+vi.mock('@/components/ledger/PdfViewer', () => ({
+  default: ({ base64Url }: { base64Url: string }) => <output>{base64Url}</output>,
 }))
 vi.mock('@/components/notify/SendButton', () => ({ SendButton: () => null }))
 vi.mock('@/components/notify/NotifyEmployeeToggle', () => ({ NotifyEmployeeToggle: () => null }))
@@ -114,6 +118,96 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+describe.each([390, 1440])('leave papers at %ipx', (width) => {
+  const papers = [
+    { id: 51, template_id: 'Leave Application Form', created_at: item.created_at },
+    { id: 72, template_id: 'Duty Resumption Form', created_at: '2026-09-03T12:00:00' },
+  ]
+  const trigger = /Test Employee.*Annual Leave/i
+  beforeEach(() => {
+    resize(width)
+    vi.mocked(api.listLeaves).mockResolvedValue({ items: [item], total: 1, limit: 50, offset: 0 })
+    vi.mocked(api.getLeave).mockResolvedValue({ ...detail, linked_documents: papers })
+  })
+
+  it('previews the newest paper, opens the selected PDF and keeps the leave actions reachable', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    renderLeaves('/leaves')
+    fireEvent.click(await screen.findByRole('button', { name: trigger }))
+    expect(await screen.findByText(`${api.documentDownloadUrl(72, 'pdf')}&encoding=base64`)).toBeVisible()
+    const preview = within(screen.getByRole('dialog', { name: i18n.t('viewer.title') }))
+    expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('leaves.report.paperFallback'))
+    fireEvent.click(preview.getByRole('button', { name: i18n.t('common.next') }))
+    expect(await preview.findByText(`${api.documentDownloadUrl(51, 'pdf')}&encoding=base64`)).toBeVisible()
+    fireEvent.click(preview.getByRole('button', { name: i18n.t('viewer.openNewTab') }))
+    expect(open).toHaveBeenCalledWith(api.documentDownloadUrl(51, 'pdf'), '_blank', 'noopener')
+    const originalDir = document.documentElement.dir
+    try {
+      document.documentElement.dir = 'rtl'
+      fireEvent.keyDown(window, { key: 'ArrowRight' })
+      expect(preview.getByRole('link')).toHaveAttribute('href', api.documentDownloadUrl(72, 'pdf'))
+    } finally {
+      document.documentElement.dir = originalDir
+    }
+    fireEvent.click(preview.getByRole('button', { name: i18n.t('leaves.report.expandRow') }))
+    expect(await screen.findByRole('textbox', { name: i18n.t('leaves.report.notes') })).toBeVisible()
+    expect(screen.getByTestId('location').textContent).toBe('/leaves?open=7')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/leaves'))
+  })
+
+  it.each(['Escape', 'Back'])('returns focus to the leave after %s', async (dismiss) => {
+    renderLeaves('/leaves')
+    const button = await screen.findByRole('button', { name: trigger })
+    button.focus()
+    fireEvent.click(button)
+    const next = await screen.findByRole('button', { name: i18n.t('common.next') })
+    next.focus()
+    expect(next).toHaveFocus()
+    if (dismiss === 'Escape') fireEvent.keyDown(next, { key: 'Escape' })
+    else fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(button).toHaveFocus()
+  })
+
+  it.each([401, 403, 404, 410])('evicts previously visible leave data on %i', async (status) => {
+    const client = createClient()
+    client.setQueryData(['leave', item.id], { ...detail, linked_documents: papers, notes: 'Private' })
+    vi.mocked(api.getLeave).mockRejectedValueOnce(new ApiError(status, 'LEAVE_DENIED', 'Unavailable'))
+    renderLeaves('/leaves', client)
+    fireEvent.click(await screen.findByRole('button', { name: trigger }))
+    const alert = await screen.findByRole('alert')
+    expect(client.getQueryData(['leave', item.id])).toBeUndefined()
+    expect(within(alert).queryByRole('button', { name: i18n.t('common.retry') })).toBeNull()
+    expect(screen.queryByRole('link', { name: i18n.t('common.download') })).toBeNull()
+  })
+
+  it('does not reopen a dismissed preview when a slow response arrives', async () => {
+    const pending = deferred<ApiModule.LeaveRead>()
+    vi.mocked(api.getLeave).mockReturnValueOnce(pending.response)
+    renderLeaves('/leaves?status=Pending')
+    fireEvent.click(await screen.findByRole('button', { name: trigger }))
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Back', hidden: true }))
+    await act(async () => pending.resolve({ ...detail, linked_documents: papers }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByTestId('location').textContent).toBe('/leaves?status=Pending')
+  })
+
+  it('retries a failed lookup and falls back to details when papers are no longer readable', async () => {
+    const client = createClient()
+    client.setQueryData(['leave', item.id], { ...detail, linked_documents: papers })
+    vi.mocked(api.getLeave).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(detail)
+    renderLeaves('/leaves', client)
+    fireEvent.click(await screen.findByRole('button', { name: trigger }))
+    const retry = await screen.findByRole('button', { name: i18n.t('common.retry') })
+    expect(screen.queryByRole('link', { name: i18n.t('common.download') })).toBeNull()
+    fireEvent.click(retry)
+    expect(await screen.findByRole('textbox', { name: i18n.t('leaves.report.notes') })).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: i18n.t('viewer.title') })).toBeNull()
+  })
 })
 
 describe.each([[390, 844], [844, 390]])('rotating leaves from %ipx to %ipx', (initialWidth, rotatedWidth) => {
@@ -204,6 +298,21 @@ describe('Desktop leave details during register refreshes', () => {
   const startLabel = i18n.t('leaves.edit.startDate')
 
   beforeEach(() => resize(844))
+
+  it('closes only the paper preview on Escape above an employee profile', async () => {
+    vi.mocked(api.listLeaves).mockResolvedValue(populatedPage)
+    vi.mocked(api.getLeave).mockResolvedValue({
+      ...detail, linked_documents: [{ id: 51, template_id: 'Leave Application Form', created_at: item.created_at }],
+    })
+    renderLeaves('/leaves')
+    fireEvent.click(await screen.findByRole('button', { name: 'Test Employee' }))
+    const closeProfile = screen.getByRole('button', { name: i18n.t('leaves.report.profileClose') })
+    fireEvent.click(screen.getByRole('button', { name: /Test Employee.*Annual Leave/i }))
+    await screen.findByRole('button', { name: i18n.t('viewer.openNewTab') })
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(closeProfile).toBeVisible()
+  })
 
   it('does not open a fallback from an empty cache while the report is still loading', async () => {
     const register = deferred<typeof populatedPage>()
