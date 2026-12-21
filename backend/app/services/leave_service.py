@@ -1044,6 +1044,7 @@ def send_report_for_approval(
             "subject": subject,
             "recipient_name": addressee,
             "body": body_html + _prepared_by_html(db, user, signature),
+            "_leave_report": True,
         },
         manager_id=manager.id if manager is not None else None,
         current_user=user,

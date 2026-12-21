@@ -93,6 +93,12 @@ describe('reportBodyHtml', () => {
     expect(html).toContain(t('leaves.report.colReason'))
     expect(html).toContain('Clinic &lt;visit&gt;')
     expect(html).toContain('ظرف عائلي')
+    const sheet = new DOMParser().parseFromString(html, 'text/html')
+    const records = [...sheet.querySelectorAll('tbody tr')].filter((r) => /Clinic|ظرف عائلي/.test(r.textContent))
+    expect(records).toHaveLength(2)
+    expect(records.map((r) => r.querySelector('b')?.textContent).sort()).toEqual(
+      [t('leaves.report.permit'), t('leaves.type.Administrative Leave')].sort(),
+    )
     expect(body([leave()], employee)).not.toContain(t('leaves.report.colReason'))
     expect(body([permit], employee)).toContain('Clinic &lt;visit&gt;')
     expect(body([permit], employee)).not.toContain(t('leaves.report.daysByUnit'))

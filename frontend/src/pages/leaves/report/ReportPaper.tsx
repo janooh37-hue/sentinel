@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils'
 import { leaveEmployeeName } from '../leaveEmployeeName'
 import { dateLocale, fmtDayMonthYear, fmtMonthYear } from './fmt'
 import { permitReason, type ReportSection } from './reportData'
-import { permitLabel } from './reportDocument'
+import { kindLabel, numDate } from './reportDocument'
 
 const INK = '#1c1f24'
 export const NAVY = '#0d2845'
@@ -112,7 +112,7 @@ export function ReportPaper({
             <p className="py-10 text-center text-neutral-600">{t('leaves.report.emptyReport')}</p>,
           )
         : sections.map((s) => {
-            const withReason = s.lines.some((line) => line.permits.length > 0)
+            const withReason = s.lines.some((line) => line.permit)
             const maxUnitDays = s.units[0].days
             return sheet(
               s.month,
@@ -133,7 +133,7 @@ export function ReportPaper({
                   </thead>
                   <tbody>
                     {s.lines.map((l, i) => (
-                      <tr key={l.row.employee_id} className="break-inside-avoid">
+                      <tr key={l.row.id} className="break-inside-avoid">
                         <td className={cn(CELL, 'text-center tabular-nums')}>{i + 1}</td>
                         <td className={CELL}>
                           <bdi dir="ltr" className="font-mono">
@@ -146,23 +146,26 @@ export function ReportPaper({
                         </td>
                         {withReason && (
                           <td className={cn(CELL, 'wrap-anywhere')}>
-                            {l.permits.length === 0 ? '—' : l.permits.map((row) => (
-                              <p key={row.id} className="not-first:mt-1.5">
-                                <span className="block text-[9px] text-neutral-600">{permitLabel(t, i18n.language, row)}</span>
-                                <bdi className="text-[11px] font-medium">{permitReason(row)}</bdi>
-                              </p>
-                            ))}
+                            {l.permit ? (
+                              <>
+                                <span className="block">
+                                  <bdi dir="ltr" className="text-[9px] text-neutral-600">{numDate(l.row.start_date)}</bdi>
+                                  {' · '}<strong>{kindLabel(t, i18n.language, l.row.leave_type)}</strong>
+                                </span>
+                                <bdi className="text-[11px] font-medium">{permitReason(l.row)}</bdi>
+                              </>
+                            ) : '—'}
                           </td>
                         )}
-                        <td className={cn(CELL, 'text-end font-bold tabular-nums')}>{s.days ? l.days : l.permits.length}</td>
+                        <td className={cn(CELL, 'text-end font-bold tabular-nums')}>{s.days ? l.days : 1}</td>
                       </tr>
                     ))}
                     <tr className="break-inside-avoid bg-neutral-50 font-bold">
                       <td className={CELL} colSpan={withReason ? 5 : 4}>
-                        {t('leaves.report.totalEmployees', { count: s.lines.length })}
+                        {t('leaves.report.totalEmployees', { count: s.employees })}
                       </td>
                       <td className={cn(CELL, 'text-end tabular-nums')}>
-                        {s.days || s.lines.reduce((n, line) => n + line.permits.length, 0)}
+                        {s.days || s.lines.length}
                       </td>
                     </tr>
                   </tbody>

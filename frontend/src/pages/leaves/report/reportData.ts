@@ -388,11 +388,10 @@ export function tableTotals(rows: LeaveListItem[]): TableTotals {
 export type ReportSortKey = 'days' | 'name' | 'id' | 'unit'
 export interface ReportSort { key: ReportSortKey; dir: 'asc' | 'desc' }
 
-/** One employee in one month: `row` is their first record (name + G-number),
- * `unit` their duty unit ('' = unassigned). */
-export interface ReportLine { row: LeaveListItem; unit: string; days: number; permits: LeaveListItem[] }
+/** One permit, or the employee's combined non-permit days in this month. */
+export interface ReportLine { row: LeaveListItem; unit: string; days: number; permit: boolean }
 export interface UnitTotal { unit: string; days: number; employees: number }
-export interface ReportSection { month: string; lines: ReportLine[]; units: UnitTotal[]; days: number }
+export interface ReportSection { month: string; lines: ReportLine[]; units: UnitTotal[]; days: number; employees: number }
 
 export function isPermit(row: LeaveListItem): boolean {
   const kind = classifyLeaveType(row.leave_type)
@@ -407,8 +406,8 @@ export function permitReason(row: LeaveListItem): string {
  * (an open range is bounded by the rows themselves). A section counts only
  * the days that fall inside both its month and the period, so a leave across
  * a month end splits between the two sections and every total adds up.
- * Employees appear once per section. Hourly permits appear on their date
- * without becoming a day of absence.
+ * Each permit keeps its own date and reason. Headcounts stay distinct
+ * and hourly permits do not become days of absence.
  * ponytail: groups by the employee's CURRENT duty unit, not the unit they
  * held on the leave dates; needs duty-assignment history if that matters. */
 export function buildReportSections(
@@ -449,30 +448,35 @@ export function buildReportSections(
   while (start <= end && `${y}-${String(m).padStart(2, '0')}` <= end.slice(0, 7)) {
     const mw = monthWindow(y, m - 1)
     const span = { start: mw.start > start ? mw.start : start, end: mw.end < end ? mw.end : end }
-    const byEmployee = new Map<string, ReportLine>()
+    const lines: ReportLine[] = []
+    const ordinary = new Map<string, ReportLine>()
+    const employees = new Set<string>()
+    const byUnit = new Map<string, UnitTotal>()
     for (const r of rows) {
       const days = daysInWindow(r, span)
-      if (days === 0 && (r.start_date > span.end || r.end_date < span.start || !isPermit(r))) continue
-      let line = byEmployee.get(r.employee_id)
-      if (!line) {
-        line = { row: r, unit: (r.employee_duty_unit ?? '').trim(), days: 0, permits: [] }
-        byEmployee.set(r.employee_id, line)
+      const permit = isPermit(r)
+      if (days === 0 && (!permit || r.start_date > span.end || r.end_date < span.start)) continue
+      const unit = (r.employee_duty_unit ?? '').trim()
+      const previous = !permit && ordinary.get(r.employee_id)
+      if (previous) previous.days += days
+      else {
+        const line = { row: r, unit, days, permit }
+        lines.push(line)
+        if (!permit) ordinary.set(r.employee_id, line)
       }
-      line.days += days
-      if (isPermit(r)) line.permits.push(r)
+      const total = byUnit.get(unit) ?? { unit, days: 0, employees: 0 }
+      total.days += days
+      if (!employees.has(r.employee_id)) {
+        employees.add(r.employee_id)
+        total.employees++
+      }
+      byUnit.set(unit, total)
     }
-    if (byEmployee.size > 0) {
-      const lines = [...byEmployee.values()].sort((a, b) => dir * cmp(a, b) || byName(a, b))
-      const byUnit = new Map<string, UnitTotal>()
-      for (const l of lines) {
-        const u = byUnit.get(l.unit)
-        if (u) {
-          u.days += l.days
-          u.employees += 1
-        } else byUnit.set(l.unit, { unit: l.unit, days: l.days, employees: 1 })
-      }
+    if (lines.length > 0) {
+      lines.sort((a, b) => dir * cmp(a, b) || byName(a, b))
       sections.push({
         month: mw.start.slice(0, 7),
+        employees: employees.size,
         lines,
         units: [...byUnit.values()].sort((a, b) => b.days - a.days),
         days: lines.reduce((s, l) => s + l.days, 0),

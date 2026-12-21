@@ -46,7 +46,7 @@ const wordDate =
 
 /** "13/08/2026", the Report paper's compact date: Word shows it as
  * 2026/08/13 in an Arabic line, and it never wraps inside a table cell. */
-const numDate: DateFmt = (iso) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—')
+export const numDate: DateFmt = (iso) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—')
 
 /** Identify each form within a monthly row without implying a fixed hourly duration. */
 export function permitLabel(t: TFunction, lang: string, row: LeaveListItem): string {
@@ -154,11 +154,19 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
     afterIntro = false
     return gap + para(text, true)
   }
+  type Cell = string | { kind: string; record?: LeaveListItem }
+  const cellText = (cell: Cell): string => {
+    if (typeof cell === 'string') return esc(cell)
+    const label = `<b>${esc(cell.kind)}</b>`
+    return cell.record
+      ? `${esc(numDate(cell.record.start_date))} · ${label}: ${esc(permitReason(cell.record))}`
+      : label
+  }
   /** `widths`: relative column widths (the docx renderer reads `<col width>`). */
-  const table = (head: string[], widths: number[], body: string[][], total?: [string, string]): string => {
+  const table = (head: string[], widths: number[], body: Cell[][], total?: [string, string]): string => {
     const cols = widths.map((w) => `<col width="${w}">`).join('')
     const th = head.map((h) => `<th style="${TH}">${esc(h)}</th>`).join('')
-    const tr = body.map((r) => `<tr>${r.map((c) => `<td style="${TD}">${esc(c)}</td>`).join('')}</tr>`).join('')
+    const tr = body.map((r) => `<tr>${r.map((c) => `<td style="${TD}">${cellText(c)}</td>`).join('')}</tr>`).join('')
     const foot = total
       ? `<tr><td style="${TH}" colspan="${head.length - 1}">${esc(total[0])}</td><td style="${TH}">${esc(total[1])}</td></tr>`
       : ''
@@ -214,7 +222,7 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
       table(
         [t('leaves.report.colKind'), t('leaves.report.colLeaves'), t('leaves.report.colTotalDays')],
         [60, 20, 20],
-        kinds.map((k) => [t(kindMeta(k.kind).i18nKey), String(k.records), String(k.days)]),
+        kinds.map((k) => [{ kind: t(kindMeta(k.kind).i18nKey) }, String(k.records), String(k.days)]),
         [t('leaves.report.total'), String(kinds.reduce((s, k) => s + k.days, 0))],
       ),
       heading(t('leaves.report.leavesInPeriod')),
@@ -234,7 +242,8 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
           : withReturn ? [5, 25, 16, 16, 8, 14, 16] : [6, 30, 18, 18, 10, 18],
         leaves.map((r, i) => [
           String(i + 1),
-          ...leaveCells(t, lang, locale, r, numDate).slice(0, withReturn ? 6 : 5),
+          ...leaveCells(t, lang, locale, r, numDate).slice(0, withReturn ? 6 : 5)
+            .map((text, index) => index === 0 ? { kind: text } : text),
           ...(withReason ? [permitReason(r)] : []),
         ]),
       ),
@@ -243,7 +252,7 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
   }
 
   for (const s of sections) {
-    const withReason = s.lines.some((line) => line.permits.length > 0)
+    const withReason = s.lines.some((line) => line.permit)
     out.push(
       heading(fmtMonthYear(s.month, locale)),
       table(
@@ -256,11 +265,11 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
           l.row.employee_id,
           leaveEmployeeName(l.row, lang),
           l.unit || t('dutyLocations.unassigned'),
-          ...(withReason ? [l.permits.map((r) => `${permitLabel(t, lang, r)}: ${permitReason(r)}`).join('؛ ') || '—'] : []),
-          String(s.days ? l.days : l.permits.length),
+          ...(withReason ? [l.permit ? { kind: kindLabel(t, lang, l.row.leave_type), record: l.row } : '—'] : []),
+          String(s.days ? l.days : 1),
         ]),
-        [`${t('leaves.report.total')}: ${t('leaves.report.totalsEmployees', { count: s.lines.length })}`,
-          String(s.days || s.lines.reduce((n, line) => n + line.permits.length, 0))],
+        [`${t('leaves.report.total')}: ${t('leaves.report.totalsEmployees', { count: s.employees })}`,
+          String(s.days || s.lines.length)],
       ),
     )
     if (s.days > 0) out.push(

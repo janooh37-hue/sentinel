@@ -68,13 +68,15 @@ describe('kindAggregates over the report period', () => {
   })
 })
 
-it('keeps hourly permits in their own month without inflating totals or repeating a person', () => {
+it('splits each permit while counting each employee once per month and unit', () => {
   const permit = row({ id: 2, days: 0, leave_type: 'Leave Permit - تصريح خروج', end_date: '2026-03-01' })
   const admin = row({ id: 3, days: 2, leave_type: 'Administrative Leave', start_date: '2026-03-31', end_date: '2026-04-01' })
   const sections = buildReportSections([row(), permit, admin], { mode: 'year', year: 2026 },
     { key: 'days', dir: 'desc' }, (r) => r.employee_id, 'en')
-  expect(sections.map((s) => [s.month, s.days, s.lines.length, s.lines[0].permits.map((r) => r.id)]))
-    .toEqual([['2026-03', 6, 1, [2, 3]], ['2026-04', 1, 1, [3]]])
+  expect(sections.map((s) => [s.month, s.days, s.lines.map((l) => [l.row.id, l.days])]))
+    .toEqual([['2026-03', 6, [[1, 5], [3, 1], [2, 0]]], ['2026-04', 1, [[3, 1]]]])
+  expect(sections[0].employees).toBe(1)
+  expect(sections[0].units).toEqual([{ unit: '', days: 6, employees: 1 }])
 })
 
 describe('periodLeaves', () => {

@@ -1191,6 +1191,41 @@ def _apply_manager_signing_block_keep_together(doc: Any) -> None:
     _keep_manager_signing_block_together(doc, signature_paragraph, name_paragraph, title_paragraph)
 
 
+def _fit_leave_report_barcode(paragraph: Any, run: Any) -> None:
+    """Keep the right edge of the PROTECT reference box fixed in both Word copies.
+
+    The master's 8pt Code 39 run is too small to scan. At 24pt the full
+    date and reference need more space than the 236pt box provides. Grow
+    it into the empty centre of the header, not over the logo or body.
+    """
+    grow = Pt(200)
+    for shape in paragraph._p.iterancestors():
+        if shape.tag == qn("wp:anchor"):
+            offset = shape.find(f"{qn('wp:positionH')}/{qn('wp:posOffset')}")
+            extent = shape.find(qn("wp:extent"))
+            if offset is None or extent is None:
+                return
+            offset.text = str(int(offset.text) - grow)
+            width = extent.get("cx")
+            for node in (extent, *shape.iter(qn("a:ext"))):
+                if node.get("cx") == width:
+                    node.set("cx", str(int(width) + grow))
+            break
+        if shape.tag == "{urn:schemas-microsoft-com:vml}shape":
+            # Legacy Word stores the same coordinates in points in a CSS string.
+            def widen(match: re.Match[str]) -> str:
+                key, value = match.groups()
+                delta = -grow.pt if key == "margin-left" else grow.pt
+                return f"{key}:{float(value) + delta:g}pt"
+
+            shape.set("style", re.sub(r"(margin-left|width):([\d.]+)pt", widen, shape.get("style")))
+            break
+    else:
+        return
+    paragraph.paragraph_format.left_indent = Pt(0)
+    run.font.size = Pt(24)
+
+
 def _format_letterhead_barcode(doc: Any, ctx: dict[str, Any]) -> None:
     """Replace Libre Barcode 39 runs in every header part with GSSG/date/ref."""
     from docx.oxml.ns import qn
@@ -1216,6 +1251,8 @@ def _format_letterhead_barcode(doc: Any, ctx: dict[str, Any]) -> None:
                     if run.font.name == "Libre Barcode 39":
                         run.font.rtl = False
                         run.text = payload
+                        if ctx.get("_leave_report"):
+                            _fit_leave_report_barcode(paragraph, run)
 
 
 def _format_general_book_ref_line(doc: Any) -> None:

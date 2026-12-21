@@ -30,7 +30,7 @@ interface EmployeeReportDetailsProps {
 }
 
 /** Leave-list columns after `#`: days end-aligned, dates kept on one line. */
-const LEAVE_CELL = ['', 'whitespace-nowrap', 'whitespace-nowrap', 'text-end tabular-nums', '', 'whitespace-nowrap']
+const LEAVE_CELL = ['font-bold', 'whitespace-nowrap', 'whitespace-nowrap', 'text-end tabular-nums', '', 'whitespace-nowrap']
 
 export function EmployeeReportDetails({
   employeeId,
@@ -125,7 +125,7 @@ export function EmployeeReportDetails({
         <tbody>
           {kinds.map((k) => (
             <tr key={k.kind}>
-              <td className={CELL}>{t(kindMeta(k.kind).i18nKey)}</td>
+              <td className={CELL}><strong>{t(kindMeta(k.kind).i18nKey)}</strong></td>
               <td className={cn(CELL, 'text-end tabular-nums')}>{k.records}</td>
               <td className={cn(CELL, 'text-end font-bold tabular-nums')}>{k.days}</td>
             </tr>
