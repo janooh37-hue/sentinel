@@ -466,21 +466,27 @@ class BioTimeAttendanceProvider:
         required = self._scope.terminal_sns
         if not required:
             return None
-        payload = self._get(_TERMINAL_PATH, {"page": 1, "page_size": _MAX_PAGE_SIZE})
         contacts: dict[str, datetime] = {}
-        for row in payload["data"]:
-            if not isinstance(row, dict):
-                continue
-            serial = _text(row, "sn")
-            if serial is None or serial not in required:
-                continue
-            contact = _parse_wall_time(row.get("last_activity"), self._zone)
-            if contact is None or serial in contacts:
-                raise BioTimeContractError("Invalid terminal activity.", phase="heartbeat")
-            contacts[serial] = contact
-        if contacts.keys() != required:
-            raise BioTimeContractError("Configured terminal not found.", phase="heartbeat")
-        return min(contacts.values())
+        cursor = None
+        seen: set[str] = set()
+        while True:
+            rows, exhausted, cursor = self._read_page(_TERMINAL_PATH, cursor=cursor)
+            previous = len(seen)
+            for row in rows:
+                serial = _text(row, "sn")
+                if serial is None:
+                    continue
+                seen.add(serial)
+                if serial not in required:
+                    continue
+                contact = _parse_wall_time(row.get("last_activity"), self._zone)
+                if contact is None or serial in contacts:
+                    raise BioTimeContractError("Invalid terminal activity.", phase="heartbeat")
+                contacts[serial] = contact
+            if contacts.keys() == required:
+                return min(contacts.values())
+            if exhausted or len(seen) == previous:
+                raise BioTimeContractError("Configured terminal not found.", phase="heartbeat")
 
     def test_connection(
         self, *, stale_after_minutes: int = DEFAULT_STALE_AFTER_MINUTES

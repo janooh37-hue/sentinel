@@ -495,7 +495,6 @@ def sync_punches(
         )
         if (
             state.last_error_code == TerminalStaleError.code
-            and state.fresh_through is not None
             and contact is not None
             and not page.items
         ):

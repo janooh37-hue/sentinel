@@ -58,6 +58,33 @@ def _run_stream(provider, *, stream="punches"):
         provider.close()
 
 
+def test_first_contact_after_offline_setup_waits_for_scans(api_db, scheduler_sessions):
+    def handler(request):
+        if request.url.path == "/iclock/api/terminals/":
+            return _ok(request, data=[{"sn": "clock", "last_activity": activity}])
+        return _ok(request)
+
+    activity = "2026-08-14 16:00:00"
+    assert _run_stream(_provider(handler, serials=["clock"])) is None
+    activity = "2026-08-17 16:00:00"
+    assert _run_stream(_provider(handler, serials=["clock"])) is None
+    state = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert state.fresh_through is None and state.last_error_code == "TERMINAL_STALE"
+
+
+def test_required_terminal_on_second_inventory_page(api_db, scheduler_sessions):
+    def handler(request):
+        if request.url.path != "/iclock/api/terminals/":
+            return _ok(request)
+        if request.url.params["page"] == "1":
+            return httpx.Response(200, json={"data": [{"sn": "other"}], "next": "?page=2"})
+        return _ok(request, data=[{"sn": "clock", "last_activity": "2026-08-17 16:00:00"}])
+
+    assert _run_stream(_provider(handler, serials=["clock"])) == 0
+    state = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert state.fresh_through == NOW.replace(tzinfo=None)
+
+
 @pytest.mark.parametrize("activity", [None, "invalid", "2026-08-14 16:00:00"])
 def test_scheduler_rejects_unverified_terminal_coverage(
     api_db, scheduler_sessions, caplog, activity
