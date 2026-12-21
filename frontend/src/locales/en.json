@@ -7392,6 +7392,8 @@
   "viewer": {
     "title": "Preview",
     "unavailable": "Preview isn't available for this file type",
+    "filePosition": "File {{current}} of {{total}}",
+    "fitWidth": "Fit width",
     "rotate": "Rotate",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",

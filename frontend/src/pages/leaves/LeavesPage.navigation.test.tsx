@@ -158,6 +158,16 @@ describe.each([390, 1440])('leave papers at %ipx', (width) => {
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/leaves'))
   })
 
+  it('opens the authorized PDF certificate when there is no generated form', async () => {
+    vi.mocked(api.getLeave).mockResolvedValue({
+      ...detail, leave_type: 'National Service', certificate_path: 'leave_certificates/7/proof.PDF',
+      linked_documents: [],
+    })
+    renderLeaves('/leaves?open=7&papers=1')
+    expect(await screen.findByText('/api/v1/leaves/7/certificate?encoding=base64')).toBeVisible()
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('leave_certificates/')
+  })
+
   it.each(['Escape', 'Back'])('returns focus to the leave after %s', async (dismiss) => {
     renderLeaves('/leaves')
     const button = await screen.findByRole('button', { name: trigger })

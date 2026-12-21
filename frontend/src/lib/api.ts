@@ -2383,21 +2383,7 @@ export const api = {
   fileLeaveReturn: (id: number, body: LeaveReturnBody) =>
     request<LeaveRead>('POST', `/leaves/${id}/return`, body),
 
-  /** Fetch the NS certificate IDM-safely (base64 → Blob) for viewing. */
-  fetchLeaveCertificateBlob: async (id: number): Promise<Blob> => {
-    const res = await fetch(`${BASE}/leaves/${id}/certificate?encoding=base64`, {
-      cache: 'no-store',
-      credentials: 'same-origin',
-    })
-    if (!res.ok) {
-      throw new ApiError(
-        res.status,
-        `HTTP_${res.status}`,
-        res.statusText || 'Failed to load certificate',
-      )
-    }
-    return base64ToBlob(await res.text())
-  },
+  leaveCertificateUrl: (id: number) => `${BASE}/leaves/${id}/certificate`,
 
   getLeaveBalance: (employeeId: string, asOf?: string) =>
     request<LeaveBalanceRead>(

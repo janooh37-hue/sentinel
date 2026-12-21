@@ -6,13 +6,16 @@ import { DialogContent, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { DocumentViewerDialog } from '@/components/ui/document-viewer-dialog'
 import { api } from '@/lib/api'
 import { generatedDocViewerItem } from '@/lib/docPreview'
+import { fileViewerItem } from '@/lib/fileViewerItem'
+import { leaveEmployeeName } from './leaveEmployeeName'
 import { useServiceLabel } from '@/pages/books/serviceLabels'
 import { dateLocale, fmtDayMonthYear } from './report/fmt'
 import { useLeaveSnapshot } from './useLeaveSnapshot'
 
 interface Props {
   leaveId: number
-  onDetails: () => void
+  /** Omitted when opened from the record's View certificate action. */
+  onDetails?: () => void
   onClose: () => void
 }
 
@@ -22,16 +25,18 @@ export function LeavePaperPreview({ leaveId, onDetails, onClose }: Props): React
   // A cached decision response may have no links. Ask for the viewer's current
   // readable papers on each intentional open, never for the entire register.
   const detail = useLeaveSnapshot(['leave', leaveId], () => api.getLeave(leaveId), 'fresh')
-  const documents = detail.data?.linked_documents
-  const ready = detail.data !== undefined
+  const leave = detail.data
+  const documents = onDetails ? leave?.linked_documents : undefined
+  const certificate = leave?.certificate_path?.split('/').pop()
+  const hasPapers = !!documents?.length || !!certificate
   useEffect(() => {
-    if (ready && !documents?.length) onDetails()
-  }, [ready, documents, onDetails])
+    if (leave && !hasPapers) (onDetails ?? onClose)()
+  }, [leave, hasPapers, onDetails, onClose])
 
-  if (!ready) {
+  if (!leave) {
     return (
       <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
-        <DialogContent>
+        <DialogContent aria-describedby={undefined} onCloseAutoFocus={(event) => event.preventDefault()}>
           <DialogTitle>{t('viewer.title')}</DialogTitle>
           {detail.unavailable ? (
             <div role="alert">{t('leaves.report.leaveUnavailable')}</div>
@@ -45,26 +50,27 @@ export function LeavePaperPreview({ leaveId, onDetails, onClose }: Props): React
       </DialogRoot>
     )
   }
-  if (!documents?.length) return null
+  if (!hasPapers) return null
 
   const locale = dateLocale(i18n.language)
+  const employee = leaveEmployeeName(leave, i18n.language)
+  const items = (documents ?? []).toReversed().map((doc) => generatedDocViewerItem({
+    id: doc.id,
+    name: `${label(doc.template_id)} · ${fmtDayMonthYear(doc.created_at, locale)}`,
+  }))
+  if (certificate) {
+    items.push(fileViewerItem({ name: certificate, mediaType: '', url: api.leaveCertificateUrl(leaveId) }))
+  }
   return (
     <DocumentViewerDialog
-      key={documents.map((doc) => doc.id).join(',')}
-      items={documents.toReversed().map((doc) => generatedDocViewerItem({
-        id: doc.id,
-        name: `${label(doc.template_id)} · ${fmtDayMonthYear(doc.created_at, locale)}`,
-      }))}
-      footerAction={
-        <button
-          autoFocus
-          type="button"
-          className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 text-sm font-medium hover:bg-white/20"
-          onClick={onDetails}
-        >
+      key={items.map((item) => item.downloadUrl).join(',')}
+      items={items}
+      subtitle={employee === leave.employee_id ? employee : `${employee} · ${leave.employee_id}`}
+      footerAction={onDetails && (
+        <Button type="button" variant="secondary" className="min-h-11" onClick={onDetails}>
           {t('leaves.report.expandRow')}
-        </button>
-      }
+        </Button>
+      )}
       onClose={onClose}
     />
   )

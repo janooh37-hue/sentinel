@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage } from '@/lib/api'
-import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
+import { LeavePaperPreview } from './LeavePaperPreview'
 import { Button } from '@/components/ui/button'
 
 import { addDays } from './report/fmt'
@@ -101,11 +101,8 @@ export function NsControls({
     e.target.value = ''
   }
 
-  function handleViewCert(): void {
-    void api.fetchLeaveCertificateBlob(row.id).then((blob) => {
-      saveOrShareBlob(blob, `leave-certificate-${row.id}.pdf`, { openInTab: true, revokeAfterMs: 1000 })
-    })
-  }
+  const [viewingCertificate, setViewingCertificate] = useState(false)
+  const certificateButton = useRef<HTMLButtonElement>(null)
 
   function handleDelay(): void {
     const span = spanDays(row.start_date, row.end_date)
@@ -117,9 +114,17 @@ export function NsControls({
   const anyPending = datesMutation.isPending || certUploadMutation.isPending
   useRetainLeaveDetail(canEdit && (delayStart !== row.start_date || extendEnd !== defaultExtendEnd || anyPending))
   const viewCertificate = hasCertificate ? (
-    <Button size="sm" variant="secondary" onClick={handleViewCert}>
-      {t('leaves.report.viewCertificate')}
-    </Button>
+    <>
+      <Button ref={certificateButton} size="sm" variant="secondary" onClick={() => setViewingCertificate(true)}>
+        {t('leaves.report.viewCertificate')}
+      </Button>
+      {viewingCertificate && (
+        <LeavePaperPreview key={row.id} leaveId={row.id} onClose={() => {
+          setViewingCertificate(false)
+          certificateButton.current?.focus({ preventScroll: true })
+        }} />
+      )}
+    </>
   ) : null
   if (!canEdit) return <>{viewCertificate}</>
 
