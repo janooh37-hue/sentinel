@@ -1824,6 +1824,7 @@ export const api = {
     end_from?: string
     end_to?: string
     include_deleted?: boolean
+    include_report_papers?: boolean
     limit?: number
     offset?: number
   } = {}, signal?: AbortSignal) => request<LeaveListResponse>('GET', `/leaves${qs({ ...params })}`, undefined, signal),

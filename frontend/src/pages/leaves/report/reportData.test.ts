@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { LeaveListItem } from '@/lib/api'
 import { UNASSIGNED } from '@/lib/dutyUnits'
 
-import { isDeparted, kindAggregates, matchesCompany, periodLeaves } from './reportData'
+import { buildReportSections, isDeparted, kindAggregates, matchesCompany, periodLeaves } from './reportData'
 
 const row = (over: Partial<LeaveListItem> = {}): LeaveListItem => ({
   id: 1,
@@ -66,6 +66,26 @@ describe('kindAggregates over the report period', () => {
       ['Sick Leave', 1, 2],
     ])
   })
+})
+
+it('splits each permit while counting each employee once per month and unit', () => {
+  const permit = row({ id: 2, days: 0, leave_type: 'Leave Permit - تصريح خروج', end_date: '2026-03-01' })
+  const admin = row({ id: 3, days: 2, leave_type: 'Administrative Leave', start_date: '2026-03-31', end_date: '2026-04-01' })
+  const sections = buildReportSections([row(), permit, admin], { mode: 'year', year: 2026 },
+    { key: 'days', dir: 'desc' }, (r) => r.employee_id, 'en')
+  expect(sections.map((s) => [s.month, s.days, s.lines.map((l) => [l.row.id, l.days])]))
+    .toEqual([['2026-03', 6, [[1, 5], [3, 1], [2, 0]]], ['2026-04', 1, [[3, 1]]]])
+  expect(sections[0].employees).toBe(1)
+  expect(sections[0].units).toEqual([{ unit: '', days: 6, employees: 1 }])
+})
+
+it('numbers people by first appearance after sorting, even for nonadjacent records', () => {
+  const [section] = buildReportSections([
+    row({ id: 2, employee_id: 'G2', days: 0, leave_type: 'Leave Permit' }),
+    row({ id: 3, employee_id: 'G2', days: 6, end_date: '2026-03-06', leave_type: 'Administrative Leave' }),
+    row(),
+  ], { mode: 'month', month: '2026-03' }, { key: 'days', dir: 'desc' }, (r) => r.employee_id, 'en')
+  expect(section.lines.map((l) => [l.row.employee_id, l.serial])).toEqual([['G2', 1], ['G1', 2], ['G2', 1]])
 })
 
 describe('periodLeaves', () => {

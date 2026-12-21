@@ -875,9 +875,21 @@ def stamp_signature_above_name(
     return bool(placed)
 
 
+def _compact_leave_labels(doc: Any) -> None:
+    """Remove decorative elongation only in the form's date and name labels."""
+    for row in doc.tables[0].rows[1:3]:
+        cell = row.cells[0]
+        if cell.text.replace("ـ", "").strip() in {"التاريخ", "الإسم"}:
+            for paragraph in cell.paragraphs:
+                for run in paragraph.runs:
+                    if "ـ" in run.text:
+                        run.text = run.text.replace("ـ", "")
+
+
 def _pp_leave_permit(doc: Any, ctx: dict[str, Any]) -> None:
     """Centre the manager signature, name and title inside the final notes
     box (or, with no manager, blank the designation)."""
+    _compact_leave_labels(doc)
     manager_cell = doc.tables[3].rows[0].cells[0]
     _place_manager_sig_above_name(manager_cell, ctx)
     _finalize_manager_block(manager_cell, ctx)
@@ -886,6 +898,7 @@ def _pp_leave_permit(doc: Any, ctx: dict[str, Any]) -> None:
 def _pp_admin_leave(doc: Any, ctx: dict[str, Any]) -> None:
     """Fill the branch-stage notes and centred inline signature, then the
     separate project-manager signer block in the final notes box."""
+    _compact_leave_labels(doc)
     try:
         branch_table = doc.tables[2]
         branch_sig_cell = branch_table.rows[3].cells[1]

@@ -39,7 +39,7 @@ from app.schemas.leave import (
     LeaveReturnRequest,
     LeaveUpdate,
 )
-from app.services import document_service, leave_service, sheet_pdf_service
+from app.services import document_service, leave_report, leave_service, sheet_pdf_service
 
 router = APIRouter(prefix="/leaves", tags=["leaves"])
 
@@ -79,6 +79,7 @@ def list_leaves(
     end_to: date | None = None,
     q: str | None = None,
     include_deleted: bool = False,
+    include_report_papers: bool = False,
     limit: int = Query(LIST_DEFAULT_LIMIT, ge=1, le=LIST_MAX_LIMIT),
     offset: int = Query(0, ge=0),
 ) -> LeaveListResponse:
@@ -98,12 +99,14 @@ def list_leaves(
         offset=offset,
     )
     submitters = leave_service.submitter_g_numbers(db, rows)
+    papers = leave_report.papers(db, _user, rows) if include_report_papers else {}
     return LeaveListResponse(
         items=[
             _with_employee_name(
                 LeaveListItem.model_validate(r).model_copy(
                     update={
                         "has_certificate": bool(r.certificate_path),
+                        "report_papers": papers.get(r.id, []),
                         "employee_status": r.employee.status if r.employee else None,
                         "employee_duty_unit": r.employee.duty_unit if r.employee else None,
                     }
@@ -145,6 +148,7 @@ def send_report(
         subject=payload.subject,
         body_html=payload.body_html,
         approver_user_id=payload.approver_user_id,
+        attachments=leave_report.sources(db, user, payload),
     )
     return LeaveReportSendResult(book_id=book_id, ref=ref)
 
@@ -156,13 +160,17 @@ def send_report(
 )
 def report_pdf(
     payload: LeaveReportPdfRequest,
+    db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("leaves.view"))],
 ) -> Response:
     """The printable report sheet as a PDF, printed by the server's browser so
     it matches «Print» without a print dialog. Reading the report is enough to
     save it. Base64 text/plain, like every in-app download, so download
     managers leave it alone."""
+    sources = leave_report.sources(db, _user, payload)
     pdf = sheet_pdf_service.print_sheet(payload.html, lang=payload.lang)
+    if sources:
+        pdf = leave_report.append_papers(db, _user, pdf, sources)
     b64 = maybe_base64(pdf, "base64")
     assert b64 is not None
     return b64

@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas._base import ORMBase
+from app.schemas.book import GenerateAttachmentSpec
 from app.schemas.linked_document import LinkedDocumentRead
 
 # Canonical status values. "Generated" was retired by migration 0034 (old rows
@@ -98,6 +99,15 @@ class LeaveRead(ORMBase):
     linked_documents: list[LinkedDocumentRead] = Field(default_factory=list)
 
 
+class LeaveReportPaper(BaseModel):
+    """Current, readable form. A missing rendition cannot be appended."""
+
+    document_id: int
+    ref: str
+    has_pdf: bool
+    permit_reason: str | None = None
+
+
 class LeaveListItem(ORMBase):
     """Slim projection for list views — omits notes and doc paths."""
 
@@ -120,6 +130,7 @@ class LeaveListItem(ORMBase):
     return_date: date | None = None
     created_at: datetime
     submitted_by_g: str | None = None
+    report_papers: list[LeaveReportPaper] = Field(default_factory=list)
 
 
 class LeaveListResponse(BaseModel):
@@ -133,7 +144,12 @@ class LeaveAwaitingReturnCount(BaseModel):
     count: int
 
 
-class LeaveReportSendRequest(BaseModel):
+class LeaveReportFiles(BaseModel):
+    document_ids: list[int] = Field(default_factory=list)
+    attachments: list[GenerateAttachmentSpec] = Field(default_factory=list)
+
+
+class LeaveReportSendRequest(LeaveReportFiles):
     """POST /leaves/report/send — file the leave report as a General Book and
     send it for approval. The server appends the preparer's signature block."""
 
@@ -147,7 +163,7 @@ class LeaveReportSendResult(BaseModel):
     ref: str
 
 
-class LeaveReportPdfRequest(BaseModel):
+class LeaveReportPdfRequest(LeaveReportFiles):
     """POST /leaves/report/pdf — the printable report sheet (the DOM «Print»
     prints) as HTML, printed to PDF by the server's own browser."""
 

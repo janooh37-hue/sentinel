@@ -49,7 +49,9 @@ async function fetchAllLeaves(params: ReportFilters, signal: AbortSignal): Promi
 }
 
 export function useLeaveReportRows(params: ReportFilters) {
-  return useLeaveSnapshot(['leaves-list', 'report-all', params], ({ signal }) => fetchAllLeaves(params, signal))
+  return useLeaveSnapshot(['leaves-list', 'report-all', params], ({ signal }) =>
+    fetchAllLeaves({ ...params, include_report_papers: true }, signal),
+  )
 }
 
 export function useLeaveReport() {

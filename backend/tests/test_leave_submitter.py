@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import date, datetime
 
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.config import Settings
 from app.db.models import (
     AuditLog,
     Book,
@@ -23,6 +26,7 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.main import create_app
+from app.services import document_service, perm_service, sheet_pdf_service
 
 
 def _leave(db: Session, day: int = 1) -> Leave:
@@ -115,6 +119,77 @@ def _client(db: Session) -> tuple[TestClient, User, User]:
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_user] = lambda: viewer
     return TestClient(app), filer, viewer
+
+
+@pytest.mark.parametrize("template", ["Leave Permit Form", "Administrative Leave Form"])
+def test_report_only_exposes_the_live_permit_reason(api_db: Session, template: str) -> None:
+    client, filer, viewer = _client(api_db)
+    leave = _leave(api_db)
+    leave.leave_type = template.removesuffix(" Form")
+    leave.notes = "Private cancellation notes"
+    first = _record(api_db, leave, filer, template=template)
+    first.versions[-1].fields = {"leave_reason": "Old reason"}
+    current = _record(api_db, leave, filer, template=template, sequence=2)
+    current.versions[-1].fields = {"leave_reason": "موعد طبي", "manager_notes": "Private"}
+    api_db.commit()
+    url = "/api/v1/leaves?include_report_papers=true"
+    assert not client.get("/api/v1/leaves").json()["items"][0]["report_papers"]
+    papers = client.get(url).json()["items"][0]["report_papers"]
+    assert papers == [
+        {
+            "document_id": current.versions[-1].document_id,
+            "permit_reason": "موعد طبي",
+            "ref": current.ref_number,
+            "has_pdf": False,
+        }
+    ]
+    # No fallback to the old revision or the leave's free-text notes.
+    viewer.role = "operator"
+    api_db.commit()
+    perm_service.set_user_override(api_db, viewer.id, "books.view", "deny")
+    assert client.get(url).json()["items"][0]["report_papers"] == []
+    denied = client.post(
+        "/api/v1/leaves/report/pdf",
+        json={
+            "html": "Report",
+            "lang": "en",
+            "document_ids": [current.versions[-1].document_id],
+        },
+    )
+    assert denied.status_code == 422
+
+
+def test_report_appends_selected_forms_once_in_order(
+    api_db: Session, tmp_path, monkeypatch
+) -> None:
+    client, filer, _ = _client(api_db)
+    settings = Settings(data_dir=tmp_path)
+    monkeypatch.setattr(document_service, "get_settings", lambda: settings)
+    ids = []
+    for day in (1, 2):
+        book = _record(api_db, _leave(api_db, day), filer)
+        doc = api_db.get_one(Document, book.versions[-1].document_id)
+        ids.append(doc.id)
+        doc.pdf_path = f"leave-{day}.pdf"
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((80, 80), f"Leave {day}")
+            pdf.save(tmp_path / doc.pdf_path)
+    api_db.commit()
+    with pymupdf.open() as base:
+        base.new_page().insert_text((80, 80), "Report")
+        data = base.tobytes()
+    monkeypatch.setattr(sheet_pdf_service, "print_sheet", lambda html, lang: data)
+    result = client.post(
+        "/api/v1/leaves/report/pdf",
+        json={
+            "html": "Report",
+            "lang": "en",
+            "document_ids": [ids[1], ids[0], ids[1]],
+        },
+    )
+    assert result.status_code == 200, result.text
+    with pymupdf.open("pdf", base64.b64decode(result.text)) as output:
+        assert [page.get_text().strip() for page in output] == ["Report", "Leave 2", "Leave 1"]
 
 
 def test_list_and_detail_show_original_filer_not_subject_signer_or_reviser(api_db: Session) -> None:

@@ -12,11 +12,11 @@
  * Rejected and cancelled leaves are not days taken, so they count only when
  * the operator picks those statuses explicitly.
  */
-import { useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
-import { FileDown, Loader2, PenLine, Printer } from 'lucide-react'
+import { FileDown, Loader2, Paperclip, PenLine, Printer } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type LeaveListItem } from '@/lib/api'
@@ -24,6 +24,7 @@ import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { emptyAttachmentsState, toGenerateSpecs } from '@/components/application/attachmentsState'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
@@ -37,15 +38,20 @@ import {
   SEGMENT_OFF, SEGMENT_ON, WORKFLOW_STATUSES, toggleItem,
 } from './controls'
 import { dateLocale, fmtDayMonthYear, fmtMonthYear } from './fmt'
-import { CANONICAL_KINDS, kindMeta, type KindId } from './kinds'
+import { CANONICAL_KINDS, type KindId } from './kinds'
 import {
-  applyScope, buildReportSections, isDeparted, matchesCompany, matchesStaff, periodWindow,
+  applyScope, buildReportSections, isDeparted, isPermit, matchesCompany, matchesStaff, periodLeaves, periodWindow,
   type MonthRef, type ReportPeriod, type ReportSort, type StaffFilter,
 } from './reportData'
-import { filedSubject, reportBodyHtml, type FiledScope } from './reportDocument'
+import { filedSubject, kindLabel, permitLabel, reportBodyHtml, type FiledScope } from './reportDocument'
 import { SendReportDialog } from './SendReportDialog'
 import { EmployeeReportDetails } from './EmployeeReportDetails'
 import { ReportPaper } from './ReportPaper'
+
+const DocPdfCanvas = lazy(() => import('@/pages/application/DocPdfCanvas'))
+const AttachmentsBlock = lazy(() => import('@/components/application/AttachmentsBlock').then(
+  ({ AttachmentsBlock: Block }) => ({ default: Block }),
+))
 
 /** The register's filters at the moment the report opens. */
 export interface ReportSeed {
@@ -94,6 +100,12 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
   const [excludeDeparted, setExcludeDeparted] = useState(true)
   const [sort, setSort] = useState<ReportSort>({ key: 'days', dir: 'desc' })
   const [withSignatures, setWithSignatures] = useState(false)
+  const [selected, setSelected] = useState(() => new Set<number>())
+  const [extras, setExtras] = useState(emptyAttachmentsState)
+  const [uploading, setUploading] = useState(false)
+  const [showFiles, setShowFiles] = useState(false)
+  const [printJob, setPrintJob] = useState<{ blob: Blob; key: string } | null>(null)
+  const printed = useRef(false)
 
   const { period, picked, sections } = useMemo(() => {
     const period: ReportPeriod =
@@ -153,7 +165,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
       title: tt('leaves.report.paperTitle', {
         topic:
           kinds.length > 0
-            ? kinds.map((k) => tt(kindMeta(k).i18nKey)).join(', ')
+            ? kinds.map((k) => kindLabel(tt, lang, k)).join(', ')
             : tt('leaves.report.allKinds'),
       }),
     }
@@ -168,7 +180,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
       ? { id: employeeId, name: employeeRow ? leaveEmployeeName(employeeRow, 'ar') : employeeId }
       : undefined,
     limits: [
-      ...kinds.map((k) => arT(kindMeta(k).i18nKey)),
+      ...kinds.map((k) => kindLabel(arT, 'ar', k)),
       ...(staff !== 'all' ? [arT(`leaves.report.staff.${staff}`)] : []),
       ...statuses.map((s) => arT(`leaves.status.${s}`)),
     ],
@@ -181,6 +193,17 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
     has('books.submit') &&
     has('books.edit')
   const [sending, setSending] = useState(false)
+  const canAdd = has('documents.generate') && has('books.view')
+  const papers = useMemo(() => periodLeaves(picked, periodWindow(period))
+    .filter((row) => employeeId || row.days > 0 || isPermit(row))
+    .flatMap((row) => (row.report_papers ?? []).filter((p) => p.has_pdf).map((p) => ({
+      id: p.document_id, ref: p.ref, row,
+    }))), [picked, period, employeeId])
+  const documentIds = papers.filter(({ id }) => selected.has(id)).map(({ id }) => id)
+  const attachments = canAdd ? toGenerateSpecs(extras) : []
+  const fileCount = documentIds.length + attachments.length
+  const fileLabel = t('leaves.report.fileCount', { count: fileCount })
+  const allSelected = papers.length > 0 && documentIds.length === papers.length
   const { data: emp } = useQuery({
     queryKey: ['employee', employeeId],
     queryFn: () => api.getEmployee(employeeId ?? ''),
@@ -201,13 +224,21 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
   // prints it, so the file matches the print without a print dialog.
   const sheetRef = useRef<HTMLDivElement>(null)
   const savePdf = useMutation({
-    onMutate: () => toast.loading(t('leaves.report.savingPdf')),
+    onMutate: (print: boolean) => toast.loading(t(print ? 'leaves.report.preparingPrint' : 'leaves.report.savingPdf')),
     mutationFn: () =>
       api.leaveReportPdf({
         html: sheetRef.current?.querySelector('.print-leave-report')?.outerHTML ?? '',
         lang: i18n.language.startsWith('ar') ? 'ar' : 'en',
+        document_ids: documentIds,
+        attachments,
       }),
-    onSuccess: (blob, _vars, toastId) => {
+    onSuccess: (blob, print, toastId) => {
+      if (print) {
+        toast.dismiss(toastId)
+        printed.current = false
+        setPrintJob({ blob, key: crypto.randomUUID() })
+        return
+      }
       // Characters Windows rejects and bidi controls (a pasted RLE/LRM reorders
       // the whole name in the download bar) become spaces.
       const filename = `${t('leaves.report.pdfFilename', { scope: fileScope, date: today })
@@ -221,6 +252,25 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
     },
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
   })
+
+  const disabled = (!sections.length && !employeeId) || uploading || savePdf.isPending
+  const printShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (!fileCount || event.defaultPrevented || event.key.toLowerCase() !== 'p' ||
+        event.altKey || event.shiftKey || event.ctrlKey === event.metaKey) return
+    event.preventDefault()
+    if (!disabled && !sending && !printJob) savePdf.mutate(true)
+  })
+  useEffect(() => {
+    if (paperOnly) return
+    const keydown = (event: KeyboardEvent) => printShortcut(event)
+    const done = () => setPrintJob(null)
+    window.addEventListener('keydown', keydown)
+    window.addEventListener('afterprint', done)
+    return () => {
+      window.removeEventListener('keydown', keydown)
+      window.removeEventListener('afterprint', done)
+    }
+  }, [paperOnly])
 
   const paper = (
     <ReportPaper
@@ -254,7 +304,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
   if (paperOnly) return paper
 
   return (
-    <div className="grid grid-cols-[19rem_minmax(0,1fr)] items-start gap-6 max-lg:grid-cols-1 print:block">
+    <div className="grid grid-cols-[19rem_minmax(0,1fr)] items-start gap-6 max-lg:grid-cols-[minmax(0,1fr)] print:block">
       {/* Sticky in the tab's scroll box; 21rem ≈ shell + page header + view toolbar + bottom padding, so the
           panel's own scrollbar keeps every option reachable at any scroll position of the paper. */}
       <section
@@ -340,7 +390,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
                   className={cn(CHIP_BASE, 'gap-1', active ? CHIP_ON : CHIP_OFF)}
                 >
                   <span aria-hidden="true">{k.emoji}</span>
-                  {t(k.i18nKey)}
+                  {kindLabel(t, i18n.language, k.id)}
                 </button>
               )
             })}
@@ -459,24 +509,30 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
           open={sending}
           onOpenChange={setSending}
           subject={filedSubject(arT, dateLocale('ar'), filedScope)}
-          scope={facts}
+          scope={fileCount ? [...facts, fileLabel] : facts}
           buildBody={buildBody}
+          documentIds={documentIds}
+          attachments={attachments}
+          onSent={() => {
+            setSelected(new Set())
+            setExtras(emptyAttachmentsState())
+          }}
         />
       </section>
 
       <div ref={sheetRef} className="flex min-w-0 flex-col gap-4 print:block">
         {/* Same width as the sheet, so the row starts at the paper's edge. */}
         <div className="mx-auto flex w-full max-w-[210mm] flex-wrap items-center gap-2 print:hidden" data-print-hide>
-          <Button type="button" disabled={sections.length === 0 && !employeeId} onClick={() => window.print()}>
+          <Button type="button" disabled={disabled || !!printJob} onClick={() => fileCount ? savePdf.mutate(true) : window.print()}>
             <Printer className="h-4 w-4" aria-hidden />
             {t('leaves.report.print')}
           </Button>
           <Button
             type="button"
             variant="secondary"
-            disabled={(sections.length === 0 && !employeeId) || savePdf.isPending}
+            disabled={disabled || !!printJob}
             aria-busy={savePdf.isPending || undefined}
-            onClick={() => savePdf.mutate()}
+            onClick={() => savePdf.mutate(false)}
           >
             {savePdf.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -489,7 +545,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
             <Button
               type="button"
               variant="secondary"
-              disabled={sections.length === 0 && !employeeId}
+              disabled={disabled || !!printJob}
               onClick={() => setSending(true)}
             >
               <PenLine className="h-4 w-4" aria-hidden />
@@ -497,7 +553,76 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
             </Button>
           )}
         </div>
-        {paper}
+        {printJob ? (
+          <>
+            <Button type="button" variant="secondary" className="self-start" data-print-hide onClick={() => setPrintJob(null)}>
+              {t('leaves.report.view_report')}
+            </Button>
+            <div className="print-paper mx-auto w-full max-w-[210mm]">
+              <Suspense fallback={<p role="status">{t('leaves.report.preparingPrint')}</p>}>
+                <DocPdfCanvas bare eager pdfBlob={printJob.blob} sourceKey={printJob.key} onReady={() => {
+                  if (printed.current) return
+                  printed.current = true
+                  window.print()
+                }} />
+              </Suspense>
+            </div>
+          </>
+        ) : (
+          <div className="mx-auto w-full max-w-[210mm]">
+            {(papers.length > 0 || canAdd) && (
+              <div data-print-hide className="mb-4 rounded-xl border border-hairline bg-surface px-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  {papers.length > 0 && (
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2">
+                      <input type="checkbox" className="size-4 accent-primary" checked={allSelected}
+                        ref={(el) => { if (el) el.indeterminate = !allSelected && documentIds.length > 0 }}
+                        onChange={() => setSelected(new Set(allSelected ? [] : papers.map((p) => p.id)))} />
+                      {t('leaves.report.attachForms', { count: papers.length })}
+                    </label>
+                  )}
+                  <button type="button" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-md font-medium text-primary hover:underline">
+                    <Paperclip className="size-4" aria-hidden />
+                    {fileCount ? fileLabel : t('leaves.report.chooseFiles')}
+                  </button>
+                </div>
+                {(showFiles || uploading) && (
+                  <div className="border-t border-hairline pb-3">
+                    <div className="max-h-56 overflow-y-auto">
+                      {papers.map(({ id, ref, row }) => (
+                        <label key={id} className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 py-1">
+                          <input type="checkbox" className="size-4 accent-primary" checked={selected.has(id)}
+                            onChange={() => {
+                              const next = new Set(selected)
+                              if (next.has(id)) next.delete(id)
+                              else next.add(id)
+                              setSelected(next)
+                            }} />
+                          <span className="min-w-0 flex-1 py-1">
+                            <bdi>{leaveEmployeeName(row, i18n.language)}</bdi>
+                            <span className="block text-xs text-muted-foreground">
+                              {permitLabel(t, i18n.language, row)}
+                            </span>
+                          </span>
+                          <bdi dir="ltr" className="text-xs text-muted-foreground">{ref}</bdi>
+                        </label>
+                      ))}
+                    </div>
+                    {canAdd && (
+                      <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+                        <AttachmentsBlock slots={[]} state={extras} onChange={setExtras} onBusyChange={setUploading} />
+                      </Suspense>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="overflow-x-auto p-px print:overflow-visible print:p-0">
+              <div className="min-w-[650px] print:min-w-0">{paper}</div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
