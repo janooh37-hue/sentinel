@@ -68,8 +68,8 @@ export function ReportPaper({
         <tr>
           <td className="px-[12mm] pt-[10mm] print:px-0 print:pt-0">
             <div className="flex items-end justify-between gap-6 pb-2">
-              <div className="flex min-w-0 items-end gap-4">
-                <img src="/brand/gssg-wordmark.png" alt="GSSG" className="h-[9mm] w-auto shrink-0" />
+              <div className="flex min-w-0 items-center gap-4">
+                <img src="/brand/protect-logo.png" alt="PROTECT" width="556" height="726" className="h-[16mm] w-auto shrink-0" />
                 <div className="min-w-0">
                   <p className="text-[13px] font-bold leading-tight">{title}</p>
                   {facts.length > 0 && <p className="text-[9.5px] text-neutral-600">{facts.join(' · ')}</p>}
@@ -87,7 +87,7 @@ export function ReportPaper({
         <tr>
           <td className="px-[12mm] pb-[10mm] print:px-0 print:pb-0">
             <div className="mt-4 flex justify-between gap-4 border-t border-neutral-400 pt-1.5 text-[8.5px] text-neutral-600">
-              <span>{`GSSG · ${title}`}</span>
+              <span>{`PROTECT · ${title}`}</span>
               <span>{t('leaves.report.printedOn', { date: fmtDayMonthYear(today, locale) })}</span>
             </div>
           </td>

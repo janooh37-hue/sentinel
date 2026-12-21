@@ -20,7 +20,7 @@ from app.services import sheet_pdf_service
 from tests.conftest import make_user
 
 SHEET = (
-    '<div class="print-leave-report"><img src="/brand/gssg-wordmark.png" alt="GSSG">'
+    '<div class="print-leave-report"><img src="/brand/protect-logo.png" alt="PROTECT">'
     "<script>alert(1)</script><p>تقرير الإجازات</p></div>"
 )
 
@@ -35,7 +35,7 @@ def static(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "assets" / "index-abc.css").write_text(
         "@font-face{src:url(/assets/f.woff2)}", encoding="utf-8"
     )
-    (tmp_path / "brand" / "gssg-wordmark.png").write_bytes(b"\x89PNG-wordmark")
+    (tmp_path / "brand" / "protect-logo.png").write_bytes(b"\x89PNG-protect")
     monkeypatch.setattr(sheet_pdf_service, "STATIC_DIR", tmp_path)
     return tmp_path
 
@@ -72,7 +72,7 @@ def test_prints_the_posted_sheet_without_its_scripts(
     assert '<html lang="ar" dir="rtl">' in page
     assert "<script" not in page and "تقرير الإجازات" in page
     assert "Content-Security-Policy" in page
-    assert f'src="data:image/png;base64,{base64.b64encode(b"\x89PNG-wordmark").decode()}"' in page
+    assert f'src="data:image/png;base64,{base64.b64encode(b"\x89PNG-protect").decode()}"' in page
     assert f"url({(static / 'assets').as_uri()}/f.woff2)" in page
 
 
