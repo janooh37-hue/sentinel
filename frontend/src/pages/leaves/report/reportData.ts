@@ -388,8 +388,8 @@ export function tableTotals(rows: LeaveListItem[]): TableTotals {
 export type ReportSortKey = 'days' | 'name' | 'id' | 'unit'
 export interface ReportSort { key: ReportSortKey; dir: 'asc' | 'desc' }
 
-/** One permit, or the employee's combined non-permit days in this month. */
-export interface ReportLine { row: LeaveListItem; unit: string; days: number; permit: boolean }
+/** One record, numbered by employee in the displayed month's sort order. */
+export interface ReportLine { row: LeaveListItem; unit: string; days: number; permit: boolean; serial: number }
 export interface UnitTotal { unit: string; days: number; employees: number }
 export interface ReportSection { month: string; lines: ReportLine[]; units: UnitTotal[]; days: number; employees: number }
 
@@ -416,7 +416,6 @@ export function buildReportSections(
   sort: ReportSort,
   nameOf: (r: LeaveListItem) => string,
   lang: string,
-  individual = false,
 ): ReportSection[] {
   if (rows.length === 0) return []
   const w = periodWindow(period)
@@ -450,31 +449,30 @@ export function buildReportSections(
     const mw = monthWindow(y, m - 1)
     const span = { start: mw.start > start ? mw.start : start, end: mw.end < end ? mw.end : end }
     const lines: ReportLine[] = []
-    const ordinary = new Map<string, ReportLine>()
-    const employees = new Set<string>()
+    const employees = new Map<string, number>()
     const byUnit = new Map<string, UnitTotal>()
     for (const r of rows) {
       const days = daysInWindow(r, span)
       const permit = isPermit(r)
       if (days === 0 && (!permit || r.start_date > span.end || r.end_date < span.start)) continue
       const unit = (r.employee_duty_unit ?? '').trim()
-      const previous = !permit && ordinary.get(r.employee_id)
-      if (previous) previous.days += days
-      else {
-        const line = { row: r, unit, days, permit }
-        lines.push(line)
-        if (!individual && !permit) ordinary.set(r.employee_id, line)
-      }
-      const total = byUnit.get(unit) ?? { unit, days: 0, employees: 0 }
-      total.days += days
-      if (!employees.has(r.employee_id)) {
-        employees.add(r.employee_id)
-        total.employees++
-      }
-      byUnit.set(unit, total)
+      lines.push({ row: r, unit, days, permit, serial: 0 })
     }
     if (lines.length > 0) {
       lines.sort((a, b) => dir * cmp(a, b) || byName(a, b))
+      for (const line of lines) {
+        const id = line.row.employee_id
+        const total = byUnit.get(line.unit) ?? { unit: line.unit, days: 0, employees: 0 }
+        total.days += line.days
+        let serial = employees.get(id)
+        if (serial === undefined) {
+          serial = employees.size + 1
+          employees.set(id, serial)
+          total.employees++
+        }
+        line.serial = serial
+        byUnit.set(line.unit, total)
+      }
       sections.push({
         month: mw.start.slice(0, 7),
         employees: employees.size,

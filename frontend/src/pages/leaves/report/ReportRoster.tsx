@@ -1,11 +1,10 @@
-// Review-only B: lead with monthly totals, then pair each leave type with its date.
 import { useTranslation } from 'react-i18next'
 import { leaveEmployeeName } from '../leaveEmployeeName'
 import { classifyLeaveType } from './kinds'
 import { permitReason, type ReportSection } from './reportData'
 import { kindLabel, numDate } from './reportDocument'
 
-export function BoldRosterPrototype({ section }: { section: ReportSection }): React.JSX.Element {
+export function ReportRoster({ section }: { section: ReportSection }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { employees, days, lines } = section
   const stats = [
@@ -13,7 +12,7 @@ export function BoldRosterPrototype({ section }: { section: ReportSection }): Re
     [t('leaves.report.colRecords'), lines.length],
     [t('leaves.report.colTotalDays'), days],
   ] as const
-  const columns = ['colName', 'colUnit', 'colKind', 'colReason', 'colDays']
+  const columns = ['colId', 'colName', 'colUnit', 'colKind', 'colReason', 'colDays']
   return (
     <>
       <dl className="mb-5 grid grid-cols-3 border-y-2 border-[#1c2632] py-3">
@@ -25,18 +24,20 @@ export function BoldRosterPrototype({ section }: { section: ReportSection }): Re
         ))}
       </dl>
       <table className="w-full table-fixed border-collapse text-start text-[12px] leading-[1.45]">
-        <colgroup>{['25%', '17%', '23%', '28%', '7%'].map((width) => <col key={width} style={{ width }} />)}</colgroup>
+        <colgroup>{['5%', '10%', '19%', '15%', '21%', '24%', '6%'].map((width) => <col key={width} style={{ width }} />)}</colgroup>
         <thead>
           <tr className="border-b-2 border-[#c5202a] text-[11px] text-[#465260]">
+            <th scope="col" className="pb-2 text-start">#</th>
             {columns.map((key) => <th key={key} scope="col" className="pb-2 text-start last:text-end">{t(`leaves.report.${key}`)}</th>)}
           </tr>
         </thead>
         <tbody>
-          {lines.map(({ row, unit, days: count, permit }) => (
+          {lines.map(({ row, unit, days: count, permit, serial }) => (
             <tr key={row.id} className="break-inside-avoid border-b border-[#c8cfd5] align-middle wrap-anywhere">
+              <td className="pe-1 font-semibold tabular-nums">{serial}</td>
+              <td className="pe-2"><bdi dir="ltr" className="font-mono text-[11px] text-[#515d68]">{row.employee_id}</bdi></td>
               <td className="py-3 pe-3">
                 <bdi className="block text-[13px] font-bold">{leaveEmployeeName(row, i18n.language)}</bdi>
-                <bdi dir="ltr" className="font-mono text-[10px] text-[#515d68]">{row.employee_id}</bdi>
               </td>
               <td className="pe-3"><bdi>{unit || t('dutyLocations.unassigned')}</bdi></td>
               <td className="pe-2">

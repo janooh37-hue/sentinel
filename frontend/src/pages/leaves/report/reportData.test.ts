@@ -79,6 +79,15 @@ it('splits each permit while counting each employee once per month and unit', ()
   expect(sections[0].units).toEqual([{ unit: '', days: 6, employees: 1 }])
 })
 
+it('numbers people by first appearance after sorting, even for nonadjacent records', () => {
+  const [section] = buildReportSections([
+    row({ id: 2, employee_id: 'G2', days: 0, leave_type: 'Leave Permit' }),
+    row({ id: 3, employee_id: 'G2', days: 6, end_date: '2026-03-06', leave_type: 'Administrative Leave' }),
+    row(),
+  ], { mode: 'month', month: '2026-03' }, { key: 'days', dir: 'desc' }, (r) => r.employee_id, 'en')
+  expect(section.lines.map((l) => [l.row.employee_id, l.serial])).toEqual([['G2', 1], ['G1', 2], ['G2', 1]])
+})
+
 describe('periodLeaves', () => {
   it('keeps leaves touching the period, inclusive at both edges, oldest first', () => {
     const list = periodLeaves(

@@ -18,23 +18,20 @@ import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/utils'
 
-import { leaveEmployeeName } from '../leaveEmployeeName'
-import { BoldRosterPrototype } from './BoldRosterPrototype'
+import { ReportRoster } from './ReportRoster'
 import { dateLocale, fmtDayMonthYear, fmtMonthYear } from './fmt'
-import { permitReason, type ReportSection } from './reportData'
-import { kindLabel, numDate } from './reportDocument'
+import type { ReportSection } from './reportData'
 
 const INK = '#1c1f24'
 export const NAVY = '#0d2845'
 export const CELL = 'border border-neutral-400 px-2 py-1 text-start align-middle'
 const SHEET = cn(
   'w-full border-collapse',
-  'mx-auto max-w-[210mm] bg-[#fffdf8] shadow-sm ring-1 ring-border',
+  'mx-auto max-w-[210mm] bg-white shadow-sm ring-1 ring-border',
   'print:max-w-none print:shadow-none print:ring-0 print:break-after-page last:print:break-after-auto',
 )
 
 interface ReportPaperProps {
-  bold?: boolean
   sections: ReportSection[]
   /** "Leave report: Sick Leave". */
   title: string
@@ -60,17 +57,15 @@ export function ReportPaper({
   signatures,
   lead,
   onScreen = false,
-  bold = false,
 }: ReportPaperProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const locale = dateLocale(i18n.language)
 
   const sheet = (key: string, heading: string, body: React.ReactNode): React.JSX.Element => (
-    <table key={key} className={cn(SHEET, bold && 'bg-white')} style={{ color: INK }}>
+    <table key={key} className={SHEET} style={{ color: INK }}>
       <thead>
         <tr>
           <td className="px-[12mm] pt-[10mm] print:px-0 print:pt-0">
-            {bold ? (
               <div className="mb-5 flex items-center justify-between gap-5">
                 <div className="min-w-0">
                   <p className="text-[13px] font-bold text-[#ae1723]">{title}</p>
@@ -79,23 +74,6 @@ export function ReportPaper({
                 </div>
                 <img src="/brand/protect-logo.png" alt="PROTECT" width="556" height="726" className="h-[19mm] w-auto shrink-0" />
               </div>
-            ) : (
-              <>
-            <div className="flex items-end justify-between gap-6 pb-2">
-              <div className="flex min-w-0 items-center gap-4">
-                <img src="/brand/protect-logo.png" alt="PROTECT" width="556" height="726" className="h-[16mm] w-auto shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[13px] font-bold leading-tight">{title}</p>
-                  {facts.length > 0 && <p className="text-[9.5px] text-neutral-600">{facts.join(' · ')}</p>}
-                </div>
-              </div>
-              <p className="shrink-0 text-end text-[17px] font-bold leading-none" style={{ color: NAVY }}>
-                {heading}
-              </p>
-            </div>
-            <div className="mb-4 border-b-2" style={{ borderColor: NAVY }} />
-              </>
-            )}
           </td>
         </tr>
       </thead>
@@ -128,66 +106,12 @@ export function ReportPaper({
             <p className="py-10 text-center text-neutral-600">{t('leaves.report.emptyReport')}</p>,
           )
         : sections.map((s) => {
-            const withReason = s.lines.some((line) => line.permit)
             const maxUnitDays = s.units[0].days
             return sheet(
               s.month,
               fmtMonthYear(s.month, locale),
               <>
-                {bold ? <BoldRosterPrototype section={s} /> : (
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr className="bg-neutral-100">
-                      <th className={cn(CELL, 'w-8 text-center')}>#</th>
-                      <th className={cn(CELL, 'w-20')}>{t('leaves.report.colId')}</th>
-                      <th className={CELL}>{t('leaves.report.colName')}</th>
-                      <th className={CELL}>{t('leaves.report.colUnit')}</th>
-                      {withReason && <th className={cn(CELL, 'w-[36%]')}>{t('leaves.report.colReason')}</th>}
-                      <th className={cn(CELL, 'w-24 text-end')}>
-                        {t(s.days ? 'leaves.report.colTotalDays' : 'leaves.report.colRecords')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {s.lines.map((l, i) => (
-                      <tr key={l.row.id} className="break-inside-avoid">
-                        <td className={cn(CELL, 'text-center tabular-nums')}>{i + 1}</td>
-                        <td className={CELL}>
-                          <bdi dir="ltr" className="font-mono">
-                            {l.row.employee_id}
-                          </bdi>
-                        </td>
-                        <td className={CELL}>{leaveEmployeeName(l.row, i18n.language)}</td>
-                        <td className={CELL}>
-                          <bdi>{l.unit || t('dutyLocations.unassigned')}</bdi>
-                        </td>
-                        {withReason && (
-                          <td className={cn(CELL, 'wrap-anywhere')}>
-                            {l.permit ? (
-                              <>
-                                <span className="block">
-                                  <bdi dir="ltr" className="text-[9px] text-neutral-600">{numDate(l.row.start_date)}</bdi>
-                                  {' · '}<strong>{kindLabel(t, i18n.language, l.row.leave_type)}</strong>
-                                </span>
-                                <bdi className="text-[11px] font-medium">{permitReason(l.row)}</bdi>
-                              </>
-                            ) : '—'}
-                          </td>
-                        )}
-                        <td className={cn(CELL, 'text-end font-bold tabular-nums')}>{s.days ? l.days : 1}</td>
-                      </tr>
-                    ))}
-                    <tr className="break-inside-avoid bg-neutral-50 font-bold">
-                      <td className={CELL} colSpan={withReason ? 5 : 4}>
-                        {t('leaves.report.totalEmployees', { count: s.employees })}
-                      </td>
-                      <td className={cn(CELL, 'text-end tabular-nums')}>
-                        {s.days || s.lines.length}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                )}
+                <ReportRoster section={s} />
 
                 {s.days > 0 && <section className="mt-6 break-inside-avoid">
                   <h2 className="mb-2 text-[11px] font-bold" style={{ color: NAVY }}>

@@ -18,6 +18,7 @@ const leave = (over: Partial<LeaveListItem> = {}): LeaveListItem =>
   ({
     id: 1,
     employee_id: 'G1',
+    employee_name_en: 'Salem',
     employee_name_ar: 'سالم',
     employee_duty_unit: 'السرية الخامسة',
     leave_type: 'Sick Leave',
@@ -102,7 +103,11 @@ describe('reportBodyHtml', () => {
     expect(body([leave()], employee)).not.toContain(t('leaves.report.colReason'))
     expect(body([permit], employee)).toContain('Clinic &lt;visit&gt;')
     expect(body([permit], employee)).not.toContain(t('leaves.report.daysByUnit'))
-    if (!employee) expect(body([permit], employee)).toContain(t('leaves.report.colRecords'))
+    if (!employee) {
+      for (const record of records) {
+        expect([...record.querySelectorAll('td')].slice(0, 3).map((c) => c.textContent)).toEqual(['1', 'G1', 'سالم'])
+      }
+    }
   })
 
   it('escapes stored text so a name cannot inject markup into the filed book', () => {

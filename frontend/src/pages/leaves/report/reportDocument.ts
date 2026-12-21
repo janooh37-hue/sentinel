@@ -121,14 +121,14 @@ export function filedSubject(t: TFunction, locale: string, { period, company, em
   return company ? `${subject} — ${company}` : subject
 }
 
-const TH = 'border:1px solid #000000;background:#D9D9D9;padding:4px 6px;text-align:center;font-weight:bold'
-const TD = 'border:1px solid #000000;padding:4px 6px;text-align:center'
+const header = 'background:#20364d;color:#ffffff;text-align:center;font-weight:bold;border:1px solid #20364d'
+const totalStyle = 'background:#e8edf2;color:#20364d;text-align:center;font-weight:bold;border:1px solid #bac6d0'
+const detail = 'border:1px solid #bac6d0;text-align:center;font-size:11pt'
 
 const esc = (s: string): string =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
 
 interface ReportBodyInput {
-  bold?: boolean
   t: TFunction
   lang: string
   locale: string
@@ -141,10 +141,7 @@ interface ReportBodyInput {
   employee?: { emp: EmployeeRead | undefined; all: LeaveListItem[]; today: string }
 }
 
-export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window, employee, bold }: ReportBodyInput): string {
-  const header = bold ? 'background:#20364d;color:#ffffff;text-align:center;font-weight:bold;border:1px solid #20364d' : TH
-  const totalStyle = bold ? 'background:#e8edf2;color:#20364d;text-align:center;font-weight:bold;border:1px solid #bac6d0' : TH
-  const detail = bold ? 'border:1px solid #bac6d0;text-align:center;font-size:11pt' : TD
+export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window, employee }: ReportBodyInput): string {
   const dir = lang.startsWith('ar') ? 'rtl' : 'ltr'
   const para = (text: string, bold = false): string =>
     `<p dir="${dir}">${bold ? `<b>${esc(text)}</b>` : esc(text)}</p>`
@@ -158,14 +155,9 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
     afterIntro = false
     return gap + para(text, true)
   }
-  type Cell = string | { kind: string; record?: LeaveListItem }
-  const cellText = (cell: Cell): string => {
-    if (typeof cell === 'string') return esc(cell)
-    const label = bold ? `<b style="color:#a81b27">${esc(cell.kind)}</b>` : `<b>${esc(cell.kind)}</b>`
-    return cell.record
-      ? `${esc(numDate(cell.record.start_date))} · ${label}: ${esc(permitReason(cell.record))}`
-      : label
-  }
+  type Cell = string | { kind: string }
+  const cellText = (cell: Cell): string =>
+    typeof cell === 'string' ? esc(cell) : `<b style="color:#a81b27">${esc(cell.kind)}</b>`
   /** `widths`: relative column widths (the docx renderer reads `<col width>`). */
   const table = (head: string[], widths: number[], body: Cell[][], total?: [string, string]): string => {
     const cols = widths.map((w) => `<col width="${w}">`).join('')
@@ -259,33 +251,21 @@ export function reportBodyHtml({ t, lang, locale, scope, sections, rows, window,
     const withReason = s.lines.some((line) => line.permit)
     out.push(
       heading(fmtMonthYear(s.month, locale)),
-      bold ? table(
-        ['colName', 'colUnit', 'colKind', 'colFrom', 'colReason', 'colDays'].map((key) => t(`leaves.report.${key}`)),
-        [22, 16, 16, 15, 24, 7],
-        s.lines.map(({ row, unit, permit, days }) => [
-          `${leaveEmployeeName(row, lang)} · ${row.employee_id}`,
+      table(
+        ['#', ...['colId', 'colName', 'colUnit', 'colKind', 'colFrom', ...(withReason ? ['colReason'] : []), 'colDays']
+          .map((key) => t(`leaves.report.${key}`))],
+        withReason ? [5, 10, 16, 13, 15, 14, 20, 7] : [5, 12, 23, 17, 18, 16, 9],
+        s.lines.map(({ row, unit, permit, days, serial }) => [
+          String(serial),
+          row.employee_id,
+          leaveEmployeeName(row, lang),
           unit || t('dutyLocations.unassigned'),
           { kind: kindLabel(t, lang, row.leave_type) },
           numDate(row.start_date),
-          permit ? permitReason(row) : '—',
+          ...(withReason ? [permit ? permitReason(row) : '—'] : []),
           String(days),
         ]),
         [`${t('leaves.report.colEmployees')}: ${s.employees}    ·    ${t('leaves.report.colRecords')}: ${s.lines.length}`, String(s.days)],
-      ) : table(
-        ['#', t('leaves.report.colId'), t('leaves.report.colName'), t('leaves.report.colUnit'),
-          ...(withReason ? [t('leaves.report.colReason')] : []),
-          t(s.days ? 'leaves.report.colTotalDays' : 'leaves.report.colRecords')],
-        withReason ? [5, 12, 23, 17, 32, 11] : [6, 13, 43, 24, 14],
-        s.lines.map((l, i) => [
-          String(i + 1),
-          l.row.employee_id,
-          leaveEmployeeName(l.row, lang),
-          l.unit || t('dutyLocations.unassigned'),
-          ...(withReason ? [l.permit ? { kind: kindLabel(t, lang, l.row.leave_type), record: l.row } : '—'] : []),
-          String(s.days ? l.days : 1),
-        ]),
-        [`${t('leaves.report.total')}: ${t('leaves.report.totalsEmployees', { count: s.employees })}`,
-          String(s.days || s.lines.length)],
       ),
     )
     if (s.days > 0) out.push(
