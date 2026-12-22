@@ -270,7 +270,10 @@ class Outbox:
             return
         for row in self._rows:
             if row.status == "queued":
-                _deliver_soon(self._db, row.id)
+                try:
+                    _deliver_soon(self._db, row.id)
+                except Exception:  # the change is saved, and the retry job sends the row
+                    log.exception("could not hand off message %s", row.id)
 
 
 def _deliver_soon(db: Session, row_id: int) -> None:

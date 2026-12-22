@@ -1361,8 +1361,14 @@ def message_env(wal_gate_env, monkeypatch):
     return env
 
 
-def test_message_saved_with_the_signature_survives_a_stop_and_is_sent_once(message_env) -> None:
+@pytest.mark.parametrize("shutting_down", [False, True])
+def test_message_saved_with_the_signature_survives_a_stop_and_is_sent_once(
+    message_env, monkeypatch, shutting_down
+) -> None:
     env = message_env
+    if shutting_down:  # the background thread takes no more work
+        refuse = Mock(side_effect=RuntimeError("cannot schedule new futures after shutdown"))
+        monkeypatch.setattr(notify_dispatch, "_deliver_soon", refuse)
     finish_signing(env, env.book)
     assert env.sent == []
     with session_mod.SessionLocal() as restarted:
