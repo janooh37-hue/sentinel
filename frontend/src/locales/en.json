@@ -974,6 +974,7 @@
     },
     "summary": {
       "active": "Active",
+      "upcoming": "Upcoming",
       "expiring": "Expiring soon",
       "expired": "Expired",
       "revoked": "Revoked",
@@ -1003,6 +1004,7 @@
     },
     "status": {
       "active": "Active",
+      "upcoming": "Upcoming",
       "expiring": "Expiring",
       "expired": "Expired",
       "revoked": "Revoked"
