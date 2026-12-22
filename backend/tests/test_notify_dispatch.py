@@ -430,7 +430,7 @@ def test_ending_reminders_selects_only_approved_annual_ending_in_2_days(db_sessi
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     sent: list[int] = []
     monkeypatch.setattr(
-        nd, "send_for_event", lambda db, event, rid, *, sent_by, wait=True: sent.append(rid)
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, **_mode: sent.append(rid)
     )
 
     n = nd.send_ending_reminders(db_session, today=_date(2026, 6, 28))
@@ -466,7 +466,7 @@ def test_ending_reminders_dedup_and_gating(db_session, monkeypatch):
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     sent: list[int] = []
     monkeypatch.setattr(
-        nd, "send_for_event", lambda db, event, rid, *, sent_by, wait=True: sent.append(rid)
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, **_mode: sent.append(rid)
     )
     assert nd.send_ending_reminders(db_session, today=_date(2026, 6, 28)) == 0
     assert sent == []
@@ -493,7 +493,7 @@ def test_ending_reminders_catchup_selects_within_window(db_session, monkeypatch)
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     sent: list[int] = []
     monkeypatch.setattr(
-        nd, "send_for_event", lambda db, event, rid, *, sent_by, wait=True: sent.append(rid)
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, **_mode: sent.append(rid)
     )
     n = nd.send_ending_reminders(db_session, today=_date(2026, 6, 29))
     assert n == 1
@@ -529,7 +529,7 @@ def test_ending_reminders_retries_failed_row(db_session, monkeypatch):
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     sent: list[int] = []
     monkeypatch.setattr(
-        nd, "send_for_event", lambda db, event, rid, *, sent_by, wait=True: sent.append(rid)
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, **_mode: sent.append(rid)
     )
     n = nd.send_ending_reminders(db_session, today=_date(2026, 6, 28))
     assert n == 1
@@ -992,3 +992,23 @@ def test_ending_reminder_is_recorded_before_it_is_sent(db_session, gateway, monk
     assert notify_dispatch.last_status(db_session, "leave_ending", leave.id).status == "queued"
     assert gateway == []
     assert notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 29)) == 0
+
+
+def test_ending_reminder_waits_for_the_next_run_when_it_cannot_be_recorded(
+    db_session, gateway, monkeypatch
+):
+    """Sending it unrecorded would repeat it tomorrow; tomorrow's run is soon enough."""
+    _mk_emp_leave(
+        db_session,
+        emp_id="GBSY",
+        leave_type="Annual Leave",
+        status="Approved",
+        end=date(2026, 6, 30),
+    )
+    monkeypatch.setattr(notify_dispatch, "_autosend_enabled", lambda db: True)
+    monkeypatch.setattr(notify_dispatch, "_log_row", _busy(1, notify_dispatch._log_row))
+    assert notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 28)) == 0
+    assert gateway == []
+    for day in (29, 30):
+        notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, day))
+    assert len(gateway) == 1

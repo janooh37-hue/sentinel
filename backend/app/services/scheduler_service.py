@@ -190,10 +190,13 @@ def _resolve_verified_attendance_provider(
             retry_transient_reads=retry_transient_reads,
             interactive=interactive,
         )
-    except Exception:
+    except Exception as exc:
         # A malformed URL or timezone must disable sync, never crash the
-        # scheduler thread that also runs email and scan-inbox jobs.
-        log.error("scheduler: attendance provider configuration is unusable")
+        # scheduler thread that also runs email and scan-inbox jobs. The type
+        # tells a bad setup from a defect without printing a credential.
+        log.error(
+            "scheduler: attendance provider configuration is unusable (%s)", type(exc).__name__
+        )
         return None
 
 

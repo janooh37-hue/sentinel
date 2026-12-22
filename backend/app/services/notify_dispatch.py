@@ -215,19 +215,22 @@ def _try_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
     )
 
 
-def _queue_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
+def _queue_whatsapp(db: Session, *, base: dict[str, object], must_record: bool) -> OutboundMessage:
     """Record the message first, then send it without making the caller wait.
 
     The row is durable before the gateway is called: if the process stops in
     between, the retry job finds it queued and sends it. When another save keeps
     the row out, the message is sent before returning instead, never kept only
-    in memory.
+    in memory. ``must_record`` raises then: for a job that runs again, a message
+    it has no record of would be sent twice.
     """
     queued = {**base, "channel": "whatsapp", "status": "queued", "attempts": 0}
     try:
         row = _log_row(db, **queued, next_retry_at=_now())
     except OperationalError:
         db.rollback()
+        if must_record:
+            raise
         log.warning("database busy; sending a message before recording it")
         sent = {**queued, **_attempt_whatsapp(OutboundMessage(**queued))}
         _executor.submit(_record_in_background, sent)
@@ -370,7 +373,12 @@ def _resolve(db: Session, event_type: str, record_id: int) -> tuple[Employee, st
 
 
 def _route(
-    db: Session, *, base: dict[str, object], cfg: object, wait: bool = True
+    db: Session,
+    *,
+    base: dict[str, object],
+    cfg: object,
+    wait: bool = True,
+    must_record: bool = False,
 ) -> OutboundMessage:
     """Phone-check + channel decision shared by send_for_event and send_direct.
 
@@ -386,12 +394,20 @@ def _route(
             error="No valid phone number for this employee",
         )
     if getattr(cfg, "openwa_enabled", False):
-        return _try_whatsapp(db, base=base) if wait else _queue_whatsapp(db, base=base)
+        if wait:
+            return _try_whatsapp(db, base=base)
+        return _queue_whatsapp(db, base=base, must_record=must_record)
     return _send_sms(db, base=base, fell_back=False, reason=None)
 
 
 def send_for_event(
-    db: Session, event_type: str, record_id: int, *, sent_by: int | None, wait: bool = True
+    db: Session,
+    event_type: str,
+    record_id: int,
+    *,
+    sent_by: int | None,
+    wait: bool = True,
+    must_record: bool = False,
 ) -> OutboundMessage:
     cfg = get_settings()
     if not _any_channel_enabled(cfg):
@@ -406,7 +422,7 @@ def send_for_event(
         body=text,
         sent_by=sent_by,
     )
-    return _route(db, base=base, cfg=cfg, wait=wait)
+    return _route(db, base=base, cfg=cfg, wait=wait, must_record=must_record)
 
 
 def send_direct(
@@ -768,8 +784,15 @@ def send_ending_reminders(db: Session, *, today: date | None = None) -> int:
             continue
         try:
             if skip_reason(db, nf.EVENT_LEAVE_ENDING, None) is None:
-                # Recorded before it is sent, so a stop mid-send is not repeated tomorrow.
-                send_for_event(db, nf.EVENT_LEAVE_ENDING, leave.id, sent_by=None, wait=False)
+                # Never sent without a record, or tomorrow's run would repeat it.
+                send_for_event(
+                    db,
+                    nf.EVENT_LEAVE_ENDING,
+                    leave.id,
+                    sent_by=None,
+                    wait=False,
+                    must_record=True,
+                )
                 sent += 1
             else:
                 _auto_send_event(db, nf.EVENT_LEAVE_ENDING, leave.id, choice=None, sent_by=None)

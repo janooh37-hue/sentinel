@@ -27,7 +27,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from concurrent.futures import CancelledError, ProcessPoolExecutor
+from concurrent.futures import CancelledError, Future, ProcessPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -199,7 +199,13 @@ def prewarm() -> None:
     watchdog = threading.Timer(PREWARM_TIMEOUT_SECONDS, give_up)
     watchdog.daemon = True
     watchdog.start()
-    started.add_done_callback(lambda _future: watchdog.cancel())
+
+    def finished(start: Future[str]) -> None:
+        watchdog.cancel()
+        if not start.cancelled() and (error := start.exception()) is not None:
+            log.warning("could not start Word early", exc_info=error)
+
+    started.add_done_callback(finished)
 
 
 def _restart_idle_timer(executor: ProcessPoolExecutor) -> None:
