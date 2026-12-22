@@ -755,7 +755,7 @@ def test_revision_does_not_reuse_a_deleted_leave(gate_env):
 def test_regranting_approval_does_not_resend(gate_env):
     env = gate_env
 
-    def logged_send(db, event_type, record_id, *, sent_by):
+    def logged_send(db, event_type, record_id, *, sent_by, wait=True):
         db.add(
             OutboundMessage(
                 employee_id=env.employee.id,
@@ -990,7 +990,7 @@ def test_permit_without_doc_manager_carries_the_signer_name(gate_env):
 def _log_sends(env):
     """Record each send as an OutboundMessage, so re-grant de-dup can see it."""
 
-    def logged_send(db, event_type, record_id, *, sent_by):
+    def logged_send(db, event_type, record_id, *, sent_by, wait=True):
         db.add(
             OutboundMessage(
                 employee_id=env.employee.id,

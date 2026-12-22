@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db import session as session_mod
 from app.db.models import Base, User
 from app.db.session import attach_sqlite_pragmas
-from app.services import evg_client, openwa_client, perm_service
+from app.services import evg_client, notify_dispatch, openwa_client, perm_service
 
 
 @pytest.fixture(autouse=True)
@@ -30,6 +30,16 @@ def _block_live_whatsapp_gateway(monkeypatch) -> None:
         raise httpx.ConnectError("live WhatsApp gateway is blocked in tests")
 
     monkeypatch.setattr(openwa_client, "_transport", httpx.MockTransport(refuse))
+
+
+@pytest.fixture(autouse=True)
+def _deliver_automatic_messages_inline(monkeypatch) -> None:
+    """Send automatic messages before the call returns, on the test's own session.
+
+    An in-memory database is private to its connection, so the background thread
+    could not see the row. Tests of the hand-off itself restore the original.
+    """
+    monkeypatch.setattr(notify_dispatch, "_deliver_soon", notify_dispatch.deliver_queued)
 
 
 @pytest.fixture(autouse=True)
