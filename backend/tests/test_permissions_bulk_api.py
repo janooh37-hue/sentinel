@@ -8,11 +8,13 @@ BEFORE any row is written, so a bad item refuses the whole batch.
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.db.models import User, UserPermission
+from app.db.models import AuditLog, User, UserPermission
 from app.db.session import get_db
 from app.main import create_app
 from app.services import perm_service
@@ -31,6 +33,29 @@ def _client(db: Session, user: User) -> TestClient:
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_user] = lambda: user
     return TestClient(app, raise_server_exceptions=True)
+
+
+@pytest.mark.parametrize("route", ["permissions", "permissions/bulk", "secret-clearance"])
+def test_failed_audit_rolls_back_overrides(api_db, route):
+    admin = _user(api_db, "admin", "admin@example.test")
+    target = _user(api_db, "operator", "target@example.test")
+    grant = {"capability": "books.approve", "effect": "grant"}
+    bodies = {
+        "permissions": grant,
+        "permissions/bulk": {"items": [grant, {"capability": "books.view", "effect": "deny"}]},
+        "secret-clearance": {"enabled": True},
+    }
+
+    @event.listens_for(api_db, "after_flush")
+    def fail_audit(session, context):
+        if any(isinstance(row, AuditLog) for row in session.new):
+            raise RuntimeError("audit failed")
+
+    with pytest.raises(RuntimeError, match="audit failed"):
+        _client(api_db, admin).put(f"/api/v1/auth/users/{target.id}/{route}", json=bodies[route])
+    api_db.rollback()
+    assert perm_service.get_user_overrides(api_db, target.id) == {}
+    assert api_db.scalar(select(AuditLog).where(AuditLog.action == "set_permission")) is None
 
 
 def test_bulk_set_and_clear_overrides(api_db):
