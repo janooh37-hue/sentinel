@@ -278,7 +278,7 @@ export function AttendancePrintSheet({
       {list.map(({ unit, code, entries, stats }) => {
         const first = entries[0]!.row
         return (
-          <table key={JSON.stringify([unit, code])} className="company-register" data-shift={code}>
+          <table key={JSON.stringify([unit, code])} className="company-register">
             <colgroup>
               {columns.map(([key, width]) => <col key={key} style={{ width }} />)}
             </colgroup>

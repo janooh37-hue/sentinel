@@ -74,8 +74,10 @@ async function printedHeaders(page: Page, pdf: Buffer) {
         const { fnArray } = await sheet.getOperatorList()
         result.push({
           logo: fnArray.includes(pdfjs.OPS.paintImageXObject),
-          // Chromium can split Arabic words into presentation-form glyphs.
-          text: items.map((item) => 'str' in item ? item.str : '').join('').normalize('NFKC').replace(/\s/g, ''),
+          // Noto Sans Arabic can emit the two dots of ة as an unmapped glyph
+          // before the base ە. Recombine the pair before checking the header.
+          text: items.map((item) => 'str' in item ? item.str : '').join('')
+            .normalize('NFKC').replace(/\s/g, '').replaceAll('\0ە', 'ة'),
         })
       }
       return result
