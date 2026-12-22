@@ -35,7 +35,7 @@ import type { CorrectionTarget } from '@/pages/employees/attendance/attendanceCo
 import { AttendanceLegend } from '@/pages/employees/attendance/AttendanceLegend'
 import { OfficeHolidayCalendar } from '@/pages/employees/attendance/OfficeHolidayCalendar'
 import { AttendanceStatusDot } from '@/pages/employees/attendance/AttendanceStatusDot'
-import { attendanceStatusLabel, holidayLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel, leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import {
   durationText,
   graceFor,
@@ -96,7 +96,7 @@ interface OvernightExit {
   at: number
   time: string
   label: string
-  onlyPunch: boolean
+  worked: boolean
 }
 
 /** Match the effective Out, never a scheduled end or a nearby device timestamp. */
@@ -121,7 +121,7 @@ function overnightExit(
         shift: t(`attendance.shift.${day.shift_code}`, day.shift_code ?? ''),
         date: format.format(new Date(day.operational_date)).replace(' ', '\u00a0'),
       }),
-      onlyPunch: seen.punch_count === 1,
+      worked: workedTotal([day]) !== null,
     }
   }
 }
@@ -199,9 +199,10 @@ function AttendanceTabContent({
 
   const bounds = useMemo(() => monthBounds(month), [month])
   const allowed = (isSelf && has('workforce.self.view')) || canViewAttendanceRoster(has)
+  const canViewLeaveFacts = has('employees.view') && has('leaves.view')
 
   const query = useQuery({
-    queryKey: ['employee-attendance', employeeId, bounds.from, bounds.to] as const,
+    queryKey: ['employee-attendance', employeeId, bounds.from, bounds.to, canViewLeaveFacts] as const,
     queryFn: () => api.getEmployeeAttendance(employeeId, { from_date: bounds.from, to_date: bounds.to }),
     refetchInterval: (query) => {
       const now = Date.now()
@@ -254,6 +255,32 @@ function AttendanceTabContent({
     return map
   }, [days])
   const monthTotal = useMemo(() => workedTotal(days), [days])
+
+  // The register also covers days without a case. Leave never creates a shift.
+  const calendarLeaves = useMemo(() => {
+    const result = new Map<string, { labels: string[]; nationalService: boolean }>()
+    if (!canViewLeaveFacts || !query.isSuccess) return result
+    function add(iso: string, label: string) {
+      const name = leaveSubtypeLabel(t, label) ?? t('attendance.state.leave')
+      const nationalService = label.toLowerCase() === 'national service'
+      const existing = result.get(iso)
+      if (!existing) result.set(iso, { labels: [name], nationalService })
+      else if (!existing.labels.includes(name)) {
+        if (nationalService) existing.labels.unshift(name)
+        else existing.labels.push(name)
+        existing.nationalService ||= nationalService
+      }
+    }
+    for (const [iso, labels] of Object.entries(query.data.calendar_leaves ?? {})) {
+      for (const label of labels) add(iso, label)
+    }
+    for (const day of days) {
+      if (day.reason_code === 'PUNCH_ON_DAY_OFF' && day.leave_label) {
+        add(day.operational_date, day.leave_label)
+      }
+    }
+    return result
+  }, [canViewLeaveFacts, days, query.data, query.isSuccess, t])
 
   // One entry per month the device saw this person: the band that can be read
   // beside the provider's own dashboard without opening it.
@@ -318,11 +345,12 @@ function AttendanceTabContent({
 
   const selectedDays = selected ? byDate.get(selected) : undefined
   const selectedSighting = selected ? sightings.get(selected) : undefined
+  const selectedLeaves = selected ? calendarLeaves.get(selected)?.labels : undefined
   // Keep the month query (including its holidays, access checks and totals)
   // unchanged. Only a scan on the 1st can need the previous month's last day.
   const priorDate = shiftIsoDate(bounds.from, -1)
   const prior = useQuery({
-    queryKey: ['employee-attendance', employeeId, priorDate, priorDate] as const,
+    queryKey: ['employee-attendance', employeeId, priorDate, priorDate, canViewLeaveFacts] as const,
     queryFn: () => api.getEmployeeAttendance(employeeId, { from_date: priorDate, to_date: priorDate }),
     enabled: allowed && query.isSuccess && sightings.has(bounds.from),
     staleTime: 60_000,
@@ -561,11 +589,11 @@ function AttendanceTabContent({
           </p>
         )}
         {query.isError && <p role="alert" className="px-4 py-2 text-sm">{t('attendance.tab.scheduleUnavailable')}</p>}
-        {(query.isPending && !sightings.size) || (history.isPending && !days.length) ? (
+        {(query.isPending && !sightings.size) || (history.isPending && !days.length && !calendarLeaves.size) ? (
           <p role="status" className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
             {t('common.loading', 'Loading…')}
           </p>
-        ) : days.length === 0 && sightings.size === 0 ? query.isError ? null : (
+        ) : days.length === 0 && sightings.size === 0 && !calendarLeaves.size ? query.isError ? null : (
           <p className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
             {history.data?.linked === false
               ? t('attendance.tab.unenrolled')
@@ -598,6 +626,8 @@ function AttendanceTabContent({
                 const entries = byDate.get(iso) ?? []
                 const seen = sightings.get(iso)
                 const exit = exits.get(iso)
+                const coverage = calendarLeaves.get(iso)
+                const leaves = coverage?.labels
                 const rest = entries.some(isHolidayRest)
                 const holiday = holidayLabel(t, language, entries.find((day) => day.holiday_name)?.holiday_name)
                   ?? (rest ? t('attendance.review.reasons.office_public_holiday') : null)
@@ -620,7 +650,12 @@ function AttendanceTabContent({
                   !current || CELL_ORDER.indexOf(detail.state) < CELL_ORDER.indexOf(current.state) ? detail : current,
                   null,
                 )
-                const outcome: DayOutcome = worst?.state ?? (seen && !exit?.onlyPunch ? 'seen' : 'off')
+                // The checkout is evidence of yesterday's work, not a new duty.
+                // A real duty today still owns its verdict, including a missed shift.
+                const leaveState = coverage?.nationalService ? 'national_service' : 'leave'
+                const checkoutPresent = exit?.worked && (!worst || isExcused(worst.state))
+                const outcome: DayOutcome = checkoutPresent ? 'verified'
+                  : worst?.state ?? (leaves ? leaveState : seen ? 'seen' : 'off')
                 const onSite = details.some((detail) => detail.state === outcome && detail.onSite)
                 const corrected = entries.some((day) => day.corrected)
                 const single = details.length === 1 ? details[0] : null
@@ -631,18 +666,30 @@ function AttendanceTabContent({
                   ? t(holiday || exit || !query.isSuccess || iso === checkingBoundary ? 'attendance.tab.fromDevice' : 'attendance.tab.seenOnly')
                   : null
                 let status: string
-                if (!worst) status = holiday ?? deviceLabel ?? t('attendance.state.off')
+                if (checkoutPresent) status = t('attendance.state.verified')
+                else if (!worst) status = leaves?.[0] ?? holiday ?? deviceLabel ?? t('attendance.state.off')
                 else if (isExcused(worst.state)) status = worst.label
                 else if (worst.state === 'verified' && onSite) status = t('attendance.state.onSite')
                 else if (worst.state === 'verified' && details.some((detail) => detail.early)) status = t('attendance.review.reasons.early_exit')
                 else status = t(`attendance.state.${worst.state}`)
+                const extraLeaves = leaves?.filter((label) => {
+                  if (!worst) return checkoutPresent || label !== status
+                  if (checkoutPresent) return true
+                  return !details.some(({ day, state }) =>
+                    (mixed || isExcused(state)) && (state === 'national_service'
+                      ? label === t('attendance.state.national_service')
+                      : day.leave_label && leaveSubtypeLabel(t, day.leave_label) === label),
+                  )
+                })
+                const showScans = seen && (outcome === 'seen' || (exit && seen.punch_count > 1) ||
+                  ((leaves || (worst && isExcused(worst.state))) && !exit))
                 const description = details.length > 0
                   ? details.map(({ day, label, firstIn, finalOut, early, total, live }) =>
                     `${t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')} · ${label} · ${t('attendance.tab.in')} ${firstIn} · ${t('attendance.tab.out')} ${finalOut}${early ? ` · ${early}` : ''} · ${t('attendance.hours.total')} ${total}${live ? ` · ${t('attendance.hours.live')}` : ''}`,
                   ).join(' · ')
                   : seen && deviceLabel
                     ? `${deviceLabel} · ${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)} · ${t('attendance.tab.lastSeen')} ${siteTime(seen.last_seen_at)} · ${t('attendance.hours.total')} —`
-                    : holiday ? '' : status
+                    : holiday === status ? '' : status
                 return (
                   <button
                     key={iso}
@@ -652,11 +699,14 @@ function AttendanceTabContent({
                     aria-pressed={selected === iso}
                     aria-label={[
                       iso, holiday,
+                      checkoutPresent && worst && status,
+                      extraLeaves?.join(' · '),
                       duties.length > 1 && `${t('attendance.hours.day')} ${total}`,
                       description, exit && `${t('attendance.tab.out')} ${exit.time} · ${exit.label}`,
                       seen && `${t('attendance.tab.punchCount')}: ${seen.punch_count}`,
+                      leaves && seen && !worst && !exit && `${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)}`,
                     ].filter(Boolean).join(' · ')}
-                    disabled={entries.length === 0 && seen === undefined}
+                    disabled={entries.length === 0 && !seen && !leaves}
                     onClick={() => setSelected(iso)}
                     className={`flex min-h-12 min-w-0 flex-col gap-1 rounded-lg border px-2 py-1.5 text-start text-xs wrap-anywhere enabled:cursor-pointer focus-visible:ring-2 focus-visible:ring-ring @min-[40rem]:min-h-[4.5rem] @min-[40rem]:px-1 @min-[47rem]:px-2 ${CELL[outcome]} ${
                       selected === iso ? 'ring-2 ring-inset ring-foreground' : 'enabled:hover:ring-1 enabled:hover:ring-primary'
@@ -669,17 +719,25 @@ function AttendanceTabContent({
                       </span>
                       <span className="flex min-w-0 items-center gap-1">
                         {holiday && <CalendarOff aria-hidden className="size-3 shrink-0" />}
-                        {outcome === 'seen' ? (
-                          <>
-                            <Fingerprint aria-hidden className="size-3.5 shrink-0" />
-                            <bdi dir="ltr" className="tabular-nums">{seen?.punch_count}</bdi>
-                          </>
-                        ) : outcome !== 'off' && (
+                        {outcome !== 'seen' && outcome !== 'off' && (
                           <AttendanceStatusDot state={outcome} onSite={onSite} corrected={corrected} className="size-2" />
                         )}
                         {!mixed && <span>{status}</span>}
                       </span>
                     </span>
+                    {extraLeaves?.map((label) => (
+                      <span key={label} className="font-semibold">{label}</span>
+                    ))}
+                    {showScans && (
+                      <span className="flex flex-wrap items-center gap-x-1">
+                        <Fingerprint aria-hidden className="size-3.5 shrink-0" />
+                        <span className="sr-only">{t('attendance.tab.punchCount')}: </span>
+                        <bdi dir="ltr" className="tabular-nums">{seen.punch_count}</bdi>
+                        {leaves && !worst && !exit && (
+                          <bdi dir="ltr" className="ms-auto font-semibold tabular-nums">{siteTime(seen.first_seen_at)}</bdi>
+                        )}
+                      </span>
+                    )}
                     {details.map(({ day, state, firstIn, finalOut, total: duration, live, label }) => (
                       <span key={day.case_id ?? `${iso}-${day.shift_code}`} className="flex flex-wrap items-baseline justify-between gap-x-1">
                         <span>{t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')}</span>
@@ -699,7 +757,7 @@ function AttendanceTabContent({
                         ) : null}
                       </span>
                     ))}
-                    {single?.state === 'absent' && single.day.punch_count === 0 && (
+                    {single?.state === 'absent' && single.day.punch_count === 0 && !seen && (
                       <span className="mt-auto border-t pt-1">{t('attendance.tab.noPunches')}</span>
                     )}
                     {!single && total !== '—' && (
@@ -708,7 +766,7 @@ function AttendanceTabContent({
                         <bdi dir="ltr" className="font-bold tabular-nums @min-[52rem]:text-sm">{total}</bdi>
                       </span>
                     )}
-                    {exit && !worst && (
+                    {exit && (
                       <span className="flex flex-col gap-0.5">
                         <span className="flex flex-wrap items-center gap-x-1">
                           <LogOut aria-hidden className="size-3 shrink-0 rtl:rotate-180" />
@@ -723,9 +781,10 @@ function AttendanceTabContent({
               })}
             </div>
             <div className="px-3 pb-2.5 text-xs text-muted-foreground" role="status">
-              {selectedDays || selectedSighting ? (
+              {selectedDays || selectedSighting || selectedLeaves ? (
                 <div className="flex flex-wrap items-baseline gap-x-3">
                   <bdi dir="ltr" className="tabular-nums">{selected}</bdi>
+                  {selectedLeaves && <strong className="text-foreground">{selectedLeaves.join(' · ')}</strong>}
                   <dl className="flex items-baseline gap-2 text-foreground">
                     <dt>{t('attendance.hours.day')}</dt>
                     <dd className="font-bold"><bdi dir="ltr" className="tabular-nums">{durationText(dayTotal)}</bdi></dd>
@@ -756,7 +815,7 @@ function AttendanceTabContent({
         <DeviceDay
           day={selectedSighting}
           exit={selectedExit}
-          unrostered={!selectedDays && !selectedExit && query.isSuccess && selected !== checkingBoundary}
+          unrostered={!selectedDays && !selectedExit && !selectedLeaves && query.isSuccess && selected !== checkingBoundary}
         />
       )}
       {unattributed !== null && (
