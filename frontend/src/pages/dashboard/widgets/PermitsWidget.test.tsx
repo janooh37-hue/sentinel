@@ -20,7 +20,7 @@ vi.mock('@/lib/useCapabilities', () => ({
 }))
 
 const summary = (active: number) => ({
-  active, expiring: 2, expired: 1, revoked: 0,
+  active, upcoming: 0, expiring: 2, expired: 1, revoked: 0,
   people_active: 0, people_green: 0, people_red: 0, people_work_residence: 0,
 })
 const itemSummary = { none: 2, pending: 601, awaiting_scan: 3, approved: 4, returned: 0, rejected: 0 }

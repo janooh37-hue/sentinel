@@ -28,7 +28,7 @@ _LOCATION_ZONE_ORDER: tuple[PermitLocationZone, ...] = ("green", "red")
 # Stored lifecycle. Expiry is derived, not stored (see models.Permit).
 PermitStatus = Literal["active", "revoked"]
 # What the UI shows — stored status widened with the date-derived states.
-PermitDerivedStatus = Literal["active", "expiring", "expired", "revoked"]
+PermitDerivedStatus = Literal["active", "upcoming", "expiring", "expired", "revoked"]
 
 
 class PermitValidityPeriod(BaseModel):
@@ -321,6 +321,7 @@ class PermitSummary(BaseModel):
     """Dashboard-tile counts for the register."""
 
     active: int
+    upcoming: int
     expiring: int
     expired: int
     revoked: int

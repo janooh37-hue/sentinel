@@ -70,7 +70,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
         versions: [{ id: 1, version_no: 1, document_id: 11, signed_pdf_url: null }],
       }),
       permitsSummary: vi.fn().mockResolvedValue({
-        active: 3, expiring: 1, expired: 0, revoked: 0,
+        active: 3, upcoming: 0, expiring: 1, expired: 0, revoked: 0,
         people_active: 7, people_green: 5, people_red: 4, people_work_residence: 2,
       }),
       listPermits: vi.fn().mockResolvedValue({
