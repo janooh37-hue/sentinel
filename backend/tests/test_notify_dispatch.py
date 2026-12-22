@@ -848,11 +848,19 @@ def _busy(times: int, real, applies=lambda **_kw: True):
     return write
 
 
-def test_message_is_not_lost_when_the_database_is_busy(db_session, leave, gateway, monkeypatch):
-    """Another person's document can hold the writer longer than a request waits."""
+@pytest.mark.parametrize("stopped", [False, True])
+def test_message_is_not_lost_when_the_database_is_busy(
+    db_session, leave, gateway, monkeypatch, stopped
+):
+    """Another person's document can hold the writer longer than a request waits.
+
+    The employee is told before the request returns, so a stop right after it can
+    lose only the log row.
+    """
+    later: list = []
     monkeypatch.setattr(notify_dispatch, "_log_row", _busy(2, notify_dispatch._log_row))
     monkeypatch.setattr(
-        notify_dispatch, "_executor", SimpleNamespace(submit=lambda work, *args: work(*args))
+        notify_dispatch, "_executor", SimpleNamespace(submit=lambda *work: later.append(work))
     )
     monkeypatch.setattr(
         session_mod, "SessionLocal", lambda: contextlib.nullcontext(db_session), raising=False
@@ -860,9 +868,15 @@ def test_message_is_not_lost_when_the_database_is_busy(db_session, leave, gatewa
     shown = notify_dispatch.send_for_event(
         db_session, "leave_approved", leave.id, sent_by=None, wait=False
     )
-    assert (shown.status, shown.channel) == ("queued", "whatsapp")
+    assert (shown.status, shown.channel, len(gateway)) == ("sent", "whatsapp", 1)
+    if stopped:
+        return
+    for work, *args in later:
+        work(*args)
     row = db_session.scalars(select(OutboundMessage)).one()
-    assert (row.status, len(gateway)) == ("sent", 1)
+    assert (row.status, row.attempts, row.provider_msg_id) == ("sent", 1, "m1")
+    assert notify_dispatch.retry_queued(db_session) == 0
+    assert len(gateway) == 1
 
 
 @pytest.mark.parametrize("busy", [3, 1000])

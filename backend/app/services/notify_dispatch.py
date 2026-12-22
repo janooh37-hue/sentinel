@@ -218,18 +218,20 @@ def _try_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
 def _queue_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
     """Record the message first, then send it without making the caller wait.
 
-    Once the row is saved, a stop loses nothing: the retry job finds it queued and
-    sends it. While another writer keeps the row from being saved, the message is
-    only in memory; a stop then, or a lock longer than every try, loses it.
+    The row is durable before the gateway is called: if the process stops in
+    between, the retry job finds it queued and sends it. When another save keeps
+    the row out, the message is sent before returning instead, never kept only
+    in memory.
     """
     queued = {**base, "channel": "whatsapp", "status": "queued", "attempts": 0}
     try:
         row = _log_row(db, **queued, next_retry_at=_now())
-    except OperationalError:  # another save holds SQLite's writer; the thread can wait
+    except OperationalError:
         db.rollback()
-        log.warning("could not queue a message yet; retrying in the background")
-        _executor.submit(_queue_in_background, queued)
-        return OutboundMessage(**queued)
+        log.warning("database busy; sending a message before recording it")
+        sent = {**queued, **_attempt_whatsapp(OutboundMessage(**queued))}
+        _executor.submit(_record_in_background, sent)
+        return OutboundMessage(**sent)
     _deliver_soon(db, row.id)
     return row
 
@@ -238,17 +240,14 @@ def _deliver_soon(db: Session, row_id: int) -> None:
     _executor.submit(_deliver_in_background, row_id)
 
 
-def _queue_in_background(queued: dict[str, object]) -> None:
+def _record_in_background(sent: dict[str, object]) -> None:
     from app.db import session as session_mod
 
     try:
         with session_mod.SessionLocal() as db:
-            row_id = _patiently(
-                db, lambda: _log_row(db, **queued, next_retry_at=_now()).id, "queue a message"
-            )
-            deliver_queued(db, row_id)
+            _patiently(db, lambda: _log_row(db, **sent), "record a message")
     except Exception:
-        log.exception("a message could not be queued: %s", queued.get("event_ref"))
+        log.exception("a message could not be recorded: %s", sent.get("event_ref"))
 
 
 def _deliver_in_background(row_id: int) -> None:
