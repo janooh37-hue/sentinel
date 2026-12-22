@@ -10,6 +10,7 @@ larger scale; for a handful of users the diff loop is correct + trivial.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
@@ -123,7 +124,9 @@ def _sender_name(counterparty: str | None) -> str:
     return name or cp
 
 
-def actionable_items(db: Session, user: User) -> list[ActionableItem]:
+def actionable_items(
+    db: Session, user: User, *, announced_emails: Collection[str] = ()
+) -> list[ActionableItem]:
     """Per-user OWNED actionable items for Web Push, each with a deep link.
 
     Mirrors the *owned* categories ``relevant_counts`` exposes (approvals,
@@ -142,6 +145,9 @@ def actionable_items(db: Session, user: User) -> list[ActionableItem]:
     ``review`` (an advisory reviewer → "review"). Assignment to the step IS the
     authorization to act, so — unlike the books.approve-gated bell count — we
     notify every assignee, including reviewers who don't hold books.approve.
+
+    ``announced_emails`` are refs already pushed: they are still returned, but
+    without the preview only a new push would show.
     """
     items: list[ActionableItem] = []
 
@@ -209,7 +215,9 @@ def actionable_items(db: Session, user: User) -> list[ActionableItem]:
                 f"#{e.id}",
                 subject=e.subject,
                 requester=_sender_name(e.counterparty),
-                preview=_email_preview(e.notes_html),
+                preview=(
+                    None if f"email:{e.id}" in announced_emails else _email_preview(e.notes_html)
+                ),
                 attachments=len(e.attachment_paths or []),
             )
         )
