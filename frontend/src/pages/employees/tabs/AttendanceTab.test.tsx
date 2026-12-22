@@ -528,6 +528,26 @@ describe('AttendanceTab', () => {
     expect(screen.getByText(i18n.t('attendance.hours.month')).nextElementSibling).toHaveTextContent('24:28')
   })
 
+  it.each([false, true])('keeps an excused duty visible once beside a verified checkout (register: %s)', async (registered) => {
+    const out = '2026-08-20T01:14:09Z'
+    getEmployeeAttendance.mockResolvedValue({
+      calendar_leaves: registered ? { '2026-08-20': ['Others'] } : {},
+      days: [
+        day({ shift_code: 'night', first_in_at: '2026-08-19T17:00:00Z', final_out_at: out }),
+        day({ operational_date: '2026-08-20', case_id: 102, presence_state: 'excused_leave',
+          leave_label: registered ? 'Others' : null, punch_count: 0, punches: [] }),
+      ],
+    })
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-20', first_seen_at: out, last_seen_at: out, punch_count: 1,
+      punches: [{ occurred_at: out, direction: 'out' }],
+    }] })
+    renderTab()
+    const cell = (await screen.findAllByTestId('attendance-month-cell'))[19]
+    expect(cell).toHaveAttribute('data-outcome', 'verified')
+    expect(within(cell).getByText(i18n.t(registered ? 'attendance.state.leaveOther' : 'attendance.state.leave'))).toBeVisible()
+    expect(within(cell).queryByText(i18n.t('leaves.type.Others'))).not.toBeInTheDocument()
+  })
   it('previews both shifts without changing the selected day, and dismisses on Escape', async () => {
     const user = userEvent.setup()
     getEmployeeAttendance.mockResolvedValue({ days: [
@@ -559,10 +579,12 @@ describe('AttendanceTab', () => {
     getEmployeeAttendance.mockResolvedValue({ days: [], calendar_leaves: {
       '2026-08-04': ['Annual Leave'], '2026-08-05': ['Annual', 'Sick Leave'],
       '2026-08-06': ['National Service'], '2026-08-07': ['National Service'],
+      '2026-08-08': ['Others'],
     } })
     renderTab()
     const cells = await screen.findAllByTestId('attendance-month-cell')
     expect(cells[3]).toHaveTextContent('Annual Leave')
+    expect(cells[7]).toHaveTextContent(i18n.t('attendance.state.leaveOther'))
     expect(cells[4]).toHaveAccessibleName(/Sick Leave/)
     expect(cells[4]).toHaveTextContent('Annual Leave')
     for (const cell of cells.slice(5, 7)) {

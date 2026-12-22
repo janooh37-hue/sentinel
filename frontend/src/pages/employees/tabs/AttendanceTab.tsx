@@ -162,6 +162,12 @@ function monthBounds(iso: string): { from: string; to: string; year: number; mon
 /** End of the current real month: navigation must never shrink the record. */
 const RECORD_TO = monthBounds(new Date().toISOString().slice(0, 10)).to
 
+function calendarLeaveLabel(t: TFunction, label: string): string {
+  return label.trim() === 'Others'
+    ? t('attendance.state.leaveOther')
+    : leaveSubtypeLabel(t, label) ?? t('attendance.state.leave')
+}
+
 function earlyDeparture(t: TFunction, day: EmployeeAttendanceDay, departure: string | null): string | undefined {
   const minutes = day.early_exit_minutes ?? 0
   return departure !== null && minutes > 0 ? t('attendance.hours.early', { minutes }) : undefined
@@ -263,7 +269,7 @@ function AttendanceTabContent({
     const result = new Map<string, { labels: string[]; nationalService: boolean }>()
     if (!canViewLeaveFacts || !query.isSuccess) return result
     function add(iso: string, label: string) {
-      const name = leaveSubtypeLabel(t, label) ?? t('attendance.state.leave')
+      const name = calendarLeaveLabel(t, label)
       const nationalService = label.toLowerCase() === 'national service'
       const existing = result.get(iso)
       if (!existing) result.set(iso, { labels: [name], nationalService })
@@ -676,11 +682,10 @@ function AttendanceTabContent({
                 else status = t(`attendance.state.${worst.state}`)
                 const extraLeaves = leaves?.filter((label) => {
                   if (!worst) return checkoutPresent || label !== status
-                  if (checkoutPresent) return true
                   return !details.some(({ day, state }) =>
                     (mixed || isExcused(state)) && (state === 'national_service'
                       ? label === t('attendance.state.national_service')
-                      : day.leave_label && leaveSubtypeLabel(t, day.leave_label) === label),
+                      : day.leave_label && calendarLeaveLabel(t, day.leave_label) === label),
                   )
                 })
                 const showScans = seen && (outcome === 'seen' || (exit && seen.punch_count > 1) ||
@@ -744,7 +749,7 @@ function AttendanceTabContent({
                     {details.map(({ day, state, firstIn, finalOut, total: duration, live, label }) => (
                       <span key={day.case_id ?? `${iso}-${day.shift_code}`} className="flex flex-wrap items-baseline justify-between gap-x-1">
                         <span>{t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')}</span>
-                        {mixed && <span className="font-semibold">{label}</span>}
+                        {(mixed || checkoutPresent) && <span className="font-semibold">{label}</span>}
                         {duration !== '—' ? (
                           <span className="flex flex-wrap gap-x-1 font-semibold">
                             {live && <span>{t('attendance.hours.live')}</span>}
@@ -948,7 +953,7 @@ function DayQuickView({ date, details, total, status, holiday, leaves, seen, exi
             <strong className="text-sm">{t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')}</strong>
             <span className="inline-flex items-center gap-1.5">
               <AttendanceStatusDot state={state} />{label}
-              {state === 'late' && t('attendance.pastGrace', { minutes: minutesPastGrace(day) })}
+              {state === 'late' && <span>{t('attendance.pastGrace', { minutes: minutesPastGrace(day) })}</span>}
             </span>
           </div>
           {day.scheduled_start_at && day.scheduled_end_at && (
