@@ -42,6 +42,7 @@ _DELIVERY_POLL_WINDOW_HOURS = 24
 # the retry job from both sending the same queued row.
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notify")
 _delivery_lock = threading.Lock()
+# The website translates this exact text (``isOutcomeUnknown`` in smsDelivery.ts).
 _OUTCOME_UNKNOWN = "Interrupted while sending; outcome unknown"
 _WRITE_TRIES = 24  # each waits SQLite's 5 s busy timeout: two minutes in all
 
@@ -290,7 +291,7 @@ def _send_claimed(
 
     The caller holds ``_delivery_lock``. A claimed row has no channel, so nothing
     picks it up again. When an outcome cannot be saved, the message shows as failed
-    even if it arrived, and automatic sends leave it alone (``_may_resend``).
+    even if it arrived, and automatic sends leave it alone (``_may_auto_send``).
     """
 
     def save(**values: object) -> None:
@@ -608,12 +609,23 @@ def book_event(db: Session, book: Book) -> tuple[str, int] | None:
     return (event, book.id) if event is not None else None
 
 
-def _may_resend(row: OutboundMessage) -> bool:
-    """Whether an automatic send may repeat this one: only if it surely failed.
+def _may_auto_send(db: Session, event_type: str, record_id: int) -> bool:
+    """Whether an automatic send is due: nothing went out yet, or it surely failed.
 
-    An interrupted send may have arrived; a person decides whether to repeat it.
+    An interrupted send may have arrived, so only a person repeats it, even after
+    a later attempt failed. A skipped row is terminal like a sent one.
     """
-    return row.status == "failed" and row.error != _OUTCOME_UNKNOWN
+    last = last_status(db, event_type, record_id)
+    if last is None:
+        return True
+    if last.status != "failed":
+        return False
+    interrupted = select(OutboundMessage.id).where(
+        OutboundMessage.event_ref == f"{event_type}:{record_id}",
+        OutboundMessage.status == "failed",
+        OutboundMessage.error == _OUTCOME_UNKNOWN,
+    )
+    return db.scalar(interrupted.limit(1)) is None
 
 
 def approval_notification_eligible(
@@ -644,9 +656,7 @@ def approval_notification_eligible(
     # Annual Leave approval acknowledges the request, not its later verdict.
     if template_id == "Leave Application Form" and not gated and event != nf.EVENT_LEAVE_REQUESTED:
         return False
-    sent = last_status(db, event, record_id) if record_id is not None else None
-    # A skipped row is terminal like a sent one: never re-sent or re-skipped.
-    return sent is None or _may_resend(sent)
+    return record_id is None or _may_auto_send(db, event, record_id)
 
 
 def auto_send_for_book(
@@ -678,8 +688,7 @@ def auto_send_for_book(
     target = book_event(db, book)
     if target is None:
         return None
-    prior = last_status(db, target[0], target[1])
-    if prior is not None and not _may_resend(prior):
+    if not _may_auto_send(db, target[0], target[1]):
         return None
     return _auto_send_event(db, target[0], target[1], choice=choice, sent_by=sent_by)
 
@@ -756,12 +765,12 @@ def send_ending_reminders(db: Session, *, today: date | None = None) -> int:
             continue
         if leave_lifecycle.canonical_status(leave.status) != "Approved":
             continue
-        last = last_status(db, nf.EVENT_LEAVE_ENDING, leave.id)
-        if last is not None and not _may_resend(last):
+        if not _may_auto_send(db, nf.EVENT_LEAVE_ENDING, leave.id):
             continue
         try:
             if skip_reason(db, nf.EVENT_LEAVE_ENDING, None) is None:
-                send_for_event(db, nf.EVENT_LEAVE_ENDING, leave.id, sent_by=None)
+                # Recorded before it is sent, so a stop mid-send is not repeated tomorrow.
+                send_for_event(db, nf.EVENT_LEAVE_ENDING, leave.id, sent_by=None, wait=False)
                 sent += 1
             else:
                 _auto_send_event(db, nf.EVENT_LEAVE_ENDING, leave.id, choice=None, sent_by=None)

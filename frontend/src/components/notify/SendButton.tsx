@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { sendNotify, getNotifyStatus, type NotifyStatus } from '../../lib/api'
-import { SENDING_POLL_MS, skippedLabelKey, smsDeliveryTone } from '../../lib/smsDelivery'
+import { SENDING_POLL_MS, isFinalError, isOutcomeUnknown, skippedLabelKey, smsDeliveryTone } from '../../lib/smsDelivery'
 import { useCapabilities } from '../../lib/useCapabilities'
 import { Button } from '@/components/ui/button'
 
@@ -44,7 +44,9 @@ export function SendButton({ eventType, recordId }: Props) {
     const timer = setTimeout(() => {
       getNotifyStatus(eventType, recordId)
         .then((res) => setLast(res.last))
-        .catch(() => setLast({ ...last }))
+        .catch((reason) => {
+          if (!isFinalError(reason)) setLast({ ...last }) // ask again
+        })
     }, SENDING_POLL_MS)
     return () => clearTimeout(timer)
   }, [last, eventType, recordId])
@@ -53,11 +55,13 @@ export function SendButton({ eventType, recordId }: Props) {
 
   const accepted = last?.status === 'sent' || last?.status === 'queued'
   const tone = last ? smsDeliveryTone(last) : null
+  const maybeArrived = last != null && isOutcomeUnknown(last)
   const channelLabel = last?.channel ? t(`notify.channel.${last.channel}`) : ''
   // A skipped message was never attempted: say why, quietly, and keep "Send" (not "Resend").
   const skipped = last?.status === 'skipped'
 
   async function onClick() {
+    if (maybeArrived && !window.confirm(`${t('notify.outcomeUnknown')}\n${t('notify.confirmResend')}`)) return
     if (accepted && !window.confirm(t('notify.confirmResend'))) return
     setBusy(true)
     setError(null)
@@ -93,17 +97,23 @@ export function SendButton({ eventType, recordId }: Props) {
       <Button size="xs" variant="ghost" onClick={onClick} disabled={busy} title={t('notify.sendTitle')}>
         {busy ? t('notify.sending') : accepted ? t('notify.resend') : t('notify.send')}
       </Button>
-      {tone === 'sending' && !error && !busy && (
-        <span role="status" className="text-muted-foreground">{t('notify.sending')}</span>
-      )}
-      {(tone === 'sent' || tone === 'delivered') && !error && (
-        <span aria-label={channelLabel}>&#10003; {channelLabel}</span>
-      )}
+      {/* Always present, so a screen reader hears the outcome replace "Sending…". */}
+      <span role="status">
+        {error ? null : tone === 'sending' && !busy ? (
+          <span className="text-muted-foreground">{t('notify.sending')}</span>
+        ) : tone === 'sent' || tone === 'delivered' ? (
+          <span aria-label={channelLabel}>&#10003; {channelLabel}</span>
+        ) : tone === 'failed' ? (
+          <span title={maybeArrived ? undefined : (last?.error ?? undefined)}>
+            &#9888; {maybeArrived ? t('notify.outcomeUnknown') : t('notify.failed')}
+          </span>
+        ) : null}
+      </span>
       {skipped && !error && (
         <span className="text-muted-foreground">{t(skippedLabelKey(last.skip_reason))}</span>
       )}
-      {(error || tone === 'failed') && (
-        <span role="alert" title={error ?? last?.error ?? undefined}>
+      {error && (
+        <span role="alert" title={error}>
           &#9888; {t('notify.failed')}
         </span>
       )}

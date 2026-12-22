@@ -201,7 +201,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
     queryKey: ['employee-detail', id],
     queryFn: () => api.getEmployeeDetail(id!),
     enabled: !!id,
-    refetchInterval: (query) => sendingPoll(query.state.data?.recent_sms),
+    refetchInterval: (query) => sendingPoll(query.state.data?.recent_sms, query.state.error),
   })
   const {
     data: vaultTree,

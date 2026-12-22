@@ -889,9 +889,11 @@ def test_message_is_never_sent_twice_when_its_outcome_cannot_be_saved(
     assert row.status == ("sent" if busy == 3 else "failed")
 
 
-@pytest.mark.parametrize("interrupted", [True, False])
+@pytest.mark.parametrize(
+    ("interrupted", "manual_retry_failed"), [(True, False), (True, True), (False, False)]
+)
 def test_automatic_sends_repeat_a_known_failure_but_not_an_unknown_outcome(
-    db_session, gateway, monkeypatch, interrupted
+    db_session, gateway, monkeypatch, interrupted, manual_retry_failed
 ):
     """An interrupted send may have arrived, so only a person may repeat it."""
     leave = _mk_emp_leave(
@@ -923,6 +925,22 @@ def test_automatic_sends_repeat_a_known_failure_but_not_an_unknown_outcome(
         )
     db_session.commit()
     notify_dispatch.retry_queued(db_session)
+    if manual_retry_failed:  # a later plain failure must not hide the unknown one
+        for event in ("leave_ending", "leave_approved"):
+            db_session.add(
+                OutboundMessage(
+                    employee_id="GUNK",
+                    event_type=event,
+                    event_ref=f"{event}:{leave.id}",
+                    language="en",
+                    phone="971501112233",
+                    body="x",
+                    channel="sms",
+                    status="failed",
+                    error="timed out",
+                )
+            )
+        db_session.commit()
     assert notify_dispatch.last_status(db_session, "leave_ending", leave.id).status == "failed"
 
     target = ("leave_approved", leave.id)
@@ -943,3 +961,20 @@ def test_automatic_sends_repeat_a_known_failure_but_not_an_unknown_outcome(
     assert (eligible, resent is not None, reminders, len(gateway)) == (
         (False, False, 0, 0) if interrupted else (True, True, 1, 2)
     )
+
+
+def test_ending_reminder_is_recorded_before_it_is_sent(db_session, gateway, monkeypatch):
+    """Otherwise a stop during the send leaves no trace, and tomorrow's run repeats it."""
+    leave = _mk_emp_leave(
+        db_session,
+        emp_id="GREM",
+        leave_type="Annual Leave",
+        status="Approved",
+        end=date(2026, 6, 30),
+    )
+    monkeypatch.setattr(notify_dispatch, "_autosend_enabled", lambda db: True)
+    monkeypatch.setattr(notify_dispatch, "_deliver_soon", lambda db, row_id: None)
+    assert notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 28)) == 1
+    assert notify_dispatch.last_status(db_session, "leave_ending", leave.id).status == "queued"
+    assert gateway == []
+    assert notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 29)) == 0

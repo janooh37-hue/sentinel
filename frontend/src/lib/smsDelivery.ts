@@ -1,3 +1,5 @@
+import { ApiError } from './api'
+
 export type SmsDeliveryTone = 'delivered' | 'failed' | 'sending' | 'sent' | 'skipped'
 export type SkipReason = 'default_off' | 'user_off' | null | undefined
 
@@ -22,9 +24,23 @@ export function smsDeliveryTone(
 
 export const SENDING_POLL_MS = 3_000
 
+/** The record is gone or closed to this user: asking again cannot help. */
+export function isFinalError(error: unknown): boolean {
+  return error instanceof ApiError && error.status < 500
+}
+
 /** Query refetch interval that follows a message until it is sent or fails. */
-export function sendingPoll(messages: { status: string }[] | undefined): number | false {
+export function sendingPoll(
+  messages: { status: string }[] | undefined,
+  error: unknown,
+): number | false {
+  if (isFinalError(error)) return false
   return messages?.some((m) => m.status === 'queued') ? SENDING_POLL_MS : false
+}
+
+/** The server stopped mid-send, so the message may have arrived (`notify_dispatch._OUTCOME_UNKNOWN`). */
+export function isOutcomeUnknown(m: { status: string; error?: string | null }): boolean {
+  return m.status === 'failed' && m.error === 'Interrupted while sending; outcome unknown'
 }
 
 /** i18n key explaining why a message was not sent. */

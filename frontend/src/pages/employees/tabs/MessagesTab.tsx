@@ -1,7 +1,7 @@
 /** Messages tab — outbound notifications sent to this employee (WhatsApp + SMS; sent / failed / delivered). */
 import { useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DeliveryBadge } from '@/components/notify/DeliveryBadge'
+import { DeliveryBadge, MessageError } from '@/components/notify/DeliveryBadge'
 import { refreshNotifyDelivery } from '@/lib/api'
 import { smsDeliveryTone, type SkipReason } from '@/lib/smsDelivery'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -79,7 +79,7 @@ export function MessagesTab({ messages, onRecheck }: Props): React.JSX.Element {
               )}
             </div>
             {m.body && <div className="whitespace-pre-wrap text-[0.9em] text-foreground" dir="auto">{m.body}</div>}
-            {tone === 'failed' && m.error && <div className="mt-1 text-[0.8em] text-destructive" dir="ltr">{m.error}</div>}
+            <MessageError message={m} className="mt-1 text-[0.8em]" />
           </div>
         )
       })}

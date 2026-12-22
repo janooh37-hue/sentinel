@@ -5,15 +5,16 @@
  * are exercised exactly as a user would see them.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach, beforeAll, afterAll } from 'vitest'
 import i18n from 'i18next'
 
 import ar from '@/locales/ar.json'
 import type * as ApiModule from '@/lib/api'
 import type * as AuthContextModule from '@/lib/authContext'
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
+import { SENDING_POLL_MS } from '@/lib/smsDelivery'
 import { BookRecordPage } from './BookRecordPage'
 import { RecordDeleteProvider } from './RecordDeleteProvider'
 
@@ -355,5 +356,39 @@ describe('BookRecordPage — Arabic wording (no English/key leaks)', () => {
     const desk = document.querySelector('.print-paper')
     expect(desk).toHaveTextContent('تعديل وإعادة الإنشاء')
     expect(screen.queryByText('إرسال للموافقة')).not.toBeInTheDocument()
+  })
+})
+
+describe('BookRecordPage — a message on its way', () => {
+  const message = { id: 1, phone: '+971500000000', body: 'x', error: null, created_at: '2026-08-01T09:00:00Z' }
+  const withMessage = (status: string) =>
+    baseFixture({ approval_state: 'approved', sms: [{ ...message, status }] }) as never
+
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+    mockHas.mockImplementation(() => false)
+    vi.mocked(api.getBook).mockReset()
+    vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps the page through a failed refresh and then shows the message as sent', async () => {
+    vi.mocked(api.getBook)
+      .mockResolvedValueOnce(withMessage('queued'))
+      .mockRejectedValueOnce(new ApiError(503, 'DOWN', 'restarting'))
+      .mockResolvedValue(withMessage('sent'))
+    renderRecord()
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(screen.getAllByText('Sending…').length).toBeGreaterThan(0)
+
+    await act(() => vi.advanceTimersByTimeAsync(SENDING_POLL_MS))
+    expect(api.getBook).toHaveBeenCalledTimes(2)
+    expect(screen.getAllByText('GS-0048').length).toBeGreaterThan(0) // not the load error
+
+    await act(() => vi.advanceTimersByTimeAsync(SENDING_POLL_MS))
+    expect(screen.queryByText('Sending…')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Sent').length).toBeGreaterThan(0)
+    await act(() => vi.advanceTimersByTimeAsync(SENDING_POLL_MS * 5))
+    expect(api.getBook).toHaveBeenCalledTimes(3) // settled: no more requests
   })
 })

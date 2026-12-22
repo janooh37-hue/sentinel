@@ -1,10 +1,14 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { getNotifyStatus } from '../../lib/api'
+import { ApiError, getNotifyStatus, sendNotify } from '../../lib/api'
 import { SENDING_POLL_MS } from '../../lib/smsDelivery'
 import { SendButton } from './SendButton'
 
-vi.mock('../../lib/api', () => ({ getNotifyStatus: vi.fn(), sendNotify: vi.fn() }))
+vi.mock('../../lib/api', async (original) => ({
+  ApiError: (await original<typeof import('../../lib/api')>()).ApiError,
+  getNotifyStatus: vi.fn(),
+  sendNotify: vi.fn(),
+}))
 vi.mock('../../lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => true }) }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string) => k }),
@@ -37,7 +41,7 @@ describe('SendButton', () => {
     }
     await wait(SENDING_POLL_MS)
     expect(screen.getByLabelText(/whatsapp/i)).toHaveTextContent('✓')
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).not.toHaveTextContent('notify.sending')
     await wait(SENDING_POLL_MS * 5)
     expect(status).toHaveBeenCalledTimes(4) // settled: no more requests
   })
@@ -49,6 +53,28 @@ describe('SendButton', () => {
     render(<SendButton eventType="leave_approved" recordId={1} />)
     await wait(0)
     await wait(SENDING_POLL_MS)
-    expect(screen.getByRole('alert')).toHaveTextContent('notify.failed')
+    expect(screen.getByRole('status')).toHaveTextContent('notify.failed')
+  })
+
+  it('stops asking once the record is closed to this user', async () => {
+    status.mockResolvedValueOnce(queued).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'no'))
+    render(<SendButton eventType="leave_approved" recordId={1} />)
+    await wait(0)
+    await wait(SENDING_POLL_MS * 5)
+    expect(status).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns that an interrupted message may have arrived before repeating it', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    status.mockResolvedValue(
+      answer({ channel: 'whatsapp', status: 'failed', error: 'Interrupted while sending; outcome unknown' }),
+    )
+    render(<SendButton eventType="leave_approved" recordId={1} />)
+    await wait(0)
+    expect(screen.getByRole('status')).toHaveTextContent('notify.outcomeUnknown')
+    fireEvent.click(screen.getByRole('button'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('notify.outcomeUnknown'))
+    expect(sendNotify).not.toHaveBeenCalled()
+    confirm.mockRestore()
   })
 })

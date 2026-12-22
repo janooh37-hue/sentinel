@@ -1,7 +1,7 @@
 import { AlertTriangle, Check, Clock, MinusCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { skippedLabelKey, smsDeliveryTone, type SkipReason } from '@/lib/smsDelivery'
+import { isOutcomeUnknown, skippedLabelKey, smsDeliveryTone, type SkipReason } from '@/lib/smsDelivery'
 import { cn } from '@/lib/utils'
 
 const TONES = {
@@ -28,4 +28,16 @@ export function DeliveryBadge({ message, className }: {
       {label}
     </span>
   )
+}
+
+/** Why a message failed: our own words when it may have arrived, else the gateway's error. */
+export function MessageError({ message, className }: {
+  message: { status: string; delivery_state?: string | null; error?: string | null }
+  className?: string
+}): React.JSX.Element | null {
+  const { t } = useTranslation()
+  if (smsDeliveryTone(message) !== 'failed' || !message.error) return null
+  return isOutcomeUnknown(message)
+    ? <div className={cn('text-destructive', className)}>{t('notify.outcomeUnknown')}</div>
+    : <div className={cn('text-destructive', className)} dir="ltr">{message.error}</div>
 }

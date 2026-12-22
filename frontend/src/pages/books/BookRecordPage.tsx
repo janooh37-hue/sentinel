@@ -103,7 +103,7 @@ import { RecordHeader } from './record/RecordHeader'
 import { RecordDesk } from './record/RecordDesk'
 import { DecisionReasonForm } from './DecisionReasonForm'
 import { RecordDock } from './record/RecordDock'
-import { sendingPoll } from '@/lib/smsDelivery'
+import { isFinalError, sendingPoll } from '@/lib/smsDelivery'
 import { RecordPhoneProgress, RecordRail, type Station } from './record/RecordRail'
 import type { MarkInput, RecordActions, RecordCaps, RecordView } from './record/recordActions'
 import { recordNextStep } from './recordNextStep'
@@ -400,7 +400,7 @@ function BookRecordPageBody(): React.JSX.Element {
     queryFn: () => api.getBook(bookId, effectiveVersionId),
     enabled: Number.isFinite(bookId),
     // The employee's message goes out just after signing; show when it has.
-    refetchInterval: (query) => sendingPoll(query.state.data?.sms),
+    refetchInterval: (query) => sendingPoll(query.state.data?.sms, query.state.error),
   })
   const canDerive = !isScopedRole && book?.access_scope === 'full' && has('books.create') && has('books.view')
   const canEdit = has('books.edit') && !!book?.can_write
@@ -1163,7 +1163,8 @@ function BookRecordPageBody(): React.JSX.Element {
     )
   }
 
-  if (isError) {
+  // A transient refresh failure must not unmount an open dialog or a half-written note.
+  if (isError && (!book || isFinalError(error))) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-background p-6 text-center">
         <X className="h-8 w-8 text-accent" strokeWidth={1.6} aria-hidden />

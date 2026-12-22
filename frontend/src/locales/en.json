@@ -9886,6 +9886,7 @@
     "sendTitle": "Send notification (WhatsApp, SMS fallback)",
     "confirmResend": "Send this notification again?",
     "failed": "Send failed",
+    "outcomeUnknown": "Sending was interrupted. The message may have arrived.",
     "skipped": {
       "defaultOff": "Not sent: off by default",
       "userOff": "Not sent: switched off for this record",
