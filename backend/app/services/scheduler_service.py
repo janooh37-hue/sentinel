@@ -103,6 +103,10 @@ _VEHICLE_REMINDER_JOB_ID = "vehicle_reminders"
 _WORKFORCE_OCCURRENCE_INTERVAL_MINUTES = 15
 _WORKFORCE_QUEUE_DRAIN_INTERVAL_MINUTES = 1
 _ATTENDANCE_FAILURE_ESCALATION = 3
+# Keep individual page commits, but don't wait a whole poll interval per
+# backlog page. The time budget limits starting more reads, not in-flight I/O.
+_MAX_LIVE_PUNCH_PAGES = 8
+_ATTENDANCE_CATCHUP_SECONDS = 30
 _WORKFORCE_OCCURRENCE_HISTORY = timedelta(days=7)
 _WORKFORCE_OCCURRENCE_LOOK_AHEAD = timedelta(days=28)
 
@@ -516,8 +520,8 @@ def _sync_attendance_stream(
     now: datetime,
     backfill_start: datetime,
     stale_after_minutes: int,
-) -> int | None:
-    """Import one page and commit only a complete page or a recorded failure."""
+) -> tuple[int | None, bool]:
+    """Commit one page or recorded failure; signal outstanding live punch work."""
     started = monotonic()
     failure: (
         attendance_sync_service.ProviderSyncFailedError
@@ -530,22 +534,28 @@ def _sync_attendance_stream(
             key = (provider.code, stream)
             state = session.get(AttendanceSyncState, key)
             previous_failures = state.consecutive_failures if state is not None else 0
+            frozen_until = state.window_until if state is not None else None
             previous_lag = None
             checked_before = state is not None and state.last_attempt_at is not None
             if stream == "punches" and state is not None and state.last_attempt_at is not None:
                 previous_lag = _punch_freshness_lag(state.fresh_through, at=state.last_attempt_at)
             try:
-                imported = (
-                    attendance_sync_service.sync_people(session, provider=provider, now=now)
-                    if stream == "people"
-                    else attendance_sync_service.sync_punches(
+                if stream == "people":
+                    imported = attendance_sync_service.sync_people(
+                        session, provider=provider, now=now
+                    )
+                elif stream == attendance_sync_service.PUNCH_REPLAY_STREAM:
+                    imported = attendance_sync_service.reconcile_punches(
+                        session, provider=provider, now=now, backfill_start=backfill_start
+                    )
+                else:
+                    imported = attendance_sync_service.sync_punches(
                         session,
                         provider=provider,
                         now=now,
                         backfill_start=backfill_start,
                         stale_after_minutes=stale_after_minutes,
                     )
-                )
             except (
                 attendance_sync_service.ProviderSyncFailedError,
                 attendance_sync_service.ProviderContractDriftError,
@@ -559,6 +569,7 @@ def _sync_attendance_stream(
             state = session.get(AttendanceSyncState, key)
             failures = state.consecutive_failures if state is not None else 0
             freshness = state.fresh_through if state is not None else None
+            unfinished = state is not None and state.window_until is not None
             phase = "commit"
             session.commit()
     except Exception:
@@ -570,7 +581,7 @@ def _sync_attendance_stream(
             phase,
             int((monotonic() - started) * 1000),
         )
-        return None
+        return None, False
 
     elapsed_ms = int((monotonic() - started) * 1000)
     if failure is not None:
@@ -593,18 +604,28 @@ def _sync_attendance_stream(
             previous_failures,
             elapsed_ms,
         )
-    if stream == "punches":
-        _report_punch_freshness(
-            previous_lag=previous_lag,
-            checked_before=checked_before,
-            lag=_punch_freshness_lag(freshness, at=now),
-            stale_after_minutes=stale_after_minutes,
-        )
-    return imported
+    if stream != "punches":
+        return imported, False
+
+    lag = _punch_freshness_lag(freshness, at=now)
+    _report_punch_freshness(
+        previous_lag=previous_lag,
+        checked_before=checked_before,
+        lag=lag,
+        stale_after_minutes=stale_after_minutes,
+    )
+    # A resumed page can finish a pre-outage window. Open today's window
+    # immediately, even if the old checkpoint is just inside the stale limit.
+    more = (
+        unfinished
+        or (lag is not None and lag > stale_after_minutes * 60)
+        or (frozen_until is not None and frozen_until.replace(tzinfo=UTC) < now)
+    )
+    return imported, imported is not None and more
 
 
 def _run_workforce_attendance_sync() -> bool:
-    """Run at most one people and punch page; report incomplete passes to APScheduler."""
+    """Prioritize live attendance; replay at most one historical page when caught up."""
     if not _attendance_sync_lock.acquire(blocking=False):
         log.info("scheduler: workforce attendance sync skipped (already running)")
         return True
@@ -621,27 +642,51 @@ def _run_workforce_attendance_sync() -> bool:
             return False
         now = datetime.now(UTC)
         try:
-            people = _sync_attendance_stream(
+            people, _ = _sync_attendance_stream(
                 provider,
                 stream="people",
                 now=now,
                 backfill_start=configuration.initial_backfill_start_at,
                 stale_after_minutes=configuration.stale_after_minutes,
             )
-            punches = _sync_attendance_stream(
-                provider,
-                stream="punches",
-                now=now,
-                backfill_start=configuration.initial_backfill_start_at,
-                stale_after_minutes=configuration.stale_after_minutes,
-            )
+            live_total = 0
+            replayed: int | None = 0
+            deadline = started + _ATTENDANCE_CATCHUP_SECONDS
+            for _ in range(_MAX_LIVE_PUNCH_PAGES):
+                count, more = _sync_attendance_stream(
+                    provider,
+                    stream="punches",
+                    now=now,
+                    backfill_start=configuration.initial_backfill_start_at,
+                    stale_after_minutes=configuration.stale_after_minutes,
+                )
+                if count is None:
+                    break
+                live_total += count
+                if not more or monotonic() >= deadline:
+                    break
+            punches = live_total if count is not None else None
+            if punches is not None and people is not None and not more and monotonic() < deadline:
+                floor = max(
+                    configuration.initial_backfill_start_at,
+                    now - timedelta(days=configuration.punch_retention_days),
+                )
+                if floor < now - attendance_sync_service.MAX_PUNCH_WINDOW:
+                    replayed, _ = _sync_attendance_stream(
+                        provider,
+                        stream=attendance_sync_service.PUNCH_REPLAY_STREAM,
+                        now=now,
+                        backfill_start=floor,
+                        stale_after_minutes=configuration.stale_after_minutes,
+                    )
         finally:
             provider.close()
         if people is not None or punches is not None:
             log.info(
-                "scheduler: workforce attendance sync people=%s punches=%s elapsed_ms=%d",
+                "scheduler: workforce attendance sync people=%s punches=%s replayed=%s elapsed_ms=%d",
                 people,
                 punches,
+                replayed,
                 int((monotonic() - started) * 1000),
             )
     except Exception:
@@ -651,7 +696,7 @@ def _run_workforce_attendance_sync() -> bool:
         )
         return False
     else:
-        return people is not None and punches is not None
+        return people is not None and punches is not None and replayed is not None
     finally:
         _attendance_sync_lock.release()
 

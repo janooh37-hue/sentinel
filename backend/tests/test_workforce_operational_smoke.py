@@ -347,6 +347,51 @@ def test_late_directionless_upload_rechecks_already_settled_absence(seeded, db_s
     ).all() == ["absent", "completed"]
 
 
+def test_historical_replay_repairs_old_absence_without_moving_live_coverage(seeded, db_session):
+    floor = SHIFT_START - timedelta(hours=2)
+    first = SHIFT_END + timedelta(hours=3)
+    _import(db_session, people=[person("bio-smoke-1")], now=first, window_since=floor)
+    _map_identity(db_session, seeded["employee"].id, actor=seeded["actor"])
+    attendance_queue_service.drain_evaluation_queue(db_session, now=first)
+    source = DeterministicAttendanceProvider()
+    now = first + timedelta(days=17)
+    for day in (7, 14, 17):
+        attendance_sync_service.sync_punches(
+            db_session, provider=source, now=first + timedelta(days=day), backfill_start=floor
+        )
+    db_session.commit()
+    assert db_session.scalars(select(AttendanceEvaluation.presence_state)).all() == ["absent"]
+
+    source.punches = [
+        punch("start", external_person_id="bio-smoke-1", occurred_at=SHIFT_START),
+        punch("end", external_person_id="bio-smoke-1", occurred_at=SHIFT_END),
+    ]
+    for expected in (0, 2):
+        assert (
+            attendance_sync_service.reconcile_punches(
+                db_session, provider=source, now=now, backfill_start=floor
+            )
+            == expected
+        )
+        db_session.commit()
+    assert attendance_queue_service.drain_evaluation_queue(db_session, now=now).failed == 0
+    db_session.commit()
+    assert db_session.scalars(
+        select(AttendanceEvaluation.presence_state).order_by(AttendanceEvaluation.revision)
+    ).all() == ["absent", "completed"]
+    live = db_session.get(AttendanceSyncState, ("biotime", "punches"))
+    assert live.fresh_through == live.last_success_at == now
+    assert live.last_event_at is None and live.cursor is None
+    assert set(workforce_read_service.integration_status(db_session)["streams"]) == {
+        "people",
+        "punches",
+    }
+    assert set(workforce_dashboard_service._stream_health(db_session, now=now)) == {
+        "people",
+        "punches",
+    }
+
+
 def test_offline_terminal_retracts_false_absence_and_recovers_buffered_scans(seeded, db_session):
     """Replay the production failure, including the already advanced legacy checkpoint."""
     contact = SHIFT_START - timedelta(minutes=5)

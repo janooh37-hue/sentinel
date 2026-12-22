@@ -23,6 +23,7 @@ from app.services.attendance_sync_service import (
     MAX_PUNCH_WINDOW,
     ProviderContractDriftError,
     ProviderSyncFailedError,
+    reconcile_punches,
     sync_people,
     sync_punches,
 )
@@ -259,6 +260,92 @@ def test_late_device_upload_behind_newer_punch_is_reconciled_once(db_session):
         "delayed",
     }
     assert _as_utc(_state(db_session, "punches").last_event_at) == recent.occurred_at
+
+
+def test_buffered_batch_behind_a_newer_scan_arrives_on_the_next_poll(db_session):
+    from tests.fakes.attendance_provider import DeterministicAttendanceProvider
+
+    first = NOW - timedelta(minutes=10)
+    start = NOW - timedelta(hours=3)
+    recent = _punch(event_id="recent", occurred_at=first - timedelta(seconds=5))
+    source = DeterministicAttendanceProvider(coverage=first, punches=[recent])
+    assert sync_punches(db_session, provider=source, now=first, backfill_start=start) == 1
+    db_session.commit()
+
+    source.coverage = NOW
+    source.punches = [
+        recent,
+        *(
+            replace(
+                _punch(
+                    event_id=f"late-{i}",
+                    external_person_id=f"clock-{i % 20}",
+                    occurred_at=NOW - timedelta(minutes=57 - i * 2),
+                ),
+                source_updated_at=NOW - timedelta(minutes=5),
+            )
+            for i in range(21)
+        ),
+    ]
+    assert sync_punches(db_session, provider=source, now=NOW, backfill_start=start) == 21
+    db_session.commit()
+    source.coverage = NOW + timedelta(minutes=10)
+    assert sync_punches(db_session, provider=source, now=source.coverage, backfill_start=start) == 0
+    assert db_session.scalar(select(func.count()).select_from(AttendancePunch)) == 22
+    assert _as_utc(_state(db_session, "punches").last_event_at) == recent.occurred_at
+
+
+def test_historical_drift_rolls_back_only_the_failed_page_and_resumes_it(db_session):
+    from tests.fakes.attendance_provider import DeterministicAttendanceProvider
+
+    floor = NOW - timedelta(days=11)
+    original = _punch(event_id="original", occurred_at=floor + timedelta(days=1))
+    source = DeterministicAttendanceProvider(punches=[original])
+    assert sync_punches(db_session, provider=source, now=NOW, backfill_start=floor) == 1
+    assert sync_punches(db_session, provider=source, now=NOW, backfill_start=floor) == 0
+    db_session.commit()
+
+    a = _punch(event_id="a", occurred_at=floor + timedelta(hours=1))
+    b = _punch(event_id="b", occurred_at=floor + timedelta(hours=2))
+    c = _punch(event_id="c", occurred_at=floor + timedelta(hours=3))
+    source.punches = [a, b, c, replace(original, device_name="drift")]
+    source.page_size = 2
+    assert reconcile_punches(db_session, provider=source, now=NOW, backfill_start=floor) == 2
+    db_session.commit()
+    with pytest.raises(ProviderContractDriftError) as failure:
+        reconcile_punches(db_session, provider=source, now=NOW, backfill_start=floor)
+    assert failure.value.state_recorded
+    db_session.commit()
+    failed = source.punch_calls[-1]
+    assert set(db_session.scalars(select(AttendancePunch.external_event_id))) == {
+        "original",
+        "a",
+        "b",
+    }
+    live = _state(db_session, "punches")
+    assert live.last_error_code is None and _as_utc(live.fresh_through) == NOW
+
+    source.punches = [a, b, c, original]
+    later = NOW + timedelta(minutes=10)
+    assert reconcile_punches(db_session, provider=source, now=later, backfill_start=floor) == 1
+    db_session.commit()
+    assert source.punch_calls[-1] == failed
+    assert set(db_session.scalars(select(AttendancePunch.external_event_id))) == {
+        "original",
+        "a",
+        "b",
+        "c",
+    }
+    calls = len(source.punch_calls)
+    assert reconcile_punches(db_session, provider=source, now=later, backfill_start=floor) == 0
+    assert len(source.punch_calls) == calls
+    assert (
+        reconcile_punches(
+            db_session, provider=source, now=later + timedelta(days=8), backfill_start=floor
+        )
+        == 0
+    )
+    assert source.punch_calls[-1] == (None, floor, NOW - MAX_PUNCH_WINDOW)
 
 
 def test_a_stream_fresh_through_now_asks_the_provider_for_nothing(db_session):
