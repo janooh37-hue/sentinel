@@ -485,7 +485,7 @@ function AccessRequestsSection(): React.JSX.Element {
 }
 
 // ---------------------------------------------------------------------------
-// System — diagnostic info + update check
+// System — diagnostic info
 // ---------------------------------------------------------------------------
 
 function SystemSection(): React.JSX.Element {
@@ -496,36 +496,6 @@ function SystemSection(): React.JSX.Element {
     queryKey: ['system-info'],
     queryFn: () => api.getSystemInfo(),
   })
-
-  const [updateResult, setUpdateResult] = useState<{
-    message: string
-    ok: boolean
-  } | null>(null)
-  const [checking, setChecking] = useState(false)
-
-  const handleCheckUpdates = async (): Promise<void> => {
-    setChecking(true)
-    try {
-      const res = await api.checkForUpdates()
-      if (res.error) {
-        setUpdateResult({ message: res.error, ok: false })
-      } else if (res.update_available && res.latest) {
-        setUpdateResult({
-          message: t('settings.system.updateAvailable', { version: res.latest }),
-          ok: false,
-        })
-      } else {
-        setUpdateResult({
-          message: t('settings.system.upToDate'),
-          ok: true,
-        })
-      }
-    } catch {
-      setUpdateResult({ message: t('settings.system.checkFailed'), ok: false })
-    } finally {
-      setChecking(false)
-    }
-  }
 
   function formatUptime(seconds: number): string {
     const h = Math.floor(seconds / 3600)
@@ -580,24 +550,8 @@ function SystemSection(): React.JSX.Element {
         </div>
       )}
 
-      <div className="mt-5 flex flex-wrap items-center gap-2.5">
-        <OutlineButton onClick={() => void handleCheckUpdates()} disabled={checking}>
-          {checking
-            ? t('settings.system.checking')
-            : t('settings.system.checkUpdates')}
-        </OutlineButton>
-        {updateResult && (
-          <span
-            className={
-              updateResult.ok
-                ? 'text-[0.82em] text-success'
-                : 'text-[0.82em] text-accent'
-            }
-          >
-            {updateResult.message}
-          </span>
-        )}
-        <CapabilityGate cap="system.admin">
+      <CapabilityGate cap="system.admin">
+        <div className="mt-5">
           <OutlineButton
             onClick={() => {
               try {
@@ -613,8 +567,8 @@ function SystemSection(): React.JSX.Element {
           {showMigration && (
             <MigrationWizard detectedDir={null} onClose={() => setShowMigration(false)} />
           )}
-        </CapabilityGate>
-      </div>
+        </div>
+      </CapabilityGate>
     </SectionCard>
   )
 }
@@ -889,7 +843,7 @@ export function SettingsPage(): React.JSX.Element {
       title: t('settings.system.title'),
       description: t('settings.system.description'),
       controls: [
-        t('settings.system.checkUpdates'), t('settings.system.version'), t('settings.system.database'),
+        t('settings.system.version'), t('settings.system.database'),
         t('settings.system.logFile'), t('settings.system.dataDir'), t('settings.system.uptime'),
         ...(has('system.admin') ? [t('migration.buttons.runMigration')] : []),
       ],
