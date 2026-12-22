@@ -616,7 +616,7 @@ function AttendanceTabContent({
             </div>
 
             <div
-              className="grid grid-cols-2 gap-2 px-2 py-2 @min-[22rem]:grid-cols-3 @min-[30rem]:grid-cols-4 @min-[40rem]:grid-cols-7 @min-[40rem]:gap-1.5 @min-[40rem]:px-3"
+              className="grid auto-rows-fr grid-cols-2 gap-2 px-2 py-2 @min-[22rem]:grid-cols-3 @min-[30rem]:grid-cols-4 @min-[40rem]:grid-cols-7 @min-[40rem]:gap-1.5 @min-[40rem]:px-3"
               data-testid="attendance-month-grid"
             >
               {Array.from({ length: firstWeekday }, (_, index) => (
