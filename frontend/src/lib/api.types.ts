@@ -17395,6 +17395,10 @@ export interface components {
             to_date: string;
             /** Days */
             days: components["schemas"]["EmployeeAttendanceDayRead"][];
+            /** Calendar Leaves */
+            calendar_leaves?: {
+                [key: string]: string[];
+            };
             /** Habits */
             habits?: components["schemas"]["EmployeeAttendanceHabitRead"][];
             /** Office Holidays */

@@ -43,7 +43,7 @@ if ($Uninstall) {
 if (-not (Test-Path $venvPy)) { throw "venv Python not found at $venvPy." }
 if (-not (Test-Path $serve))  { throw "serve.py not found at $serve." }
 if (-not (Test-Path (Join-Path $root 'backend\app\static'))) {
-    Write-Warning 'backend\app\static is missing -- run scripts\build.ps1 -SkipPyInstaller first.'
+    Write-Warning 'backend\app\static is missing -- run scripts\build.ps1 first.'
 }
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 

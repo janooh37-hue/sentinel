@@ -463,7 +463,8 @@ describe('AttendanceTab', () => {
     const cells = await screen.findAllByTestId('attendance-month-cell')
     expect(cells[18]).toHaveAccessibleName(/In 21:45.*Out 02:15.*Total 04:30.*In 01:45.*Out 03:45.*Total 02:00/)
     expect(within(cells[18]).getByText('06:00')).toBeInTheDocument()
-    expect(cells[18]).not.toHaveTextContent(/04:30|02:00/)
+    expect(within(cells[18]).getByText('Night').parentElement).toHaveTextContent('04:30')
+    expect(within(cells[18]).getByText('Morning').parentElement).toHaveTextContent('02:00')
     expect(screen.getByText('Monthly total').nextElementSibling).toHaveTextContent('07:15')
     await userEvent.click(cells[18])
     const details = screen.getAllByTestId('attendance-day-timeline')
@@ -472,6 +473,217 @@ describe('AttendanceTab', () => {
     expect(screen.getByText('Daily total').nextElementSibling).toHaveTextContent('06:00')
     await userEvent.click(cells[19])
     expect(screen.getByText('Daily total').nextElementSibling).toHaveTextContent('01:45')
+  })
+
+  it.each(['en', 'ar'])('links the following morning’s checkout to the night shift without adding hours (%s)', async (lang) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage(lang)
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      day({ shift_code: 'night', first_in_at: '2026-08-19T17:00:00', final_out_at: '2026-08-20T01:14:09' }),
+    ] })
+    const out = '2026-08-20T05:14:09+04:00'
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-20', first_seen_at: out, last_seen_at: out, punch_count: 1,
+      punches: [{ occurred_at: out, direction: 'unknown' }],
+    }] })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    expect(cells[18]).toHaveTextContent('08:14')
+    expect(cells[19]).toHaveAttribute('data-outcome', 'verified')
+    expect(cells[19]).toHaveTextContent(i18n.t('attendance.state.verified'))
+    expect(screen.getByTestId('attendance-kpi-shifts-worked')).toHaveTextContent('1')
+    expect(cells[19]).toHaveTextContent(i18n.t('attendance.shift.night'))
+    expect(cells[19]).toHaveAccessibleName(/05:14.*19/)
+    await userEvent.click(cells[19])
+    const log = await screen.findByTestId('attendance-device-day')
+    expect(log).toHaveTextContent('05:14:09')
+    expect(log).toHaveTextContent(i18n.t('attendance.shift.night'))
+    expect(screen.queryByText(i18n.t('attendance.tab.seenOnly'))).not.toBeInTheDocument()
+    expect(screen.getByText(i18n.t('attendance.hours.day')).nextElementSibling).toHaveTextContent('—')
+    expect(screen.getByText(i18n.t('attendance.hours.month')).nextElementSibling).toHaveTextContent('08:14')
+  })
+
+  it.each(['en', 'ar'])('shows three green dates, with sick leave starting on the checkout date (%s)', async (lang) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage(lang)
+    getEmployeeAttendance.mockResolvedValue({
+      calendar_leaves: { '2026-08-20': ['Sick Leave'] },
+      days: [
+        day({ operational_date: '2026-08-18', shift_code: 'noon', first_in_at: '2026-08-18T09:00:00Z', final_out_at: '2026-08-18T17:00:00Z' }),
+        day({ final_out_at: '2026-08-19T09:06:00Z' }),
+        day({ case_id: 102, shift_code: 'night', first_in_at: '2026-08-19T17:00:00Z', final_out_at: '2026-08-20T01:14:09Z' }),
+      ],
+    })
+    const out = '2026-08-20T01:14:09Z'
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-20', first_seen_at: out, last_seen_at: out, punch_count: 1,
+      punches: [{ occurred_at: out, direction: 'out' }],
+    }] })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    for (const cell of cells.slice(17, 20)) expect(cell).toHaveAttribute('data-outcome', 'verified')
+    expect(cells[19]).toHaveTextContent(i18n.t('leaves.type.Sick Leave'))
+    expect(cells[19]).toHaveTextContent('05:14')
+    expect(screen.getByTestId('attendance-kpi-shifts-worked')).toHaveTextContent('3')
+    expect(screen.getByText(i18n.t('attendance.hours.month')).nextElementSibling).toHaveTextContent('24:28')
+  })
+
+  it.each([false, true])('keeps an excused duty visible once beside a verified checkout (register: %s)', async (registered) => {
+    const out = '2026-08-20T01:14:09Z'
+    getEmployeeAttendance.mockResolvedValue({
+      calendar_leaves: registered ? { '2026-08-20': ['Others'] } : {},
+      days: [
+        day({ shift_code: 'night', first_in_at: '2026-08-19T17:00:00Z', final_out_at: out }),
+        day({ operational_date: '2026-08-20', case_id: 102, presence_state: 'excused_leave',
+          leave_label: registered ? 'Others' : null, punch_count: 0, punches: [] }),
+      ],
+    })
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-20', first_seen_at: out, last_seen_at: out, punch_count: 1,
+      punches: [{ occurred_at: out, direction: 'out' }],
+    }] })
+    renderTab()
+    const cell = (await screen.findAllByTestId('attendance-month-cell'))[19]
+    expect(cell).toHaveAttribute('data-outcome', 'verified')
+    expect(within(cell).getByText(i18n.t(registered ? 'attendance.state.leaveOther' : 'attendance.state.leave'))).toBeVisible()
+    expect(within(cell).queryByText(i18n.t('leaves.type.Others'))).not.toBeInTheDocument()
+  })
+  it('previews both shifts without changing the selected day, and dismisses on Escape', async () => {
+    const user = userEvent.setup()
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      day({ operational_date: '2026-08-18', case_id: 100, shift_code: 'noon' }),
+      day({ final_out_at: '2026-08-19T09:06:00Z' }),
+      day({ case_id: 102, shift_code: 'night', scheduled_start_at: '2026-08-19T17:00:00Z',
+        scheduled_end_at: '2026-08-20T01:00:00Z', first_in_at: '2026-08-19T17:02:00Z', final_out_at: '2026-08-20T01:14:09Z' }),
+    ] })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    await user.click(cells[17])
+    await user.hover(cells[18])
+    const preview = await screen.findByRole('tooltip')
+    expect(preview).toHaveTextContent('Morning')
+    expect(preview).toHaveTextContent('Night')
+    expect(preview).toHaveTextContent('21:00 – 05:00')
+    expect(preview).toHaveTextContent('21:02')
+    expect(preview).toHaveTextContent('05:14')
+    expect(preview).toHaveTextContent('16:26')
+    expect(cells[17]).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('attendance-day-timeline')).toHaveTextContent('Noon')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    await user.click(cells[18])
+    expect(screen.getAllByTestId('attendance-day-timeline')).toHaveLength(2)
+  })
+
+  it('shows all leave dates in an otherwise empty month, including overlapping leave', async () => {
+    getEmployeeAttendance.mockResolvedValue({ days: [], calendar_leaves: {
+      '2026-08-04': ['Annual Leave'], '2026-08-05': ['Annual', 'Sick Leave'],
+      '2026-08-06': ['National Service'], '2026-08-07': ['National Service'],
+      '2026-08-08': ['Others'],
+    } })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    expect(cells[3]).toHaveTextContent('Annual Leave')
+    expect(cells[7]).toHaveTextContent(i18n.t('attendance.state.leaveOther'))
+    expect(cells[4]).toHaveAccessibleName(/Sick Leave/)
+    expect(cells[4]).toHaveTextContent('Annual Leave')
+    for (const cell of cells.slice(5, 7)) {
+      expect(cell).toHaveTextContent('National Service')
+      expect(cell).toHaveAttribute('data-outcome', 'national_service')
+    }
+    await userEvent.click(cells[4])
+    expect(screen.getByText('Annual Leave · Sick Leave')).toBeVisible()
+    expect(screen.queryByTestId('attendance-day-timeline')).not.toBeInTheDocument()
+    expect(screen.getByTestId('attendance-kpi-absent')).toHaveTextContent('0')
+  })
+
+  it('keeps scans alongside sick leave without inventing a shift, and actual hours on a worked leave', async () => {
+    getEmployeeAttendance.mockResolvedValue({
+      days: [day({ reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'Sick Leave', final_out_at: '2026-08-19T09:06:00Z' })],
+      calendar_leaves: { '2026-08-18': ['Sick Leave'], '2026-08-19': ['Sick Leave'] },
+    })
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [
+      { ...sighting('2026-08-18'), punches: [{ occurred_at: '2026-08-18T00:52:00Z', direction: 'unknown' },
+        { occurred_at: '2026-08-18T09:06:00Z', direction: 'unknown' }] },
+      sighting('2026-08-19'),
+    ] })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    expect(cells[17]).toHaveAttribute('data-outcome', 'leave')
+    expect(cells[17]).toHaveAccessibleName(/Punches: 2.*04:52/)
+    expect(cells[17]).toHaveTextContent('04:52')
+    expect(cells[17]).toHaveTextContent('Sick Leave')
+    await userEvent.click(cells[17])
+    expect(screen.getByTestId('attendance-device-day')).toHaveTextContent('04:52:00')
+    expect(cells[18]).toHaveTextContent('Sick Leave')
+    expect(cells[18]).toHaveTextContent('08:14')
+    expect(cells[18]).toHaveAttribute('data-outcome', 'verified')
+    expect(screen.getByTestId('attendance-kpi-shifts-worked')).toHaveTextContent('1')
+  })
+
+  it('does not clear a missed morning duty with yesterday’s checkout', async () => {
+    const out = '2026-08-20T01:14:09Z'
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      day({ shift_code: 'night', first_in_at: '2026-08-19T17:00:00Z', final_out_at: out }),
+      day({ operational_date: '2026-08-20', case_id: 102, presence_state: 'absent', corrected: true, punch_count: 0, punches: [] }),
+    ] })
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-20', first_seen_at: out, last_seen_at: out, punch_count: 1,
+    }] })
+    renderTab()
+    const cell = (await screen.findAllByTestId('attendance-month-cell'))[19]
+    expect(cell).toHaveAttribute('data-outcome', 'absent')
+    expect(cell).toHaveTextContent('05:14')
+    expect(cell).toHaveTextContent('Night')
+    expect(screen.getByTestId('attendance-kpi-absent')).toHaveTextContent('1')
+  })
+
+  it('does not show calendar leave without leave access', async () => {
+    hasCapability.mockImplementation((cap) => cap !== 'leaves.view')
+    getEmployeeAttendance.mockResolvedValue({ days: [day()], calendar_leaves: { '2026-08-18': ['Sick Leave'] } })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    expect(cells[17]).toHaveAttribute('data-outcome', 'off')
+    expect(cells[17]).not.toHaveAccessibleName(/Sick Leave/)
+  })
+
+  it('checks the prior month for a checkout on the first without importing its totals or verdicts', async () => {
+    getEmployeeAttendance.mockImplementation(async (_, { from_date }) => ({
+      days: from_date === '2026-07-31' ? [day({
+        operational_date: '2026-07-31', shift_code: 'night',
+        first_in_at: '2026-07-31T17:00:00Z', final_out_at: '2026-08-01T01:00:00Z',
+      })] : [],
+    }))
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-01', first_seen_at: '2026-08-01T01:00:00Z',
+      last_seen_at: '2026-08-01T01:00:00Z', punch_count: 1,
+    }] })
+    renderTab()
+    const first = await screen.findByRole('button', { name: /2026-08-01.*Present.*05:00.*Night.*Jul/ })
+    expect(first).toBeEnabled()
+    expect(screen.getByText('Monthly total').nextElementSibling).toHaveTextContent('—')
+    expect(screen.getByTestId('attendance-kpi-shifts-worked')).toHaveTextContent('0')
+  })
+
+  it.each([
+    ['a scan a second later', '2026-08-20T01:00:01Z', ['2026-08-20T01:00:00Z']],
+    ['a cleared checkout', null, ['2026-08-20T01:00:00Z']],
+    ['an extra punch', '2026-08-20T01:00:00Z', ['2026-08-20T01:00:00Z', '2026-08-20T08:00:00Z']],
+  ] as const)('keeps device evidence visible for %s', async (_, out, scans) => {
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      day({ shift_code: 'night', first_in_at: '2026-08-19T17:00:00Z', final_out_at: out, corrected: out === null }),
+    ] })
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-20', first_seen_at: scans[0], last_seen_at: scans.at(-1), punch_count: scans.length,
+      punches: scans.map((occurred_at) => ({ occurred_at, direction: 'unknown' })),
+    }] })
+    renderTab()
+    const cell = (await screen.findAllByTestId('attendance-month-cell'))[19]
+    expect(cell).toHaveAttribute('data-outcome', scans.length > 1 ? 'verified' : 'seen')
+    await userEvent.click(cell)
+    expect(screen.getByRole('list', { name: 'Device punches' }).children).toHaveLength(scans.length)
+    if (scans.length > 1) expect(cell).toHaveTextContent('Night')
+    else expect(cell).toHaveTextContent('Not rostered')
   })
 
   it('updates an overdue month-end duty until the delayed checkout arrives', async () => {
@@ -539,8 +751,9 @@ describe('AttendanceTab', () => {
     renderTab()
     const cells = await screen.findAllByTestId('attendance-month-cell')
     expect(cells[18]).toHaveAccessibleName(/Total 01:45.*In 06:59.*Out —.*Total 00:02.*Live/)
-    expect(within(cells[18]).getByText('01:45')).toBeInTheDocument()
-    expect(cells[18]).not.toHaveTextContent('00:02')
+    expect(within(cells[18]).getByText('Total').closest('span')).toHaveTextContent('01:45')
+    expect(within(cells[18]).getByText('Noon').parentElement).toHaveTextContent(/Live.*00:02/)
+    expect(within(cells[18]).getByText('Night').parentElement).toHaveTextContent('No punch recorded')
     expect(cells[18]).toHaveAttribute('data-outcome', 'verified')
     await userEvent.click(cells[18])
     const active = within(screen.getAllByTestId('attendance-day-timeline')[1])
