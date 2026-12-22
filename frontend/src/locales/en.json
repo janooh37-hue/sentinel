@@ -7669,7 +7669,8 @@
       "empty": "No messages sent yet.",
       "failed": "Failed",
       "delivered": "Delivered",
-      "pending": "Sent · awaiting confirmation",
+      "sending": "Sending…",
+      "sent": "Sent",
       "recheck": "Re-check",
       "rechecking": "Checking…"
     },

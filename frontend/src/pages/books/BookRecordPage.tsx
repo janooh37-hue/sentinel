@@ -103,6 +103,7 @@ import { RecordHeader } from './record/RecordHeader'
 import { RecordDesk } from './record/RecordDesk'
 import { DecisionReasonForm } from './DecisionReasonForm'
 import { RecordDock } from './record/RecordDock'
+import { sendingPoll } from '@/lib/smsDelivery'
 import { RecordPhoneProgress, RecordRail, type Station } from './record/RecordRail'
 import type { MarkInput, RecordActions, RecordCaps, RecordView } from './record/recordActions'
 import { recordNextStep } from './recordNextStep'
@@ -398,6 +399,8 @@ function BookRecordPageBody(): React.JSX.Element {
     queryKey: ['books', 'detail', bookId, effectiveVersionId ?? null],
     queryFn: () => api.getBook(bookId, effectiveVersionId),
     enabled: Number.isFinite(bookId),
+    // The employee's message goes out just after signing; show when it has.
+    refetchInterval: (query) => sendingPoll(query.state.data?.sms),
   })
   const canDerive = !isScopedRole && book?.access_scope === 'full' && has('books.create') && has('books.view')
   const canEdit = has('books.edit') && !!book?.can_write

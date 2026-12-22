@@ -49,7 +49,7 @@ export function MessagesTab({ messages, onRecheck }: Props): React.JSX.Element {
       await refreshNotifyDelivery(smsId)
       await onRecheck?.(smsId)
     } catch {
-      // Silently ignore — badge stays pending.
+      // Silently ignore — the badge stays as it was.
     } finally {
       setRecheckingId(null)
     }
@@ -66,7 +66,7 @@ export function MessagesTab({ messages, onRecheck }: Props): React.JSX.Element {
               <DeliveryBadge message={m} className="px-2" />
               <span className="font-mono text-muted-foreground">{m.phone}</span>
               <span className="ms-auto font-mono text-muted-foreground">{fmt.format(new Date(m.created_at))}</span>
-              {tone === 'pending' && canRecheck && (
+              {(tone === 'sending' || tone === 'sent') && canRecheck && (
                 <button
                   type="button"
                   aria-label={`${t('employee.messages.recheck')} ${m.phone}`}

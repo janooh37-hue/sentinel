@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils'
 const TONES = {
   delivered: { cls: 'bg-success-soft text-success', Icon: Check },
   failed: { cls: 'bg-destructive/10 text-destructive', Icon: AlertTriangle },
-  pending: { cls: 'bg-warning/10 text-warning', Icon: Clock },
+  sending: { cls: 'bg-warning/10 text-warning', Icon: Clock },
+  sent: { cls: 'bg-success-soft text-success', Icon: Check },
   // Not attempted by choice: neutral, never styled as an error.
   skipped: { cls: 'border border-hairline text-muted-foreground', Icon: MinusCircle },
 } as const
