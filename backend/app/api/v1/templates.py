@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.services import _pdf_executor
 from app.services.template_service import (
     TemplateDetailResponse,
     TemplateListResponse,
@@ -29,4 +30,5 @@ def get_templates() -> TemplateListResponse:
 @router.get("/{template_id}/fields", response_model=TemplateDetailResponse)
 def get_template_detail(template_id: str) -> TemplateDetailResponse:
     # FastAPI URL-decodes path params automatically; spaces arrive as spaces.
+    _pdf_executor.prewarm()  # the form is being opened to be filled in and generated
     return get_template_fields(template_id)

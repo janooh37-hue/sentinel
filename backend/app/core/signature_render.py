@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import logging
+from functools import lru_cache
 from typing import Final
 
 from PIL import Image, ImageFilter, ImageOps, ImageStat
@@ -54,9 +55,7 @@ def clamp_boldness(level: int) -> int:
     return max(SIG_BOLDNESS_MIN, min(SIG_BOLDNESS_MAX, int(level)))
 
 
-def prepare_signature(
-    image_bytes: bytes, *, dilate_radius_px: int = DEFAULT_SIG_BOLDNESS
-) -> bytes:
+def prepare_signature(image_bytes: bytes, *, dilate_radius_px: int = DEFAULT_SIG_BOLDNESS) -> bytes:
     """Return thickened PNG bytes; return *image_bytes* unchanged on failure."""
     try:
         return _process(image_bytes, dilate_radius_px=clamp_boldness(dilate_radius_px))
@@ -99,6 +98,7 @@ def _pad_bbox(
     )
 
 
+@lru_cache(maxsize=32)  # the same few signers' images, on every paper
 def _process(image_bytes: bytes, *, dilate_radius_px: int) -> bytes:
     with Image.open(io.BytesIO(image_bytes)) as opened:
         im = opened.convert("RGBA")
@@ -140,9 +140,7 @@ def _process(image_bytes: bytes, *, dilate_radius_px: int) -> bytes:
 
     # Solidify: push mid-coverage edge pixels toward fully opaque so the
     # stroke reads as solid ink, not a faint smear, after compression.
-    coverage = coverage.point(
-        lambda v: round(255 * (v / 255) ** _SOLIDIFY_GAMMA)
-    )
+    coverage = coverage.point(lambda v: round(255 * (v / 255) ** _SOLIDIFY_GAMMA))
 
     ink = _ink_color(rgb, ink_src_coverage)
     out = Image.new("RGBA", coverage.size, (ink[0], ink[1], ink[2], 0))
