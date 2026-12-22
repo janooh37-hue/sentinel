@@ -700,7 +700,7 @@ def toggle_star(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_capability("ledger.edit"))],
 ) -> LedgerEntryRead:
-    """Flip the ★ tag on an entry. Idempotent: a second call removes it."""
+    """Toggle the ★ tag on an entry (not idempotent: repeating flips state)."""
     row = ledger_service.toggle_star(db, entry_id, owner_user_id=current_user.id)
     return LedgerEntryRead.model_validate(row)
 

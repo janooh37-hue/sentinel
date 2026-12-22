@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.api._responses import maybe_base64
 from app.api.deps import require_capability
+from app.api.errors import ValidationFailedError
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.permit import (
@@ -125,15 +126,27 @@ def list_permits_detailed(
         str | None, Query(description="Comma-separated permit ids (order preserved)")
     ] = None,
 ) -> list[PermitRead]:
-    """Full permit records (people + vehicles) for the detailed print. One
-    request for the whole filtered set, or the selected ``ids``."""
-    rows, _ = permit_service.list_permits(
-        db, state=state, zone=zone, company=company, q=q, limit=100_000, offset=0
+    """Print up to 500 matching permits with people and vehicles, in selected ID order."""
+    wanted = None
+    if ids is not None:
+        parts = [part.strip() for part in ids.split(",", LIST_MAX_LIMIT)]
+        if len(parts) > LIST_MAX_LIMIT:
+            raise ValidationFailedError("PERMIT_PRINT_LIMIT", "Select at most 500 permits.")
+        wanted = []
+        for part in parts:
+            if not part.isdecimal() or len(part) > 19 or not 0 < int(part) < 2**63:
+                raise ValidationFailedError("PERMIT_BAD_IDS", "Expected positive permit IDs.")
+            wanted.append(int(part))
+    rows, total = permit_service.list_permits(
+        db, state=state, zone=zone, company=company, q=q, ids=wanted, limit=LIST_MAX_LIMIT
     )
-    if ids:
-        wanted = [int(x) for x in ids.split(",") if x.strip().isdigit()]
-        order = {pid: i for i, pid in enumerate(wanted)}
-        rows = sorted((r for r in rows if r.id in order), key=lambda r: order[r.id])
+    if total > LIST_MAX_LIMIT:
+        raise ValidationFailedError(
+            "PERMIT_PRINT_LIMIT", "Filter the print to at most 500 permits."
+        )
+    if wanted is not None:
+        by_id = {row.id: row for row in rows}
+        rows = [by_id[pid] for pid in dict.fromkeys(wanted) if pid in by_id]
     return [permit_service.to_read(r, db=db, user=user) for r in rows]
 
 

@@ -6126,7 +6126,7 @@ export interface paths {
         put?: never;
         /**
          * Toggle Star
-         * @description Flip the ★ tag on an entry. Idempotent: a second call removes it.
+         * @description Toggle the ★ tag on an entry (not idempotent: repeating flips state).
          */
         post: operations["toggle_star_api_v1_ledger_entries__entry_id__star_post"];
         delete?: never;
@@ -7377,8 +7377,7 @@ export interface paths {
         };
         /**
          * List Permits Detailed
-         * @description Full permit records (people + vehicles) for the detailed print. One
-         *     request for the whole filtered set, or the selected ``ids``.
+         * @description Print up to 500 matching permits with people and vehicles, in selected ID order.
          */
         get: operations["list_permits_detailed_api_v1_permits_detailed_get"];
         put?: never;

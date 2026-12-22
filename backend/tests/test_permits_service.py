@@ -8,6 +8,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app.api.errors import NotFoundError, ValidationFailedError
+from app.api.v1 import permits
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
 from app.db.models import AuditLog, BookCategory, Permit
 from app.schemas.permit import (
@@ -420,6 +421,61 @@ def test_soft_delete_hides_from_list(db_session):
     assert total == 0
     with pytest.raises(NotFoundError):
         svc.get_permit(db_session, row.id)
+
+
+def test_summary_validity_boundaries_and_people(db_session, count_queries):
+    cutoff = TODAY + timedelta(days=svc.EXPIRING_WITHIN_DAYS)
+    row = _mk(
+        db_session,
+        end_date=cutoff,
+        access_areas={"al_wathba_1": ["green", "red"], "work_residence": True},
+        people=[_person("A"), _person("B"), _person("C")],
+    )
+    svc.remove_person(db_session, row.id, row.people[0].id)
+    _mk(db_session, end_date=TODAY)
+    _mk(db_session, end_date=cutoff + timedelta(days=1))
+    _mk(db_session, start_date=TODAY - timedelta(days=2), end_date=TODAY - timedelta(days=1))
+    _mk(db_session, start_date=TODAY + timedelta(days=1), end_date=cutoff)
+    future = _mk(db_session, start_date=TODAY + timedelta(days=1))
+    svc.revoke_permit(db_session, future.id)
+    svc.soft_delete_permit(db_session, _mk(db_session).id)
+
+    with count_queries() as queries:
+        counts = svc.summary(db_session)
+    assert queries.count <= 2
+    assert counts == {
+        "active": 1,
+        "expiring": 2,
+        "expired": 1,
+        "upcoming": 1,
+        "revoked": 1,
+        "people_active": 4,
+        "people_green": 4,
+        "people_red": 2,
+        "people_work_residence": 2,
+    }
+    assert svc.summary(db_session, zone="red") == {
+        **dict.fromkeys(counts, 0),
+        "expiring": 1,
+        "people_active": 2,
+        "people_green": 2,
+        "people_red": 2,
+        "people_work_residence": 2,
+    }
+
+
+def test_detailed_selection_precedes_limit_and_preserves_order(db_session, admin_user, monkeypatch):
+    first, second, deleted, other = [_mk(db_session).id for _ in range(4)]
+    svc.soft_delete_permit(db_session, deleted)
+    ids = f"{first}, {deleted},{second},{first},999999"
+    rows = permits.list_permits_detailed(db_session, admin_user, ids=ids)
+    assert [row.id for row in rows] == [first, second]
+    monkeypatch.setattr(permits, "LIST_MAX_LIMIT", 2)
+    rows = permits.list_permits_detailed(db_session, admin_user, ids=f"{first},{second}")
+    assert [row.id for row in rows] == [first, second]
+    for invalid in (None, "", "bad", "1,0", str(2**63), f"{first},{second},{other}"):
+        with pytest.raises(ValidationFailedError):
+            permits.list_permits_detailed(db_session, admin_user, ids=invalid)
 
 
 def test_summary_headcount_by_derived_zone_union(db_session):
