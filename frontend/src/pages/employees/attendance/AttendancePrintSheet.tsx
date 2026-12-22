@@ -342,10 +342,13 @@ function RosterRow({ line, row, post, input }: {
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
   const past = state === 'late' ? minutesPastGrace(row, input) : 0
   const early = outAt(row) ? row.early_exit_minutes ?? 0 : 0
-  const leave = state === 'leave' && row.leave_label && !row.corrected && !row.holiday_name
-    ? leaveSubtypeLabel(t, row.leave_label) : null
+  // Generic subtypes need the full verdict: “Other” alone does not say leave.
+  const label = row.leave_label?.trim()
+  const leaveLabel = label === 'Unknown' ? null : label
+  const leave = state === 'leave' && leaveLabel && leaveLabel !== 'Others' && leaveLabel !== 'National Service'
+    && !row.corrected && !row.holiday_name ? leaveSubtypeLabel(t, leaveLabel) : null
   const status = leave ?? attendanceStatusLabel(t, state, {
-    leaveLabel: row.leave_label, reasonCode: row.reason_code, corrected: row.corrected,
+    leaveLabel, reasonCode: row.reason_code, corrected: row.corrected,
     holiday: holidayLabel(t, i18n.language, row.holiday_name),
   })
   return (

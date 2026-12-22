@@ -359,6 +359,20 @@ describe('AttendancePrintSheet', () => {
     },
   )
 
+  it.each(['en', 'ar'])('keeps generic leave types identifiable as leave in %s', async (language) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await act(() => i18n.changeLanguage(language))
+    const excused = { on_leave: true, punch_count: 0, first_punch_at: null, last_punch_at: null }
+    renderSheet({
+      rows: [
+        row({ ...excused, employee_id: 'G9104', leave_label: ' Others ' }),
+        row({ ...excused, employee_id: 'G9105', leave_label: 'Unknown' }),
+      ],
+    })
+    expect(screen.getByText('G9104').closest('tr')).toHaveTextContent(i18n.t('attendance.state.leaveOther'))
+    expect(screen.getByText('G9105').closest('tr')).toHaveTextContent(i18n.t('attendance.state.leave'))
+  })
+
   it(
     'prints completed overnight hours and distinguishes live and unknown totals',
     () => {
