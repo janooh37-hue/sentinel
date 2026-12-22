@@ -621,9 +621,21 @@ def get_employee_attendance(
     )
 
 
+_attendance_provider: AttendanceProvider | None = None
+
+
 def get_attendance_provider() -> AttendanceProvider | None:
-    """An offline provider does not prevent reading verified synced evidence."""
-    return scheduler_service._resolve_verified_attendance_provider()
+    """An offline provider does not prevent reading verified synced evidence.
+
+    One client for the process: it keeps its connection and token, so a page
+    view does not repeat the TLS setup and the login.
+    """
+    global _attendance_provider
+    if _attendance_provider is None:  # never remember a setup that failed
+        _attendance_provider = scheduler_service._resolve_verified_attendance_provider(
+            interactive=True
+        )
+    return _attendance_provider
 
 
 @router.get(

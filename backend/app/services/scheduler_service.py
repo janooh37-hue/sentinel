@@ -172,7 +172,7 @@ def _run_scan_drain() -> None:
 
 
 def _resolve_verified_attendance_provider(
-    *, retry_transient_reads: bool = False
+    *, retry_transient_reads: bool = False, interactive: bool = False
 ) -> BioTimeAttendanceProvider | None:
     """Return the installed BioTime adapter when the environment configures one.
 
@@ -186,7 +186,9 @@ def _resolve_verified_attendance_provider(
 
     try:
         return build_provider_from_settings(
-            get_settings(), retry_transient_reads=retry_transient_reads
+            get_settings(),
+            retry_transient_reads=retry_transient_reads,
+            interactive=interactive,
         )
     except Exception:
         # A malformed URL or timezone must disable sync, never crash the

@@ -216,6 +216,9 @@ def employee_punch_history(
     if provider is None or provider.code != mapping.provider or not code:
         payload["provider_unavailable"] = True
     else:
+        # Nothing below reads the database. Return the pooled connection before
+        # waiting on the network, or a slow provider starves every other page.
+        db.commit()
         cursor: str | None = None
         seen_cursors: set[str | None] = set()
         deadline = monotonic() + _DETAIL_READ_SECONDS

@@ -663,3 +663,59 @@ def test_wire_logs_do_not_reveal_the_provider_or_employee_filter(caplog):
     ):
         assert token not in diagnostics
     assert "unrelated.test" in caplog.text
+
+
+def test_interactive_provider_leaves_an_unreachable_server_alone_for_a_while(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(attendance_biotime_provider, "monotonic", lambda: now)
+    attempts = 0
+    online = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if not online:
+            raise httpx.ConnectTimeout("unreachable", request=request)
+        return _auth_ok(request) or httpx.Response(200, json=_envelope([_person_row()]))
+
+    provider = _provider(handler, failure_cooldown=60)
+    for _ in range(3):
+        with pytest.raises(BioTimeContractError):
+            provider.list_people(cursor=None)
+    assert attempts == 1  # the page answers from synced evidence meanwhile
+
+    online = True
+    now += 61
+    assert len(provider.list_people(cursor=None).items) == 1
+
+
+def test_scheduled_provider_never_skips_a_read_after_a_failure():
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        raise httpx.ConnectTimeout("unreachable", request=request)
+
+    provider = _provider(handler)
+    for _ in range(2):
+        with pytest.raises(BioTimeContractError):
+            provider.list_people(cursor=None)
+    assert attempts == 2
+
+
+def test_one_slow_read_does_not_cut_off_other_readers():
+    slow = True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if auth := _auth_ok(request):
+            return auth
+        if slow:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json=_envelope([_person_row()]))
+
+    provider = _provider(handler, failure_cooldown=60)
+    with pytest.raises(BioTimeContractError):
+        provider.list_people(cursor=None)
+    slow = False
+    assert len(provider.list_people(cursor=None).items) == 1
