@@ -17270,6 +17270,10 @@ export interface components {
             first_in_at?: string | null;
             /** Final Out At */
             final_out_at?: string | null;
+            /** Missing Checkout */
+            missing_checkout?: boolean | null;
+            /** Sick Night Covered */
+            sick_night_covered?: boolean | null;
             /** Early Exit Minutes */
             early_exit_minutes?: number | null;
             /**
@@ -17399,6 +17403,10 @@ export interface components {
             /** Calendar Leaves */
             calendar_leaves?: {
                 [key: string]: string[];
+            };
+            /** Print Permits */
+            print_permits?: {
+                [key: string]: (number | null)[];
             };
             /** Habits */
             habits?: components["schemas"]["EmployeeAttendanceHabitRead"][];
@@ -52793,6 +52801,7 @@ export interface operations {
             query: {
                 from_date: string;
                 to_date: string;
+                include_print_context?: boolean;
             };
             header?: never;
             path: {

@@ -48413,6 +48413,16 @@
             }
           },
           {
+            "name": "include_print_context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Print Context"
+            }
+          },
+          {
             "name": "gssg_session",
             "in": "cookie",
             "required": false,
@@ -71181,6 +71191,28 @@
             ],
             "title": "Final Out At"
           },
+          "missing_checkout": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Checkout"
+          },
+          "sick_night_covered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sick Night Covered"
+          },
           "early_exit_minutes": {
             "anyOf": [
               {
@@ -71449,6 +71481,26 @@
             },
             "type": "object",
             "title": "Calendar Leaves"
+          },
+          "print_permits": {
+            "additionalProperties": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "title": "Print Permits"
           },
           "habits": {
             "items": {

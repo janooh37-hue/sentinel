@@ -1705,7 +1705,7 @@ export const api = {
       payload,
       requireEtag(etag),
     ),
-  getEmployeeAttendance: (employeeId: string, params: EmployeeAttendanceParams) =>
+  getEmployeeAttendance: (employeeId: string, params: EmployeeAttendanceParams & { include_print_context?: boolean }) =>
     request<EmployeeAttendanceRange>(
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance${qs({ ...params })}`,
