@@ -71437,6 +71437,19 @@
             "type": "array",
             "title": "Days"
           },
+          "calendar_leaves": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "title": "Calendar Leaves"
+          },
           "habits": {
             "items": {
               "$ref": "#/components/schemas/EmployeeAttendanceHabitRead"
