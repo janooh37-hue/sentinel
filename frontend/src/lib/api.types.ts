@@ -38,23 +38,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system/update-check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Update Check */
-        get: operations["update_check_api_v1_system_update_check_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/system/admin-key": {
         parameters: {
             query?: never;
@@ -6514,27 +6497,6 @@ export interface paths {
         get: operations["get_me_api_v1_identity_me_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/identity/transfer-admin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Transfer Admin
-         * @description Move the legacy admin slot (``settings.admin_employee_id``) to another
-         *     employee. Admin-only. 404 if the target employee doesn't exist.
-         */
-        post: operations["transfer_admin_api_v1_identity_transfer_admin_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -25446,11 +25408,6 @@ export interface components {
             /** Employee Id */
             employee_id: string;
         };
-        /** TransferAdminRequest */
-        TransferAdminRequest: {
-            /** Employee Id */
-            employee_id: string;
-        };
         /**
          * UncountedRecordOut
          * @description A filed Record that belongs to no Violation month.
@@ -25899,22 +25856,6 @@ export interface components {
             items: components["schemas"]["UnreadRecentItem"][];
             /** Total Unread */
             total_unread: number;
-        };
-        /** UpdateCheckResult */
-        UpdateCheckResult: {
-            /** Current */
-            current: string;
-            /** Latest */
-            latest: string | null;
-            /** Update Available */
-            update_available: boolean;
-            /**
-             * Checked At
-             * Format: date-time
-             */
-            checked_at: string;
-            /** Error */
-            error: string | null;
         };
         /**
          * UserPermissionRead
@@ -28174,37 +28115,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_check_api_v1_system_update_check_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UpdateCheckResult"];
                 };
             };
             /** @description Validation Error */
@@ -42957,39 +42867,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IdentityRead"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    transfer_admin_api_v1_identity_transfer_admin_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TransferAdminRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

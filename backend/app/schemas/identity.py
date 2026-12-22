@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class IdentityRead(BaseModel):
@@ -24,7 +24,3 @@ class IdentityRead(BaseModel):
     role: str = "operator"
     is_admin: bool = False
     is_manager: bool = False
-
-
-class TransferAdminRequest(BaseModel):
-    employee_id: str = Field(min_length=1, max_length=16)

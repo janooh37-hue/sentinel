@@ -2404,13 +2404,13 @@ def remove_reviewer(
 
 
 @router.post("/scan-back", response_model=ScanBackResult)
-async def scan_back_book(
+def scan_back_book(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("books.edit"))],
     file: Annotated[UploadFile, File()],
 ) -> ScanBackResult:
     """Route a General Book signed scan by its Reference barcode."""
-    data = await file.read()
+    data = file.file.read()
     classification = scan_triage_service.classify(data, db=db, employees=[], user=user)
     codes = [code for code in classification.read.codes if code.source == "code39"]
     if not codes:

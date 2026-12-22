@@ -84,6 +84,26 @@ def _awaiting_scan_book(db: Session) -> Book:
     return book
 
 
+def test_attachment_dedup_is_per_owner(db_session: Session) -> None:
+    def enqueue(owner_id: int | None) -> ScanInbox | None:
+        return scan_inbox_service.enqueue_email_attachment(
+            db_session,
+            ledger_entry_id=None,
+            owner_user_id=owner_id,
+            rel_path=f"mail/{owner_id}/form.pdf",
+            filename="form.pdf",
+            data=b"same synthetic attachment",
+            is_inline=False,
+        )
+
+    owners = [_user(db_session).id, _user(db_session, email="other@test.ae").id, None]
+    for owner_id in owners:
+        item = enqueue(owner_id)
+        assert item is not None and item.owner_user_id == owner_id
+        assert enqueue(owner_id) is None
+    assert db_session.query(ScanInbox).count() == 3
+
+
 def test_drain_exact_live_book_preserves_row_and_file_effects(
     db_session: Session,
     isolated_data_dir: Path,
@@ -180,6 +200,23 @@ def test_drain_exact_live_book_preserves_row_and_file_effects(
     assert persisted_book.attachment_paths == [expected_attachment]
     assert (isolated_data_dir / expected_attachment).read_bytes() == fixture_bytes
     assert source.read_bytes() == fixture_bytes
+
+    second = scan_inbox_service.enqueue_email_attachment(
+        db_session,
+        ledger_entry_id=None,
+        owner_user_id=_user(db_session, email="second@test.ae").id,
+        rel_path=source_rel,
+        filename="copy.pdf",
+        data=fixture_bytes,
+        is_inline=False,
+    )
+    assert second is not None
+    db_session.commit()
+    assert scan_inbox_service.drain_pending(db_session) == 1
+    assert second.state == "awaiting_confirmation"
+    assert second.proposed_book_id == book.id
+    assert second.undo_token is None
+    assert persisted_book.attachment_paths == [expected_attachment]
 
 
 def test_drain_exact_awaiting_scan_book_requires_confirmation_without_filing(

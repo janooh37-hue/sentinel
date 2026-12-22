@@ -161,11 +161,11 @@ def create_permit(
 
 
 @router.post("/scan-vehicle-licence", response_model=VehicleLicenceScan)
-async def scan_vehicle_licence(
+def scan_vehicle_licence(
     _user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> VehicleLicenceScan:
-    return permit_service.scan_vehicle_licence(await upload.read())
+    return permit_service.scan_vehicle_licence(upload.file.read())
 
 
 @router.post("/scan-emirates-id", response_model=PersonIdScan)

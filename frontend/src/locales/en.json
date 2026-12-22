@@ -7133,7 +7133,7 @@
     },
     "system": {
       "title": "System",
-      "description": "Diagnostic information and update check.",
+      "description": "System diagnostics.",
       "loadError": "Couldn’t load system information.",
       "version": "Version",
       "database": "Database",
@@ -7141,12 +7141,7 @@
       "dataDir": "Data directory",
       "python": "Python",
       "platform": "Platform",
-      "uptime": "Uptime",
-      "checkUpdates": "Check for updates",
-      "checking": "Checking…",
-      "upToDate": "You're up to date",
-      "updateAvailable": "Update available: {{version}}",
-      "checkFailed": "Update check failed"
+      "uptime": "Uptime"
     },
     "advanced": {
       "title": "Advanced",
