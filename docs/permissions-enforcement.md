@@ -16,22 +16,25 @@ this model see `docs/superpowers/specs/2026-06-25-permissions-overhaul-design.md
 
 `backend/app/core/permissions.py`
 
-- `CAPABILITIES` — the catalog: 63 `Capability(id, group, label, description)` tuples.
+- `CAPABILITIES` defines 74 static capabilities. `perm_service.dynamic_capability_ids()`
+  adds 103 recognized IDs (44 service, 44 service-record and 15 record-category),
+  for **177 total**. Recognized does not mean granted by default.
   The `description` is user-facing (it drives the admin permission editor and the
   request UI). Since the 2026-08-23 granular split (§7) every id is atomic — the six
   old bundled ids (`employees.edit` in its old wide sense, `leaves.edit`,
   `violations.manage`, `books.manage`, `permits.manage`, `ledger.edit`) are gone from
   the catalog with no aliasing layer. Three of those ids survive *narrowed*
   (`employees.edit` = profile edits only, `leaves.edit`, `ledger.edit`).
-- `CAPABILITY_IDS` / `ALL_CAPABILITIES` — the id set; `ALL_CAPABILITIES` is what the
-  admin preset resolves to.
-- `ROLE_DEFAULTS` — three presets keyed by role:
+- `CAPABILITY_IDS` / `ALL_CAPABILITIES` contain only the static IDs.
+- `ROLE_DEFAULTS` defines five built-in presets, before effective permissions are resolved:
 
-| Role | Resolves to | Contents |
-| --- | --- | --- |
-| `operator` | 19 caps | read-only across the app (`app.access`, `employees.view`, `expiry.view`, `leaves.view`, `timesheet.view`, `violations.view`, `books.view`, `permits.view`, `ledger.view`, `settings.view`) plus the daily-work writes: `documents.generate`, `documents.duty_transfer`, `documents.scan`, `ledger.create`/`ledger.edit`/`ledger.send`/`ledger.delete` (deletion restored post-split review — operators held it pre-split), and `email.manage` for the user's own mailbox, plus `workforce.self.view` for their own record |
-| `manager` | 44 caps | operator preset minus `workforce.self.view`, plus the atomic management writes: `inmate_statistics.review`/`inmate_statistics.approve`, `employees.create`/`employees.edit`/`employees.vault.manage`/`employees.notify`, `leaves.create`/`leaves.edit`/`leaves.delete`, `violations.create`/`violations.edit`/`violations.delete`, `books.create`/`books.edit`/`books.submit`/`books.templates`/`books.approve`/`books.delete`, `permits.create`/`permits.edit`/`permits.revoke`/`permits.delete`, `ledger.delete`, `timesheet.edit`, `submitters.manage`, `editor_templates.manage`, and the read-only `store.view`. The literal `frozenset` of additions lists 27 ids; unioned with operator's 19 (sharing `ledger.delete`) minus the dropped self-view that resolves to 44. Workforce administration still needs an explicit grant + scope |
-| `admin` | all 63 | `ALL_CAPABILITIES` |
+| Role | Preset IDs | Scope |
+| --- | ---: | --- |
+| `operator` | 19 | Daily work and workforce self-view |
+| `manager` | 45 | Operator access without workforce self-view, plus management permissions |
+| `admin` | 74 | `ALL_CAPABILITIES`; effective access includes all 103 dynamic IDs |
+| `inmate_reporter` | 9 | Inmate Conduct reporting |
+| `fleet_reporter` | 18 | Fleet hub and vehicle papers |
 
 **Admin-only by default, but delegable.** `books.override_state` (added 2026-08-14) is
 in no preset except `admin`'s `ALL_CAPABILITIES`, so only an admin holds it out of the
@@ -72,20 +75,20 @@ it does not remove independent access or erase tracking history.
 `default_caps_for_role()` falls back to the **operator** preset for an unknown role —
 fail-soft, not fail-closed. Worth remembering if a new role is ever added.
 
-Two further presets, `inmate_reporter` and `fleet_reporter`, are **scoped roles**: their
+`inmate_reporter` and `fleet_reporter` are **scoped roles**: their
 preset is a fixed ceiling that no override can widen, and their routes fail closed. See §9.
 
-Roles themselves come from `backend/app/core/roles.py`: `derive_role()` maps an
-employee's `position` text to `manager`, with the configured admin employee id
-short-circuiting to `admin`.
+The stored `User.role` is authoritative. `effective_caps()` reads it directly;
+changing `Employee.position` does not change the account's role.
 
 ## 2. How a user's effective set is resolved
 
 `backend/app/services/perm_service.py::effective_caps` (line 55)
 
 ```
-admin            -> ALL_CAPABILITIES            (lockout protection, short-circuit)
-everyone else    -> role_defaults + grants - denies
+admin            -> ALL_CAPABILITIES + all dynamic IDs (lockout protection)
+everyone else    -> role defaults + applicable dynamic defaults + grants - denies
+                    subject to the scoped-role ceiling (§9)
 ```
 
 - **Role defaults come from the DB**, not the code: `role_default_caps()` reads the
