@@ -425,7 +425,7 @@ def generate_document(
 
 
 @documents_router.post("/attachments/stage", response_model=StagedAttachmentRead)
-async def stage_attachment(
+def stage_attachment(
     upload: Annotated[UploadFile, File(alias="file")],
     _user: Annotated[User, Depends(require_capability("documents.generate"))],
 ) -> StagedAttachmentRead:
@@ -436,7 +436,7 @@ async def stage_attachment(
     extension + size; staged files older than 24 h are purged opportunistically
     on each call (see ``services.staging_service``).
     """
-    data = await upload.read()
+    data = upload.file.read()
     staged = staging_service.stage(data, upload.filename or "")
     return StagedAttachmentRead(token=staged.token, filename=staged.filename, size=staged.size)
 

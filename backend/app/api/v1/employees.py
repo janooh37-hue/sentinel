@@ -41,6 +41,7 @@ from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.employee_completeness import TRACKED_FIELDS, missing_fields
 from app.core.nationalities import NATIONALITIES, search_aliases
+from app.core.record_lock import record_lock
 from app.core.vault_manager import Vault
 from app.db.models import Employee, User, VaultFile
 from app.db.repos._locking import begin_immediate_if_idle
@@ -675,7 +676,7 @@ def get_employee_vault(
     response_model=VaultEntry,
     status_code=status.HTTP_201_CREATED,
 )
-async def upload_to_vault(
+def upload_to_vault(
     employee_id: str,
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("employees.vault.manage"))],
@@ -686,9 +687,9 @@ async def upload_to_vault(
     employee_service.get_employee(db, employee_id)
     is_profile_pdf = kind == vault_service.PROFILE_PDF_KIND
     data = (
-        await upload.read(vault_service.MAX_UPLOAD_BYTES + 1)
+        upload.file.read(vault_service.MAX_UPLOAD_BYTES + 1)
         if is_profile_pdf
-        else await upload.read()
+        else upload.file.read()
     )
     raw_filename = upload.filename or "" if is_profile_pdf else upload.filename or "upload"
     owns_transaction = begin_immediate_if_idle(db)
@@ -821,20 +822,23 @@ def _signature_path_for(employee_id: str) -> Path:
     "/{employee_id}/signature",
     status_code=status.HTTP_201_CREATED,
 )
-async def upload_signature(
+def upload_signature(
     employee_id: str,
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("employees.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> dict[str, str]:
-    employee_service.get_employee(db, employee_id)
-    data = await upload.read()
-    try:
-        data = signature_core.normalize_to_png(data)
-        path = signature_core.save(data, employee_id, Vault(get_settings().vault_dir))
-    except signature_core.SignatureError as exc:
-        raise ValidationFailedError("SIGNATURE_INVALID", str(exc), employee_id=employee_id) from exc
-    return {"path": str(path), "filename": path.name}
+    data = upload.file.read()
+    with record_lock("employee", employee_id):
+        employee_service.get_employee(db, employee_id)
+        try:
+            data = signature_core.normalize_to_png(data)
+            path = signature_core.save(data, employee_id, Vault(get_settings().vault_dir))
+        except signature_core.SignatureError as exc:
+            raise ValidationFailedError(
+                "SIGNATURE_INVALID", str(exc), employee_id=employee_id
+            ) from exc
+        return {"path": str(path), "filename": path.name}
 
 
 @router.get("/{employee_id}/signature")
@@ -884,21 +888,22 @@ def delete_employee_signature(
 
 
 @router.post("/{employee_id}/photo", status_code=status.HTTP_201_CREATED)
-async def upload_employee_photo(
+def upload_employee_photo(
     employee_id: str,
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("employees.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> dict[str, object]:
     """Replace the employee's avatar photo (one per employee)."""
-    employee_service.get_employee(db, employee_id)
-    data = await upload.read()
-    row = photo_service.save_photo(db, employee_id, upload.filename or "photo.png", data)
-    return {
-        "filename": row.filename,
-        "size_bytes": row.size_bytes,
-        "photo_version": str(row.id),
-    }
+    data = upload.file.read()
+    with record_lock("employee", employee_id):
+        employee_service.get_employee(db, employee_id)
+        row = photo_service.save_photo(db, employee_id, upload.filename or "photo.png", data)
+        return {
+            "filename": row.filename,
+            "size_bytes": row.size_bytes,
+            "photo_version": str(row.id),
+        }
 
 
 @router.delete("/{employee_id}/photo", status_code=status.HTTP_204_NO_CONTENT)

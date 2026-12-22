@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 from app.api._responses import maybe_base64
 from app.api.deps import require_capability
 from app.api.errors import ValidationFailedError
+from app.core.record_lock import record_lock
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.permit import (
@@ -169,11 +170,11 @@ def scan_vehicle_licence(
 
 
 @router.post("/scan-emirates-id", response_model=PersonIdScan)
-async def scan_emirates_id(
+def scan_emirates_id(
     _user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> PersonIdScan:
-    return permit_service.scan_emirates_id(await upload.read())
+    return permit_service.scan_emirates_id(upload.file.read())
 
 
 @router.get("/{permit_id}", response_model=PermitRead)
@@ -269,18 +270,19 @@ def remove_person(
 
 
 @router.post("/{permit_id}/people/{person_id}/document", response_model=PermitRead)
-async def upload_person_document(
+def upload_person_document(
     permit_id: int,
     person_id: int,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> PermitRead:
-    data = await upload.read()
-    row = permit_service.attach_person_document(
-        db, permit_id, person_id, upload.filename or "uae-id", data, actor=user.email
-    )
-    return permit_service.to_read(row, db=db, user=user)
+    data = upload.file.read()
+    with record_lock("permit", permit_id):
+        row = permit_service.attach_person_document(
+            db, permit_id, person_id, upload.filename or "uae-id", data, actor=user.email
+        )
+        return permit_service.to_read(row, db=db, user=user)
 
 
 @router.get("/{permit_id}/people/{person_id}/document")
@@ -333,18 +335,19 @@ def remove_vehicle(
 
 
 @router.post("/{permit_id}/vehicles/{vehicle_id}/document", response_model=PermitRead)
-async def upload_vehicle_document(
+def upload_vehicle_document(
     permit_id: int,
     vehicle_id: int,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> PermitRead:
-    data = await upload.read()
-    row = permit_service.attach_vehicle_document(
-        db, permit_id, vehicle_id, upload.filename or "licence", data, actor=user.email
-    )
-    return permit_service.to_read(row, db=db, user=user)
+    data = upload.file.read()
+    with record_lock("permit", permit_id):
+        row = permit_service.attach_vehicle_document(
+            db, permit_id, vehicle_id, upload.filename or "licence", data, actor=user.email
+        )
+        return permit_service.to_read(row, db=db, user=user)
 
 
 @router.get("/{permit_id}/vehicles/{vehicle_id}/document")
@@ -361,17 +364,18 @@ def download_vehicle_document(
 
 
 @router.post("/{permit_id}/document", response_model=PermitRead)
-async def upload_permit_document(
+def upload_permit_document(
     permit_id: int,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> PermitRead:
-    data = await upload.read()
-    row = permit_service.attach_document(
-        db, permit_id, upload.filename or "permit", data, actor=user.email
-    )
-    return permit_service.to_read(row, db=db, user=user)
+    data = upload.file.read()
+    with record_lock("permit", permit_id):
+        row = permit_service.attach_document(
+            db, permit_id, upload.filename or "permit", data, actor=user.email
+        )
+        return permit_service.to_read(row, db=db, user=user)
 
 
 @router.get("/{permit_id}/document")

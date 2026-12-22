@@ -21,6 +21,7 @@ from app.api._responses import maybe_base64
 from app.api.deps import require_capability
 from app.api.errors import NotFoundError, ValidationFailedError
 from app.core import signature as signature_core
+from app.core.record_lock import record_lock
 from app.db.models import Manager, User
 from app.db.session import get_db
 from app.schemas.manager import ManagerCreate, ManagerRead, ManagerUpdate
@@ -65,18 +66,21 @@ def update_manager(
 
 
 @router.post("/{manager_id}/signature", status_code=status.HTTP_201_CREATED)
-async def upload_manager_signature(
+def upload_manager_signature(
     manager_id: int,
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("settings.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> dict[str, str]:
-    data = await upload.read()
-    try:
-        path = manager_service.save_manager_signature(db, manager_id, data, actor=_user)
-    except signature_core.SignatureError as exc:
-        raise ValidationFailedError("SIGNATURE_INVALID", str(exc), manager_id=manager_id) from exc
-    return {"path": str(path), "filename": path.name}
+    data = upload.file.read()
+    with record_lock("manager", manager_id):
+        try:
+            path = manager_service.save_manager_signature(db, manager_id, data, actor=_user)
+        except signature_core.SignatureError as exc:
+            raise ValidationFailedError(
+                "SIGNATURE_INVALID", str(exc), manager_id=manager_id
+            ) from exc
+        return {"path": str(path), "filename": path.name}
 
 
 @router.get("/{manager_id}/signature")
