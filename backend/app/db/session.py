@@ -51,7 +51,9 @@ def attach_sqlite_pragmas(eng: Engine, *, wal: bool = True) -> None:
             # Negative cache_size = KiB → 64 MB page cache.
             cursor.execute("PRAGMA cache_size=-64000")
             # mmap reads for the SSD-backed DB file: page-in instead of read().
-            cursor.execute("PRAGMA mmap_size=268435456")
+            # Above the file size, or each pooled connection falls back to copying
+            # pages into its own 64 MB cache. It reserves addresses, not RAM.
+            cursor.execute("PRAGMA mmap_size=1073741824")
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
@@ -76,6 +78,10 @@ def _build_engine(url: str | None = None) -> Engine:
         # In-memory DBs lose state across connections — pin to a single one
         # so the schema survives between calls.
         poolclass=None,
+        # Compiled statements, 500 by default. Record visibility compiles once per
+        # set of denied record types, so differently restricted users kept
+        # evicting and recompiling each other's.
+        query_cache_size=2000,
         **pool_args,
     )
     attach_sqlite_pragmas(eng, wal=not is_memory)

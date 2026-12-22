@@ -17,7 +17,18 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -286,7 +297,12 @@ def employees_completeness(
     _user: Annotated[User, Depends(require_capability("employees.view"))],
 ) -> CompletenessSummaryOut:
     """Aggregate profile gaps over working (Active/Loaned) employees (lookup-page hero card)."""
-    rows = db.query(Employee).filter(Employee.status.in_(WORKING_STATUSES)).all()
+    columns = [getattr(Employee, field) for field in TRACKED_FIELDS]
+    rows = db.execute(
+        select(Employee.id, Employee.position_ar, *columns).where(
+            Employee.status.in_(WORKING_STATUSES)
+        )
+    ).all()
     counter: Counter[str] = Counter()
     worst: tuple[int, str] | None = None
     incomplete = 0
@@ -900,9 +916,10 @@ def delete_employee_photo(
 @router.get("/{employee_id}/photo", response_class=FileResponse)
 def get_employee_photo(
     employee_id: str,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
-) -> FileResponse:
+) -> Response:
     """Stream the first vault photo for the employee.
 
     Used by the AccountMenu + LockOverlay to render the linked user's photo
@@ -934,11 +951,22 @@ def get_employee_photo(
         raise HTTPException(status_code=400, detail="invalid photo path")
     if not abs_path.is_file():
         raise HTTPException(status_code=404, detail="photo file missing on disk")
-    return FileResponse(
+    response = FileResponse(
         str(abs_path),
         filename=row.filename,
         headers={"Cache-Control": "private, max-age=60"},
+        stat_result=abs_path.stat(),
     )
+    # After those 60 seconds an unchanged photo costs a 304, not the file again.
+    if response.headers["etag"] in request.headers.get("if-none-match", ""):
+        return Response(
+            status_code=status.HTTP_304_NOT_MODIFIED,
+            headers={
+                "Cache-Control": response.headers["cache-control"],
+                "ETag": response.headers["etag"],
+            },
+        )
+    return response
 
 
 # --- Passport OCR (on-demand suggest, never writes) --------------------------

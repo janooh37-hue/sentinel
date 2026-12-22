@@ -34,7 +34,7 @@ def test_file_backed_engine_gets_wal_and_latency_pragmas(tmp_path):
         # Negative cache_size = KiB: 64 MB page cache.
         assert _pragma(conn, "cache_size") == -64000
         # mmap I/O for reads on the (SSD-backed) live DB file.
-        assert _pragma(conn, "mmap_size") == 268435456
+        assert _pragma(conn, "mmap_size") == 1073741824
 
 
 def test_in_memory_engine_stays_minimal():

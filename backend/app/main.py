@@ -11,10 +11,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.gzip import GZipMiddleware, GZipResponder
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -105,8 +105,34 @@ class _ImmutableStaticFiles(StaticFiles):
         return response
 
 
-class _GZipExceptEventStream(GZipMiddleware):
-    """GZip that leaves Server-Sent Events alone.
+#: Bodies that are compressed already. Compression runs on the event loop, so
+#: another pass over a PDF or a photo stalls every other request for no gain.
+_COMPRESSED_TYPES = (
+    "application/pdf",
+    "application/zip",
+    "application/vnd.openxmlformats-officedocument",
+    "application/octet-stream",
+    "font/woff",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "video/",
+)
+
+
+class _TextOnlyGZipResponder(GZipResponder):
+    async def send_with_gzip(self, message: Message) -> None:
+        await super().send_with_gzip(message)
+        # Starlette 0.41 miscounts Content-Length for multi-range replies; the gzip
+        # path drops that header, so partial content stays on it.
+        if message["type"] == "http.response.start" and message["status"] != 206:
+            content_type = Headers(raw=message["headers"]).get("content-type", "")
+            if content_type.startswith(_COMPRESSED_TYPES):
+                self.content_encoding_set = True  # pass the body through untouched
+
+
+class _SelectiveGZip(GZipMiddleware):
+    """GZip that leaves Server-Sent Events and already compressed bodies alone.
 
     Starlette 0.41 writes streamed chunks into a ``GzipFile`` without flushing,
     so a gzipped SSE stream delivers nothing past the gzip header until it ends.
@@ -119,7 +145,13 @@ class _GZipExceptEventStream(GZipMiddleware):
                 if name == b"accept" and b"text/event-stream" in value:
                     await self.app(scope, receive, send)
                     return
-        await super().__call__(scope, receive, send)
+            if "gzip" in Headers(scope=scope).get("accept-encoding", ""):
+                responder = _TextOnlyGZipResponder(
+                    self.app, self.minimum_size, compresslevel=self.compresslevel
+                )
+                await responder(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class BodySizeLimitMiddleware:
@@ -345,7 +377,7 @@ def create_app() -> FastAPI:
     # Wraps the app's error responses too. Clients that omit
     # ``Accept-Encoding: gzip`` (Word's DAV stack) get identity bytes. Level 6:
     # same size as 9 on the entry bundle (measured), less event-loop CPU.
-    app.add_middleware(_GZipExceptEventStream, minimum_size=1024, compresslevel=6)
+    app.add_middleware(_SelectiveGZip, minimum_size=1024, compresslevel=6)
     # Ring buffer of recent /api request timings for the admin debug console.
     app.add_middleware(debug_v1.RecentRequestsMiddleware)
     app.add_middleware(RequestTimingMiddleware)

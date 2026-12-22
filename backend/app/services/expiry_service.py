@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal, Protocol
@@ -39,7 +40,7 @@ def _bucket(days: int) -> Bucket:
 
 
 def compute_expiry(
-    employees: list[_Emp],
+    employees: Sequence[_Emp],
     *,
     today: date,
     within: int = 90,
@@ -64,8 +65,6 @@ def compute_expiry(
             days = (exp - today).days
             if days > within:
                 continue
-            out.append(
-                ExpiryItem(emp.id, emp.name_en, emp.name_ar, dt, exp, days, _bucket(days))
-            )
+            out.append(ExpiryItem(emp.id, emp.name_en, emp.name_ar, dt, exp, days, _bucket(days)))
     out.sort(key=lambda i: i.days_remaining)
     return out

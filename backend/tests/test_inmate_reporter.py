@@ -800,8 +800,14 @@ def test_reporter_can_read_own_photo_but_not_other_employees(
 
     client = _client(api_db, reporter)
     photo_url = client.get("/api/v1/identity/me").json()["photo_url"]
-    assert client.get(photo_url).content == b"photo"
-    assert client.get(f"/api/v1/employees/{other.id}/photo").status_code == 403
+    photo = client.get(photo_url)
+    assert photo.content == b"photo"
+    # A cached copy is confirmed, not sent again; permission is still checked first.
+    known = {"If-None-Match": photo.headers["etag"]}
+    unchanged = client.get(photo_url, headers=known)
+    assert (unchanged.status_code, unchanged.content) == (304, b"")
+    assert client.get(photo_url, headers={"If-None-Match": '"other"'}).content == b"photo"
+    assert client.get(f"/api/v1/employees/{other.id}/photo", headers=known).status_code == 403
 
 
 def test_route_allowlist_does_not_affect_other_roles(api_db: Session) -> None:
