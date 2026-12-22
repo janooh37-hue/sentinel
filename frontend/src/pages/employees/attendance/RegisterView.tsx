@@ -228,7 +228,7 @@ export function RegisterView({
                             </dl>
                           </div>
                           <div className="flex shrink-0 flex-col items-end sm:w-32 sm:flex-row sm:items-center sm:justify-end sm:gap-1">
-                            <ReviewAttendanceButton caseId={row.case_id} name={name} />
+                            <ReviewAttendanceButton row={row} name={name} />
                             <CorrectAttendanceButton target={{
                               caseId: row.case_id,
                               employeeId: row.employee_id,

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { AttendanceException } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 
-import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
+import { CorrectAttendanceButton, ReviewAttendanceButton } from './AttendanceCorrectionEntry'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
 import type { AttendanceRow } from './attendanceModel'
 import {
@@ -156,14 +156,7 @@ export function AttentionQueue({
                   />
                 </div>
                 {onReviewCase && (
-                  <button
-                    type="button"
-                    onClick={() => onReviewCase(item.case_id)}
-                    aria-label={t('attendance.review.review', { name })}
-                    className="inline-flex min-h-11 items-center rounded-lg border border-hairline px-2.5 text-[0.76em] font-semibold text-primary transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {t('attendance.review.action')}
-                  </button>
+                  <ReviewAttendanceButton row={day ?? item} name={name} onReviewCase={onReviewCase} />
                 )}
               </li>
             )

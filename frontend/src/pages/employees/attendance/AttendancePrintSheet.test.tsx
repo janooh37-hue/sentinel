@@ -178,6 +178,23 @@ describe('AttendancePrintSheet', () => {
     expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent(i18n.t('attendance.print.officeHours'))
   })
 
+  it.each(['en', 'ar'])('keeps the Friday duty label and shorter office hours in %s', async (language) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await act(() => i18n.changeLanguage(language))
+    renderSheet({
+      operationalDate: '2026-08-21',
+      shiftCode: 'friday_duty',
+      rows: [row({
+        duty_unit: 'الدوام الرسمي', shift_code: 'friday_duty', crew_code: 'office',
+        scheduled_start_at: '2026-08-21T03:00:00', scheduled_end_at: '2026-08-21T07:30:00',
+      })],
+    })
+    const band = screen.getByText('07:00 – 11:30').closest('tr')
+    expect(band).toHaveTextContent('الدوام الرسمي')
+    expect(band).toHaveTextContent(i18n.t('attendance.shift.friday_duty'))
+    expect(screen.getByRole('table')).toHaveTextContent(i18n.t('attendance.print.officeAssigned'))
+  })
+
   it('prints the shift name and its working window for each rotation', () => {
     renderSheet()
 
@@ -357,6 +374,18 @@ describe('AttendancePrintSheet', () => {
       expect(line).toHaveTextContent(`+${42 - grace}`)
       expect(line).toHaveTextContent(i18n.t('attendance.tab.grace', { minutes: grace }))
     }
+  })
+
+  it('counts only review cases on each printed section, including early exits', () => {
+    renderSheet({
+      decisionIds: new Set([42, 99]),
+      rows: [
+        row({ case_id: 42, early_exit_minutes: 30, final_out_at: '2026-08-19T08:30:00Z' }),
+        row({ case_id: 43, shift_code: 'night', scheduled_start_at: NIGHT_START, scheduled_end_at: NIGHT_END }),
+      ],
+    })
+    const counts = screen.getAllByText(i18n.t('attendance.print.exceptions'))
+    expect(counts.map((label) => label.nextElementSibling?.textContent)).toEqual(['1', '0'])
   })
 
   it('prints each verdict in words beside explicit In, Out and Total fields', () => {

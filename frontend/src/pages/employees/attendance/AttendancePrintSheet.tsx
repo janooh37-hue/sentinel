@@ -36,6 +36,8 @@ import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 interface Props {
   /** The rows on screen — what you filtered is what you print. */
   rows: readonly AttendanceRow[]
+  /** Day-wide cases counted by the on-screen review summary. */
+  decisionIds?: ReadonlySet<number>
   now: Date
   operationalDate: string
   /** Active shift chip, declared on the sheet so a filtered register says so. */
@@ -50,7 +52,7 @@ interface Props {
 }
 
 /** One section of the register: a single shift worked by a single unit. */
-function sections(rows: readonly AttendanceRow[], input: StateInput) {
+function sections(rows: readonly AttendanceRow[], input: StateInput, decisionIds?: ReadonlySet<number>) {
   const groups = []
   let line = 0
   for (const [code, shiftRows] of splitByShift(rows)) {
@@ -61,7 +63,7 @@ function sections(rows: readonly AttendanceRow[], input: StateInput) {
           entries.push({ post, row, line: ++line })
         }
       }
-      const stats = sectionStats(entries.map(({ row }) => row), input)
+      const stats = sectionStats(entries.map(({ row }) => row), input, decisionIds)
       groups.push({ unit, code, entries, stats })
     }
   }
@@ -83,17 +85,19 @@ interface SectionStats {
  * late and never punched out is one late arrival AND one missing pair, and the
  * register has to be able to say both. Same rule `RegisterView` applies.
  */
-function sectionStats(rows: readonly AttendanceRow[], input: StateInput): SectionStats {
+function sectionStats(rows: readonly AttendanceRow[], input: StateInput, decisionIds?: ReadonlySet<number>): SectionStats {
   const summary = postSummary(rows, input)
+  let exceptions = 0
   let late = 0
   let absent = 0
   for (const row of rows) {
     const state = rowState(row, input)
+    if (decisionIds?.has(row.case_id)) exceptions += 1
     if (state === 'late') late += 1
     else if (state === 'absent') absent += 1
   }
   return {
-    exceptions: summary.exceptions,
+    exceptions: decisionIds ? exceptions : summary.exceptions,
     due: summary.due,
     seen: summary.seen,
     leave: summary.leave,
@@ -148,6 +152,7 @@ function usePrintedAt(language: string): string {
 
 export function AttendancePrintSheet({
   rows,
+  decisionIds,
   now,
   operationalDate,
   shiftCode,
@@ -167,7 +172,7 @@ export function AttendancePrintSheet({
   const printedAt = usePrintedAt(i18n.language)
   usePrintFilename(attendancePrintFilename({ rows, operationalDate, shiftCode }))
   const input: StateInput = { now, graceMinutes }
-  const list = sections(rows, input)
+  const list = sections(rows, input, decisionIds)
 
   // The G-number, not the name: it is what a query about this printout is filed
   // under, it is unambiguous between two men who share a name, and it costs the
@@ -253,7 +258,7 @@ export function AttendancePrintSheet({
           <time dateTime={operationalDate}>{fullDate}</time>
         </div>
         <dl dir={i18n.dir()}>
-          <div><dt>{t(code === 'office_day' ? 'attendance.print.officeAssigned' : 'attendance.print.assigned')}</dt><dd>{assigned}</dd></div>
+          <div><dt>{t(code === 'office_day' || code === 'friday_duty' ? 'attendance.print.officeAssigned' : 'attendance.print.assigned')}</dt><dd>{assigned}</dd></div>
           <div><dt>{t('attendance.print.exceptions')}</dt><dd>{exceptions}</dd></div>
         </dl>
       </div>

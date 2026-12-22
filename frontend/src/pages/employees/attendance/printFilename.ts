@@ -12,7 +12,7 @@
  *   نوع الكشف_مكان العمل_اليوم_الوردية_التاريخ
  *   سجل الحضور والانصراف بالبصمة_السرية الرابعة_الخميس_صباحية_20-08-2026
  *
- * Office duty is both the workplace and the shift. File it once.
+ * File the office workplace once. Its Friday schedule has a distinct label.
  *
  * Arabic whatever the UI language is, which is why these are constants and not
  * i18n keys: the sheet is filed in an Arabic registry even when the operator
@@ -131,9 +131,8 @@ export function attendancePrintFilename({
     'سجل الحضور والانصراف بالبصمة',
     workplace,
     field(dated ? WEEKDAY[at.getUTCDay()] : null, UNKNOWN),
-    // The office duty is its own workplace AND its own shift, so naming both
-    // spelled «الدوام الرسمي_الخميس_الدوام الرسمي». One field says it — but two
-    // blanks are two facts nobody has, not one, so the placeholder never folds.
+    // The regular office schedule repeats the workplace name. Two missing
+    // fields, on the other hand, must remain distinct.
     ...(duty === workplace && duty !== UNKNOWN ? [] : [duty]),
     // `DD-MM-YYYY`: dashes, because a slash is a path separator on every OS.
     field(match ? `${match[3]}-${match[2]}-${match[1]}` : null, UNKNOWN),

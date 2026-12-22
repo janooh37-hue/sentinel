@@ -145,7 +145,7 @@ async function openReview(page: Page, employeeName: string): Promise<Locator> {
     .filter({ hasText: shiftLabel })
     .getByTestId('attendance-register-row')
     .filter({ hasText: employeeName })
-    .getByRole('button', { name: reviewLabel, exact: true })
+    .getByRole('button', { name: `${reviewLabel} · ${shiftLabel} ·` })
   await review.click()
   const dialog = page.getByRole('dialog').first()
   await expect(dialog).toBeVisible()

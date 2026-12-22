@@ -492,6 +492,7 @@ function AttendancePageBody(): React.JSX.Element | null {
       {dayQuery.isSuccess && (
         <AttendancePrintSheet
           rows={filteredRows}
+          decisionIds={decisionIds}
           now={now}
           operationalDate={operationalDate}
           shiftCode={shiftCode}

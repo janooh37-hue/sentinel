@@ -249,7 +249,7 @@ describe('AttendancePage', () => {
     renderPage()
 
     await waitFor(() => expect(screen.getAllByTestId('attendance-register-unit')).toHaveLength(2))
-    await screen.findByRole('button', { name: 'Review Ahmed Ali' })
+    await screen.findByRole('button', { name: /Review Ahmed Ali.*Morning.*G-9001/ })
     expect(screen.queryByTestId('attendance-attention-queue')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /^Night/ }))
 
@@ -260,7 +260,7 @@ describe('AttendancePage', () => {
     expect(screen.getByText('Outside current filters: 1')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Needs a decision/ }))
     const queue = await screen.findByTestId('attendance-attention-queue')
-    expect(within(queue).getByRole('button', { name: 'Review Ahmed Ali' })).toBeInTheDocument()
+    expect(within(queue).getByRole('button', { name: /Review Ahmed Ali.*Morning.*G-9001/ })).toBeInTheDocument()
     expect(listAttendanceDay).toHaveBeenCalledTimes(1)
     expect(listAttendanceExceptions).toHaveBeenCalledTimes(1)
   })
@@ -774,9 +774,9 @@ describe('AttendancePage', () => {
     hasCapability.mockImplementation((cap) => cap !== 'workforce.attendance.correct')
     listAttendanceDay.mockResolvedValue({ items: [row(), row({ case_id: 123, shift_code: 'night', scheduled_start_at: NIGHT_START, scheduled_end_at: NIGHT_END })], next_cursor: null })
     renderPage(`/employees/attendance?view=${view}`)
+    const reviewButton = await screen.findByRole('button', { name: /Review Ahmed Ali.*Morning.*G-9001/ })
     expect(screen.queryByTestId('attendance-correct-trigger')).not.toBeInTheDocument()
-
-    const reviewButton = await screen.findByRole('button', { name: /Review Ahmed Ali/i })
+    expect(screen.queryByRole('button', { name: /Review Ahmed Ali.*Night/ })).not.toBeInTheDocument()
     await user.click(reviewButton)
 
     await waitFor(() => expect(getAttendanceCase).toHaveBeenCalledWith(42))

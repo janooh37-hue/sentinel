@@ -2088,7 +2088,7 @@ input[type="password"],
     color: var(--primary);
   }
   .company-register + .company-register { break-before: page; }
-  .company-register .company-mast {
+  .print-attendance .company-mast {
     display: grid;
     grid-template-columns: 1fr 2fr 1fr;
     align-items: center;
@@ -2122,7 +2122,8 @@ input[type="password"],
   .company-shift[data-shift='morning'] { --shift-fill: #c5e1fa; }
   .company-shift[data-shift='noon'] { --shift-fill: #d0efe0; --shift-ink: #094f42; }
   .company-shift[data-shift='night'] { --shift-fill: #e5dff9; --shift-ink: #342a61; }
-  .company-shift[data-shift='office_day'] { --shift-fill: #f9e7c7; --shift-ink: #653907; }
+  .company-shift[data-shift='office_day'],
+  .company-shift[data-shift='friday_duty'] { --shift-fill: #f9e7c7; --shift-ink: #653907; }
   .company-shift b {
     font: 700 13pt/1.25 'Noto Sans Arabic', var(--font-sans);
     overflow-wrap: anywhere;

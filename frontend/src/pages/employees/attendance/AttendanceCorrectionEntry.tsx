@@ -12,6 +12,8 @@ import { PencilLine } from 'lucide-react'
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import type { AttendanceDayRow } from '@/lib/api'
+import { ltr } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { ATTENDANCE_CORRECT_CAP } from '@/lib/workforceAttendance'
@@ -132,17 +134,24 @@ export function CorrectAttendanceButton({ target, variant = 'icon', className }:
 }
 
 /** Keep review independent of permission to edit a punch. */
-export function ReviewAttendanceButton({ caseId, name }: { caseId: number; name: string }): React.JSX.Element | null {
+export function ReviewAttendanceButton({ row, name, onReviewCase }: {
+  row: Pick<AttendanceDayRow, 'case_id' | 'employee_id' | 'shift_code'>
+  name: string
+  onReviewCase?: (caseId: number) => void
+}): React.JSX.Element | null {
   const { t } = useTranslation()
   const cases = useContext(AttendanceReviewCases)
   const { viewEvidence } = useAttendanceCorrection()
-  if (!cases?.has(caseId)) return null
+  const review = onReviewCase ?? (cases?.has(row.case_id) ? viewEvidence : null)
+  if (!review) return null
+  const shift = row.shift_code ? t(`attendance.shift.${row.shift_code}`, row.shift_code) : null
   return (
     <button
       type="button"
       aria-haspopup="dialog"
-      aria-label={t('attendance.review.review', { name })}
-      onClick={() => viewEvidence(caseId)}
+      data-attendance-correction-navigation=""
+      aria-label={[t('attendance.review.review', { name }), shift, ltr(row.employee_id)].filter(Boolean).join(' · ')}
+      onClick={() => review(row.case_id)}
       className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-hairline bg-primary-soft px-3 text-sm font-semibold text-primary-text hover:underline sm:min-h-9 pointer-coarse:min-h-11"
     >
       {t('attendance.review.action')}

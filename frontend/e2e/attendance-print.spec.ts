@@ -209,6 +209,10 @@ async function mount(
   await page.setViewportSize({ width: 1123, height: 794 })
   await page.emulateMedia({ media: 'print' })
   await expect(page.locator('.print-attendance')).toBeVisible()
+  await page.locator('.print-attendance').evaluate(async (sheet) => {
+    await Promise.all([...sheet.querySelectorAll('img')].map((image) => image.decode()))
+    await document.fonts.ready
+  })
 }
 
 test.describe('attendance printout', () => {
