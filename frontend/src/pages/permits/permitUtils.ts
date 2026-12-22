@@ -13,6 +13,8 @@ export function statusTone(status: PermitDerivedStatus): Tone {
   switch (status) {
     case 'active':
       return 'active'
+    case 'upcoming':
+      return 'info'
     case 'expiring':
       return 'warning'
     case 'expired':

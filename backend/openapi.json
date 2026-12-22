@@ -84715,6 +84715,7 @@
             "type": "string",
             "enum": [
               "active",
+              "upcoming",
               "expiring",
               "expired",
               "revoked"
@@ -85065,6 +85066,7 @@
             "type": "string",
             "enum": [
               "active",
+              "upcoming",
               "expiring",
               "expired",
               "revoked"
@@ -85230,6 +85232,10 @@
             "type": "integer",
             "title": "Active"
           },
+          "upcoming": {
+            "type": "integer",
+            "title": "Upcoming"
+          },
           "expiring": {
             "type": "integer",
             "title": "Expiring"
@@ -85262,6 +85268,7 @@
         "type": "object",
         "required": [
           "active",
+          "upcoming",
           "expiring",
           "expired",
           "revoked",
