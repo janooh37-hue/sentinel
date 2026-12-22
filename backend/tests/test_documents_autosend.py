@@ -55,15 +55,17 @@ def test_run_generation_notification_choice_and_book_id(
 
     dispatched: list[tuple[int, object]] = []
     monkeypatch.setattr(docs_api, "SessionLocal", FakeSession)
+
+    def generated(*_args, before_commit, **_kwargs):
+        before_commit(42)
+        return SimpleNamespace(
+            book_id=42, submission_id="sub", documents=[], superseded_absences=[]
+        )
+
     monkeypatch.setattr(
         docs_api.document_service,
         "generate_document",
-        lambda *args, **kwargs: SimpleNamespace(
-            book_id=42,
-            submission_id="sub",
-            documents=[],
-            superseded_absences=[],
-        ),
+        generated,
     )
     monkeypatch.setattr(
         docs_api.notify_dispatch,

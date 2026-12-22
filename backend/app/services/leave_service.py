@@ -470,20 +470,25 @@ def update_leave(
         leave_record_sync.sync_leave_record(
             db, row, old_start=old_start, old_end=old_end, old_days=old_days, actor=actor
         )
-    db.commit()
-    db.refresh(row)
-    _cache_invalidate_employee(row.employee_id)
     # Notify the employee of the new step (approved / rejected / cancelled).
     # Best-effort — a gateway hiccup must never fail the status change.
     # notify_employee: True/False is the operator's explicit choice; None follows
     # the event default. A suppressed send logs a skipped row.
-    if status_changed:
-        try:
-            from app.services import notify_dispatch
+    from app.services import notify_dispatch
 
+    message = notify_dispatch.Outbox(
+        db,
+        lambda: (
             notify_dispatch.auto_send_leave_status(db, leave_id, choice=payload.notify_employee)
-        except Exception:
-            log.exception("auto leave-status SMS failed for leave %s", leave_id)
+            if status_changed
+            else None
+        ),
+    )
+    message.save()
+    db.commit()
+    db.refresh(row)
+    _cache_invalidate_employee(row.employee_id)
+    message.deliver()
     return row
 
 
@@ -544,16 +549,20 @@ def amend_approved_leave(
         leave_record_sync.sync_leave_record(
             db, row, old_start=old_start, old_end=old_end, old_days=old_days, actor=actor
         )
+    # Best-effort — a gateway hiccup must never fail the amendment.
+    from app.services import notify_dispatch
+
+    message = notify_dispatch.Outbox(
+        db,
+        lambda: notify_dispatch.auto_send_leave_amended(
+            db, leave_id, old_days=old_days, reason=reason
+        ),
+    )
+    message.save()
     db.commit()
     db.refresh(row)
     _cache_invalidate_employee(row.employee_id)
-    # Best-effort — a gateway hiccup must never fail the amendment.
-    try:
-        from app.services import notify_dispatch
-
-        notify_dispatch.auto_send_leave_amended(db, leave_id, old_days=old_days, reason=reason)
-    except Exception:
-        log.exception("auto leave-amended notification failed for leave %s", leave_id)
+    message.deliver()
     return row
 
 

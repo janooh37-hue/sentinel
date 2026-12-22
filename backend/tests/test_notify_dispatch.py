@@ -7,14 +7,11 @@ no phone → failed (no channel); OpenWA disabled → SMS primary (not fallback)
 
 import contextlib
 from datetime import UTC, date, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
 from app.config import get_settings
-from app.db import session as session_mod
 from app.db.models import Book, BookCategory, BookVersion, Employee, Leave, OutboundMessage
 from app.services import document_service, notify_dispatch, openwa_client, sms_client
 
@@ -835,48 +832,17 @@ def test_background_attempt_falls_back_and_requeues_like_a_direct_send(
     assert row.next_retry_at is not None and row.error == "503"
 
 
-def _busy(times: int, real, applies=lambda **_kw: True):
+def _busy(times: int, real):
     """``real``, refused ``times`` times the way SQLite refuses a second writer."""
     left = [times]
 
     def write(*args, **kwargs):
-        if left[0] and applies(**kwargs):
+        if left[0]:
             left[0] -= 1
             raise OperationalError("write", {}, Exception("database is locked"))
         return real(*args, **kwargs)
 
     return write
-
-
-@pytest.mark.parametrize("stopped", [False, True])
-def test_message_is_not_lost_when_the_database_is_busy(
-    db_session, leave, gateway, monkeypatch, stopped
-):
-    """Another person's document can hold the writer longer than a request waits.
-
-    The employee is told before the request returns, so a stop right after it can
-    lose only the log row.
-    """
-    later: list = []
-    monkeypatch.setattr(notify_dispatch, "_log_row", _busy(2, notify_dispatch._log_row))
-    monkeypatch.setattr(
-        notify_dispatch, "_executor", SimpleNamespace(submit=lambda *work: later.append(work))
-    )
-    monkeypatch.setattr(
-        session_mod, "SessionLocal", lambda: contextlib.nullcontext(db_session), raising=False
-    )
-    shown = notify_dispatch.send_for_event(
-        db_session, "leave_approved", leave.id, sent_by=None, wait=False
-    )
-    assert (shown.status, shown.channel, len(gateway)) == ("sent", "whatsapp", 1)
-    if stopped:
-        return
-    for work, *args in later:
-        work(*args)
-    row = db_session.scalars(select(OutboundMessage)).one()
-    assert (row.status, row.attempts, row.provider_msg_id) == ("sent", 1, "m1")
-    assert notify_dispatch.retry_queued(db_session) == 0
-    assert len(gateway) == 1
 
 
 @pytest.mark.parametrize("busy", [3, 1000])

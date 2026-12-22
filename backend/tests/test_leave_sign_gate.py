@@ -47,6 +47,7 @@ from app.services import (
     included_papers_service,
     leave_service,
     notify_dispatch,
+    openwa_client,
     perm_service,
     scan_inbox_service,
     sms_templates,
@@ -1328,3 +1329,90 @@ def test_admin_leave_rejection_at_either_stage_rejects_without_employee_message(
     assert book.approval_state == version.status == "rejected"
     assert leave.status == "Rejected"
     env.send.assert_not_called()
+
+
+_SEND_FOR_EVENT = notify_dispatch.send_for_event
+
+
+@pytest.fixture()
+def message_env(wal_gate_env, monkeypatch):
+    """A signable leave whose employee gets a real message; ``sent`` is the gateway.
+
+    The background hand-off is dropped: the server stops right after the save.
+    """
+    env = wal_gate_env
+    env.employee.contact = "0501234567"
+    env.db.commit()
+    settings = Settings(
+        openwa_enabled=True, openwa_api_base="http://x", openwa_api_key="k", sms_enabled=False
+    )
+    monkeypatch.setattr(notify_dispatch, "get_settings", lambda: settings)
+    monkeypatch.setattr(notify_dispatch, "send_for_event", _SEND_FOR_EVENT)
+    monkeypatch.setattr(notify_dispatch, "_deliver_soon", lambda _db, _row_id: None)
+    env.sent = []
+    monkeypatch.setattr(openwa_client, "is_registered", lambda _phone: True)
+    monkeypatch.setattr(
+        openwa_client,
+        "send",
+        lambda phone, _text: env.sent.append(phone) or openwa_client.SendResult(ok=True),
+    )
+    env.book, env.leave = generate(env)
+    submit(env, env.book)
+    return env
+
+
+def test_message_saved_with_the_signature_survives_a_stop_and_is_sent_once(message_env) -> None:
+    env = message_env
+    finish_signing(env, env.book)
+    assert env.sent == []
+    with session_mod.SessionLocal() as restarted:
+        notify_dispatch.retry_queued(restarted)
+        notify_dispatch.retry_queued(restarted)
+        notify_dispatch.auto_send_for_book(restarted, env.book.id)
+        assert len(env.sent) == 1
+        row = restarted.scalars(select(OutboundMessage)).one()
+        assert (row.status, row.event_type) == ("sent", "leave_permit")
+
+
+def test_refused_signature_leaves_no_message(message_env, monkeypatch) -> None:
+    """The database refuses the save that carries both."""
+    env = message_env
+    commit = env.db.commit
+
+    def refuse_with_message() -> None:
+        if any(isinstance(row, OutboundMessage) for row in env.db.new):
+            raise OperationalError("commit", {}, Exception("database is locked"))
+        commit()
+
+    monkeypatch.setattr(env.db, "commit", refuse_with_message)
+    with pytest.raises(OperationalError):
+        finish_signing(env, env.book)
+    env.db.rollback()
+    with session_mod.SessionLocal() as other:
+        assert other.get_one(Book, env.book.id).approval_state == "pending"
+        assert other.get_one(Leave, env.leave.id).status == "Pending"
+        assert other.scalars(select(OutboundMessage)).all() == []
+
+
+def test_signature_stands_when_its_message_cannot_be_prepared(message_env, monkeypatch) -> None:
+    env = message_env
+
+    def broken(*_args, **_kwargs):
+        raise KeyError("template")
+
+    monkeypatch.setattr(notify_dispatch.sms_templates, "render_text", broken)
+    finish_signing(env, env.book)
+    with session_mod.SessionLocal() as other:
+        assert other.get_one(Book, env.book.id).approval_state == "approved"
+        assert other.get_one(Leave, env.leave.id).status == "Approved"
+
+
+def test_generation_offers_the_new_record_before_it_is_saved(wal_gate_env) -> None:
+    seen: list[tuple[int, bool]] = []
+
+    def before_commit(book_id: int) -> None:
+        with session_mod.SessionLocal() as other:
+            seen.append((book_id, other.get(Book, book_id) is not None))
+
+    book, _leave = generate(wal_gate_env, before_commit=before_commit)
+    assert seen == [(book.id, False)]

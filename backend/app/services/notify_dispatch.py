@@ -4,7 +4,8 @@ The router owns the channel policy: WhatsApp-first via OpenWA; SMS immediately
 when the number is not on WhatsApp; when WhatsApp is transiently down, mark the
 row ``queued`` and let the retry worker re-attempt for RETRY_WINDOW_MINUTES,
 then fall back to SMS as a last resort. Every attempt writes an OutboundMessage.
-Messages that follow a save or a signature are queued and sent in the background;
+Messages that follow a save or a signature are saved with it (``Outbox``) and sent
+in the background;
 a person pressing Send waits for the outcome.
 Loaders + text rendering are shared with the (retired) SMS path via sms_templates.
 """
@@ -44,6 +45,7 @@ _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notify")
 _delivery_lock = threading.Lock()
 # The website translates this exact text (``isOutcomeUnknown`` in smsDelivery.ts).
 _OUTCOME_UNKNOWN = "Interrupted while sending; outcome unknown"
+_OUTBOX = "notify_outbox"  # Session.info key: rows waiting for the caller's commit
 _WRITE_TRIES = 24  # each waits SQLite's 5 s busy timeout: two minutes in all
 
 
@@ -142,6 +144,9 @@ def _now() -> datetime:
 def _log_row(db: Session, **kw: object) -> OutboundMessage:
     row = OutboundMessage(**kw)
     db.add(row)
+    if (outbox := db.info.get(_OUTBOX)) is not None:
+        outbox.append(row)
+        return row
     db.commit()
     db.refresh(row)
     return row
@@ -215,42 +220,61 @@ def _try_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
     )
 
 
-def _queue_whatsapp(db: Session, *, base: dict[str, object], must_record: bool) -> OutboundMessage:
+def _queue_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
     """Record the message first, then send it without making the caller wait.
 
-    The row is durable before the gateway is called: if the process stops in
-    between, the retry job finds it queued and sends it. When another save keeps
-    the row out, the message is sent before returning instead, never kept only
-    in memory. ``must_record`` raises then: for a job that runs again, a message
-    it has no record of would be sent twice.
+    A message is never sent without its row: if the process stops in between, the
+    retry job finds it queued, and no automatic send can repeat it unseen. In an
+    ``Outbox`` the row joins the caller's own save.
     """
-    queued = {**base, "channel": "whatsapp", "status": "queued", "attempts": 0}
-    try:
-        row = _log_row(db, **queued, next_retry_at=_now())
-    except OperationalError:
-        db.rollback()
-        if must_record:
-            raise
-        log.warning("database busy; sending a message before recording it")
-        sent = {**queued, **_attempt_whatsapp(OutboundMessage(**queued))}
-        _executor.submit(_record_in_background, sent)
-        return OutboundMessage(**sent)
-    _deliver_soon(db, row.id)
+    row = _log_row(
+        db, **base, channel="whatsapp", status="queued", attempts=0, next_retry_at=_now()
+    )
+    if _OUTBOX not in db.info:
+        _deliver_soon(db, row.id)
     return row
+
+
+class Outbox:
+    """An automatic message saved together with the change it announces.
+
+    Call ``save`` before the caller's commit and ``deliver`` after it. Neither can
+    then exist without the other, and a gateway or template problem never blocks
+    the change itself. With SMS alone there is no queue: ``deliver`` sends it.
+    """
+
+    def __init__(self, db: Session, send: Callable[[], object]) -> None:
+        self._db = db
+        self._send = send
+        self._rows: list[OutboundMessage] | None = None
+
+    def save(self) -> None:
+        if not get_settings().openwa_enabled:
+            return
+        self._db.flush()  # the caller's own change; its errors stay the caller's
+        self._rows = self._db.info[_OUTBOX] = []
+        try:
+            self._send()
+        except Exception:
+            log.exception("could not prepare an automatic message")
+        finally:
+            del self._db.info[_OUTBOX]
+
+    def deliver(self) -> None:
+        if self._rows is None:
+            try:
+                self._send()
+            except Exception:
+                self._db.rollback()
+                log.exception("could not send an automatic message")
+            return
+        for row in self._rows:
+            if row.status == "queued":
+                _deliver_soon(self._db, row.id)
 
 
 def _deliver_soon(db: Session, row_id: int) -> None:
     _executor.submit(_deliver_in_background, row_id)
-
-
-def _record_in_background(sent: dict[str, object]) -> None:
-    from app.db import session as session_mod
-
-    try:
-        with session_mod.SessionLocal() as db:
-            _patiently(db, lambda: _log_row(db, **sent), "record a message")
-    except Exception:
-        log.exception("a message could not be recorded: %s", sent.get("event_ref"))
 
 
 def _deliver_in_background(row_id: int) -> None:
@@ -378,7 +402,6 @@ def _route(
     base: dict[str, object],
     cfg: object,
     wait: bool = True,
-    must_record: bool = False,
 ) -> OutboundMessage:
     """Phone-check + channel decision shared by send_for_event and send_direct.
 
@@ -396,7 +419,7 @@ def _route(
     if getattr(cfg, "openwa_enabled", False):
         if wait:
             return _try_whatsapp(db, base=base)
-        return _queue_whatsapp(db, base=base, must_record=must_record)
+        return _queue_whatsapp(db, base=base)
     return _send_sms(db, base=base, fell_back=False, reason=None)
 
 
@@ -407,7 +430,6 @@ def send_for_event(
     *,
     sent_by: int | None,
     wait: bool = True,
-    must_record: bool = False,
 ) -> OutboundMessage:
     cfg = get_settings()
     if not _any_channel_enabled(cfg):
@@ -422,7 +444,7 @@ def send_for_event(
         body=text,
         sent_by=sent_by,
     )
-    return _route(db, base=base, cfg=cfg, wait=wait, must_record=must_record)
+    return _route(db, base=base, cfg=cfg, wait=wait)
 
 
 def send_direct(
@@ -785,18 +807,12 @@ def send_ending_reminders(db: Session, *, today: date | None = None) -> int:
         try:
             if skip_reason(db, nf.EVENT_LEAVE_ENDING, None) is None:
                 # Never sent without a record, or tomorrow's run would repeat it.
-                send_for_event(
-                    db,
-                    nf.EVENT_LEAVE_ENDING,
-                    leave.id,
-                    sent_by=None,
-                    wait=False,
-                    must_record=True,
-                )
+                send_for_event(db, nf.EVENT_LEAVE_ENDING, leave.id, sent_by=None, wait=False)
                 sent += 1
             else:
                 _auto_send_event(db, nf.EVENT_LEAVE_ENDING, leave.id, choice=None, sent_by=None)
         except Exception:
+            db.rollback()  # or every later reminder fails on the same session
             log.exception("leave-ending reminder failed for leave %s", leave.id)
     return sent
 

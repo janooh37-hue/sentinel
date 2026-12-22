@@ -2061,7 +2061,7 @@ def set_leave_status(db: Session, leave: Leave, status: str, *, user_id: int | N
 def _commit_approval_state(
     db: Session, book: Book, *, user_id: int | None, notify: bool = True
 ) -> None:
-    """Commit a chain decision and its linked leave together; notify only afterwards.
+    """Commit a chain decision, its linked leave and the employee message together.
 
     Record-kind leaves cannot be approved through Leaves PATCH. A sign-gated
     leave (``form_policy.is_sign_gated_leave``) mirrors the record's verdict,
@@ -2108,36 +2108,37 @@ def _commit_approval_state(
                     book.approval_state, "Pending"
                 )
             status_changed = set_leave_status(db, leave, status, user_id=user_id)
+
+    def announce() -> None:
+        if (
+            not notify
+            or book.approval_state != "approved"
+            or book.voided_at is not None
+            or book.deleted_at is not None
+        ):
+            return
+        if notify_dispatch.approval_notification_eligible(
+            db,
+            book,
+            template_id=template_id,
+            target=notify_dispatch.book_event(db, book),
+            gated=gated,
+            status_changed=status_changed,
+        ):
+            notify_dispatch.auto_send_for_book(
+                db,
+                book.id,
+                sent_by=user_id,
+                choice=document_service.inherited_notify_employee(book),
+            )
+
+    message = notify_dispatch.Outbox(db, announce)
+    message.save()
     db.commit()
     db.refresh(book)
     if status_changed and leave is not None:
         leave_service._cache_invalidate_employee(leave.employee_id)
-    if (
-        not notify
-        or book.approval_state != "approved"
-        or book.voided_at is not None
-        or book.deleted_at is not None
-    ):
-        return
-    if not notify_dispatch.approval_notification_eligible(
-        db,
-        book,
-        template_id=template_id,
-        target=notify_dispatch.book_event(db, book),
-        gated=gated,
-        status_changed=status_changed,
-    ):
-        return
-    try:
-        notify_dispatch.auto_send_for_book(
-            db,
-            book.id,
-            sent_by=user_id,
-            choice=document_service.inherited_notify_employee(book),
-        )
-    except Exception:
-        db.rollback()
-        log.exception("auto notification failed for approved book %s", book.id)
+    message.deliver()
 
 
 def _current_pending_step(book: Book) -> BookApprovalStep | None:
