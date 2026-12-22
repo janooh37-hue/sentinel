@@ -16,7 +16,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Car, Plus, Printer, ShieldCheck, Paperclip, Users, X } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
-import { api, type PermitListItem, type PermitRead, type PermitZone } from '@/lib/api'
+import { api, ApiError, type PermitListItem, type PermitRead, type PermitZone } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -199,7 +199,8 @@ export function PermitsPage(): React.JSX.Element {
   useEffect(() => {
     if (!printing) return
     if (printQuery.isError) {
-      toast.error(t('permits.loadError'))
+      const overLimit = printQuery.error instanceof ApiError && printQuery.error.code === 'PERMIT_PRINT_LIMIT'
+      toast.error(overLimit ? t('permits.printLimit') : t('permits.loadError'))
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setPrinting(false)
       return
@@ -207,7 +208,7 @@ export function PermitsPage(): React.JSX.Element {
     if (!printQuery.isSuccess) return
     window.print()
     setPrinting(false)
-  }, [printing, printQuery.isSuccess, printQuery.isError, t])
+  }, [printing, printQuery.isSuccess, printQuery.isError, printQuery.error, t])
 
   const openNew = (): void => {
     setEditing(null)
