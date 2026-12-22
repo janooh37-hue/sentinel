@@ -2123,8 +2123,12 @@ input[type="password"],
   .company-shift[data-shift='noon'] { --shift-fill: #d0efe0; --shift-ink: #094f42; }
   .company-shift[data-shift='night'] { --shift-fill: #e5dff9; --shift-ink: #342a61; }
   .company-shift[data-shift='office_day'] { --shift-fill: #f9e7c7; --shift-ink: #653907; }
-  .company-shift b { font: 700 13pt/1.25 'Noto Sans Arabic', var(--font-sans); overflow-wrap: anywhere; }
-  .company-shift span { border-inline-start: .3mm solid currentColor; padding-inline-start: 4mm; }
+  .company-shift b {
+    font: 700 13pt/1.25 'Noto Sans Arabic', var(--font-sans);
+    overflow-wrap: anywhere;
+    border-inline-end: .3mm solid currentColor;
+    padding-inline-end: 4mm;
+  }
   .company-shift bdi { white-space: nowrap; }
   .company-stats { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 4mm; }
   .company-stats div { display: flex; align-items: baseline; gap: 1.5mm; }

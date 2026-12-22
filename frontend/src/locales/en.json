@@ -10945,6 +10945,8 @@
       "empty": "No matching assignments",
       "date": "Date",
       "assigned": "Shift assignments",
+      "officeAssigned": "Assignments",
+      "officeHours": "Office hours",
       "exceptions": "For review",
       "due": "Due",
       "seen": "Checked in",

@@ -203,7 +203,9 @@ export function AttendancePrintSheet({
       components={[<bdi dir="auto" key="company" />]}
     />,
   ]
-  if (shiftCode) clauses.push(t(`attendance.shift.${shiftCode}`, shiftCode))
+  if (shiftCode) {
+    clauses.push(shiftCode === 'office_day' ? t('attendance.print.officeHours') : t(`attendance.shift.${shiftCode}`, shiftCode))
+  }
   if (searchTerm) {
     clauses.push(
       <Trans
@@ -242,7 +244,7 @@ export function AttendancePrintSheet({
   const fullDate = new Intl.DateTimeFormat(i18n.language.startsWith('ar') ? 'ar-AE' : 'en-GB', {
     dateStyle: 'full', timeZone: 'UTC', numberingSystem: 'latn',
   }).format(new Date(operationalDate))
-  const header = (assigned: number, exceptions: number) => (
+  const header = (assigned: number, exceptions: number, code: string | null) => (
     <>
       <div className="company-mast" dir="ltr">
         <img src="/brand/protect-logo.png" alt="PROTECT" width={556} height={726} />
@@ -251,7 +253,7 @@ export function AttendancePrintSheet({
           <time dateTime={operationalDate}>{fullDate}</time>
         </div>
         <dl dir={i18n.dir()}>
-          <div><dt>{t('attendance.print.assigned')}</dt><dd>{assigned}</dd></div>
+          <div><dt>{t(code === 'office_day' ? 'attendance.print.officeAssigned' : 'attendance.print.assigned')}</dt><dd>{assigned}</dd></div>
           <div><dt>{t('attendance.print.exceptions')}</dt><dd>{exceptions}</dd></div>
         </dl>
       </div>
@@ -274,7 +276,7 @@ export function AttendancePrintSheet({
   // still identifies the company and the start date of the shift.
   return (
     <div className="print-attendance hidden bg-white text-black print:block" dir={i18n.dir()}>
-      {list.length === 0 && <>{header(0, 0)}<p className="py-4">{t('attendance.print.empty')}</p>{footer}</>}
+      {list.length === 0 && <>{header(0, 0, shiftCode)}<p className="py-4">{t('attendance.print.empty')}</p>{footer}</>}
       {list.map(({ unit, code, entries, stats }) => {
         const first = entries[0]!.row
         return (
@@ -283,12 +285,12 @@ export function AttendancePrintSheet({
               {columns.map(([key, width]) => <col key={key} style={{ width }} />)}
             </colgroup>
             <thead>
-              <tr><td colSpan={columns.length}>{header(entries.length, stats.exceptions)}</td></tr>
+              <tr><td colSpan={columns.length}>{header(entries.length, stats.exceptions, code)}</td></tr>
               <tr>
                 <td colSpan={columns.length}>
                   <div className="company-shift" data-shift={code}>
                     <b data-testid="attendance-print-unit" className="isolate-bidi">{unit}</b>
-                    <span>{t(`attendance.shift.${code}`, code)}</span>
+                    {code !== 'office_day' && <span>{t(`attendance.shift.${code}`, code)}</span>}
                     <bdi dir="ltr" data-testid="attendance-print-window">
                       {siteTime(first.scheduled_start_at)} – {siteTime(first.scheduled_end_at)}
                     </bdi>

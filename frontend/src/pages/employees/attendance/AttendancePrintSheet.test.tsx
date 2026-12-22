@@ -160,7 +160,25 @@ afterEach(async () => {
 })
 
 describe('AttendancePrintSheet', () => {
-  it('prints the shift name and its working window for every shift', () => {
+  it.each(['en', 'ar'])('prints office duty as a workplace with hours, not a second shift label in %s', async (language) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await act(() => i18n.changeLanguage(language))
+    const office = 'الدوام الرسمي'
+    renderSheet({
+      company: office,
+      shiftCode: 'office_day',
+      rows: [row({
+        duty_unit: office, shift_code: 'office_day',
+        scheduled_start_at: '2026-08-19T03:00:00Z', scheduled_end_at: '2026-08-19T11:00:00Z',
+      })],
+    })
+    const band = screen.getByText('07:00 – 15:00').closest('tr')
+    expect(band?.textContent?.match(/الدوام الرسمي/g)).toHaveLength(1)
+    expect(band).not.toHaveTextContent('Office')
+    expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent(i18n.t('attendance.print.officeHours'))
+  })
+
+  it('prints the shift name and its working window for each rotation', () => {
     renderSheet()
 
     // The defect: names printed, shift and window did not.
