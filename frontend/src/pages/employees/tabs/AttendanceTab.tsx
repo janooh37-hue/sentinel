@@ -13,6 +13,7 @@
  * The register links here, so this is the drill-in for a name.
  */
 
+import { Portal as TooltipPortal } from '@radix-ui/react-tooltip'
 import { useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import {
@@ -22,6 +23,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import type { EmployeeAttendanceDay, EmployeeAttendanceHistoryDay } from '@/lib/api'
 import { lastDayOfMonth } from '@/lib/monthEnd'
@@ -690,9 +692,8 @@ function AttendanceTabContent({
                   : seen && deviceLabel
                     ? `${deviceLabel} · ${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)} · ${t('attendance.tab.lastSeen')} ${siteTime(seen.last_seen_at)} · ${t('attendance.hours.total')} —`
                     : holiday === status ? '' : status
-                return (
+                const cell = (
                   <button
-                    key={iso}
                     type="button"
                     data-testid="attendance-month-cell"
                     data-outcome={outcome}
@@ -777,6 +778,22 @@ function AttendanceTabContent({
                       </span>
                     )}
                   </button>
+                )
+                return (
+                  <Tooltip key={iso} delayDuration={250}>
+                    <TooltipTrigger asChild>{cell}</TooltipTrigger>
+                    <TooltipPortal>
+                      <TooltipContent
+                        collisionPadding={12}
+                        className="w-80 max-w-[calc(100vw-1.5rem)] max-h-[var(--radix-tooltip-content-available-height)] overflow-y-auto rounded-xl p-0 text-start shadow-lg"
+                      >
+                        <DayQuickView
+                          date={iso} details={details} total={total} status={status}
+                          holiday={holiday} leaves={extraLeaves} seen={seen} exit={exit}
+                        />
+                      </TooltipContent>
+                    </TooltipPortal>
+                  </Tooltip>
                 )
               })}
             </div>
@@ -883,6 +900,93 @@ function TimeReading({ label, value, live, early }: {
 const scanTime = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
 })
+
+interface QuickShift {
+  day: EmployeeAttendanceDay
+  state: RowState
+  label: string
+  firstIn: string
+  finalOut: string
+  early?: string
+  total: string
+  live: boolean
+}
+
+/** Read the cell's existing facts on demand, without selecting it or requesting more data. */
+function DayQuickView({ date, details, total, status, holiday, leaves, seen, exit }: {
+  date: string
+  details: readonly QuickShift[]
+  total: string
+  status: string
+  holiday: string | null
+  leaves?: string[]
+  seen?: EmployeeAttendanceHistoryDay
+  exit?: OvernightExit
+}): React.JSX.Element {
+  const { t, i18n } = useTranslation()
+  const heading = new Date(date).toLocaleDateString(i18n.language, {
+    weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC', numberingSystem: 'latn',
+  })
+  return (
+    <div className="divide-y divide-hairline leading-relaxed wrap-anywhere">
+      <div className="bg-surface-tinted px-3.5 py-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <strong className="text-sm text-primary">{heading}</strong>
+          {details.length > 1 && total !== '—' && (
+            <span>{t('attendance.hours.day')} <bdi dir="ltr" className="font-bold tabular-nums">{total}</bdi></span>
+          )}
+        </div>
+        {!details.length && <span>{status}</span>}
+        {holiday && holiday !== status && <div>{holiday}</div>}
+        {leaves?.map((label) => <div key={label} className="font-semibold">{label}</div>)}
+      </div>
+      {details.map(({ day, state, label, firstIn, finalOut, early, total: hours, live }) => (
+        <div key={day.case_id ?? day.shift_code} className="grid gap-1 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <strong className="text-sm">{t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')}</strong>
+            <span className="inline-flex items-center gap-1.5">
+              <AttendanceStatusDot state={state} />{label}
+              {state === 'late' && t('attendance.pastGrace', { minutes: minutesPastGrace(day) })}
+            </span>
+          </div>
+          {day.scheduled_start_at && day.scheduled_end_at && (
+            <div className="text-muted-foreground">
+              {t('attendance.tab.schedule')}{' '}
+              <bdi dir="ltr" className="tabular-nums">{siteTime(day.scheduled_start_at)} – {siteTime(day.scheduled_end_at)}</bdi>
+            </div>
+          )}
+          <dl className="grid grid-cols-3 gap-2 pt-1">
+            <TimeReading label={t('attendance.tab.in')} value={firstIn} />
+            <TimeReading label={t('attendance.tab.out')} value={finalOut} early={early} />
+            <TimeReading label={t('attendance.hours.total')} value={hours} live={live ? t('attendance.hours.live') : undefined} />
+          </dl>
+        </div>
+      ))}
+      {exit && (
+        <div className="flex flex-wrap justify-between gap-x-2 px-3.5 py-2">
+          <strong>{exit.label}</strong>
+          <span>{t('attendance.tab.out')} <bdi dir="ltr" className="font-semibold tabular-nums">{exit.time}</bdi></span>
+        </div>
+      )}
+      {seen && (
+        <div className="grid gap-1 px-3.5 py-2.5">
+          <div className="flex items-center gap-1.5 text-muted-foreground">
+            <Fingerprint aria-hidden className="size-3.5" />
+            {t('attendance.tab.fromDevice')} · {seen.punch_count}
+          </div>
+          <div className="flex flex-wrap gap-x-3 font-semibold tabular-nums">
+            {seen.punches?.length ? seen.punches.map((punch, index) => (
+              <bdi key={index} dir="ltr">{scanTime.format(parseInstant(punch.occurred_at)!)}</bdi>
+            )) : (
+              <bdi dir="ltr">{siteTime(seen.first_seen_at)}{seen.punch_count > 1 && ` – ${siteTime(seen.last_seen_at)}`}</bdi>
+            )}
+          </div>
+          {seen.devices?.length ? <span className="text-muted-foreground">{seen.devices.join(' · ')}</span> : null}
+        </div>
+      )}
+    </div>
+  )
+}
 
 /** Calendar-day evidence, including scans no shift claimed. Never pair these into hours. */
 function DeviceDay({ day, unrostered, exit }: {

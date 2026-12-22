@@ -528,6 +528,33 @@ describe('AttendanceTab', () => {
     expect(screen.getByText(i18n.t('attendance.hours.month')).nextElementSibling).toHaveTextContent('24:28')
   })
 
+  it('previews both shifts without changing the selected day, and dismisses on Escape', async () => {
+    const user = userEvent.setup()
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      day({ operational_date: '2026-08-18', case_id: 100, shift_code: 'noon' }),
+      day({ final_out_at: '2026-08-19T09:06:00Z' }),
+      day({ case_id: 102, shift_code: 'night', scheduled_start_at: '2026-08-19T17:00:00Z',
+        scheduled_end_at: '2026-08-20T01:00:00Z', first_in_at: '2026-08-19T17:02:00Z', final_out_at: '2026-08-20T01:14:09Z' }),
+    ] })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    await user.click(cells[17])
+    await user.hover(cells[18])
+    const preview = await screen.findByRole('tooltip')
+    expect(preview).toHaveTextContent('Morning')
+    expect(preview).toHaveTextContent('Night')
+    expect(preview).toHaveTextContent('21:00 – 05:00')
+    expect(preview).toHaveTextContent('21:02')
+    expect(preview).toHaveTextContent('05:14')
+    expect(preview).toHaveTextContent('16:26')
+    expect(cells[17]).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('attendance-day-timeline')).toHaveTextContent('Noon')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    await user.click(cells[18])
+    expect(screen.getAllByTestId('attendance-day-timeline')).toHaveLength(2)
+  })
+
   it('shows all leave dates in an otherwise empty month, including overlapping leave', async () => {
     getEmployeeAttendance.mockResolvedValue({ days: [], calendar_leaves: {
       '2026-08-04': ['Annual Leave'], '2026-08-05': ['Annual', 'Sick Leave'],
