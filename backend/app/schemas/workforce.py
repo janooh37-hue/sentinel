@@ -766,6 +766,7 @@ class EmployeeAttendanceRangeRead(BaseModel):
     from_date: date
     to_date: date
     days: list[EmployeeAttendanceDayRead]
+    calendar_leaves: dict[date, list[str]] = Field(default_factory=dict)
     habits: list[EmployeeAttendanceHabitRead] = Field(default_factory=list)
     office_holidays: dict[date, OfficeHolidayName] = Field(default_factory=dict)
     holiday_announcements: list[HolidayAnnouncementRead] = Field(default_factory=list)

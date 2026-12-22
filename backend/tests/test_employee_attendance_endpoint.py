@@ -62,14 +62,32 @@ def test_receiving_post_print_serial_requires_readable_cover_in_every_month(api_
     pilot.publish(at(1, 17))
     pilot.cover(at(0, 10), at(0, 14), mode="partial")
     reader = make_user(api_db, role="operator", email="host-print@test.ae")
-    for cap in ("workforce.people.view", "workforce.attendance.review"):
+    for cap in (
+        "workforce.people.view",
+        "workforce.attendance.review",
+        "employees.view",
+        "leaves.view",
+    ):
         perm_service.set_user_override(api_db, reader.id, cap, "grant")
+    api_db.add(
+        Leave(
+            employee_id=pilot.employee.id,
+            leave_type="Sick Leave",
+            start_date=COVER_DAY - timedelta(days=1),
+            end_date=COVER_DAY + timedelta(days=1),
+        )
+    )
     _scope(api_db, reader, kind="duty_post", duty_unit="Host", duty_post="Gate B")
     client = _client(api_db, reader)
     path = f"/api/v1/employees/{pilot.employee.id}/statement/prints"
     period = {"from_date": COVER_DAY.isoformat(), "to_date": COVER_DAY.isoformat()}
     month = client.get(f"/api/v1/workforce/employees/{pilot.employee.id}/attendance", params=period)
     assert month.status_code == 200 and len(month.json()["days"]) == 1
+    covered = client.get(
+        f"/api/v1/workforce/employees/{pilot.employee.id}/attendance",
+        params={**period, "from_date": (COVER_DAY - timedelta(days=1)).isoformat()},
+    )
+    assert covered.json()["calendar_leaves"] == {COVER_DAY.isoformat(): ["Sick Leave"]}
     body = {"kind": "attendance", "language": "en", "options": {}, **period}
     for outside in (
         {"from_date": None},
@@ -81,6 +99,53 @@ def test_receiving_post_print_serial_requires_readable_cover_in_every_month(api_
     printed = client.post(path, json=body)
     assert printed.status_code == 201, printed.text
     assert printed.json()["serial"] == 1
+
+
+def test_calendar_leave_on_rest_days_is_scoped_and_respects_early_return(api_db) -> None:
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
+    employee = fixture.employees[0]
+    viewer = make_user(api_db, role="operator", email="calendar@test.ae")
+    viewer.employee_id = employee.id
+    for cap in ("workforce.self.view", "employees.view", "leaves.view"):
+        perm_service.set_user_override(api_db, viewer.id, cap, "grant")
+    for label, status, start, end, returned in (
+        ("Annual Leave", "Completed", 14, 22, 18),
+        ("Sick Leave - إجازة مرضية", "Approved", 17, 18, None),
+        ("National Service", "Pending", 20, 31, None),
+        ("Annual Leave", "Pending", 19, 20, None),
+        ("Sick Leave", "Cancelled", 19, 20, None),
+        ("Leave Permit", "Approved", 19, 19, None),
+    ):
+        api_db.add(
+            Leave(
+                employee_id=employee.id,
+                leave_type=label,
+                status=status,
+                start_date=DAY.replace(day=start),
+                end_date=DAY.replace(day=end),
+                return_date=DAY.replace(day=returned) if returned else None,
+            )
+        )
+    api_db.commit()
+    client = _client(api_db, viewer)
+    path = f"/api/v1/workforce/employees/{employee.id}/attendance"
+    params = {"from_date": "2026-08-16", "to_date": "2026-08-21"}
+    result = client.get(path, params=params).json()
+    assert result["calendar_leaves"] == {
+        "2026-08-16": ["Annual Leave"],
+        "2026-08-17": ["Annual Leave", "Sick Leave"],
+        "2026-08-18": ["Sick Leave"],
+        "2026-08-20": ["National Service"],
+        "2026-08-21": ["National Service"],
+    }
+    # The factory also materializes earlier shifts. Leave alone must not create
+    # a new shift after the last occurrence.
+    assert not any(day["operational_date"] > DAY.isoformat() for day in result["days"])
+    for cap in ("employees.view", "leaves.view"):
+        perm_service.set_user_override(api_db, viewer.id, cap, "deny")
+        api_db.commit()
+        assert client.get(path, params=params).json()["calendar_leaves"] == {}
+        perm_service.set_user_override(api_db, viewer.id, cap, "grant")
 
 
 def test_range_returns_one_entry_per_scheduled_day_with_its_punches(db_session) -> None:
@@ -430,6 +495,7 @@ def test_worked_leave_shows_primary_label_and_respects_corrections_in_day_and_mo
         params={"from_date": DAY.isoformat(), "to_date": DAY.isoformat()},
     )
     assert register.status_code == month.status_code == 200
+    assert set(month.json()["calendar_leaves"][DAY.isoformat()]) == {"Annual Leave", "Sick Leave"}
     for rows in (register.json()["items"], month.json()["days"]):
         row = next(row for row in rows if row["case_id"] == case.id)
         assert row["corrected"] is corrected

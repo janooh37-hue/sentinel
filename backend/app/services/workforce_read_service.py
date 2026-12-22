@@ -1819,6 +1819,42 @@ def employee_for_attendance_print(
     return employee
 
 
+def _calendar_leaves(
+    db: Session,
+    employee_id: str,
+    start: date,
+    end: date,
+    visible_dates: set[date] | None,
+) -> dict[date, list[str]]:
+    """Leave is a calendar fact, not a duty. A receiving post sees only covered dates."""
+    rows = db.scalars(
+        select(Leave)
+        .where(
+            Leave.employee_id == employee_id,
+            Leave.deleted_at.is_(None),
+            Leave.start_date <= end,
+            Leave.end_date >= start,
+        )
+        .order_by(Leave.id)
+    )
+    result: dict[date, list[str]] = {}
+    for row in rows:
+        span = workforce_leave.excusing_span(row)
+        if span is None:
+            continue
+        label = leave_lifecycle.english_part(row.leave_type)
+        first = max(start, span.start_date)
+        last = min(end, span.end_date)
+        for offset in range((last - first).days + 1):
+            day = first + timedelta(days=offset)
+            if visible_dates is not None and day not in visible_dates:
+                continue
+            labels = result.setdefault(day, [])
+            if label not in labels:
+                labels.append(label)
+    return result
+
+
 def employee_attendance_range(
     db: Session,
     *,
@@ -1826,6 +1862,7 @@ def employee_attendance_range(
     employee_id: str,
     from_date: date,
     to_date: date,
+    include_calendar_leaves: bool = False,
 ) -> dict[str, Any]:
     """One employee's attendance days, each with its own punch list."""
     _, home_access = _attendance_employee(db, scope, employee_id)
@@ -1983,6 +2020,15 @@ def employee_attendance_range(
         "to_date": to_date,
         "days": days,
         "habits": habits,
+        "calendar_leaves": _calendar_leaves(
+            db,
+            employee_id,
+            from_date,
+            to_date,
+            None if home_access else {case.operational_date for case in cases},
+        )
+        if include_calendar_leaves
+        else {},
         "office_holidays": confirmed_office_holidays(db, from_date, to_date),
         "holiday_announcements": holiday_announcements.for_period(from_date, to_date),
     }
