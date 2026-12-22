@@ -489,7 +489,7 @@ describe('attendance print setup', () => {
     await waitFor(() => expect(sheet()).toBeInTheDocument())
     for (const selector of ['[data-state="verified"]', '[data-section="daily"]']) {
       const block = sheet().querySelector(selector)
-      expect(block).toHaveTextContent('08:00')
+      expect(block).toHaveTextContent(selector.includes('daily') ? '08:00' : lang === 'ar' ? '8 س' : '8 h')
       if (allowed) expect(block).toHaveTextContent(label)
       else expect(block).not.toHaveTextContent(label)
     }
@@ -518,7 +518,7 @@ describe('attendance print setup', () => {
     expect(sheet().querySelector('[data-state="holiday"]')).toHaveTextContent(rest)
     const duty = sheet().querySelector('[data-state="verified"]')
     expect(duty).toHaveTextContent(worked)
-    expect(duty).toHaveTextContent('08:00')
+    expect(duty).toHaveTextContent(lang === 'ar' ? '8 س' : '8 h')
     expect(sheet().querySelector('[data-section="daily"]')).toHaveTextContent(rest)
     expect(sheet().querySelector('[data-section="daily"]')).toHaveTextContent(worked)
   })
@@ -526,7 +526,7 @@ describe('attendance print setup', () => {
   it.each([
     ['en', 'National Service'],
     ['ar', 'الخدمة الوطنية'],
-  ])('prints a named National Service day and legend in %s', async (lang, label) => {
+  ])('prints National Service in the cell and the summary in %s', async (lang, label) => {
     getEmployeeAttendance.mockImplementation((_id: string, params: { from_date: string; to_date: string }) =>
       Promise.resolve({
         employee_id: 'G3190',
@@ -546,16 +546,70 @@ describe('attendance print setup', () => {
     await waitFor(() => expect(sheet()).toBeInTheDocument())
     const day = within(sheet()).getAllByTestId('calendar-day').find((c) => c.querySelector('.dn')?.textContent === '2')
     expect(day).toHaveAttribute('data-state', 'national_service')
-    expect(day?.querySelector('.t-national_service')).not.toBeNull()
-    expect(sheet().querySelector('.st-leg')).toHaveTextContent(label)
+    expect(day).toHaveTextContent(label)
+    expect(sheet().querySelector('[data-section="summary"]')).toHaveTextContent(label)
     expect(sheet()).not.toHaveTextContent('statementPrint.paper.state.national_service')
   })
 
-  it('fetches one request per calendar month', async () => {
+  it('keeps the previous exit, mixed shifts, leave dates and a missing checkout separate on Arabic paper', async () => {
+    const worked = {
+      presence_state: 'completed', punch_count: 2, shift_code: 'night', operational_date: '2026-08-31',
+      first_in_at: '2026-08-31T17:00:00Z', final_out_at: '2026-09-01T01:11:00Z',
+    }
+    const sick = { shift_code: 'night', presence_state: 'excused_leave', leave_kind: 'sick', punch_count: 0 }
+    getEmployeeAttendance.mockImplementation((_id, { from_date }) => Promise.resolve(from_date === '2026-08-31'
+      ? { days: [worked] }
+      : {
+          days: [
+            { ...worked, operational_date: '2026-09-02', shift_code: 'morning', first_in_at: '2026-09-02T01:01:00Z', final_out_at: '2026-09-02T09:05:00Z' },
+            { ...sick, operational_date: '2026-09-02', sick_night_covered: true },
+            { ...sick, operational_date: '2026-09-06', shift_code: 'morning' },
+            { ...sick, operational_date: '2026-09-06', sick_night_covered: false },
+            { ...worked, operational_date: '2026-09-07', first_in_at: '2026-09-07T17:01:00Z', final_out_at: null, corrected: true, missing_checkout: true },
+          ],
+          calendar_leaves: { '2026-09-02': ['Sick'], '2026-09-03': ['Sick Leave'], '2026-09-06': ['Sick Leave'] },
+          print_permits: { '2026-09-05': [8], '2026-09-09': [null] },
+        }))
+    renderAt('/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=ar')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    const cell = (n: number) => sheet().querySelector(`[data-date="2026-09-0${n}"]`) as HTMLElement
+    expect(cell(1)).toHaveTextContent('05:11')
+    expect(cell(1)).not.toHaveTextContent('8 س و11 د')
+    expect(cell(2).querySelector('[data-shift="morning"]')).toHaveTextContent('8 س و4 د')
+    expect(cell(2).querySelector('[data-shift="night"]')).toHaveTextContent(/مرضية.*3 سبتمبر/)
+    expect(cell(3)).toHaveTextContent('مرضية')
+    expect(cell(5)).toHaveTextContent('8 س')
+    expect(cell(9)).not.toHaveTextContent('8 س')
+    expect(within(cell(6)).getAllByText('مرضية')).toHaveLength(1)
+    expect(cell(6)).toHaveTextContent(/مراجعة 7 سبتمبر/)
+    expect(cell(7)).toHaveTextContent('بلا بصمة خروج')
+    expect(cell(8)).not.toHaveTextContent('خروج')
+    expect(sheet().querySelector('[data-section="summary"]')).toHaveTextContent(/الورديات المكتملة:\s*1/)
+  })
+
+  it('does not print a stale permit duration after access changes during issuance', async () => {
+    let visible = true
+    getEmployeeAttendance.mockImplementation(async () => ({
+      days: [], print_permits: { '2026-09-07': [visible ? 8 : null] },
+    }))
+    createStatementPrint.mockImplementation(async () => {
+      visible = false
+      return { reference: 'G3190/1/12/9', printed_at: '2026-10-27T11:20:00' }
+    })
+    renderAt('/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=en')
+    await waitFor(() => expect(sheet()).toHaveTextContent('8 h'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(sheet()).not.toHaveTextContent('8 h'))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(window.print).not.toHaveBeenCalled()
+  })
+
+  it('fetches each month and the previous duty date separately', async () => {
     renderAt('/employees/G3190/attendance/print?mode=custom&from=2026-06-15&to=2026-09-10&lang=en')
     await waitFor(() => expect(sheet()).toBeInTheDocument())
     const ranges = getEmployeeAttendance.mock.calls.map(([, params]) => `${params.from_date}..${params.to_date}`)
     expect(ranges.sort()).toEqual([
+      '2026-06-14..2026-06-14',
       '2026-06-15..2026-06-30',
       '2026-07-01..2026-07-31',
       '2026-08-01..2026-08-31',
@@ -563,9 +617,19 @@ describe('attendance print setup', () => {
     ])
   })
 
-  it('carries two signature boxes: Prepared by and the employee, no reviewer', async () => {
+  it('issues the selected notes and signatures only after opting in', async () => {
+    const user = userEvent.setup()
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
     renderAt('/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=en')
     await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-section="policy"]')).toBeNull()
+    expect(within(sheet()).queryByTestId('statement-signatures')).toBeNull()
+    await user.click(screen.getByRole('checkbox', { name: /policy notes/i }))
+    await user.click(screen.getByRole('checkbox', { name: /employee acknowledgement/i }))
+    expect(sheet().querySelector('[data-section="policy"]')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(window.print).toHaveBeenCalledOnce())
+    expect(createStatementPrint.mock.calls[0][1].options).toMatchObject({ policy_notes: true, signature: true })
     const boxes = within(sheet()).getAllByTestId('statement-signature')
     expect(boxes.map((b) => b.firstChild?.textContent)).toEqual(['Prepared by', 'Employee acknowledgement'])
     expect(sheet()).not.toHaveTextContent(/review/i)
@@ -575,7 +639,7 @@ describe('attendance print setup', () => {
     const { unmount } = renderAt('/employees/G3190/attendance/print?mode=month&y=2026&m=10&lang=en')
     await waitFor(() => expect(sheet()).toBeInTheDocument())
     const headers = (): string[] => within(sheet()).getAllByTestId('calendar-weekday').map((h) => h.textContent ?? '')
-    expect(headers()[0]).toBe('Sun')
+    expect(headers()[0]).toBe('Sunday')
     let cells = within(sheet()).getAllByTestId(/calendar-(day|blank)/)
     expect(cells.length % 7).toBe(0)
     unmount()
@@ -689,7 +753,7 @@ describe('fix round', () => {
     expect(screen.getByTestId('print-blocked')).toHaveTextContent('Choose a shorter period')
   })
 
-  it('marks withheld leave and absence as withheld, not rest, and withholds absence and punctuality', async () => {
+  it('marks withheld leave and absence as withheld, not rest, and hides the absence count', async () => {
     denied.add('leaves.view')
     getEmployeeAttendance.mockImplementation((_id: string, params: { from_date: string; to_date: string }) =>
       Promise.resolve({
@@ -712,15 +776,10 @@ describe('fix round', () => {
     expect(cell('2').dataset.state).toBe('withheld')
     expect(cell('3').dataset.state).toBe('withheld')
     expect(cell('4').dataset.state).toBe('withheld')
-    // The cell is glyph + times; the legend names the withheld glyph.
-    expect(within(sheet()).getByText(/Withheld: leave or absence/)).toBeInTheDocument()
+    expect(cell('4')).toHaveTextContent('Withheld')
+    expect(sheet()).not.toHaveTextContent('National Service')
     const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
-    const value = (label: string): string | null | undefined =>
-      Array.from(summary.querySelectorAll('td.k')).find((k) => k.textContent === label)?.nextElementSibling?.textContent
-    // 30 days, 3 withheld: National Service is not a rest day either.
-    expect(value('Rest days')).toBe('27')
-    expect(value('Absent')).toBe('Withheld')
-    expect(value('Punctuality')).toMatch(/^Withheld/)
+    expect(summary).toHaveTextContent(/Absent:\s*Withheld/)
   })
 })
 
@@ -841,7 +900,7 @@ describe('fix round 3: say each fact once', () => {
   })
 
   it('prints an empty exceptions list as one line, not an empty table', async () => {
-    renderAt('/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=en')
+    renderAt('/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=en&exceptions=1')
     await waitFor(() => expect(sheet()).toBeInTheDocument())
     const section = sheet().querySelector('[data-section="exceptions"]') as HTMLElement
     expect(section.querySelector('table')).toBeNull()
@@ -853,12 +912,11 @@ describe('fix round 3: say each fact once', () => {
     ['activity', 'ar', '/employees/G3190/activity/print?period=year&lang=ar'],
     ['attendance', 'en', '/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=en'],
     ['attendance', 'ar', '/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=ar'],
-  ])('the %s statement (%s) carries exactly one wordmark, in the repeating head', async (_kind, _lang, path) => {
+  ])('the %s statement (%s) carries its own logo in the repeating head', async (kind, _lang, path) => {
     renderAt(path)
     await waitFor(() => expect(sheet()).toBeInTheDocument())
-    const wordmarks = sheet().querySelectorAll('img[src*="wordmark"]')
-    expect(wordmarks).toHaveLength(1)
-    expect(sheet().querySelector('thead')?.contains(wordmarks[0])).toBe(true)
-    expect(sheet().querySelector('tbody img[src*="wordmark"]')).toBeNull()
+    const logo = kind === 'attendance' ? 'protect-logo' : 'gssg-wordmark'
+    expect(sheet().querySelector('thead img')).toHaveAttribute('src', `/brand/${logo}.png`)
+    expect(sheet().querySelector('tbody img')).toBeNull()
   })
 })

@@ -1,0 +1,171 @@
+/* Employee paper only. Keep print ink independent of theme and UI type scale. */
+.statement-sheet.biometric {
+  --st-side: 10mm;
+  --grid-line: 0.2mm solid #a0adb3;
+  text-rendering: geometricPrecision;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.statement-sheet.biometric > thead > tr > td { padding-block: 5mm 1mm; }
+.biometric .bio-head {
+  display: grid;
+  grid-template-columns: 1fr 2.2fr 1fr;
+  align-items: center;
+  color: var(--st-navy);
+}
+/* The mark and its issue block are physically left in both editions. */
+.biometric:dir(rtl) .bio-office { grid-column: 3; }
+.biometric .bio-office { grid-row: 1; display: grid; justify-items: start; direction: ltr; gap: 1mm; }
+.biometric .bio-office img { height: 15mm; width: auto; }
+.biometric .st-office div { justify-content: space-between; gap: 1.5mm; }
+.biometric .st-office dt { min-width: 10mm; }
+.biometric .st-office { line-height: 1.35; text-align: start; }
+.biometric .bio-head h1 { grid-area: 1 / 2; font-size: 15pt; font-weight: 700; text-align: center; }
+.biometric .bio-name {
+  display: flex;
+  align-items: baseline;
+  gap: 4mm;
+  padding-block: 1mm;
+  font-size: 15pt;
+  font-weight: 700;
+  color: var(--st-navy);
+  border-bottom: 0.2mm solid var(--st-hair);
+}
+.biometric .bio-name bdi[dir='ltr'] { white-space: nowrap; }
+.biometric .bio-name bdi:first-child { min-width: 0; }
+.biometric .bio-name i { border-inline-start: var(--grid-line); height: 6mm; align-self: center; }
+.biometric .bio-name span { margin-inline-start: auto; font-size: 11pt; flex-shrink: 0; }
+.biometric .st-identity { margin-block: 0; font-size: 9pt; }
+.biometric .st-identity div:first-child { grid-column: auto; }
+.biometric .st-identity div { padding-block: 0.85mm; }
+.biometric .bio-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1.5mm 6mm;
+  padding-block: 1.5mm 2.5mm;
+  font-size: 9pt;
+  line-height: 1.45;
+}
+.biometric .bio-summary div { display: flex; flex: 1 0 auto; gap: 1mm; }
+.biometric .bio-summary dd { font-weight: 700; }
+.biometric .bio-summary div:first-child { color: var(--st-navy); font-weight: 700; }
+.biometric .bio-calendar h2 { font-weight: 700; margin-block: 1mm; color: var(--st-navy); }
+.biometric .bio-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* Reserve space for the whole month, not for each week: a split shift
+     needs more height than a short first or last week. */
+  grid-template-rows: max-content;
+  min-height: var(--calendar-height, 185mm);
+  border-block-start: var(--grid-line);
+  border-inline-start: var(--grid-line);
+  text-align: center;
+  font-size: 8.5pt;
+  line-height: 1.3;
+}
+.biometric:has(.st-sign) { --calendar-height: 154mm; }
+.biometric:has(.bio-notes):not(:has(.st-sign)) { --calendar-height: 175mm; }
+.biometric .bio-grid > * { border-inline-end: var(--grid-line); border-block-end: var(--grid-line); }
+.biometric .bio-weekday { padding: 1.1mm 0; font-size: 9pt; font-weight: 700; color: white; }
+.biometric .bio-day, .biometric .bio-shift { display: flex; flex-direction: column; }
+.biometric .bio-shift { flex: 1 0 auto; }
+.biometric .bio-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55mm 1.1mm;
+  color: var(--tone, #334155);
+  font-weight: 700;
+}
+.biometric .dn { font-size: 10pt; }
+.biometric .bio-outside { color: #8a9199; padding: 1mm; text-align: start; }
+.biometric .bio-rest { --band: #f3f5f6; --tone: #515a64; }
+.biometric .bio-day { --band: #e1f4ec; --tone: #075340; }
+.biometric [data-shift='morning'] { --band: #cce6fb; --tone: #123857; }
+.biometric [data-shift='noon'] { --band: #d1f1e6; --tone: #075340; }
+.biometric [data-shift='night'] { --band: #e1ddfa; --tone: #392b68; }
+.biometric [data-shift='office_day'] { --band: #ffe6b1; --tone: #68410c; }
+.biometric .bio-day strong { display: block; margin-block: auto; padding: 0.6mm; color: #075340; font-size: 9pt; }
+.biometric .bio-shift:not([data-verdict='leave'], [data-verdict='national_service']) strong { color: var(--st-navy); }
+.biometric .bio-shift[data-verdict='absent'] strong, .biometric .bio-error { color: #911b19; }
+.biometric .bio-warning { color: #834308; }
+.biometric .bio-times { padding: 0.5mm 1.2mm; }
+.biometric .bio-times > div { display: flex; align-items: baseline; justify-content: space-between; }
+.biometric .bio-times bdi { font-size: 10pt; font-weight: 700; white-space: nowrap; }
+.biometric .bio-times .bio-out-date { justify-content: center; color: var(--st-navy); font-weight: 700; }
+.biometric .bio-times .bio-next { display: block; text-align: center; }
+.biometric .bio-next bdi { display: block; }
+.biometric .bio-permit bdi { white-space: nowrap; }
+.biometric .bio-hours {
+  margin-top: auto;
+  border-top: 0.2mm solid #d1d7da;
+  color: var(--st-navy);
+  font-weight: 700;
+  padding-block: 0.4mm;
+}
+.biometric .bio-day:has(.bio-shift + .bio-shift) {
+  font-size: 8pt;
+  line-height: 1.2;
+  & .bio-times bdi { font-size: 9pt; }
+  & .bio-band, & .bio-hours { padding-block: 0.2mm; }
+  & .bio-times { padding-block: 0.25mm; }
+}
+.biometric:has(.st-sign) :is(.bio-day:has(.bio-shift + .bio-shift), [data-weeks='6'] .bio-day) {
+  line-height: 1.14;
+  & .bio-times, & .bio-hours { padding-block: 0; }
+  & .bio-band { padding-block: 0.2mm; }
+}
+.biometric:has(.st-sign) [data-weeks='6'] .bio-day {
+  font-size: 8pt;
+  & .bio-times bdi { font-size: 9pt; }
+}
+.biometric .bio-notes { padding-top: 1mm; font-size: 9pt; line-height: 1.55; }
+.biometric .st-sign { margin-block: 2mm 1mm; }
+.biometric .st-sign .line { height: 7mm; margin-bottom: 0.5mm; }
+.biometric .st-note { margin-block: 0 1mm; font-size: 8.5pt; }
+/* Restore only document fills above the app's print backdrop reset. */
+#root .biometric .bio-weekday { background: #102d49 !important; }
+#root .biometric .bio-band, #root .biometric .bio-rest { background: var(--band) !important; }
+
+.biometric[data-orient='landscape'] {
+  & > thead > tr > td { padding-block: 3mm 0; }
+  & .bio-office { gap: 0.5mm; }
+  & .bio-office img { height: 11mm; }
+  & .st-office { line-height: 1.2; }
+  & .bio-name { font-size: 12pt; padding-block: 0.5mm; }
+  --calendar-height: 122mm;
+  &:has(.st-sign) { --calendar-height: 92mm; }
+  &:has(.bio-notes):not(:has(.st-sign)) { --calendar-height: 114mm; }
+  & .bio-grid { font-size: 8pt; line-height: 1.15; }
+  & .bio-times { display: flex; justify-content: space-around; gap: 1mm; }
+  & .bio-times > div { gap: 0.8mm; }
+  & .bio-times:has(.bio-next) { display: block; }
+  & .bio-times .bio-next { display: flex; }
+  /* On the shorter page use the extra column width for the duration. */
+  & .bio-shift:has(.bio-hours) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+    & > * { grid-column: 1 / -1; }
+    & .bio-band { grid-column: 1; justify-content: start; gap: 1mm; }
+    & .bio-hours {
+      grid-area: 1 / 2;
+      margin: 0;
+      padding: 0.3mm 1mm;
+      border: 0;
+      display: flex;
+      align-items: center;
+      color: var(--tone);
+    }
+  }
+  & .bio-times bdi { font-size: 8.5pt; }
+  & .bio-band, & .bio-hours { padding-block: 0.2mm; }
+  & .bio-summary { padding-block: 1mm; gap: 0.6mm 4mm; }
+  & .bio-notes { display: flex; flex-wrap: wrap; gap: 0 5mm; font-size: 8.5pt; }
+  & .st-sign .b small { display: inline; margin-inline-start: 3mm; }
+  & .st-sign .nm { display: inline; }
+  & .st-sign { margin-block: 1mm 0; }
+  & .st-identity div { padding-block: 0.5mm; }
+}
+#root .biometric[data-orient='landscape'] .bio-hours { background: var(--band) !important; }

@@ -14,16 +14,16 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { isAttendanceShift, siteTime } from '@/pages/employees/attendance/attendanceModel'
+import { isAttendanceShift } from '@/pages/employees/attendance/attendanceModel'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 
 import { formatStatementMonth, formatStatementRange, monthChunks, monthPeriod, quarterPeriod } from '../statementModel'
 import { AttendancePaper } from './AttendancePaper'
-import { exceptionCases, paperDays } from './attendancePaperModel'
+import { addDays, exceptionCases, paperDays } from './attendancePaperModel'
 import { PrintSetupShell, SetupNotice } from './PrintSetupShell'
 import {
   attendanceRange,
@@ -68,34 +68,40 @@ export function AttendancePrintPage(): React.JSX.Element {
     enabled: id !== '' && allowed,
   })
   const chunks = useMemo(() => monthChunks(settings.from, settings.to), [settings.from, settings.to])
+  // Read the boundary separately: a receiving post may have access to the
+  // selected month but not to yesterday. Never widen the month authorization.
+  const boundary = addDays(settings.from, -1)
+  const includePrior = settings.calendar && settings.punches
+  const requests = includePrior ? [{ from: boundary, to: boundary }, ...chunks] : chunks
   const months = useQueries({
-    queries: chunks.map((chunk) => ({
-      queryKey: ['employee-attendance', id, chunk.from, chunk.to, canViewLeaveFacts] as const,
-      queryFn: () => api.getEmployeeAttendance(id, { from_date: chunk.from, to_date: chunk.to }),
+    queries: requests.map(({ from, to }) => ({
+      queryKey: ['employee-attendance', id, from, to, canViewLeaveFacts, 'print', user?.id, from === boundary] as const,
+      queryFn: async () => {
+        try {
+          const result = await api.getEmployeeAttendance(id, {
+            from_date: from, to_date: to, include_print_context: canViewLeaveFacts && from !== boundary,
+          })
+          if (from !== boundary) return result
+          return { days: result.days.filter((day) => day.operational_date === boundary), calendar_leaves: {}, print_permits: {} }
+        } catch (error) {
+          if (from === boundary && error instanceof ApiError && error.status === 403) return null
+          throw error
+        }
+      },
       enabled: id !== '' && allowed,
-      staleTime: 60_000,
+      staleTime: 0,
+      gcTime: 0,
     })),
   })
-  const failed = chunks.filter((_, i) => months[i]?.isError)
+  const failed = requests.filter((_, i) => months[i]?.isError)
   const loaded = months.length > 0 && months.every((m) => m.isSuccess)
   const judgedAt = Math.max(0, ...months.map((m) => m.dataUpdatedAt))
-  const raw = useMemo(() => (loaded ? months.flatMap((m) => m.data?.days ?? []).filter((day) => isAttendanceShift(day.shift_code)) : []), [loaded, months])
-  const days = useMemo(
-    // `judgedAt` is 0 only before every month loads, when there are no days to judge.
-    () => paperDays(raw, settings.from, settings.to, new Date(judgedAt), canViewLeaveFacts),
-    [raw, settings.from, settings.to, judgedAt, canViewLeaveFacts],
-  )
-  const shiftWindows = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const day of raw) {
-      if (!day.shift_code || map.has(day.shift_code) || !day.scheduled_start_at || !day.scheduled_end_at) continue
-      map.set(day.shift_code, `${siteTime(day.scheduled_start_at)} - ${siteTime(day.scheduled_end_at)}`)
-    }
-    return map
-  }, [raw])
+  const ranges = loaded ? months.flatMap((m) => m.data ? [m.data] : []) : []
+  const raw = ranges.flatMap((range) => range.days.filter((day) => isAttendanceShift(day.shift_code)))
+  const days = paperDays(raw, settings.from, settings.to, new Date(judgedAt), canViewLeaveFacts, ranges)
   const exceptions = exceptionCases(days).length
 
-  const flow = useStatementPrint(id, search)
+  const flow = useStatementPrint(id, `${search}|${allowed}|${canViewLeaveFacts}`)
   const issue = usePaperIssue(flow.issued, settings.lang)
   const paperT = i18n.getFixedT(settings.lang)
   usePrintFilename(`${paperT('statementPrint.paper.attendanceTitle')} ${id} ${settings.from} ${settings.to}`)
@@ -132,7 +138,13 @@ export function AttendancePrintPage(): React.JSX.Element {
     }
   }
   const emp = employee.data?.employee
-  const ready = !!emp && loaded
+  const ready = allowed && !!emp && loaded
+  // A serial does not authorize a cached permit duration. React Query keeps
+  // the old data reference only when the entire response is unchanged.
+  const confirmPaper = async (): Promise<boolean> => {
+    const fresh = await Promise.all(months.map((month) => month.refetch({ throwOnError: true })))
+    return fresh.every((month, i) => month.isSuccess && month.data === months[i].data)
+  }
 
   const settingsColumn = (
     <>
@@ -284,6 +296,12 @@ export function AttendancePrintPage(): React.JSX.Element {
           onChange={(punches) => update({ punches })}
           label={t('statementPrint.punchTimes')}
         />
+        <OptionRow
+          type="checkbox"
+          checked={settings.notes}
+          onChange={(notes) => update({ notes })}
+          label={t('statementPrint.policyNotes')}
+        />
         <Hint>{t('statementPrint.contentHint')}</Hint>
       </SetupFieldset>
 
@@ -363,10 +381,11 @@ export function AttendancePrintPage(): React.JSX.Element {
             daily: settings.daily,
             daily_exceptions_only: settings.dailyEx,
             punches: settings.punches,
+            policy_notes: settings.notes,
             signature: settings.sign,
             orientation: settings.orient,
           },
-        })
+        }, confirmPaper)
       }
       settings={settingsColumn}
       notices={notices}
@@ -398,7 +417,6 @@ export function AttendancePrintPage(): React.JSX.Element {
             }}
             settings={settings}
             days={days}
-            shiftWindows={shiftWindows}
             leaveHidden={!canViewLeaveFacts}
           />
         ) : (

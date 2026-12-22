@@ -2257,22 +2257,8 @@ input[type="password"],
   #root .statement-sheet .st-contact {
     background: #f3f3f1 !important;
   }
-  #root .statement-sheet .st-dt th,
-  #root .statement-sheet .st-cal .wd {
+  #root .statement-sheet .st-dt th {
     background: #f6f7f9 !important;
-  }
-  #root .statement-sheet .st-cal .c.blank,
-  #root .statement-sheet .st-cal .c.out {
-    background: #fafafa !important;
-  }
-  #root .statement-sheet .st-cal .c.s-rest {
-    background: #f1f1f1 !important;
-  }
-  #root .statement-sheet .st-cal .c.s-leave {
-    background: repeating-linear-gradient(135deg, #fff 0 1.1mm, #e6e6e6 1.1mm 1.5mm) !important;
-  }
-  #root .statement-sheet .st-cal .c.s-absent {
-    background: #f6f6f6 !important;
   }
 }
 
@@ -2495,8 +2481,7 @@ input[type="password"],
 .statement-sheet .st-sec {
   margin: 0 0 6mm;
 }
-.statement-sheet .st-sec h2,
-.statement-sheet .st-calwrap h2 {
+.statement-sheet .st-sec h2 {
   display: flex;
   gap: 2.5mm;
   align-items: baseline;
@@ -2599,156 +2584,6 @@ input[type="password"],
   font-weight: 600;
   line-height: 1.35;
   margin-inline-end: 1.4mm;
-}
-.statement-sheet .st-sum {
-  width: 100%;
-  border-collapse: collapse;
-  border-block: 0.35mm solid var(--st-navy);
-  font-size: 9pt;
-}
-.statement-sheet:lang(ar) .st-sum {
-  font-size: 9.5pt;
-}
-.statement-sheet .st-sum td {
-  padding: 1.4mm 2mm;
-  border-bottom: 0.2mm solid var(--st-hair);
-  vertical-align: baseline;
-}
-.statement-sheet .st-sum td.k {
-  width: 32%;
-  color: #3a3d43;
-}
-.statement-sheet .st-sum td.v {
-  width: 18%;
-  font-weight: 600;
-  text-align: end;
-  padding-inline-end: 5mm;
-}
-.statement-sheet .st-sum td.v small {
-  display: block;
-  font-size: 8pt;
-  font-weight: 400;
-  color: var(--st-muted);
-}
-.statement-sheet .st-sum td.v + td.k {
-  padding-inline-start: 5mm;
-  border-inline-start: 0.2mm solid var(--st-hair);
-}
-
-/* Calendar: glyph and times only; the legend names the glyphs. A month and
-   its heading are one unit; the legend is its own unit right after, free to
-   start the next page without dragging the calendar along. */
-.statement-sheet .st-calwrap {
-  margin-bottom: 4mm;
-  break-inside: avoid;
-}
-.statement-sheet .st-calwrap h2 {
-  break-after: avoid;
-}
-.statement-sheet .st-cal {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-top: 0.35mm solid var(--st-navy);
-  border-inline-start: 0.2mm solid #c9c9c5;
-}
-.statement-sheet .st-cal .wd {
-  padding: 1mm 1.4mm;
-  background: #f6f7f9;
-  border-inline-end: 0.2mm solid #c9c9c5;
-  border-bottom: 0.25mm solid var(--st-navy);
-  color: var(--st-navy);
-  font-size: 8pt;
-  font-weight: 600;
-}
-.statement-sheet .st-cal .c {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-rows: auto 1fr;
-  min-height: 15mm;
-  padding: 0.9mm 1.2mm;
-  border-inline-end: 0.2mm solid #c9c9c5;
-  border-bottom: 0.2mm solid #c9c9c5;
-  font-size: 7.5pt;
-  overflow: hidden;
-}
-.statement-sheet .st-cal .c.blank,
-.statement-sheet .st-cal .c.out {
-  background: #fafafa;
-  color: #999;
-}
-.statement-sheet .st-cal .c.s-rest {
-  background: #f1f1f1;
-  color: #555;
-}
-.statement-sheet .st-cal .c.s-leave {
-  background: repeating-linear-gradient(135deg, #fff 0 1.1mm, #e6e6e6 1.1mm 1.5mm);
-  color: #333;
-}
-.statement-sheet .st-cal .c.s-absent {
-  outline: 0.45mm solid #151515;
-  outline-offset: -0.45mm;
-  background: #f6f6f6;
-}
-.statement-sheet .st-cal .c.s-late,
-.statement-sheet .st-cal .c.s-unpaired {
-  outline: 0.25mm dashed #151515;
-  outline-offset: -0.3mm;
-}
-.statement-sheet .st-cal .st-holiday {
-  grid-column: 1 / -1;
-  overflow-wrap: anywhere;
-  line-height: 1.25;
-  font-weight: 600;
-}
-.statement-sheet .st-cal .dn {
-  font-size: 9pt;
-  font-weight: 700;
-  line-height: 1.1;
-}
-.statement-sheet .st-cal .sh {
-  align-self: start;
-  justify-self: end;
-  font-family: 'IBM Plex Mono', 'Noto Sans Arabic', monospace;
-  font-size: 7.5pt;
-  font-weight: 600;
-  color: var(--st-muted);
-}
-.statement-sheet .st-cal .gx {
-  align-self: end;
-}
-.statement-sheet .st-cal .gx .st-gl {
-  margin-inline-end: 0;
-}
-.statement-sheet .st-cal .pn {
-  align-self: end;
-  justify-self: end;
-  direction: ltr;
-  text-align: end;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 7pt;
-  line-height: 1.1;
-}
-.statement-sheet .st-leg {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1mm 8mm;
-  margin: 0 0 6mm;
-  padding: 2.2mm 0;
-  border-block: 0.2mm solid var(--st-hair);
-  font-size: 8.5pt;
-  break-inside: avoid;
-}
-.statement-sheet .st-leg h3 {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 9.5pt;
-  font-weight: 600;
-  color: var(--st-navy);
-}
-.statement-sheet .st-leg .wide {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--st-muted);
 }
 
 /* Signatures: role, writing space, the line, then name and "Signature and

@@ -4,12 +4,15 @@
  * and the Attendance tab cannot disagree about one day. Only evaluated or corrected punches establish working hours.
  */
 
-import type { EmployeeAttendanceDay } from '@/lib/api'
+import type { EmployeeAttendanceDay, EmployeeAttendanceRange } from '@/lib/api'
+import { classifyLeaveType } from '@/pages/leaves/report/kinds'
 import {
   isExcused,
   isHolidayRest,
+  isUnpaired,
+  graceFor,
+  siteTime,
   workedTime,
-  workedTotal,
   minutesPastGrace,
   parseInstant,
   rowState,
@@ -38,11 +41,8 @@ const WORST_FIRST: readonly PaperState[] = [
 ]
 
 export function isPaperException(c: PaperCase): boolean {
-  return c.earlyMinutes > 0 || c.state === 'late' || c.state === 'absent' || c.state === 'unpaired'
+  return c.earlyMinutes > 0 || c.missing !== null || c.state === 'late' || c.state === 'absent'
 }
-
-/** Every glyph the paper can print, in legend order (`withheld` only for readers without leave access). */
-export const LEGEND_STATES: readonly PaperState[] = ['verified', 'late', 'absent', 'unpaired', 'leave', 'national_service', 'pending', 'rest']
 
 export interface PaperCase {
   date: string
@@ -50,6 +50,12 @@ export interface PaperCase {
   state: PaperState
   holidayName: EmployeeAttendanceDay['holiday_name']
   workedLeave: string | null
+  excusedLeave: string | null
+  grace: number
+  window: string | null
+  missing: 'in' | 'out' | 'unknown' | null
+  outDate: string | null
+  sickNight: 'covered' | 'check' | null
   /** Effective bounds, not the raw scan list. */
   first_in_at: string | null
   final_out_at: string | null
@@ -67,23 +73,10 @@ export interface PaperDay {
   cases: PaperCase[]
   /** The worst state across the day's cases; `rest` when none. */
   state: PaperState
-}
-
-export interface AttendanceStats {
-  scheduled: number
-  onTime: number
-  workedMinutes: number | null
-  late: number
-  lateMinutes: number
-  absent: number
-  single: number
-  pending: number
-  /** Cases whose leave/absence verdict this reader may not see. */
-  withheld: number
-  restDays: number
-  leaveDays: number
-  /** Share of judged shifts on time or inside grace; null with none judged. */
-  punctuality: number | null
+  /** Context only: never creates or reclassifies a duty. */
+  leaves: string[]
+  permits: (number | null)[]
+  exits: PaperCase[]
 }
 
 const siteDate = new Intl.DateTimeFormat('en-CA', {
@@ -98,6 +91,21 @@ export function addDays(iso: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
 }
 
+function leaveName(label: string): string {
+  const kind = classifyLeaveType(label)
+  return kind === 'Others' ? label : kind
+}
+
+function excusedName(day: EmployeeAttendanceDay): string {
+  switch (day.leave_kind) {
+    case 'national_service': return 'National Service'
+    case 'sick': return 'Sick Leave'
+    case 'annual': return 'Annual Leave'
+    case 'duty': return 'Duty Leave'
+    default: return day.leave_label ? leaveName(day.leave_label) : ''
+  }
+}
+
 function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boolean): PaperCase | null {
   const off = day.presence_state === 'off'
   const holiday = isHolidayRest(day)
@@ -110,18 +118,29 @@ function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boo
   const first = hidden ? null : day.first_in_at ?? null
   const last = hidden ? null : day.final_out_at ?? null
   const end = parseInstant(last)
+  const outDate = end === null ? null : siteDate.format(new Date(end))
+  const unpaired = !hidden && isUnpaired(day, { now })
+  const missingOut = !hidden && !last && day.missing_checkout
   return {
     date: day.operational_date,
     shiftCode: day.shift_code ?? null,
     state: holiday ? 'holiday' : off ? 'rest' : withheld ? 'withheld' : state,
     holidayName: day.holiday_name,
-    workedLeave: canViewLeaveFacts && !hidden && day.reason_code === 'PUNCH_ON_DAY_OFF'
-      ? day.leave_label ?? null : null,
+    workedLeave: canViewLeaveFacts && !hidden && day.reason_code === 'PUNCH_ON_DAY_OFF' && day.leave_label
+      ? leaveName(day.leave_label) : null,
+    excusedLeave: canViewLeaveFacts && !off && isExcused(state) ? excusedName(day) : null,
+    grace: graceFor(day),
+    window: day.scheduled_start_at && day.scheduled_end_at
+      ? `${siteTime(day.scheduled_start_at)} – ${siteTime(day.scheduled_end_at)}` : null,
+    missing: missingOut ? 'out' : !unpaired ? null : first && !last ? 'out' : last && !first ? 'in' : 'unknown',
+    outDate,
+    sickNight: canViewLeaveFacts && day.sick_night_covered != null
+      ? day.sick_night_covered ? 'covered' : 'check' : null,
     first_in_at: first,
     final_out_at: last,
-    ...workedTime({ first_in_at: first, final_out_at: last, scheduled_end_at: day.scheduled_end_at }, now),
+    ...workedTime({ first_in_at: first, final_out_at: last, scheduled_end_at: day.scheduled_end_at, judgment_due_at: day.judgment_due_at }, now),
     earlyMinutes: end === null ? 0 : day.early_exit_minutes ?? 0,
-    lastNextDay: end !== null && siteDate.format(new Date(end)) > day.operational_date,
+    lastNextDay: outDate !== null && outDate > day.operational_date,
     punchCount: day.punch_count,
     pastGrace: minutesPastGrace(day),
   }
@@ -134,62 +153,64 @@ export function paperDays(
   to: string,
   now: Date,
   canViewLeaveFacts: boolean,
+  ranges: readonly Pick<EmployeeAttendanceRange, 'calendar_leaves' | 'print_permits'>[] = [],
 ): PaperDay[] {
-  const byDate = new Map<string, PaperCase[]>()
-  for (const day of days) {
-    if (day.operational_date < from || day.operational_date > to) continue
-    const one = paperCase(day, now, canViewLeaveFacts)
-    if (one) byDate.set(one.date, [...(byDate.get(one.date) ?? []), one])
-  }
-  const out: PaperDay[] = []
+  const byDate = new Map<string, PaperDay>()
   for (let date = from; date <= to; date = addDays(date, 1)) {
-    const cases = byDate.get(date) ?? []
-    const state = cases.reduce<PaperState>(
-      (worst, c) => (WORST_FIRST.indexOf(c.state) < WORST_FIRST.indexOf(worst) ? c.state : worst),
-      'rest',
-    )
-    out.push({ date, cases, state })
+    byDate.set(date, { date, cases: [], state: 'rest', leaves: [], permits: [], exits: [] })
   }
-  return out
-}
-
-export function attendanceStats(days: readonly PaperDay[]): AttendanceStats {
-  const stats: AttendanceStats = {
-    scheduled: 0,
-    onTime: 0,
-    workedMinutes: workedTotal(days.flatMap((day) => day.cases)),
-    late: 0,
-    lateMinutes: 0,
-    absent: 0,
-    single: 0,
-    pending: 0,
-    withheld: 0,
-    restDays: 0,
-    leaveDays: 0,
-    punctuality: null,
-  }
-  for (const day of days) {
-    if (day.state === 'rest' || day.state === 'holiday') stats.restDays += 1
-    if (day.state === 'leave' || day.state === 'national_service') stats.leaveDays += 1
-    for (const c of day.cases) {
-      if (c.state === 'rest' || c.state === 'holiday' || c.state === 'leave' || c.state === 'national_service') continue
-      if (c.state === 'withheld') {
-        stats.withheld += 1
-        continue
+  if (canViewLeaveFacts) {
+    for (const range of ranges) {
+      for (const [date, names] of Object.entries(range.calendar_leaves ?? {})) {
+        const day = byDate.get(date)
+        if (day) day.leaves = [...new Set(names.map(leaveName))]
       }
-      stats.scheduled += 1
-      if (c.state === 'verified') stats.onTime += 1
-      else if (c.state === 'late') {
-        stats.late += 1
-        stats.lateMinutes += c.pastGrace
-      } else if (c.state === 'absent') stats.absent += 1
-      else if (c.state === 'unpaired') stats.single += 1
-      else if (c.state === 'pending') stats.pending += 1
+      for (const [date, hours] of Object.entries(range.print_permits ?? {})) {
+        const day = byDate.get(date)
+        if (day) day.permits = hours
+      }
     }
   }
-  const judged = stats.scheduled - stats.pending
-  stats.punctuality = judged === 0 ? null : Math.round((stats.onTime / judged) * 100)
-  return stats
+  for (const raw of days) {
+    const c = paperCase(raw, now, canViewLeaveFacts)
+    if (!c) continue
+    // Only an effective departure can cross the range boundary. The previous
+    // day's duty, duration and leave never enter this month's totals.
+    if (c.lastNextDay && c.outDate) byDate.get(c.outDate)?.exits.push(c)
+    const day = byDate.get(c.date)
+    if (!day) continue
+    day.cases.push(c)
+    if (WORST_FIRST.indexOf(c.state) < WORST_FIRST.indexOf(day.state)) day.state = c.state
+  }
+  return [...byDate.values()]
+}
+
+/** Count duties by operational date and registered leave by distinct calendar date. */
+export function attendanceStats(days: readonly PaperDay[]) {
+  let scheduled = 0, completed = 0, late = 0, absent = 0, pending = 0, review = 0
+  const missing = { in: 0, out: 0, unknown: 0 }
+  const leaveDays = new Map<string, number>()
+  const permits: (number | null)[] = []
+  const officeWindows = new Set<string>()
+  for (const day of days) {
+    const labels = new Set(day.leaves)
+    permits.push(...day.permits)
+    for (const c of day.cases) {
+      if (c.shiftCode === 'office_day' && c.window) officeWindows.add(c.window)
+      if (c.excusedLeave !== null && (c.excusedLeave || !day.leaves.length)) labels.add(c.excusedLeave)
+      if (c.workedLeave) labels.add(c.workedLeave)
+      if (c.state === 'holiday' || c.state === 'rest') continue
+      scheduled++
+      if (c.minutes !== null && !c.live) completed++
+      if (c.state === 'late') late++
+      if (c.state === 'absent') absent++
+      if (c.state === 'pending') pending++
+      if (c.missing) missing[c.missing]++
+      if (c.sickNight === 'check') review++
+    }
+    for (const name of labels) leaveDays.set(name, (leaveDays.get(name) ?? 0) + 1)
+  }
+  return { scheduled, completed, late, absent, pending, review, missing, leaveDays, permits, officeWindows }
 }
 
 export function exceptionCases(days: readonly PaperDay[]): PaperCase[] {

@@ -10,7 +10,7 @@
  *
  * Attendance: `mode` (month|quarter|ytd|custom), `y` + `m` (month mode),
  * `y` + `q` (quarter mode), `from` + `to` (custom), `summary`, `calendar`,
- * `exceptions`, `daily`, `dailyEx`, `punches`, `sign` (1|0), `lang`, `orient`.
+ * `exceptions`, `daily`, `dailyEx`, `punches`, `notes`, `sign` (1|0), `lang`, `orient`.
  */
 
 import {
@@ -134,6 +134,7 @@ export interface AttendanceSettings {
   daily: boolean
   dailyEx: boolean
   punches: boolean
+  notes: boolean
   sign: boolean
   lang: PaperLanguage
   orient: Orientation
@@ -187,11 +188,12 @@ export function parseAttendanceSettings(params: URLSearchParams, today: string, 
     ...attendanceRange(base, today),
     summary: flag(params, 'summary', true),
     calendar: flag(params, 'calendar', true),
-    exceptions: flag(params, 'exceptions', true),
+    exceptions: flag(params, 'exceptions', false),
     daily: flag(params, 'daily', false),
     dailyEx: flag(params, 'dailyEx', false),
     punches: flag(params, 'punches', true),
-    sign: flag(params, 'sign', true),
+    notes: flag(params, 'notes', false),
+    sign: flag(params, 'sign', false),
     lang: language(params, uiLanguage),
     orient: params.get('orient') === 'landscape' ? 'landscape' : 'portrait',
   }
@@ -209,7 +211,7 @@ export function attendanceSearch(settings: AttendanceSettings): string {
     params.set('from', settings.from)
     params.set('to', settings.to)
   }
-  const flags = ['summary', 'calendar', 'exceptions', 'daily', 'dailyEx', 'punches', 'sign'] as const
+  const flags = ['summary', 'calendar', 'exceptions', 'daily', 'dailyEx', 'punches', 'notes', 'sign'] as const
   for (const key of flags) params.set(key, settings[key] ? '1' : '0')
   params.set('lang', settings.lang)
   params.set('orient', settings.orient)
