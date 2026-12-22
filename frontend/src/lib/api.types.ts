@@ -21613,7 +21613,7 @@ export interface components {
              * @default active
              * @enum {string}
              */
-            derived_status: "active" | "expiring" | "expired" | "revoked";
+            derived_status: "active" | "upcoming" | "expiring" | "expired" | "revoked";
             /**
              * Duration Days
              * @default 0
@@ -21732,7 +21732,7 @@ export interface components {
              * @default active
              * @enum {string}
              */
-            derived_status: "active" | "expiring" | "expired" | "revoked";
+            derived_status: "active" | "upcoming" | "expiring" | "expired" | "revoked";
             /**
              * Duration Days
              * @default 0
@@ -21789,6 +21789,8 @@ export interface components {
         PermitSummary: {
             /** Active */
             active: number;
+            /** Upcoming */
+            upcoming: number;
             /** Expiring */
             expiring: number;
             /** Expired */
