@@ -201,6 +201,23 @@ def test_drain_exact_live_book_preserves_row_and_file_effects(
     assert (isolated_data_dir / expected_attachment).read_bytes() == fixture_bytes
     assert source.read_bytes() == fixture_bytes
 
+    second = scan_inbox_service.enqueue_email_attachment(
+        db_session,
+        ledger_entry_id=None,
+        owner_user_id=_user(db_session, email="second@test.ae").id,
+        rel_path=source_rel,
+        filename="copy.pdf",
+        data=fixture_bytes,
+        is_inline=False,
+    )
+    assert second is not None
+    db_session.commit()
+    assert scan_inbox_service.drain_pending(db_session) == 1
+    assert second.state == "awaiting_confirmation"
+    assert second.proposed_book_id == book.id
+    assert second.undo_token is None
+    assert persisted_book.attachment_paths == [expected_attachment]
+
 
 def test_drain_exact_awaiting_scan_book_requires_confirmation_without_filing(
     db_session: Session,
