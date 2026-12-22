@@ -15,8 +15,8 @@ from sqlalchemy.exc import OperationalError
 
 from app.config import get_settings
 from app.db import session as session_mod
-from app.db.models import Employee, Leave, OutboundMessage
-from app.services import notify_dispatch, openwa_client, sms_client
+from app.db.models import Book, BookCategory, BookVersion, Employee, Leave, OutboundMessage
+from app.services import document_service, notify_dispatch, openwa_client, sms_client
 
 
 @pytest.fixture()
@@ -887,3 +887,59 @@ def test_message_is_never_sent_twice_when_its_outcome_cannot_be_saved(
     assert len(gateway) == 1
     db_session.expire_all()
     assert row.status == ("sent" if busy == 3 else "failed")
+
+
+@pytest.mark.parametrize("interrupted", [True, False])
+def test_automatic_sends_repeat_a_known_failure_but_not_an_unknown_outcome(
+    db_session, gateway, monkeypatch, interrupted
+):
+    """An interrupted send may have arrived, so only a person may repeat it."""
+    leave = _mk_emp_leave(
+        db_session,
+        emp_id="GUNK",
+        leave_type="Annual Leave",
+        status="Approved",
+        end=date(2026, 6, 30),
+    )
+    book = Book(category_id="HR", ref_number="HR-1", employee_id="GUNK", approval_state="none")
+    if db_session.get(BookCategory, "HR") is None:
+        db_session.add(BookCategory(id="HR", prefix="HR"))
+    db_session.add(book)
+    db_session.flush()
+    db_session.add(BookVersion(book_id=book.id, version_no=1, template_id="Leave Permit Form"))
+    for event in ("leave_ending", "leave_approved"):
+        db_session.add(
+            OutboundMessage(
+                employee_id="GUNK",
+                event_type=event,
+                event_ref=f"{event}:{leave.id}",
+                language="en",
+                phone="971501112233",
+                body="x",
+                channel=None if interrupted else "whatsapp",  # no channel: claimed, then stopped
+                status="queued" if interrupted else "failed",
+                error=None if interrupted else "503",
+            )
+        )
+    db_session.commit()
+    notify_dispatch.retry_queued(db_session)
+    assert notify_dispatch.last_status(db_session, "leave_ending", leave.id).status == "failed"
+
+    target = ("leave_approved", leave.id)
+    monkeypatch.setattr(notify_dispatch, "_autosend_enabled", lambda db: True)
+    monkeypatch.setattr(notify_dispatch, "book_event", lambda db, book: target)
+    monkeypatch.setattr(notify_dispatch, "send_timing", lambda template_id: "on_generate")
+    monkeypatch.setattr(document_service, "inherited_notify_employee", lambda book: None)
+    eligible = notify_dispatch.approval_notification_eligible(
+        db_session,
+        book,
+        template_id="Leave Permit Form",
+        target=target,
+        gated=False,
+        status_changed=True,
+    )
+    resent = notify_dispatch.auto_send_for_book(db_session, book.id)
+    reminders = notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 28))
+    assert (eligible, resent is not None, reminders, len(gateway)) == (
+        (False, False, 0, 0) if interrupted else (True, True, 1, 2)
+    )

@@ -42,6 +42,7 @@ _DELIVERY_POLL_WINDOW_HOURS = 24
 # the retry job from both sending the same queued row.
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notify")
 _delivery_lock = threading.Lock()
+_OUTCOME_UNKNOWN = "Interrupted while sending; outcome unknown"
 _WRITE_TRIES = 24  # each waits SQLite's 5 s busy timeout: two minutes in all
 
 
@@ -216,8 +217,9 @@ def _try_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
 def _queue_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
     """Record the message first, then send it without making the caller wait.
 
-    The row is durable before the gateway is called: if the process stops in
-    between, the retry job finds it queued and sends it.
+    Once the row is saved, a stop loses nothing: the retry job finds it queued and
+    sends it. While another writer keeps the row from being saved, the message is
+    only in memory; a stop then, or a lock longer than every try, loses it.
     """
     queued = {**base, "channel": "whatsapp", "status": "queued", "attempts": 0}
     try:
@@ -288,7 +290,7 @@ def _send_claimed(
 
     The caller holds ``_delivery_lock``. A claimed row has no channel, so nothing
     picks it up again. When an outcome cannot be saved, the message shows as failed
-    even if it arrived; it is never resent on its own.
+    even if it arrived, and automatic sends leave it alone (``_may_resend``).
     """
 
     def save(**values: object) -> None:
@@ -606,6 +608,14 @@ def book_event(db: Session, book: Book) -> tuple[str, int] | None:
     return (event, book.id) if event is not None else None
 
 
+def _may_resend(row: OutboundMessage) -> bool:
+    """Whether an automatic send may repeat this one: only if it surely failed.
+
+    An interrupted send may have arrived; a person decides whether to repeat it.
+    """
+    return row.status == "failed" and row.error != _OUTCOME_UNKNOWN
+
+
 def approval_notification_eligible(
     db: Session,
     book: Book,
@@ -636,7 +646,7 @@ def approval_notification_eligible(
         return False
     sent = last_status(db, event, record_id) if record_id is not None else None
     # A skipped row is terminal like a sent one: never re-sent or re-skipped.
-    return sent is None or sent.status == "failed"
+    return sent is None or _may_resend(sent)
 
 
 def auto_send_for_book(
@@ -653,7 +663,7 @@ def auto_send_for_book(
     first reach approved: generating or returning one sends nothing. ``choice`` is
     the record's notify switch (None: event default); a suppressed send logs a
     skipped row. A record already sent or skipped (a re-save that reuses it) is
-    final; only a failed attempt is retried.
+    final; only an attempt known to have failed is retried.
     """
     if not _autosend_enabled(db):
         return None
@@ -669,7 +679,7 @@ def auto_send_for_book(
     if target is None:
         return None
     prior = last_status(db, target[0], target[1])
-    if prior is not None and prior.status != "failed":
+    if prior is not None and not _may_resend(prior):
         return None
     return _auto_send_event(db, target[0], target[1], choice=choice, sent_by=sent_by)
 
@@ -747,7 +757,7 @@ def send_ending_reminders(db: Session, *, today: date | None = None) -> int:
         if leave_lifecycle.canonical_status(leave.status) != "Approved":
             continue
         last = last_status(db, nf.EVENT_LEAVE_ENDING, leave.id)
-        if last is not None and last.status != "failed":
+        if last is not None and not _may_resend(last):
             continue
         try:
             if skip_reason(db, nf.EVENT_LEAVE_ENDING, None) is None:
@@ -775,7 +785,7 @@ def _retry_queued(db: Session, *, now: datetime) -> int:
     ).all()
     for row in abandoned:
         row.status, row.channel = "failed", "whatsapp"
-        row.error = "Interrupted while sending; outcome unknown"
+        row.error = _OUTCOME_UNKNOWN
     if abandoned:
         db.commit()
     window_start = now - timedelta(minutes=RETRY_WINDOW_MINUTES)
