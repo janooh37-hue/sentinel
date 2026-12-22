@@ -75,55 +75,6 @@
         }
       }
     },
-    "/api/v1/system/update-check": {
-      "get": {
-        "tags": [
-          "system"
-        ],
-        "summary": "Update Check",
-        "operationId": "update_check_api_v1_system_update_check_get",
-        "parameters": [
-          {
-            "name": "gssg_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Gssg Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UpdateCheckResult"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/system/admin-key": {
       "post": {
         "tags": [
@@ -29098,59 +29049,6 @@
                 }
               }
             }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/identity/transfer-admin": {
-      "post": {
-        "tags": [
-          "identity"
-        ],
-        "summary": "Transfer Admin",
-        "description": "Move the legacy admin slot (``settings.admin_employee_id``) to another\nemployee. Admin-only. 404 if the target employee doesn't exist.",
-        "operationId": "transfer_admin_api_v1_identity_transfer_admin_post",
-        "parameters": [
-          {
-            "name": "gssg_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Gssg Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TransferAdminRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -84715,6 +84613,7 @@
             "type": "string",
             "enum": [
               "active",
+              "upcoming",
               "expiring",
               "expired",
               "revoked"
@@ -85065,6 +84964,7 @@
             "type": "string",
             "enum": [
               "active",
+              "upcoming",
               "expiring",
               "expired",
               "revoked"
@@ -85230,6 +85130,10 @@
             "type": "integer",
             "title": "Active"
           },
+          "upcoming": {
+            "type": "integer",
+            "title": "Upcoming"
+          },
           "expiring": {
             "type": "integer",
             "title": "Expiring"
@@ -85262,6 +85166,7 @@
         "type": "object",
         "required": [
           "active",
+          "upcoming",
           "expiring",
           "expired",
           "revoked",
@@ -97186,21 +97091,6 @@
         "title": "TimesheetStartAckRequest",
         "description": "Accept a mid-month joiner's starting point. Changes no cell."
       },
-      "TransferAdminRequest": {
-        "properties": {
-          "employee_id": {
-            "type": "string",
-            "maxLength": 16,
-            "minLength": 1,
-            "title": "Employee Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "employee_id"
-        ],
-        "title": "TransferAdminRequest"
-      },
       "UncountedRecordOut": {
         "properties": {
           "book_id": {
@@ -98728,54 +98618,6 @@
           "total_unread"
         ],
         "title": "UnreadRecentResponse"
-      },
-      "UpdateCheckResult": {
-        "properties": {
-          "current": {
-            "type": "string",
-            "title": "Current"
-          },
-          "latest": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Latest"
-          },
-          "update_available": {
-            "type": "boolean",
-            "title": "Update Available"
-          },
-          "checked_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Checked At"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          }
-        },
-        "type": "object",
-        "required": [
-          "current",
-          "latest",
-          "update_available",
-          "checked_at",
-          "error"
-        ],
-        "title": "UpdateCheckResult"
       },
       "UserPermissionRead": {
         "properties": {

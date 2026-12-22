@@ -1,7 +1,11 @@
 # backend/tests/test_permission_request_service.py
+import json
+
 import pytest
+from sqlalchemy import event, select
 
 from app.api.errors import AppError
+from app.db.models import AuditLog, UserPermission
 from app.services import admin_notify, perm_service
 from app.services import permission_request_service as prs
 from tests.conftest import make_user
@@ -55,6 +59,28 @@ def test_decide_permanent_grants(db_session):
     prs.decide(db_session, r.id, admin=admin, decision="permanent")
     assert "books.approve" in perm_service.effective_caps(db_session, u)
     assert r.status == "granted" and r.decision == "permanent"
+    audit = db_session.scalars(select(AuditLog).where(AuditLog.action == "set_permission")).one()
+    assert audit.actor == (admin.display_name or admin.email)
+    assert json.loads(audit.payload)["capability"] == r.capability
+
+
+@pytest.mark.parametrize("decision", ["permanent", "once"])
+def test_failed_decision_leaves_no_grant_or_audit(db_session, decision):
+    u = make_user(db_session, role="operator")
+    admin = make_user(db_session, role="admin", email="a@x.ae")
+    r = prs.create_request(db_session, u, "books.approve")
+
+    @event.listens_for(db_session, "after_flush")
+    def fail_decision(session, context):
+        if r in session.dirty:
+            raise RuntimeError("decision failed")
+
+    with pytest.raises(RuntimeError, match="decision failed"):
+        prs.decide(db_session, r.id, admin=admin, decision=decision, window="2h")
+    db_session.rollback()
+    assert r.status == "pending" and r.decided_at is None
+    assert db_session.get(UserPermission, (u.id, r.capability)) is None
+    assert db_session.scalar(select(AuditLog).where(AuditLog.action == "set_permission")) is None
 
 
 def test_decide_once_sets_expiry(db_session):
@@ -62,7 +88,6 @@ def test_decide_once_sets_expiry(db_session):
     admin = make_user(db_session, role="admin", email="a@x.ae")
     r = prs.create_request(db_session, u, "books.approve")
     prs.decide(db_session, r.id, admin=admin, decision="once", window="2h")
-    from app.db.models import UserPermission
 
     row = db_session.get(UserPermission, (u.id, "books.approve"))
     assert row.expires_at is not None
