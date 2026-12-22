@@ -659,9 +659,8 @@ def build_provider_from_settings(
     """
     if not settings.biotime_configured:
         return None
-    timeout = httpx.Timeout(settings.biotime_timeout_seconds)
-    if interactive:
-        timeout = httpx.Timeout(timeout, connect=_short_timeout(timeout.connect))
+    seconds = settings.biotime_timeout_seconds
+    timeout = httpx.Timeout(seconds, connect=_short_timeout(seconds) if interactive else seconds)
     verify: bool | str = settings.biotime_ca_bundle or settings.biotime_verify_tls
     return BioTimeAttendanceProvider(
         base_url=settings.biotime_base_url,
