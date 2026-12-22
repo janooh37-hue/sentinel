@@ -2,6 +2,8 @@
 from datetime import date
 from types import SimpleNamespace
 
+import pytest
+
 from app.db.models import Employee, Leave
 from app.services import digest_service as ds
 from app.services import duty_supervisor_service as dsv
@@ -38,12 +40,12 @@ def _leave(db, id_, emp, s, e):
     db.commit()
 
 
-def _stub_send(monkeypatch):
+def _stub_send(monkeypatch, status="sent"):
     calls = []
 
     def fake(db, *, employee, body, language, event_type, event_ref, sent_by):
         calls.append(SimpleNamespace(employee=employee, body=body, event_ref=event_ref))
-        return SimpleNamespace(id=len(calls))
+        return SimpleNamespace(id=len(calls), status=status)
 
     monkeypatch.setattr(ds.notify_dispatch, "send_direct", fake)
     return calls
@@ -60,6 +62,26 @@ def test_send_unit_digest_sends_to_each_supervisor(db_session, monkeypatch):
     assert len(calls) == 1
     assert calls[0].employee.id == "SUP"
     assert "leave_digest:2026-07:" in calls[0].event_ref
+
+
+@pytest.mark.parametrize("status", ["failed", "queued", "skipped"])
+def test_unsent_digest_counts(db_session, monkeypatch, status):
+    _stub_send(monkeypatch, status)
+    month = date(2026, 7, 1)
+    for i in (1, 2):
+        unit = f"Unit {i}"
+        dsv.add_mapping(db_session, unit, "Supervisor")
+        _emp(db_session, f"S{i}", unit, "Supervisor")
+        _leave(db_session, i, f"S{i}", month, month)
+
+    single = ds.send_unit_digest(db_session, "Unit 1", month=month, sent_by=None)
+    total = ds.send_all_digests(db_session, month=month, sent_by=None)
+    for result, count in ((single, 1), (total, 2)):
+        assert result.sent == 0
+        assert getattr(result, status) == count
+        assert result.failed + result.queued + result.skipped == count
+        assert result.skips == []
+    assert total.messages == [2, 3]
 
 
 def test_send_unit_digest_skips_when_no_supervisor(db_session, monkeypatch):

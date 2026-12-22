@@ -35,7 +35,7 @@ import type { WidgetProps } from './types'
 type ZoneFilter = 'all' | PermitZone
 type ApprovalKey = keyof ItemPermitSummary
 const ZONES: ZoneFilter[] = ['all', 'red', 'green', 'work_residence']
-const STATUSES: PermitDerivedStatus[] = ['active', 'expiring', 'expired', 'revoked']
+const STATUSES: PermitDerivedStatus[] = ['active', 'upcoming', 'expiring', 'expired', 'revoked']
 const APPROVALS: ApprovalKey[] = ['none', 'pending', 'awaiting_scan', 'approved', 'returned', 'rejected']
 const linkCls = 'rounded-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -189,7 +189,7 @@ export function PermitsWidget({ tier, rows }: WidgetProps): React.JSX.Element {
   const summary = summaryQuery.data
   const itemSummary = itemSummaryQuery.data
   const itemTotal = itemSummary ? APPROVALS.reduce((total, state) => total + itemSummary[state], 0) : 0
-  const securityTotal = summary ? summary.active + summary.expiring + summary.expired + summary.revoked : 0
+  const securityTotal = summary ? STATUSES.reduce((sum, state) => sum + summary[state], 0) : 0
   const latest = [
     ...(latestQuery.data?.items ?? []).map((row) => ({
       key: `security-${row.id}`,
@@ -274,7 +274,7 @@ export function PermitsWidget({ tier, rows }: WidgetProps): React.JSX.Element {
           <section aria-labelledby={`${paneId}-security`} className="flex min-h-0 min-w-0 flex-col">
             <h4 id={`${paneId}-security`} className="mb-1.5 shrink-0 text-[0.7em] font-medium text-muted-foreground">{t('permits.tabs.security')}</h4>
             <Tiles
-              className="grid-cols-4"
+              className="grid-cols-5"
               tiles={STATUSES.map((state) => ({ key: state, label: t(`permits.summary.${state}`), count: summary?.[state], tone: statusTone(state), to: to({ state }) }))}
             />
             <LatestPane

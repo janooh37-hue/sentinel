@@ -73,6 +73,9 @@ class DigestRunResult:
     sent: int = 0
     messages: list[int] = field(default_factory=list)
     skips: list[DigestSkip] = field(default_factory=list)
+    failed: int = 0
+    queued: int = 0
+    skipped: int = 0
 
 
 def send_unit_digest(
@@ -105,7 +108,14 @@ def send_unit_digest(
             event_ref=ref,
             sent_by=sent_by,
         )
-        res.sent += 1
+        if msg.status == "sent":
+            res.sent += 1
+        elif msg.status == "failed":
+            res.failed += 1
+        elif msg.status == "queued":
+            res.queued += 1
+        elif msg.status == "skipped":
+            res.skipped += 1
         res.messages.append(msg.id)
     return res
 
@@ -117,6 +127,9 @@ def send_all_digests(db: Session, *, month: date, sent_by: int | None) -> Digest
     for unit in units:
         r = send_unit_digest(db, unit, month=month, sent_by=sent_by)
         agg.sent += r.sent
+        agg.failed += r.failed
+        agg.queued += r.queued
+        agg.skipped += r.skipped
         agg.messages.extend(r.messages)
         agg.skips.extend(r.skips)
     return agg

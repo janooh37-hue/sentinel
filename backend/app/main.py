@@ -7,18 +7,20 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
 from starlette.responses import Response
-from starlette.types import Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import __version__
 from app.api import dav
-from app.api.deps import get_current_user
-from app.api.errors import NotFoundError, install_handlers
+from app.api.deps import COOKIE_NAME, get_current_user
+from app.api.errors import AppError, NotFoundError, install_handlers
 from app.api.v1 import absences as absences_v1
 from app.api.v1 import announcements as announcements_v1
 from app.api.v1 import armory as armory_v1
@@ -253,6 +255,68 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 _certificate_executor.shutdown()
 
 
+def _same_origin(request: Request) -> bool:
+    # Caddy and Vite preserve Host. Only uvicorn's trusted proxy layer may
+    # change the scheme; never consume forwarded headers here.
+    headers = request.headers
+    origins = headers.getlist("origin")
+    sources = origins or headers.getlist("referer")
+    if not sources:  # Native clients may send neither.
+        return True
+    hosts = headers.getlist("host")
+    if len(sources) != 1 or len(hosts) != 1:
+        return False
+    scheme = request.scope["scheme"]
+    default = 443 if scheme == "https" else 80
+    try:
+        source = urlsplit(sources[0])
+        target = urlsplit(f"{scheme}://{hosts[0]}")
+        return (
+            source.scheme == scheme
+            and source.username is None
+            and source.hostname is not None
+            and source.hostname == target.hostname
+            and (source.port if source.port is not None else default)
+            == (target.port if target.port is not None else default)
+            and not (origins and (source.path or source.query or source.fragment))
+        )
+    except ValueError:
+        return False
+
+
+class SecurityHeadersMiddleware:
+    def __init__(self, app: ASGIApp, secure_cookies: bool) -> None:
+        self.app = app
+        self.headers = {
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "X-Frame-Options": "SAMEORIGIN",
+            "Content-Security-Policy": "frame-ancestors 'self'; base-uri 'self'",
+        }
+        if secure_cookies:
+            self.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update(self.headers)
+            await send(message)
+
+        if scope["method"] in {"POST", "PUT", "PATCH", "DELETE"} and scope["path"].startswith(
+            "/api/"
+        ):
+            request = Request(scope)
+            if COOKIE_NAME in request.cookies and not _same_origin(request):
+                error = AppError("FORBIDDEN", "Cross-origin request denied.", http_status=403)
+                await JSONResponse(error.envelope(), status_code=403)(scope, receive, send_headers)
+                return
+        await self.app(scope, receive, send_headers)
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings)
@@ -278,8 +342,8 @@ def create_app() -> FastAPI:
     app.add_middleware(_GZipExceptEventStream, minimum_size=1024, compresslevel=6)
     # Ring buffer of recent /api request timings for the admin debug console.
     app.add_middleware(debug_v1.RecentRequestsMiddleware)
-    # Outermost: per-request timings for the performance plan (Phase 0).
     app.add_middleware(RequestTimingMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, secure_cookies=settings.secure_cookies)
 
     # Baseline authentication: every data router requires a valid session.
     # Public surfaces (login/register/me/logout + the system probes the launcher

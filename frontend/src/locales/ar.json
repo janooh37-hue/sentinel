@@ -1051,6 +1051,7 @@
     },
     "summary": {
       "active": "نشِط",
+      "upcoming": "لم يبدأ بعد",
       "expiring": "قارب على الانتهاء",
       "expired": "منتهية",
       "revoked": "مُلغى",
@@ -1080,6 +1081,7 @@
     },
     "status": {
       "active": "نشِط",
+      "upcoming": "لم يبدأ بعد",
       "expiring": "قارب على الانتهاء",
       "expired": "منتهية",
       "revoked": "مُلغى"
@@ -7702,7 +7704,7 @@
     },
     "system": {
       "title": "النظام",
-      "description": "معلومات تشخيصية وفحص التحديثات.",
+      "description": "معلومات تشخيص النظام.",
       "version": "الإصدار",
       "database": "قاعدة البيانات",
       "logFile": "ملف السجل",
@@ -7710,12 +7712,7 @@
       "python": "إصدار Python",
       "platform": "النظام",
       "uptime": "وقت التشغيل",
-      "loadError": "تعذّر تحميل معلومات النظام.",
-      "checkUpdates": "التحقق من التحديثات",
-      "checking": "جاري التحقق…",
-      "upToDate": "أنت تستخدم أحدث إصدار",
-      "updateAvailable": "تحديث متاح: {{version}}",
-      "checkFailed": "تعذّر التحقق من التحديثات"
+      "loadError": "تعذّر تحميل معلومات النظام."
     },
     "advanced": {
       "title": "متقدم",

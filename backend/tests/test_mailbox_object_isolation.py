@@ -274,6 +274,24 @@ def test_employee_detail_keeps_private_mail_owned_and_shared_correspondence_visi
     assert a_ids == {own.id, shared.id}
 
 
+def test_counterparties_rank_only_visible_mailbox_entries(api_db: Session, data_dir: Path):
+    a, b = _user(api_db, "a"), _user(api_db, "b")
+    for name in ("Private", "Private", "Alpha"):
+        _mail(api_db, data_dir, a, counterparty=name)
+    _mail(api_db, data_dir, None, channel="letter", counterparty="Shared")
+    _mail(api_db, data_dir, None, counterparty="Legacy")
+    _mail(api_db, data_dir, a, counterparty="Draft", tags=["draft"])
+    _mail(api_db, data_dir, a, counterparty="Deleted", deleted_at=datetime(2026, 10, 24))
+    url = "/api/v1/ledger/counterparties"
+    other = _client(api_db, b)
+    assert other.get(url).json() == ["Shared"]
+    assert other.get(url, params={"q": "pri"}).json() == []
+    assert other.get(url, params={"scope": "all"}).json() == ["Shared"]
+    owner = _client(api_db, a)
+    assert owner.get(url).json() == ["Private", "Alpha", "Shared"]
+    assert owner.get(url, params={"q": "pri"}).json() == ["Private"]
+
+
 @pytest.mark.parametrize("surface", ("suggestions", "create-count", "list-count"))
 def test_smart_folder_metadata_excludes_mail_linked_to_inaccessible_personal_books(
     api_db: Session, data_dir: Path, surface: str
@@ -299,7 +317,16 @@ def test_smart_folder_metadata_excludes_mail_linked_to_inaccessible_personal_boo
         (books[1], "Visible synthetic cluster", visible),
     ):
         for _ in range(5):
-            entries.append(_mail(api_db, data_dir, a, related_book_id=book.id, subject=subject))
+            entries.append(
+                _mail(
+                    api_db,
+                    data_dir,
+                    a,
+                    related_book_id=book.id,
+                    subject=subject,
+                    counterparty=subject,
+                )
+            )
     client = _client(api_db, a)
     before = _snapshot(api_db, data_dir)
     denied = _request(client, hidden[0].id, "detail")
@@ -307,6 +334,7 @@ def test_smart_folder_metadata_excludes_mail_linked_to_inaccessible_personal_boo
     assert _snapshot(api_db, data_dir) == before
     assert _request(client, visible[0].id, "detail").status_code == 200
     if surface == "suggestions":
+        assert client.get("/api/v1/ledger/counterparties").json() == ["Visible synthetic cluster"]
         response = client.get("/api/v1/ledger/smart-folders/suggestions")
         assert response.status_code == 200, response.text
         assert _snapshot(api_db, data_dir) == before

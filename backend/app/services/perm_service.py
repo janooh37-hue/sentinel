@@ -235,6 +235,12 @@ def _reject_scoped_role_widening(target: User | None, capability: str, effect: s
         )
 
 
+def commit_overrides(db: Session, user_id: int) -> None:
+    """Publish staged overrides, decisions and audits before dropping cached caps."""
+    db.commit()
+    _invalidate_caps_cache(db, user_id)
+
+
 def set_user_override(
     db: Session,
     user_id: int,
@@ -243,6 +249,7 @@ def set_user_override(
     *,
     actor: User | None = None,
     expires_at: datetime | None = None,
+    commit: bool = True,
 ) -> None:
     """Set or clear a single per-user override.
 
@@ -287,8 +294,8 @@ def set_user_override(
     else:
         existing.effect = effect
         existing.expires_at = expires_at
-    db.commit()
-    _invalidate_caps_cache(db, user_id)
+    if commit:
+        commit_overrides(db, user_id)
 
 
 def set_user_overrides(
@@ -297,6 +304,7 @@ def set_user_overrides(
     items: list[tuple[str, str | None, datetime | None]],
     *,
     actor: User | None = None,
+    commit: bool = True,
 ) -> None:
     """Apply a batch of override changes all-or-nothing (one commit).
 
@@ -351,8 +359,8 @@ def set_user_overrides(
         else:
             existing.effect = effect
             existing.expires_at = expires_at
-    db.commit()
-    _invalidate_caps_cache(db, user_id)
+    if commit:
+        commit_overrides(db, user_id)
 
 
 def denied_record_types(db: Session, user: User) -> tuple[set[str], set[str]]:
@@ -426,6 +434,7 @@ def seed_role_defaults(db: Session) -> None:
 
 __all__ = [
     "category_capability_ids",
+    "commit_overrides",
     "denied_record_types",
     "dynamic_capability_ids",
     "effective_caps",

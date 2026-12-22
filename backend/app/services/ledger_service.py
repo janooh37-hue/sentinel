@@ -210,6 +210,15 @@ def _caller_book_clause(db: Session, owner_user_id: int | None) -> ColumnElement
     return related_book_visible(db, db.get(User, owner_user_id))
 
 
+def _mailbox_filters(db: Session, owner_user_id: int | None) -> tuple[ColumnElement[bool], ...]:
+    if owner_user_id is None:
+        return ()
+    # Keep shared correspondence, but exclude generated auto-log rows from personal mailboxes.
+    filters = (email_owned_by(owner_user_id), LedgerEntry.source_kind.is_(None))
+    book_clause = _caller_book_clause(db, owner_user_id)
+    return filters if book_clause is None else (*filters, book_clause)
+
+
 def list_entries(
     db: Session,
     *,
@@ -285,24 +294,9 @@ def list_entries(
         stmt = stmt.where(LedgerEntry.channel == channel)
         count_stmt = count_stmt.where(LedgerEntry.channel == channel)
 
-    if owner_user_id is not None:
-        # Private inbox (Phase 6): an EMAIL row is visible only to its owner
-        # (legacy null-owner email surfaces only via the admin scope=all path,
-        # which passes owner_user_id=None here). Non-email rows (the shared
-        # correspondence log) stay visible to everyone. Drafts are a subset of
-        # the email rule (always owned), so the email clause already covers them.
-        owner_clause = email_owned_by(owner_user_id)
-        stmt = stmt.where(owner_clause)
-        count_stmt = count_stmt.where(owner_clause)
-        # Correspondence-Log removal (ledger smart-folders port): the old
-        # auto-log rows carry a ``source_kind`` (and owner_user_id IS NULL).
-        # Exclude them from the personal mailbox folders (Inbox/Sent/...) so
-        # generated-doc/intake rows stop leaking in as fake emails. Synced/sent
-        # mail has source_kind IS NULL, so this is safe for the shared mailbox —
-        # do NOT broaden this to ``owner_user_id IS NULL`` (that would hide
-        # legitimate shared mail).
-        stmt = stmt.where(LedgerEntry.source_kind.is_(None))
-        count_stmt = count_stmt.where(LedgerEntry.source_kind.is_(None))
+    for mailbox_filter in _mailbox_filters(db, owner_user_id):
+        stmt = stmt.where(mailbox_filter)
+        count_stmt = count_stmt.where(mailbox_filter)
 
     if counterparty is not None:
         needle = f"%{counterparty.strip()}%"
@@ -338,11 +332,6 @@ def list_entries(
     if related_book_id is not None:
         stmt = stmt.where(LedgerEntry.related_book_id == related_book_id)
         count_stmt = count_stmt.where(LedgerEntry.related_book_id == related_book_id)
-
-    book_clause = _caller_book_clause(db, owner_user_id)
-    if book_clause is not None:
-        stmt = stmt.where(book_clause)
-        count_stmt = count_stmt.where(book_clause)
 
     if has_attachment is not None:
         # JSON column is stored as TEXT in SQLite; an empty list serialises
@@ -921,20 +910,24 @@ def add_attachment(
 def list_counterparties(
     db: Session,
     *,
+    owner_user_id: int | None,
     q: str | None = None,
     limit: int = 20,
 ) -> list[str]:
     """Return distinct counterparty values ordered by frequency desc then alpha.
 
-    ``q`` filters with ``LIKE q%`` (prefix, for autocomplete).  Only active
-    (non-deleted) entries are considered.
+    ``q`` filters with ``LIKE q%`` over the default mailbox listing.
     """
     stmt = (
         select(
             LedgerEntry.counterparty,
             func.count(LedgerEntry.counterparty).label("freq"),
         )
-        .where(LedgerEntry.deleted_at.is_(None))
+        .where(
+            LedgerEntry.deleted_at.is_(None),
+            *_mailbox_filters(db, owner_user_id),
+            _tags_contain(DRAFT_TAG, negate=True),
+        )
         .group_by(LedgerEntry.counterparty)
     )
 

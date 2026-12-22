@@ -187,7 +187,6 @@ export type AppSettingsUpdate = Omit<
   sms_autosend_enabled?: boolean
 }
 export type SystemInfo = components['schemas']['SystemInfo']
-export type UpdateCheckResult = components['schemas']['UpdateCheckResult']
 export type AdminKeyResponse = components['schemas']['AdminKeyResponse']
 export type SubmitterCreate = components['schemas']['SubmitterCreate']
 export type Theme = AppSettingsRead['theme']
@@ -3248,7 +3247,6 @@ export const api = {
 
   // --- system (Phase 08) ---
   getSystemInfo: () => request<SystemInfo>('GET', '/system/info'),
-  checkForUpdates: () => request<UpdateCheckResult>('GET', '/system/update-check'),
   setAdminKey: (enabled: boolean) =>
     request<AdminKeyResponse>('POST', '/system/admin-key', { enabled }),
   /** Post a frontend crash report to POST /system/crash-report.
@@ -3338,8 +3336,6 @@ export const api = {
 
   // --- identity (Phase 14) ---
   getIdentity: () => request<IdentityRead>('GET', '/identity/me'),
-  transferAdmin: (employee_id: string) =>
-    request<void>('POST', '/identity/transfer-admin', { employee_id }),
 
   // --- auth (multi-user login, 2026-05-24) ---
   authMe: (signal?: AbortSignal) => request<SessionUser>('GET', '/auth/me', undefined, signal),
