@@ -71,7 +71,14 @@ def enqueue_email_attachment(
         return None
     content_hash = hashlib.sha256(data).hexdigest()
     dup = db.execute(
-        select(ScanInbox.id).where(ScanInbox.content_hash == content_hash).limit(1)
+        select(ScanInbox.id)
+        .where(
+            ScanInbox.content_hash == content_hash,
+            ScanInbox.owner_user_id.is_(None)
+            if owner_user_id is None
+            else ScanInbox.owner_user_id == owner_user_id,
+        )
+        .limit(1)
     ).first()
     if dup is not None:
         return None
@@ -167,7 +174,9 @@ def _process_one(db: Session, item: ScanInbox, *, reader: DocumentReader) -> Non
     item.confidence_tier = decision.tier
     item.model_version = _MODEL_VERSION
 
-    if decision.tier == "auto":
+    if decision.tier == "auto" and _already_filed(db, item):
+        item.state = "awaiting_confirmation"
+    elif decision.tier == "auto":
         try:
             _apply_file(db, item, user=None, require_undoable=True)
             item.state = "auto_filed"
@@ -238,9 +247,8 @@ def auto_file_email_reply(db: Session, *, ledger_entry_id: int, book_id: int) ->
     triage, so the rows the email ingest already queued for this ledger entry are
     retagged ``email_reply_match``, routed to the book, and filed directly. A row
     that cannot be filed parks as ``awaiting_confirmation`` for the operator — the
-    same fallback ``_process_one`` uses when an auto-file fails. Attachments whose
-    bytes were already queued under another row never reached this queue
-    (``content_hash`` dedup in ``enqueue_email_attachment``), so nothing double-files.
+    same fallback ``_process_one`` uses when an auto-file fails. Enqueue deduplicates
+    per owner; automatic filing checks the shared destination across owners.
     """
     from app.services import email_service
 
@@ -267,6 +275,9 @@ def auto_file_email_reply(db: Session, *, ledger_entry_id: int, book_id: int) ->
         item.confidence = 1.0
         item.confidence_tier = "auto"
         item.model_version = _MODEL_VERSION
+        if _already_filed(db, item):
+            item.state = "awaiting_confirmation"
+            continue
         try:
             _apply_file(db, item, user=None)
             item.state = "auto_filed"
@@ -283,6 +294,28 @@ def auto_file_email_reply(db: Session, *, ledger_entry_id: int, book_id: int) ->
 
 
 # ─────────────────────────────── file actions ──────────────────────────────────
+
+
+def _already_filed(db: Session, item: ScanInbox) -> bool:
+    """Leave a second copy for operator review, without sharing an undo token."""
+    if not item.content_hash:
+        return False
+    target = (
+        ScanInbox.proposed_book_id == item.proposed_book_id
+        if item.proposed_route == "book_attach"
+        else ScanInbox.proposed_employee_id == item.proposed_employee_id
+    )
+    filed_id = db.scalar(
+        select(ScanInbox.id)
+        .where(
+            ScanInbox.content_hash == item.content_hash,
+            ScanInbox.state.in_(("auto_filed", "filed")),
+            ScanInbox.proposed_route == item.proposed_route,
+            target,
+        )
+        .limit(1)
+    )
+    return filed_id is not None
 
 
 def _apply_file(
