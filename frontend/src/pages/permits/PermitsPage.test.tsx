@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { api, ApiError } from '@/lib/api'
 import { toast } from '@/lib/toast'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/lib/i18n'
@@ -228,6 +229,22 @@ describe('PermitsPage', () => {
     expect(screen.getByText('6 months from 22 Jul 2026')).toBeInTheDocument()
     expect(screen.getByText(/9 days left/)).toBeInTheDocument()
     expect(screen.queryByText(/2026-07-30/)).not.toBeInTheDocument()
+  })
+
+  it('explains how to narrow oversized prints without printing a partial register', async () => {
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-1')
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    try {
+      vi.mocked(api.listPermitsDetailed).mockRejectedValueOnce(new ApiError(422, 'PERMIT_PRINT_LIMIT', ''))
+      renderPage()
+      await screen.findByText('Acme Contracting')
+      fireEvent.click(screen.getByRole('button', { name: /^print$/i }))
+      await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining('500')))
+      expect(print).not.toHaveBeenCalled()
+    } finally {
+      error.mockRestore()
+      print.mockRestore()
+    }
   })
 
   it('prints start and validity without printing the visible end date', async () => {

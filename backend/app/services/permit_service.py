@@ -14,12 +14,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import Select, func, or_, select, text
+from sqlalchemy import ColumnElement, Select, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.errors import NotFoundError, ValidationFailedError
@@ -246,6 +247,11 @@ def _apply_state_filter(stmt: Select[Permit], *, state: str | None, today: date)
     )
 
 
+def _in_zone(zone: str) -> ColumnElement[bool]:
+    zones = func.json_each(Permit.zones).table_valued("value")
+    return select(1).select_from(zones).where(zones.c.value == zone).exists()
+
+
 def list_permits(
     db: Session,
     *,
@@ -254,19 +260,17 @@ def list_permits(
     company: str | None = None,
     q: str | None = None,
     include_deleted: bool = False,
+    ids: Sequence[int] | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[Permit], int]:
     today = _today()
     stmt = _base_query(include_deleted=include_deleted)
     stmt = _apply_state_filter(stmt, state=state, today=today)
+    if ids is not None:
+        stmt = stmt.where(Permit.id.in_(ids))
     if zone:
-        # Membership test over the JSON zones array (SQLite json_each).
-        stmt = stmt.where(
-            text(
-                "EXISTS (SELECT 1 FROM json_each(permits.zones) WHERE json_each.value = :zone)"
-            ).bindparams(zone=zone)
-        )
+        stmt = stmt.where(_in_zone(zone))
     if company:
         stmt = stmt.where(Permit.company.ilike(f"%{company}%"))
     if q:
@@ -923,43 +927,41 @@ def record_visit(
 
 def summary(db: Session, *, zone: str | None = None) -> dict[str, int]:
     today = _today()
-    rows, _ = list_permits(db, zone=zone, limit=100_000, offset=0)
-    active = upcoming = expiring = expired = revoked = 0
-    people_active = people_green = people_red = people_work = 0
-    for row in rows:
-        ds = _derived_status(row, today=today)
-        if ds == "active":
-            active += 1
-        elif ds == "upcoming":
-            upcoming += 1
-        elif ds == "expiring":
-            expiring += 1
-        elif ds == "expired":
-            expired += 1
-        elif ds == "revoked":
-            revoked += 1
-        # Head-count only counts people on currently-valid permits.
-        if ds in ("active", "expiring"):
-            n = len(_active_people(row))
-            zones = row.zones or []
-            people_active += n
-            if "green" in zones:
-                people_green += n
-            if "red" in zones:
-                people_red += n
-            if "work_residence" in zones:
-                people_work += n
-    return {
-        "active": active,
-        "upcoming": upcoming,
-        "expiring": expiring,
-        "expired": expired,
-        "revoked": revoked,
-        "people_active": people_active,
-        "people_green": people_green,
-        "people_red": people_red,
-        "people_work_residence": people_work,
-    }
+    cutoff = today + timedelta(days=EXPIRING_WITHIN_DAYS)
+    status = case(
+        (Permit.status == "revoked", "revoked"),
+        (Permit.start_date > today, "upcoming"),
+        (Permit.end_date < today, "expired"),
+        (Permit.end_date <= cutoff, "expiring"),
+        else_="active",
+    )
+    scope: list[ColumnElement[bool]] = [Permit.deleted_at.is_(None)]
+    if zone:
+        scope.append(_in_zone(zone))
+    counts = dict.fromkeys(("active", "upcoming", "expiring", "expired", "revoked"), 0)
+    for row in db.execute(select(status, func.count()).where(*scope).group_by(status)):
+        counts[row[0]] = row[1]
+
+    # Count people separately so a permit with multiple people still counts once.
+    people = (
+        select(
+            func.count().label("people_active"),
+            func.count().filter(_in_zone("green")).label("people_green"),
+            func.count().filter(_in_zone("red")).label("people_red"),
+            func.count().filter(_in_zone("work_residence")).label("people_work_residence"),
+        )
+        .select_from(Permit)
+        .join(PermitPerson, PermitPerson.permit_id == Permit.id)
+        .where(
+            *scope,
+            PermitPerson.removed_at.is_(None),
+            Permit.status == "active",
+            Permit.start_date <= today,
+            Permit.end_date >= today,
+        )
+    )
+    counts.update(db.execute(people).one()._asdict())
+    return counts
 
 
 # ─── permit paper (issued-scan attachment) ─────────────────────────────────────
