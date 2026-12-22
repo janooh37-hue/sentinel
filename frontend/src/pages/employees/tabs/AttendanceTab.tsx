@@ -709,7 +709,7 @@ function AttendanceTabContent({
                     ].filter(Boolean).join(' · ')}
                     disabled={entries.length === 0 && !seen && !leaves}
                     onClick={() => setSelected(iso)}
-                    className={`flex min-h-12 min-w-0 flex-col gap-1 rounded-lg border px-2 py-1.5 text-start text-xs wrap-anywhere enabled:cursor-pointer focus-visible:ring-2 focus-visible:ring-ring @min-[40rem]:min-h-[4.5rem] @min-[40rem]:px-1 @min-[47rem]:px-2 ${CELL[outcome]} ${
+                    className={`flex min-h-12 min-w-0 flex-col gap-1 rounded-lg border px-2 py-1.5 text-start text-xs wrap-anywhere enabled:cursor-pointer focus-visible:ring-2 focus-visible:ring-ring @min-[40rem]:min-h-[4.5rem] @min-[40rem]:px-1 @min-[47rem]:px-2 rtl:gap-0.5 ${CELL[outcome]} ${
                       selected === iso ? 'ring-2 ring-inset ring-foreground' : 'enabled:hover:ring-1 enabled:hover:ring-primary'
                     }`}
                   >
@@ -718,12 +718,14 @@ function AttendanceTabContent({
                         <bdi dir="ltr" className="text-sm font-semibold tabular-nums">{dayNumber}</bdi>
                         <span className="@min-[40rem]:hidden">{weekdays[(firstWeekday + index) % 7]}</span>
                       </span>
-                      <span className="flex min-w-0 items-center gap-1">
-                        {holiday && <CalendarOff aria-hidden className="size-3 shrink-0" />}
-                        {outcome !== 'seen' && outcome !== 'off' && (
-                          <AttendanceStatusDot state={outcome} onSite={onSite} corrected={corrected} className="size-2" />
-                        )}
-                        {!mixed && <span>{status}</span>}
+                      <span className="flex min-w-0 items-center gap-1 rtl:contents">
+                        <span className="contents rtl:flex rtl:items-center rtl:gap-1">
+                          {holiday && <CalendarOff aria-hidden className="size-3 shrink-0" />}
+                          {outcome !== 'seen' && outcome !== 'off' && (
+                            <AttendanceStatusDot state={outcome} onSite={onSite} corrected={corrected} className="size-2" />
+                          )}
+                        </span>
+                        {!mixed && <span className="rtl:basis-full">{status}</span>}
                       </span>
                     </span>
                     {extraLeaves?.map((label) => (
@@ -735,7 +737,7 @@ function AttendanceTabContent({
                         <span className="sr-only">{t('attendance.tab.punchCount')}: </span>
                         <bdi dir="ltr" className="tabular-nums">{seen.punch_count}</bdi>
                         {leaves && !worst && !exit && (
-                          <bdi dir="ltr" className="ms-auto font-semibold tabular-nums">{siteTime(seen.first_seen_at)}</bdi>
+                          <span className="ms-auto"><bdi dir="ltr" className="font-semibold tabular-nums">{siteTime(seen.first_seen_at)}</bdi></span>
                         )}
                       </span>
                     )}
@@ -772,7 +774,7 @@ function AttendanceTabContent({
                         <span className="flex flex-wrap items-center gap-x-1">
                           <LogOut aria-hidden className="size-3 shrink-0 rtl:rotate-180" />
                           {t('attendance.tab.out')}
-                          <bdi dir="ltr" className="font-semibold tabular-nums text-foreground">{exit.time}</bdi>
+                          <span className="rtl:ms-auto"><bdi dir="ltr" className="font-semibold tabular-nums text-foreground">{exit.time}</bdi></span>
                         </span>
                         <span>{exit.label}</span>
                       </span>
