@@ -832,12 +832,14 @@ def _fill_draft_fields(
     row: Book,
     db: Session,
     by_book: dict[int, BookEditSession] | None = None,
+    names: dict[int, str] | None = None,
 ) -> None:
     """Populate classification_code, voided_at, is_draft, edit_session on item.
 
     ``by_book`` is a pre-fetched {book_id: active_session} map for batch callers
-    (list endpoints).  Pass ``None`` for single-row callers — a direct query is
-    used instead (no N+1 on a single row).
+    (list endpoints), ``names`` the display names of those sessions' users.  Pass
+    ``None`` for single-row callers — a direct query is used instead (no N+1 on a
+    single row).
     """
     item.classification_code = row.classification_code
     item.voided_at = row.voided_at
@@ -849,7 +851,11 @@ def _fill_draft_fields(
     if active is not None:
         item.edit_session = BookEditSessionRead(
             user_id=active.user_id,
-            user_name=book_service.resolve_user_name_by_id(db, active.user_id),
+            user_name=(
+                names.get(active.user_id)
+                if names is not None
+                else book_service.resolve_user_name_by_id(db, active.user_id)
+            ),
             state=active.state,
             last_put_at=active.last_put_at,
             created_at=active.created_at,
@@ -913,6 +919,7 @@ def list_books(
             .all()
         )
         by_book = {s.book_id: s for s in sessions if s.book_id is not None}
+    editors = book_service.resolve_names_by_ids(db, {s.user_id for s in by_book.values()})
     inbox_by_book = book_send_service.my_inbox(db, user.id, [row.id for row in rows])
     filing_details = (
         book_service.folder_filing_details(db, folder_id, [row.id for row in rows])
@@ -926,7 +933,7 @@ def list_books(
         item.search_snippet = fts_snippets.get(row.id) or None
         if row.id in filing_details:
             item.filed_by_name, item.filed_by_name_ar, item.filed_at = filing_details[row.id]
-        _fill_draft_fields(item, row, db, by_book=by_book)
+        _fill_draft_fields(item, row, db, by_book=by_book, names=editors)
         items.append(item)
     _attach_creator_names(db, rows, items)
     if inbox is not None or folder_id is not None:

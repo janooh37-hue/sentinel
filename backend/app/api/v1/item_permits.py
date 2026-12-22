@@ -38,7 +38,7 @@ def list_item_permits(
         db, q=q, zone=zone, limit=limit, offset=offset
     )
     return ItemPermitListResponse(
-        items=[item_permit_service.to_read(r, db=db, user=user) for r in rows],
+        items=item_permit_service.to_reads(rows, db=db, user=user),
         total=total,
         limit=limit,
     )

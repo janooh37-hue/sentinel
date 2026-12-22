@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -149,6 +150,19 @@ def readable_book(db: Session, book_id: int | None, user: User | None) -> Book |
     if clause is None or db.scalar(select(Book.id).where(Book.id == book.id, clause)):
         return book
     return None
+
+
+def readable_books(db: Session, book_ids: Iterable[int | None], user: User) -> dict[int, Book]:
+    """Batch form of ``readable_book``: the given Records ``user`` can open, by id."""
+    wanted = {book_id for book_id in book_ids if book_id is not None}
+    if not wanted:
+        return {}
+    from app.services import book_service
+
+    stmt = select(Book).where(Book.id.in_(wanted))
+    clause = book_service.user_visibility_clause(db, user)
+    books = db.scalars(stmt if clause is None else stmt.where(clause))
+    return {book.id: book for book in books}
 
 
 def to_read(
