@@ -337,26 +337,26 @@ def _my_records(db: Session, *, user: User, today: date) -> DashboardMyRecords:
     visibility = book_service.user_visibility_clause(db, user)
     if visibility is not None:
         base = base.where(visibility)
-    month = base.where(
+    in_month = and_(
         Book.created_at >= datetime.combine(start, datetime.min.time()),
         Book.created_at < datetime.combine(end + timedelta(days=1), datetime.min.time()),
     )
-    counts = {
-        state: count
-        for state, count in db.execute(
-            month.with_only_columns(Book.approval_state, func.count()).group_by(Book.approval_state)
-        ).tuples()
-    }
-    drafts = (
-        db.scalar(
-            base.with_only_columns(func.count()).where(
-                Book.voided_at.is_(None), ~Book.versions.any()
-            )
-        )
-        or 0
-    )
-    latest = db.execute(
-        month.with_only_columns(
+    # The visibility filter is the costly part, so one read answers both counts.
+    is_draft = and_(Book.voided_at.is_(None), ~Book.versions.any())
+    counts: dict[str | None, int] = {}
+    drafts = 0
+    for state, created, unsubmitted in db.execute(
+        base.with_only_columns(
+            Book.approval_state,
+            func.count().filter(in_month),
+            func.count().filter(is_draft),
+        ).group_by(Book.approval_state)
+    ).tuples():
+        counts[state] = created
+        drafts += unsubmitted
+    latest_approved = (
+        base.where(in_month)
+        .with_only_columns(
             Book.id.label("book_id"),
             Book.ref_number,
             Book.subject,
@@ -369,7 +369,8 @@ def _my_records(db: Session, *, user: User, today: date) -> DashboardMyRecords:
         .where(Book.approval_state == "approved")
         .order_by(Book.created_at.desc(), Book.id.desc())
         .limit(RECENT_LIMIT)
-    ).mappings()
+    )
+    latest = db.execute(latest_approved).mappings() if counts.get("approved") else ()
     return DashboardMyRecords(
         month=start.strftime("%Y-%m"),
         from_date=start,
