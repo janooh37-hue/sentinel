@@ -1051,6 +1051,7 @@
     },
     "summary": {
       "active": "نشِط",
+      "upcoming": "لم يبدأ بعد",
       "expiring": "قارب على الانتهاء",
       "expired": "منتهية",
       "revoked": "مُلغى",
@@ -1080,6 +1081,7 @@
     },
     "status": {
       "active": "نشِط",
+      "upcoming": "لم يبدأ بعد",
       "expiring": "قارب على الانتهاء",
       "expired": "منتهية",
       "revoked": "مُلغى"

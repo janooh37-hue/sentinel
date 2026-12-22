@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError
-from app.db.models import User
+from app.db.models import EmailAccount, User
 from app.db.session import get_db
 from app.schemas.email import (
     EmailAccountRead,
@@ -86,29 +86,29 @@ def delete_draft_template(
     )
 
 
-def _to_read(account: object) -> EmailAccountRead:
+def _to_read(account: EmailAccount) -> EmailAccountRead:
     """Map the SQLAlchemy row to the public schema (adds ``has_password``)."""
     return EmailAccountRead(
-        id=account.id,  # type: ignore[attr-defined]
-        email=account.email,  # type: ignore[attr-defined]
-        imap_host=account.imap_host,  # type: ignore[attr-defined]
-        imap_port=account.imap_port,  # type: ignore[attr-defined]
-        use_ssl=account.use_ssl,  # type: ignore[attr-defined]
-        username=account.username,  # type: ignore[attr-defined]
-        smtp_host=account.smtp_host,  # type: ignore[attr-defined]
-        smtp_port=account.smtp_port,  # type: ignore[attr-defined]
-        smtp_use_tls=account.smtp_use_tls,  # type: ignore[attr-defined]
-        sent_folder=account.sent_folder,  # type: ignore[attr-defined]
-        drafts_folder=account.drafts_folder,  # type: ignore[attr-defined]
-        inbox_folder=account.inbox_folder,  # type: ignore[attr-defined]
-        enabled=account.enabled,  # type: ignore[attr-defined]
-        sync_interval_minutes=account.sync_interval_minutes,  # type: ignore[attr-defined]
-        last_synced_at=account.last_synced_at,  # type: ignore[attr-defined]
-        last_sync_count=account.last_sync_count,  # type: ignore[attr-defined]
-        last_sync_error=account.last_sync_error,  # type: ignore[attr-defined]
-        linked_employee_id=account.linked_employee_id,  # type: ignore[attr-defined]
-        owner_user_id=account.owner_user_id,  # type: ignore[attr-defined]
-        has_password=bool(account.password_encrypted),  # type: ignore[attr-defined]
+        id=account.id,
+        email=account.email,
+        imap_host=account.imap_host,
+        imap_port=account.imap_port,
+        use_ssl=account.use_ssl,
+        username=account.username,
+        smtp_host=account.smtp_host,
+        smtp_port=account.smtp_port,
+        smtp_use_tls=account.smtp_use_tls,
+        sent_folder=account.sent_folder,
+        drafts_folder=account.drafts_folder,
+        inbox_folder=account.inbox_folder,
+        enabled=account.enabled,
+        sync_interval_minutes=account.sync_interval_minutes,
+        last_synced_at=account.last_synced_at,
+        last_sync_count=account.last_sync_count,
+        last_sync_error=account.last_sync_error,
+        linked_employee_id=account.linked_employee_id,
+        owner_user_id=account.owner_user_id,
+        has_password=bool(account.password_encrypted),
     )
 
 

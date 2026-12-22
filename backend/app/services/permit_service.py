@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.errors import NotFoundError, ValidationFailedError
 from app.config import get_settings
+from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
 from app.core.permit_validity import period_end
 from app.db.models import (
     AuditLog,
@@ -58,7 +59,7 @@ EXPIRING_WITHIN_DAYS = 7
 
 
 def _today() -> date:
-    return date.today()
+    return organization_today()
 
 
 def _utcnow() -> datetime:
@@ -111,6 +112,8 @@ def _days_remaining(row: Permit, *, today: date) -> int | None:
 def _derived_status(row: Permit, *, today: date) -> str:
     if row.status == "revoked":
         return "revoked"
+    if row.start_date > today:
+        return "upcoming"
     if row.end_date < today:
         return "expired"
     if (row.end_date - today).days <= EXPIRING_WITHIN_DAYS:
@@ -159,7 +162,7 @@ def to_read(
 
     With ``user``, a letter Record they cannot open is reported as absent
     (no id/ref/state)."""
-    today = today or date.today()
+    today = today or _today()
     people = _active_people(row)
     vehicles = _active_vehicles(row)
     b = readable_book(db, row.book_id, user) if db is not None else None
@@ -190,7 +193,7 @@ def to_read(
 
 
 def to_list_item(row: Permit, *, today: date | None = None) -> PermitListItem:
-    today = today or date.today()
+    today = today or _today()
     return PermitListItem.model_validate(
         {
             **row.__dict__,
@@ -225,20 +228,19 @@ def _apply_state_filter(stmt: Select[Permit], *, state: str | None, today: date)
         return stmt
     if state == "revoked":
         return stmt.where(Permit.status == "revoked")
+    stmt = stmt.where(Permit.status == "active")
+    if state == "upcoming":
+        return stmt.where(Permit.start_date > today)
     if state == "expired":
-        return stmt.where(Permit.status == "active", Permit.end_date < today)
+        return stmt.where(Permit.end_date < today)
+    valid = stmt.where(Permit.start_date <= today, Permit.end_date >= today)
+    if state == "valid":
+        return valid
     cutoff = today + timedelta(days=EXPIRING_WITHIN_DAYS)
     if state == "expiring":
-        return stmt.where(
-            Permit.status == "active",
-            Permit.end_date >= today,
-            Permit.end_date <= cutoff,
-        )
+        return valid.where(Permit.end_date <= cutoff)
     if state == "active":
-        return stmt.where(Permit.status == "active", Permit.end_date > cutoff)
-    if state == "valid":
-        # Currently usable = not revoked, not expired.
-        return stmt.where(Permit.status == "active", Permit.end_date >= today)
+        return valid.where(Permit.end_date > cutoff)
     raise ValidationFailedError(
         "PERMIT_BAD_STATE", f"Unknown permit state filter: {state}", state=state
     )
@@ -255,7 +257,7 @@ def list_permits(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[Permit], int]:
-    today = date.today()
+    today = _today()
     stmt = _base_query(include_deleted=include_deleted)
     stmt = _apply_state_filter(stmt, state=state, today=today)
     if zone:
@@ -878,12 +880,27 @@ def list_visits(db: Session, permit_id: int, *, limit: int = 100) -> list[Permit
 def record_visit(
     db: Session, permit_id: int, payload: PermitVisitCreate, *, actor: str | None = None
 ) -> PermitVisit:
-    get_permit(db, permit_id)  # existence + not-deleted check
+    row = get_permit(db, permit_id)
+    if row.status == "revoked":
+        raise ValidationFailedError("PERMIT_REVOKED", "This permit was revoked.", id=permit_id)
+
+    occurred_at = payload.occurred_at or _utcnow()
+    if occurred_at.tzinfo is not None:
+        occurred_at = occurred_at.astimezone(UTC).replace(tzinfo=None)
+    visit_date = occurred_at.replace(tzinfo=UTC).astimezone(ORGANIZATION_TIMEZONE).date()
+    # A supplied timestamp cannot make a currently unusable permit valid.
+    today = _today()
+    if max(today, visit_date) > row.end_date:
+        raise ValidationFailedError("PERMIT_EXPIRED", "This permit has expired.", id=permit_id)
+    if min(today, visit_date) < row.start_date:
+        raise ValidationFailedError(
+            "PERMIT_NOT_YET_ACTIVE", "This permit is not yet valid.", id=permit_id
+        )
     visit = PermitVisit(
         permit_id=permit_id,
         person_id=payload.person_id,
         direction=payload.direction,
-        occurred_at=payload.occurred_at or _utcnow(),
+        occurred_at=occurred_at,
         uae_id=payload.uae_id,
         gate=payload.gate,
         source=payload.source,
@@ -905,14 +922,16 @@ def record_visit(
 
 
 def summary(db: Session, *, zone: str | None = None) -> dict[str, int]:
-    today = date.today()
+    today = _today()
     rows, _ = list_permits(db, zone=zone, limit=100_000, offset=0)
-    active = expiring = expired = revoked = 0
+    active = upcoming = expiring = expired = revoked = 0
     people_active = people_green = people_red = people_work = 0
     for row in rows:
         ds = _derived_status(row, today=today)
         if ds == "active":
             active += 1
+        elif ds == "upcoming":
+            upcoming += 1
         elif ds == "expiring":
             expiring += 1
         elif ds == "expired":
@@ -932,6 +951,7 @@ def summary(db: Session, *, zone: str | None = None) -> dict[str, int]:
                 people_work += n
     return {
         "active": active,
+        "upcoming": upcoming,
         "expiring": expiring,
         "expired": expired,
         "revoked": revoked,

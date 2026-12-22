@@ -47,7 +47,7 @@ import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
 import { fmtDate, fmtLongDate, permitWindow, statusTone } from './permitUtils'
 import { usePrefetchLetter, type PrefetchHandlers } from './usePrefetchLetter'
 
-const STATE_OPTIONS = ['', 'valid', 'active', 'expiring', 'expired', 'revoked'] as const
+const STATE_OPTIONS = ['', 'valid', 'active', 'upcoming', 'expiring', 'expired', 'revoked'] as const
 const ZONE_OPTIONS: ('' | PermitZone)[] = ['', 'green', 'red', 'work_residence']
 
 const fieldCls =
@@ -216,6 +216,7 @@ export function PermitsPage(): React.JSX.Element {
 
   const statusTiles: FilterTile[] = [
     { key: 'active', label: t('permits.summary.active'), count: summary?.active ?? null, tone: 'success' },
+    { key: 'upcoming', label: t('permits.summary.upcoming'), count: summary?.upcoming ?? null, tone: 'neutral' },
     { key: 'expiring', label: t('permits.summary.expiring'), count: summary?.expiring ?? null, tone: 'warning' },
     { key: 'expired', label: t('permits.summary.expired'), count: summary?.expired ?? null, tone: 'destructive' },
     { key: 'revoked', label: t('permits.summary.revoked'), count: summary?.revoked ?? null, tone: 'neutral' },
@@ -392,13 +393,13 @@ export function PermitsPage(): React.JSX.Element {
             ) : (
               <>
                 {/* Quick filters: count tiles bound to ?state= / ?zone= */}
-                <div className="mb-4 grid gap-2 lg:grid-cols-[4fr_3fr]">
+                <div className="mb-4 grid gap-2 lg:grid-cols-[5fr_3fr]">
                   <PermitFilterBar
                     label={t('permits.statusFilters')}
                     tiles={statusTiles}
                     value={state}
                     onSelect={setState}
-                    className="grid-cols-4"
+                    className="grid-cols-5"
                   />
                   <PermitFilterBar
                     label={t('permits.zoneFilters')}

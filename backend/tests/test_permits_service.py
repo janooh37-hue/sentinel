@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
 from app.api.errors import NotFoundError, ValidationFailedError
+from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
 from app.db.models import AuditLog, BookCategory, Permit
 from app.schemas.permit import (
     PermitCreate,
@@ -21,7 +22,7 @@ from app.schemas.permit import (
 from app.services import document_service
 from app.services import permit_service as svc
 
-TODAY = date.today()
+TODAY = organization_today()
 
 
 @pytest.fixture(autouse=True)
@@ -459,6 +460,46 @@ def test_summary_scoped_to_zone_counts_only_that_zones_permits(db_session):
     red_summary = svc.summary(db_session, zone="red")
     assert (red_summary["active"], red_summary["expired"]) == (1, 1)
     assert svc.summary(db_session)["active"] == 2
+
+
+def test_upcoming_permits_are_not_usable_even_when_ending_soon(db_session):
+    start = TODAY + timedelta(days=5)
+    long = _mk(db_session, start_date=start)
+    short = _mk(db_session, start_date=start, end_date=start)
+    assert svc.to_read(long).derived_status == svc.to_list_item(short).derived_status == "upcoming"
+    for state in ("valid", "active", "expiring"):
+        assert svc.list_permits(db_session, state=state) == ([], 0)
+    rows, total = svc.list_permits(db_session, state="upcoming")
+    assert total == 2 and {r.id for r in rows} == {short.id, long.id}
+    counts = svc.summary(db_session)
+    assert counts["upcoming"] == 2 and counts["people_active"] == 0
+
+
+@pytest.mark.parametrize(
+    ("offset", "code"),
+    [(5, "PERMIT_NOT_YET_ACTIVE"), (-1, "PERMIT_EXPIRED"), (0, "PERMIT_REVOKED")],
+)
+def test_unusable_permit_rejects_visit_even_with_in_window_timestamp(db_session, offset, code):
+    day = TODAY + timedelta(days=offset)
+    row = _mk(db_session, start_date=day, end_date=day)
+    if offset == 0:
+        svc.revoke_permit(db_session, row.id)
+    for stamp in (None, datetime.combine(day, time.min, ORGANIZATION_TIMEZONE)):
+        with pytest.raises(ValidationFailedError) as exc:
+            svc.record_visit(db_session, row.id, PermitVisitCreate(occurred_at=stamp))
+        assert (exc.value.http_status, exc.value.code) == (422, code)
+    assert not svc.list_visits(db_session, row.id)
+
+
+def test_gate_visit_uses_inclusive_local_day(db_session):
+    row = _mk(db_session, end_date=TODAY)
+    midnight = datetime.combine(TODAY, time.min, ORGANIZATION_TIMEZONE)
+    for stamp in (midnight, midnight + timedelta(days=1, microseconds=-1)):
+        svc.record_visit(db_session, row.id, PermitVisitCreate(occurred_at=stamp))
+    for stamp in (midnight - timedelta(seconds=1), midnight + timedelta(days=1)):
+        with pytest.raises(ValidationFailedError):
+            svc.record_visit(db_session, row.id, PermitVisitCreate(occurred_at=stamp))
+    assert len(svc.list_visits(db_session, row.id)) == 2
 
 
 def test_record_visit_hook(db_session):

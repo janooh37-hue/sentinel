@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import AppError
 from app.db.models import PermissionRequest, User
-from app.services import capability_catalog_service, perm_service
+from app.services import auth_service, capability_catalog_service, perm_service
 
 
 def expires_from_window(window: str) -> datetime:
@@ -83,29 +83,40 @@ def decide(
         raise AppError(
             "REQUEST_NOT_PENDING", "Request not found or already decided.", http_status=404
         )
-    if decision == "permanent":
-        perm_service.set_user_override(db, row.user_id, row.capability, "grant", actor=admin)
-        row.status, row.decision = "granted", "permanent"
-    elif decision == "once":
-        if not window:
-            raise AppError(
-                "INVALID_WINDOW", "A window is required for a one-time grant.", http_status=400
-            )
+    if decision in ("permanent", "once"):
+        expires_at = None
+        if decision == "once":
+            if not window:
+                raise AppError(
+                    "INVALID_WINDOW", "A window is required for a one-time grant.", http_status=400
+                )
+            expires_at = expires_from_window(window)
         perm_service.set_user_override(
             db,
             row.user_id,
             row.capability,
             "grant",
             actor=admin,
-            expires_at=expires_from_window(window),
+            expires_at=expires_at,
+            commit=False,
         )
-        row.status, row.decision = "granted", "once"
+        auth_service.audit_permission_change(
+            db,
+            actor=admin.display_name or admin.email,
+            user=auth_service.require_user(db, row.user_id),
+            capability=row.capability,
+            effect="grant",
+        )
+        row.status, row.decision = "granted", decision
     elif decision == "refused":
         row.status, row.decision, row.note = "refused", "refused", note
     else:
         raise AppError("INVALID_DECISION", f"Unknown decision {decision!r}", http_status=400)
     row.decided_by_user_id = admin.id
     row.decided_at = datetime.now(UTC).replace(tzinfo=None)
-    db.commit()
+    if row.status == "granted":
+        perm_service.commit_overrides(db, row.user_id)
+    else:
+        db.commit()
     db.refresh(row)
     return row
