@@ -268,7 +268,7 @@ describe('AttendancePrintSheet', () => {
     renderSheet({ company, rows: [row({ duty_unit: company === '__unassigned__' ? null : company })] })
 
     const declaration = screen.getByTestId('attendance-print-declaration')
-    expect(declaration).toHaveTextContent(new RegExp(`^Filtered · Company: ${label} · 1 of 6 rows · as of 16:00$`))
+    expect(declaration).toHaveTextContent(`Filtered · Company: ${label} · 1 of 6 rows`)
     expect(declaration).not.toHaveTextContent('People:')
     expect(declaration).not.toHaveTextContent('Row status:')
   })
@@ -289,7 +289,7 @@ describe('AttendancePrintSheet', () => {
     renderSheet({ rows: [row()] })
 
     expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent(
-      /^Filtered · Company: All companies · 1 of 6 rows · as of 16:00$/,
+      'Filtered · Company: All companies · 1 of 6 rows',
     )
   })
 
@@ -299,7 +299,7 @@ describe('AttendancePrintSheet', () => {
     renderSheet({ company: 'السرية الثانية', rows: [row()] })
 
     expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent(
-      /^مُرشَّح · السرية: السرية الثانية · الصفوف: 1 من 6 · حتى 16:00$/,
+      'مُرشَّح · السرية: السرية الثانية · الصفوف: 1 من 6',
     )
   })
 
@@ -321,6 +321,24 @@ describe('AttendancePrintSheet', () => {
     expect(declaration).toHaveTextContent('حتى 16:00')
     expect(Array.from(declaration.querySelectorAll('bdi[dir="ltr"]'), (value) => value.textContent)).toEqual(['1', '6', '16:00'])
     expect(within(declaration).getByText('Salem')).toHaveAttribute('dir', 'auto')
+  })
+
+  it('dates the overnight snapshot and prints the applicable grace for each late arrival', () => {
+    renderSheet({
+      now: new Date('2026-08-19T22:00:00Z'),
+      rows: [15, 30].map((grace) => row({
+        employee_id: `G${grace}`, grace_minutes: grace, late_minutes: 42,
+        first_punch_at: '2026-08-19T01:42:00Z',
+      })),
+    })
+    const snapshot = screen.getByTestId('attendance-print-declaration')
+    expect(snapshot).toHaveTextContent('02:00')
+    expect(snapshot).toHaveTextContent('20 Aug 2026')
+    for (const grace of [15, 30]) {
+      const line = screen.getByText(`G${grace}`).closest('tr')
+      expect(line).toHaveTextContent(`+${42 - grace}`)
+      expect(line).toHaveTextContent(i18n.t('attendance.tab.grace', { minutes: grace }))
+    }
   })
 
   it('prints each verdict in words beside explicit In, Out and Total fields', () => {
@@ -367,10 +385,19 @@ describe('AttendancePrintSheet', () => {
       rows: [
         row({ ...excused, employee_id: 'G9104', leave_label: ' Others ' }),
         row({ ...excused, employee_id: 'G9105', leave_label: 'Unknown' }),
+        row({ ...excused, employee_id: 'G9106', leave_label: null, leave_kind: 'annual' }),
+        row({ ...excused, employee_id: 'G9107', leave_label: 'Administrative Leave', leave_kind: 'other' }),
+        row({ employee_id: 'G9108', leave_label: 'Others', reason_code: 'PUNCH_ON_DAY_OFF', first_in_at: MORNING_START, final_out_at: MORNING_END }),
       ],
     })
-    expect(screen.getByText('G9104').closest('tr')).toHaveTextContent(i18n.t('attendance.state.leaveOther'))
-    expect(screen.getByText('G9105').closest('tr')).toHaveTextContent(i18n.t('attendance.state.leave'))
+    for (const id of ['G9104', 'G9105', 'G9108']) {
+      const line = screen.getByText(id).closest('tr')
+      expect(line).toHaveTextContent(i18n.t('attendance.state.leave'))
+      expect(line).not.toHaveTextContent(/other|أخرى/i)
+    }
+    expect(screen.getByText('G9106').closest('tr')).toHaveTextContent(i18n.t('leaves.type.Annual Leave'))
+    expect(screen.getByText('G9107').closest('tr')).toHaveTextContent(i18n.t('leaves.type.Administrative Leave'))
+    expect(screen.getByText('G9108').closest('tr')).toHaveTextContent('08:00')
   })
 
   it(

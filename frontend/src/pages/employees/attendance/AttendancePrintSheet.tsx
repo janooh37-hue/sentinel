@@ -1,4 +1,8 @@
 /** One filtered company register. Each line represents an assignment, not a person. */
+import {
+  Baby, BriefcaseBusiness, CalendarCheck, CalendarDays, Check, CircleX, Clock, Cross, FilePenLine,
+  Fingerprint, Heart, Hourglass, Landmark, LogOut, MoonStar, Radio, Shield, Siren, Sun, Timer, Wallet,
+} from 'lucide-react'
 import { Fragment, useContext, useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
@@ -6,10 +10,12 @@ import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { AuthContext } from '@/lib/authContext'
 import { UNASSIGNED } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { classifyLeaveType } from '@/pages/leaves/report/kinds'
 
 import type { AttendanceFilter, AttendanceRow, StateInput } from './attendanceModel'
 import {
   durationText,
+  graceFor,
   groupByUnitAndPost,
   inAt,
   isUnpaired,
@@ -25,7 +31,7 @@ import {
 } from './attendanceModel'
 import { AttendanceOutTime } from './AttendanceOutTime'
 import { attendancePrintFilename } from './printFilename'
-import { attendanceStatusLabel, holidayLabel, leaveSubtypeLabel } from './attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 
 interface Props {
   /** The rows on screen — what you filtered is what you print. */
@@ -207,6 +213,9 @@ export function AttendancePrintSheet({
       />,
     )
   }
+  const snapshotDate = new Intl.DateTimeFormat(i18n.language.startsWith('ar') ? 'ar-AE' : 'en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Dubai', numberingSystem: 'latn',
+  }).format(now)
   const filterNote = (
     <>
       {clauses.map((part, index) => <Fragment key={index}>{index > 0 && ' · '}{part}</Fragment>)}
@@ -226,6 +235,7 @@ export function AttendancePrintSheet({
         values={{ time: siteTime(now.toISOString()) }}
         components={[<bdi dir="ltr" key="as-of" className="font-mono tabular-nums" />]}
       />
+      {' · '}<time dateTime={now.toISOString()}>{snapshotDate}</time>
     </>
   )
 
@@ -305,8 +315,8 @@ export function AttendancePrintSheet({
 
 // A4 landscape minus 10 mm at each edge. Leave the remaining width for names.
 const columns = [
-  ['colLine', '9mm'], ['colName', 'auto'], ['colId', '23mm'], ['colPost', '45mm'],
-  ['colIn', '22mm'], ['colOut', '43mm'], ['colTotal', '23mm'], ['colLate', '20mm'], ['colState', '40mm'],
+  ['colLine', '9mm'], ['colName', 'auto'], ['colId', '23mm'], ['colPost', '43mm'],
+  ['colIn', '22mm'], ['colOut', '40mm'], ['colTotal', '23mm'], ['colLate', '20mm'], ['colState', '45mm'],
 ] as const
 
 function Stats({ stats }: { stats: SectionStats }): React.JSX.Element {
@@ -316,7 +326,7 @@ function Stats({ stats }: { stats: SectionStats }): React.JSX.Element {
     [t('attendance.print.seen'), stats.seen],
     [t('attendance.print.late'), stats.late],
     [t('attendance.print.absent'), stats.absent],
-    [t('attendance.print.unpaired'), stats.unpaired],
+    [t('attendance.state.unpaired'), stats.unpaired],
     [t('attendance.print.leave'), stats.leave],
   ]
   return (
@@ -331,6 +341,33 @@ function Stats({ stats }: { stats: SectionStats }): React.JSX.Element {
   )
 }
 
+// Paper uses both text and a distinct silhouette, including on monochrome copies.
+const statusIcons = {
+  verified: Check, absent: CircleX, late: Clock, early: LogOut, unpaired: Fingerprint,
+  pending: Hourglass, national_service: Shield, leave: CalendarDays, corrected: FilePenLine, live: Radio,
+  workedLeave: CalendarCheck,
+  'Annual Leave': Sun, 'Sick Leave': Cross, 'Administrative Leave': Landmark,
+  'Duty Leave': BriefcaseBusiness, 'Emergency Leave': Siren, 'Hajj Leave': MoonStar,
+  'Compassionate Leave': Heart, 'Maternity Leave': Baby, 'Unpaid Leave': Wallet,
+  'Leave Permit': Timer,
+}
+
+function printLeave(row: AttendanceRow) {
+  const label = row.leave_label?.trim()
+  if (label?.toLowerCase() === 'maternity leave') return 'Maternity Leave'
+  if (label?.toLowerCase() === 'unpaid leave') return 'Unpaid Leave'
+  const kind = label && classifyLeaveType(label)
+  if (kind && kind !== 'Others') return kind
+  // The evaluation can retain its class after the original label is unavailable.
+  switch (row.leave_kind) {
+    case 'sick': return 'Sick Leave'
+    case 'annual': return 'Annual Leave'
+    case 'duty': return 'Duty Leave'
+    case 'national_service': return 'National Service'
+    default: return null
+  }
+}
+
 function RosterRow({ line, row, post, input }: {
   line: number
   row: AttendanceRow
@@ -342,43 +379,63 @@ function RosterRow({ line, row, post, input }: {
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
   const past = state === 'late' ? minutesPastGrace(row, input) : 0
   const early = outAt(row) ? row.early_exit_minutes ?? 0 : 0
-  // Generic subtypes need the full verdict: “Other” alone does not say leave.
-  const label = row.leave_label?.trim()
-  const leaveLabel = label === 'Unknown' ? null : label
-  const leave = state === 'leave' && leaveLabel && leaveLabel !== 'Others' && leaveLabel !== 'National Service'
-    && !row.corrected && !row.holiday_name ? leaveSubtypeLabel(t, leaveLabel) : null
-  const status = leave ?? attendanceStatusLabel(t, state, {
-    leaveLabel, reasonCode: row.reason_code, corrected: row.corrected,
-    holiday: holidayLabel(t, i18n.language, row.holiday_name),
-  })
+  const total = workedTime(row, input.now)
+  const unpaired = state === 'unpaired' || (state === 'late' && isUnpaired(row, input))
+  const workedLeave = state !== 'leave' && state !== 'national_service' && row.reason_code === 'PUNCH_ON_DAY_OFF' && !!row.leave_label
+  const leave = state === 'leave' || workedLeave ? printLeave(row) : null
+  const holiday = holidayLabel(t, i18n.language, row.holiday_name)
+  let mark: keyof typeof statusIcons = state
+  let status: string
+  if (state === 'leave' && leave) {
+    mark = leave === 'National Service' ? 'national_service' : leave
+    status = t(`leaves.type.${leave}`)
+  } else if (state === 'verified' && !workedLeave && early > 0) {
+    mark = 'early'
+    status = t('attendance.review.reasons.early_exit')
+  } else if (state === 'verified' && !workedLeave && total.live) {
+    mark = 'live'
+    status = t('attendance.state.onSite')
+  } else {
+    if (state === 'verified' && workedLeave) mark = 'workedLeave'
+    else if (state === 'verified' && row.corrected) mark = 'corrected'
+    status = attendanceStatusLabel(t, state, { leaveLabel: leave, reasonCode: row.reason_code })
+  }
+  const Icon = statusIcons[mark]
   return (
-    <tr data-testid="attendance-print-person" data-state={state}>
+    <tr data-testid="attendance-print-person" data-mark={mark}>
       <td>{line}</td>
       <td><bdi dir="auto">{name}</bdi></td>
       <td><bdi dir="ltr">{row.employee_id}</bdi></td>
       <td className="isolate-bidi">{post}</td>
-      <td><bdi dir="ltr">{siteTime(inAt(row))}</bdi></td>
-      <td className={early > 0 ? 'early' : undefined}>
+      <td data-mark={unpaired && !inAt(row) ? 'unpaired' : undefined}><bdi dir="ltr">{siteTime(inAt(row))}</bdi></td>
+      <td data-mark={early > 0 ? 'early' : unpaired && !outAt(row) ? 'unpaired' : undefined}>
         <AttendanceOutTime row={row} dated />
         {early > 0 && <small className="block">{t('attendance.hours.early', { minutes: early })}</small>}
       </td>
-      <td><PrintedTotal row={row} now={input.now} /></td>
-      <td>{past > 0 && <bdi dir="ltr">+{past}</bdi>}</td>
       <td>
-        {status}
-        {state === 'late' && isUnpaired(row, input) && ` · ${t('attendance.print.unpaired')}`}
+        <bdi dir="ltr">{durationText(total.minutes)}</bdi>
+        {total.live && <small> {t('attendance.hours.live')}</small>}
+      </td>
+      <td data-mark={past > 0 ? 'late' : undefined}>
+        {past > 0 && (
+          <>
+            <bdi dir="ltr">+{past}</bdi>
+            <small className="block">{t('attendance.tab.grace', { minutes: graceFor(row, input.graceMinutes) })}</small>
+          </>
+        )}
+      </td>
+      <td>
+        <div className="company-verdict">
+          <Icon aria-hidden size={15} strokeWidth={2.4} />
+          <span>
+            {status}
+            {workedLeave && !leave && ` · ${t('attendance.state.leave')}`}
+            {state === 'late' && unpaired && ` · ${t('attendance.state.unpaired')}`}
+            {row.corrected && ` · ${t('attendance.state.corrected')}`}
+            {holiday && ` · ${holiday}`}
+          </span>
+        </div>
       </td>
     </tr>
-  )
-}
-
-function PrintedTotal({ row, now }: { row: AttendanceRow; now: Date }): React.JSX.Element {
-  const { t } = useTranslation()
-  const { minutes, live } = workedTime(row, now)
-  return (
-    <span className="tabular-nums">
-      <bdi dir="ltr" className="font-bold">{durationText(minutes)}</bdi>
-      {live && <span className="text-[8pt] text-muted-foreground">{' '}{t('attendance.hours.live')}</span>}
-    </span>
   )
 }

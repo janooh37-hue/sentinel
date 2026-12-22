@@ -2069,10 +2069,7 @@ input[type="password"],
   }
   .print-attendance {
     --rule: #bac7d2;
-    --late-fill: #ffe2a6;
-    --missing-fill: #fbe0da;
     --night-fill: #e5dff9;
-    --excused: #075e49;
     font-variant-numeric: tabular-nums;
     line-height: 1.22;
     print-color-adjust: exact;
@@ -2151,29 +2148,49 @@ input[type="password"],
   .company-register tbody td:first-child { color: var(--text-muted); font-size: 9pt; }
   .company-register tbody td:nth-child(2) { font-size: 11pt; font-weight: 700; }
   .company-register tbody td:nth-child(3) { font-weight: 700; }
-  .company-register tbody td:nth-child(4) { font-size: 9.5pt; }
+  .company-register tbody td:nth-child(4) { font-size: 10pt; }
   .company-register tbody td:is(:nth-child(5), :nth-child(7), :last-child) { border-inline-start: .25mm solid var(--rule); }
   .company-register tbody td:is(:nth-child(5), :nth-child(6), :nth-child(7)) { font-size: 11pt; font-weight: 700; }
   .company-register bdi { font-family: inherit; font-variant-numeric: tabular-nums; }
   .company-register small { font-size: 9pt; font-weight: 500; }
   .company-register .checkout-date { margin-inline-start: 2mm; white-space: nowrap; word-spacing: .6mm; }
-  #root .company-register td:has(.checkout-date) { background: #f1eefc !important; color: #362a63; }
-  #root .company-register tr[data-state='late'] td:nth-last-child(-n+2),
-  #root .company-register td.early {
-    background: var(--late-fill) !important;
-    color: #743605;
+  #root .company-register td:has(.checkout-date):not([data-mark]) { background: #f1eefc !important; color: #362a63; }
+  .company-register [data-mark='verified'] { --ink: #11634b; --wash: #ecf8f0; }
+  .company-register [data-mark='absent'] { --ink: #9e1525; --wash: #ffd6d5; }
+  .company-register [data-mark='late'] { --ink: #804000; --wash: #ffe6a1; }
+  .company-register [data-mark='unpaired'] { --ink: #9b1959; --wash: #fad8eb; }
+  .company-register [data-mark='early'] { --ink: #9b360d; --wash: #ffdec7; }
+  .company-register [data-mark='pending'] { --ink: #384b5b; --wash: #e7edf2; }
+  .company-register [data-mark='national_service'] { --ink: #51328e; --wash: #e5dbff; }
+  .company-register [data-mark='Sick Leave'] { --ink: #00616a; --wash: #c4f1f2; }
+  .company-register [data-mark='Annual Leave'] { --ink: #134d99; --wash: #d6eaff; }
+  .company-register [data-mark='Administrative Leave'] { --ink: #433ba1; --wash: #dedffe; }
+  .company-register [data-mark='Leave Permit'] { --ink: #745405; --wash: #f5e6bf; }
+  .company-register [data-mark='Duty Leave'] { --ink: #345507; --wash: #e2efbf; }
+  .company-register [data-mark='leave'] { --ink: #42536b; --wash: #e0e8fc; }
+  .company-register [data-mark='Emergency Leave'] { --ink: #583749; --wash: #ecc3d6; }
+  .company-register [data-mark='Unpaid Leave'] { --ink: #5c482e; --wash: #eadbc9; }
+  .company-register [data-mark='Hajj Leave'] { --ink: #175948; --wash: #c4e9de; }
+  .company-register [data-mark='Compassionate Leave'] { --ink: #5a3a5e; --wash: #e8daeb; }
+  .company-register [data-mark='Maternity Leave'] { --ink: #7b366e; --wash: #f3d8f4; }
+  .company-register [data-mark='corrected'] { --ink: #334758; --wash: #d5e3ed; }
+  .company-register [data-mark='workedLeave'] { --ink: #155557; --wash: #c5eddf; }
+  .company-register [data-mark='live'] { --ink: #036469; --wash: #c8f3e1; }
+  #root .company-register tbody td[data-mark],
+  #root .company-register tbody td:last-child {
+    background: var(--wash) !important;
+    color: var(--ink);
     font-weight: 700;
   }
-  #root .company-register tr:is([data-state='absent'], [data-state='unpaired']) td:last-child,
-  #root .company-register tr[data-state='unpaired'] td:nth-child(6) {
-    background: var(--missing-fill) !important;
-    color: #921e19;
-    font-weight: 700;
+  .company-register tbody td:last-child {
+    border-inline-end: 1.1mm solid var(--ink);
+    padding-inline: 2mm;
+    text-align: start;
+    font-size: 10pt;
   }
-  .company-register tr:is([data-state='leave'], [data-state='national_service']) td:last-child {
-    color: var(--excused);
-    font-weight: 700;
-  }
+  .company-register .company-verdict { display: flex; align-items: center; gap: 1.8mm; }
+  .company-verdict svg { flex: none; }
+  .company-register tr[data-mark='verified'] .company-verdict { font-weight: 500; }
   .company-foot { padding-top: 1mm; border-top: .3mm solid var(--primary); font-size: 8.5pt; color: var(--text-muted); }
   .company-foot p { color: var(--primary); font-size: 9pt; margin-bottom: .65mm; overflow-wrap: anywhere; }
   .print-attendance tfoot {
