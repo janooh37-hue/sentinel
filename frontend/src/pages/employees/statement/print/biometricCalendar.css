@@ -9,14 +9,13 @@
 .statement-sheet.biometric > thead > tr > td { padding-block: 5mm 1mm; }
 .biometric .bio-head {
   display: grid;
-  grid-template-columns: 1fr 2.2fr 1fr;
+  grid-template-columns: minmax(0, 1fr) 2.2fr minmax(0, 1fr);
   align-items: center;
   color: var(--st-navy);
 }
-/* The mark and its issue block are physically left in both editions. */
-.biometric:dir(rtl) .bio-office { grid-column: 3; }
-.biometric .bio-office { grid-row: 1; display: grid; justify-items: start; direction: ltr; gap: 1mm; }
-.biometric .bio-office img { height: 15mm; width: auto; }
+/* Fixed letterhead: mark on the left, issue details on the right in both editions. */
+.biometric .bio-head img { height: 15mm; width: auto; }
+.biometric .bio-head .st-office { justify-self: end; align-self: end; }
 .biometric .st-office div { justify-content: space-between; gap: 1.5mm; }
 .biometric .st-office dt { min-width: 10mm; }
 .biometric .st-office { line-height: 1.35; text-align: start; }
@@ -93,7 +92,6 @@
 .biometric .bio-times { padding: 0.5mm 1.2mm; }
 .biometric .bio-times > div { display: flex; align-items: baseline; justify-content: space-between; }
 .biometric .bio-times bdi { font-size: 10pt; font-weight: 700; white-space: nowrap; }
-.biometric .bio-times .bio-out-date { justify-content: center; color: var(--st-navy); font-weight: 700; }
 .biometric .bio-times .bio-next { display: block; text-align: center; }
 .biometric .bio-next bdi { display: block; }
 .biometric .bio-permit bdi { white-space: nowrap; }
@@ -130,8 +128,7 @@
 
 .biometric[data-orient='landscape'] {
   & > thead > tr > td { padding-block: 3mm 0; }
-  & .bio-office { gap: 0.5mm; }
-  & .bio-office img { height: 11mm; }
+  & .bio-head img { height: 11mm; }
   & .st-office { line-height: 1.2; }
   & .bio-name { font-size: 12pt; padding-block: 0.5mm; }
   --calendar-height: 122mm;

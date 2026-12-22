@@ -587,6 +587,24 @@ describe('attendance print setup', () => {
     expect(sheet().querySelector('[data-section="summary"]')).toHaveTextContent(/الورديات المكتملة:\s*1/)
   })
 
+  it.each(['en', 'ar'])('shows night checkout only on its date, unless outside the printed range (%s)', async (lang) => {
+    const night = {
+      shift_code: 'night', presence_state: 'completed', punch_count: 2,
+      operational_date: '2026-09-02', first_in_at: '2026-09-02T17:00:00Z', final_out_at: '2026-09-03T01:11:00Z',
+    }
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      night,
+      { ...night, operational_date: '2026-09-30', first_in_at: '2026-09-30T17:00:00Z', final_out_at: '2026-10-01T01:07:00Z' },
+    ] })
+    renderAt(`/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=${lang}`)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    const cell = (date: string) => sheet().querySelector(`[data-date="${date}"]`) as HTMLElement
+    expect(cell('2026-09-02')).toHaveTextContent('21:00')
+    expect(cell('2026-09-02')).not.toHaveTextContent(/05:11|3 Sep|3 سبتمبر/)
+    expect(cell('2026-09-03')).toHaveTextContent('05:11')
+    expect(cell('2026-09-30')).toHaveTextContent(/1 (Oct|أكتوبر).*05:07/)
+  })
+
   it('does not print a stale permit duration after access changes during issuance', async () => {
     let visible = true
     getEmployeeAttendance.mockImplementation(async () => ({

@@ -21,21 +21,19 @@ export function BiometricHead({ frame, t }: { frame: PaperFrame; t: TFunction })
   ]
   return (
     <div data-testid="statement-head">
-      <div className="bio-head">
-        <div className="bio-office">
-          <img src="/brand/protect-logo.png" alt="PROTECT" />
-          <dl className="st-office" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-            <div><dt>{t('statementPrint.bio.site')}</dt><dd>{t('statementPrint.bio.city')}</dd></div>
-            <div><dt>{t('statementPrint.paper.date')}</dt><dd>{formatStatementDate(issue.date, lang)}</dd></div>
-            <div>
-              <dt>{t('statementPrint.paper.ref')}</dt>
-              <dd data-testid="statement-reference">
-                {issue.reference ? <Mono>{issue.reference}</Mono> : <i>{t('statementPrint.paper.refPending')}</i>}
-              </dd>
-            </div>
-          </dl>
-        </div>
-        <h1>{frame.title}</h1>
+      <div className="bio-head" dir="ltr">
+        <img src="/brand/protect-logo.png" alt="PROTECT" />
+        <h1 dir={lang === 'ar' ? 'rtl' : 'ltr'}>{frame.title}</h1>
+        <dl className="st-office" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+          <div><dt>{t('statementPrint.bio.site')}</dt><dd>{t('statementPrint.bio.city')}</dd></div>
+          <div><dt>{t('statementPrint.paper.date')}</dt><dd>{formatStatementDate(issue.date, lang)}</dd></div>
+          <div>
+            <dt>{t('statementPrint.paper.ref')}</dt>
+            <dd data-testid="statement-reference">
+              {issue.reference ? <Mono>{issue.reference}</Mono> : <i>{t('statementPrint.paper.refPending')}</i>}
+            </dd>
+          </div>
+        </dl>
       </div>
       <div className="st-rule" dir="rtl" aria-hidden="true"><i /><i /></div>
       <div className="bio-name">
@@ -130,7 +128,9 @@ function Shift({ c, number, t, settings }: CalendarProps & { c: PaperCase; numbe
   const holiday = holidayLabel(t, lang, c.holidayName)
   const state = c.state === 'holiday' ? holiday ?? t('attendance.review.reasons.office_public_holiday')
     : c.state === 'withheld' ? t('statementPrint.paper.withheld') : t(`statementPrint.paper.state.${c.state}`)
-  const hasTimes = punches && (c.first_in_at || c.final_out_at)
+  // A later checkout has its own calendar cell unless it falls beyond the paper.
+  const outHere = c.final_out_at && (!c.lastNextDay || (c.outDate && c.outDate > to))
+  const hasTimes = punches && (c.first_in_at || outHere)
   const showState = !hasTimes && !c.missing && c.state !== 'late'
   return (
     <div className="bio-shift" data-shift={code} data-verdict={c.state}>
@@ -140,12 +140,14 @@ function Shift({ c, number, t, settings }: CalendarProps & { c: PaperCase; numbe
       {hasTimes && (
         <div className="bio-times">
           {c.first_in_at && <div>{t('statementPrint.paper.col.firstPunch')} <bdi dir="ltr">{siteTime(c.first_in_at)}</bdi></div>}
-          {c.final_out_at && (c.lastNextDay && c.outDate ? (
-            <div className={c.outDate > to ? 'bio-next' : 'bio-out-date'}>
-              {t('statementPrint.bio.outDate', { date: formatStatementDate(c.outDate, lang, false) })}
-              {c.outDate > to && <bdi dir="ltr">{siteTime(c.final_out_at)}</bdi>}
+          {outHere && (
+            <div className={c.lastNextDay ? 'bio-next' : undefined}>
+              {c.lastNextDay && c.outDate
+                ? t('statementPrint.bio.outDate', { date: formatStatementDate(c.outDate, lang, false) })
+                : t('statementPrint.paper.col.lastPunch')}{' '}
+              <bdi dir="ltr">{siteTime(c.final_out_at)}</bdi>
             </div>
-          ) : <div>{t('statementPrint.paper.col.lastPunch')} <bdi dir="ltr">{siteTime(c.final_out_at)}</bdi></div>)}
+          )}
         </div>
       )}
       {c.missing && <b className="bio-error">{t(`statementPrint.bio.missing.${c.missing}`)}</b>}
