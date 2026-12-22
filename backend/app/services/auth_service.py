@@ -891,7 +891,7 @@ def audit_permission_change(
     capability: str,
     effect: str | None,
 ) -> None:
-    """Record a per-user capability override change in the audit log."""
+    """Stage the audit entry in the same transaction as the override."""
     _audit(
         db,
         actor,
@@ -899,7 +899,6 @@ def audit_permission_change(
         user,
         {"capability": capability, "effect": effect or "default"},
     )
-    db.commit()
 
 
 def list_audit(db: Session, *, limit: int = 50) -> list[AuditEntryRead]:

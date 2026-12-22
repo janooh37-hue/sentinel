@@ -486,10 +486,11 @@ def set_secret_clearance(
     if target.role == ADMIN_ROLE:
         raise AppError("CLEARANCE_LOCKED", "Admin clearance cannot be changed.", http_status=409)
     effect = "grant" if body.enabled else None
-    perm_service.set_user_override(db, target.id, "books.secret", effect, actor=user)
+    perm_service.set_user_override(db, target.id, "books.secret", effect, actor=user, commit=False)
     auth_service.audit_permission_change(
         db, actor=_actor(user), user=target, capability="books.secret", effect=effect
     )
+    perm_service.commit_overrides(db, target.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -521,11 +522,18 @@ def set_user_permission(
     """Set or clear one per-user capability override (grant/deny/null)."""
     user = auth_service.require_user(db, user_id)
     perm_service.set_user_override(
-        db, user.id, body.capability, body.effect, actor=admin, expires_at=body.expires_at
+        db,
+        user.id,
+        body.capability,
+        body.effect,
+        actor=admin,
+        expires_at=body.expires_at,
+        commit=False,
     )
     auth_service.audit_permission_change(
         db, actor=_actor(admin), user=user, capability=body.capability, effect=body.effect
     )
+    perm_service.commit_overrides(db, user.id)
     return UserPermissionRead(
         user_id=user.id,
         role=user.role,
@@ -546,12 +554,17 @@ def set_user_permissions_bulk(
     """Apply several override changes in one all-or-nothing call."""
     user = auth_service.require_user(db, user_id)
     perm_service.set_user_overrides(
-        db, user.id, [(i.capability, i.effect, i.expires_at) for i in body.items], actor=admin
+        db,
+        user.id,
+        [(i.capability, i.effect, i.expires_at) for i in body.items],
+        actor=admin,
+        commit=False,
     )
     for item in body.items:
         auth_service.audit_permission_change(
             db, actor=_actor(admin), user=user, capability=item.capability, effect=item.effect
         )
+    perm_service.commit_overrides(db, user.id)
     return UserPermissionRead(
         user_id=user.id,
         role=user.role,

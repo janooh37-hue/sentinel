@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -54,11 +56,13 @@ def _client(db: Session, user: User) -> TestClient:
 def test_scan_vehicle_licence_returns_fields(api_db, monkeypatch):
     from app.services import permit_service
 
-    monkeypatch.setattr(
-        permit_service,
-        "_ocr_text",
-        lambda data: "Traffic Plate No: A 45213\nColour: White\nExpiry Date: 14/03/2027",
-    )
+    def ocr_off_loop(data: bytes) -> str:
+        with pytest.raises(RuntimeError):
+            asyncio.get_running_loop()
+        assert data == b"x"
+        return "Traffic Plate No: A 45213\nColour: White\nExpiry Date: 14/03/2027"
+
+    monkeypatch.setattr(permit_service, "_ocr_text", ocr_off_loop)
     client = _client(api_db, _user(api_db, role="admin"))
     r = client.post(
         "/api/v1/permits/scan-vehicle-licence",
