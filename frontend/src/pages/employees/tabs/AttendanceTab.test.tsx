@@ -463,7 +463,8 @@ describe('AttendanceTab', () => {
     const cells = await screen.findAllByTestId('attendance-month-cell')
     expect(cells[18]).toHaveAccessibleName(/In 21:45.*Out 02:15.*Total 04:30.*In 01:45.*Out 03:45.*Total 02:00/)
     expect(within(cells[18]).getByText('06:00')).toBeInTheDocument()
-    expect(cells[18]).not.toHaveTextContent(/04:30|02:00/)
+    expect(within(cells[18]).getByText('Night').parentElement).toHaveTextContent('04:30')
+    expect(within(cells[18]).getByText('Morning').parentElement).toHaveTextContent('02:00')
     expect(screen.getByText('Monthly total').nextElementSibling).toHaveTextContent('07:15')
     await userEvent.click(cells[18])
     const details = screen.getAllByTestId('attendance-day-timeline')
@@ -472,6 +473,72 @@ describe('AttendanceTab', () => {
     expect(screen.getByText('Daily total').nextElementSibling).toHaveTextContent('06:00')
     await userEvent.click(cells[19])
     expect(screen.getByText('Daily total').nextElementSibling).toHaveTextContent('01:45')
+  })
+
+  it.each(['en', 'ar'])('links the following morning’s checkout to the night shift without adding hours (%s)', async (lang) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await i18n.changeLanguage(lang)
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      day({ shift_code: 'night', first_in_at: '2026-08-19T17:00:00', final_out_at: '2026-08-20T01:14:09' }),
+    ] })
+    const out = '2026-08-20T05:14:09+04:00'
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-20', first_seen_at: out, last_seen_at: out, punch_count: 1,
+      punches: [{ occurred_at: out, direction: 'unknown' }],
+    }] })
+    renderTab()
+    const cells = await screen.findAllByTestId('attendance-month-cell')
+    expect(cells[18]).toHaveTextContent('08:14')
+    expect(cells[19]).toHaveAttribute('data-outcome', 'off')
+    expect(cells[19]).toHaveTextContent(i18n.t('attendance.state.off'))
+    expect(cells[19]).toHaveTextContent(i18n.t('attendance.shift.night'))
+    expect(cells[19]).toHaveAccessibleName(/05:14.*19/)
+    await userEvent.click(cells[19])
+    const log = await screen.findByTestId('attendance-device-day')
+    expect(log).toHaveTextContent('05:14:09')
+    expect(log).toHaveTextContent(i18n.t('attendance.shift.night'))
+    expect(screen.queryByText(i18n.t('attendance.tab.seenOnly'))).not.toBeInTheDocument()
+    expect(screen.getByText(i18n.t('attendance.hours.day')).nextElementSibling).toHaveTextContent('—')
+    expect(screen.getByText(i18n.t('attendance.hours.month')).nextElementSibling).toHaveTextContent('08:14')
+  })
+
+  it('checks the prior month for a checkout on the first without importing its totals or verdicts', async () => {
+    getEmployeeAttendance.mockImplementation(async (_, { from_date }) => ({
+      days: from_date === '2026-07-31' ? [day({
+        operational_date: '2026-07-31', shift_code: 'night',
+        first_in_at: '2026-07-31T17:00:00Z', final_out_at: '2026-08-01T01:00:00Z',
+      })] : [],
+    }))
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-01', first_seen_at: '2026-08-01T01:00:00Z',
+      last_seen_at: '2026-08-01T01:00:00Z', punch_count: 1,
+    }] })
+    renderTab()
+    const first = await screen.findByRole('button', { name: /2026-08-01.*Off.*05:00.*Night.*Jul/ })
+    expect(first).toBeEnabled()
+    expect(screen.getByText('Monthly total').nextElementSibling).toHaveTextContent('—')
+    expect(screen.getByTestId('attendance-kpi-shifts-worked')).toHaveTextContent('0')
+  })
+
+  it.each([
+    ['a scan a second later', '2026-08-20T01:00:01Z', ['2026-08-20T01:00:00Z']],
+    ['a cleared checkout', null, ['2026-08-20T01:00:00Z']],
+    ['an extra punch', '2026-08-20T01:00:00Z', ['2026-08-20T01:00:00Z', '2026-08-20T08:00:00Z']],
+  ] as const)('keeps device evidence visible for %s', async (_, out, scans) => {
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      day({ shift_code: 'night', first_in_at: '2026-08-19T17:00:00Z', final_out_at: out, corrected: out === null }),
+    ] })
+    getEmployeeAttendanceHistory.mockResolvedValue({ days: [{
+      operational_date: '2026-08-20', first_seen_at: scans[0], last_seen_at: scans.at(-1), punch_count: scans.length,
+      punches: scans.map((occurred_at) => ({ occurred_at, direction: 'unknown' })),
+    }] })
+    renderTab()
+    const cell = (await screen.findAllByTestId('attendance-month-cell'))[19]
+    expect(cell).toHaveAttribute('data-outcome', 'seen')
+    await userEvent.click(cell)
+    expect(screen.getByRole('list', { name: 'Device punches' }).children).toHaveLength(scans.length)
+    if (scans.length > 1) expect(cell).toHaveTextContent('Night')
+    else expect(cell).toHaveTextContent('Not rostered')
   })
 
   it('updates an overdue month-end duty until the delayed checkout arrives', async () => {
@@ -539,8 +606,9 @@ describe('AttendanceTab', () => {
     renderTab()
     const cells = await screen.findAllByTestId('attendance-month-cell')
     expect(cells[18]).toHaveAccessibleName(/Total 01:45.*In 06:59.*Out —.*Total 00:02.*Live/)
-    expect(within(cells[18]).getByText('01:45')).toBeInTheDocument()
-    expect(cells[18]).not.toHaveTextContent('00:02')
+    expect(within(cells[18]).getByText('Total').closest('span')).toHaveTextContent('01:45')
+    expect(within(cells[18]).getByText('Noon').parentElement).toHaveTextContent(/Live.*00:02/)
+    expect(within(cells[18]).getByText('Night').parentElement).toHaveTextContent('No punch recorded')
     expect(cells[18]).toHaveAttribute('data-outcome', 'verified')
     await userEvent.click(cells[18])
     const active = within(screen.getAllByTestId('attendance-day-timeline')[1])
