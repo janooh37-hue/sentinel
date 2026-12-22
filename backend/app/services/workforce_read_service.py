@@ -6,14 +6,14 @@ import json
 from bisect import bisect_left, bisect_right
 from calendar import monthrange
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from math import floor
 from typing import Any, NamedTuple, cast
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import ColumnElement, Select, and_, null, or_, select
+from sqlalchemy import ColumnElement, Select, and_, func, null, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
@@ -173,18 +173,23 @@ def holiday_without_duty(
     )
 
 
-def _latest_evaluations(db: Session, case_ids: list[int]) -> dict[int, AttendanceEvaluation]:
-    if not case_ids:
+def latest_evaluations(db: Session, case_ids: Iterable[int]) -> dict[int, AttendanceEvaluation]:
+    ids = list(case_ids)
+    if not ids:
         return {}
-    rows = db.scalars(
-        select(AttendanceEvaluation)
-        .where(AttendanceEvaluation.attendance_case_id.in_(case_ids))
-        .order_by(AttendanceEvaluation.attendance_case_id, AttendanceEvaluation.revision.desc())
+    other = aliased(AttendanceEvaluation)
+    newest = (
+        select(func.max(other.revision))
+        .where(other.attendance_case_id == AttendanceEvaluation.attendance_case_id)
+        .scalar_subquery()
     )
-    latest: dict[int, AttendanceEvaluation] = {}
-    for row in rows:
-        latest.setdefault(row.attendance_case_id, row)
-    return latest
+    rows = db.scalars(
+        select(AttendanceEvaluation).where(
+            AttendanceEvaluation.attendance_case_id.in_(ids),
+            AttendanceEvaluation.revision == newest,  # unique per case
+        )
+    )
+    return {row.attendance_case_id: row for row in rows}
 
 
 def _case_leave_fields(
@@ -388,7 +393,7 @@ def list_roster(
             ):
                 resting.setdefault(case.employee_id, (case, cover_schedule.receiving_path(cover)))
                 break
-    latest = _latest_evaluations(db, [case.id for case in cases])
+    latest = latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     employees = _employees_for_cases(db, [*cases, *(case for case, _ in resting.values())])
     policies = _policies_for_cases(db, cases)
@@ -483,7 +488,7 @@ def list_exceptions(
             rows.append((case, duty))
             paths[case.id] = path
     cases = [case for case, _ in rows]
-    latest = _latest_evaluations(db, [case.id for case in cases])
+    latest = latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     employees = _employees_for_cases(db, cases)
     policies = _policies_for_cases(db, cases)
@@ -1878,7 +1883,7 @@ def employee_attendance_range(
     cases, duties, covers = _attendance_window(
         db, scope, employee_id, home_access, from_date, to_date
     )
-    latest = _latest_evaluations(db, [case.id for case in cases])
+    latest = latest_evaluations(db, [case.id for case in cases])
     adjustments = attendance_correction_service.active_corrections(db, [case.id for case in cases])
     effective_by_case = {
         case_id: attendance_correction_service.overlay(

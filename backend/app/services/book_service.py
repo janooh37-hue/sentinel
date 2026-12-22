@@ -3968,18 +3968,17 @@ def _sent_worklist_rows(
     ]
 
 
-def _sent_count(db: Session, user: User, *, status: str) -> int:
-    count_stmt = (
-        select(func.count())
-        .select_from(Book)
+def _sent_counts(db: Session, user: User) -> dict[str | None, int]:
+    """The caller's visible submissions by approval state."""
+    stmt = (
+        select(Book.approval_state, func.count())
         .where(Book.deleted_at.is_(None), Book.submitted_by_user_id == user.id)
+        .group_by(Book.approval_state)
     )
     visibility = user_visibility_clause(db, user)
     if visibility is not None:
-        count_stmt = count_stmt.where(visibility)
-    if status != "all":
-        count_stmt = count_stmt.where(Book.approval_state == status)
-    return db.execute(count_stmt).scalar_one()
+        stmt = stmt.where(visibility)
+    return {state: count for state, count in db.execute(stmt).tuples()}
 
 
 def approval_log_sent(
@@ -3993,7 +3992,8 @@ def approval_log_sent(
 ) -> tuple[list[ApprovalLogItem], int]:
     """Books the caller submitted for approval — their outbox. Current
     pending submissions unless ``status`` narrows to one aggregate state."""
-    total = _sent_count(db, user, status=status)
+    counts = _sent_counts(db, user)
+    total = sum(counts.values()) if status == "all" else counts.get(status, 0)
     ordered = _sort_worklist(
         _sent_worklist_rows(db, user, status=status),
         sort=sort,
@@ -4085,14 +4085,16 @@ def approval_summary(db: Session, user: User) -> ApprovalSummaryResponse:
     signature_rows = _approval_worklist(db, user, kind="approver", status="pending")
     review_rows = _approval_worklist(db, user, kind="reviewer", status="pending")
     can_view_sent = perm_service.has_capability(db, user, "books.view")
-    sent_items, sent_total = (
-        approval_log_sent(db, user=user, limit=1, offset=0, status="pending", sort="oldest")
-        if can_view_sent
-        else ([], 0)
-    )
+    submitted = _sent_counts(db, user) if can_view_sent else {}
+    sent_total = submitted.get("pending", 0)
+    sent_items: list[ApprovalLogItem] = []
+    if sent_total:
+        sent_items, _ = approval_log_sent(
+            db, user=user, limit=1, offset=0, status="pending", sort="oldest"
+        )
     # Signer-returned submissions only: records this caller SENT that a
     # signer returned for changes — not their own received-approver history.
-    returned_total = _sent_count(db, user, status="returned") if can_view_sent else 0
+    returned_total = submitted.get("returned", 0)
 
     def _oldest(rows: list[_WorklistRow]) -> ApprovalLogItem | None:
         if not rows:
