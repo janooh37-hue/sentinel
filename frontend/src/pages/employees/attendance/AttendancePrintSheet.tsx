@@ -286,7 +286,7 @@ export function AttendancePrintSheet({
               <tr><td colSpan={columns.length}>{header(entries.length, stats.exceptions)}</td></tr>
               <tr>
                 <td colSpan={columns.length}>
-                  <div className="company-shift">
+                  <div className="company-shift" data-shift={code}>
                     <b data-testid="attendance-print-unit" className="isolate-bidi">{unit}</b>
                     <span>{t(`attendance.shift.${code}`, code)}</span>
                     <bdi dir="ltr" data-testid="attendance-print-window">

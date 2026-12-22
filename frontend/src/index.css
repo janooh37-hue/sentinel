@@ -2115,10 +2115,14 @@ input[type="password"],
     gap: 3mm;
     font-weight: 700;
     font-size: 12pt;
-    background: #eff3f6 !important;
-    color: var(--primary);
+    background: var(--shift-fill, #eff3f6) !important;
+    color: var(--shift-ink, var(--primary));
     border-inline-start: 1mm solid currentColor;
   }
+  .company-shift[data-shift='morning'] { --shift-fill: #c5e1fa; }
+  .company-shift[data-shift='noon'] { --shift-fill: #d0efe0; --shift-ink: #094f42; }
+  .company-shift[data-shift='night'] { --shift-fill: #e5dff9; --shift-ink: #342a61; }
+  .company-shift[data-shift='office_day'] { --shift-fill: #f9e7c7; --shift-ink: #653907; }
   .company-shift b { font: 700 13pt/1.25 'Noto Sans Arabic', var(--font-sans); overflow-wrap: anywhere; }
   .company-shift span { border-inline-start: .3mm solid currentColor; padding-inline-start: 4mm; }
   .company-shift bdi { white-space: nowrap; }
