@@ -10,32 +10,16 @@
  * The shape HR files these by:
  *
  *   نوع الكشف_مكان العمل_اليوم_الوردية_التاريخ
- *   كشف تدقيق الحضور_السرية الرابعة_الخميس_صباحية_20-08-2026
+ *   سجل الحضور والانصراف بالبصمة_السرية الرابعة_الخميس_صباحية_20-08-2026
  *
- * Four fields plus the date, except where two of them are the same word: the
- * office duty is both the workplace and the shift, and «كشف تدقيق
- * الحضور_الدوام الرسمي_الخميس_الدوام الرسمي_20-08-2026» says it twice, so the
- * duplicate is dropped.
+ * Office duty is both the workplace and the shift. File it once.
  *
  * Arabic whatever the UI language is, which is why these are constants and not
  * i18n keys: the sheet is filed in an Arabic registry even when the operator
  * happens to be reading the screen in English. The date is the only numeric
  * field, and no extension is added — every browser appends `.pdf` itself.
  */
-import type { PrintLayout } from './AttendancePrintSheet'
 import type { AttendanceRow } from './attendanceModel'
-
-/**
- * What each layout is called on paper. The three sheets the toolbar prints are
- * three different reports to the people who receive them: the whole day off the
- * biometric mirror, the line-per-assignment audit, and the per-shift sheet a
- * supervisor signs.
- */
-const REPORT_NAME: Record<PrintLayout, string> = {
-  sheet: 'كشف البصمة العام',
-  roster: 'كشف تدقيق الحضور',
-  shift: 'كشف الحضور الوظيفي',
-}
 
 /**
  * Shift names as the REGISTRY spells them, which is not always what the screen
@@ -116,7 +100,6 @@ function only(values: readonly string[], fallback: string): string | null {
 }
 
 interface Input {
-  layout: PrintLayout
   /** The rows actually on the paper: what was filtered is what is named. */
   rows: readonly AttendanceRow[]
   /** `YYYY-MM-DD`, the operational date of the register. */
@@ -126,7 +109,6 @@ interface Input {
 }
 
 export function attendancePrintFilename({
-  layout,
   rows,
   operationalDate,
   shiftCode,
@@ -146,7 +128,7 @@ export function attendancePrintFilename({
   const duty = field(shift, UNKNOWN)
 
   return [
-    field(REPORT_NAME[layout], UNKNOWN),
+    'سجل الحضور والانصراف بالبصمة',
     workplace,
     field(dated ? WEEKDAY[at.getUTCDay()] : null, UNKNOWN),
     // The office duty is its own workplace AND its own shift, so naming both

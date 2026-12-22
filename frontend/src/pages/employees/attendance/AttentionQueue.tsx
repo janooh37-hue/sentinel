@@ -1,9 +1,8 @@
-import { useEffect, useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { AttendanceException } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { cn } from '@/lib/utils'
 
 import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
@@ -47,17 +46,6 @@ export function AttentionQueue({
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const titleId = useId()
-  const [desktop, setDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 64rem)').matches)
-  useEffect(() => {
-    if (!labelledBy) return
-    // Match lg exactly: hidden IDREFs still name elements, so switch the
-    // accessible label with the layout rather than listing both headlines.
-    const media = window.matchMedia('(min-width: 64rem)')
-    const update = (): void => setDesktop(media.matches)
-    update()
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [labelledBy])
   const input = { now, graceMinutes }
   const registerQueue = orderByAttention(rows, input).filter((row) => needsDecision(rowState(row, input)))
   const reviewingExceptions = exceptionRows !== undefined
@@ -77,12 +65,12 @@ export function AttentionQueue({
     <aside
       id={id}
       tabIndex={-1}
-      aria-labelledby={labelledBy && desktop ? labelledBy : titleId}
-      className="rounded-2xl border border-hairline bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-labelledby={labelledBy ?? titleId}
+      className="mt-3 rounded-2xl border border-hairline bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-testid="attendance-attention-queue"
     >
       <header className="border-b border-hairline px-4 py-3">
-        <div className={cn('flex items-center gap-2.5', labelledBy && 'lg:hidden')}>
+        <div className="flex items-center gap-2.5">
           <h3 id={titleId} className="text-[0.82em] font-bold">{t('attendance.attention.title')}</h3>
           {queue.length > 0 && (
             <span className="rounded-full bg-accent-soft px-2 py-0.5 font-mono text-[0.72em] font-bold text-accent">
@@ -96,7 +84,7 @@ export function AttentionQueue({
       {queue.length === 0 ? (
         <p className="px-4 py-4 text-[0.78em] text-muted-foreground">{t('attendance.attention.none')}</p>
       ) : (
-        <ul>
+        <ul className="max-h-[50vh] overflow-y-auto">
           {queue.map(({ item, day, exception }) => {
             const name = pickEmployeeName({ name_en: item.name_en, name_ar: item.name_ar ?? null }, i18n.language)
             // Exceptions carry no punch bounds. Only the matching day row can
@@ -123,8 +111,8 @@ export function AttentionQueue({
                 ? t('attendance.pastGrace', { minutes: minutesPastGrace(day, input) })
                 : null
             return (
-              <li key={item.case_id} className="border-b border-hairline px-4 py-2.5 last:border-b-0">
-                <div className="flex items-center gap-2.5">
+              <li key={item.case_id} className="flex items-center gap-2 border-b border-hairline px-3 py-2 last:border-b-0">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => onOpenEmployee(item.employee_id)}
@@ -171,9 +159,10 @@ export function AttentionQueue({
                   <button
                     type="button"
                     onClick={() => onReviewCase(item.case_id)}
-                    className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-hairline px-2.5 text-[0.76em] font-semibold text-primary transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={t('attendance.review.review', { name })}
+                    className="inline-flex min-h-11 items-center rounded-lg border border-hairline px-2.5 text-[0.76em] font-semibold text-primary transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {t('attendance.review.review', { name })}
+                    {t('attendance.review.action')}
                   </button>
                 )}
               </li>

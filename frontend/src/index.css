@@ -2010,6 +2010,11 @@ input[type="password"],
   @page attendance {
     size: A4 landscape;
     margin: 10mm 0;
+    @bottom-center {
+      direction: ltr;
+      content: '\2066' counter(page) ' / ' counter(pages) '\2069';
+      font-size: 8pt;
+    }
   }
   /* `contain: inline-size`: the page around the sheet is a flex item of
      <main>, and the `overflow: visible` uncaging below revives its
@@ -2061,6 +2066,46 @@ input[type="password"],
      display values are declared here because no utility class covers them. */
   .print-attendance thead {
     display: table-header-group;
+  }
+  .print-attendance .company-mast {
+    display: grid;
+    grid-template-columns: 1fr 2fr 1fr;
+    align-items: center;
+    color: var(--primary);
+    /* Keep the first logo scanline out of the previous table fragment. */
+    padding-block: 0.6mm 1.5mm;
+  }
+  .print-attendance .company-rule {
+    border-top: .3mm solid #b92027;
+    direction: ltr;
+  }
+  .print-attendance .company-rule::before {
+    content: '';
+    display: block;
+    width: 35%;
+    border-top: 1.5mm solid #b92027;
+  }
+  .company-mast img { width: auto; height: 26.5mm; }
+  .company-mast h2 { text-align: center; font-size: 16pt; font-weight: 700; }
+  .company-mast dl { justify-self: end; align-self: end; font-size: 9pt; }
+  .company-mast dl div { display: flex; justify-content: space-between; gap: 6mm; }
+  .company-mast dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+  #root .print-attendance .company-column {
+    background: var(--primary) !important;
+    color: white;
+    font-size: 9pt;
+    padding: 1.2mm 1mm;
+    print-color-adjust: exact;
+  }
+  .company-shift { break-after: avoid; --shift-fill: #e5ebf2; }
+  .company-shift[data-shift='morning'] { --shift-fill: #c9e3fa; }
+  .company-shift[data-shift='noon'] { --shift-fill: #ffe3b2; }
+  .company-shift[data-shift='night'] { --shift-fill: #e0dcf8; }
+  #root .print-attendance .company-shift td {
+    background: var(--shift-fill) !important;
+    padding: 1mm;
+    color: var(--primary);
+    print-color-adjust: exact;
   }
   .print-attendance tfoot {
     display: table-footer-group;
@@ -2123,12 +2168,7 @@ input[type="password"],
   /* :not(canvas) — the sheet needs its own max-height cap below, and this rule
      would out-specify it.
 
-     The duty register is exempt, and that exemption is load-bearing: it clips
-     long Arabic post names with `truncate` (overflow:hidden) inside fixed
-     column widths, and uncaging it made every one of them spill across the
-     neighbouring column — «فرع الأمن والحراسة - مسؤول وحدة الأمن الداخلي»
-     printed on top of the shift name, and the strip ran off the paper. It is
-     a document, not a scroll cage: it has nothing to uncage. */
+     The register is a print document, not a scroll cage. */
   #root *:not(canvas):not(.print-attendance, .print-attendance *) {
     overflow: visible !important;
     max-height: none !important;

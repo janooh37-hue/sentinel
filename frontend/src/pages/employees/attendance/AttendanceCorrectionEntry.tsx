@@ -9,7 +9,7 @@
  */
 
 import { PencilLine } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -20,6 +20,7 @@ import { AttendanceCorrectionDrawer } from './AttendanceCorrectionDrawer'
 import { QuickCorrection } from './QuickCorrection'
 import {
   AttendanceCorrectionContext,
+  AttendanceReviewCases,
   useAttendanceCorrection,
   type AttendanceCorrectionContextValue,
   type CorrectionTarget,
@@ -126,6 +127,25 @@ export function CorrectAttendanceButton({ target, variant = 'icon', className }:
     >
       <PencilLine aria-hidden className="h-3.5 w-3.5" />
       {variant === 'text' && <span>{t('attendance.correct.action')}</span>}
+    </button>
+  )
+}
+
+/** Keep review independent of permission to edit a punch. */
+export function ReviewAttendanceButton({ caseId, name }: { caseId: number; name: string }): React.JSX.Element | null {
+  const { t } = useTranslation()
+  const cases = useContext(AttendanceReviewCases)
+  const { viewEvidence } = useAttendanceCorrection()
+  if (!cases?.has(caseId)) return null
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={t('attendance.review.review', { name })}
+      onClick={() => viewEvidence(caseId)}
+      className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-hairline bg-primary-soft px-3 text-sm font-semibold text-primary-text hover:underline sm:min-h-9 pointer-coarse:min-h-11"
+    >
+      {t('attendance.review.action')}
     </button>
   )
 }

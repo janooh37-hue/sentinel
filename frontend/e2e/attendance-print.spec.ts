@@ -20,18 +20,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { inflateSync } from 'node:zlib'
 
-const LAYOUTS = ['sheet', 'roster', 'shift'] as const
 const LANGS = ['en', 'ar'] as const
-
-/** Sheets each layout is expected to fill for the fixture day. */
-const EXPECTED_SHEETS: Record<(typeof LAYOUTS)[number], number> = {
-  // The whole day — both companies on duty, 75 names — on one landscape sheet.
-  sheet: 1,
-  roster: 3,
-  // 20 Aug 2026 is a noon company and a night company: one sheet each, and no
-  // trailing blank one from the break-after on the last.
-  shift: 2,
-}
 
 /** A4 landscape is 297x210mm. PDF units are points; 72pt to the inch. */
 const toMm = (points: number): number => Math.round((points / 72) * 25.4)
@@ -80,7 +69,7 @@ interface MountOptions {
 }
 
 /**
- * Mount one layout into the running app and switch the page to print media.
+ * Mount the register into the running app and switch the page to print media.
  *
  * The sheet is rendered INSIDE `#root`, where the page really puts it, because
  * the print stylesheet treats that subtree differently from the rest of the
@@ -96,7 +85,6 @@ interface MountOptions {
 async function mount(
   page: Page,
   lang: string,
-  layout: string,
   { theme = 'dark', shift = null, names = null, live = false }: MountOptions = {},
 ): Promise<void> {
   await page.emulateMedia({ media: 'screen' })
@@ -104,7 +92,7 @@ async function mount(
   await page.waitForFunction("!!document.getElementById('root')")
 
   await page.evaluate(
-    async ({ lang, layout, theme, shift, names, live }) => {
+    async ({ lang, theme, shift, names, live }) => {
       // Dynamic by necessity: this body is serialised and evaluated inside the
       // browser, where the specifiers are resolved by the dev server's module
       // graph. A static import here would be resolved by Node against the test
@@ -170,7 +158,6 @@ async function mount(
           AuthContext.Provider,
           { value: { user, status: 'authed' } },
           React.createElement(AttendancePrintSheet, {
-            layout,
             rows,
             now: new Date(live ? '2026-08-20T18:00:00Z' : '2026-08-21T04:00:00Z'),
             operationalDate: '2026-08-20',
@@ -183,7 +170,7 @@ async function mount(
         ),
       )
     },
-    { lang, layout, theme, shift, names, live },
+    { lang, theme, shift, names, live },
   )
 
   // Hidden on screen is the contract that keeps this off the display.
@@ -196,78 +183,74 @@ async function mount(
 
 test.describe('attendance printout', () => {
   for (const lang of LANGS) {
-    for (const layout of LAYOUTS) {
-      test(`${layout} prints ${EXPECTED_SHEETS[layout]} A4 landscape sheet(s) in ${lang}`, async ({
-        page,
-      }) => {
-        await mount(page, lang, layout)
+    test(`prints the whole day on A4 landscape in ${lang}`, async ({ page }, testInfo) => {
+      await mount(page, lang)
 
-        const printed = await page.evaluate(() => {
-          const root = document.querySelector('.print-attendance') as HTMLElement
-          const unit = root.querySelector('[data-testid="attendance-print-unit"]') as HTMLElement
-          const crests = [...root.querySelectorAll('img')]
-          return {
-            ink: getComputedStyle(root).color,
-            rootFontSize: getComputedStyle(document.documentElement).fontSize,
-            unitWeight: getComputedStyle(unit).fontWeight,
-            unitFamily: getComputedStyle(unit).fontFamily,
-            crests: crests.length,
-            brokenCrests: crests.filter((img) => img.naturalWidth === 0).length,
-          }
-        })
-
-        // Black ink under the dark theme: the sheet re-pins the light token
-        // values, so nobody prints near-white text onto white paper.
-        expect(printed.ink).toBe('rgb(0, 0, 0)')
-        // Pinned despite data-font-scale="3": paper geometry must not depend on
-        // a reading-comfort setting.
-        expect(printed.rootFontSize).toBe('16px')
-        // 700, not 800: only 400/500/700 of Noto Sans Arabic are bundled, so an
-        // 800 request has no real Arabic face and the browser fakes one.
-        expect(printed.unitWeight).toBe('700')
-        // Inter carries no Arabic, and --font-arabic only applies under
-        // [dir=rtl]/:lang(ar), which dir="auto" matches neither of.
-        expect(printed.unitFamily).toContain('Noto Sans Arabic')
-        expect(printed.brokenCrests).toBe(0)
-        expect(printed.crests).toBeGreaterThan(0)
-
-        // The original defect: names on paper, shift window nowhere.
-        const windows = page.getByTestId('attendance-print-window')
-        expect(await windows.count()).toBeGreaterThan(0)
-
-        const { sizes, pages } = pdfPages(
-          await page.pdf({ preferCSSPageSize: true, printBackground: true }),
-        )
-        expect(sizes).toEqual(['297x210mm'])
-        expect(pages).toBe(EXPECTED_SHEETS[layout])
+      const printed = await page.evaluate(() => {
+        const root = document.querySelector('.print-attendance') as HTMLElement
+        const unit = root.querySelector('[data-testid="attendance-print-unit"]') as HTMLElement
+        const crests = [...root.querySelectorAll('img')]
+        return {
+          ink: getComputedStyle(root).color,
+          rootFontSize: getComputedStyle(document.documentElement).fontSize,
+          unitWeight: getComputedStyle(unit).fontWeight,
+          unitFamily: getComputedStyle(unit).fontFamily,
+          crests: crests.length,
+          brokenCrests: crests.filter((img) => img.naturalWidth === 0).length,
+        }
       })
-    }
-  }
 
-  for (const layout of LAYOUTS) {
-    test(`${layout} prints a labeled live total without guessing Out`, async ({ page }) => {
-      await mount(page, 'en', layout, { live: true })
-      const paper = page.locator('.print-attendance')
-      for (const label of ['In', 'Out', 'Total']) {
-        await expect(paper.getByText(label, { exact: true })).toBeVisible()
-      }
+      // Black ink under the dark theme: the sheet re-pins the light token
+      // values, so nobody prints near-white text onto white paper.
+      expect(printed.ink).toBe('rgb(0, 0, 0)')
+      // Pinned despite data-font-scale="3": paper geometry must not depend on
+      // a reading-comfort setting.
+      expect(printed.rootFontSize).toBe('16px')
+      // 700, not 800: only 400/500/700 of Noto Sans Arabic are bundled, so an
+      // 800 request has no real Arabic face and the browser fakes one.
+      expect(printed.unitWeight).toBe('700')
+      // Inter carries no Arabic, and --font-arabic only applies under
+      // [dir=rtl]/:lang(ar), which dir="auto" matches neither of.
+      expect(printed.unitFamily).toContain('Noto Sans Arabic')
+      expect(printed.brokenCrests).toBe(0)
+      expect(printed.crests).toBeGreaterThan(0)
 
-      const row = layout === 'roster'
-        ? paper.getByRole('row').filter({ hasText: '20:55' })
-        : page.getByTestId('attendance-print-person')
-      const out = layout === 'roster'
-        ? row.getByRole('cell').nth(7)
-        : row.getByRole('definition').nth(1)
-      await expect(row.getByText('20:55', { exact: true })).toBeVisible()
-      await expect(out).toHaveText('—')
-      await expect(row.getByText('01:05', { exact: true })).toBeVisible()
-      await expect(row.getByText('Live', { exact: true })).toBeVisible()
-      await expect(row.getByText('21:10', { exact: true })).toHaveCount(0)
+      // The original defect: names on paper, shift window nowhere.
+      const windows = page.getByTestId('attendance-print-window')
+      expect(await windows.count()).toBeGreaterThan(0)
+
+      const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true })
+      await testInfo.attach(`register-${lang}.pdf`, { body: pdf, contentType: 'application/pdf' })
+      const { sizes, pages } = pdfPages(pdf)
+      expect(sizes).toEqual(['297x210mm'])
+      expect(pages).toBeGreaterThan(1)
+      expect(pages).toBeLessThanOrEqual(5)
+      const logo = await page.getByAltText('PROTECT').boundingBox()
+      expect(logo?.x).toBeLessThan(50)
+      const title = await page.getByRole('heading').boundingBox()
+      expect(Math.abs(title!.x + title!.width / 2 - 1123 / 2)).toBeLessThan(2)
+      await expect(page.getByTestId('attendance-print-person')).toHaveCount(75)
     })
   }
 
+  test(`prints a labeled live total without guessing Out`, async ({ page }) => {
+    await mount(page, 'en', { live: true })
+    const paper = page.locator('.print-attendance')
+    for (const label of ['In', 'Out', 'Total']) {
+      await expect(paper.getByText(label, { exact: true })).toBeVisible()
+    }
+
+    const row = paper.getByRole('row').filter({ hasText: '20:55' })
+    const out = row.getByRole('cell').nth(7)
+    await expect(row.getByText('20:55', { exact: true })).toBeVisible()
+    await expect(out).toHaveText('—')
+    await expect(row.getByText('01:05', { exact: true })).toBeVisible()
+    await expect(row.getByText('Live', { exact: true })).toBeVisible()
+    await expect(row.getByText('21:10', { exact: true })).toHaveCount(0)
+  })
+
   test('the roster repeats its crest and stamp on every sheet', async ({ page }) => {
-    await mount(page, 'en', 'roster')
+    await mount(page, 'en')
 
     // Repeating groups only matter once the table breaks, so assert it does.
     const { pages } = pdfPages(await page.pdf({ preferCSSPageSize: true, printBackground: true }))
@@ -288,18 +271,8 @@ test.describe('attendance printout', () => {
     await expect(page.getByTestId('attendance-print-window').first()).toBeVisible()
   })
 
-  test('the per-shift layout gives each shift its own signable sheet', async ({ page }) => {
-    await mount(page, 'en', 'shift')
-
-    await expect(page.locator('.print-attendance img')).toHaveCount(2)
-    await expect(page.getByText('Sheet 1 / 2')).toBeVisible()
-    await expect(page.getByText('Sheet 2 / 2')).toBeVisible()
-    // The sign-off strip is the reason this layout costs its own page.
-    await expect(page.getByText('Shift supervisor')).toHaveCount(2)
-  })
-
   test('a clock range beside Arabic keeps its order', async ({ page }) => {
-    await mount(page, 'ar', 'sheet')
+    await mount(page, 'ar')
 
     // Unisolated, the bidi algorithm prints "الظهيرة 13:00 – 21:00" as
     // "21:00 – 13:00" — the defect `.isolate-bidi` exists to prevent.
@@ -319,7 +292,7 @@ test.describe('attendance printout', () => {
   test('save as pdf is suggested an Arabic name for the report', async ({ page }) => {
     // The English UI, deliberately: the sheet is filed in an Arabic registry
     // whichever language the operator is reading the screen in.
-    await mount(page, 'en', 'roster', { shift: 'noon' })
+    await mount(page, 'en', { shift: 'noon' })
     const before = await page.title()
 
     const named = await page.evaluate(() => {
@@ -331,14 +304,14 @@ test.describe('attendance printout', () => {
 
     // نوع الكشف_مكان العمل_اليوم_الوردية_التاريخ — 20 Aug 2026 is a Thursday,
     // and the noon company on it is السرية الرابعة.
-    expect(named.suggested).toBe('كشف تدقيق الحضور_السرية الرابعة_الخميس_مسائية_20-08-2026')
+    expect(named.suggested).toBe('سجل الحضور والانصراف بالبصمة_السرية الرابعة_الخميس_مسائية_20-08-2026')
     expect(named.after).toBe(before)
   })
 
   /**
    * The defect this file's mount position exists to catch: production posts run
-   * to «فرع الأمن والحراسة - مسؤول وحدة الأمن الداخلي», the register clips them
-   * with `truncate` inside fixed column widths, and the print stylesheet's
+   * to «فرع الأمن والحراسة - مسؤول وحدة الأمن الداخلي», the register fits them
+   * inside fixed column widths, and the print stylesheet's
    * uncaging of `#root *` took that clipping away — the post printed on top of
    * the shift name and the outermost column ran off the left edge of the paper.
    */
@@ -348,9 +321,9 @@ test.describe('attendance printout', () => {
     person: 'محمد راشد سعيد خلفان المنصوري',
   }
 
-  for (const [lang, layout] of LANGS.flatMap((l) => LAYOUTS.map((y) => [l, y] as const))) {
-    test(`long production names stay inside the ${layout} page in ${lang}`, async ({ page }) => {
-      await mount(page, lang, layout, { names: LONG })
+  for (const lang of LANGS) {
+    test(`long production names stay inside the printed page in ${lang}`, async ({ page }) => {
+      await mount(page, lang, { names: LONG })
 
       const printed = await page.evaluate(() => {
         const root = document.querySelector('.print-attendance') as HTMLElement
@@ -371,23 +344,16 @@ test.describe('attendance printout', () => {
           }
         }
 
-        // A box that clips is the only thing keeping a 45-character post name
-        // out of the next column, and text overflow does not move a bounding
-        // rect — the spill list above cannot see it, which is exactly how the
-        // regression shipped. So the contract is asserted where it lives: every
-        // truncating cell in the register must still compute `overflow: hidden`
-        // under the print stylesheet.
-        const clipping = [...root.querySelectorAll('.truncate')]
-        const leaking = clipping
-          .filter((el) => getComputedStyle(el).overflow !== 'hidden')
-          .map((el) => `${el.tagName} "${(el.textContent ?? '').trim().slice(0, 24)}"`)
-        return { spill, clipping: clipping.length, leaking }
+        const cells = [...root.querySelectorAll('td')]
+        const leaking = cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1)
+          .map((cell) => cell.textContent)
+        return { spill, cells: cells.length, leaking }
       })
 
       expect(printed.spill, `boxes outside the printable width: ${printed.spill.join(' | ')}`).toEqual([])
       // Guards the assertion below against passing because nothing was measured.
-      expect(printed.clipping).toBeGreaterThan(0)
-      expect(printed.leaking, `cells that stopped clipping: ${printed.leaking.join(' | ')}`).toEqual([])
+      expect(printed.cells).toBeGreaterThan(0)
+      expect(printed.leaking, `overflowing cells: ${printed.leaking.join(' | ')}`).toEqual([])
     })
   }
 })

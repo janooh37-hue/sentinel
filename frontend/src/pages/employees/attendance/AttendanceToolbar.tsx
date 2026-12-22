@@ -7,7 +7,7 @@
  * `seen/due`, so switching is a decision, not a probe.
  */
 
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Printer, Search } from 'lucide-react'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -17,7 +17,6 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 
-import type { PrintLayout } from './AttendancePrintSheet'
 import { HolidayCalendarManager } from './HolidayCalendarManager'
 import type { AttendanceRow } from './attendanceModel'
 import { shiftCounts, shiftIsoDate } from './attendanceModel'
@@ -30,7 +29,7 @@ export interface DayStripEntry {
   iso: string
   weekday: string
   label: string
-  /** Exceptions on that day; `null` for a day that has not happened yet. */
+  /** Exceptions on that day; `null` when the count is not loaded. */
   exceptions: number | null
   total: number
 }
@@ -52,17 +51,10 @@ interface Props {
   onCompanyChange: (company: string | null) => void
   onViewChange: (view: AttendanceView) => void
   onSearchChange: (value: string) => void
-  onPrint?: (layout: PrintLayout) => void
+  onPrint?: () => void
 }
 
 const SHIFT_ORDER: readonly string[] = ['morning', 'noon', 'night', 'office_day', 'friday_duty']
-
-/** Widest first: the whole day, then a line per assignment, then a sheet per shift. */
-const PRINT_LAYOUTS: ReadonlyArray<readonly [PrintLayout, string]> = [
-  ['sheet', 'attendance.print.layoutSheet'],
-  ['roster', 'attendance.print.layoutRoster'],
-  ['shift', 'attendance.print.layoutShift'],
-]
 
 function orderedShifts(rows: readonly AttendanceRow[]): string[] {
   const present = new Set<string>()
@@ -97,20 +89,16 @@ export function AttendanceToolbar({
   const counts = useMemo(() => shiftCounts(shiftCountRows, { now }), [shiftCountRows, now])
   const shifts = useMemo(() => orderedShifts(dayRows), [dayRows])
   const activeFilterCount = (shiftCode ? 1 : 0) + (company ? 1 : 0)
-  const printOptions = (
-    <div role="group" aria-label={t('attendance.toolbar.print')} className="flex flex-col gap-2 md:flex-row md:gap-0 md:rounded-md md:border md:border-border">
-      {PRINT_LAYOUTS.map(([layout, label]) => (
-        <button
-          key={layout}
-          type="button"
-          disabled={!onPrint}
-          onClick={() => onPrint?.(layout)}
-          className="min-h-11 rounded-md border border-border px-3 py-2 text-start text-sm font-semibold text-primary-text enabled:hover:bg-primary-soft disabled:cursor-not-allowed disabled:text-muted-foreground disabled:opacity-60 md:min-h-0 md:rounded-none md:border-0 md:border-e md:py-1.5 md:text-[0.78em] md:last:border-e-0"
-        >
-          {t(label)}
-        </button>
-      ))}
-    </div>
+  const printButton = (
+    <button
+      type="button"
+      disabled={!onPrint}
+      onClick={onPrint}
+      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm font-semibold text-primary-text enabled:hover:bg-primary-soft disabled:opacity-60 md:min-h-9"
+    >
+      <Printer aria-hidden className="size-4" />
+      {t('attendance.print.action')}
+    </button>
   )
 
   const dateStepper = (
@@ -273,7 +261,7 @@ export function AttendanceToolbar({
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground rtl:normal-case rtl:tracking-normal">
                       {t('attendance.toolbar.print')}
                     </div>
-                    {printOptions}
+                    {printButton}
                   </div>
                 </div>
               </FilterSheet>
@@ -358,10 +346,7 @@ export function AttendanceToolbar({
 
             {viewSwitcher}
 
-            {/* Three sheets, three buttons. The choice belongs to the print run, not
-                to a mode the toolbar has to hold and the operator has to remember,
-                so each button prints its own layout in one click. */}
-            {printOptions}
+            {printButton}
           </>
         )}
         {has('workforce.policy.manage') && <HolidayCalendarManager currentYear={Number(today.slice(0, 4))} />}
@@ -377,13 +362,13 @@ export function AttendanceToolbar({
               type="button"
               onClick={() => onDateChange(day.iso)}
               aria-current={active ? 'date' : undefined}
-              className={`min-w-[78px] shrink-0 rounded-xl border bg-surface px-2 py-1.5 text-start md:min-w-0 ${
+              className={`min-w-[78px] shrink-0 rounded-lg border bg-surface px-2 py-1 text-start md:grid md:min-w-0 md:grid-cols-[auto_1fr] md:items-baseline md:gap-x-2 ${
                 active ? 'border-primary shadow-[0_0_0_2px_var(--primary-soft)]' : 'border-hairline'
-              } ${day.exceptions === null ? 'opacity-50' : ''}`}
+              }`}
             >
-              <div className="text-[0.68em] uppercase tracking-[.08em] text-faint">{day.weekday}</div>
+              <div className="text-xs uppercase text-muted-foreground rtl:normal-case">{day.weekday}</div>
               <div className="mt-0.5 font-mono text-[0.82em] font-bold tabular-nums">{day.label}</div>
-              <div className="mt-1 flex h-1 overflow-hidden rounded-full bg-surface-tinted">
+              <div className="col-span-full mt-1 flex h-1 overflow-hidden rounded-full bg-surface-tinted">
                 {day.exceptions === null ? null : (
                   <>
                     <i className="h-full bg-success" style={{ width: `${(1 - ratio) * 100}%` }} />

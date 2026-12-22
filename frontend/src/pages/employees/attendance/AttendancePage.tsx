@@ -10,7 +10,6 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
@@ -25,9 +24,8 @@ import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 
 import { AttentionQueue } from './AttentionQueue'
 import { AttendanceCorrectionProvider } from './AttendanceCorrectionEntry'
-import { useAttendanceCorrection } from './attendanceCorrectionContext'
+import { AttendanceReviewCases, useAttendanceCorrection } from './attendanceCorrectionContext'
 import { AttendanceStateFilter } from './AttendanceStateFilter'
-import type { PrintLayout } from './AttendancePrintSheet'
 import { AttendancePrintSheet } from './AttendancePrintSheet'
 import type { AttendanceView } from './AttendanceToolbar'
 import { AttendanceToolbar } from './AttendanceToolbar'
@@ -86,11 +84,8 @@ function AttendancePageBody(): React.JSX.Element | null {
   const attentionAnchorId = useId()
   const attentionTargetId = useId()
   const [search, setSearch] = useState('')
-  // Which sheet the operator asked for. Held in state rather than the URL: it
-  // describes one print run, not a view of the day worth linking to. Rendering
-  // is switched BEFORE the dialog opens, so React has committed the right
-  // layout by the time the browser paints the preview.
-  const [printLayout, setPrintLayout] = useState<PrintLayout>('sheet')
+  const [reviewDate, setReviewDate] = useState<string | null>(null)
+  const reviewingDay = reviewDate === operationalDate
   const { viewEvidence, overlayOpen } = useAttendanceCorrection()
   const { has } = useCapabilities()
   const hasIntegrationView = has('workforce.integration.manage')
@@ -221,12 +216,21 @@ function AttendancePageBody(): React.JSX.Element | null {
   const searchEmptiedScope = scopedRows.length === 0 && needle.length > 0 &&
     (shiftCode ? companyRows.some(matchesShift) : companyRows.length > 0)
 
-  const attention = exceptions?.length ?? allRows.filter((row) => needsDecision(rowState(row, { now }))).length
+  const decisionIds = useMemo(() => new Set(exceptions
+    ? exceptions.map((item) => item.case_id)
+    : allRows.filter((row) => needsDecision(rowState(row, { now }))).map((row) => row.case_id)),
+  [allRows, exceptions, now])
+  const attention = decisionIds.size
+  const outside = useMemo(() => {
+    let hidden = decisionIds.size
+    for (const row of filteredRows) if (decisionIds.has(row.case_id)) hidden--
+    return hidden
+  }, [decisionIds, filteredRows])
 
   const dayStrip = useMemo<DayStripEntry[]>(() => {
     const entries: DayStripEntry[] = []
     for (let offset = STRIP_DAYS - 1; offset >= 0; offset -= 1) {
-      const iso = shiftIsoDate(today, -offset)
+      const iso = shiftIsoDate(operationalDate, -offset)
       const [year, month, day] = iso.split('-').map(Number)
       const at = new Date(year, (month ?? 1) - 1, day ?? 1)
       entries.push({
@@ -240,7 +244,7 @@ function AttendancePageBody(): React.JSX.Element | null {
       })
     }
     return entries
-  }, [allRows.length, attention, i18n.language, operationalDate, today])
+  }, [allRows.length, attention, i18n.language, operationalDate])
 
   const openEmployee = useCallback(
     (employeeId: string) => {
@@ -248,16 +252,6 @@ function AttendancePageBody(): React.JSX.Element | null {
     },
     [navigate],
   )
-
-  // `window.print()` blocks the thread, so the layout it is meant to print has
-  // to be in the DOM before the call — a plain setState would still be pending
-  // and the dialog would preview the previous sheet. `flushSync` commits first,
-  // which is precisely what it exists for; an effect would only turn the same
-  // ordering into a cascading render.
-  const requestPrint = useCallback((layout: PrintLayout) => {
-    flushSync(() => setPrintLayout(layout))
-    window.print()
-  }, [])
 
   // ← / → change the day, 1–4 pick a shift, `/` searches, Esc clears attendance filters.
   useEffect(() => {
@@ -391,7 +385,7 @@ function AttendancePageBody(): React.JSX.Element | null {
         </div>
       </section>
 
-      <div className="mx-auto w-full max-w-[1400px] px-8 pb-10 pt-4" data-print-hide>
+      <div className="mx-auto w-full max-w-[1400px] px-3 sm:px-8 pb-10 pt-4" data-print-hide>
         <AttendanceToolbar
           operationalDate={operationalDate}
           today={today}
@@ -409,7 +403,7 @@ function AttendancePageBody(): React.JSX.Element | null {
           onCompanyChange={(next) => setParam('company', next)}
           onViewChange={(next) => setParam('view', next === 'register' ? null : next)}
           onSearchChange={setSearch}
-          onPrint={dayQuery.isSuccess ? requestPrint : undefined}
+          onPrint={dayQuery.isSuccess ? () => window.print() : undefined}
         />
 
         {dayQuery.isSuccess && (
@@ -420,13 +414,36 @@ function AttendancePageBody(): React.JSX.Element | null {
             who={filter.who}
             onWhoChange={(who) => patchFilter({ who })}
             attentionCount={attention}
+            outsideCount={outside}
+            expanded={reviewingDay}
+            onToggle={() => setReviewDate(reviewingDay ? null : operationalDate)}
             attentionAnchorId={attentionAnchorId}
             attentionTargetId={attentionTargetId}
           />
         )}
 
-        <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="min-w-0 pt-3">
+        <div className="min-w-0">
+          {exceptionsQuery.isError && (
+            <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
+              <p className="min-w-32 flex-1">{t('attendance.review.exceptionsFailed')}</p>
+              <Button variant="secondary" size="sm" onClick={() => void exceptionsQuery.refetch()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          )}
+          {(dayQuery.isError || reviewingDay) && (
+            <AttentionQueue
+              id={attentionTargetId}
+              labelledBy={dayQuery.isSuccess ? attentionAnchorId : undefined}
+              rows={allRows}
+              exceptionRows={exceptions}
+              now={now}
+              operationalDate={operationalDate}
+              onOpenEmployee={openEmployee}
+              onReviewCase={exceptionsQuery.isSuccess ? viewEvidence : undefined}
+            />
+          )}
+          <div className="min-w-0 pt-1">
             <AttendanceStateFilter
               counts={counts}
               resultCount={filteredRows.length}
@@ -464,27 +481,9 @@ function AttendancePageBody(): React.JSX.Element | null {
                 </button>
               )}
             </div>
-            {body()}
-          </div>
-          <div className="mt-3 lg:mt-3">
-            {exceptionsQuery.isError && (
-              <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
-                <p className="min-w-32 flex-1">{t('attendance.review.exceptionsFailed')}</p>
-                <Button variant="secondary" size="sm" onClick={() => void exceptionsQuery.refetch()}>
-                  {t('common.retry')}
-                </Button>
-              </div>
-            )}
-            <AttentionQueue
-              id={attentionTargetId}
-              labelledBy={dayQuery.isSuccess ? attentionAnchorId : undefined}
-              rows={allRows}
-              exceptionRows={exceptions}
-              now={now}
-              operationalDate={operationalDate}
-              onOpenEmployee={openEmployee}
-              onReviewCase={exceptionsQuery.isSuccess ? viewEvidence : undefined}
-            />
+            <AttendanceReviewCases.Provider value={exceptionsQuery.isSuccess ? decisionIds : null}>
+              {body()}
+            </AttendanceReviewCases.Provider>
           </div>
         </div>
       </div>
@@ -492,7 +491,6 @@ function AttendancePageBody(): React.JSX.Element | null {
       {/* Paper uses the same rows and declares both attendance and scope filters. */}
       {dayQuery.isSuccess && (
         <AttendancePrintSheet
-          layout={printLayout}
           rows={filteredRows}
           now={now}
           operationalDate={operationalDate}

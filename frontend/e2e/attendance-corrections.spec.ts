@@ -141,10 +141,10 @@ async function openReview(page: Page, employeeName: string): Promise<Locator> {
   const reviewLabel = `${isArabic ? 'مراجعة' : 'Review'} ${employeeName}`
   const shiftLabel = isArabic ? 'الصباحية' : 'Morning'
   const review = page
-    .getByTestId('attendance-attention-queue')
-    .locator('li')
-    .filter({ hasText: employeeName })
+    .getByTestId('attendance-register-unit')
     .filter({ hasText: shiftLabel })
+    .getByTestId('attendance-register-row')
+    .filter({ hasText: employeeName })
     .getByRole('button', { name: reviewLabel, exact: true })
   await review.click()
   const dialog = page.getByRole('dialog').first()
@@ -158,7 +158,7 @@ async function closeReview(page: Page): Promise<void> {
 }
 
 async function switchLanguage(page: Page, language: 'Arabic' | 'English'): Promise<void> {
-  await page.getByRole('button', { name: `Switch to ${language}` }).click()
+  await page.getByRole('button', { name: language === 'Arabic' ? 'Switch to Arabic' : 'التبديل إلى الإنجليزية' }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', language === 'Arabic' ? 'ar' : 'en')
   await expect(page.locator('html')).toHaveAttribute('dir', language === 'Arabic' ? 'rtl' : 'ltr')
 }

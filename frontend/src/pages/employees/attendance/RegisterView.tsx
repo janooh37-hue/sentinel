@@ -1,10 +1,6 @@
 /**
  * RegisterView — the duty register (design 10).
  *
- * Names are the point, so all of them are printed: three columns for a
- * ~40-person guard shift, four for the ~70-person office day. Density comes from
- * typography, not cards.
- *
  * Reading order is engineered: a post whose people need attention gets a red
  * rule under its heading and floats to the top of its unit, and inside a post the
  * exceptions come first. Verified rows stay muted so they never compete.
@@ -15,7 +11,8 @@ import { useTranslation } from 'react-i18next'
 
 import { pickEmployeeName } from '@/lib/employeeName'
 
-import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
+import { AttendanceOutTime } from './AttendanceOutTime'
+import { CorrectAttendanceButton, ReviewAttendanceButton } from './AttendanceCorrectionEntry'
 import type { AttendanceRow } from './attendanceModel'
 import {
   durationText,
@@ -131,16 +128,14 @@ export function RegisterView({
               </dl>
             </header>
 
-            {/* Let the available width choose the column count so names,
-                verdicts and all three time fields keep their space. */}
-            <div className="columns-[32rem] gap-0">
+            <div>
               {ordered.map(([post, postRows]) => {
                 const postStats = postSummary(postRows, input)
                 return (
                   <div
                     key={post}
                     data-testid="attendance-register-post"
-                    className="break-inside-avoid border-e border-hairline px-4 pb-3 pt-2.5"
+                    className="px-3 pb-3 pt-2.5 sm:px-4"
                   >
                     <div
                       className={`mb-1.5 flex items-baseline gap-2 border-b pb-1.5 ${
@@ -181,14 +176,15 @@ export function RegisterView({
                       })
                       return (
                         <div
-                          key={`${row.employee_id}-${row.shift_code}`}
-                          className={`flex items-center gap-2 border-b border-hairline py-2.5 text-[0.76em] last:border-0 ${
+                          key={row.case_id}
+                          data-testid="attendance-register-row"
+                          className={`flex items-center gap-2 border-b border-hairline py-2 text-sm last:border-0 ${
                             attention ? 'font-semibold text-foreground' : 'text-muted-foreground'
                           }`}
                         >
                           <AttendanceStatusDot state={state} onSite={onSite} corrected={row.corrected} />
-                          <div className="min-w-0 flex-1 min-[641px]:flex min-[641px]:items-center min-[641px]:gap-3">
-                            <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 md:grid md:grid-cols-[minmax(0,1fr)_minmax(16rem,38%)] md:items-center md:gap-3">
+                            <div className="min-w-0 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-center lg:gap-3">
                               <button
                                 type="button"
                                 data-attendance-correction-navigation=""
@@ -201,7 +197,7 @@ export function RegisterView({
                               </button>
                               <span className="block wrap-anywhere text-[0.9em] text-foreground">{label}</span>
                             </div>
-                            <dl className="mt-1 grid grid-cols-3 gap-x-2 text-xs min-[641px]:mt-0 min-[641px]:w-[17rem] min-[641px]:shrink-0">
+                            <dl className="mt-1 grid grid-cols-3 gap-x-1 text-xs md:mt-0 md:text-sm">
                               <div>
                                 <dt className="text-muted-foreground">{t('attendance.register.in')}</dt>
                                 <dd className="text-foreground">
@@ -216,7 +212,7 @@ export function RegisterView({
                               <div>
                                 <dt className="text-muted-foreground">{t('attendance.register.out')}</dt>
                                 <dd className="text-foreground">
-                                  <bdi dir="ltr" className="font-mono tabular-nums">{siteTime(departure)}</bdi>
+                                  <AttendanceOutTime row={row} />
                                   {departure && early > 0 && (
                                     <span className="block text-warning">{t('attendance.hours.early', { minutes: early })}</span>
                                   )}
@@ -231,13 +227,16 @@ export function RegisterView({
                               </div>
                             </dl>
                           </div>
-                          <CorrectAttendanceButton target={{
-                            caseId: row.case_id,
-                            employeeId: row.employee_id,
-                            employeeName: name,
-                            operationalDate,
-                            shiftCode: row.shift_code,
-                          }} className="max-[640px]:h-[44px] max-[640px]:w-[44px]" />
+                          <div className="flex shrink-0 flex-col items-end sm:w-32 sm:flex-row sm:items-center sm:justify-end sm:gap-1">
+                            <ReviewAttendanceButton caseId={row.case_id} name={name} />
+                            <CorrectAttendanceButton target={{
+                              caseId: row.case_id,
+                              employeeId: row.employee_id,
+                              employeeName: name,
+                              operationalDate,
+                              shiftCode: row.shift_code,
+                            }} className="pointer-coarse:h-11 pointer-coarse:w-11" />
+                          </div>
                         </div>
                       )
                     })}

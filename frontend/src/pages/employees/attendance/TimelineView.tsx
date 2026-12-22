@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 
-import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
+import { CorrectAttendanceButton, ReviewAttendanceButton } from './AttendanceCorrectionEntry'
 import { useAttendanceCorrection } from './attendanceCorrectionContext'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
 import type { AttendanceRow, StateInput } from './attendanceModel'
@@ -273,6 +273,7 @@ function TimelineRow({
           <span className="block wrap-anywhere">{status}</span>
         </span>
       </button>
+      <ReviewAttendanceButton caseId={row.case_id} name={name} />
       <CorrectAttendanceButton
         target={{ caseId: row.case_id, employeeId: row.employee_id, employeeName: name, operationalDate, shiftCode: row.shift_code }}
         className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
