@@ -102,8 +102,15 @@ def _redact_dav(path: str, trace: str) -> tuple[str, str]:
     return path, trace
 
 
+def _skip_logged_dav_exception(record: logging.LogRecord) -> bool:
+    # Starlette re-raises after sending the 500. Uvicorn would otherwise
+    # log the original traceback again, including any echoed bearer.
+    return not (record.exc_info and getattr(record.exc_info[1], "_dav_error_logged", False))
+
+
 def install_handlers(app: FastAPI) -> None:
     """Register the three handlers needed for a consistent error envelope."""
+    logging.getLogger("uvicorn.error").addFilter(_skip_logged_dav_exception)
 
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError) -> JSONResponse:
@@ -143,6 +150,8 @@ def install_handlers(app: FastAPI) -> None:
     async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
         path, trace = _redact_dav(request.scope["path"], traceback.format_exc())
         log.error("Unhandled exception on %s %s\n%s", request.method, path, trace)
+        if request.scope["path"].startswith("/dav/"):
+            exc.__dict__["_dav_error_logged"] = True
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=_envelope("INTERNAL_ERROR", "An unexpected error occurred."),
