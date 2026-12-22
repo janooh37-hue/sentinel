@@ -166,9 +166,13 @@ describe('AttendancePrintSheet', () => {
     // The defect: names printed, shift and window did not.
     expect(screen.getByText('05:00 – 13:00').closest('tr')).toHaveTextContent('Morning')
     expect(screen.getByText('21:00 – 05:00').closest('tr')).toHaveTextContent('Night')
-    // Asia/Dubai (UTC+4): 01:00Z is 05:00 local, 17:00Z is 21:00.
     const unit = screen.getAllByTestId('attendance-print-unit')[0]
-    expect(unit.className).toContain('isolate-bidi')
+    const morning = screen.getByText('05:00 – 13:00').closest('table')
+    const night = screen.getByText('21:00 – 05:00').closest('table')
+    expect(morning).toContainElement(unit)
+    expect(morning).not.toBe(night)
+    expect(morning).toHaveTextContent('Ahmed Al Mansoori')
+    expect(night).not.toHaveTextContent('Ahmed Al Mansoori')
   })
 
   it('carries the PROTECT logo and the provenance line on the sheet', () => {
@@ -178,11 +182,13 @@ describe('AttendancePrintSheet', () => {
     expect(logo).toHaveAttribute('src', '/brand/protect-logo.png')
     expect(logo).toHaveAttribute('alt', 'PROTECT')
 
-    expect(screen.getByText(/\/employees\/attendance\?date=2026-08-19/)).toBeInTheDocument()
-    expect(screen.getByTestId('attendance-print-stamp')).toHaveTextContent('19 Aug 2026, 16:00')
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.getAttribute('href')).toContain('/employees/attendance?date=2026-08-19')
+    }
+    expect(screen.getAllByTestId('attendance-print-stamp')[0]).toHaveTextContent('19 Aug 2026, 16:00')
     // The G-number, not the name: it is what a query about the printout is filed
     // under, and two men on this roster can share a name.
-    expect(screen.getByText('G9100')).toBeInTheDocument()
+    expect(screen.getAllByText('G9100')[0]).toBeInTheDocument()
   })
 
   it('still prints the register when no operator is signed in', () => {
@@ -207,14 +213,14 @@ describe('AttendancePrintSheet', () => {
   })
   it('re-stamps the printed time when the dialog opens', () => {
     renderSheet()
-    expect(screen.getByTestId('attendance-print-stamp')).toHaveTextContent('16:00')
+    expect(screen.getAllByTestId('attendance-print-stamp')[0]).toHaveTextContent('16:00')
 
     // The page is a wall-mounted dashboard on some desks: a stamp captured at
     // mount would put the wrong hour on paper printed later.
     vi.setSystemTime(new Date('2026-08-19T15:30:00Z'))
     act(() => window.dispatchEvent(new Event('beforeprint')))
 
-    expect(screen.getByTestId('attendance-print-stamp')).toHaveTextContent('19:30')
+    expect(screen.getAllByTestId('attendance-print-stamp')[0]).toHaveTextContent('19:30')
   })
 
   it(
@@ -234,12 +240,12 @@ describe('AttendancePrintSheet', () => {
       expect(declaration).toHaveTextContent('1 of 6 rows · as of 16:00')
       expect(declaration.querySelectorAll('bdi[dir="ltr"]')).toHaveLength(3)
       expect(within(declaration).getByText('rashid')).toHaveAttribute('dir', 'auto')
-      const source = screen.getByText(/\/employees\/attendance\?date=/)
-      expect(source).toHaveTextContent('who=left')
-      expect(source).toHaveTextContent('state=late%2Cunpaired')
-      expect(source).toHaveTextContent('corrected=1')
-      expect(source).toHaveTextContent('company=Alpha')
-      expect(source).toHaveTextContent('shift=morning')
+      const source = screen.getByRole('link').getAttribute('href')
+      expect(source).toContain('who=left')
+      expect(source).toContain('state=late%2Cunpaired')
+      expect(source).toContain('corrected=1')
+      expect(source).toContain('company=Alpha')
+      expect(source).toContain('shift=morning')
     },
   )
 
@@ -247,7 +253,7 @@ describe('AttendancePrintSheet', () => {
     renderSheet()
 
     const declarations = screen.getAllByTestId('attendance-print-declaration')
-    expect(declarations).toHaveLength(1)
+    expect(declarations).toHaveLength(screen.getAllByRole('table').length)
     for (const declaration of declarations) {
       expect(declaration).toHaveTextContent('All rows · Company: All companies · 6 of 6 rows · as of 16:00')
       expect(declaration.querySelectorAll('bdi[dir="ltr"]')).toHaveLength(3)
@@ -329,7 +335,7 @@ describe('AttendancePrintSheet', () => {
     expect(text).toContain(i18n.t('attendance.state.unpaired'))
     expect(text).toContain(i18n.t('attendance.state.pending'))
     for (const name of ['In', 'Out', 'Total']) {
-      expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
+      expect(screen.getAllByRole('columnheader', { name })).toHaveLength(screen.getAllByRole('table').length)
     }
   })
 
@@ -346,11 +352,10 @@ describe('AttendancePrintSheet', () => {
       const person = (name: string): HTMLElement =>
         screen.getByText(name).closest('tr') as HTMLElement
       expect(person('Hamad Saif')).toHaveTextContent('National Service')
-      expect(person('Ali Obaid')).toHaveTextContent('On leave · Hajj Leave')
+      expect(person('Ali Obaid')).toHaveTextContent('Hajj Leave')
+      expect(person('Ali Obaid')).not.toHaveTextContent('On leave ·')
       expect(person('Salem Ali')).toHaveTextContent('Present · Sick Leave')
       expect(person('Salem Ali')).toHaveTextContent('08:00')
-      // One label on the row and one on the print-safe legend.
-      expect(screen.getAllByText('National Service')).toHaveLength(2)
     },
   )
 
@@ -383,7 +388,7 @@ describe('AttendancePrintSheet', () => {
       const complete = within(person('Khalid Hamad'))
       expect(complete.getByText('20:50')).toHaveAttribute('dir', 'ltr')
       expect(complete.getByText('04:42')).toBeInTheDocument()
-      expect(complete.getByText('Next day')).toBeInTheDocument()
+      expect(complete.getByText('20 Aug')).toBeInTheDocument()
       expect(complete.getByText('07:52')).toHaveAttribute('dir', 'ltr')
       expect(complete.getByText('Early by 18 min')).toBeInTheDocument()
       expect(complete.queryByText('05:10')).not.toBeInTheDocument()
@@ -391,13 +396,13 @@ describe('AttendancePrintSheet', () => {
 
       const active = within(person('Salem Saif'))
       expect(active.getByText('04:56')).toBeInTheDocument()
-      expect(active.getAllByText('—')).toHaveLength(2)
+      expect(active.getByText('—')).toBeInTheDocument()
       expect(active.getByText('00:34')).toHaveAttribute('dir', 'ltr')
       expect(active.getByText('Live')).toBeInTheDocument()
       expect(active.queryByText('05:10')).not.toBeInTheDocument()
 
       const missing = within(person('Obaid Saif'))
-      expect(missing.getAllByText('—')).toHaveLength(3)
+      expect(missing.getAllByText('—')).toHaveLength(2)
       expect(missing.queryByText('Live')).not.toBeInTheDocument()
     },
   )
@@ -406,22 +411,9 @@ describe('AttendancePrintSheet', () => {
     it('carries total time worked instead of the scheduled window column', () => {
       renderSheet()
 
-      const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent)
-      expect(headers).toEqual([
-        '#',
-        'Name',
-        'G-No',
-        'Unit',
-        'Post',
-        'Shift',
-        'In',
-        'Out',
-        'Total',
-        'Late',
-        'State',
-      ])
-      // The window was the column this replaced; it lives on the shift band now.
-      expect(headers).not.toContain('Window')
+      const table = within(screen.getByText('Ahmed Al Mansoori').closest('table') as HTMLElement)
+      expect(table.getByRole('columnheader', { name: 'Total' })).toBeInTheDocument()
+      expect(table.getByText('05:00 – 13:00')).toBeInTheDocument()
 
       // Directionless punches are evidence, not a worked span: only an
       // evaluated/corrected departure can establish Out and total time.
@@ -430,8 +422,8 @@ describe('AttendancePrintSheet', () => {
       expect(line).toHaveTextContent('04:52')
       expect(line).not.toHaveTextContent('13:06')
       const cells = within(line as HTMLElement).getAllByRole('cell')
-      expect(cells[7]).toHaveTextContent(/^—$/)
-      expect(cells[8]).toHaveTextContent(/^—$/)
+      expect(cells[5]).toHaveTextContent(/^—$/)
+      expect(cells[6]).toHaveTextContent(/^—$/)
     })
 
     it('repeats the PROTECT logo and the stamp on every sheet, and counts its lines', () => {
@@ -441,11 +433,10 @@ describe('AttendancePrintSheet', () => {
       // fragments of a broken table, so the masthead and provenance live there.
       expect(container.querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png')
       expect(container.querySelector('tfoot [data-testid="attendance-print-stamp"]')).not.toBeNull()
-      // A repeated foot cannot number its own page — Chrome implements no
-      // `@page` margin boxes — so it asserts the figure that proves the run is
-      // complete instead.
-      expect(screen.getByText('6 lines in this printout')).toBeInTheDocument()
-      expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent('All rows · Company: All companies · 6 of 6 rows · as of 16:00')
+      for (const table of screen.getAllByRole('table')) {
+        expect(table).toHaveTextContent('6 lines in this printout')
+        expect(table).toHaveTextContent('All rows · Company: All companies · 6 of 6 rows · as of 16:00')
+      }
     })
 
     it('names the shift and its window once per band, above the lines', () => {

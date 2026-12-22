@@ -17,6 +17,7 @@
  * assertion here would pass vacuously.
  */
 import { expect, test } from '@playwright/test'
+import type * as PdfJs from 'pdfjs-dist'
 import type { Page } from '@playwright/test'
 import { inflateSync } from 'node:zlib'
 
@@ -55,6 +56,33 @@ function pdfPages(pdf: Uint8Array): { sizes: string[]; pages: number } {
     sizes: [...new Set(sizes)],
     pages: counts.length > 0 ? Math.max(...counts) : sizes.length,
   }
+}
+
+/** A valid thead can still disappear on continuation pages in Chromium. */
+async function printedHeaders(page: Page, pdf: Buffer) {
+  return page.evaluate(async (base64) => {
+    const moduleUrl = '/node_modules/pdfjs-dist/build/pdf.mjs'
+    const pdfjs = await import(moduleUrl) as typeof PdfJs
+    pdfjs.GlobalWorkerOptions.workerSrc = '/node_modules/pdfjs-dist/build/pdf.worker.min.mjs'
+    const loading = pdfjs.getDocument({ data: Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)) })
+    try {
+      const doc = await loading.promise
+      const result = []
+      for (let i = 1; i <= doc.numPages; i++) {
+        const sheet = await doc.getPage(i)
+        const { items } = await sheet.getTextContent()
+        const { fnArray } = await sheet.getOperatorList()
+        result.push({
+          logo: fnArray.includes(pdfjs.OPS.paintImageXObject),
+          // Chromium can split Arabic words into presentation-form glyphs.
+          text: items.map((item) => 'str' in item ? item.str : '').join('').normalize('NFKC').replace(/\s/g, ''),
+        })
+      }
+      return result
+    } finally {
+      await loading.destroy()
+    }
+  }, pdf.toString('base64'))
 }
 
 interface MountOptions {
@@ -225,9 +253,18 @@ test.describe('attendance printout', () => {
       expect(sizes).toEqual(['297x210mm'])
       expect(pages).toBeGreaterThan(1)
       expect(pages).toBeLessThanOrEqual(5)
-      const logo = await page.getByAltText('PROTECT').boundingBox()
+      const sheets = await printedHeaders(page, pdf)
+      expect(sheets).toHaveLength(pages)
+      for (const sheet of sheets) {
+        expect(sheet.logo).toBe(true)
+        expect(sheet.text).toMatch(/13:00–21:00|21:00–05:00/)
+        // Some Chromium versions emit RTL glyphs in visual order.
+        const header = lang === 'ar' ? 'المدة' : 'Total'
+        expect(sheet.text.includes(header) || (lang === 'ar' && sheet.text.includes([...header].reverse().join('')))).toBe(true)
+      }
+      const logo = await page.getByAltText('PROTECT').first().boundingBox()
       expect(logo?.x).toBeLessThan(50)
-      const title = await page.getByRole('heading').boundingBox()
+      const title = await page.getByRole('heading').first().boundingBox()
       expect(Math.abs(title!.x + title!.width / 2 - 1123 / 2)).toBeLessThan(2)
       await expect(page.getByTestId('attendance-print-person')).toHaveCount(75)
     })
@@ -241,7 +278,7 @@ test.describe('attendance printout', () => {
     }
 
     const row = paper.getByRole('row').filter({ hasText: '20:55' })
-    const out = row.getByRole('cell').nth(7)
+    const out = row.getByRole('cell').nth(5)
     await expect(row.getByText('20:55', { exact: true })).toBeVisible()
     await expect(out).toHaveText('—')
     await expect(row.getByText('01:05', { exact: true })).toBeVisible()
@@ -259,14 +296,17 @@ test.describe('attendance printout', () => {
     // A table header/footer group is the one thing a browser repeats across the
     // fragments of a broken table, which is why the masthead lives in `thead`
     // and the provenance in `tfoot` rather than above and below the table.
-    await expect(page.locator('.print-attendance thead img')).toHaveCount(1)
-    await expect(
-      page.locator('.print-attendance tfoot [data-testid="attendance-print-stamp"]'),
-    ).toHaveCount(1)
+    const shifts = page.locator('.print-attendance table')
+    await expect(shifts).toHaveCount(2)
+    for (const shift of await shifts.all()) {
+      await expect(shift.locator('thead img')).toHaveCount(1)
+      await expect(shift.locator('thead').getByTestId('attendance-print-window')).toBeVisible()
+      await expect(shift.locator('tfoot').getByTestId('attendance-print-stamp')).toBeVisible()
+      await expect(shift.getByRole('columnheader', { name: 'Total' })).toBeVisible()
+    }
 
     // Total time replaced the scheduled window column; the window moved to the
     // shift band, which is why it is still on the sheet.
-    await expect(page.getByRole('columnheader', { name: 'Total' })).toBeVisible()
     await expect(page.getByRole('columnheader', { name: 'Window' })).toHaveCount(0)
     await expect(page.getByTestId('attendance-print-window').first()).toBeVisible()
   })

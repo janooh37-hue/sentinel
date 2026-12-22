@@ -7,14 +7,13 @@ import { AuthContext } from '@/lib/authContext'
 import { UNASSIGNED } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 
-import type { AttendanceFilter, AttendanceRow, RowState, StateInput } from './attendanceModel'
+import type { AttendanceFilter, AttendanceRow, StateInput } from './attendanceModel'
 import {
   durationText,
   groupByUnitAndPost,
   inAt,
   isUnpaired,
   minutesPastGrace,
-  needsDecision,
   orderByAttention,
   outAt,
   postSummary,
@@ -26,7 +25,7 @@ import {
 } from './attendanceModel'
 import { AttendanceOutTime } from './AttendanceOutTime'
 import { attendancePrintFilename } from './printFilename'
-import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
+import { attendanceStatusLabel, holidayLabel, leaveSubtypeLabel } from './attendanceStatusLabel'
 
 interface Props {
   /** The rows on screen — what you filtered is what you print. */
@@ -45,42 +44,26 @@ interface Props {
 }
 
 /** One section of the register: a single shift worked by a single unit. */
-interface Section {
-  shiftCode: string
-  unit: string
-  posts: Map<string, AttendanceRow[]>
-}
-
-const TONE: Record<RowState, string> = {
-  verified: 'text-success',
-  late: 'text-warning',
-  unpaired: 'text-destructive',
-  absent: 'text-accent',
-  leave: 'text-info',
-  national_service: 'text-smart',
-  pending: 'text-muted-foreground',
-}
-
-const LEGEND_ORDER: readonly RowState[] = [
-  'verified',
-  'late',
-  'unpaired',
-  'absent',
-  'leave',
-  'national_service',
-]
-
-function sections(rows: readonly AttendanceRow[]): Section[] {
-  return splitByShift(rows).flatMap(([shiftCode, shiftRows]) =>
-    [...groupByUnitAndPost(shiftRows).entries()].map(([unit, posts]) => ({
-      shiftCode,
-      unit,
-      posts,
-    })),
-  )
+function sections(rows: readonly AttendanceRow[], input: StateInput) {
+  const groups = []
+  let line = 0
+  for (const [code, shiftRows] of splitByShift(rows)) {
+    for (const [unit, posts] of groupByUnitAndPost(shiftRows)) {
+      const entries = []
+      for (const [post, people] of orderedPosts(posts, input)) {
+        for (const row of orderByAttention(people, input)) {
+          entries.push({ post, row, line: ++line })
+        }
+      }
+      const stats = sectionStats(entries.map(({ row }) => row), input)
+      groups.push({ unit, code, entries, stats })
+    }
+  }
+  return groups
 }
 
 interface SectionStats {
+  exceptions: number
   due: number
   seen: number
   late: number
@@ -104,6 +87,7 @@ function sectionStats(rows: readonly AttendanceRow[], input: StateInput): Sectio
     else if (state === 'absent') absent += 1
   }
   return {
+    exceptions: summary.exceptions,
     due: summary.due,
     seen: summary.seen,
     leave: summary.leave,
@@ -177,7 +161,7 @@ export function AttendancePrintSheet({
   const printedAt = usePrintedAt(i18n.language)
   usePrintFilename(attendancePrintFilename({ rows, operationalDate, shiftCode }))
   const input: StateInput = { now, graceMinutes }
-  const list = sections(rows)
+  const list = sections(rows, input)
 
   // The G-number, not the name: it is what a query about this printout is filed
   // under, it is unambiguous between two men who share a name, and it costs the
@@ -245,325 +229,143 @@ export function AttendancePrintSheet({
     </>
   )
 
-  return (
-    <div className="print-attendance hidden bg-white text-black leading-[1.35] print:block" dir={i18n.dir()}>
-      <Roster list={list} input={input} operationalDate={operationalDate} filterNote={filterNote}
-        printLink={printLink} printedAt={printedAt} operator={operator} />
-    </div>
-  )
-}
-
-function Masthead({ date, assigned, exceptions, filterNote }: {
-  date: string
-  assigned: number
-  exceptions: number
-  filterNote: React.ReactNode
-}): React.JSX.Element {
-  const { t, i18n } = useTranslation()
-  const dir = i18n.dir()
-  return (
+  const fullDate = new Intl.DateTimeFormat(i18n.language.startsWith('ar') ? 'ar-AE' : 'en-GB', {
+    dateStyle: 'full', timeZone: 'UTC', numberingSystem: 'latn',
+  }).format(new Date(operationalDate))
+  const header = (assigned: number, exceptions: number) => (
     <>
       <div className="company-mast" dir="ltr">
         <img src="/brand/protect-logo.png" alt="PROTECT" width={556} height={726} />
-        <h2 dir={dir}>{t('attendance.print.title')}</h2>
-        <dl dir={dir}>
-          <div><dt>{t('attendance.print.date')}</dt><dd><bdi dir="ltr">{date}</bdi></dd></div>
+        <div dir={i18n.dir()} className="text-center">
+          <h2>{t('attendance.print.title')}</h2>
+          <time dateTime={operationalDate}>{fullDate}</time>
+        </div>
+        <dl dir={i18n.dir()}>
           <div><dt>{t('attendance.print.assigned')}</dt><dd>{assigned}</dd></div>
           <div><dt>{t('attendance.print.exceptions')}</dt><dd>{exceptions}</dd></div>
         </dl>
       </div>
       <div aria-hidden className="company-rule" />
-      <p data-testid="attendance-print-declaration" className="my-1.5 text-[9pt] leading-snug wrap-anywhere">{filterNote}</p>
     </>
   )
-}
+  const footer = (
+    <div className="company-foot">
+      <p data-testid="attendance-print-declaration">{filterNote}</p>
+      <div className="flex flex-wrap items-baseline gap-x-4">
+        <a href={printLink}>{t('attendance.print.source')}</a>
+        <span>{t('attendance.print.printed')} <bdi dir={i18n.dir()} data-testid="attendance-print-stamp">{printedAt}</bdi></span>
+        {operator && <span>{t('attendance.print.printedBy')} <bdi dir="ltr">{operator}</bdi></span>}
+        <b className="ms-auto">{t('attendance.print.lineCount', { count: rows.length })}</b>
+      </div>
+    </div>
+  )
 
-function ShiftChip({ code, className }: { code: string; className: string }): React.JSX.Element {
-  const { t } = useTranslation()
-  return <b className={className}>{t(`attendance.shift.${code}`, code)}</b>
-}
-
-/**
- * A clock RANGE beside Arabic is reordered by the bidi algorithm — "الظهيرة
- * 13:00 – 21:00" prints as "21:00 – 13:00". Isolation with an LTR base fixes it
- * in both directions; single times are neutral and need nothing.
- */
-function Window({ from, to, className = '' }: { from: string | null | undefined; to: string | null | undefined; className?: string }): React.JSX.Element {
+  // Each shift has its own repeating table head. A detached continuation page
+  // still identifies the company and the start date of the shift.
   return (
-    <span
-      dir="ltr"
-      data-testid="attendance-print-window"
-      className={`isolate-bidi font-mono tabular-nums ${className}`}
-    >
-      {siteTime(from)} – {siteTime(to)}
-    </span>
+    <div className="print-attendance hidden bg-white text-black print:block" dir={i18n.dir()}>
+      {list.length === 0 && <>{header(0, 0)}<p className="py-4">{t('attendance.print.empty')}</p>{footer}</>}
+      {list.map(({ unit, code, entries, stats }) => {
+        const first = entries[0]!.row
+        return (
+          <table key={JSON.stringify([unit, code])} className="company-register" data-shift={code}>
+            <colgroup>
+              {columns.map(([key, width]) => <col key={key} style={{ width }} />)}
+            </colgroup>
+            <thead>
+              <tr><td colSpan={columns.length}>{header(entries.length, stats.exceptions)}</td></tr>
+              <tr>
+                <td colSpan={columns.length}>
+                  <div className="company-shift">
+                    <b data-testid="attendance-print-unit" className="isolate-bidi">{unit}</b>
+                    <span>{t(`attendance.shift.${code}`, code)}</span>
+                    <bdi dir="ltr" data-testid="attendance-print-window">
+                      {siteTime(first.scheduled_start_at)} – {siteTime(first.scheduled_end_at)}
+                    </bdi>
+                    <Stats stats={stats} />
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                {columns.map(([key]) => <th key={key} scope="col">{t(`attendance.print.${key}`)}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map(({ row, post, line }) => (
+                <RosterRow key={line} line={line} row={row} post={post} input={input} />
+              ))}
+            </tbody>
+            <tfoot><tr><td colSpan={columns.length}>{footer}</td></tr></tfoot>
+          </table>
+        )
+      })}
+    </div>
   )
 }
 
-/**
- * The unit name — "السرية الرابعة" — at the weight the register is found by.
- *
- * Three reasons this is not just `<b dir="auto">`:
- *
- *   Weight. Only 400/500/700 of Noto Sans Arabic are bundled and Lenos is the
- *   brand display face, so 800 has no real Arabic face behind it and the
- *   browser synthesizes a smeared fake. 700 is a bundled weight.
- *
- *   Family. `--font-sans` is Inter, which carries no Arabic at all, and
- *   `--font-arabic` only applies under `[dir="rtl"]` / `:lang(ar)` — which
- *   `dir="auto"` matches neither of — so this run fell through to whatever
- *   Arabic face the OS happened to have, at whatever weight it happened to
- *   offer. Naming the bundled family first makes the bold identical in both
- *   directions and on every machine, which for a printed document it must be.
- *
- *   Alignment. Unit and post names are organisation data and always Arabic,
- *   whichever language the operator reads in. `dir="auto"` would resolve them
- *   RTL and right-align every one against an otherwise left-aligned English
- *   sheet — the full-width post headers ended up stranded at the far margin.
- *   Isolation alone orders the glyphs correctly while the box still starts
- *   where the rest of the sheet starts, in both directions.
- */
-function Unit({ name, className = '' }: { name: string; className?: string }): React.JSX.Element {
-  return (
-    <b
-      data-testid="attendance-print-unit"
-      className={`isolate-bidi font-bold [font-family:'Noto_Sans_Arabic',var(--font-sans)] ${className}`}
-    >
-      {name}
-    </b>
-  )
-}
+// A4 landscape minus 10 mm at each edge. Leave the remaining width for names.
+const columns = [
+  ['colLine', '9mm'], ['colName', 'auto'], ['colId', '23mm'], ['colPost', '45mm'],
+  ['colIn', '22mm'], ['colOut', '43mm'], ['colTotal', '23mm'], ['colLate', '20mm'], ['colState', '40mm'],
+] as const
 
 function Stats({ stats }: { stats: SectionStats }): React.JSX.Element {
   const { t } = useTranslation()
-  const cells: ReadonlyArray<readonly [string, number, string]> = [
-    [t('attendance.print.due'), stats.due, ''],
-    [t('attendance.print.seen'), stats.seen, ''],
-    [t('attendance.print.late'), stats.late, TONE.late],
-    [t('attendance.print.absent'), stats.absent, TONE.absent],
-    [t('attendance.print.unpaired'), stats.unpaired, TONE.unpaired],
-    [t('attendance.print.leave'), stats.leave, TONE.leave],
+  const cells: ReadonlyArray<readonly [string, number]> = [
+    [t('attendance.print.due'), stats.due],
+    [t('attendance.print.seen'), stats.seen],
+    [t('attendance.print.late'), stats.late],
+    [t('attendance.print.absent'), stats.absent],
+    [t('attendance.print.unpaired'), stats.unpaired],
+    [t('attendance.print.leave'), stats.leave],
   ]
   return (
-    <dl className="ms-auto flex flex-wrap gap-3 text-muted-foreground">
-      {cells.map(([label, value, tone]) => (
-        <div key={label} className="flex items-baseline gap-1">
-          <dt className="text-[8pt]">{label}</dt>
-          <dd className={`font-mono text-[9pt] font-extrabold tabular-nums ${tone || 'text-black'}`}>
-            {value}
-          </dd>
+    <dl className="company-stats">
+      {cells.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
         </div>
       ))}
     </dl>
   )
 }
 
-function Roster({
-  list,
-  input,
-  operationalDate,
-  filterNote,
-  printLink,
-  printedAt,
-  operator,
-}: {
-  list: readonly Section[]
-  input: StateInput
-  operationalDate: string
-  filterNote: React.ReactNode
-  printLink: string
-  printedAt: string
-  operator: string | null
-}): React.JSX.Element {
-  const { t } = useTranslation()
-  const all = list.flatMap((section) => [...section.posts.values()].flat())
-  const exceptions = all.filter((row) => needsDecision(rowState(row, input))).length
-
-  // Flattened once, up front, so a line number is a pure function of its
-  // position rather than a counter mutated from inside a render callback.
-  const groups = list.map((section) => ({
-    section,
-    entries: orderedPosts(section.posts, input).flatMap(([post, postRows]) =>
-      orderByAttention(postRows, input).map((row) => ({ post, row })),
-    ),
-  }))
-  const firstLine: number[] = []
-  let counted = 0
-  for (const group of groups) {
-    firstLine.push(counted)
-    counted += group.entries.length
-  }
-
-  // Column widths belong on <col>, not on <th>: `table-layout: fixed` reads its
-  // widths from the first row, and that row is the masthead's single colspan
-  // cell — widths declared on the header cells are silently ignored and every
-  // column collapses to an equal share, truncating names to a dozen characters.
-  //
-  const columns: ReadonlyArray<readonly [string, string, string]> = [
-    ['w-[7mm]', 'colLine', 'text-center font-mono text-[7.4pt] text-muted-foreground'],
-    ['', 'colName', ''],
-    ['w-[16mm]', 'colId', 'font-mono font-semibold tabular-nums'],
-    ['w-[24mm]', 'colUnit', ''],
-    ['w-[47mm]', 'colPost', ''],
-    ['w-[22mm]', 'colShift', ''],
-    ['w-[14mm]', 'colIn', 'text-center font-mono tabular-nums'],
-    ['w-[31mm]', 'colOut', 'text-center'],
-    ['w-[17mm]', 'colTotal', 'text-center'],
-    ['w-[12mm]', 'colLate', 'text-center font-mono tabular-nums'],
-    ['w-[31mm]', 'colState', ''],
-  ]
-
-  return (
-    <table className="w-full table-fixed border-collapse">
-      <colgroup>
-        {columns.map(([width], index) => (
-          <col key={index} className={width} />
-        ))}
-      </colgroup>
-      <thead>
-        <tr>
-          <td colSpan={columns.length} className="pb-1">
-            <Masthead
-              date={operationalDate}
-              assigned={all.length}
-              exceptions={exceptions}
-              filterNote={filterNote}
-            />
-          </td>
-        </tr>
-        <tr>
-          {columns.map(([, key, style]) => (
-            <th
-              key={key}
-              scope="col"
-              className={style.includes('text-center') ? 'company-column text-center' : 'company-column text-start'}
-            >
-              {t(`attendance.print.${key}`)}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {groups.map(({ section, entries }, groupIndex) => {
-          const rows = [...section.posts.values()].flat()
-          const first = rows[0]
-          return [
-            <tr key={`band-${section.shiftCode}-${section.unit}`} className="company-shift break-inside-avoid" data-shift={section.shiftCode}>
-              <td
-                colSpan={columns.length}
-                className="border-b border-primary pb-px pt-1.5 align-bottom"
-              >
-                <span className="flex items-center gap-2">
-                  <ShiftChip code={section.shiftCode} className="text-[9.5pt]" />
-                  <Window
-                    from={first?.scheduled_start_at}
-                    to={first?.scheduled_end_at}
-                    className="text-[8.6pt] font-bold"
-                  />
-                  <Unit name={section.unit} className="text-[9.5pt]" />
-                  <Stats stats={sectionStats(rows, input)} />
-                </span>
-              </td>
-            </tr>,
-            ...entries.map(({ post, row }, index) => (
-              <RosterRow
-                key={`${row.case_id}-${row.employee_id}-${index}`}
-                line={(firstLine[groupIndex] ?? 0) + index + 1}
-                row={row}
-                unit={section.unit}
-                post={post}
-                input={input}
-                columns={columns}
-              />
-            )),
-          ]
-        })}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td colSpan={columns.length}>
-            <Foot
-              printLink={printLink}
-              printedAt={printedAt}
-              operator={operator}
-              tail={t('attendance.print.lineCount', { count: all.length })}
-            />
-          </td>
-        </tr>
-      </tfoot>
-    </table>
-  )
-}
-
-function RosterRow({
-  line,
-  row,
-  unit,
-  post,
-  input,
-  columns,
-}: {
+function RosterRow({ line, row, post, input }: {
   line: number
   row: AttendanceRow
-  unit: string
   post: string
   input: StateInput
-  columns: ReadonlyArray<readonly [string, string, string]>
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const state = rowState(row, input)
   const name = pickEmployeeName({ name_en: row.name_en, name_ar: row.name_ar ?? null }, i18n.language)
-  const past = minutesPastGrace(row, input)
-  const cell = (index: number): string =>
-    `wrap-anywhere border-b border-border px-1 py-0.5 text-[9pt] ${columns[index]?.[2] ?? ''}`
+  const past = state === 'late' ? minutesPastGrace(row, input) : 0
+  const early = outAt(row) ? row.early_exit_minutes ?? 0 : 0
+  const leave = state === 'leave' && row.leave_label && !row.corrected && !row.holiday_name
+    ? leaveSubtypeLabel(t, row.leave_label) : null
+  const status = leave ?? attendanceStatusLabel(t, state, {
+    leaveLabel: row.leave_label, reasonCode: row.reason_code, corrected: row.corrected,
+    holiday: holidayLabel(t, i18n.language, row.holiday_name),
+  })
   return (
-    // break-inside-avoid: a printed line split across two sheets is a line that
-    // belongs to neither.
-    <tr data-testid="attendance-print-person" className="break-inside-avoid">
-      <td className={cell(0)}>{line}</td>
-      <td className={`${cell(1)} font-semibold`} dir="auto">
-        {name}
+    <tr data-testid="attendance-print-person" data-state={state}>
+      <td>{line}</td>
+      <td><bdi dir="auto">{name}</bdi></td>
+      <td><bdi dir="ltr">{row.employee_id}</bdi></td>
+      <td className="isolate-bidi">{post}</td>
+      <td><bdi dir="ltr">{siteTime(inAt(row))}</bdi></td>
+      <td className={early > 0 ? 'early' : undefined}>
+        <AttendanceOutTime row={row} dated />
+        {early > 0 && <small className="block">{t('attendance.hours.early', { minutes: early })}</small>}
       </td>
-      <td className={cell(2)}><bdi dir="ltr">{row.employee_id}</bdi></td>
-      {/* Organisation data, always Arabic: isolated so the glyphs order right,
-          but not `dir="auto"`, which would right-align these two columns alone
-          against an otherwise left-aligned English sheet. */}
-      <td className={`${cell(3)} isolate-bidi`}>{unit}</td>
-      <td className={`${cell(4)} isolate-bidi`}>{post}</td>
-      <td className={cell(5)}>
-        <ShiftChip code={row.shift_code ?? '—'} className="text-[8.4pt]" />
-      </td>
-      <td className={cell(6)}><bdi dir="ltr">{siteTime(inAt(row))}</bdi></td>
-      <td className={cell(7)}><PrintedOut row={row} /></td>
-      <td className={cell(8)}><PrintedTotal row={row} now={input.now} /></td>
-      {/* Minutes PAST THE GRACE, which is what "late" means here: the raw offset
-          from the start would bill someone 44 minutes the policy counts as 14. */}
-      <td className={`${cell(9)} ${past > 0 ? `font-bold ${TONE.late}` : ''}`}>
-        <bdi dir="ltr">{past > 0 ? `+${past}` : '—'}</bdi>
-      </td>
-      <td className={`${cell(10)} ${TONE[state]} ${needsDecision(state) ? 'font-bold' : ''}`}>
-        {attendanceStatusLabel(t, state, {
-          leaveLabel: row.leave_label, reasonCode: row.reason_code, corrected: row.corrected, holiday: holidayLabel(t, i18n.language, row.holiday_name),
-        })}
+      <td><PrintedTotal row={row} now={input.now} /></td>
+      <td>{past > 0 && <bdi dir="ltr">+{past}</bdi>}</td>
+      <td>
+        {status}
         {state === 'late' && isUnpaired(row, input) && ` · ${t('attendance.print.unpaired')}`}
       </td>
     </tr>
-  )
-}
-
-function PrintedOut({ row }: { row: AttendanceRow }): React.JSX.Element {
-  const { t } = useTranslation()
-  const departure = outAt(row)
-  const early = row.early_exit_minutes ?? 0
-  return (
-    <>
-      <AttendanceOutTime row={row} />
-      {departure && early > 0 && (
-        <span className="block text-[8pt] leading-tight text-warning">
-          {t('attendance.hours.early', { minutes: early })}
-        </span>
-      )}
-    </>
   )
 }
 
@@ -571,65 +373,9 @@ function PrintedTotal({ row, now }: { row: AttendanceRow; now: Date }): React.JS
   const { t } = useTranslation()
   const { minutes, live } = workedTime(row, now)
   return (
-    <span className="whitespace-nowrap">
-      <bdi dir="ltr" className="font-mono font-semibold tabular-nums">{durationText(minutes)}</bdi>
+    <span className="tabular-nums">
+      <bdi dir="ltr" className="font-bold">{durationText(minutes)}</bdi>
       {live && <span className="text-[8pt] text-muted-foreground">{' '}{t('attendance.hours.live')}</span>}
     </span>
   )
-}
-
-/** Layout `shift`: one whole sheet for one shift. */
-function Foot({
-  printLink,
-  printedAt,
-  operator,
-  tail,
-}: {
-  printLink: string
-  printedAt: string
-  operator: string | null
-  tail: string
-}): React.JSX.Element {
-  const { t, i18n } = useTranslation()
-  return (
-    <div className="mt-auto border-t border-black pt-1">
-      <div className="flex flex-wrap gap-2.5 text-[8pt]">
-        {LEGEND_ORDER.map((state) => (
-          <span key={state} className={TONE[state]}>
-            <i aria-hidden className="not-italic">
-              ●
-            </i>{' '}
-            {t(`attendance.state.${state}`)}
-          </span>
-        ))}
-      </div>
-      <div className="mt-0.5 flex flex-wrap items-baseline gap-2.5 text-[8pt] text-muted-foreground">
-        <span>
-          <Label>{t('attendance.print.source')}</Label>{' '}
-          <span dir="ltr" className="isolate-bidi break-all font-mono">
-            {printLink}
-          </span>
-        </span>
-        <span>
-          <Label>{t('attendance.print.printed')}</Label>{' '}
-          <span dir={i18n.dir()} className="isolate-bidi tabular-nums" data-testid="attendance-print-stamp">
-            {printedAt}
-          </span>
-        </span>
-        {operator && (
-          <span>
-            <Label>{t('attendance.print.printedBy')}</Label>{' '}
-            <span dir="ltr" className="isolate-bidi font-mono">
-              {operator}
-            </span>
-          </span>
-        )}
-        <span className="ms-auto font-mono font-bold tabular-nums">{tail}</span>
-      </div>
-    </div>
-  )
-}
-
-function Label({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return <span className="text-[8pt] font-semibold">{children}</span>
 }

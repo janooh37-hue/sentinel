@@ -2067,46 +2067,115 @@ input[type="password"],
   .print-attendance thead {
     display: table-header-group;
   }
-  .print-attendance .company-mast {
+  .print-attendance {
+    --rule: #bac7d2;
+    --late-fill: #ffe2a6;
+    --missing-fill: #fbe0da;
+    --night-fill: #e5dff9;
+    --excused: #075e49;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.22;
+    print-color-adjust: exact;
+  }
+  .company-register {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    color: var(--primary);
+    --shift-fill: #e7edf1;
+    --shift-ink: var(--primary);
+  }
+  .company-register + .company-register { break-before: page; }
+  .company-register[data-shift='morning'] { --shift-fill: #c5e1fa; }
+  .company-register[data-shift='noon'] { --shift-fill: #d0efe0; --shift-ink: #094f42; }
+  .company-register[data-shift='night'] { --shift-fill: var(--night-fill); --shift-ink: #342a61; }
+  .company-register[data-shift='office_day'] { --shift-fill: #f9e7c7; --shift-ink: #653907; }
+  .company-register .company-mast {
     display: grid;
     grid-template-columns: 1fr 2fr 1fr;
     align-items: center;
-    color: var(--primary);
-    /* Keep the first logo scanline out of the previous table fragment. */
-    padding-block: 0.6mm 1.5mm;
-  }
-  .print-attendance .company-rule {
-    border-top: .3mm solid #b92027;
-    direction: ltr;
-  }
-  .print-attendance .company-rule::before {
-    content: '';
-    display: block;
-    width: 35%;
-    border-top: 1.5mm solid #b92027;
+    padding-block: .6mm .7mm;
   }
   .company-mast img { width: auto; height: 26.5mm; }
-  .company-mast h2 { text-align: center; font-size: 16pt; font-weight: 700; }
-  .company-mast dl { justify-self: end; align-self: end; font-size: 9pt; }
-  .company-mast dl div { display: flex; justify-content: space-between; gap: 6mm; }
-  .company-mast dd { font-weight: 700; font-variant-numeric: tabular-nums; }
-  #root .print-attendance .company-column {
-    background: var(--primary) !important;
-    color: white;
-    font-size: 9pt;
-    padding: 1.2mm 1mm;
-    print-color-adjust: exact;
-  }
-  .company-shift { break-after: avoid; --shift-fill: #e5ebf2; }
-  .company-shift[data-shift='morning'] { --shift-fill: #c9e3fa; }
-  .company-shift[data-shift='noon'] { --shift-fill: #ffe3b2; }
-  .company-shift[data-shift='night'] { --shift-fill: #e0dcf8; }
-  #root .print-attendance .company-shift td {
+  .company-mast h2 { font-size: 19pt; font-weight: 700; line-height: 1.4; }
+  .company-mast time { font-size: 13pt; font-weight: 500; }
+  .company-mast dl { display: flex; justify-self: end; align-self: end; padding-bottom: 1.5mm; }
+  .company-mast dl div { padding-inline: 3mm; display: grid; justify-items: center; }
+  .company-mast dl div + div { border-inline-start: .3mm solid var(--rule); padding-inline-end: 0; }
+  .company-mast dt { font-size: 10pt; font-weight: 500; }
+  .company-mast dd { font-size: 19pt; font-weight: 700; grid-row: 1; }
+  .company-mast dl div:last-child dd { color: var(--destructive-text); }
+  .company-rule { border-top: .3mm solid #b92027; direction: ltr; }
+  .company-rule::before { content: ''; display: block; width: 35%; border-top: 1.5mm solid #b92027; }
+  /* Chromium stops repeating a thead taller than 25% of the printable area.
+     Keep the shift and counts on one line (47.5 mm total header budget). */
+  #root .company-register .company-shift {
+    margin-top: .6mm;
+    padding: .9mm 2mm;
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+    font-weight: 700;
+    font-size: 12pt;
     background: var(--shift-fill) !important;
-    padding: 1mm;
-    color: var(--primary);
-    print-color-adjust: exact;
+    color: var(--shift-ink);
+    border-inline-start: 1.5mm solid currentColor;
   }
+  .company-shift b { font: 700 13pt/1.25 'Noto Sans Arabic', var(--font-sans); overflow-wrap: anywhere; }
+  .company-shift span { border-inline-start: .3mm solid currentColor; padding-inline-start: 4mm; }
+  .company-shift bdi { white-space: nowrap; }
+  .company-stats { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 4mm; }
+  .company-stats div { display: flex; align-items: baseline; gap: 1.5mm; }
+  .company-stats dt { font-size: 9pt; font-weight: 500; }
+  .company-stats dd { font-size: 11pt; font-weight: 700; }
+  #root .company-register th {
+    color: white;
+    background: var(--primary) !important;
+    padding: .8mm 1mm;
+    font-size: 10pt;
+    text-align: center;
+    border-inline-start: .2mm solid #64788b;
+  }
+  .company-register tbody tr { break-inside: avoid; }
+  .company-register tbody td {
+    padding: .55mm 1mm;
+    height: 6.1mm;
+    text-align: center;
+    font-size: 10.5pt;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    border-bottom: .2mm solid #d2dae1;
+  }
+  .company-register tbody tr:nth-child(5n) td { border-bottom: .36mm solid #90a4b4; }
+  .company-register :is(th, tbody td):is(:nth-child(2), :nth-child(4)) { text-align: start !important; }
+  .company-register tbody td:first-child { color: var(--text-muted); font-size: 9pt; }
+  .company-register tbody td:nth-child(2) { font-size: 11pt; font-weight: 700; }
+  .company-register tbody td:nth-child(3) { font-weight: 700; }
+  .company-register tbody td:nth-child(4) { font-size: 9.5pt; }
+  .company-register tbody td:is(:nth-child(5), :nth-child(7), :last-child) { border-inline-start: .25mm solid var(--rule); }
+  .company-register tbody td:is(:nth-child(5), :nth-child(6), :nth-child(7)) { font-size: 11pt; font-weight: 700; }
+  .company-register bdi { font-family: inherit; font-variant-numeric: tabular-nums; }
+  .company-register small { font-size: 9pt; font-weight: 500; }
+  .company-register .checkout-date { margin-inline-start: 2mm; white-space: nowrap; word-spacing: .6mm; }
+  #root .company-register td:has(.checkout-date) { background: #f1eefc !important; color: #362a63; }
+  #root .company-register tr[data-state='late'] td:nth-last-child(-n+2),
+  #root .company-register td.early {
+    background: var(--late-fill) !important;
+    color: #743605;
+    font-weight: 700;
+  }
+  #root .company-register tr:is([data-state='absent'], [data-state='unpaired']) td:last-child,
+  #root .company-register tr[data-state='unpaired'] td:nth-child(6) {
+    background: var(--missing-fill) !important;
+    color: #921e19;
+    font-weight: 700;
+  }
+  .company-register tr:is([data-state='leave'], [data-state='national_service']) td:last-child {
+    color: var(--excused);
+    font-weight: 700;
+  }
+  .company-foot { padding-top: 1mm; border-top: .3mm solid var(--primary); font-size: 8.5pt; color: var(--text-muted); }
+  .company-foot p { color: var(--primary); font-size: 9pt; margin-bottom: .65mm; overflow-wrap: anywhere; }
   .print-attendance tfoot {
     display: table-footer-group;
   }
