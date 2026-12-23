@@ -97,7 +97,8 @@ export function useTrainingMutation<Input, Result>(mutationFn: (input: Input) =>
   const qc = useQueryClient()
   return useMutation({
     mutationFn,
-    onSuccess: () => invalidateTraining(qc),
+    // Also after a failure: the save may have reached the server, or the course may be gone.
+    onSettled: () => invalidateTraining(qc),
   })
 }
 

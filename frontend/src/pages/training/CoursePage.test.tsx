@@ -72,6 +72,15 @@ describe('CoursePage', () => {
     await waitFor(() => expect(failed).toHaveBeenCalledTimes(1))
   })
 
+  it('reads the course again after a save fails', async () => {
+    vi.spyOn(trainingApi, 'updateEnrolment').mockRejectedValue(new Error('connection lost'))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ ...course, enrolments: [{ ...person, passed: true }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    show(['training.view', 'training.manage'])
+    await userEvent.click(screen.getByRole('button', { name: /Hamad Saif/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as passed' }))
+    expect(await screen.findByText('Passed')).toBeVisible()
+  })
+
   it('hides cached people once access is refused', async () => {
     show(['training.view'])
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ error: { code: 'FORBIDDEN', message: 'no' } }), { status: 403 }))

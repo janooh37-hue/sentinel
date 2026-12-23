@@ -19,8 +19,8 @@ import { normalizeDigits } from '@/lib/utils'
 import { CourseDialog } from './CourseDialog'
 import { courseState, useCourseDates } from './trainingFormat'
 
-/** أحمد finds احمد, and ٩٠٠١ finds 9001. Digits first: normalize drops the Arabic ones. */
-const searchText = (text: string): string => normalize(normalizeDigits(text))
+/** أحمد finds احمد, مصطفى finds مصطفي, and ٩٠٠١ finds 9001. Digits first: normalize drops the Arabic ones. */
+const searchText = (text: string): string => normalize(normalizeDigits(text)).replaceAll('ى', 'ي')
 
 function CourseRow({ item }: { item: TrainingListItem }): React.JSX.Element {
   const { t, i18n } = useTranslation()

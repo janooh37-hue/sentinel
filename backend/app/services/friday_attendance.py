@@ -22,6 +22,7 @@ from app.db.workforce_models import (
     WorkShiftOverride,
 )
 from app.schemas.employee import WORKING_STATUSES
+from app.services import training_absence
 from app.services import workforce_cover_schedule as cover_schedule
 from app.services import workforce_schedule_service as schedules
 from app.services.attendance_correction_service import active_corrections
@@ -211,6 +212,10 @@ def sync_friday(
                     employee_id=case.employee_id,
                 )
             case.cover_suppressed = True
+        # A hidden duty is no longer evidence, so a course day it called absent
+        # is settled again. Restoring the duty evaluates it afresh.
+        for employee_id in {case.employee_id for case in cases}:
+            training_absence.settle_days(db, employee_id, day, day)
     hidden: dict[str, AttendanceCase] = {}
     if replacements:
         other_override = db.scalar(

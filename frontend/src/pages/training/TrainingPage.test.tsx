@@ -14,7 +14,7 @@ const shared: TrainingListItem = {
   course_id: 4, leave_id: null, kind: 'general', name: 'First aid', start_date: '2026-01-03', end_date: '2026-01-05', waiting_count: 0,
   employees: [
     { employee_id: 'G100', name_en: 'Hamad Saif', name_ar: 'حمد سيف' },
-    { employee_id: 'G9001', name_en: 'Ahmed Ali', name_ar: 'أحمد علي' },
+    { employee_id: 'G9001', name_en: 'Ahmed Ali', name_ar: 'أحمد مصطفى' },
   ],
 }
 
@@ -35,7 +35,7 @@ function show(path = '/training') {
 afterEach(() => vi.restoreAllMocks())
 
 describe('TrainingPage', () => {
-  it.each(['Ahmed', 'احمد', '٩٠٠١', 'first'])('finds a shared course by %s', async (text) => {
+  it.each(['Ahmed', 'احمد', 'مصطفي', '٩٠٠١', 'first'])('finds a shared course by %s', async (text) => {
     show()
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } })
     await waitFor(() => expect(screen.getByRole('link', { name: /First aid/ })).toBeVisible())
