@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import NotFoundError, ValidationFailedError
 from app.core.leave_lifecycle import TRAINING_LEAVE_TYPES, canonical_status, english_part
 from app.core.timesheet_codes import UNKNOWN_LEAVE, in_roster, is_void
-from app.db.models import Absence, Employee, Leave
+from app.db.models import Absence, Employee, Leave, TrainingEnrolment, TrainingMissedDay
 
 #: English leave types whose record explains an absence and therefore removes it.
 SUPERSEDING_LEAVE_TYPES: Final[frozenset[str]] = frozenset(
@@ -113,6 +113,26 @@ def _days_on_leave(db: Session, employee_id: str, start: date, end: date) -> set
     return covered
 
 
+def recorded_by_person(db: Session, employee_id: str, days: Collection[date]) -> None:
+    """These days' absences are now somebody's own record.
+
+    A missed course day must not withdraw them later, even where it had added
+    an absence that was deleted first. Redrawing an existing row changes nothing.
+    """
+    if not days:
+        return
+    for missed in db.scalars(
+        select(TrainingMissedDay)
+        .join(TrainingEnrolment, TrainingEnrolment.id == TrainingMissedDay.enrolment_id)
+        .where(
+            TrainingEnrolment.employee_id == employee_id,
+            TrainingMissedDay.day.in_(days),
+            TrainingMissedDay.absence_added.is_(True),
+        )
+    ):
+        missed.absence_added = False
+
+
 def list_for_employee(db: Session, employee_id: str) -> list[Absence]:
     """Every absence on the record, newest day first."""
 
@@ -186,6 +206,7 @@ def add_range(
             db.add(row)
             created.append(row)
         day += timedelta(days=1)
+    recorded_by_person(db, employee_id, {row.date for row in created} - set(recorded))
     db.commit() if commit else db.flush()
     return AddRangeResult(created, skipped_off_roster, skipped_on_leave)
 
@@ -365,6 +386,7 @@ __all__ = [
     "list_episodes",
     "list_for_employee",
     "list_register",
+    "recorded_by_person",
     "replace_episode",
     "supersedes_absence",
 ]

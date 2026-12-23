@@ -73,6 +73,7 @@ from app.db.models import (
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import EMPLOYEE_STATUS_LOANED, WORKING_STATUSES
 from app.schemas.timesheet import TimesheetRosterAssignmentWrite
+from app.services import absence_service
 from app.services.employee_status_history import KIND_APPLIED, KIND_CHANGED, KIND_IMPORTED
 
 #: The manual red block: a day the operator declares outside the billing window.
@@ -1890,6 +1891,8 @@ def set_cell(
 
     if code == CODE_ABSENT:
         db.add(Absence(employee_id=employee_id, date=cell_date, note=note, created_by=user_id))
+        if absence is None:
+            absence_service.recorded_by_person(db, employee_id, [cell_date])
     elif code is not None and derived != code:
         # An override equal to the derived value is a silent pin that stops the
         # cell tracking records; skip it because this is what Undo last change

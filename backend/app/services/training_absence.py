@@ -16,7 +16,9 @@ from app.services import absence_service
 
 
 def withdraw(db: Session, missed: TrainingMissedDay, employee_id: str) -> None:
-    """Remove the absence this mark added. One recorded by a person stays."""
+    """Remove the absence this mark added. One recorded by a person stays:
+    ``absence_service.recorded_by_person`` clears the mark's claim to it.
+    """
     if not missed.absence_added:
         return
     absence = db.scalar(

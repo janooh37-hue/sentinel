@@ -274,6 +274,26 @@ def test_an_edited_absence_still_goes_when_the_person_turns_out_present(db_sessi
     assert _absent_days(db_session, away.id) == []
 
 
+@pytest.mark.parametrize("through", ["register", "time sheet"])
+def test_an_absence_a_person_records_again_is_theirs(db_session, day, through):
+    _sync_catches_up(db_session)
+    away = day.employees[0]
+    course = _course(db_session, day.admin, [away.id])
+    training_service.set_missed_days(db_session, day.admin, course.enrolments[0].id, [MIDDLE])
+    _drain(db_session)
+    assert _absent_days(db_session, away.id) == [MIDDLE]
+    if through == "register":
+        absence_service.delete_range(db_session, away.id, MIDDLE, MIDDLE)
+        absence_service.add_range(db_session, away.id, start=MIDDLE, end=MIDDLE, note="Called")
+    else:
+        for code in ("P", "AB"):
+            timesheet_service.set_cell(
+                db_session, 2026, 8, away.id, MIDDLE.day, code, user_id=day.admin.id
+            )
+    training_service.delete(db_session, day.admin, course.id)
+    assert _absent_days(db_session, away.id) == [MIDDLE]
+
+
 def test_a_leave_permit_excuses_a_missed_day(db_session, day):
     _sync_catches_up(db_session)
     away = day.employees[0]

@@ -39,7 +39,7 @@ export function ReturningWidget({ tier, rows }: WidgetProps): React.JSX.Element 
           <Link to={to} className={`${PEOPLE_LINK} ${PEOPLE_BIG}`}>{all.length}</Link>
           <p className="pt-1 text-[0.8125em] text-muted-foreground">{t('dashboard.widgets.upcoming_leave.tomorrowCount', { count: tomorrow.length })}</p>
           {tier === 'summary' && tomorrow.slice(0, 2).map((item) => (
-            <LeaveItemLink key={item.leave_id} item={item} className={`${PEOPLE_LINK} py-1 text-sm`}>
+            <LeaveItemLink key={item.leave_id} item={item} className="py-1 text-sm">
               <bdi>{summaryEmployeeName(item, i18n.language)}</bdi>
             </LeaveItemLink>
           ))}
