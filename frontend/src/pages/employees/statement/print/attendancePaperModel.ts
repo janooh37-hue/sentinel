@@ -121,6 +121,8 @@ function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boo
   const outDate = end === null ? null : siteDate.format(new Date(end))
   const unpaired = !hidden && isUnpaired(day, { now })
   const missingOut = !hidden && !last && day.missing_checkout
+  // From the effective times: a correction or two exit scans leave no arrival at any punch count.
+  const missingIn = !hidden && !!last && !first
   return {
     date: day.operational_date,
     shiftCode: day.shift_code ?? null,
@@ -132,7 +134,7 @@ function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boo
     grace: graceFor(day),
     window: day.scheduled_start_at && day.scheduled_end_at
       ? `${siteTime(day.scheduled_start_at)} – ${siteTime(day.scheduled_end_at)}` : null,
-    missing: missingOut ? 'out' : !unpaired ? null : first && !last ? 'out' : last && !first ? 'in' : 'unknown',
+    missing: missingOut ? 'out' : missingIn ? 'in' : !unpaired ? null : first ? 'out' : 'unknown',
     outDate,
     sickNight: canViewLeaveFacts && day.sick_night_covered != null
       ? day.sick_night_covered ? 'covered' : 'check' : null,

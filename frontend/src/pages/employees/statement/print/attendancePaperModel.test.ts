@@ -84,6 +84,17 @@ describe('National Service on attendance paper', () => {
     expect(attendanceStats(days).completed).toBe(1)
   })
 
+  it.each([
+    ['a correction that clears the arrival', { presence_state: 'completed', corrected: true }],
+    ['two exit scans', { presence_state: 'unknown', reason_code: 'PUNCH_SEQUENCE_INVALID' }],
+  ] as const)('reports a missing arrival after %s', (_, verdict) => {
+    const days = paperDays([day({
+      ...verdict, leave_kind: null, punch_count: 2, first_in_at: null, final_out_at: '2026-11-17T16:02:00+04:00',
+    })], '2026-11-17', '2026-11-17', NOW, true)
+    expect(exceptionCases(days)).toMatchObject([{ missing: 'in' }])
+    expect(attendanceStats(days).missing).toEqual({ in: 1, out: 0, unknown: 0 })
+  })
+
   it('withholds National Service just like other leave without exposing it as a rest day', () => {
     const days = paperDays([day()], '2026-11-17', '2026-11-17', NOW, false)
     expect(days[0].state).toBe('withheld')
