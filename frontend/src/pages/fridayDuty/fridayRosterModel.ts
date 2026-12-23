@@ -125,9 +125,10 @@ export function duplicateRoster(source: FridayWeek, target: FridayWeek, withOver
     edits.push(withOverrides
       ? {
           employee_id: row.employee_id,
-          working: canSetWorking(row) ? edit.working ?? row.edit.working : row.edit.working,
+          // Recorded extra duty keeps a reason without an explicit choice.
+          working: canSetWorking(row) ? edit.working ?? (edit.reason ? true : row.edit.working) : row.edit.working,
           // Copying a penalty as cover would grant rest nobody approved.
-          reason: canSetWorking(row) && edit.working ? edit.reason : row.edit.reason,
+          reason: canSetWorking(row) && edit.reason ? edit.reason : row.edit.reason,
           post: edit.post ?? row.edit.post,
           branch: edit.branch ?? row.edit.branch,
         }

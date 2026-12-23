@@ -165,6 +165,8 @@ def sync_friday(
     starts, ends = friday_window(day)
     correlation = f"{schedules.FRIDAY_ROSTER_CORRELATION_PREFIX}{day.isoformat()}"
     desired = {row.employee_id: row for row in rows if row.status == "work"}
+    # Leave excuses a recorded duty; only a manager takes someone off it.
+    excused = {row.employee_id for row in rows if recording and row.status in ("annual", "leave")}
     schedules.acquire_schedule_write_lock(db)
     previous = {
         row.employee_id: row
@@ -178,7 +180,7 @@ def sync_friday(
     superseded = {
         employee_id: row
         for employee_id, row in previous.items()
-        if employee_id not in desired
+        if (employee_id not in desired and employee_id not in excused)
         # A post changed since then must not rewrite where a past duty was worked.
         or (not recording and (row.department, row.duty_post) != _location(desired[employee_id]))
     }

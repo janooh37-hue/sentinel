@@ -339,6 +339,9 @@ class _Rotation:
                 # Copies issued before reasons existed only say that it was cover.
                 if old.cover and edit.reason is None:
                     edit.reason = "cover"
+                if recording and draft and _expired(draft):
+                    # A plan nobody issued says nothing about what happened.
+                    edit.working = edit.reason = None
             changes = self.changes.get(eid, [])
             assigned = _group_on(changes, day, member.group_code if member else None)
             reading = readings.get(eid)
@@ -348,6 +351,12 @@ class _Rotation:
             )
             due = assigned == group
             branch = member.branch if member else None
+            department, duty_post = emp.department or "", emp.duty_post or ""
+            if eid in confirmed:
+                # A later transfer must not move a duty already recorded.
+                department = confirmed[eid].snapshot["department"]
+                duty_post = confirmed[eid].snapshot["duty_post"]
+                branch = confirmed[eid].snapshot["group_branch"]
             leave = self.leave.get((day, eid))
             resting = day in self.rest[eid]
             conflict = (day, eid) in self.conflicts
@@ -374,12 +383,12 @@ class _Rotation:
                 name_en=emp.name_en,
                 position_ar=emp.position_ar or emp.position or "",
                 position_en=emp.position or "",
-                department=emp.department or "",
-                duty_post=emp.duty_post or "",
+                department=department,
+                duty_post=duty_post,
                 group=assigned,
                 group_branch=branch,
-                branch=branch or emp.department or _OFFICE,
-                post=emp.duty_post or "",
+                branch=branch or department or _OFFICE,
+                post=duty_post,
                 status=status,
                 cover=False,
                 changes=[],

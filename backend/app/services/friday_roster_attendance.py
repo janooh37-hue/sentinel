@@ -157,6 +157,12 @@ def _from_scans(
             == "out"
         ):
             first, last = None, times[0]
+        if result[person.employee_id].state == "leave":
+            # Coming in on leave is never late, as in the register.
+            result[person.employee_id] = FridayAttendance(
+                state="present", first_in=_site_time(first), final_out=_site_time(last)
+            )
+            continue
         result[person.employee_id] = FridayAttendance(
             state="present",
             first_in=_site_time(first),

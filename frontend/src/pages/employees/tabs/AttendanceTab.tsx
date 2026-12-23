@@ -103,12 +103,15 @@ function fridayOutcome({ status, attendance }: FridayDuty): DayOutcome | null {
   if (status === 'off' || status === 'rest') return 'off'
   if (status !== 'work') return null
   if (attendance?.state === 'missing') return 'absent'
+  if (attendance?.state === 'leave') return 'leave'
   if (attendance?.state !== 'present') return 'pending'
-  return attendance.late_minutes || attendance.early_exit_minutes ? 'late' : 'verified'
+  // As on other days, an early exit changes the label and not the colour.
+  return attendance.late_minutes ? 'late' : 'verified'
 }
 
 function fridayLabel(t: TFunction, { status, attendance }: FridayDuty): string {
   if (status === 'work' && attendance?.state === 'missing') return t('attendance.state.absent')
+  if (status === 'work' && attendance?.state === 'leave') return t('attendance.state.leave')
   if (status !== 'work' || attendance?.state !== 'present') return t(`fridayContext.status.${status}`)
   if (attendance.late_minutes) return t('attendance.state.late')
   return t(attendance.early_exit_minutes ? 'attendance.review.reasons.early_exit' : 'attendance.state.verified')
@@ -855,7 +858,7 @@ function AttendanceTabContent({
         )}
       </section>
 
-      {selectedPapers && <LeaveDayPapers key={selectedPapers.join()} leaveIds={selectedPapers} />}
+      {selectedPapers && <LeaveDayPapers key={`${selected}:${selectedPapers.join()}`} leaveIds={selectedPapers} />}
       {selectedDays?.map((day) => (
         <DayTimeline
           key={day.case_id ?? `${day.operational_date}-${day.shift_code}`}
@@ -875,7 +878,7 @@ function AttendanceTabContent({
         <DeviceDay
           day={selectedSighting}
           exit={selectedExit}
-          unrostered={!selectedDays && !selectedExit && !selectedLeaves && !selectedFriday && query.isSuccess && selected !== checkingBoundary}
+          unrostered={!selectedDays && !selectedExit && !selectedLeaves && !(selectedFriday && fridayOutcome(selectedFriday)) && query.isSuccess && selected !== checkingBoundary}
         />
       )}
       {unattributed !== null && (

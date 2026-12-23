@@ -33,7 +33,9 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
   const rowOpener = useRef<HTMLElement>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<RosterFilter>(counts.work ? 'work' : 'all')
-  const [reorder, setReorder] = useState(false)
+  const [reordering, setReorder] = useState(false)
+  // Issuing makes the table read-only, which also ends reordering.
+  const reorder = editable && reordering
   const [openRow, setOpenRow] = useState<{ id: string; adding: boolean } | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const groups = useMemo(() => {

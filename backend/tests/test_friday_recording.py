@@ -649,3 +649,57 @@ def test_a_corrected_arrival_within_grace_is_not_late(db_session, admin_user, pe
     db_session.commit()
     reading = _row(service.week(db_session, DAY), OWN).attendance
     assert (reading.first_in, reading.late_minutes) == ("07:05", 0)
+
+
+def test_a_correction_keeps_where_a_transferred_person_worked(db_session, admin_user, people):
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    own = db_session.get(m.Employee, OWN)
+    own.duty_unit, own.department, own.duty_post = "Unit X", "Dept X", "Post X"
+    db_session.commit()
+    revision = service.week(db_session, DAY, revise=True)
+    _row(revision, ABSENT).edit.working = False
+    row = _row(_save(db_session, admin_user, revision), OWN)
+    assert (row.department, row.duty_post, row.post) == (
+        "Sample branch",
+        "Sample post",
+        "Sample post",
+    )
+
+
+def test_a_correction_keeps_the_excused_case_of_someone_on_later_leave(
+    db_session, admin_user, people
+):
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    leave = m.Leave(employee_id=OWN, leave_type="Sick Leave", start_date=DAY, end_date=DAY)
+    db_session.add(leave)
+    db_session.commit()
+    revision = service.week(db_session, DAY, revise=True)
+    assert _row(revision, OWN).status == "leave"
+    edit = _row(revision, OTHER).edit
+    edit.working, edit.reason = True, "penalty"
+    _save(db_session, admin_user, revision)
+    assert _visible_cases(db_session, DAY) == {OWN, ABSENT, OTHER}
+
+
+def test_an_unissued_plan_does_not_outrank_the_scans(db_session, admin_user, people, monkeypatch):
+    _set_now(monkeypatch, datetime(2026, 12, 9, 6))
+    plan = service.week(db_session, DAY)
+    _row(plan, OWN).edit.working = False
+    _row(plan, REST).edit.working = True
+    _save(db_session, admin_user, plan, finalize=False)
+    _scan(db_session, people[OWN], DAY, (6, 58), (11, 36))
+    _set_now(monkeypatch, NOW)
+    week = service.week(db_session, DAY)
+    assert _row(week, OWN).status == "work"
+    assert _row(week, REST).status == "off" and not _row(week, REST).cover
+
+
+def test_coming_in_on_leave_is_not_late(db_session, admin_user, people):
+    early = date(2026, 5, 15)
+    db_session.add(
+        m.Leave(employee_id=OWN, leave_type="Sick Leave", start_date=early, end_date=early)
+    )
+    _scan(db_session, people[OWN], early, (9, 0), (10, 0))
+    reading = _row(service.week(db_session, early), OWN).attendance
+    assert reading.state == "present"
+    assert (reading.late_minutes, reading.early_exit_minutes) == (0, 0)

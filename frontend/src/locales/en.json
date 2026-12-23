@@ -7836,7 +7836,7 @@
     "details": "Open details",
     "changeGroup": "Change group",
     "reasonLabel": "Reason for duty",
-    "duty": {"auto": "His group’s turn", "off": "Not on duty", "cover": "Cover · next two Fridays off", "penalty": "Penalty · no rest given", "unspecified": "Reason not set · no rest given"},
+    "duty": {"auto": "Their group’s turn", "off": "Not on duty", "cover": "Cover · next two Fridays off", "penalty": "Penalty · no rest given", "unspecified": "Reason not set · no rest given"},
     "chooseFriday": "{{date}}, choose another Friday",
     "pickFriday": "Choose a Friday",
     "thisFriday": "This Friday",
