@@ -18,7 +18,7 @@ Two write paths exist, deliberately separate:
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final
@@ -135,6 +135,7 @@ def add_range(
     note: str | None = None,
     user_id: int | None = None,
     commit: bool = True,
+    recorded: Collection[date] = (),
 ) -> AddRangeResult:
     """Record an absence for every day in ``[start, end]`` (inclusive).
 
@@ -165,7 +166,9 @@ def add_range(
         .scalars()
         .all()
     )
-    on_leave = _days_on_leave(db, employee_id, start, end)
+    # ``recorded`` days were already absences in the row being redrawn: editing
+    # their note must not let a leave quietly drop them.
+    on_leave = _days_on_leave(db, employee_id, start, end) - set(recorded)
 
     created: list[Absence] = []
     skipped_off_roster: list[date] = []
@@ -213,7 +216,7 @@ def replace_episode(
             end=invalid_end.isoformat(),
         )
     _get_employee_or_404(db, employee_id)
-    delete_absences_covered_by(db, employee_id, old_start, old_end, commit=False)
+    recorded = delete_absences_covered_by(db, employee_id, old_start, old_end, commit=False)
     result = add_range(
         db,
         employee_id,
@@ -222,6 +225,7 @@ def replace_episode(
         note=note,
         user_id=user_id,
         commit=False,
+        recorded=recorded,
     )
     db.commit()
     return result

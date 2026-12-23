@@ -41,9 +41,9 @@ describe('TrainingPage', () => {
     await waitFor(() => expect(screen.getByRole('link', { name: /First aid/ })).toBeVisible())
   })
 
-  it('hides a course nobody searched for', async () => {
+  it.each(['سعيد', '٩٩٩٩'])('hides a course that does not match %s', async (text) => {
     show()
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'سعيد' } })
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } })
     expect(await screen.findByText('No results')).toBeVisible()
   })
 

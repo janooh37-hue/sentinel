@@ -204,6 +204,8 @@ def leave_label(leave_type: str, course_name: str | None = None) -> str | None:
 
     Training cover also names its course: ``Training Course: First aid``. The
     type alone cannot tell two courses apart; the client translates the type.
+    Whoever may see this person's attendance may see why the day is excused, so
+    the name needs no ``training.view``; opening the course does.
     """
     label = english_part(leave_type) or None
     return f"{label}: {course_name}" if label and course_name else label

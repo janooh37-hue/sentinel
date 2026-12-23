@@ -6,6 +6,9 @@ The missed-day cases run the real evaluator over a real roster day: a course is
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -16,7 +19,8 @@ from app.api.deps import get_current_user
 from app.api.errors import ConflictError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import organization_today
-from app.db.models import Absence, Employee, Leave, UserPermission
+from app.db import session as session_mod
+from app.db.models import Absence, Employee, Leave, User, UserPermission
 from app.db.workforce_models import AttendanceEvaluation, AttendanceSyncState, DutyCover
 from app.main import create_app
 from app.schemas.training import (
@@ -408,6 +412,65 @@ def test_an_absence_is_refused_on_an_attended_course_day_only(db_session, staff)
     result = absence_service.add_range(db_session, "G100", start=FIRST, end=LAST)
     assert result.skipped_on_leave == [FIRST, LAST]
     assert _absent_days(db_session, "G100") == [MIDDLE]
+
+
+def test_editing_a_kept_absence_note_does_not_drop_it(db_session, staff):
+    enrolment = _course(db_session, staff, ["G100"]).enrolments[0]
+    training_service.set_missed_days(db_session, staff, enrolment.id, [MIDDLE])
+    absence_service.add_range(db_session, "G100", start=MIDDLE, end=MIDDLE)
+    training_service.set_missed_days(db_session, staff, enrolment.id, [])
+    absence_service.replace_episode(
+        db_session,
+        "G100",
+        old_start=MIDDLE,
+        old_end=MIDDLE,
+        start=MIDDLE,
+        end=LAST,
+        note="Called",
+        user_id=None,
+    )
+    (kept,) = absence_service.list_for_employee(db_session, "G100")
+    assert (kept.date, kept.note) == (MIDDLE, "Called")
+
+
+def test_national_service_may_be_longer_than_a_course(db_session, staff):
+    end = FIRST + timedelta(days=training_service.MAX_COURSE_DAYS + 10)
+    payload = _national_service(["G100"]).model_copy(update={"end_date": end})
+    assert training_service.create(db_session, staff, payload).leave_ids
+    with pytest.raises(ValidationFailedError):
+        _course(db_session, staff, ["G200"], end_date=end)
+
+
+def test_two_courses_saved_at_once_cannot_share_a_person(api_db, monkeypatch):
+    """The second writer must wait, then see the first one's enrolment."""
+    user = make_user(api_db, role="admin")
+    for employee_id in ("G100", "G200", "G300"):
+        api_db.add(Employee(id=employee_id, name_en=employee_id, status="Active"))
+    api_db.commit()
+    courses = [_course(api_db, user, [employee_id]).id for employee_id in ("G100", "G200")]
+    # Hold the first writer after its overlap check, while the second one starts.
+    checked, reject = threading.Event(), training_service._reject_overlap
+
+    def slow_check(*args, **kwargs):
+        reject(*args, **kwargs)
+        checked.set()
+        time.sleep(0.3)
+
+    monkeypatch.setattr(training_service, "_reject_overlap", slow_check)
+
+    def add(course_id: int, wait: bool) -> str:
+        if wait:
+            checked.wait(5)
+        with session_mod.SessionLocal() as db:
+            try:
+                training_service.add_employees(db, db.get(User, user.id), course_id, ["G300"])
+            except ConflictError as error:
+                return error.code
+        return "saved"
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(add, courses, (False, True)))
+    assert results == ["saved", "TRAINING_OVERLAP"]
 
 
 def _national_service(employees, **changes) -> TrainingCourseCreate:

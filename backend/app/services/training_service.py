@@ -35,6 +35,7 @@ from app.db.models import (
     TrainingMissedDay,
     User,
 )
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import WORKING_STATUSES
 from app.schemas.leave import LeaveCreate
 from app.schemas.training import (
@@ -72,9 +73,23 @@ def _audit(
     )
 
 
-def _check_dates(start: date, end: date) -> None:
+def _begin_write(db: Session) -> None:
+    """Take the write lock before the first read.
+
+    Overlap, cover and missed days are all decided from what is read, so two
+    people saving at once must take turns or one person ends up on two courses.
+    """
+    if begin_immediate_if_idle(db):
+        db.expire_all()
+
+
+def _check_order(start: date, end: date) -> None:
     if end < start:
         raise ValidationFailedError("TRAINING_DATES_INVALID", "The course ends before it starts.")
+
+
+def _check_dates(start: date, end: date) -> None:
+    _check_order(start, end)
     if (end - start).days >= MAX_COURSE_DAYS:
         raise ValidationFailedError(
             "TRAINING_TOO_LONG", "A course cannot be longer than two years.", days=MAX_COURSE_DAYS
@@ -231,7 +246,8 @@ def _enrol(
 
 
 def create(db: Session, user: User, payload: TrainingCourseCreate) -> TrainingCreated:
-    _check_dates(payload.start_date, payload.end_date)
+    _begin_write(db)
+    _check_order(payload.start_date, payload.end_date)
     if payload.kind == "national_service":
         return TrainingCreated(
             leave_ids=leave_service.create_national_service(
@@ -250,6 +266,7 @@ def create(db: Session, user: User, payload: TrainingCourseCreate) -> TrainingCr
                 actor_user_id=user.id,
             )
         )
+    _check_dates(payload.start_date, payload.end_date)
     assert payload.name is not None
     course = TrainingCourse(
         kind=payload.kind,
@@ -277,6 +294,7 @@ def create(db: Session, user: User, payload: TrainingCourseCreate) -> TrainingCr
 def update(
     db: Session, user: User, course_id: int, payload: TrainingCourseUpdate
 ) -> TrainingCourseRead:
+    _begin_write(db)
     course = _course(db, course_id)
     _check_dates(payload.start_date, payload.end_date)
     rows = _live(course)
@@ -323,6 +341,7 @@ def _keep_missed_in_range(db: Session, row: TrainingEnrolment) -> None:
 
 
 def delete(db: Session, user: User, course_id: int) -> None:
+    _begin_write(db)
     course = _course(db, course_id)
     course.deleted_at = utcnow()
     for row in _live(course):
@@ -336,6 +355,7 @@ def delete(db: Session, user: User, course_id: int) -> None:
 def add_employees(
     db: Session, user: User, course_id: int, employee_ids: Sequence[str]
 ) -> TrainingCourseRead:
+    _begin_write(db)
     course = _course(db, course_id)
     replaced = _enrol(db, course, employee_ids)
     _audit(
@@ -350,6 +370,7 @@ def add_employees(
 
 
 def remove_employee(db: Session, user: User, enrolment_id: int) -> TrainingCourseRead:
+    _begin_write(db)
     row = _enrolment(db, enrolment_id)
     if len(_live(row.course)) == 1:
         raise ConflictError(
@@ -367,6 +388,7 @@ def remove_employee(db: Session, user: User, enrolment_id: int) -> TrainingCours
 def set_missed_days(
     db: Session, user: User, enrolment_id: int, days: Sequence[date]
 ) -> TrainingCourseRead:
+    _begin_write(db)
     row = _enrolment(db, enrolment_id)
     last = min(_last_day(row), organization_today())
     if outside := sorted(day for day in days if not row.course.start_date <= day <= last):
@@ -391,6 +413,7 @@ def set_missed_days(
 def update_enrolment(
     db: Session, user: User, enrolment_id: int, payload: TrainingEnrolmentUpdate
 ) -> TrainingCourseRead:
+    _begin_write(db)
     row = _enrolment(db, enrolment_id)
     sent = payload.model_fields_set
     replaced: list[date] = []
@@ -456,6 +479,7 @@ def set_certificate(
     expires_on: date | None,
 ) -> TrainingCourseRead:
     """File or replace the certificate. Attendance and the pass mark are untouched."""
+    _begin_write(db)
     row = _enrolment(db, enrolment_id)
     name = safe_filename(filename, fallback="certificate")
     extension = Path(name).suffix.lower()
