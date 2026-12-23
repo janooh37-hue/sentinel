@@ -911,3 +911,47 @@ def test_a_branch_can_still_change_before_someone_leaves_the_rotation(
     )
     assert (_row(saved, OWN).group, _row(saved, OWN).group_branch) == (group, "West")
     assert _row(service.week(db_session, DAY + 2 * WEEK), OWN).group is None
+
+
+def test_a_correction_must_be_withdrawn_before_a_removal(db_session, admin_user, people):
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    case_id = db_session.scalar(select(AttendanceCase.id).where(AttendanceCase.employee_id == OWN))
+    attendance_correction_service.correct(
+        db_session,
+        scope=organization_scope(),
+        case_id=case_id,
+        snapshot={
+            "replacement_presence_state": "completed",
+            "replacement_first_in_at": _at(DAY, 7),
+            "replacement_latest_in_at": _at(DAY, 7),
+            "replacement_final_out_at": _at(DAY, 11, 30),
+            "replacement_late_minutes": 0,
+            "replacement_early_exit_minutes": 0,
+            "replacement_missing_checkout": False,
+            "reason": "Terminal was down",
+        },
+        if_match=attendance_correction_service.case_etag(db_session, case_id),
+        actor=admin_user,
+    )
+    db_session.commit()
+    revision = service.week(db_session, DAY, revise=True)
+    _row(revision, OWN).edit.working = False
+    with pytest.raises(ConflictError) as error:
+        _save(db_session, admin_user, revision)
+    assert error.value.code == "FRIDAY_CORRECTION_CONFLICT"
+
+
+def test_a_removal_planned_before_leave_was_entered_still_applies(db_session, admin_user, people):
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    draft = service.week(db_session, DAY, revise=True)
+    _row(draft, OWN).edit.working = False
+    _save(db_session, admin_user, draft, finalize=False)
+    db_session.add(m.Leave(employee_id=OWN, leave_type="Sick Leave", start_date=DAY, end_date=DAY))
+    db_session.commit()
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    assert _visible_cases(db_session, DAY) == {ABSENT}
+
+
+def test_the_week_says_whether_recording_reaches_the_register(db_session, people):
+    assert service.week(db_session, DAY).in_register
+    assert not service.week(db_session, date(2026, 5, 15)).in_register

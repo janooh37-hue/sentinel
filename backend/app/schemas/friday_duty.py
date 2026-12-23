@@ -105,6 +105,8 @@ class FridayWeek(ORMBase):
     holiday: bool = False
     #: The Friday has passed, so issuing it records who was on duty.
     recording: bool = False
+    #: Recording also creates register cases. Fridays before attendance began have none.
+    in_register: bool = False
 
 
 class FridaySummary(ORMBase):

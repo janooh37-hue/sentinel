@@ -26,7 +26,11 @@ from app.db.workforce_models import (
     WorkShiftOverride,
 )
 from app.schemas.friday_duty import EmployeeFridayRead, FridayAttendance
-from app.services import attendance_correction_service, attendance_profile_service
+from app.services import (
+    attendance_correction_service,
+    attendance_profile_service,
+    settings_service,
+)
 from app.services.attendance_policy import policy_for_case
 from app.services.friday_attendance import (
     OFFICE_UNIT,
@@ -118,6 +122,9 @@ def _from_scans(
         .order_by(AttendancePunch.occurred_at)
     ):
         scans[person_id].append(occurred_at)
+    configuration = settings_service.get_workforce_configuration(db)
+    # Scans past their retention may be gone, which is not the same as never made.
+    kept = configuration is None or now - ends < timedelta(days=configuration.punch_retention_days)
     result = dict.fromkeys(employee_ids, _PENDING)
     for leave in db.scalars(
         select(m.Leave).where(
@@ -143,6 +150,7 @@ def _from_scans(
         if not times:
             if (
                 result.get(person.employee_id) is _PENDING
+                and kept
                 and now >= ends
                 and freshness_covers_end(ends, fresh.get(person.provider))
             ):

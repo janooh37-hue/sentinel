@@ -19196,6 +19196,11 @@ export interface components {
              * @default false
              */
             recording: boolean;
+            /**
+             * In Register
+             * @default false
+             */
+            in_register: boolean;
         };
         /** FridayWrite */
         FridayWrite: {

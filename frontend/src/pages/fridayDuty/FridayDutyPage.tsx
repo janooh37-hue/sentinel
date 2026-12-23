@@ -412,7 +412,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
       <ConfirmDialog open={confirmation !== null} onOpenChange={(open) => { if (!open) setConfirmation(null) }}
         title={t(confirmation !== 'finalize' ? 'fridayDuty.discardTitle' : recording ? 'fridayDuty.recordTitle' : 'fridayDuty.finalizeTitle')}
         description={confirmation === 'finalize' && recording
-          ? t('fridayDuty.recordHelp', { missing: number.format(attendance.missing) })
+          ? t(basis.in_register ? 'fridayDuty.recordHelp' : 'fridayDuty.recordEarlyHelp', { missing: number.format(attendance.missing) })
           : t(confirmation === 'finalize' ? 'fridayDuty.finalizeHelp' : 'fridayDuty.discardHelp')}
         confirmLabel={t(confirmation !== 'finalize' ? 'fridayDuty.discard' : recording ? 'fridayDuty.record' : 'fridayDuty.finalize')}
         onConfirm={() => { if (confirmation === 'finalize') save.mutate(true); else refresh() }}

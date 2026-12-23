@@ -166,7 +166,11 @@ def sync_friday(
     correlation = f"{schedules.FRIDAY_ROSTER_CORRELATION_PREFIX}{day.isoformat()}"
     desired = {row.employee_id: row for row in rows if row.status == "work"}
     # Leave excuses a recorded duty; only a manager takes someone off it.
-    excused = {row.employee_id for row in rows if recording and row.status in ("annual", "leave")}
+    excused = {
+        row.employee_id
+        for row in rows
+        if recording and row.status in ("annual", "leave") and row.edit.working is not False
+    }
     schedules.acquire_schedule_write_lock(db)
     previous = {
         row.employee_id: row
@@ -201,7 +205,11 @@ def sync_friday(
         corrections = active_corrections(db, [case.id for case in cases])
         for case in cases:
             if case.id in corrections:
-                raise _conflict(case.employee_id)
+                raise ConflictError(
+                    "FRIDAY_CORRECTION_CONFLICT",
+                    "Withdraw this person's attendance correction before taking them off duty.",
+                    employee_id=case.employee_id,
+                )
             case.cover_suppressed = True
     hidden: dict[str, AttendanceCase] = {}
     if replacements:

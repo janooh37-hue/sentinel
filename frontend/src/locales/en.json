@@ -7855,6 +7855,7 @@
     "record": "Record this Friday",
     "recordTitle": "Record duty for this Friday?",
     "recordHelp": "Attendance will count for everyone on duty. On duty without a scan, to be marked absent: {{missing}}.",
+    "recordEarlyHelp": "The roster and the employee calendar will show who came. This Friday is before attendance began, so the attendance register and totals do not change. On duty without a scan: {{missing}}.",
     "recorded": "Friday duty recorded.",
     "recordState": {"proposal": "Not recorded", "correction": "Correction not recorded", "final": "Recorded"},
     "groupStarts": "A change here takes effect from {{date}} until the next recorded change, if there is one. Earlier Fridays keep the old group.",
@@ -8011,6 +8012,7 @@
       "noWork": "Add at least one person to duty before issuing.",
       "invalid": "An entry is no longer valid. Check its group, leave, rest or schedule conflict and try again.",
       "notFound": "That Friday roster or revision was not found.",
+      "correctionConflict": "Someone taken off duty has a manual attendance correction for this Friday. Withdraw the correction first.",
       "attendanceConflict": "An existing schedule overlaps these duty hours. Resolve the schedule conflict before issuing."
     }
   },

@@ -77313,6 +77313,11 @@
             "type": "boolean",
             "title": "Recording",
             "default": false
+          },
+          "in_register": {
+            "type": "boolean",
+            "title": "In Register",
+            "default": false
           }
         },
         "type": "object",

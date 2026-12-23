@@ -494,6 +494,7 @@ class _Rotation:
             token="",
             editable=not holiday and (_open(day) or recording),
             recording=recording,
+            in_register=recording and _in_register(self.db, day),
             saved_by=draft.saved_by if draft else None,
             saved_at=draft.saved_at if draft else None,
             rows=ordered,
@@ -717,6 +718,13 @@ def _check_rest(db: Session, result: FridayWeek) -> None:
         raise ConflictError(
             "FRIDAY_REST_CONFLICT", "Revise the later roster before assigning cover here."
         )
+
+
+def _in_register(db: Session, day: date) -> bool:
+    configuration = settings_service.get_workforce_configuration(db)
+    return configuration is not None and friday_window(day)[0].replace(tzinfo=UTC) >= (
+        configuration.evaluation_start_at
+    )
 
 
 def _judge(db: Session, day: date, restored: list[int]) -> None:

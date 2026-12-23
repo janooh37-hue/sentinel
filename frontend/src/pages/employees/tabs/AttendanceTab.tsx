@@ -377,7 +377,8 @@ function AttendanceTabContent({
   const selectedDays = selected ? byDate.get(selected) : undefined
   const selectedSighting = selected ? sightings.get(selected) : undefined
   const selectedLeaves = selected ? calendarLeaves.get(selected)?.labels : undefined
-  const selectedPapers = selected ? query.data?.leave_papers?.[selected] : undefined
+  const leavePapers = canViewLeaveFacts && query.isSuccess ? query.data.leave_papers : undefined
+  const selectedPapers = selected ? leavePapers?.[selected] : undefined
   const selectedFriday = selected && !selectedLeaves ? query.data?.friday_duty?.[selected] : undefined
   // Keep the month query (including its holidays, access checks and totals)
   // unchanged. Only a scan on the 1st can need the previous month's last day.
@@ -662,7 +663,7 @@ function AttendanceTabContent({
                 const coverage = calendarLeaves.get(iso)
                 const leaves = coverage?.labels
                 const rest = entries.some(isHolidayRest)
-                const papers = query.data?.leave_papers?.[iso]
+                const papers = leavePapers?.[iso]
                 const issuedFriday = entries.length || leaves ? undefined : query.data?.friday_duty?.[iso]
                 const fridayState = issuedFriday && fridayOutcome(issuedFriday)
                 const friday = fridayState ? issuedFriday : undefined

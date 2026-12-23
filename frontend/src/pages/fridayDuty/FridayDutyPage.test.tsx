@@ -51,7 +51,7 @@ function person(employee_id: string, name_en: string, extra: Partial<FridayPerso
 
 function proposal(extra: Partial<FridayWeek> = {}): FridayWeek {
   return {
-    day, group: 'B', state: 'proposal', revision: 1, editable: true, holiday: false, recording: false, token: 'source-token',
+    day, group: 'B', state: 'proposal', revision: 1, editable: true, holiday: false, recording: false, in_register: false, token: 'source-token',
     saved_at: null, saved_by: null, removed_ids: ['G9998'],
     rows: [
       person(ids.working, 'Fixture North', { name_ar: 'موظف شمال', changes: ['location'] }),
