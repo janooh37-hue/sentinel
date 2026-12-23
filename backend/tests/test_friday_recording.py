@@ -11,6 +11,8 @@ from app.db import models as m
 from app.db.workforce_models import (
     AttendanceCase,
     AttendanceProviderPerson,
+    AttendancePunch,
+    AttendancePunchAssignment,
     AttendanceSyncState,
     DutyAssignmentEvent,
     DutyCover,
@@ -813,3 +815,71 @@ def test_undoing_a_move_restores_the_branch_and_keeps_a_removal(db_session, admi
     assert db_session.get(m.FridayMember, OWN).branch == "East"
     _regroup(db_session, admin_user, DAY, OWN, "B")
     assert _row(service.week(db_session, DAY, revise=True), OWN).status == "off"
+
+
+def test_a_removed_duty_keeps_its_scans_in_the_punch_log(db_session, admin_user, people):
+    _scan(db_session, people[OWN], DAY, (7, 2))
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    punch = db_session.scalar(select(AttendancePunch))
+    case_id = db_session.scalar(select(AttendanceCase.id).where(AttendanceCase.employee_id == OWN))
+    db_session.add(
+        AttendancePunchAssignment(
+            punch_id=punch.id, attendance_case_id=case_id, algorithm_version="test"
+        )
+    )
+    db_session.commit()
+
+    def log():
+        rows = workforce_read_service.list_attendance_punches(
+            db_session, scope=organization_scope(), operational_date=DAY, limit=10
+        )
+        return [(row["employee_id"], row["case_id"]) for row in rows]
+
+    assert log() == [(OWN, case_id)]
+    revision = service.week(db_session, DAY, revise=True)
+    _row(revision, OWN).edit.working = False
+    _save(db_session, admin_user, revision)
+    assert log() == [(OWN, None)]
+
+
+def test_a_removal_without_scans_survives_leave_added_and_deleted(db_session, admin_user, people):
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    revision = service.week(db_session, DAY, revise=True)
+    _row(revision, ABSENT).edit.working = False
+    _save(db_session, admin_user, revision)
+    leave = m.Leave(employee_id=ABSENT, leave_type="Sick Leave", start_date=DAY, end_date=DAY)
+    db_session.add(leave)
+    db_session.commit()
+    _save(db_session, admin_user, service.week(db_session, DAY, revise=True))
+    leave.deleted_at = NOW
+    db_session.commit()
+    _save(db_session, admin_user, service.week(db_session, DAY, revise=True))
+    assert _visible_cases(db_session, DAY) == {OWN}
+
+
+@pytest.mark.parametrize("returned", [DAY - timedelta(days=3), DAY + timedelta(days=3)])
+def test_a_return_entered_late_counts_from_its_real_date(db_session, admin_user, people, returned):
+    entered = datetime(2026, 12, 15)
+    db_session.add_all(
+        [
+            DutyAssignmentEvent(
+                employee_id=OTHER,
+                event_type="reinstatement",
+                to_unit=service._OFFICE,
+                effective_at=entered,
+                actor_user_id=admin_user.id,
+            ),
+            m.EmployeeStatusEvent(
+                employee_id=OTHER,
+                from_status="Transferred",
+                to_status="Active",
+                effective_date=returned,
+                kind="changed",
+                source="manual",
+                created_at=entered,
+            ),
+        ]
+    )
+    db_session.commit()
+    listed = {row.employee_id for row in service.week(db_session, DAY).rows}
+    assert (OTHER in listed) == (returned <= DAY)

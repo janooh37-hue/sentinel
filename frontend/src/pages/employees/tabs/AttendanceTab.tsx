@@ -724,10 +724,10 @@ function AttendanceTabContent({
                   ? details.map(({ day, label, firstIn, finalOut, early, total, live }) =>
                     `${t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')} · ${label} · ${t('attendance.tab.in')} ${firstIn} · ${t('attendance.tab.out')} ${finalOut}${early ? ` · ${early}` : ''} · ${t('attendance.hours.total')} ${total}${live ? ` · ${t('attendance.hours.live')}` : ''}`,
                   ).join(' · ')
-                  : friday ? [status, friday.status === 'work' && t('attendance.shift.friday_duty'),
+                  : friday && outcome !== 'seen' ? [status, friday.status === 'work' && t('attendance.shift.friday_duty'),
                     fridayScan && `${t('attendance.tab.in')} ${fridayScan.first_in ?? '—'} · ${t('attendance.tab.out')} ${fridayScan.final_out ?? '—'}`].filter(Boolean).join(' · ')
                   : seen && deviceLabel
-                    ? `${deviceLabel} · ${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)} · ${t('attendance.tab.lastSeen')} ${siteTime(seen.last_seen_at)} · ${t('attendance.hours.total')} —`
+                    ? `${friday ? status : deviceLabel} · ${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)} · ${t('attendance.tab.lastSeen')} ${siteTime(seen.last_seen_at)} · ${t('attendance.hours.total')} —`
                     : holiday === status ? '' : status
                 const cell = (
                   <button

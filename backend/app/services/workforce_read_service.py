@@ -79,7 +79,7 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
+from app.services.friday_attendance import SHIFT_FRIDAY_DUTY, cancelled_friday_overrides
 from app.services.office_holidays import (
     HOLIDAY_REASON,
     confirmed_office_holidays,
@@ -1681,7 +1681,11 @@ def list_attendance_punches(
         .where(
             AttendanceProviderPerson.mapping_state == "verified",
             AttendanceProviderPerson.active.is_(True),
-            or_(AttendanceCase.id.is_(None), AttendanceCase.cover_suppressed.is_(False)),
+            or_(
+                AttendanceCase.id.is_(None),
+                AttendanceCase.cover_suppressed.is_(False),
+                AttendanceCase.shift_override_id.in_(cancelled_friday_overrides()),
+            ),
             or_(
                 AttendanceCase.operational_date == operational_date,
                 and_(
@@ -1738,7 +1742,8 @@ def list_attendance_punches(
                     "duty_post": path[2],
                     "device": punch.device_name,
                     "direction": punch.direction,
-                    "case_id": case.id if case is not None else None,
+                    # A scan outlives a Friday duty taken back, without a case to open.
+                    "case_id": case.id if case is not None and not case.cover_suppressed else None,
                 }
             )
             if len(result) >= limit:

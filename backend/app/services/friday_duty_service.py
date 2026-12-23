@@ -314,9 +314,22 @@ class _Rotation:
             return serving & office & working
         # A finished Friday belongs to whoever was in the office then, not today.
         units: dict[str, str] = {}
-        for employee_id, unit, department, post in self.db.execute(
+        # A return can be entered days later; the status history has its real date.
+        returned = {
+            employee_id
+            for employee_id in self.db.scalars(
+                select(m.EmployeeStatusEvent.employee_id).where(
+                    m.EmployeeStatusEvent.to_status.in_(WORKING_STATUSES),
+                    m.EmployeeStatusEvent.from_status.not_in(WORKING_STATUSES),
+                    m.EmployeeStatusEvent.created_at > friday_window(end)[0],
+                    m.EmployeeStatusEvent.effective_date <= end,
+                )
+            )
+        }
+        for employee_id, kind, unit, department, post in self.db.execute(
             select(
                 DutyAssignmentEvent.employee_id,
+                DutyAssignmentEvent.event_type,
                 DutyAssignmentEvent.from_unit,
                 DutyAssignmentEvent.from_department,
                 DutyAssignmentEvent.from_post,
@@ -328,6 +341,8 @@ class _Rotation:
             )
             .order_by(DutyAssignmentEvent.effective_at, DutyAssignmentEvent.id)
         ):
+            if kind == "reinstatement" and employee_id in returned:
+                continue
             if employee_id not in units:
                 # A return names no earlier unit: they were away until then.
                 units[employee_id] = (unit or "").strip()
@@ -509,8 +524,11 @@ def _apply(row: FridayPerson, edit: FridayEdit, group: Group) -> None:
         raise ValidationFailedError("FRIDAY_INVALID", "Unavailable employees cannot be assigned.")
     else:
         # Leave may end later: remember the cover, or that a manager removed them.
-        if not (row.on_record and row.status in ("annual", "leave")):
-            edit.working = edit.reason = None
+        excused = row.status in ("annual", "leave")
+        if not (excused and edit.working is False):
+            edit.working = None
+        if not (excused and row.on_record):
+            edit.reason = None
         row.cover = edit.reason == "cover"
     row.post = edit.post or row.duty_post
     row.branch = edit.branch or row.group_branch or row.department or _OFFICE
