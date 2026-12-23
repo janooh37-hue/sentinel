@@ -1,0 +1,172 @@
+/* Always a white sheet with the form's own ink, in either theme. */
+.armory-paper {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 210mm;
+  min-block-size: 297mm;
+  margin-inline: auto;
+  padding: 12mm;
+  border: 1px solid #d4d1c8;
+  background: #fff;
+  color: #111;
+  color-scheme: light;
+  font-family: Arial, var(--font-arabic), sans-serif;
+  font-size: 10pt;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.armory-paper [lang='ar'] {
+  font-family: var(--font-arabic);
+}
+
+.armory-paper table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.armory-paper :is(th, td) {
+  padding: 1.6mm 2mm;
+  border: 1px solid #111;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.armory-paper-head td.armory-paper-logo {
+  inline-size: 18mm;
+  border: 0;
+  padding: 0 2mm 0 0;
+}
+
+.armory-paper-logo img {
+  inline-size: 14mm;
+  block-size: auto;
+}
+
+.armory-paper-head th {
+  inline-size: 30mm;
+  background: #e9e8e6;
+  text-align: start;
+  font-size: 9pt;
+}
+
+.armory-paper-head td:last-child {
+  inline-size: 44mm;
+  text-align: start;
+}
+
+.armory-paper-company,
+.armory-paper-title {
+  font-weight: 700;
+}
+
+.armory-paper-items,
+.armory-paper-person {
+  margin-block-start: 3mm;
+}
+
+.armory-paper th.armory-paper-bar {
+  background: #c00000;
+  color: #fff;
+  text-align: start;
+  font-size: 10.5pt;
+  print-color-adjust: exact;
+}
+
+.armory-paper-items thead tr:last-child th,
+.armory-paper-person tbody th {
+  background: #f1f1f1;
+  font-size: 9pt;
+  print-color-adjust: exact;
+}
+
+/* Fixed layout takes widths from the first row, which is one spanning bar, so columns carry them. */
+.armory-paper-narrow {
+  inline-size: 24mm;
+}
+
+.armory-paper-label {
+  inline-size: 46mm;
+}
+
+.armory-paper-items small {
+  display: block;
+  color: #444;
+}
+
+.armory-paper-code {
+  display: inline-block;
+  font-family: ui-monospace, monospace;
+  font-size: 9pt;
+}
+
+.armory-paper-note,
+.armory-paper-statement {
+  margin-block: 3mm 0;
+}
+
+.armory-paper-person tbody th {
+  text-align: start;
+}
+
+.armory-paper-names {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 5mm;
+}
+
+.armory-paper-sign :is(th, td) {
+  block-size: 14mm;
+}
+
+/* The sheet keeps its paper proportions on a phone and scrolls sideways. */
+.armory-paper-scroll {
+  overflow-x: auto;
+}
+
+@media screen {
+  .armory-paper {
+    min-inline-size: 170mm;
+  }
+}
+
+@media print {
+  @page armory-paper {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body:has(.armory-paper) {
+    page: armory-paper;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Isolate the document and release the app's fixed-height scroll containers. */
+  body:has(.armory-paper) :not(.armory-paper, .armory-paper *, :has(.armory-paper)) {
+    display: none !important;
+  }
+
+  body :has(.armory-paper) {
+    display: contents !important;
+  }
+
+  .armory-paper {
+    max-inline-size: none;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .armory-paper-items thead {
+    display: table-header-group;
+  }
+
+  .armory-paper-items tr,
+  .armory-paper-person,
+  .armory-paper-statement {
+    break-inside: avoid;
+  }
+}

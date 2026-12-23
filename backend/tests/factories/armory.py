@@ -1,4 +1,4 @@
-"""Synthetic Armory test data: catalogue/kits, people, accounts, safes and a pinned clock.
+"""Synthetic Armory test data: catalogue, people, accounts, safes and a pinned clock.
 
 Tests build their database with ``Base.metadata.create_all``, so the migration's
 catalogue seed is absent; :func:`seed_catalogue` installs the same approved
@@ -20,8 +20,6 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.db.models import (
     ArmoryItem,
-    ArmoryKit,
-    ArmoryKitItem,
     ArmorySafe,
     Employee,
     User,
@@ -36,113 +34,55 @@ DUBAI = ZoneInfo("Asia/Dubai")
 NOW = dt.datetime(2026, 11, 26, 10, 0, tzinfo=DUBAI)
 EDIT_CAPS = ("armory.view", "armory.edit")
 
-# (preset_key, name_en, name_ar, kind, category, drawing)
+# (preset_key, name, kind, category, drawing)
 CATALOGUE = (
-    ("rifle", "Sultan rifle", "بندقية سلطان", "firearm", "firearms", "rifle"),
-    ("pistol", "Caracal pistol", "مسدس كراكال", "firearm", "firearms", "pistol"),
+    ("rifle", "بندقية سلطان", "firearm", "firearms", "rifle"),
+    ("pistol", "مسدس كراكال", "firearm", "firearms", "pistol"),
     (
         "rifle-mag",
-        "Sultan rifle magazine",
         "مخزن بندقية سلطان",
         "quantity",
         "accessories",
         "magazine",
     ),
-    ("sling", "Sultan rifle sling", "حمالة بندقية سلطان", "quantity", "accessories", "sling"),
+    ("sling", "حمالة بندقية سلطان", "quantity", "accessories", "sling"),
     (
         "pistol-mag",
-        "Caracal pistol magazine",
         "مخزن مسدس كراكال",
         "quantity",
         "accessories",
         "magazine",
     ),
-    ("right-holster", "Right holster", "غمد مسدس يمين", "quantity", "accessories", "holster"),
-    ("left-holster", "Left holster", "غمد مسدس شمال", "quantity", "accessories", "holster"),
-    ("rifle-rounds", "Sultan rifle rounds", "عتاد بندقية سلطان", "ammunition", "ammo", "rounds"),
-    ("pistol-rounds", "Caracal pistol rounds", "عتاد مسدس كراكال", "ammunition", "ammo", "rounds"),
-    ("taser", "Taser", "مسدس كهربائي", "serial", "nonlethal", "taser"),
-    ("spray", "Tear-gas spray", "بخاخ مسيل للدموع", "expiry", "nonlethal", "spray"),
-    ("cartridge", "Taser cartridge", "خرطوشة مسدس كهربائي", "expiry", "nonlethal", "cartridge"),
-    ("cuffs", "Steel handcuffs", "قيد يدوي حديد", "quantity", "restraints", "cuffs"),
-    ("baton", "Riot baton", "عصا شغب", "quantity", "riot", "baton"),
-    ("radio", "TETRA radio", "جهاز تترا", "serial", "comms", "radio"),
-    ("bodycam", "Body camera", "كاميرا صدرية محمولة", "serial", "comms", "bodycam"),
+    ("right-holster", "غمد مسدس يمين", "quantity", "accessories", "holster"),
+    ("left-holster", "غمد مسدس شمال", "quantity", "accessories", "holster"),
+    ("rifle-rounds", "عتاد بندقية سلطان", "ammunition", "ammo", "rounds"),
+    ("pistol-rounds", "عتاد مسدس كراكال", "ammunition", "ammo", "rounds"),
+    ("taser", "مسدس كهربائي", "serial", "nonlethal", "taser"),
+    ("spray", "بخاخ مسيل للدموع", "expiry", "nonlethal", "spray"),
+    ("cartridge", "خرطوشة مسدس كهربائي", "expiry", "nonlethal", "cartridge"),
+    ("cuffs", "قيد يدوي حديد", "quantity", "restraints", "cuffs"),
+    ("baton", "عصا شغب", "quantity", "riot", "baton"),
+    ("radio", "جهاز تترا", "serial", "comms", "radio"),
+    ("bodycam", "كاميرا صدرية محمولة", "serial", "comms", "bodycam"),
 )
-_KITS = (
-    ("rifle", "Sultan rifle kit", "طقم بندقية سلطان", "rifle"),
-    ("pistol", "Caracal pistol kit", "طقم مسدس كراكال", "pistol"),
-    ("equipment", "Equipment only", "معدات فقط", None),
-)
-# kit code -> (item key, role, default qty, substitutes key)
-_KIT_LINES: dict[str, tuple[tuple[str, str, int, str | None], ...]] = {
-    "rifle": (
-        ("rifle-mag", "default", 2, None),
-        ("sling", "default", 1, None),
-        ("rifle-rounds", "default", 30, None),
-    ),
-    "pistol": (
-        ("pistol-mag", "default", 2, None),
-        ("right-holster", "default", 1, None),
-        ("left-holster", "alternative", 0, "right-holster"),
-        ("pistol-rounds", "default", 12, None),
-    ),
-    "equipment": (),
-}
-_OPTIONAL = ("radio", "bodycam", "taser", "cuffs")
 
 
 @dataclass(frozen=True)
 class Catalogue:
     items: dict[str, ArmoryItem]
-    kits: dict[str, ArmoryKit]
 
     def item(self, key: str) -> int:
         return self.items[key].id
 
-    def kit(self, code: str) -> int:
-        return self.kits[code].id
-
 
 def seed_catalogue(db: Session) -> Catalogue:
     items = {
-        key: ArmoryItem(
-            preset_key=key, name_en=en, name_ar=ar, kind=kind, category=category, drawing=drawing
-        )
-        for key, en, ar, kind, category, drawing in CATALOGUE
+        key: ArmoryItem(preset_key=key, name=name, kind=kind, category=category, drawing=drawing)
+        for key, name, kind, category, drawing in CATALOGUE
     }
     db.add_all(items.values())
-    db.flush()
-    kits = {
-        code: ArmoryKit(
-            code=code,
-            name_en=en,
-            name_ar=ar,
-            firearm_item_id=None if firearm is None else items[firearm].id,
-        )
-        for code, en, ar, firearm in _KITS
-    }
-    db.add_all(kits.values())
-    db.flush()
-    for code, lines in _KIT_LINES.items():
-        for key, role, qty, substitutes in lines:
-            db.add(
-                ArmoryKitItem(
-                    kit_id=kits[code].id,
-                    item_id=items[key].id,
-                    role=role,
-                    default_qty=qty,
-                    substitutes_item_id=None if substitutes is None else items[substitutes].id,
-                )
-            )
-        for key in _OPTIONAL:
-            db.add(
-                ArmoryKitItem(
-                    kit_id=kits[code].id, item_id=items[key].id, role="optional", default_qty=0
-                )
-            )
     db.commit()
-    return Catalogue(items=items, kits=kits)
+    return Catalogue(items=items)
 
 
 def employee(
@@ -185,8 +125,7 @@ def account(
 
 def safe(db: Session, user: User, name: str = "Test Safe A", **values: object) -> ArmorySafe:
     row = ArmorySafe(
-        name_en=name,
-        name_ar=f"خزنة {name}",
+        name=name,
         created_by_id=user.id,
         created_at=dt.datetime(2026, 1, 1),
         **values,

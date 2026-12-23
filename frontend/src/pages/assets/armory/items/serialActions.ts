@@ -1,13 +1,16 @@
 import type { ArmorySerialMovementCreate, ArmorySerialRead } from '@/lib/api'
 
-type Action = ArmorySerialMovementCreate['action']
-const ACTIONS: Partial<Record<NonNullable<ArmorySerialRead['state']>, readonly Action[]>> = {
-  in_safe: ['send_repair', 'mark_lost', 'write_off', 'transfer'],
+export type SerialAction = ArmorySerialMovementCreate['action']
+export const SERIAL_ACTIONS: Record<NonNullable<ArmorySerialRead['state']>, readonly SerialAction[]> = {
+  in_safe: ['transfer', 'send_repair', 'mark_lost', 'write_off'],
   in_repair: ['return_repair', 'mark_lost', 'write_off'],
-  lost: ['write_off'],
+  lost: ['return_repair', 'write_off'],
+  missing: ['return_repair'],
+  written_off: ['return_repair'],
+  signed_out: [],
+  in_custody: [],
 }
-const NO_ACTIONS: readonly Action[] = []
 
-export function allowedSerialActions(serial: Pick<ArmorySerialRead, 'state' | 'safe'>): readonly Action[] {
-  return serial.state && serial.safe ? ACTIONS[serial.state] ?? NO_ACTIONS : NO_ACTIONS
+export function canMoveSerial(serial: ArmorySerialRead): boolean {
+  return serial.state !== null && SERIAL_ACTIONS[serial.state].length > 0
 }

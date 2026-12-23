@@ -7,8 +7,7 @@ import { api, ApiError, type ArmorySafeRead } from '@/lib/api'
 import i18n from '@/lib/i18n'
 
 import {
-  armoryErrorMessage, armoryErrorRecovery, armoryKeys, useArmoryCacheLifecycle, useArmoryMonthlyCountDraft,
-  useArmoryPeople, useArmorySafes, useArmorySettings, useArmoryShiftCheckDraft, useCreateArmorySafe,
+  armoryErrorMessage, armoryErrorRecovery, armoryKeys, useArmoryCacheLifecycle, useArmoryPeople, useArmorySafes, useSaveArmorySafe,
 } from './armoryQueries'
 
 const access = vi.hoisted(() => ({ principal: 1 as number | null, view: true, edit: true, loading: false }))
@@ -19,9 +18,9 @@ vi.mock('@/lib/authContext', () => ({
   useAuth: () => ({ user: access.principal === null ? null : { id: access.principal, email: 'armorer@example.test', employee_id: 'T-0001' }, status: 'authed' }),
 }))
 
-const SAFE: ArmorySafeRead = { id: 4, name_en: 'Test Safe A', name_ar: 'خزنة اختبار أ', vehicle_site: null, duty_post: null, created_at: '2025-02-04T06:00:00Z' }
-const OTHER_SAFE = { ...SAFE, id: 5, name_en: 'Test Safe B', name_ar: 'خزنة اختبار ب' }
-const PEOPLE_FILTER = { purpose: 'witness', safe_id: SAFE.id } as const
+const SAFE: ArmorySafeRead = { id: 4, name: 'Test Safe A', work_site: null }
+const OTHER_SAFE = { ...SAFE, id: 5, name: 'Test Safe B' }
+const PEOPLE_FILTER = { purpose: 'holder', q: 'Test' } as const
 const SERVER_DETAIL = 'Test backend detail must not be shown'
 
 function queryHarness() {
@@ -49,8 +48,6 @@ describe('Armory reads', () => {
     }, { wrapper })
     await waitFor(() => expect(result.current.data).toEqual([SAFE]))
     expect(client.getQueryData(['armory', 1, 'safes'])).toEqual([SAFE])
-    expect(armoryKeys.find(1, { q: 'Test' })).toEqual(['armory', 1, 'find', { q: 'Test' }])
-    expect(armoryKeys.serial(2, 99)).toEqual(['armory', 2, 'serial', 99])
 
     access.principal = 2
     rerender()
@@ -75,44 +72,17 @@ describe('Armory reads', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
-  it('requires both capabilities for people, check drafts, count drafts and settings', async () => {
+  it('searches people only for an editor who can also view', () => {
     const people = vi.spyOn(api, 'listArmoryPeople').mockResolvedValue([])
-    const shiftDraft = vi.spyOn(api, 'getArmoryShiftCheckDraft').mockResolvedValue({
-      safe: SAFE, snapshot_token: 'test-shift-token', expected: [],
-      window: {
-        time_zone: 'Asia/Dubai', shift_date: '2025-02-04', shift_kind: 'day', starts_at: '2025-02-04T06:00:00+04:00',
-        ends_at: '2025-02-04T18:00:00+04:00', next_ends_at: '2025-02-05T06:00:00+04:00', grace_minutes: 15,
-      },
-      reconciliation: { signed_out: [], in_custody: [], in_repair: [], missing: [], lost: [], assigned_count: 0 },
-    })
-    const monthDraft = vi.spyOn(api, 'getArmoryMonthlyCountDraft').mockResolvedValue({ safe: SAFE, month: '2025-02', snapshot_token: 'test-month-token', items: [] })
-    const settings = vi.spyOn(api, 'getArmorySettings').mockResolvedValue({
-      data: { version: 1, current: { day_start: '06:00', night_start: '18:00', grace_minutes: 15, effective_on: null }, pending: null }, etag: 'test-version',
-    })
     const { wrapper } = queryHarness()
     access.edit = false
-    const { result, rerender } = renderHook(() => ({
-      people: useArmoryPeople(PEOPLE_FILTER), shift: useArmoryShiftCheckDraft(SAFE.id),
-      month: useArmoryMonthlyCountDraft(SAFE.id), settings: useArmorySettings(),
-    }), { wrapper })
-    for (const read of [people, shiftDraft, monthDraft, settings]) expect(read).not.toHaveBeenCalled()
-
-    access.view = false
-    access.edit = true
+    const { rerender } = renderHook(() => useArmoryPeople(PEOPLE_FILTER), { wrapper })
+    Object.assign(access, { view: false, edit: true })
     rerender()
-    for (const read of [people, shiftDraft, monthDraft, settings]) expect(read).not.toHaveBeenCalled()
-
+    expect(people).not.toHaveBeenCalled()
     access.view = true
     rerender()
     expect(people).toHaveBeenCalledExactlyOnceWith(PEOPLE_FILTER)
-    expect(shiftDraft).toHaveBeenCalledExactlyOnceWith(SAFE.id)
-    expect(monthDraft).toHaveBeenCalledExactlyOnceWith(SAFE.id)
-    expect(settings).toHaveBeenCalledExactlyOnceWith()
-    await waitFor(() => expect(result.current.settings.data?.etag).toBe('test-version'))
-
-    access.edit = false
-    rerender()
-    for (const read of Object.values(result.current)) expect(read.data).toBeUndefined()
   })
 
   it.each([401, 403])('masks and removes cached data after an HTTP %i', async status => {
@@ -147,13 +117,13 @@ describe('Armory mutations', () => {
     const list = vi.spyOn(api, 'listArmorySafes').mockResolvedValueOnce([SAFE]).mockResolvedValueOnce([SAFE, OTHER_SAFE])
     const create = vi.spyOn(api, 'createArmorySafe').mockResolvedValue(OTHER_SAFE)
     const { client, wrapper } = queryHarness()
-    const keys = [armoryKeys.find(1, { q: 'Test' }), armoryKeys.clearance(2, 'T-0002'), armoryKeys.movements(1)]
+    const keys = [armoryKeys.items(1), armoryKeys.paper(2, 7), armoryKeys.papers(1)]
     for (const key of keys) client.setQueryData(key, { test: true })
     client.setQueryData(['unrelated'], true)
-    const { result } = renderHook(() => ({ safes: useArmorySafes(), create: useCreateArmorySafe() }), { wrapper })
+    const { result } = renderHook(() => ({ safes: useArmorySafes(), create: useSaveArmorySafe() }), { wrapper })
     await waitFor(() => expect(result.current.safes.data).toEqual([SAFE]))
-    const body = { name_en: OTHER_SAFE.name_en, name_ar: OTHER_SAFE.name_ar }
-    await act(async () => { await result.current.create.mutateAsync(body) })
+    const body = { name: OTHER_SAFE.name, work_site: null }
+    await act(async () => { await result.current.create.mutateAsync({ safeId: null, body }) })
     expect(create).toHaveBeenCalledExactlyOnceWith(body)
     await waitFor(() => expect(result.current.safes.data).toEqual([SAFE, OTHER_SAFE]))
     expect(list).toHaveBeenCalledTimes(2)
@@ -168,6 +138,8 @@ describe('Armory error copy and recovery', () => {
     [404, 'armory_not_found', { resource: 'safe' }, 'The safe was not found.'],
     [404, 'armory_not_found', { resource: 'unknown_resource' }, 'The record was not found. It may have changed.'],
     [409, 'armory_unknown_conflict', {}, 'This record changed. Review the current data.'],
+    [422, 'ARMORY_PAPER_FILE_TOO_LARGE', {}, 'The file is larger than 10 MB.'],
+    [422, 'ARMORY_PAPER_FILE_BAD_FORMAT', {}, 'Upload a PDF, PNG, JPEG or WebP file.'],
   ])('localizes status %i and code %s', (status, code, details, expected) => {
     expect(armoryErrorMessage(new ApiError(status, code, SERVER_DETAIL, details))).toBe(expected)
   })
@@ -191,12 +163,8 @@ describe('Armory error copy and recovery', () => {
   it.each([
     [409, 'armory_duplicate_serial', 'refresh'],
     [409, 'armory_insufficient_stock', 'refresh'],
-    [409, 'armory_stale_return', 'revalidate'],
-    [422, 'armory_course_required', 'revalidate'],
-    [422, 'armory_self_issue', 'revalidate'],
-    [409, 'armory_stale_check', 'redraft'],
-    [409, 'armory_stale_count', 'redraft'],
-    [409, 'armory_already_decided', 'redraft'],
+    [409, 'armory_stale_return', 'refresh'],
+    [422, 'armory_self_issue', 'none'],
     [412, 'armory_version_mismatch', 'reload'],
     [409, 'armory_duplicate_item', 'none'],
     [409, 'armory_unknown_conflict', 'none'],

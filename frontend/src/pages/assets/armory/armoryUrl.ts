@@ -1,12 +1,12 @@
-/** URL contract of `/holdings/armory` (SPEC §7). Panes patch only their own keys. */
+/** URL contract of `/holdings/armory`. Panes patch only their own keys. */
 export const ARMORY_PATH = '/holdings/armory'
 
-export const ARMORY_TABS = ['shift', 'items', 'custody', 'guards', 'audit'] as const
+export const ARMORY_TABS = ['store', 'papers', 'licences'] as const
 export type ArmoryTab = (typeof ARMORY_TABS)[number]
 
 export function readArmoryTab(params: URLSearchParams): ArmoryTab {
   const tab = params.get('tab')
-  return (ARMORY_TABS as readonly string[]).includes(tab ?? '') ? (tab as ArmoryTab) : 'shift'
+  return ARMORY_TABS.find(value => value === tab) ?? 'store'
 }
 
 /** Positive integer id from a query key, else `null` (never a guessed record). */
@@ -26,12 +26,5 @@ export function patchArmoryParams(previous: URLSearchParams, patch: Readonly<Rec
   return next
 }
 
-/** Detail keys owned by each tab; switching tabs drops the others' detail state. */
-export const ARMORY_DETAIL_KEYS = ['item', 'serial', 'issue', 'return', 'custody', 'receipt', 'guard', 'pane', 'count', 'decision', 'movement'] as const
-
-/** In-app link to an Armory destination; `safe` is kept by the shell when omitted. */
-export function armoryLink(tab: ArmoryTab, params: Readonly<Record<string, string | number>> = {}): string {
-  const query = new URLSearchParams({ tab })
-  for (const [key, value] of Object.entries(params)) query.set(key, String(value))
-  return `${ARMORY_PATH}?${query.toString()}`
-}
+/** Detail keys owned by one tab; switching tabs or safes drops them. */
+export const ARMORY_NO_DETAIL = { item: null, paper: null, print: null, guard: null } as const

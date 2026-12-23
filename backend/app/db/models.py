@@ -3683,18 +3683,13 @@ def _armory_text(column: str) -> str:
 
 
 class ArmorySafe(Base):
-    """A logical ledger location. Optional Fleet site and exact Workforce duty path."""
+    """One safe, named by its keeper, at an optional free-text work site."""
 
     __tablename__ = "armory_safes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    name_en: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_ar: Mapped[str] = mapped_column(String(120), nullable=False)
-    vehicle_site_id: Mapped[int | None] = mapped_column(
-        ForeignKey("vehicle_sites.id"), nullable=True
-    )
-    duty_unit: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    duty_post: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    work_site: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     stock_revision: Mapped[int] = mapped_column(
@@ -3702,27 +3697,9 @@ class ArmorySafe(Base):
     )
 
     __table_args__ = (
-        CheckConstraint(_armory_text("name_en"), name="ck_armory_safes_name_en"),
-        CheckConstraint(_armory_text("name_ar"), name="ck_armory_safes_name_ar"),
-        CheckConstraint(
-            "(duty_unit IS NULL) = (duty_post IS NULL)", name="ck_armory_safes_duty_pair"
-        ),
+        CheckConstraint(_armory_text("name"), name="ck_armory_safes_name"),
         CheckConstraint("stock_revision >= 0", name="ck_armory_safes_stock_revision"),
-        Index("uq_armory_safes_name_en", func.lower(text("name_en")), unique=True),
-        Index("uq_armory_safes_name_ar", "name_ar", unique=True),
-        Index(
-            "uq_armory_safes_vehicle_site",
-            "vehicle_site_id",
-            unique=True,
-            sqlite_where=text("vehicle_site_id IS NOT NULL"),
-        ),
-        Index(
-            "uq_armory_safes_duty_path",
-            "duty_unit",
-            "duty_post",
-            unique=True,
-            sqlite_where=text("duty_unit IS NOT NULL"),
-        ),
+        Index("uq_armory_safes_name", func.lower(text("name")), unique=True),
         {"sqlite_autoincrement": True},
     )
 
@@ -3751,14 +3728,13 @@ class ArmoryShiftPolicy(Base):
 
 
 class ArmoryItem(Base):
-    """Catalogue definition. ``kind`` is immutable once created."""
+    """Catalogue definition, named by the keeper. ``kind`` is immutable once created."""
 
     __tablename__ = "armory_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     preset_key: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True)
-    name_en: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_ar: Mapped[str] = mapped_column(String(120), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     category: Mapped[str] = mapped_column(String(16), nullable=False)
     drawing: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -3768,8 +3744,7 @@ class ArmoryItem(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     __table_args__ = (
-        CheckConstraint(_armory_text("name_en"), name="ck_armory_items_name_en"),
-        CheckConstraint(_armory_text("name_ar"), name="ck_armory_items_name_ar"),
+        CheckConstraint(_armory_text("name"), name="ck_armory_items_name"),
         CheckConstraint(_armory_in("kind", ARMORY_KINDS), name="ck_armory_items_kind"),
         CheckConstraint(_armory_in("category", ARMORY_CATEGORIES), name="ck_armory_items_category"),
         CheckConstraint(_armory_in("drawing", ARMORY_DRAWINGS), name="ck_armory_items_drawing"),
@@ -3777,8 +3752,7 @@ class ArmoryItem(Base):
             "(kind = 'firearm') = (category = 'firearms')", name="ck_armory_items_firearms"
         ),
         CheckConstraint("(kind = 'ammunition') = (category = 'ammo')", name="ck_armory_items_ammo"),
-        Index("uq_armory_items_name_en", func.lower(text("name_en")), unique=True),
-        Index("uq_armory_items_name_ar", "name_ar", unique=True),
+        Index("uq_armory_items_name", func.lower(text("name")), unique=True),
         {"sqlite_autoincrement": True},
     )
 
@@ -4041,7 +4015,11 @@ class ArmorySerial(Base):
 
 
 class ArmoryAssignment(Base):
-    """Shift issue or custody record; its posting's ``kind`` says which."""
+    """A Handing: items out of a safe with one person.
+
+    New rows set only the holder and licence snapshot. The kit, shift and
+    receipt columns belong to the shift desk retired in 0146.
+    """
 
     __tablename__ = "armory_assignments"
 
@@ -4054,7 +4032,7 @@ class ArmoryAssignment(Base):
     supervisor_employee_id: Mapped[str | None] = mapped_column(
         ForeignKey("employees.id"), nullable=True
     )
-    kit_id: Mapped[int] = mapped_column(ForeignKey("armory_kits.id"), nullable=False)
+    kit_id: Mapped[int | None] = mapped_column(ForeignKey("armory_kits.id"), nullable=True)
     firearm_open: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
@@ -4113,12 +4091,6 @@ class ArmoryAssignment(Base):
         CheckConstraint(
             "course_round_snapshot IS NULL OR course_round_snapshot > 0",
             name="ck_armory_assignments_course",
-        ),
-        Index(
-            "uq_armory_assignments_open_firearm",
-            func.coalesce(text("holder_employee_id"), text("supervisor_employee_id")),
-            unique=True,
-            sqlite_where=text("firearm_open = 1"),
         ),
         Index("ix_armory_assignments_holder", "holder_employee_id"),
         Index("ix_armory_assignments_supervisor", "supervisor_employee_id"),
@@ -4217,6 +4189,20 @@ class ArmoryPostingLine(Base):
         Index("ix_armory_posting_lines_assignment_line", "assignment_line_id"),
         {"sqlite_autoincrement": True},
     )
+
+
+class ArmoryPaperFile(Base):
+    """The signed paper scanned for one Handing or Receiving posting (0146)."""
+
+    __tablename__ = "armory_paper_files"
+
+    posting_id: Mapped[int] = mapped_column(ForeignKey("armory_postings.id"), primary_key=True)
+    path: Mapped[str] = mapped_column(Text, nullable=False)  # relative to data_dir
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    media_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    uploaded_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
 
 
 class ArmoryCountLine(Base):
