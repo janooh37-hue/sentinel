@@ -304,6 +304,23 @@ def test_a_site_under_another_place_heading_is_still_the_site(client, heading):
     assert row["site"] == "al_wathba_1"
 
 
+@pytest.mark.parametrize(
+    ("unit", "post", "expected"),
+    [
+        ("الأولى", "", ("al_wathba_2", "الأولى", "")),
+        ("2", "", ("al_wathba_2", "2", "")),
+        ("السرية الأولى", "1", ("al_wathba_2", "السرية الأولى", "1")),
+        ("السرية الأولى", "الثانية", ("al_wathba_2", "السرية الأولى", "الثانية")),
+        ("الوثبة 1", "", ("al_wathba_1", "", "")),
+    ],
+)
+def test_a_bare_number_in_a_unit_or_post_is_not_a_site(client, unit, post, expected):
+    text = f"Employee no\tName\tUnit\tPost\nT0012\tSalem\t{unit}\t{post}\n"
+    [row] = _read(client, text)["rows"]
+    assert (row["site"], row["duty_unit"], row["duty_post"]) == expected
+    assert row["state"] == "ready"
+
+
 def test_a_post_needs_its_unit(client):
     [row] = _read(client, "Employee no\tName\tPost\nT0012\tSalem\tMain gate\n")["rows"]
     assert row["issues"] == [{"field": "duty_unit", "code": "missing", "detail": None}]

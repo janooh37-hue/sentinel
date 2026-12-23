@@ -91,7 +91,7 @@ def _place(values: dict[str, str]) -> None:
     places = ("department", "duty_unit", "duty_post")
     for field in places:
         # Lists often put only the site under "location" or "department".
-        if site := read_site(values[field]):
+        if site := read_site(values[field], named=field != "department"):
             values["site"], values[field] = site, ""
             return
     named = any(names_wathba_1(values[field]) for field in places)

@@ -21,7 +21,7 @@ _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "0123
 _NAME = r"(?:(?:al\W*)?wathba|(?:ال)?وثبه)\W*(?:(?:رقم|no|number)\W*)?"
 _FIRST = r"(?:1(?!\d)|الاولي\b|one\b)"
 _SECOND = r"(?:2(?!\d)|الثانيه\b|two\b)"
-_WHOLE = re.compile(rf"(?:{_NAME})?(?:(?P<first>{_FIRST})|{_SECOND})")
+_WHOLE = re.compile(rf"(?P<name>{_NAME})?(?:(?P<first>{_FIRST})|{_SECOND})")
 _NAMES_FIRST = re.compile(_NAME + _FIRST)
 
 
@@ -29,10 +29,14 @@ def _fold(text: str) -> str:
     return normalize_ar(text.replace("_", " ")).translate(_ARABIC_DIGITS).casefold()
 
 
-def read_site(text: str) -> EmployeeSite | None:
-    """The site a list cell stands for: ``1``, ``الوثبة 2``, ``Wathba 1``. Else ``None``."""
+def read_site(text: str, *, named: bool = False) -> EmployeeSite | None:
+    """The site a list cell stands for: ``1``, ``الوثبة 2``, ``Wathba 1``. Else ``None``.
+
+    ``named`` accepts only text that says Wathba: in a unit or post cell a bare
+    ``1`` or ``الأولى`` is that unit or post, not a site.
+    """
     match = _WHOLE.fullmatch(_fold(text))
-    if match is None:
+    if match is None or (named and match["name"] is None):
         return None
     return "al_wathba_1" if match["first"] else "al_wathba_2"
 
