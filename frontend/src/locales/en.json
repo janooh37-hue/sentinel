@@ -957,6 +957,7 @@
     "empty": "No permits match these filters.",
     "emptyRegister": "No permits issued yet.",
     "loadError": "Could not load permits.",
+    "printLimit": "Narrow the filters or select up to 500 permits to print at a time.",
     "new": "New permit",
     "print": "Print",
     "printSelected": "Print {{count}}",
