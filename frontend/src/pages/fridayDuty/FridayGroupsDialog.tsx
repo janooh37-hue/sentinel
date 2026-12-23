@@ -151,6 +151,7 @@ export function FridayGroupsDialog({ week, employeeId, onSaved, onClose, onDirty
             <span>{t('fridayDuty.group', { group: 'B' })} <strong>{number.format(totals.B)}</strong></span>
             <span>{t('fridayDuty.status.unassigned')} <strong>{number.format(totals.unassigned)}</strong></span>
           </div>
+          <p className="text-sm text-muted-foreground">{t('fridayDuty.groupStarts', { date: date.format(new Date(origin.day)) })}</p>
           <fieldset disabled={save.isPending} className="grid min-w-0 gap-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <GroupSelect label={t('fridayDuty.assignTo')} group={bulkGroup} disabled={save.isPending} onChange={setBulkGroup} />

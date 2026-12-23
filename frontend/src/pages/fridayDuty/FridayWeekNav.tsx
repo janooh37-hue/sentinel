@@ -81,7 +81,8 @@ export function FridayVersions({ day, revision, access, busy, onOpenWeek }: {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        {versions?.length ? versions.map((item) => (
+        {history.isError ? <DropdownMenuItem onSelect={(event) => { event.preventDefault(); void history.refetch() }}>{t('fridayDuty.versionsError')}</DropdownMenuItem>
+          : versions?.length ? versions.map((item) => (
           <DropdownMenuItem key={item.revision} onSelect={() => onOpenWeek(day, item.revision)}>
             <bdi>{name(item.revision)}</bdi>
             {item.saved_at && <bdi className="ms-auto text-muted-foreground">{stamp.format(new Date(item.saved_at))}</bdi>}

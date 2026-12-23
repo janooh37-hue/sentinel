@@ -28,10 +28,18 @@ from app.db.workforce_models import (
 from app.schemas.friday_duty import EmployeeFridayRead, FridayAttendance
 from app.services import attendance_correction_service, attendance_profile_service
 from app.services.attendance_policy import policy_for_case
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY, friday_window
+from app.services.friday_attendance import (
+    OFFICE_UNIT,
+    SHIFT_FRIDAY_DUTY,
+    friday_window,
+    replaced_fridays,
+)
 from app.services.office_holidays import confirmed_office_holidays
+from app.services.workforce_cover_schedule import path_in_scope
+from app.services.workforce_leave import excusing_span
 from app.services.workforce_read_service import latest_evaluations
 from app.services.workforce_schedule_service import FRIDAY_ROSTER_CORRELATION_PREFIX
+from app.services.workforce_scope_service import WorkforceScope
 
 #: Fridays before the first approved policy still need a window to find scans in.
 _DEFAULT_MATCH = timedelta(hours=2)
@@ -111,19 +119,38 @@ def _from_scans(
     ):
         scans[person_id].append(occurred_at)
     result = dict.fromkeys(employee_ids, _PENDING)
+    for leave in db.scalars(
+        select(m.Leave).where(
+            m.Leave.employee_id.in_(employee_ids),
+            m.Leave.deleted_at.is_(None),
+            m.Leave.start_date <= day,
+            m.Leave.end_date >= day,
+        )
+    ):
+        span = excusing_span(leave)
+        if span is not None and span.covers(day):
+            result[leave.employee_id] = FridayAttendance(state="leave")
     for person_id, person in people.items():
         assert person.employee_id is not None
         times = scans.get(person_id)
         if not times:
-            if now >= ends and freshness_covers_end(ends, fresh.get(person.provider)):
+            if (
+                result[person.employee_id] is _PENDING
+                and now >= ends
+                and freshness_covers_end(ends, fresh.get(person.provider))
+            ):
                 result[person.employee_id] = FridayAttendance(state="missing")
             continue
         first: datetime | None = times[0]
-        last = times[-1] if len(times) > 1 and now >= ends + after else None
+        # Later scans may still be on their way, as the register also assumes.
+        settled = now >= ends + after and freshness_covers_end(
+            ends + after, fresh.get(person.provider)
+        )
+        last = times[-1] if len(times) > 1 and settled else None
         # The register reads a lone scan near closing time as a departure.
         if (
             len(times) == 1
-            and now >= ends + after
+            and settled
             and attendance_profile_service.infer_direction(
                 case=shift, punch_at=times[0], profile=None
             )
@@ -155,7 +182,7 @@ def roster_attendance(
     if not employee_ids or utcnow() < friday_window(day)[0]:
         return {}
     cases = {
-        case.id: case.employee_id
+        case.id: case
         for case in db.scalars(
             select(AttendanceCase)
             .join(WorkShiftOverride, WorkShiftOverride.id == AttendanceCase.shift_override_id)
@@ -167,31 +194,43 @@ def roster_attendance(
         )
     }
     corrections = attendance_correction_service.active_corrections(db, cases)
-    result = dict.fromkeys(cases.values(), _PENDING)
+    result = {case.employee_id: _PENDING for case in cases.values()}
     for case_id, evaluation in latest_evaluations(db, cases).items():
-        result[cases[case_id]] = _from_verdict(
-            attendance_correction_service.overlay(
-                {
-                    "presence_state": evaluation.presence_state,
-                    "reason_code": evaluation.reason_code,
-                    "first_in_at": evaluation.first_in_at,
-                    "final_out_at": evaluation.final_out_at,
-                    "late_minutes": evaluation.late_minutes,
-                    "early_exit_minutes": evaluation.early_exit_minutes,
-                },
-                corrections.get(case_id),
-            )
+        case, correction = cases[case_id], corrections.get(case_id)
+        values = attendance_correction_service.overlay(
+            {
+                "presence_state": evaluation.presence_state,
+                "reason_code": evaluation.reason_code,
+                "first_in_at": evaluation.first_in_at,
+                "final_out_at": evaluation.final_out_at,
+                "late_minutes": evaluation.late_minutes,
+                "early_exit_minutes": evaluation.early_exit_minutes,
+            },
+            correction,
         )
-    others = [employee_id for employee_id in employee_ids if employee_id not in result]
+        if correction is not None and values["late_minutes"]:
+            # A correction stores minutes from the shift start; verdicts exclude the grace.
+            policy = policy_for_case(db, case)
+            values["late_minutes"] = max(
+                0, values["late_minutes"] - (policy.grace_minutes if policy else 0)
+            )
+        result[case.employee_id] = _from_verdict(values)
+    # Someone posted elsewhere was not expected here, so scans cannot make them absent.
+    replaced = replaced_fridays(db, employee_ids, [day])
+    others = [
+        employee_id
+        for employee_id in employee_ids
+        if employee_id not in result and (day, employee_id) not in replaced
+    ]
     if others:
         result.update(_from_scans(db, day, others))
     return result
 
 
 def employee_fridays(
-    db: Session, employee_id: str, start: date, end: date, *, judged: Collection[date]
+    db: Session, scope: WorkforceScope, employee_id: str, start: date, end: date
 ) -> dict[date, EmployeeFridayRead]:
-    """This person's issued Fridays that have no attendance case of their own."""
+    """This person's issued Fridays that have no attendance case, where the reader may see them."""
     rows = db.execute(
         select(m.FridayRoster.day, m.FridayRoster.id)
         .where(m.FridayRoster.day.between(start, end), m.FridayRoster.finalized.is_(True))
@@ -200,20 +239,38 @@ def employee_fridays(
     issued = dict(rows.all())
     if not issued:
         return {}
-    holidays = confirmed_office_holidays(db, start, end)
+    # Cases outside the reader's scope count too: the calendar already withheld them.
+    judged = set(
+        db.scalars(
+            select(AttendanceCase.operational_date).where(
+                AttendanceCase.employee_id == employee_id,
+                AttendanceCase.cover_suppressed.is_(False),
+                AttendanceCase.operational_date.in_(issued),
+            )
+        )
+    )
+    skipped = judged | confirmed_office_holidays(db, start, end).keys()
+    replaced = replaced_fridays(db, [employee_id], list(issued))
     result: dict[date, EmployeeFridayRead] = {}
-    for day, status in db.execute(
-        select(m.FridayRoster.day, m.FridayEntry.status)
+    for day, entry in db.execute(
+        select(m.FridayRoster.day, m.FridayEntry)
         .join(m.FridayRoster, m.FridayRoster.id == m.FridayEntry.roster_id)
         .where(
             m.FridayEntry.roster_id.in_(issued.values()),
             m.FridayEntry.employee_id == employee_id,
         )
-    ):
-        if day in judged or day in holidays:
+    ).tuples():
+        path = entry.snapshot["department"] or None, OFFICE_UNIT, entry.snapshot["post"] or None
+        if (
+            day in skipped
+            or (day, employee_id) in replaced
+            or not path_in_scope(scope, employee_id, path)
+        ):
             continue
         attendance = (
-            roster_attendance(db, day, [employee_id]).get(employee_id) if status == "work" else None
+            roster_attendance(db, day, [employee_id]).get(employee_id)
+            if entry.status == "work"
+            else None
         )
-        result[day] = EmployeeFridayRead(status=status, attendance=attendance)
+        result[day] = EmployeeFridayRead(status=entry.status, attendance=attendance)
     return result

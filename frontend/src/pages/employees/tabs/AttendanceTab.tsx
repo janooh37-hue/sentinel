@@ -741,7 +741,7 @@ function AttendanceTabContent({
                       seen && `${t('attendance.tab.punchCount')}: ${seen.punch_count}`,
                       leaves && seen && !worst && !exit && `${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)}`,
                     ].filter(Boolean).join(' · ')}
-                    disabled={entries.length === 0 && !seen && !leaves}
+                    disabled={entries.length === 0 && !seen && !leaves && !friday}
                     onClick={() => setSelected(iso)}
                     className={`flex min-h-12 min-w-0 flex-col gap-1 rounded-lg border px-2 py-1.5 text-start text-xs wrap-anywhere enabled:cursor-pointer focus-visible:ring-2 focus-visible:ring-ring @min-[40rem]:min-h-[4.5rem] @min-[40rem]:px-1 @min-[47rem]:px-2 rtl:gap-0.5 ${CELL[outcome]} ${
                       selected === iso ? 'ring-2 ring-inset ring-foreground' : 'enabled:hover:ring-1 enabled:hover:ring-primary'

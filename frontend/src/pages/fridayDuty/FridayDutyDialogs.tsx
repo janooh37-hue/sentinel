@@ -94,7 +94,7 @@ export function FridayCalendarDialog({ day, onSelect, onClose, returnFocusRef, a
     .sort((a, b) => a.day.localeCompare(b.day))
   return (
     <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
-      <RosterDialogBody title={t('fridayDuty.pickFriday')} description={t('fridayDuty.calendarHelp')} returnFocusRef={returnFocusRef}
+      <RosterDialogBody title={t('fridayDuty.pickFriday')} description={t(access === 'manage' ? 'fridayDuty.calendarHelp' : 'fridayDuty.calendarViewHelp')} returnFocusRef={returnFocusRef}
         footer={upcoming < start || upcoming > end ? <Button variant="outline" onClick={() => { onClose(); onSelect(upcoming) }}>{t('fridayDuty.goThisFriday')}</Button> : undefined}>
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center justify-between gap-1">

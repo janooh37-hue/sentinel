@@ -44,7 +44,7 @@ function person(employee_id: string, name_en: string, extra: Partial<FridayPerso
   return {
     employee_id, name_en, name_ar: 'موظف تجريبي', position_en: 'Fixture clerk', position_ar: 'كاتب تجريبي',
     department: 'Fixture branch', duty_post: 'Fixture office', group: 'B', group_branch: null,
-    branch: 'Fixture branch', post: 'Fixture office', status: 'work', cover: false, recent_count: 2,
+    branch: 'Fixture branch', post: 'Fixture office', status: 'work', cover: false, on_record: false, recent_count: 2,
     changes: [], edit: { employee_id, working: null, branch: null, post: null }, ...extra,
   }
 }
@@ -451,7 +451,7 @@ describe('Friday Duty', () => {
     const { user } = testPage((url, request) => {
       if (url.pathname.endsWith('/week')) return Response.json(proposal({ recording: true, state: 'final', editable: false, rows: [
         person(ids.working, 'Fixture North', { attendance: scan }),
-        person(ids.cover, 'Fixture South', { group: 'A', attendance: scan, edit: { employee_id: ids.cover, working: true, reason: 'penalty' } }),
+        person(ids.cover, 'Fixture South', { group: 'A', on_record: true, attendance: scan, edit: { employee_id: ids.cover, working: true, reason: 'penalty' } }),
         person(ids.annual, 'Fixture Absent', { attendance: { state: 'missing', late_minutes: 0, early_exit_minutes: 0 } }),
       ] }))
       return noUnexpectedRequest(url, request)

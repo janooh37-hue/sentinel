@@ -35,7 +35,7 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
   const ar = i18n.language.startsWith('ar')
   const formId = useId()
   const otherGroup = row.group !== week.group
-  const came = !!week.recording && row.attendance?.state === 'present'
+  const came = !!row.on_record
   const saved = dutyOf(row.edit, otherGroup, came)
   const [duty, setDuty] = useState<Duty>(adding ? 'cover' : saved)
   const [branch, setBranch] = useState(row.edit.branch ?? '')
@@ -53,7 +53,7 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
   return (
     <RosterDialogBody
       title={employeeName(row, ar)}
-      description={position || t('fridayDuty.weekOnly')}
+      description={position || t(editable ? 'fridayDuty.weekOnly' : 'fridayDuty.dutyThisWeek')}
       returnFocusRef={returnFocusRef}
       footer={editable ? <>
         <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
@@ -64,7 +64,7 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
         event.preventDefault()
         onApply({
           employee_id: row.employee_id,
-          working: duty === 'auto' || (duty === 'unspecified' && came) ? null : duty !== 'off',
+          working: duty === 'off' ? false : duty === 'auto' || came ? null : true,
           reason: duty === 'cover' || duty === 'penalty' ? duty : null,
           branch: branch.trim() || null,
           post: post.trim() || null,

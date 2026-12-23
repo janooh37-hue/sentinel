@@ -118,8 +118,8 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
                   const working = row.status === 'work'
                   const otherGroup = row.group !== week.group
                   const conflict = row.status === 'off' && row.changes.includes('assignment')
-                  const assign = !row.group && !reorder && onAssign
-                  const showStatus = filter === 'exceptions' || (filter === 'all' && !(assign && row.status === 'unassigned') && !(attended && working))
+                  const assign = row.status === 'unassigned' && !reorder && onAssign
+                  const showStatus = filter === 'exceptions' || (filter === 'all' && !assign && !(attended && working))
                   // One-off changes are the manager's own; the rest needs checking before issue.
                   const notes = attended ? '' : row.changes.filter((flag) => flag !== 'override' && (!conflict || flag !== 'assignment'))
                     .map((flag) => t(`fridayDuty.changes.${flag}`)).join(t('fridayDuty.flagSeparator'))
@@ -140,7 +140,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
                         <p className="font-medium"><span className="text-muted-foreground lg:sr-only">{t('fridayDuty.postLabel')}{' '}</span><bdi>{row.post || '—'}</bdi></p>
                         {showStatus && <span className={cn('mt-1 inline-block rounded px-2 py-0.5 font-medium', !canSetWorking(row)
                           ? 'bg-warning-soft text-warning' : working ? 'bg-primary-soft text-primary-on-soft' : 'bg-surface-tinted')}>
-                          {t(`fridayDuty.status.${conflict ? 'conflict' : row.status}`)}
+                          {t(attended && row.status === 'off' && !conflict ? 'fridayDuty.duty.off' : `fridayDuty.status.${conflict ? 'conflict' : row.status}`)}
                         </span>}
                         {notes && <p className="mt-1 text-sm font-medium text-warning">{notes}</p>}
                       </div>

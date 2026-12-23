@@ -83,6 +83,9 @@ class FridayPerson(BaseModel):
         Literal["new", "location", "leave", "returned", "consecutive", "override", "assignment"]
     ]
     edit: FridayEdit
+    #: Scanned on a finished Friday, or already recorded on duty there. Either keeps
+    #: the person on duty whoever's turn it was, until a manager takes them off.
+    on_record: bool = False
     #: Read live for roster managers, never stored in an issued copy.
     attendance: FridayAttendance | None = None
     group_history: list[FridayGroupMove] = Field(default_factory=list)

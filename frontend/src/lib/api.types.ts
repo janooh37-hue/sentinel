@@ -19087,6 +19087,11 @@ export interface components {
             /** Changes */
             changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment")[];
             edit: components["schemas"]["FridayEdit"];
+            /**
+             * On Record
+             * @default false
+             */
+            on_record: boolean;
             attendance?: components["schemas"]["FridayAttendance"] | null;
             /** Group History */
             group_history?: components["schemas"]["FridayGroupMove"][];

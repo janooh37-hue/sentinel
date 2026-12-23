@@ -12,11 +12,15 @@ from app.db.workforce_models import (
     AttendanceCase,
     AttendanceProviderPerson,
     AttendanceSyncState,
+    DutyAssignmentEvent,
+    DutyCover,
     WorkAttendancePolicy,
+    WorkCrew,
 )
 from app.schemas.friday_duty import FridayGroupsWrite, FridayMemberWrite, FridayWeek, FridayWrite
 from app.schemas.workforce import WorkforceConfiguration
 from app.services import (
+    attendance_correction_service,
     attendance_evaluation_service,
     friday_roster_attendance,
     scheduler_service,
@@ -25,6 +29,7 @@ from app.services import (
 )
 from app.services import friday_duty_service as service
 from app.services.workforce_access_service import organization_scope
+from app.services.workforce_scope_service import WorkforceScope, WorkforceScopeEntry
 from tests.factories.attendance import add_punch
 
 DAY = date(2026, 12, 11)  # Group A's Friday.
@@ -395,3 +400,252 @@ def test_calendar_offers_only_leaves_with_a_readable_paper(db_session, admin_use
     assert papers(OWN) == {DAY: [with_paper.id]}
     assert papers(OWN, leaves=False) == {}
     assert papers(ABSENT) == {}
+
+
+def _posting(db: Session, employee_id: str, start: datetime, end: datetime, **extra) -> DutyCover:
+    start, end = start.replace(tzinfo=None), end.replace(tzinfo=None)
+    cover = DutyCover(
+        employee_id=employee_id,
+        mode="replacement",
+        whole_days=False,
+        starts_at=start,
+        ends_at=end,
+        requested_end_at=end,
+        to_unit="Gate B",
+        **extra,
+    )
+    db.add(cover)
+    db.commit()
+    return cover
+
+
+def _tick(db: Session) -> None:
+    scheduler_service._materialize_scheduled_cases(db, now=NOW.replace(tzinfo=UTC))
+    db.commit()
+
+
+@pytest.mark.parametrize("day", [DAY, date(2026, 5, 15)])
+def test_a_reader_outside_the_office_never_sees_its_fridays(db_session, admin_user, people, day):
+    _scan(db_session, people[OWN], day, (7, 46), (11, 5))
+    _save(db_session, admin_user, service.week(db_session, day))
+    employee = db_session.get(m.Employee, OWN)
+    employee.duty_unit, employee.department = "Unit X", "Dept X"
+    db_session.commit()
+    scope = WorkforceScope(
+        entries=(
+            WorkforceScopeEntry(scope_kind="duty_unit", department="Dept X", duty_unit="Unit X"),
+        )
+    )
+    calendar = workforce_read_service.employee_attendance_range(
+        db_session, scope=scope, employee_id=OWN, from_date=day, to_date=day
+    )
+    assert calendar["days"] == [] and calendar["friday_duty"] == {}
+
+
+@pytest.mark.parametrize("day", [DAY, date(2026, 5, 15)])
+def test_correcting_one_person_never_drops_another_whose_scan_is_gone(
+    db_session, admin_user, people, day
+):
+    _scan(db_session, people[OTHER], day, (6, 58), (11, 36))
+    week = service.week(db_session, day)
+    _row(week, OTHER).edit.reason = "cover"
+    _save(db_session, admin_user, week)
+    people[OTHER].active = False
+    db_session.commit()
+    for case_id in db_session.scalars(
+        select(AttendanceCase.id).where(AttendanceCase.employee_id == OTHER)
+    ).all():
+        attendance_evaluation_service.evaluate_case(
+            db_session, case_id, evaluated_at=NOW.replace(tzinfo=UTC)
+        )
+    revision = service.week(db_session, day, revise=True)
+    _row(revision, ABSENT).edit.working = False
+    corrected = _save(db_session, admin_user, revision)
+    assert _row(corrected, OTHER).status == "work" and _row(corrected, OTHER).cover
+    assert _row(service.week(db_session, day + WEEK), OTHER).status == "rest"
+
+
+def test_later_cover_does_not_erase_a_recorded_absence(db_session, admin_user, people):
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    _save(db_session, admin_user, service.week(db_session, DAY + WEEK))
+    revision = service.week(db_session, DAY, revise=True)
+    edit = _row(revision, OTHER).edit
+    edit.working, edit.reason = True, "cover"
+    _save(db_session, admin_user, revision)
+    revision = service.week(db_session, DAY + WEEK, revise=True)
+    assert _row(_save(db_session, admin_user, revision), OTHER).attendance.state == "missing"
+    assert OTHER in _visible_cases(db_session, DAY + WEEK)
+
+
+def test_an_old_draft_never_brings_back_people_who_left(
+    db_session, admin_user, people, monkeypatch
+):
+    _set_now(monkeypatch, datetime(2026, 12, 1, 6))
+    _save(db_session, admin_user, service.week(db_session, DAY), finalize=False)
+    absent = db_session.get(m.Employee, ABSENT)
+    absent.status, absent.end_date = "Resigned", date(2026, 12, 5)
+    db_session.get(m.Employee, OWN).duty_unit = "Other unit"
+    db_session.commit()
+    _set_now(monkeypatch, NOW)
+    assert [row.employee_id for row in service.week(db_session, DAY).rows] == [OTHER, REST]
+
+
+def test_a_finished_friday_lists_whoever_was_in_the_office_then(db_session, admin_user, people):
+    _scan(db_session, people[OWN], DAY, (6, 58), (11, 36))
+    own = db_session.get(m.Employee, OWN)
+    own.status, own.end_date = "Resigned", DAY + timedelta(days=4)
+    db_session.get(m.Employee, ABSENT).duty_unit = "Other unit"
+    for employee_id, before, after in (
+        (ABSENT, service._OFFICE, "Other unit"),
+        (REST, "Other unit", service._OFFICE),
+    ):
+        db_session.add(
+            DutyAssignmentEvent(
+                employee_id=employee_id,
+                event_type="transfer",
+                from_unit=before,
+                to_unit=after,
+                effective_at=datetime(2026, 12, 15),
+                actor_user_id=admin_user.id,
+            )
+        )
+    db_session.commit()
+    week = service.week(db_session, DAY)
+    assert [row.employee_id for row in week.rows] == [OWN, ABSENT, OTHER]
+    recorded = _save(db_session, admin_user, week)
+    assert _row(recorded, OWN).attendance.state == "present"
+    # The next Friday follows today's office.
+    upcoming = service.week(db_session, DAY + 2 * WEEK)
+    assert [row.employee_id for row in upcoming.rows] == [OTHER, REST]
+
+
+def test_a_replacement_posting_is_flagged_instead_of_blocking_the_friday(
+    db_session, admin_user, people
+):
+    cover = _posting(db_session, OWN, _at(DAY, 7), _at(DAY, 15))
+    _tick(db_session)
+    week = service.week(db_session, DAY)
+    assert _row(week, OWN).status == "off" and "assignment" in _row(week, OWN).changes
+    _save(db_session, admin_user, week)
+    cover.cancelled_at = NOW
+    db_session.commit()
+    now = NOW.replace(tzinfo=UTC)
+    attendance_evaluation_service.materialize_scheduled_cases(
+        db_session, employee_id=OWN, horizon=now, now=now
+    )
+    db_session.commit()
+    recorded = _save(db_session, admin_user, service.week(db_session, DAY, revise=True))
+    assert _row(recorded, OWN).attendance.state == "missing"
+    assert OWN in _visible_cases(db_session, DAY)
+
+
+def test_a_posting_after_issue_is_not_an_absence(db_session, admin_user, people, monkeypatch):
+    _set_now(monkeypatch, datetime(2026, 12, 10, 6))
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    crew = WorkCrew(code="resting", name_en="Resting", name_ar="Resting")
+    db_session.add(crew)
+    db_session.flush()
+    _posting(db_session, OWN, _at(DAY, 0), _at(DAY, 23), crew_id=crew.id)
+    _set_now(monkeypatch, NOW)
+    _tick(db_session)
+    calendar = _calendar(db_session, OWN, DAY)
+    assert calendar["days"] == [] and calendar["friday_duty"] == {}
+    assert _row(service.week(db_session, DAY), OWN).attendance is None
+
+
+def test_leave_entered_later_excuses_a_friday_without_a_case(db_session, admin_user, people):
+    early = date(2026, 5, 15)
+    _save(db_session, admin_user, service.week(db_session, early))
+    db_session.add(
+        m.Leave(employee_id=OWN, leave_type="Sick Leave", start_date=early, end_date=early)
+    )
+    db_session.commit()
+    assert _calendar(db_session, OWN, early)["friday_duty"][early].attendance.state == "leave"
+    assert _row(service.week(db_session, early), OWN).attendance.state == "leave"
+
+
+def test_cover_issued_before_reasons_existed_keeps_its_rest(
+    db_session, admin_user, people, monkeypatch
+):
+    _set_now(monkeypatch, datetime(2026, 12, 10, 6))
+    week = service.week(db_session, DAY)
+    _row(week, OTHER).edit.working = True
+    _save(db_session, admin_user, week)
+    entry = db_session.scalar(select(m.FridayEntry).where(m.FridayEntry.employee_id == OTHER))
+    edit = {key: value for key, value in entry.snapshot["edit"].items() if key != "reason"}
+    entry.snapshot = {
+        **{key: value for key, value in entry.snapshot.items() if key != "on_record"},
+        "edit": edit,
+    }
+    _scan(db_session, people[OTHER], DAY, (6, 58), (11, 36))
+    _set_now(monkeypatch, NOW)
+    corrected = _save(db_session, admin_user, service.week(db_session, DAY, revise=True))
+    assert _row(corrected, OTHER).cover
+    assert _row(service.week(db_session, DAY + WEEK), OTHER).status == "rest"
+
+
+def test_leavers_get_a_case_and_stay_off_later_fridays(db_session, admin_user, people):
+    _scan(db_session, people[OWN], DAY, (6, 58), (11, 36))
+    own = db_session.get(m.Employee, OWN)
+    own.status, own.end_date = "Resigned", DAY + timedelta(days=4)
+    db_session.commit()
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    (day,) = _calendar(db_session, OWN, DAY)["days"]
+    assert day["presence_state"] == "completed"
+    db_session.get(m.Employee, ABSENT).duty_unit = "Other unit"
+    db_session.commit()
+    overview = service.overview(db_session, DAY, DAY + 2 * WEEK)
+    assert {row.employee_id for row in overview.assignments if row.day == DAY + 2 * WEEK} == {
+        OTHER,
+        REST,
+    }
+
+
+def test_an_unassigned_scanner_is_recorded_without_joining_a_group(db_session, admin_user, people):
+    db_session.delete(db_session.get(m.FridayMember, OTHER))
+    db_session.commit()
+    _scan(db_session, people[OTHER], DAY, (6, 58), (11, 36))
+    week = service.week(db_session, DAY)
+    assert _row(week, OTHER).status == "work" and _row(week, OTHER).group is None
+    _row(week, OTHER).edit.reason = "penalty"
+    recorded = _save(db_session, admin_user, week)
+    assert _row(recorded, OTHER).edit.reason == "penalty"
+    assert _row(service.week(db_session, DAY + 2 * WEEK), OTHER).status == "unassigned"
+
+
+def test_a_departure_waits_for_complete_scans(db_session, admin_user, people):
+    _scan(db_session, people[OWN], DAY, (6, 55), (8, 30))
+    db_session.get(AttendanceSyncState, ("biotime", "punches")).fresh_through = _at(DAY, 9).replace(
+        tzinfo=None
+    )
+    db_session.commit()
+    before = _row(service.week(db_session, DAY), OWN).attendance
+    assert before.first_in == "06:55" and before.final_out is None
+    assert before.early_exit_minutes == 0
+    recorded = _save(db_session, admin_user, service.week(db_session, DAY))
+    assert _row(recorded, OWN).attendance.early_exit_minutes == 0
+
+
+def test_a_corrected_arrival_within_grace_is_not_late(db_session, admin_user, people):
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    case_id = db_session.scalar(select(AttendanceCase.id).where(AttendanceCase.employee_id == OWN))
+    attendance_correction_service.correct(
+        db_session,
+        scope=organization_scope(),
+        case_id=case_id,
+        snapshot={
+            "replacement_presence_state": "completed",
+            "replacement_first_in_at": _at(DAY, 7, 5),
+            "replacement_latest_in_at": _at(DAY, 7, 5),
+            "replacement_final_out_at": _at(DAY, 11, 30),
+            "replacement_late_minutes": 5,
+            "replacement_early_exit_minutes": 0,
+            "replacement_missing_checkout": False,
+            "reason": "Terminal was down",
+        },
+        if_match=attendance_correction_service.case_etag(db_session, case_id),
+        actor=admin_user,
+    )
+    db_session.commit()
+    reading = _row(service.week(db_session, DAY), OWN).attendance
+    assert (reading.first_in, reading.late_minutes) == ("07:05", 0)

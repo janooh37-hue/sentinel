@@ -77057,6 +77057,11 @@
           "edit": {
             "$ref": "#/components/schemas/FridayEdit"
           },
+          "on_record": {
+            "type": "boolean",
+            "title": "On Record",
+            "default": false
+          },
           "attendance": {
             "anyOf": [
               {

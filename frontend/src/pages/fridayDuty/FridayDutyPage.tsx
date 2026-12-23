@@ -209,7 +209,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
     mutationFn: () => fridayDutyApi.week({ day: week.day, revise: true }),
     onSuccess: (proposal) => {
       setEditing({ basis: proposal, observedToken: week.token, edits: null })
-      setNotice('fridayDuty.revisionReady')
+      setNotice(proposal.recording ? 'fridayDuty.recordRevisionReady' : 'fridayDuty.revisionReady')
       heading.current?.focus()
     },
   })
@@ -307,7 +307,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
             <span className={cn('inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold',
               basis.state === 'final' ? 'bg-primary-soft text-primary-on-soft' : 'bg-surface-tinted text-foreground')}>
               {basis.state === 'final' && <Check aria-hidden className="size-3.5" />}
-              {t(week.holiday && basis.state === 'proposal' ? 'fridayDuty.holidayShort' : recording && basis.state !== 'draft' ? `fridayDuty.recordState.${basis.state}` : `fridayDuty.state.${basis.state}`)}
+              {t(week.holiday && basis.state === 'proposal' ? 'fridayDuty.holidayShort' : recording && basis.state !== 'draft' ? `fridayDuty.recordState.${basis.state === 'proposal' && basis.revision > 1 ? 'correction' : basis.state}` : `fridayDuty.state.${basis.state}`)}
             </span>
             {(basis.revision > 1 || selection.revision !== undefined) && <FridayVersions day={day} revision={basis.revision} access={access} busy={busy} onOpenWeek={onOpenWeek} />}
           </>}
@@ -323,7 +323,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
                 {t('fridayDuty.countUnassigned', { total: number.format(unassigned) })}
                 {editable && !dirty && <> · {t('fridayDuty.unassignedHelp')}</>}
               </p>}
-              {editable && !working && <p>{t('fridayDuty.noWorkersYet')}</p>}
+              {editable && !working && <p>{t(recording ? 'fridayDuty.recordNoWorkers' : 'fridayDuty.noWorkersYet')}</p>}
               {editable && working > 0 && !dirty && !unassigned && <p className="font-medium">
                 {t(recording ? 'fridayDuty.recordHint' : annual && counts.off ? 'fridayDuty.coverHint' : 'fridayDuty.reviewHint')}
               </p>}

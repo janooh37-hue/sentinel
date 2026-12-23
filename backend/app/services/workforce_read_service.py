@@ -2104,9 +2104,7 @@ def employee_attendance_range(
         # The roster reads verdicts from this module, so it cannot be imported above.
         from app.services.friday_roster_attendance import employee_fridays
 
-        fridays = employee_fridays(
-            db, employee_id, from_date, to_date, judged={case.operational_date for case in cases}
-        )
+        fridays = employee_fridays(db, scope, employee_id, from_date, to_date)
     return {
         "employee_id": employee_id,
         "from_date": from_date,

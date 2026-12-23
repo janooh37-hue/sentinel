@@ -87,8 +87,8 @@ export function applyRosterEdits(week: FridayWeek, edits: FridayEdit[] | null): 
   return edits.map((edit) => {
     const row = byId.get(edit.employee_id)!
     if (edit === row.edit) return row
-    // On a past Friday, whoever scanned was on duty; the reason can be added in their details.
-    const came = !!week.recording && row.attendance?.state === 'present'
+    // On a past Friday, whoever scanned or was already recorded was on duty; the reason can be added in their details.
+    const came = !!row.on_record
     const working = edit.working ?? (row.group === week.group || came)
     const status = canSetWorking(row) ? (working ? 'work' : 'off') : row.status
     return {

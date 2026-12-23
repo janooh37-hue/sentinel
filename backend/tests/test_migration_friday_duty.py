@@ -104,11 +104,12 @@ def test_group_changes_roundtrip_keeps_standing_groups(tmp_path: Path) -> None:
                 "VALUES ('G100', '2026-12-11', NULL, '{}', CURRENT_TIMESTAMP, 'operator')"
             )
             connection.exec_driver_sql(insert.format("A"))
-        for group in ("A", "C"):  # A second move on one Friday, then an unknown group.
+        for group, day in (
+            ("A", "12-11"),
+            ("C", "12-18"),
+        ):  # A second move on one Friday, then an unknown group.
             with pytest.raises(IntegrityError), engine.begin() as connection:
-                connection.exec_driver_sql(
-                    insert.format(group).replace("12-11", f"12-1{ord(group) % 2}")
-                )
+                connection.exec_driver_sql(insert.format(group).replace("12-11", day))
         command.downgrade(config, "0145_duty_cover")
         assert "friday_group_changes" not in inspect(engine).get_table_names()
         with engine.connect() as connection:
