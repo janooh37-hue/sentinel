@@ -28,8 +28,10 @@ export interface AttendanceCorrectionContextValue {
   overlayOpen: boolean
 }
 
-export const AttendanceCorrectionContext = createContext<AttendanceCorrectionContextValue | null>(null)
+/** Only unresolved cases from the day-wide review feed get a Review action. */
+export const AttendanceReviewCases = createContext<ReadonlySet<number> | null>(null)
 
+export const AttendanceCorrectionContext = createContext<AttendanceCorrectionContextValue | null>(null)
 const NO_PROVIDER: AttendanceCorrectionContextValue = {
   openCorrection: null,
   viewEvidence: () => undefined,

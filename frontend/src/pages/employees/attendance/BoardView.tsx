@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 
-import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
+import { CorrectAttendanceButton, ReviewAttendanceButton } from './AttendanceCorrectionEntry'
 import type { AttendanceRow } from './attendanceModel'
 import {
   durationText,
@@ -157,6 +157,7 @@ export function BoardView({ rows, operationalDate, now, graceMinutes, onOpenEmpl
                               <span className="text-[0.65em] text-muted-foreground">
                                 {t('attendance.register.schedule')} <bdi dir="ltr" className="font-mono">{siteTime(row.scheduled_start_at)} – {siteTime(row.scheduled_end_at)}</bdi>
                               </span>
+                              <ReviewAttendanceButton row={row} name={name} />
                               <CorrectAttendanceButton target={{
                                 caseId: row.case_id,
                                 employeeId: row.employee_id,
