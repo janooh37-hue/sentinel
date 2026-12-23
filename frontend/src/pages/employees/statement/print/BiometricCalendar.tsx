@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 
 import { pickEmployeeName } from '@/lib/employeeName'
-import { siteTime } from '@/pages/employees/attendance/attendanceModel'
+import { DEFAULT_GRACE_MINUTES, siteTime } from '@/pages/employees/attendance/attendanceModel'
 import { holidayLabel, leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 
 import { formatStatementDate, formatStatementMonth, statementLocale } from '../statementModel'
@@ -93,7 +93,8 @@ export function BiometricSummary({ days, t, leaveHidden }: Facts) {
 
 export function PolicyNotes({ days, t, leaveHidden }: Facts) {
   const cases = days.flatMap((day) => day.cases)
-  const grace = new Set(cases.map((c) => c.grace))
+  const known = cases.flatMap((c) => c.grace ?? [])
+  const grace = new Set(known.length ? known : [DEFAULT_GRACE_MINUTES])
   return (
     <div className="bio-notes" data-section="policy">
       <p>{grace.size === 1 ? t('statementPrint.bio.grace', { minutes: [...grace][0] }) : t('statementPrint.bio.variableGrace')}</p>
@@ -183,7 +184,7 @@ function DayCell({ date, day, t, settings }: CalendarProps & { date: string; day
         </div>
       ))}
       {!exits.length && (!cases.length || allDay !== null) && (
-        <div className="bio-band">{number}<span>{t(rest ? 'statementPrint.bio.rest' : allDay || leaves.length ? 'statementPrint.bio.fullDay' : 'statementPrint.bio.permit')}</span></div>
+        <div className="bio-band">{number}{(rest || allDay || leaves.length > 0) && <span>{t(rest ? 'statementPrint.bio.rest' : 'statementPrint.bio.fullDay')}</span>}</div>
       )}
       {allDay !== null ? (
         <>

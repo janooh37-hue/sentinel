@@ -10,7 +10,6 @@ import {
   isExcused,
   isHolidayRest,
   isUnpaired,
-  graceFor,
   siteTime,
   workedTime,
   minutesPastGrace,
@@ -51,7 +50,8 @@ export interface PaperCase {
   holidayName: EmployeeAttendanceDay['holiday_name']
   workedLeave: string | null
   excusedLeave: string | null
-  grace: number
+  /** Null when no lateness policy judged the day, as on a public holiday. */
+  grace: number | null
   window: string | null
   missing: 'in' | 'out' | 'unknown' | null
   outDate: string | null
@@ -131,7 +131,7 @@ function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boo
     workedLeave: canViewLeaveFacts && !hidden && day.reason_code === 'PUNCH_ON_DAY_OFF' && day.leave_label
       ? leaveName(day.leave_label) : null,
     excusedLeave: canViewLeaveFacts && !off && isExcused(state) ? excusedName(day) : null,
-    grace: graceFor(day),
+    grace: day.grace_minutes ?? null,
     window: day.scheduled_start_at && day.scheduled_end_at
       ? `${siteTime(day.scheduled_start_at)} – ${siteTime(day.scheduled_end_at)}` : null,
     missing: missingOut ? 'out' : missingIn ? 'in' : !unpaired ? null : first ? 'out' : 'unknown',

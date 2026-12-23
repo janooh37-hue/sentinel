@@ -580,11 +580,26 @@ describe('attendance print setup', () => {
     expect(cell(3)).toHaveTextContent('مرضية')
     expect(cell(5)).toHaveTextContent('8 س')
     expect(cell(9)).not.toHaveTextContent('8 س')
+    expect(cell(9).textContent?.split(ar.statementPrint.bio.permit)).toHaveLength(2) // named once
     expect(within(cell(6)).getAllByText('مرضية')).toHaveLength(1)
     expect(cell(6)).toHaveTextContent(/مراجعة 7 سبتمبر/)
     expect(cell(7)).toHaveTextContent('بلا بصمة خروج')
     expect(cell(8)).not.toHaveTextContent('خروج')
     expect(sheet().querySelector('[data-section="summary"]')).toHaveTextContent(/الورديات المكتملة:\s*1/)
+  })
+
+  it('states the one grace period when the month also has a public holiday', async () => {
+    const duty = { shift_code: 'office_day', punch_count: 0, presence_state: 'off', reason_code: 'OFFICE_PUBLIC_HOLIDAY' }
+    getEmployeeAttendance.mockResolvedValue({ days: [
+      { ...duty, operational_date: '2026-09-01', grace_minutes: null },
+      {
+        ...duty, operational_date: '2026-09-02', presence_state: 'completed', reason_code: null, punch_count: 2, grace_minutes: 15,
+        first_in_at: '2026-09-02T04:00:00Z', final_out_at: '2026-09-02T11:30:00Z',
+      },
+    ] })
+    renderAt('/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=en&notes=1')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-section="policy"]')).toHaveTextContent('15-minute grace')
   })
 
   it.each(['en', 'ar'])('shows night checkout only on its date, unless outside the printed range (%s)', async (lang) => {
