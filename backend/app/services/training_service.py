@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -515,7 +516,9 @@ def set_certificate(
         target.unlink(missing_ok=True)
         raise
     if previous is not None:
-        (data_dir / previous).unlink(missing_ok=True)
+        # Windows refuses while somebody has the old file open; the new one is saved.
+        with suppress(OSError):
+            (data_dir / previous).unlink()
     return read(db, row.course_id)
 
 
@@ -533,6 +536,13 @@ def certificate_file(db: Session, enrolment_id: int) -> tuple[Path, str, str]:
 
 
 # ─── Reads ──────────────────────────────────────────────────────────────────────
+
+
+_PEOPLE = (
+    selectinload(TrainingCourse.enrolments).options(
+        joinedload(TrainingEnrolment.employee), selectinload(TrainingEnrolment.missed_days)
+    ),
+)
 
 
 def _enrolment_read(row: TrainingEnrolment, today: date) -> TrainingEnrolmentRead:
@@ -561,7 +571,12 @@ def _enrolment_read(row: TrainingEnrolment, today: date) -> TrainingEnrolmentRea
 
 def read(db: Session, course_id: int) -> TrainingCourseRead:
     course = _course(db, course_id)
-    db.refresh(course, ["enrolments"])
+    db.scalars(
+        select(TrainingCourse)
+        .where(TrainingCourse.id == course_id)
+        .options(*_PEOPLE)
+        .execution_options(populate_existing=True)
+    ).one()
     today = organization_today()
     return TrainingCourseRead(
         id=course.id,
@@ -605,13 +620,7 @@ def list_courses(db: Session, *, include_national_service: bool) -> list[Trainin
     today = organization_today()
     items: list[TrainingListItem] = []
     for course in db.scalars(
-        select(TrainingCourse)
-        .options(
-            selectinload(TrainingCourse.enrolments).options(
-                joinedload(TrainingEnrolment.employee), selectinload(TrainingEnrolment.missed_days)
-            )
-        )
-        .where(TrainingCourse.deleted_at.is_(None))
+        select(TrainingCourse).options(*_PEOPLE).where(TrainingCourse.deleted_at.is_(None))
     ):
         people = [_enrolment_read(row, today) for row in _live(course)]
         items.append(
@@ -662,7 +671,11 @@ def list_for_employee(
     for row in db.scalars(
         select(TrainingEnrolment)
         .join(TrainingCourse)
-        .options(joinedload(TrainingEnrolment.course), joinedload(TrainingEnrolment.employee))
+        .options(
+            joinedload(TrainingEnrolment.course),
+            joinedload(TrainingEnrolment.employee),
+            selectinload(TrainingEnrolment.missed_days),
+        )
         .where(
             TrainingEnrolment.employee_id == employee_id,
             TrainingEnrolment.removed_at.is_(None),

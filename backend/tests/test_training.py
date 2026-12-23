@@ -10,6 +10,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,7 @@ from app.db import session as session_mod
 from app.db.models import Absence, Employee, Leave, User, UserPermission
 from app.db.workforce_models import AttendanceEvaluation, AttendanceSyncState, DutyCover
 from app.main import create_app
+from app.schemas.leave import LeaveUpdate
 from app.schemas.training import (
     TrainingCourseCreate,
     TrainingCourseUpdate,
@@ -291,6 +293,67 @@ def test_a_leave_permit_excuses_a_missed_day(db_session, day):
     _drain(db_session)
     assert _state(db_session, day, 0) == "absent"
     assert _absent_days(db_session, away.id) == []
+
+
+@pytest.mark.parametrize("ending", ["Rejected", "deleted"])
+def test_an_absence_returns_when_the_leave_explaining_it_ends(db_session, day, ending):
+    _sync_catches_up(db_session)
+    away = day.employees[0]
+    enrolment = _course(db_session, day.admin, [away.id]).enrolments[0]
+    training_service.set_missed_days(db_session, day.admin, enrolment.id, [MIDDLE])
+    _drain(db_session)
+    leave = Leave(
+        employee_id=away.id,
+        leave_type="Annual Leave" if ending == "Rejected" else "Leave Permit",
+        start_date=MIDDLE,
+        end_date=MIDDLE,
+        days=1,
+        status="Pending" if ending == "Rejected" else "Approved",
+    )
+    db_session.add(leave)
+    # Filing the leave removes the absence it explains.
+    absence_service.delete_absences_covered_by(db_session, away.id, MIDDLE, MIDDLE)
+    if ending == "deleted":
+        leave_service.soft_delete_leave(db_session, leave.id)
+    else:
+        leave_service.update_leave(db_session, leave.id, LeaveUpdate(status="Rejected"))
+    assert _absent_days(db_session, away.id) == [MIDDLE]
+
+
+def test_annual_leave_outranks_a_course_on_the_time_sheet(db_session, staff):
+    _course(db_session, staff, ["G100"])
+    db_session.add(
+        Leave(
+            employee_id="G100",
+            leave_type="Annual Leave",
+            start_date=LAST,
+            end_date=LAST,
+            days=1,
+            status="Approved",
+        )
+    )
+    db_session.commit()
+    assert _codes(db_session, db_session.get(Employee, "G100")) == ["TR", "TR", "AL"]
+
+
+def test_a_replaced_certificate_is_saved_while_the_old_file_is_open(
+    db_session, staff, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    row = _course(db_session, staff, ["G100"]).enrolments[0]
+
+    def file(name):
+        return training_service.set_certificate(
+            db_session, staff, row.id, filename=name, data=PDF, expires_on=None
+        ).enrolments[0]
+
+    file("old.pdf")
+
+    def refused(*args, **kwargs):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "unlink", refused)
+    assert file("new.pdf").certificate_name == "new.pdf"
 
 
 def test_undo_keeps_an_absence_somebody_else_recorded(db_session, day):

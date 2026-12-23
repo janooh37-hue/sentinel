@@ -171,6 +171,11 @@ _OTHER_EXCUSING = frozenset(
 )
 
 
+def is_training(leave_type: str) -> bool:
+    """True for the attendance cover of a course."""
+    return english_part(leave_type).lower() in _TRAINING
+
+
 def excusing_kind(leave_type: str, status: str, *, deleted: bool) -> LeaveKind | None:
     """Classify a leave row that excuses workforce attendance, or None.
 

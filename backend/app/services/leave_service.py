@@ -28,7 +28,13 @@ from app.core.leave_calc import TOTAL_AVAILABLE_CAP, LeaveBalance
 from app.db.models import AuditLog, Book, BookVersion, Document, Employee, Leave, Manager, User
 from app.schemas.book import GenerateAttachmentSpec
 from app.schemas.leave import LeaveBalanceRead, LeaveCreate, LeaveStatus, LeaveUpdate
-from app.services import book_service, document_service, leave_record_sync, user_signature_service
+from app.services import (
+    book_service,
+    document_service,
+    leave_record_sync,
+    training_absence,
+    user_signature_service,
+)
 
 # ---------------------------------------------------------------------------
 _WORKFORCE_TIMEZONE = ZoneInfo("Asia/Dubai")
@@ -1009,6 +1015,9 @@ def _enqueue_leave_reevaluation(
     from app.services.attendance_queue_service import enqueue_evaluation
     from app.services.workforce_leave import affected_reevaluation_windows
 
+    # Training cover is settled by its own course.
+    if before is not None and not leave_lifecycle.is_training(before.leave_type):
+        training_absence.leave_changed(db, before)
     now = datetime.now(UTC)
     for window in affected_reevaluation_windows(before=before, after=after):
         enqueue_evaluation(

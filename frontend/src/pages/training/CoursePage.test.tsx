@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { toast } from '@/lib/toast'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { trainingApi, type TrainingCourse } from '@/lib/training'
@@ -53,6 +54,21 @@ describe('CoursePage', () => {
     show(['training.view'], { ...course, enrolments: [{ ...person, missed_days: ['2026-01-03'], returned_on: '2026-01-05' }] })
     expect(screen.getByText(/^Missed .*3 Jan/)).toBeVisible()
     expect(screen.getByText(/^Back at work .*5 Jan/)).toBeVisible()
+  })
+
+  it('reports each failed action even when a later one succeeds', async () => {
+    let fail: (reason: Error) => void = () => {}
+    vi.spyOn(trainingApi, 'updateEnrolment')
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      .mockResolvedValueOnce(course)
+    const failed = vi.spyOn(toast, 'error')
+    show(['training.view', 'training.manage'], { ...course, enrolments: [person, { ...person, id: 12, employee_id: 'G200', name_en: 'Ali Obaid' }] })
+    for (const name of ['Hamad Saif', 'Ali Obaid']) {
+      await userEvent.click(screen.getByRole('button', { name: new RegExp(name) }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as passed' }))
+    }
+    await act(async () => fail(new Error('offline')))
+    await waitFor(() => expect(failed).toHaveBeenCalledTimes(1))
   })
 
   it('hides cached people once access is refused', async () => {

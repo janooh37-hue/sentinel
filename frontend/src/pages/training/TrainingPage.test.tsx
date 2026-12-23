@@ -47,6 +47,21 @@ describe('TrainingPage', () => {
     expect(await screen.findByText('No results')).toBeVisible()
   })
 
+  it('closes the open employee list on Escape and keeps the form', async () => {
+    vi.spyOn(api, 'lookupEmployees').mockResolvedValue({
+      items: [{ id: 'G100', name_en: 'Hamad Saif', name_ar: null, status: 'Active' }], total: 1, limit: 50, offset: 0,
+    } as unknown as Awaited<ReturnType<typeof api.lookupEmployees>>)
+    show('/training?action=new')
+    const dialog = within(await screen.findByRole('dialog'))
+    await userEvent.type(dialog.getByRole('combobox'), 'G100')
+    await dialog.findByRole('option', { name: /Hamad Saif/ })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+    expect(screen.getByRole('dialog')).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('opens the new course, and Back returns to the list', async () => {
     vi.spyOn(api, 'lookupEmployees').mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 })
     vi.spyOn(api, 'getEmployeeLookup').mockRejectedValue(new Error('unused'))

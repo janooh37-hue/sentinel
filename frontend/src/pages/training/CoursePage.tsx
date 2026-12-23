@@ -53,11 +53,12 @@ function Course({ course }: { course: TrainingCourse }): React.JSX.Element {
   const personId = Number(useSearchParams()[0].get('person'))
   const openCourse = (next: CourseTask): void => open(next, { person: null })
   const openPerson = (next: PersonTask, rowId: number): void => open(next, { person: String(rowId) })
-  const act = useTrainingMutation((action: () => Promise<unknown>) => action())
-  const run = (action: () => Promise<unknown>, done?: () => void): void => act.mutate(action, {
-    onSuccess: () => { toast.success(t('training.saved')); done?.() },
-    onError: (error) => toast.error(trainingErrorMessage(error)),
-  })
+  // Messages belong to each request: mutate()'s own callbacks fire only for the last one.
+  const act = useTrainingMutation((action: () => Promise<unknown>) => action().then(
+    () => toast.success(t('training.saved')),
+    (error: unknown) => { toast.error(trainingErrorMessage(error)); throw error },
+  ))
+  const run = (action: () => Promise<unknown>, done?: () => void): void => act.mutate(action, { onSuccess: done })
   const row = course.enrolments.find((item) => item.id === personId)
   const kind = t(`training.kind.${course.kind}`)
   const title = courseName(t, course.name)

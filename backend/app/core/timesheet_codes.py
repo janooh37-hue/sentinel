@@ -8,7 +8,8 @@ variant, and the 2026 history import alike.
 Rules (measured against the June/July 2026 workbooks on the finance share; see
 ``docs/superpowers/specs/2026-08-19-monthly-timesheet-design.md``):
 
-* **Precedence**, low to high: ``P`` → ``AL`` → ``TR`` → ``SL`` → ``AB`` →
+* **Precedence**, low to high: ``P`` → course ``TR`` → ``AL`` → National Service
+  ``TR`` → ``SL`` → ``AB`` →
   roster edge (``NG`` / ``-``) → manual override. Roster edges outrank leave: a
   leave record reaching past someone's last working day cannot make them
   present. An override outranks everything.
@@ -38,7 +39,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
-from app.core.leave_lifecycle import TRAINING_LEAVE_TYPES, english_part
+from app.core.leave_lifecycle import TRAINING_LEAVE_TYPES, english_part, is_training
 
 CODE_PRESENT: Final[str] = "P"
 CODE_ANNUAL: Final[str] = "AL"
@@ -77,12 +78,14 @@ VOID_LEAVE_STATUSES: Final[tuple[str, ...]] = ("Cancelled", "Rejected")
 
 _RANK: Final[Mapping[str, int]] = {
     CODE_PRESENT: 0,
-    CODE_ANNUAL: 1,
-    CODE_NATIONAL: 2,
-    CODE_SICK: 3,
-    CODE_ABSENT: 4,
+    CODE_ANNUAL: 2,
+    CODE_NATIONAL: 3,
+    CODE_SICK: 4,
+    CODE_ABSENT: 5,
 }
-_ROSTER_EDGE_RANK: Final[int] = 5
+#: A course prints ``TR`` but yields to any leave, as it does in attendance.
+_TRAINING_RANK: Final[int] = 1
+_ROSTER_EDGE_RANK: Final[int] = 6
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +164,7 @@ def month_codes(
         code = leave_code(span.leave_type)
         if code is None:
             continue
-        rank = _RANK[code]
+        rank = _TRAINING_RANK if is_training(span.leave_type) else _RANK[code]
         first = max(span.start, month_start)
         last = min(span.end, month_end)
         if first > last:

@@ -10,7 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Absence, TrainingCourse, TrainingEnrolment, TrainingMissedDay
+from app.db.models import Absence, Leave, TrainingCourse, TrainingEnrolment, TrainingMissedDay
 from app.db.workforce_models import AttendanceCase, AttendanceEvaluation
 from app.services import absence_service
 
@@ -44,8 +44,41 @@ def settle_case(db: Session, case_id: int) -> None:
             TrainingCourse.deleted_at.is_(None),
         )
     )
-    if missed is None:
+    if missed is not None:
+        _settle(db, missed)
+
+
+def leave_changed(db: Session, before: Leave) -> None:
+    """Settle the missed days a leave was explaining, once it ends or moves.
+
+    While it lasted no absence was added, or the leave itself removed the one
+    that was. Attendance need not change, so nothing else would look again.
+    """
+    if not absence_service.supersedes_absence(before.leave_type):
         return
+    db.flush()
+    for missed in db.scalars(
+        select(TrainingMissedDay)
+        .join(TrainingEnrolment, TrainingEnrolment.id == TrainingMissedDay.enrolment_id)
+        .join(TrainingCourse, TrainingCourse.id == TrainingEnrolment.course_id)
+        .where(
+            TrainingEnrolment.employee_id == before.employee_id,
+            TrainingEnrolment.removed_at.is_(None),
+            TrainingCourse.deleted_at.is_(None),
+            TrainingMissedDay.day >= before.start_date,
+            TrainingMissedDay.day <= before.end_date,
+        )
+    ).all():
+        if missed.absence_added and not db.scalar(
+            select(Absence.id).where(
+                Absence.employee_id == before.employee_id, Absence.date == missed.day
+            )
+        ):
+            missed.absence_added = False
+        _settle(db, missed)
+
+
+def _settle(db: Session, missed: TrainingMissedDay) -> None:
     enrolment = db.get_one(TrainingEnrolment, missed.enrolment_id)
     if not _absent_all_day(db, enrolment.employee_id, missed):
         withdraw(db, missed, enrolment.employee_id)
