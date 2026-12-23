@@ -63,7 +63,10 @@ export const trainingApi = {
   },
 }
 
+// National Service rows are leave records, changed on pages that know nothing of
+// training, so these two always read again when they open.
 export const trainingListQuery = queryOptions({
+  staleTime: 0,
   queryKey: ['training', 'list'],
   queryFn: ({ signal }) => request<TrainingListItem[]>('GET', '/training/courses', undefined, signal),
 })
@@ -74,13 +77,14 @@ export const trainingCourseQuery = (id: number) => queryOptions({
 })
 
 export const employeeTrainingQuery = (employeeId: string) => queryOptions({
+  staleTime: 0,
   queryKey: ['training', 'employee', employeeId],
   queryFn: ({ signal }) =>
     request<EmployeeTraining[]>('GET', `/training/employees/${encodeURIComponent(employeeId)}`, undefined, signal),
 })
 
 /** Everything a course can change: its own views, attendance, absences and expiry. */
-const AFFECTED = new Set(['training', 'leaves-list', 'expiry', 'absence-register', 'employee-detail', ACTIVITY_STATEMENT_QUERY, 'employee-leaves', 'dashboard', 'employee-absences', 'employee-absence-episodes'])
+const AFFECTED = new Set(['training', 'workforce', 'company-stats', 'leaves-list', 'expiry', 'absence-register', 'employee-detail', ACTIVITY_STATEMENT_QUERY, 'employee-leaves', 'dashboard', 'employee-absences', 'employee-absence-episodes'])
 
 function invalidateTraining(qc: QueryClient): void {
   void qc.invalidateQueries({ predicate: (query) => {
@@ -95,6 +99,11 @@ export function useTrainingMutation<Input, Result>(mutationFn: (input: Input) =>
     mutationFn,
     onSuccess: () => invalidateTraining(qc),
   })
+}
+
+/** Access ended while the page was open: what is cached must not stay on screen. */
+export function accessLost(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
 }
 
 const ERROR_CODES = new Set([

@@ -19,11 +19,12 @@ const course: TrainingCourse = {
   enrolments: [person],
 }
 
+let client: QueryClient
 function show(granted: string[], data = course, path = '/training/4') {
   vi.spyOn(capabilities, 'useCapabilities').mockReturnValue({
     has: (id: string) => granted.includes(id), isLoading: false,
   } as unknown as ReturnType<typeof capabilities.useCapabilities>)
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   client.setQueryData(['training', 'course', 4], data)
   const router = createMemoryRouter(
     [{ path: '/training', element: <p>List</p> }, { path: '/training/:id', element: <CoursePage /> }],
@@ -46,6 +47,19 @@ describe('CoursePage', () => {
   it('points an Armory editor there only after a weapons pass', () => {
     show(['training.view', 'armory.edit'], { ...course, enrolments: [{ ...person, passed: true }] })
     expect(screen.getByRole('link', { name: 'Record in Armory' })).toHaveAttribute('href', '/holdings/armory?tab=guards&guard=G100')
+  })
+
+  it('shows both a missed day and an early return', () => {
+    show(['training.view'], { ...course, enrolments: [{ ...person, missed_days: ['2026-01-03'], returned_on: '2026-01-05' }] })
+    expect(screen.getByText(/^Missed .*3 Jan/)).toBeVisible()
+    expect(screen.getByText(/^Back at work .*5 Jan/)).toBeVisible()
+  })
+
+  it('hides cached people once access is refused', async () => {
+    show(['training.view'])
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ error: { code: 'FORBIDDEN', message: 'no' } }), { status: 403 }))
+    await act(() => client.refetchQueries())
+    await waitFor(() => expect(screen.queryByText('Hamad Saif')).toBeNull())
   })
 
   it('keeps an open dialog in history, so Back closes it and stays on the course', async () => {

@@ -11,7 +11,7 @@ import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { normalize } from '@/lib/recipientMatch'
-import { courseName, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingHref, trainingListQuery, type TrainingListItem } from '@/lib/training'
+import { accessLost, courseName, trainingErrorMessage, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingHref, trainingListQuery, type TrainingListItem } from '@/lib/training'
 import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { normalizeDigits } from '@/lib/utils'
@@ -61,7 +61,7 @@ export function TrainingPage(): React.JSX.Element {
   const overlay = useUrlOverlay('action', ['employee_id'])
   const query = useQuery(trainingListQuery)
 
-  const all = query.data ?? []
+  const all = accessLost(query.error) ? [] : query.data ?? []
   const waiting = all.filter((item) => item.waiting_count > 0)
   const needle = searchText(search.trim())
   const rows = (view === 'waiting' ? waiting : all).filter((item) => !needle || [
@@ -102,8 +102,8 @@ export function TrainingPage(): React.JSX.Element {
         <div className="overflow-hidden rounded-lg border border-hairline bg-surface">
           {query.isPending ? (
             <p role="status" className="py-12 text-center text-sm text-muted-foreground">{t('common.loading')}</p>
-          ) : query.isError && !query.data ? (
-            <EmptyState icon={GraduationCap} message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void query.refetch()} />
+          ) : query.isError && (!query.data || accessLost(query.error)) ? (
+            <EmptyState icon={GraduationCap} message={trainingErrorMessage(query.error)} actionLabel={t('common.retry')} onAction={() => void query.refetch()} />
           ) : rows.length === 0 ? (
             <EmptyState icon={GraduationCap} message={t(needle ? 'common.noResults' : view === 'waiting' ? 'training.noneWaiting' : 'training.empty')} />
           ) : (

@@ -12,17 +12,19 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Absence, TrainingCourse, TrainingEnrolment, TrainingMissedDay
 from app.db.workforce_models import AttendanceCase, AttendanceEvaluation
+from app.services import absence_service
 
 
 def withdraw(db: Session, missed: TrainingMissedDay, employee_id: str) -> None:
     """Remove the absence this mark added. One recorded by a person stays."""
-    if missed.absence_id is None:
+    if not missed.absence_added:
         return
-    absence = db.get(Absence, missed.absence_id)
-    # SQLite can reuse an id after a hand deletion, so match the fact as well.
-    if absence is not None and absence.employee_id == employee_id and absence.date == missed.day:
+    absence = db.scalar(
+        select(Absence).where(Absence.employee_id == employee_id, Absence.date == missed.day)
+    )
+    if absence is not None:
         db.delete(absence)
-    missed.absence_id = None
+    missed.absence_added = False
 
 
 def settle_case(db: Session, case_id: int) -> None:
@@ -47,16 +49,13 @@ def settle_case(db: Session, case_id: int) -> None:
     enrolment = db.get_one(TrainingEnrolment, missed.enrolment_id)
     if not _absent_all_day(db, enrolment.employee_id, missed):
         withdraw(db, missed, enrolment.employee_id)
-    # A linked absence an operator has since deleted is their decision; keep it.
-    elif missed.absence_id is None and not db.scalar(
-        select(Absence.id).where(
-            Absence.employee_id == enrolment.employee_id, Absence.date == missed.day
+    # An added absence an operator has since deleted is their decision; keep it.
+    elif not missed.absence_added:
+        # The register's own rules: an existing row stays, a leave permit excuses.
+        added = absence_service.add_range(
+            db, enrolment.employee_id, start=missed.day, end=missed.day, commit=False
         )
-    ):
-        absence = Absence(employee_id=enrolment.employee_id, date=missed.day)
-        db.add(absence)
-        db.flush()
-        missed.absence_id = absence.id
+        missed.absence_added = bool(added.created)
     db.flush()
 
 

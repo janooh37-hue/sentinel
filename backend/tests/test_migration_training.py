@@ -20,15 +20,16 @@ def test_access_is_copied_and_the_inverse_is_clean(tmp_path: Path) -> None:
     engine = create_engine(url)
     try:
         with engine.begin() as conn:
-            for user_id in (1, 2, 3):
+            for user_id, role in ((1, "operator"), (2, "operator"), (3, "manager"), (4, "viewer")):
                 conn.exec_driver_sql(
-                    "INSERT INTO users (id,email,password_hash) "
-                    f"VALUES ({user_id},'u{user_id}@example.invalid','unused')"
+                    "INSERT INTO users (id,email,password_hash,role) "
+                    f"VALUES ({user_id},'u{user_id}@example.invalid','unused','{role}')"
                 )
             conn.exec_driver_sql(
                 "INSERT INTO user_permissions (user_id,capability,effect,expires_at) VALUES "
                 "(1,'leaves.view','deny',NULL),(2,'leaves.create','grant',NULL),"
-                "(3,'leaves.create','grant','2027-01-01')"
+                "(3,'leaves.create','grant','2027-01-01'),"
+                "(4,'leaves.create','grant','2027-01-01')"
             )
             conn.exec_driver_sql(
                 "INSERT INTO employees (id,name_en,created_at,updated_at) "

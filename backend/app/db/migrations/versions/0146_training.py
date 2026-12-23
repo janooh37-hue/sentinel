@@ -2,7 +2,8 @@
 
 Users keep the access they have on leaves: a deny on viewing or creating leaves
 is copied onto the matching training capability, and so is a permanent grant. A
-temporary grant is a suspended deny (see 0124), so it is copied as a deny.
+temporary grant over a role that already has the access is a suspended deny (see
+0124), so it is copied as a deny; any other temporary grant leaves nothing.
 """
 
 from collections.abc import Sequence
@@ -71,8 +72,9 @@ def upgrade() -> None:
             primary_key=True,
         ),
         sa.Column("day", sa.Date(), primary_key=True),
-        # The absence this mark added; an absence somebody else recorded is never linked.
-        sa.Column("absence_id", sa.Integer()),
+        # True once this mark added an absence. The fact is the person and the day: the
+        # register and the time sheet redraw absence rows, so a row id would go stale.
+        sa.Column("absence_added", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     op.add_column("leaves", sa.Column("training_enrolment_id", sa.Integer(), nullable=True))
     op.create_index("ix_leaves_training_enrolment", "leaves", ["training_enrolment_id"])
@@ -84,7 +86,10 @@ def upgrade() -> None:
         "CASE WHEN up.effect = 'deny' THEN up.expires_at END "
         "FROM user_permissions AS up WHERE up.capability = :source "
         "AND NOT EXISTS (SELECT 1 FROM user_permissions AS existing "
-        "WHERE existing.user_id = up.user_id AND existing.capability = :target)"
+        "WHERE existing.user_id = up.user_id AND existing.capability = :target) "
+        "AND (up.expires_at IS NULL OR up.effect = 'deny' OR EXISTS ("
+        "SELECT 1 FROM users JOIN role_permissions AS rp ON rp.role = users.role "
+        "WHERE users.id = up.user_id AND rp.capability = :source))"
     )
     for source, target in _CAPABILITIES:
         op.get_bind().execute(copy, {"source": source, "target": target})

@@ -15,7 +15,7 @@ import { ARMORY_EDIT_CAP } from '@/lib/armory'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { todayIso } from '@/lib/leaveDateMath'
 import { toast } from '@/lib/toast'
-import { certificateItem, courseName, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingApi, trainingCourseQuery, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
+import { accessLost, certificateItem, courseName, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingApi, trainingCourseQuery, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
 import { useUrlOverlay } from '@/lib/urlState'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { NotFoundPage } from '@/pages/NotFoundPage'
@@ -32,11 +32,11 @@ export function CoursePage(): React.JSX.Element {
   const { t } = useTranslation()
   const query = useQuery({ ...trainingCourseQuery(id), enabled: Number.isSafeInteger(id) })
   if (!Number.isSafeInteger(id) || (query.error instanceof ApiError && query.error.status === 404)) return <NotFoundPage />
-  if (query.data) return <Course key={query.data.id} course={query.data} />
+  if (query.data && !accessLost(query.error)) return <Course key={query.data.id} course={query.data} />
   return (
     <div className="flex-1 bg-background">
       {query.isError
-        ? <EmptyState message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void query.refetch()} />
+        ? <EmptyState message={trainingErrorMessage(query.error)} actionLabel={t('common.retry')} onAction={() => void query.refetch()} />
         : <p role="status" className="py-12 text-center text-sm text-muted-foreground">{t('common.loading')}</p>}
     </div>
   )
@@ -138,7 +138,7 @@ function Person({ course, row, canManage, openPerson, run }: {
     : row.missed_all ? t('training.attendance.missedAll')
     : row.missed_days.length === 1 ? t('training.attendance.missedOn', { date: format.day(row.missed_days[0]) })
     : row.missed_days.length > 1 ? t('training.attendance.missedCount', { count: row.missed_days.length })
-    : row.returned_on ? t('training.attendance.returned', { date: format.day(row.returned_on) })
+    : row.returned_on ? null
     : t('training.attendance.attended')
   const missed = row.missed_days.length > 0
   return (
@@ -147,7 +147,9 @@ function Person({ course, row, canManage, openPerson, run }: {
         <Link to={`/employees/${encodeURIComponent(row.employee_id)}`} className="block truncate text-sm font-semibold hover:underline"><bdi>{name}</bdi></Link>
         <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">{row.employee_id}</bdi>
       </span>
-      <span className={`text-sm max-md:order-1 md:w-44 ${missed ? 'font-medium text-destructive-text' : 'text-muted-foreground'}`}>{attendance}</span>
+      <span className={`text-sm max-md:order-1 md:w-44 ${missed ? 'font-medium text-destructive-text' : 'text-muted-foreground'}`}>{attendance}
+        {started && row.returned_on && <span className="block font-normal text-muted-foreground">{t('training.attendance.returned', { date: format.day(row.returned_on) })}</span>}
+      </span>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm max-md:order-1 md:w-56">
         {row.passed && <span className="inline-flex items-center gap-1 font-medium text-success"><Award className="size-4" aria-hidden />{t('training.passed')}</span>}
         {row.has_certificate ? (

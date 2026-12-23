@@ -136,8 +136,8 @@ def attended_stretches(row: TrainingEnrolment) -> list[tuple[date, date]]:
 def _sync_cover(db: Session, row: TrainingEnrolment) -> None:
     db.flush()
     gone = row.removed_at is not None or row.course.deleted_at is not None
-    if not gone and not attended_stretches(row):
-        # Nobody passes a course they were never at, least of all a weapons one.
+    if not gone and (row.course.start_date > organization_today() or not attended_stretches(row)):
+        # Nobody passes a course they were never at, or one that has not begun.
         row.passed_at = row.passed_by_id = None
     leave_service.set_training_cover(
         db,

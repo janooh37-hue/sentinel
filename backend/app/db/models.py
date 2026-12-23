@@ -1020,8 +1020,9 @@ class TrainingMissedDay(Base):
         ForeignKey("training_enrolments.id"), primary_key=True
     )
     day: Mapped[date] = mapped_column(Date, primary_key=True)
-    # The absence this mark added; an absence somebody else recorded is never linked.
-    absence_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # True once this mark added an absence. The fact is the person and the day: the
+    # register and the time sheet redraw absence rows, so a row id would go stale.
+    absence_added: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Violation(Base):

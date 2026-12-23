@@ -242,6 +242,57 @@ def test_late_punch_or_correction_withdraws_the_absence(db_session, day):
     assert _absent_days(db_session, away.id) == []
 
 
+def test_an_edited_absence_still_goes_when_the_person_turns_out_present(db_session, day):
+    _sync_catches_up(db_session)
+    away = day.employees[0]
+    case = next(c for c in day.cases if c.employee_id == away.id)
+    enrolment = _course(db_session, day.admin, [away.id]).enrolments[0]
+    training_service.set_missed_days(db_session, day.admin, enrolment.id, [MIDDLE])
+    _drain(db_session)
+    # A later absence elsewhere, so the redrawn row cannot reuse its old number.
+    absence_service.add_range(
+        db_session, day.employees[1].id, start=date(2026, 9, 1), end=date(2026, 9, 1)
+    )
+    absence_service.replace_episode(
+        db_session,
+        away.id,
+        old_start=MIDDLE,
+        old_end=MIDDLE,
+        start=MIDDLE,
+        end=MIDDLE,
+        note="Called",
+        user_id=None,
+    )
+    add_punch(
+        db_session,
+        provider_person=day.provider_people[away.id],
+        occurred_at=case.scheduled_start_at.replace(tzinfo=UTC),
+    )
+    evaluate_case(db_session, case.id, evaluated_at=datetime.now(UTC))
+    assert _absent_days(db_session, away.id) == []
+
+
+def test_a_leave_permit_excuses_a_missed_day(db_session, day):
+    _sync_catches_up(db_session)
+    away = day.employees[0]
+    enrolment = _course(db_session, day.admin, [away.id]).enrolments[0]
+    db_session.add(
+        Leave(
+            employee_id=away.id,
+            leave_type="Leave Permit",
+            start_date=MIDDLE,
+            end_date=MIDDLE,
+            days=1,
+            status="Approved",
+        )
+    )
+    db_session.commit()
+    training_service.set_missed_days(db_session, day.admin, enrolment.id, [MIDDLE])
+    _drain(db_session)
+    assert _state(db_session, day, 0) == "absent"
+    assert _absent_days(db_session, away.id) == []
+
+
 def test_undo_keeps_an_absence_somebody_else_recorded(db_session, day):
     _sync_catches_up(db_session)
     away = day.employees[0]
@@ -502,6 +553,24 @@ def test_missing_every_day_clears_the_pass(db_session, staff):
         training_service.update_enrolment(
             db_session, staff, enrolment.id, TrainingEnrolmentUpdate(passed=True)
         )
+
+
+def test_a_course_moved_to_the_future_has_nobody_passed(db_session, staff):
+    today = organization_today()
+    course = _course(db_session, staff, ["G100"], start_date=today, end_date=today)
+    training_service.update_enrolment(
+        db_session, staff, course.enrolments[0].id, TrainingEnrolmentUpdate(passed=True)
+    )
+    later = today + timedelta(days=7)
+    moved = TrainingCourseUpdate(
+        kind="weapons",
+        name="Weapons workshop",
+        start_date=later,
+        end_date=later,
+        certificate_expected=True,
+    )
+    read = training_service.update(db_session, staff, course.id, moved)
+    assert not read.enrolments[0].passed
 
 
 def test_a_renewal_without_an_expiry_replaces_the_old_certificate(

@@ -41,7 +41,7 @@ export function PeopleAvatar({ name }: { name: string }): React.JSX.Element {
 /** The record behind a row, or plain text for a course this user may not open. */
 export function LeaveItemLink({ item, className, children }: { item: DashboardOnLeaveItem; className: string; children: React.ReactNode }): React.JSX.Element {
   if (item.training_course_id == null && isTrainingLabel(englishPart(item.leave_type))) {
-    return <span className={className}>{children}</span>
+    return <span className={`${className} pointer-events-none text-foreground`}>{children}</span>
   }
   return <Link to={trainingHref({ course_id: item.training_course_id, leave_id: item.leave_id })} className={className}>{children}</Link>
 }

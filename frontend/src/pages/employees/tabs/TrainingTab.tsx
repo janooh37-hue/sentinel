@@ -1,7 +1,6 @@
 /** Every course on this employee's file, National Service included. */
 import { useQuery } from '@tanstack/react-query'
 import { Award, GraduationCap, Plus } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
@@ -9,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { DocumentViewerDialog } from '@/components/ui/document-viewer-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
-import { certificateItem, courseName, employeeTrainingQuery, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingHref, type TrainingEnrolment } from '@/lib/training'
+import { accessLost, certificateItem, courseName, employeeTrainingQuery, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingErrorMessage, trainingHref } from '@/lib/training'
+import { useUrlOverlay } from '@/lib/urlState'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useCourseDates } from '@/pages/training/trainingFormat'
 
@@ -18,7 +18,10 @@ export function TrainingTab({ employeeId }: { employeeId: string }): React.JSX.E
   const { has } = useCapabilities()
   const format = useCourseDates()
   const query = useQuery(employeeTrainingQuery(employeeId))
-  const [certificate, setCertificate] = useState<TrainingEnrolment | null>(null)
+  // In the URL, so Back on a phone closes the certificate and stays on the file.
+  const viewer = useUrlOverlay('certificate')
+  const rows = accessLost(query.error) ? undefined : query.data
+  const certificate = rows?.find((item) => item.enrolment?.has_certificate && String(item.enrolment.id) === viewer.value)?.enrolment
   return (
     <div className="flex flex-col gap-3">
       {has(TRAINING_MANAGE_CAP) && (
@@ -29,13 +32,13 @@ export function TrainingTab({ employeeId }: { employeeId: string }): React.JSX.E
       <div className="overflow-hidden rounded-2xl border border-hairline bg-surface">
         {query.isPending ? (
           <p role="status" className="py-12 text-center text-sm text-muted-foreground">{t('common.loading')}</p>
-        ) : !query.data ? (
-          <EmptyState icon={GraduationCap} message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void query.refetch()} />
-        ) : query.data.length === 0 ? (
+        ) : !rows ? (
+          <EmptyState icon={GraduationCap} message={query.error ? trainingErrorMessage(query.error) : t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void query.refetch()} />
+        ) : rows.length === 0 ? (
           <EmptyState icon={GraduationCap} message={t('training.emptyEmployee')} />
         ) : (
           <ul className="divide-y divide-hairline">
-            {query.data.map((item) => {
+            {rows.map((item) => {
               const kind = t(`training.kind.${item.kind}`)
               const title = item.name ? courseName(t, item.name) : kind
               const row = item.enrolment
@@ -49,7 +52,7 @@ export function TrainingTab({ employeeId }: { employeeId: string }): React.JSX.E
                     : row && row.missed_days.length > 0 && <span className="text-sm font-medium text-destructive-text">{t('training.attendance.missedCount', { count: row.missed_days.length })}</span>}
                   {row?.passed && <span className="inline-flex items-center gap-1 text-sm font-medium text-success"><Award className="size-4" aria-hidden />{t('training.passed')}</span>}
                   {row?.has_certificate
-                    ? <Button variant="link" size="sm" className="px-0" onClick={() => setCertificate(row)}>{t('training.certificate.view')}</Button>
+                    ? <Button variant="link" size="sm" className="px-0" onClick={() => viewer.open(String(row.id))}>{t('training.certificate.view')}</Button>
                     : item.waiting && <span className="text-sm text-warning">{t('training.waiting')}</span>}
                 </li>
               )
@@ -57,7 +60,7 @@ export function TrainingTab({ employeeId }: { employeeId: string }): React.JSX.E
           </ul>
         )}
       </div>
-      {certificate && <DocumentViewerDialog items={[certificateItem(certificate)]} onClose={() => setCertificate(null)} />}
+      {certificate && <DocumentViewerDialog items={[certificateItem(certificate)]} onClose={viewer.close} />}
     </div>
   )
 }
