@@ -19,7 +19,7 @@ from sqlalchemy import select
 
 from app.api.errors import AppError, ValidationFailedError
 from app.core import clock
-from app.db.models import Leave
+from app.db.models import BookCategory, Leave
 from app.db.workforce_models import (
     AttendanceEvaluation,
     AttendancePunchAssignment,
@@ -49,6 +49,7 @@ from tests.factories.attendance import add_punch, build_attendance_day, local, u
 # monkeypatched SessionLocal, which is what lets TestClient's worker thread
 # share the test's database. A conftest `db_session` cannot: SQLite objects are
 # thread-affine, so API calls would raise ProgrammingError.
+from tests.test_leave_submitter import _record
 from tests.test_workforce_api_permissions import _client, _scope
 from tests.test_workforce_duty_cover_attendance import DAY as COVER_DAY
 from tests.test_workforce_duty_cover_attendance import Pilot, at
@@ -88,6 +89,26 @@ def test_receiving_post_print_serial_requires_readable_cover_in_every_month(api_
         params={**period, "from_date": (COVER_DAY - timedelta(days=1)).isoformat()},
     )
     assert covered.json()["calendar_leaves"] == {COVER_DAY.isoformat(): ["Sick Leave"]}
+    for day in (COVER_DAY - timedelta(days=1), COVER_DAY):
+        api_db.add(
+            Leave(
+                employee_id=pilot.employee.id,
+                leave_type="Leave Permit",
+                status="Approved",
+                start_date=day,
+                end_date=day,
+            )
+        )
+    api_db.commit()
+    permits = client.get(
+        f"/api/v1/workforce/employees/{pilot.employee.id}/attendance",
+        params={
+            **period,
+            "from_date": (COVER_DAY - timedelta(days=1)).isoformat(),
+            "include_print_context": True,
+        },
+    )
+    assert permits.json()["print_permits"] == {COVER_DAY.isoformat(): [None]}
     body = {"kind": "attendance", "language": "en", "options": {}, **period}
     for outside in (
         {"from_date": None},
@@ -146,6 +167,77 @@ def test_calendar_leave_on_rest_days_is_scoped_and_respects_early_return(api_db)
         api_db.commit()
         assert client.get(path, params=params).json()["calendar_leaves"] == {}
         perm_service.set_user_override(api_db, viewer.id, cap, "grant")
+
+
+def test_print_permits_require_visible_dates_and_current_readable_hours(api_db) -> None:
+    employee = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate", 1)]).employees[0]
+    viewer = make_user(api_db, role="operator", email="permit-reader@test.ae")
+    viewer.employee_id = employee.id
+    for cap in ("workforce.self.view", "employees.view", "leaves.view", "books.view"):
+        perm_service.set_user_override(api_db, viewer.id, cap, "grant")
+    api_db.add(BookCategory(id="HR", prefix="HR"))
+    for offset, status in enumerate(("Approved", "Pending", "Cancelled")):
+        day = DAY + timedelta(days=offset)
+        leave = Leave(
+            employee_id=employee.id,
+            leave_type="Leave Permit - تصريح خروج",
+            start_date=day,
+            end_date=day,
+            status=status,
+        )
+        api_db.add(leave)
+        api_db.flush()
+        for sequence, duration in enumerate(("3", "٨"), 1):
+            book = _record(api_db, leave, None, template="Leave Permit Form", sequence=sequence)
+            book.versions[-1].fields = {"duration_hours": duration, "leave_reason": "Private"}
+    api_db.commit()
+    client = _client(api_db, viewer)
+    path = f"/api/v1/workforce/employees/{employee.id}/attendance"
+    params = {"from_date": DAY.isoformat(), "to_date": (DAY + timedelta(days=2)).isoformat()}
+    assert client.get(path, params=params).json()["print_permits"] == {}
+    params["include_print_context"] = "true"
+    paper = client.get(path, params=params).json()
+    assert paper["print_permits"] == {DAY.isoformat(): [8]}
+    assert paper["calendar_leaves"] == {}
+    assert "Private" not in str(paper)
+    perm_service.set_user_override(api_db, viewer.id, "books.view", "deny")
+    assert client.get(path, params=params).json()["print_permits"] == {DAY.isoformat(): [None]}
+    perm_service.set_user_override(api_db, viewer.id, "leaves.view", "deny")
+    assert client.get(path, params=params).json()["print_permits"] == {}
+
+
+@pytest.mark.parametrize("both_days", [True, False])
+def test_print_checks_sick_night_at_range_end_without_extending_leave(api_db, both_days) -> None:
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate", 1)])
+    case = next(case for case in fixture.cases if case.shift_code_snapshot == "night")
+    tomorrow = DAY + timedelta(days=1)
+    api_db.add(
+        Leave(
+            employee_id=case.employee_id,
+            leave_type="Sick Leave",
+            status="Approved",
+            start_date=DAY,
+            end_date=tomorrow if both_days else DAY,
+        )
+    )
+    api_db.flush()
+    attendance_evaluation_service.evaluate_case(
+        api_db, case.id, evaluated_at=local(tomorrow, time(10))
+    )
+    api_db.commit()
+    response = _client(api_db, fixture.admin).get(
+        f"/api/v1/workforce/employees/{case.employee_id}/attendance",
+        params={
+            "from_date": DAY.isoformat(),
+            "to_date": DAY.isoformat(),
+            "include_print_context": True,
+        },
+    )
+    paper = response.json()
+    night = next(day for day in paper["days"] if day["case_id"] == case.id)
+    assert night["presence_state"] == "excused_leave"
+    assert night["sick_night_covered"] is both_days
+    assert paper["calendar_leaves"] == {DAY.isoformat(): ["Sick Leave"]}
 
 
 def test_range_returns_one_entry_per_scheduled_day_with_its_punches(db_session) -> None:

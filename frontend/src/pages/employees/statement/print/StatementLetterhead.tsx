@@ -187,8 +187,11 @@ function Foot({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.Elem
 export function StatementSheet({
   frame,
   blocks,
+  attendanceHead,
 }: {
   frame: PaperFrame
+  /** The biometric calendar includes its identity in the repeating masthead. */
+  attendanceHead?: ReactNode
   /** Body blocks; each becomes one unbreakable table row. */
   blocks: ReactNode[]
 }): React.JSX.Element {
@@ -196,7 +199,7 @@ export function StatementSheet({
   return (
     <div className="print-statement" data-orient={frame.orient}>
       <table
-        className="statement-sheet"
+        className={attendanceHead ? 'statement-sheet biometric' : 'statement-sheet'}
         data-orient={frame.orient}
         lang={frame.lang}
         dir={frame.lang === 'ar' ? 'rtl' : 'ltr'}
@@ -204,7 +207,7 @@ export function StatementSheet({
         <thead>
           <tr>
             <td>
-              <Masthead frame={frame} t={t} />
+              {attendanceHead ?? <Masthead frame={frame} t={t} />}
             </td>
           </tr>
         </thead>
@@ -216,11 +219,13 @@ export function StatementSheet({
           </tr>
         </tfoot>
         <tbody>
-          <tr className="st-row">
-            <td>
-              <Identity frame={frame} t={t} />
-            </td>
-          </tr>
+          {!attendanceHead && (
+            <tr className="st-row">
+              <td>
+                <Identity frame={frame} t={t} />
+              </td>
+            </tr>
+          )}
           {blocks.map((block, index) => (
             <tr className="st-row" key={index}>
               <td>{block}</td>

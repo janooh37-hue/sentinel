@@ -30,7 +30,7 @@ from app.core.attendance_verdict import (
     early_checkout_minutes,
     freshness_covers_end,
 )
-from app.db.models import AuditLog, Employee, Leave
+from app.db.models import AuditLog, Employee, Leave, User
 from app.db.workforce_models import (
     AttendanceAdjustment,
     AttendanceCase,
@@ -62,6 +62,7 @@ from app.services import (
     attendance_policy,
     attendance_profile_service,
     holiday_announcements,
+    leave_report,
     workforce_admin_service,
     workforce_leave,
     workforce_schedule_service,
@@ -1825,7 +1826,8 @@ def _calendar_leaves(
     start: date,
     end: date,
     visible_dates: set[date] | None,
-) -> dict[date, list[str]]:
+    print_reader: User | None,
+) -> tuple[dict[date, list[str]], dict[date, list[float | None]]]:
     """Leave is a calendar fact, not a duty. A receiving post sees only covered dates."""
     rows = db.scalars(
         select(Leave)
@@ -1838,7 +1840,17 @@ def _calendar_leaves(
         .order_by(Leave.id)
     )
     result: dict[date, list[str]] = {}
+    permits: dict[int, date] = {}
     for row in rows:
+        # A permit is a dated record, never an excuse or a scheduled shift.
+        if (
+            print_reader is not None
+            and row.start_date >= start
+            and (visible_dates is None or row.start_date in visible_dates)
+            and leave_lifecycle.english_part(row.leave_type).lower() == "leave permit"
+            and leave_lifecycle.canonical_status(row.status) == "Approved"
+        ):
+            permits[row.id] = row.start_date
         span = workforce_leave.excusing_span(row)
         if span is None:
             continue
@@ -1852,7 +1864,12 @@ def _calendar_leaves(
             labels = result.setdefault(day, [])
             if label not in labels:
                 labels.append(label)
-    return result
+    durations: dict[date, list[float | None]] = {}
+    if print_reader is not None and permits:
+        hours = leave_report.permit_hours(db, print_reader, list(permits))
+        for leave_id, day in permits.items():
+            durations.setdefault(day, []).append(hours.get(leave_id))
+    return result, durations
 
 
 def employee_attendance_range(
@@ -1863,6 +1880,7 @@ def employee_attendance_range(
     from_date: date,
     to_date: date,
     include_calendar_leaves: bool = False,
+    print_reader: User | None = None,
 ) -> dict[str, Any]:
     """One employee's attendance days, each with its own punch list."""
     _, home_access = _attendance_employee(db, scope, employee_id)
@@ -1976,6 +1994,11 @@ def employee_attendance_range(
                 "leave_label": leave_label,
                 "first_in_at": first_in,
                 "final_out_at": final_out,
+                "missing_checkout": False
+                if worked_holiday or (status == "off" and reason == HOLIDAY_REASON)
+                else effective["missing_checkout"]
+                if effective
+                else None,
                 "early_exit_minutes": _effective_early_exit(
                     case,
                     policy,
@@ -2014,21 +2037,55 @@ def employee_attendance_range(
         for profile in (profile_rows if home_access else ())
         if profile.shift_code not in NON_ATTENDANCE_SHIFT_CODES
     ]
+    calendar_leaves: dict[date, list[str]] = {}
+    permits: dict[date, list[float | None]] = {}
+    if include_calendar_leaves:
+        visible_dates = None if home_access else {case.operational_date for case in cases}
+        sick_nights = [
+            day
+            for day in days
+            if print_reader is not None
+            and day["shift_code"] == "night"
+            and day["presence_state"] == "excused_leave"
+            and day["leave_kind"] == "sick"
+        ]
+        # Check both dates without returning out-of-range leave or extending the
+        # roster verdict. A receiving post cannot infer coverage outside its scope.
+        end = to_date
+        if (
+            home_access
+            and end < date.max
+            and any(d["operational_date"] == end for d in sick_nights)
+        ):
+            end += timedelta(days=1)
+        calendar_leaves, permits = _calendar_leaves(
+            db, employee_id, from_date, end, visible_dates, print_reader
+        )
+        for night in sick_nights:
+            start = night["operational_date"]
+            if start >= end:
+                continue
+            following = start + timedelta(days=1)
+            if visible_dates is not None and following not in visible_dates:
+                continue
+            night["sick_night_covered"] = all(
+                any(
+                    leave_lifecycle.classify_group(label) == "sick"
+                    for label in calendar_leaves.get(d, [])
+                )
+                for d in (start, following)
+            )
+        if end != to_date:
+            calendar_leaves.pop(end, None)
+            permits.pop(end, None)
     return {
         "employee_id": employee_id,
         "from_date": from_date,
         "to_date": to_date,
         "days": days,
         "habits": habits,
-        "calendar_leaves": _calendar_leaves(
-            db,
-            employee_id,
-            from_date,
-            to_date,
-            None if home_access else {case.operational_date for case in cases},
-        )
-        if include_calendar_leaves
-        else {},
+        "calendar_leaves": calendar_leaves,
+        "print_permits": permits,
         "office_holidays": confirmed_office_holidays(db, from_date, to_date),
         "holiday_announcements": holiday_announcements.for_period(from_date, to_date),
     }
