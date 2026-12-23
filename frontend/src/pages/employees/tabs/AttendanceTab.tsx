@@ -17,7 +17,7 @@ import { Portal as TooltipPortal } from '@radix-ui/react-tooltip'
 import { useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import {
-  CalendarOff, ChevronLeft, ChevronRight, Fingerprint, LogOut, Printer,
+  CalendarOff, ChevronLeft, ChevronRight, FileText, Fingerprint, LogOut, Printer,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -26,6 +26,7 @@ import { Link } from 'react-router-dom'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import type { EmployeeAttendanceDay, EmployeeAttendanceHistoryDay } from '@/lib/api'
+import type { components } from '@/lib/api.types'
 import { lastDayOfMonth } from '@/lib/monthEnd'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
@@ -57,6 +58,7 @@ import {
   workedTotal,
 } from '@/pages/employees/attendance/attendanceModel'
 import type { RowState } from '@/pages/employees/attendance/attendanceModel'
+import { LeaveDayPapers } from '@/pages/leaves/LeaveDayPapers'
 import { attendancePrintPath } from '@/pages/employees/statement/statementModel'
 
 interface Props {
@@ -92,6 +94,24 @@ const CELL: Record<DayOutcome, string> = {
   pending: 'border-dashed border-border-strong bg-transparent',
   seen: 'border-dashed border-info/40 bg-info-soft/40',
   off: 'bg-surface text-muted-foreground',
+}
+
+type FridayDuty = components['schemas']['EmployeeFridayRead']
+
+/** An issued Friday with no attendance case: off rotation, upcoming, or older than the register. */
+function fridayOutcome({ status, attendance }: FridayDuty): DayOutcome | null {
+  if (status === 'off' || status === 'rest') return 'off'
+  if (status !== 'work') return null
+  if (attendance?.state === 'missing') return 'absent'
+  if (attendance?.state !== 'present') return 'pending'
+  return attendance.late_minutes || attendance.early_exit_minutes ? 'late' : 'verified'
+}
+
+function fridayLabel(t: TFunction, { status, attendance }: FridayDuty): string {
+  if (status === 'work' && attendance?.state === 'missing') return t('attendance.state.absent')
+  if (status !== 'work' || attendance?.state !== 'present') return t(`fridayContext.status.${status}`)
+  if (attendance.late_minutes) return t('attendance.state.late')
+  return t(attendance.early_exit_minutes ? 'attendance.review.reasons.early_exit' : 'attendance.state.verified')
 }
 
 interface OvernightExit {
@@ -354,6 +374,8 @@ function AttendanceTabContent({
   const selectedDays = selected ? byDate.get(selected) : undefined
   const selectedSighting = selected ? sightings.get(selected) : undefined
   const selectedLeaves = selected ? calendarLeaves.get(selected)?.labels : undefined
+  const selectedPapers = selected ? query.data?.leave_papers?.[selected] : undefined
+  const selectedFriday = selected && !selectedLeaves ? query.data?.friday_duty?.[selected] : undefined
   // Keep the month query (including its holidays, access checks and totals)
   // unchanged. Only a scan on the 1st can need the previous month's last day.
   const priorDate = shiftIsoDate(bounds.from, -1)
@@ -601,7 +623,7 @@ function AttendanceTabContent({
           <p role="status" className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
             {t('common.loading', 'Loading…')}
           </p>
-        ) : days.length === 0 && sightings.size === 0 && !calendarLeaves.size ? query.isError ? null : (
+        ) : days.length === 0 && sightings.size === 0 && !calendarLeaves.size && !Object.keys(query.data?.friday_duty ?? {}).length ? query.isError ? null : (
           <p className="px-4 py-6 text-center text-[0.82em] text-muted-foreground">
             {history.data?.linked === false
               ? t('attendance.tab.unenrolled')
@@ -637,6 +659,11 @@ function AttendanceTabContent({
                 const coverage = calendarLeaves.get(iso)
                 const leaves = coverage?.labels
                 const rest = entries.some(isHolidayRest)
+                const papers = query.data?.leave_papers?.[iso]
+                const issuedFriday = entries.length || leaves ? undefined : query.data?.friday_duty?.[iso]
+                const fridayState = issuedFriday && fridayOutcome(issuedFriday)
+                const friday = fridayState ? issuedFriday : undefined
+                const fridayScan = friday?.status === 'work' && friday.attendance?.state === 'present' ? friday.attendance : undefined
                 const holiday = holidayLabel(t, language, entries.find((day) => day.holiday_name)?.holiday_name)
                   ?? (rest ? t('attendance.review.reasons.office_public_holiday') : null)
                 const duties = rest ? entries.filter((day) => !isHolidayRest(day)) : entries
@@ -663,7 +690,7 @@ function AttendanceTabContent({
                 const leaveState = coverage?.nationalService ? 'national_service' : 'leave'
                 const checkoutPresent = exit?.worked && (!worst || isExcused(worst.state))
                 const outcome: DayOutcome = checkoutPresent ? 'verified'
-                  : worst?.state ?? (leaves ? leaveState : seen ? 'seen' : 'off')
+                  : worst?.state ?? (leaves ? leaveState : fridayState && !(fridayState === 'off' && seen) ? fridayState : seen ? 'seen' : 'off')
                 const onSite = details.some((detail) => detail.state === outcome && detail.onSite)
                 const corrected = entries.some((day) => day.corrected)
                 const single = details.length === 1 ? details[0] : null
@@ -675,7 +702,7 @@ function AttendanceTabContent({
                   : null
                 let status: string
                 if (checkoutPresent) status = t('attendance.state.verified')
-                else if (!worst) status = leaves?.[0] ?? holiday ?? deviceLabel ?? t('attendance.state.off')
+                else if (!worst) status = leaves?.[0] ?? holiday ?? (friday && fridayLabel(t, friday)) ?? deviceLabel ?? t('attendance.state.off')
                 else if (isExcused(worst.state)) status = worst.label
                 else if (worst.state === 'verified' && onSite) status = t('attendance.state.onSite')
                 else if (worst.state === 'verified' && details.some((detail) => detail.early)) status = t('attendance.review.reasons.early_exit')
@@ -694,6 +721,8 @@ function AttendanceTabContent({
                   ? details.map(({ day, label, firstIn, finalOut, early, total, live }) =>
                     `${t(`attendance.shift.${day.shift_code}`, day.shift_code ?? '')} · ${label} · ${t('attendance.tab.in')} ${firstIn} · ${t('attendance.tab.out')} ${finalOut}${early ? ` · ${early}` : ''} · ${t('attendance.hours.total')} ${total}${live ? ` · ${t('attendance.hours.live')}` : ''}`,
                   ).join(' · ')
+                  : friday ? [status, friday.status === 'work' && t('attendance.shift.friday_duty'),
+                    fridayScan && `${t('attendance.tab.in')} ${fridayScan.first_in ?? '—'} · ${t('attendance.tab.out')} ${fridayScan.final_out ?? '—'}`].filter(Boolean).join(' · ')
                   : seen && deviceLabel
                     ? `${deviceLabel} · ${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)} · ${t('attendance.tab.lastSeen')} ${siteTime(seen.last_seen_at)} · ${t('attendance.hours.total')} —`
                     : holiday === status ? '' : status
@@ -708,7 +737,7 @@ function AttendanceTabContent({
                       checkoutPresent && worst && status,
                       extraLeaves?.join(' · '),
                       duties.length > 1 && `${t('attendance.hours.day')} ${total}`,
-                      description, exit && `${t('attendance.tab.out')} ${exit.time} · ${exit.label}`,
+                      description, papers && t('attendance.tab.leavePaper'), exit && `${t('attendance.tab.out')} ${exit.time} · ${exit.label}`,
                       seen && `${t('attendance.tab.punchCount')}: ${seen.punch_count}`,
                       leaves && seen && !worst && !exit && `${t('attendance.tab.firstSeen')} ${siteTime(seen.first_seen_at)}`,
                     ].filter(Boolean).join(' · ')}
@@ -726,6 +755,7 @@ function AttendanceTabContent({
                       <span className="flex min-w-0 items-center gap-1 rtl:contents">
                         <span className="contents rtl:flex rtl:items-center rtl:gap-1">
                           {holiday && <CalendarOff aria-hidden className="size-3 shrink-0" />}
+                          {papers && <FileText aria-hidden className="size-3.5 shrink-0" />}
                           {outcome !== 'seen' && outcome !== 'off' && (
                             <AttendanceStatusDot state={outcome} onSite={onSite} corrected={corrected} className="size-2" />
                           )}
@@ -736,6 +766,10 @@ function AttendanceTabContent({
                     {extraLeaves?.map((label) => (
                       <span key={label} className="font-semibold">{label}</span>
                     ))}
+                    {friday?.status === 'work' && <span>{t('attendance.shift.friday_duty')}</span>}
+                    {fridayScan && (
+                      <bdi dir="ltr" className="font-semibold tabular-nums rtl:text-end">{fridayScan.first_in ?? '—'} – {fridayScan.final_out ?? '—'}</bdi>
+                    )}
                     {showScans && (
                       <span className="flex flex-wrap items-center gap-x-1">
                         <Fingerprint aria-hidden className="size-3.5 shrink-0" />
@@ -805,10 +839,11 @@ function AttendanceTabContent({
               })}
             </div>
             <div className="px-3 pb-2.5 text-xs text-muted-foreground" role="status">
-              {selectedDays || selectedSighting || selectedLeaves ? (
+              {selectedDays || selectedSighting || selectedLeaves || selectedFriday ? (
                 <div className="flex flex-wrap items-baseline gap-x-3">
                   <bdi dir="ltr" className="tabular-nums">{selected}</bdi>
                   {selectedLeaves && <strong className="text-foreground">{selectedLeaves.join(' · ')}</strong>}
+                  {selectedFriday && !selectedDays && fridayOutcome(selectedFriday) && <strong className="text-foreground">{fridayLabel(t, selectedFriday)}</strong>}
                   <dl className="flex items-baseline gap-2 text-foreground">
                     <dt>{t('attendance.hours.day')}</dt>
                     <dd className="font-bold"><bdi dir="ltr" className="tabular-nums">{durationText(dayTotal)}</bdi></dd>
@@ -820,6 +855,7 @@ function AttendanceTabContent({
         )}
       </section>
 
+      {selectedPapers && <LeaveDayPapers key={selectedPapers.join()} leaveIds={selectedPapers} />}
       {selectedDays?.map((day) => (
         <DayTimeline
           key={day.case_id ?? `${day.operational_date}-${day.shift_code}`}
@@ -839,7 +875,7 @@ function AttendanceTabContent({
         <DeviceDay
           day={selectedSighting}
           exit={selectedExit}
-          unrostered={!selectedDays && !selectedExit && !selectedLeaves && query.isSuccess && selected !== checkingBoundary}
+          unrostered={!selectedDays && !selectedExit && !selectedLeaves && !selectedFriday && query.isSuccess && selected !== checkingBoundary}
         />
       )}
       {unattributed !== null && (

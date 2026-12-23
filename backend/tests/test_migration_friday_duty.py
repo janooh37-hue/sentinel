@@ -81,3 +81,39 @@ def test_friday_duty_roundtrip_preserves_employees(tmp_path: Path) -> None:
             assert db.scalars(select(FridayEntry)).all() == []
     finally:
         engine.dispose()
+
+
+def test_group_changes_roundtrip_keeps_standing_groups(tmp_path: Path) -> None:
+    url = f"sqlite:///{(tmp_path / 'groups.db').as_posix()}"
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "0145_duty_cover")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "INSERT INTO employees (id, name_en, created_at, updated_at) "
+                "VALUES ('G100', 'Synthetic employee', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+            connection.exec_driver_sql("INSERT INTO friday_members VALUES ('G100', 'A', NULL, 0)")
+        command.upgrade(config, "0146_friday_group_changes")
+        with engine.begin() as connection:
+            insert = (
+                "INSERT INTO friday_group_changes "
+                "(employee_id, day, previous_group, group_code, saved_at, saved_by) "
+                "VALUES ('G100', '2026-12-11', NULL, '{}', CURRENT_TIMESTAMP, 'operator')"
+            )
+            connection.exec_driver_sql(insert.format("A"))
+        for group in ("A", "C"):  # A second move on one Friday, then an unknown group.
+            with pytest.raises(IntegrityError), engine.begin() as connection:
+                connection.exec_driver_sql(
+                    insert.format(group).replace("12-11", f"12-1{ord(group) % 2}")
+                )
+        command.downgrade(config, "0145_duty_cover")
+        assert "friday_group_changes" not in inspect(engine).get_table_names()
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT group_code FROM friday_members").all() == [
+                ("A",)
+            ]
+    finally:
+        engine.dispose()

@@ -9,6 +9,8 @@ from app.schemas._base import ORMBase
 
 Group = Literal["A", "B"]
 Status = Literal["work", "off", "annual", "leave", "rest", "unassigned"]
+#: Why someone from the other group works. Only cover earns the next two Fridays off.
+Reason = Literal["cover", "penalty"]
 
 
 class FridayMemberWrite(BaseModel):
@@ -27,6 +29,7 @@ class FridayEdit(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     employee_id: str = Field(min_length=1, max_length=16)
     working: bool | None = None
+    reason: Reason | None = None
     post: str | None = Field(default=None, max_length=128)
     branch: str | None = Field(default=None, max_length=128)
 
@@ -35,6 +38,30 @@ class FridayWrite(BaseModel):
     token: str
     rows: list[FridayEdit]
     finalize: bool = False
+
+
+class FridayAttendance(BaseModel):
+    """``missing`` is a verified lack of scans; ``pending`` cannot be judged yet."""
+
+    state: Literal["present", "missing", "leave", "pending"]
+    first_in: str | None = None
+    final_out: str | None = None
+    late_minutes: int = 0
+    early_exit_minutes: int = 0
+
+
+class FridayGroupMove(BaseModel):
+    from_group: Group | None
+    to_group: Group | None
+    day: date
+    saved_by: str
+
+
+class EmployeeFridayRead(BaseModel):
+    """An issued Friday on one employee's calendar. The reason stays on the roster."""
+
+    status: Status
+    attendance: FridayAttendance | None = None
 
 
 class FridayPerson(BaseModel):
@@ -56,6 +83,9 @@ class FridayPerson(BaseModel):
         Literal["new", "location", "leave", "returned", "consecutive", "override", "assignment"]
     ]
     edit: FridayEdit
+    #: Read live for roster managers, never stored in an issued copy.
+    attendance: FridayAttendance | None = None
+    group_history: list[FridayGroupMove] = Field(default_factory=list)
 
 
 class FridayWeek(ORMBase):
@@ -70,6 +100,8 @@ class FridayWeek(ORMBase):
     rows: list[FridayPerson]
     removed_ids: list[str]
     holiday: bool = False
+    #: The Friday has passed, so issuing it records who was on duty.
+    recording: bool = False
 
 
 class FridaySummary(ORMBase):
@@ -80,6 +112,7 @@ class FridaySummary(ORMBase):
     working: int
     annual: int
     holiday: bool = False
+    recording: bool = False
     saved_by: str | None
     saved_at: datetime | None
 

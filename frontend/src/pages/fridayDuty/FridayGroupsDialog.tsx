@@ -7,16 +7,24 @@ import { DialogRoot } from '@/components/ui/dialog'
 import { ApiError } from '@/lib/api'
 import { fridayAccessLost, fridayDutyApi, type FridayMemberWrite, type FridayPerson, type FridayWeek } from '@/lib/fridayDutyApi'
 import { employeeName, matchesEmployee, matchPastedMembers, rosterSearchTerms } from './fridayRosterModel'
-import { RosterDialogBody, RosterError, rosterFieldClass } from './FridayRosterScaffold'
+import { RosterDialogBody, RosterError, rosterFieldClass, RosterSelect } from './FridayRosterScaffold'
 import { useRosterFormats } from './useRosterFormats'
 
-function GroupOptions() {
+function GroupSelect({ label, name, group, disabled, onChange }: {
+  label: string
+  name?: string
+  group: FridayMemberWrite['group']
+  disabled: boolean
+  onChange: (group: FridayMemberWrite['group']) => void
+}) {
   const { t } = useTranslation()
-  return <>
-    <option value="">{t('fridayDuty.status.unassigned')}</option>
-    <option value="A">{t('fridayDuty.group', { group: 'A' })}</option>
-    <option value="B">{t('fridayDuty.group', { group: 'B' })}</option>
-  </>
+  return <RosterSelect label={label} name={name} value={group ?? 'none'} disabled={disabled}
+    onChange={(value) => onChange(value === 'none' ? null : value)}
+    options={[
+      { value: 'none', label: t('fridayDuty.status.unassigned') },
+      { value: 'A', label: t('fridayDuty.group', { group: 'A' }) },
+      { value: 'B', label: t('fridayDuty.group', { group: 'B' }) },
+    ]} />
 }
 
 export function FridayGroupsDialog({ week, employeeId, onSaved, onClose, onDirty, returnFocusRef }: {
@@ -28,7 +36,8 @@ export function FridayGroupsDialog({ week, employeeId, onSaved, onClose, onDirty
   returnFocusRef: React.RefObject<HTMLElement | null>
 }) {
   const { t, i18n } = useTranslation()
-  const { number } = useRosterFormats()
+  const { number, date } = useRosterFormats()
+  const groupName = (group: FridayMemberWrite['group']) => group ? t('fridayDuty.group', { group }) : t('fridayDuty.status.unassigned')
   const ar = i18n.language.startsWith('ar')
   const roster = useId()
   const [origin] = useState(week)
@@ -81,13 +90,8 @@ export function FridayGroupsDialog({ week, employeeId, onSaved, onClose, onDirty
   function memberFields(row: FridayPerson, name: string) {
     const member = byId.get(row.employee_id)!
     return <>
-      <label className="grid min-w-0 gap-1 text-sm font-medium">
-        {t('fridayDuty.rotationGroup')}
-        <select aria-label={t('fridayDuty.groupFor', { name })} className={rosterFieldClass} value={member.group ?? ''} onChange={(event) => {
-          const value = event.target.value
-          changeMembers(new Set([row.employee_id]), { group: value === 'A' || value === 'B' ? value : null })
-        }}><GroupOptions /></select>
-      </label>
+      <GroupSelect label={t('fridayDuty.rotationGroup')} name={t('fridayDuty.groupFor', { name })} group={member.group}
+        disabled={save.isPending || (!!employee && stale)} onChange={(group) => changeMembers(new Set([row.employee_id]), { group })} />
       <label className="grid min-w-0 gap-1 text-sm font-medium">
         {t('fridayDuty.groupBranch')}
         <input aria-label={t('fridayDuty.branchFor', { name })} className={rosterFieldClass} dir="auto" maxLength={128}
@@ -128,6 +132,18 @@ export function FridayGroupsDialog({ week, employeeId, onSaved, onClose, onDirty
                 </span>
               </div>
               {memberFields(employee, employeeName(employee, ar))}
+              <p className="text-sm text-muted-foreground">{t('fridayDuty.groupStarts', { date: date.format(new Date(origin.day)) })}</p>
+              <section aria-label={t('fridayDuty.groupHistory')} className="border-t pt-3 text-sm">
+                <h3 className="font-semibold">{t('fridayDuty.groupHistory')}</h3>
+                {employee.group_history?.length ? <ul className="mt-1 divide-y">
+                  {employee.group_history.map((move) => (
+                    <li key={`${move.day}:${move.to_group}`} className="py-2">
+                      <p className="font-medium">{t('fridayDuty.groupMove', { from: groupName(move.from_group), to: groupName(move.to_group) })}</p>
+                      <p className="wrap-anywhere text-muted-foreground"><time dateTime={move.day}>{date.format(new Date(move.day))}</time>{' · '}<bdi>{move.saved_by}</bdi></p>
+                    </li>
+                  ))}
+                </ul> : <p className="mt-1 text-muted-foreground">{t('fridayDuty.noGroupMoves')}</p>}
+              </section>
             </fieldset>
           ) : <>
           <div className="flex flex-wrap gap-x-5 gap-y-1 border-b pb-3 text-sm tabular-nums">
@@ -137,12 +153,7 @@ export function FridayGroupsDialog({ week, employeeId, onSaved, onClose, onDirty
           </div>
           <fieldset disabled={save.isPending} className="grid min-w-0 gap-4">
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid min-w-0 gap-1 self-start text-sm font-medium">
-                {t('fridayDuty.assignTo')}
-                <select className={rosterFieldClass} value={bulkGroup ?? ''} onChange={(event) => {
-                  setBulkGroup(event.target.value === 'A' || event.target.value === 'B' ? event.target.value : null)
-                }}><GroupOptions /></select>
-              </label>
+              <GroupSelect label={t('fridayDuty.assignTo')} group={bulkGroup} disabled={save.isPending} onChange={setBulkGroup} />
               <label className="grid min-w-0 gap-1 text-sm font-medium">
                 {t('fridayDuty.pasteIds')}
                 <textarea className={rosterFieldClass} rows={2} dir="ltr" value={paste} onChange={(event) => setPaste(event.target.value)} />
