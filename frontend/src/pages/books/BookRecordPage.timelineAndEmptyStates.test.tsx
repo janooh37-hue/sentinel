@@ -373,10 +373,14 @@ describe('BookRecordPage — a message on its way', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it.each([403, 404])('does not bring a record back in an outage after a %i', async (status) => {
+  it.each([
+    [403, 'FORBIDDEN'],
+    [404, 'BOOK_NOT_FOUND'],
+    [404, 'VERSION_NOT_FOUND'],
+  ])('does not bring a record back in an outage after a %i %s', async (status, code) => {
     vi.mocked(api.getBook)
       .mockResolvedValueOnce(withMessage('queued'))
-      .mockRejectedValueOnce(new ApiError(status, 'NO', 'no'))
+      .mockRejectedValueOnce(new ApiError(status, code, 'no'))
       .mockRejectedValue(new ApiError(503, 'DOWN', 'restarting'))
     const queryClient = renderRecord()
     await act(() => vi.advanceTimersByTimeAsync(100))
@@ -385,7 +389,7 @@ describe('BookRecordPage — a message on its way', () => {
     await act(() => vi.advanceTimersByTimeAsync(SENDING_POLL_MS))
     expect(screen.queryByText('GS-0048')).not.toBeInTheDocument()
     // Another version stays readable only if just this one is missing.
-    expect(queryClient.getQueryData(['books', 'detail', 48, 2]) !== undefined).toBe(status === 404)
+    expect(queryClient.getQueryData(['books', 'detail', 48, 2]) !== undefined).toBe(code === 'VERSION_NOT_FOUND')
 
     await act(async () => {
       void queryClient.refetchQueries({ queryKey: ['books', 'detail'] })
