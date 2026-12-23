@@ -59,7 +59,7 @@ def _from_verdict(values: Mapping[str, Any]) -> FridayAttendance:
     if state == "absent":
         return FridayAttendance(state="missing")
     first, last = values["first_in_at"], values["final_out_at"]
-    if first is None and last is None:
+    if first is None and last is None and state not in ("completed", "on_duty"):
         return _PENDING
     return FridayAttendance(
         state="present",
@@ -130,12 +130,19 @@ def _from_scans(
         span = excusing_span(leave)
         if span is not None and span.covers(day):
             result[leave.employee_id] = FridayAttendance(state="leave")
+    for employee_id in db.scalars(
+        select(m.Employee.id).where(
+            m.Employee.id.in_(employee_ids), (m.Employee.end_date < day) | (m.Employee.doj > day)
+        )
+    ):
+        # Not serving that day, so having no scans is not an absence.
+        del result[employee_id]
     for person_id, person in people.items():
         assert person.employee_id is not None
         times = scans.get(person_id)
         if not times:
             if (
-                result[person.employee_id] is _PENDING
+                result.get(person.employee_id) is _PENDING
                 and now >= ends
                 and freshness_covers_end(ends, fresh.get(person.provider))
             ):
@@ -157,7 +164,8 @@ def _from_scans(
             == "out"
         ):
             first, last = None, times[0]
-        if result[person.employee_id].state == "leave":
+        excused = result.get(person.employee_id)
+        if excused is not None and excused.state == "leave":
             # Coming in on leave is never late, as in the register.
             result[person.employee_id] = FridayAttendance(
                 state="present", first_in=_site_time(first), final_out=_site_time(last)
@@ -278,5 +286,7 @@ def employee_fridays(
             if entry.status == "work"
             else None
         )
+        if entry.status == "work" and attendance is None and utcnow() >= friday_window(day)[0]:
+            continue
         result[day] = EmployeeFridayRead(status=entry.status, attendance=attendance)
     return result

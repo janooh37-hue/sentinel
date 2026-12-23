@@ -703,3 +703,113 @@ def test_coming_in_on_leave_is_not_late(db_session, admin_user, people):
     reading = _row(service.week(db_session, early), OWN).attendance
     assert reading.state == "present"
     assert (reading.late_minutes, reading.early_exit_minutes) == (0, 0)
+
+
+def test_a_first_recording_uses_the_post_held_that_day(db_session, admin_user, people):
+    own = db_session.get(m.Employee, OWN)
+    db_session.add(
+        DutyAssignmentEvent(
+            employee_id=OWN,
+            event_type="transfer",
+            from_department=own.department,
+            from_unit=own.duty_unit,
+            from_post=own.duty_post,
+            to_unit="Unit X",
+            effective_at=datetime(2026, 12, 15),
+            actor_user_id=admin_user.id,
+        )
+    )
+    own.duty_unit, own.department, own.duty_post = "Unit X", "Dept X", "Post X"
+    db_session.commit()
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    case = db_session.scalar(select(AttendanceCase).where(AttendanceCase.employee_id == OWN))
+    assert (case.department_snapshot, case.duty_post_snapshot) == ("Sample branch", "Sample post")
+
+
+def test_group_changes_on_a_past_friday_leave_other_branches_alone(db_session, admin_user, people):
+    member = db_session.get(m.FridayMember, OWN)
+    member.branch = "East"
+    db_session.commit()
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    member.branch = "West"
+    db_session.commit()
+    _regroup(db_session, admin_user, DAY, ABSENT, "B")
+    assert db_session.get(m.FridayMember, OWN).branch == "West"
+    # Leaving the rotation later keeps the branch on the Fridays before it.
+    _regroup(db_session, admin_user, DAY + 4 * WEEK, OWN, None)
+    row = _row(service.week(db_session, DAY + 2 * WEEK), OWN)
+    assert (row.group, row.branch) == ("A", "West")
+
+
+def test_later_leave_keeps_a_recorded_cover_and_its_rest(db_session, admin_user, people):
+    week = service.week(db_session, DAY)
+    edit = _row(week, OTHER).edit
+    edit.working, edit.reason = True, "cover"
+    _save(db_session, admin_user, week)
+    leave = m.Leave(employee_id=OTHER, leave_type="Sick Leave", start_date=DAY, end_date=DAY)
+    db_session.add(leave)
+    db_session.commit()
+    _save(db_session, admin_user, service.week(db_session, DAY, revise=True))
+    assert _row(service.week(db_session, DAY + WEEK), OTHER).status == "rest"
+    leave.deleted_at = NOW
+    db_session.commit()
+    again = _save(db_session, admin_user, service.week(db_session, DAY, revise=True))
+    assert _row(again, OTHER).status == "work" and _row(again, OTHER).cover
+    assert OTHER in _visible_cases(db_session, DAY)
+
+
+def test_a_correction_keeps_the_worked_duty_of_someone_who_moved_before_the_friday(
+    db_session, admin_user, people, monkeypatch
+):
+    _set_now(monkeypatch, datetime(2026, 12, 8, 6))
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    db_session.get(m.Employee, OWN).duty_unit = "Unit X"
+    absent = db_session.get(m.Employee, ABSENT)
+    absent.status, absent.end_date = "Resigned", DAY - timedelta(days=1)
+    _scan(db_session, people[OWN], DAY, (6, 58), (11, 36))
+    _set_now(monkeypatch, NOW)
+    _tick(db_session)
+    # Someone who had already left is neither absent nor kept on the roster.
+    assert _calendar(db_session, ABSENT, DAY)["friday_duty"] == {}
+    assert _row(service.week(db_session, DAY), ABSENT).attendance is None
+    revision = service.week(db_session, DAY, revise=True)
+    assert revision.removed_ids == [ABSENT]
+    edit = _row(revision, OTHER).edit
+    edit.working, edit.reason = True, "penalty"
+    _save(db_session, admin_user, revision)
+    assert _visible_cases(db_session, DAY) == {OWN, OTHER}
+
+
+def test_who_was_in_the_office_follows_the_duty_history(db_session, admin_user, people):
+    for event, extra in (
+        ("reinstatement", {"employee_id": ABSENT}),
+        (
+            "manual_change",
+            {"employee_id": OTHER, "from_unit": service._OFFICE, "to_post": "New post"},
+        ),
+    ):
+        db_session.add(
+            DutyAssignmentEvent(
+                event_type=event,
+                to_unit=service._OFFICE,
+                effective_at=datetime(2026, 12, 15),
+                actor_user_id=admin_user.id,
+                **extra,
+            )
+        )
+    db_session.delete(db_session.get(m.FridayMember, OTHER))
+    _scan(db_session, people[OTHER], DAY, (6, 58), (11, 36))
+    assert [row.employee_id for row in service.week(db_session, DAY).rows] == [OWN, REST, OTHER]
+
+
+def test_undoing_a_move_restores_the_branch_and_keeps_a_removal(db_session, admin_user, people):
+    db_session.get(m.FridayMember, OWN).branch = "East"
+    _scan(db_session, people[OWN], DAY, (6, 58), (11, 36))
+    week = service.week(db_session, DAY)
+    _row(week, OWN).edit.working = False
+    _save(db_session, admin_user, week)
+    _regroup(db_session, admin_user, DAY, OWN, None)
+    _regroup(db_session, admin_user, DAY, OWN, "A")
+    assert db_session.get(m.FridayMember, OWN).branch == "East"
+    _regroup(db_session, admin_user, DAY, OWN, "B")
+    assert _row(service.week(db_session, DAY, revise=True), OWN).status == "off"

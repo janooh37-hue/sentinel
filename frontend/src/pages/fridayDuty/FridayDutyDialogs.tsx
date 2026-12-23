@@ -117,6 +117,11 @@ export function FridayCalendarDialog({ day, onSelect, onClose, returnFocusRef, a
   )
 }
 
+/** A finished Friday is recorded from its scans, never from another week's plan. */
+function canCopyInto(week: FridayWeek): boolean {
+  return week.editable && !week.holiday && !week.recording && week.state !== 'final'
+}
+
 export function FridayDuplicateDialog({ source, onCopy, onClose, returnFocusRef }: DialogProps & {
   source: FridayWeek; onCopy: (copy: FridayCopy) => void
 }) {
@@ -127,12 +132,12 @@ export function FridayDuplicateDialog({ source, onCopy, onClose, returnFocusRef 
   const copy = useMutation({
     mutationFn: () => fridayDutyApi.week({ day }),
     onSuccess: (week) => {
-      if (week.editable && !week.holiday && week.state !== 'final') {
+      if (canCopyInto(week)) {
         onCopy({ week, edits: duplicateRoster(source, week, withOverrides) })
       }
     },
   })
-  const unavailable = !!copy.data && (!copy.data.editable || copy.data.holiday || copy.data.state === 'final')
+  const unavailable = !!copy.data && !canCopyInto(copy.data)
   return (
     <DialogRoot open onOpenChange={(open) => { if (!open && !copy.isPending) onClose() }}>
       <RosterDialogBody title={t('fridayDuty.duplicate')} description={t('fridayDuty.duplicateHelp')} returnFocusRef={returnFocusRef}

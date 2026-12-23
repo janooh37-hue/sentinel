@@ -211,6 +211,8 @@ class FridayGroupChange(Base):
     employee_id: Mapped[str] = mapped_column(String(16), ForeignKey("employees.id"), nullable=False)
     day: Mapped[date] = mapped_column(Date, nullable=False)
     previous_group: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    #: Kept when the move ends all membership, for Fridays still in the old group.
+    previous_branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
     group_code: Mapped[str | None] = mapped_column(String(1), nullable=True)
     saved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     saved_by: Mapped[str] = mapped_column(String(256), nullable=False)

@@ -41,12 +41,24 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
   const [branch, setBranch] = useState(row.edit.branch ?? '')
   const [post, setPost] = useState(row.edit.post ?? '')
   const canWork = canSetWorking(row)
-  const dirty = duty !== saved || branch !== (row.edit.branch ?? '') || post !== (row.edit.post ?? '')
+  const live = JSON.stringify([saved, row.status, row.edit])
+  const [opened, setOpened] = useState({ live, saved, edit: row.edit })
+  const dirty = duty !== opened.saved || branch !== (opened.edit.branch ?? '') || post !== (opened.edit.post ?? '')
+  // A refetch may change this person: follow it until something is typed, then ask for a reload.
+  const outdated = opened.live !== live
+  if (outdated && !dirty) {
+    setOpened({ live, saved, edit: row.edit })
+    setDuty(saved)
+    setBranch(row.edit.branch ?? '')
+    setPost(row.edit.post ?? '')
+  }
+  const blocked = dirty && (outdated || !editable)
+  const showForm = editable || dirty
   // Register the guard before Back can follow a paste in the same frame.
   useLayoutEffect(() => {
-    onDirty(editable && dirty)
+    onDirty(dirty)
     return () => onDirty(false)
-  }, [dirty, editable, onDirty])
+  }, [dirty, onDirty])
   const options: Duty[] = !otherGroup ? ['auto', 'off'] : came ? ['unspecified', 'cover', 'penalty', 'off'] : ['cover', 'penalty', 'off']
   const position = employeePosition(row, ar)
   const conflict = row.changes.includes('assignment') && row.status === 'off'
@@ -55,13 +67,14 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
       title={employeeName(row, ar)}
       description={position || t(editable ? 'fridayDuty.weekOnly' : 'fridayDuty.dutyThisWeek')}
       returnFocusRef={returnFocusRef}
-      footer={editable ? <>
+      footer={showForm ? <>
         <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button type="submit" form={formId} disabled={!dirty}>{t('fridayDuty.apply')}</Button>
+        <Button type="submit" form={formId} disabled={!dirty || blocked}>{t('fridayDuty.apply')}</Button>
       </> : undefined}
     >
       <form id={formId} className="grid gap-4 text-sm" onSubmit={(event) => {
         event.preventDefault()
+        if (blocked) return
         onApply({
           employee_id: row.employee_id,
           working: duty === saved ? row.edit.working : duty === 'off' ? false : duty === 'auto' || came ? null : true,
@@ -75,18 +88,19 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
           <span>{row.group ? t('fridayDuty.group', { group: row.group }) : t('fridayDuty.status.unassigned')}</span>
           {onChangeGroup && <Button variant="link" size="sm" className="ms-auto px-0 text-primary-text" disabled={dirty} onClick={onChangeGroup}>{t('fridayDuty.changeGroup')}</Button>}
         </div>
+        {blocked && <p role="alert" className="text-destructive-text">{t('fridayDuty.errors.stale')}</p>}
         {row.attendance && <div className="rounded-md border bg-surface-raised px-3 py-2">
           <RosterAttendance row={row} recorded={week.state === 'final'} detailed />
         </div>}
         {!canWork ? <p className="text-muted-foreground">{t(`fridayDuty.status.${conflict ? 'conflict' : row.status}`)}</p>
-          : editable ? <RosterSelect label={t(otherGroup ? 'fridayDuty.reasonLabel' : 'fridayDuty.dutyThisWeek')}
+          : showForm ? <RosterSelect label={t(otherGroup ? 'fridayDuty.reasonLabel' : 'fridayDuty.dutyThisWeek')}
               value={duty === 'on' ? 'auto' : duty} onChange={setDuty}
               options={options.map((value) => ({ value, label: t(`fridayDuty.duty.${value}`) }))} />
             : <dl>
                 <dt className="text-muted-foreground">{t('fridayDuty.reasonLabel')}</dt>
                 <dd className="font-semibold">{t(`fridayDuty.duty.${saved === 'on' ? 'auto' : saved}`)}</dd>
               </dl>}
-        {editable && !week.recording && <>
+        {showForm && !week.recording && <>
           <label className="grid gap-1 font-medium">
             {t('fridayDuty.weekBranch')}
             <input className={rosterFieldClass} dir="auto" maxLength={128} value={branch} onChange={(event) => setBranch(event.target.value)} />

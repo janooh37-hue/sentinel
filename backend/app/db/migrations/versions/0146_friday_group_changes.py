@@ -18,6 +18,7 @@ def upgrade() -> None:
         sa.Column("employee_id", sa.String(16), sa.ForeignKey("employees.id"), nullable=False),
         sa.Column("day", sa.Date(), nullable=False),
         sa.Column("previous_group", sa.String(1), nullable=True),
+        sa.Column("previous_branch", sa.String(128), nullable=True),
         sa.Column("group_code", sa.String(1), nullable=True),
         sa.Column("saved_at", sa.DateTime(), nullable=False),
         sa.Column("saved_by", sa.String(256), nullable=False),

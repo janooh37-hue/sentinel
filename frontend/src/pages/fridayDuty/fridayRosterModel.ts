@@ -122,13 +122,14 @@ export function duplicateRoster(source: FridayWeek, target: FridayWeek, withOver
     if (!row) continue
     targets.delete(row.employee_id)
     const edit = previous.edit
+    const extra = !!edit.reason && previous.status === 'work'
     edits.push(withOverrides
       ? {
           employee_id: row.employee_id,
           // Recorded extra duty keeps a reason without an explicit choice.
-          working: canSetWorking(row) ? edit.working ?? (edit.reason ? true : row.edit.working) : row.edit.working,
+          working: canSetWorking(row) ? edit.working ?? (extra ? true : row.edit.working) : row.edit.working,
           // Copying a penalty as cover would grant rest nobody approved.
-          reason: canSetWorking(row) && edit.reason ? edit.reason : row.edit.reason,
+          reason: canSetWorking(row) && extra ? edit.reason : row.edit.reason,
           post: edit.post ?? row.edit.post,
           branch: edit.branch ?? row.edit.branch,
         }

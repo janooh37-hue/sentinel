@@ -7857,7 +7857,7 @@
     "recordHelp": "Attendance will count for everyone on duty. On duty without a scan, to be marked absent: {{missing}}.",
     "recorded": "Friday duty recorded.",
     "recordState": {"proposal": "Not recorded", "correction": "Correction not recorded", "final": "Recorded"},
-    "groupStarts": "A change here takes effect from {{date}}. Earlier Fridays keep the old group.",
+    "groupStarts": "A change here takes effect from {{date}} until the next recorded change, if there is one. Earlier Fridays keep the old group.",
     "groupHistory": "Group history",
     "groupMove": "From {{from}} to {{to}}",
     "noGroupMoves": "No group changes recorded.",
