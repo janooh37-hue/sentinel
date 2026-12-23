@@ -18,6 +18,7 @@ from pydantic import (
 from app.config import OfficeHolidayName
 from app.core.leave_lifecycle import LeaveKind
 from app.schemas._base import ORMBase
+from app.schemas.friday_duty import EmployeeFridayRead
 
 # The leave lifecycle recognizes these configured kinds.  Values are persisted
 # in this canonical form so evaluation code never needs to interpret UI labels
@@ -772,6 +773,10 @@ class EmployeeAttendanceRangeRead(BaseModel):
     to_date: date
     days: list[EmployeeAttendanceDayRead]
     calendar_leaves: dict[date, list[str]] = Field(default_factory=dict)
+    #: Leaves on each date with a paper this reader may open.
+    leave_papers: dict[date, list[int]] = Field(default_factory=dict)
+    #: Issued Friday rosters on dates without an attendance case.
+    friday_duty: dict[date, EmployeeFridayRead] = Field(default_factory=dict)
     #: Approved permits on visible dates. Null duration when no readable numeric hours exist.
     print_permits: dict[date, list[float | None]] = Field(default_factory=dict)
     habits: list[EmployeeAttendanceHabitRead] = Field(default_factory=list)

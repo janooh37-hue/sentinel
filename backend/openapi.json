@@ -72299,6 +72299,29 @@
             "type": "object",
             "title": "Calendar Leaves"
           },
+          "leave_papers": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "title": "Leave Papers"
+          },
+          "friday_duty": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EmployeeFridayRead"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "title": "Friday Duty"
+          },
           "print_permits": {
             "additionalProperties": {
               "items": {
@@ -72766,6 +72789,38 @@
           "completeness"
         ],
         "title": "EmployeeDetailRead"
+      },
+      "EmployeeFridayRead": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "work",
+              "off",
+              "annual",
+              "leave",
+              "rest",
+              "unassigned"
+            ],
+            "title": "Status"
+          },
+          "attendance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FridayAttendance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "EmployeeFridayRead",
+        "description": "An issued Friday on one employee's calendar. The reason stays on the roster."
       },
       "EmployeeHistoryPunchRead": {
         "properties": {
@@ -77558,6 +77613,58 @@
         ],
         "title": "FolderRuleWrite"
       },
+      "FridayAttendance": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "present",
+              "missing",
+              "leave",
+              "pending"
+            ],
+            "title": "State"
+          },
+          "first_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First In"
+          },
+          "final_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Out"
+          },
+          "late_minutes": {
+            "type": "integer",
+            "title": "Late Minutes",
+            "default": 0
+          },
+          "early_exit_minutes": {
+            "type": "integer",
+            "title": "Early Exit Minutes",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "FridayAttendance",
+        "description": "``missing`` is a verified lack of scans; ``pending`` cannot be judged yet."
+      },
       "FridayEdit": {
         "properties": {
           "employee_id": {
@@ -77576,6 +77683,21 @@
               }
             ],
             "title": "Working"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cover",
+                  "penalty"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "post": {
             "anyOf": [
@@ -77608,6 +77730,57 @@
           "employee_id"
         ],
         "title": "FridayEdit"
+      },
+      "FridayGroupMove": {
+        "properties": {
+          "from_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Group"
+          },
+          "to_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Group"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "saved_by": {
+            "type": "string",
+            "title": "Saved By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_group",
+          "to_group",
+          "day",
+          "saved_by"
+        ],
+        "title": "FridayGroupMove"
       },
       "FridayGroupsWrite": {
         "properties": {
@@ -77812,6 +77985,28 @@
           },
           "edit": {
             "$ref": "#/components/schemas/FridayEdit"
+          },
+          "on_record": {
+            "type": "boolean",
+            "title": "On Record",
+            "default": false
+          },
+          "attendance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FridayAttendance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_history": {
+            "items": {
+              "$ref": "#/components/schemas/FridayGroupMove"
+            },
+            "type": "array",
+            "title": "Group History"
           }
         },
         "type": "object",
@@ -77921,6 +78116,11 @@
           "holiday": {
             "type": "boolean",
             "title": "Holiday",
+            "default": false
+          },
+          "recording": {
+            "type": "boolean",
+            "title": "Recording",
             "default": false
           },
           "saved_by": {
@@ -78036,6 +78236,16 @@
           "holiday": {
             "type": "boolean",
             "title": "Holiday",
+            "default": false
+          },
+          "recording": {
+            "type": "boolean",
+            "title": "Recording",
+            "default": false
+          },
+          "in_register": {
+            "type": "boolean",
+            "title": "In Register",
             "default": false
           }
         },

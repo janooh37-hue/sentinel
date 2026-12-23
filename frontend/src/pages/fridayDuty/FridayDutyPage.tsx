@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Copy, Download, Eye, FilePenLine, FileSpreadsheet, Save, UsersRound } from 'lucide-react'
+import { BookOpen, Check, ChevronLeft, Clock3, Copy, Download, Eye, FilePenLine, FileSpreadsheet, Save, UsersRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useBeforeUnload, useBlocker, useNavigate, useSearchParams } from 'react-router-dom'
 
@@ -22,17 +22,18 @@ import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import {
-  FridayArchiveDialog, FridayCalendarDialog, FridayDuplicateDialog, FridayGuideDialog, FridayPaperDialog, type FridayCopy,
+  FridayDuplicateDialog, FridayGuideDialog, FridayPaperDialog, type FridayCopy,
 } from './FridayDutyDialogs'
 import { FridayGroupsDialog } from './FridayGroupsDialog'
 import {
-  applyRosterEdits, canSetWorking, FIRST_FRIDAY, FRIDAY_HOURS, isRosterFriday, sameRosterEdits, shiftRosterDay, upcomingRosterDay,
+  applyRosterEdits, canSetWorking, FRIDAY_HOURS, isRosterFriday, sameRosterEdits, upcomingRosterDay,
 } from './fridayRosterModel'
 import { RosterError, rosterButtonClass } from './FridayRosterScaffold'
 import { FridayRosterTable } from './FridayRosterTable'
+import { FridayVersions, FridayWeekNav } from './FridayWeekNav'
 import { useRosterFormats } from './useRosterFormats'
 
-type RosterDialog = { employeeId: string } | 'groups' | 'calendar' | 'archive' | 'duplicate' | 'paper'
+type RosterDialog = { employeeId: string } | 'groups' | 'duplicate' | 'paper'
 type EditingWeek = { basis: FridayWeek; observedToken: string; edits: FridayEdit[] | null }
 
 export function FridayDutyPage() {
@@ -78,6 +79,7 @@ export function FridayDutyPage() {
   async function recordWeek(next: FridayWeek) {
     await client.cancelQueries({ queryKey: ['friday-duty', 'week'] })
     await client.invalidateQueries({ queryKey: ['friday-duty'], refetchType: 'none' })
+    void client.invalidateQueries({ queryKey: ['employee-attendance'] })
     // Saving groups during a revision changes the proposal, not the issued week.
     if (next.state === 'proposal' && week.data?.state === 'final') return
     client.setQueryData(fridayWeekKey({ day: next.day }, access), next)
@@ -148,52 +150,17 @@ function FridayIssuedEmpty({ day, revision, access, onOpenWeek }: {
   onOpenWeek: (day: string, revision?: number) => void
 }) {
   const { t } = useTranslation()
-  const { date, number } = useRosterFormats()
-  const [dialog, setDialog] = useState<'calendar' | 'archive' | null>(null)
-  const dialogOpener = useRef<HTMLElement>(null)
-  function showDialog(name: 'calendar' | 'archive', event: React.MouseEvent<HTMLButtonElement>) {
-    dialogOpener.current = event.currentTarget
-    setDialog(name)
-  }
-  function closeDialog() {
-    setDialog(null)
-  }
+  const { number } = useRosterFormats()
   return (
     <>
       <section aria-labelledby="friday-week-heading" className="min-w-0 rounded-lg border bg-surface">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 sm:px-5 sm:py-4">
-          <div className="flex min-w-0 items-center justify-between gap-2 max-sm:w-full sm:gap-4">
-            <Button variant="outline" size="icon" className="shrink-0 max-sm:size-[44px]" disabled={day <= FIRST_FRIDAY}
-              aria-label={t('fridayDuty.previousFriday')} onClick={() => onOpenWeek(shiftRosterDay(day, -7))}>
-              <ChevronLeft aria-hidden className="size-4 rtl:rotate-180" />
-            </Button>
-            <div className="min-w-0 text-center wrap-anywhere">
-              <h2 id="friday-week-heading" tabIndex={-1} className="text-balance text-lg font-bold leading-snug max-[360px]:text-base sm:text-2xl">
-                <time dateTime={day}>{date.format(new Date(day))}</time>
-              </h2>
-              {revision !== undefined && <div className="mt-1 text-sm text-muted-foreground">{t('fridayDuty.revision', { revision: number.format(revision) })}</div>}
-            </div>
-            <Button variant="outline" size="icon" className="shrink-0 max-sm:size-[44px]"
-              aria-label={t('fridayDuty.nextFriday')} onClick={() => onOpenWeek(shiftRosterDay(day, 7))}>
-              <ChevronRight aria-hidden className="size-4 rtl:rotate-180" />
-            </Button>
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-center">
-            <Button variant="ghost" className={cn(rosterButtonClass, 'min-w-11 px-2 text-foreground')} onClick={(event) => showDialog('calendar', event)}>
-              <CalendarDays aria-hidden className="size-4 shrink-0" />{t('fridayDuty.calendar')}
-            </Button>
-            <Button variant="ghost" className={cn(rosterButtonClass, 'min-w-11 px-2 text-foreground')} onClick={(event) => showDialog('archive', event)}>
-              <Archive aria-hidden className="size-4 shrink-0" />{t('fridayDuty.archive')}
-            </Button>
-          </div>
-        </div>
+        <FridayWeekNav day={day} access={access} onOpenWeek={onOpenWeek}
+          status={revision !== undefined && <span className="text-muted-foreground">{t('fridayDuty.revision', { revision: number.format(revision) })}</span>} />
         <div className="border-t px-4 py-6 text-center sm:px-5">
           <p className="font-medium text-foreground">{t('fridayDuty.noIssued')}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t('fridayDuty.noIssuedHelp')}</p>
         </div>
       </section>
-      {dialog === 'calendar' && <FridayCalendarDialog day={day} access={access} onClose={closeDialog} onSelect={onOpenWeek} returnFocusRef={dialogOpener} />}
-      {dialog === 'archive' && <FridayArchiveDialog day={day} access={access} onClose={closeDialog} onSelect={onOpenWeek} returnFocusRef={dialogOpener} />}
     </>
   )
 }
@@ -211,7 +178,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
   reload: () => void
 }) {
   const { t } = useTranslation()
-  const { date, stamp, number } = useRosterFormats()
+  const { stamp, number } = useRosterFormats()
   const canManage = access === 'manage'
   const [editing, setEditing] = useState<EditingWeek | null>(() => seed && !sameRosterEdits(seed.week, seed.edits)
     ? { basis: seed.week, observedToken: seed.week.token, edits: seed.edits }
@@ -234,7 +201,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
     onSuccess: async (next) => {
       await onSaved(next)
       setEditing(null)
-      setNotice(next.state === 'final' ? 'fridayDuty.finalized' : 'fridayDuty.draftSaved')
+      setNotice(next.state !== 'final' ? 'fridayDuty.draftSaved' : next.recording ? 'fridayDuty.recorded' : 'fridayDuty.finalized')
       if (next.state === 'final') heading.current?.focus()
     },
   })
@@ -242,7 +209,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
     mutationFn: () => fridayDutyApi.week({ day: week.day, revise: true }),
     onSuccess: (proposal) => {
       setEditing({ basis: proposal, observedToken: week.token, edits: null })
-      setNotice('fridayDuty.revisionReady')
+      setNotice(proposal.recording ? 'fridayDuty.recordRevisionReady' : 'fridayDuty.revisionReady')
       heading.current?.focus()
     },
   })
@@ -270,20 +237,28 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
       if (document.activeElement === document.body) heading.current?.focus()
     }
   }, [notice, rows])
+  const attended = rows.some((row) => row.attendance)
   const counts = { work: 0, off: 0, exceptions: 0, all: rows.length }
+  const attendance = { seen: 0, late: 0, early: 0, missing: 0, pending: 0 }
   let unassigned = 0
   let annual = 0
-  let covers = 0
   for (const row of rows) {
     if (!canSetWorking(row)) counts.exceptions++
     else if (row.status === 'work') counts.work++
     else counts.off++
     if (row.status === 'annual') annual++
     if (row.status === 'unassigned') unassigned++
-    if (row.cover) covers++
+    if (!row.attendance || row.status !== 'work') continue
+    if (row.attendance.state === 'present') {
+      attendance.seen++
+      if (row.attendance.late_minutes) attendance.late++
+      if (row.attendance.early_exit_minutes) attendance.early++
+    } else if (row.attendance.state === 'missing') attendance.missing++
+    else if (row.attendance.state === 'pending') attendance.pending++
   }
   const working = counts.work
   const canPreview = canManage && (basis.state === 'final' || (editable && working > 0))
+  const recording = !!basis.recording
   const needsSetup = editable && !working && unassigned > 0
   const day = basis.day
   const savedAt = basis.saved_at && new Date(basis.saved_at)
@@ -326,43 +301,19 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
   return (
     <>
       <section aria-labelledby="friday-week-heading" className="min-w-0 rounded-lg border bg-surface">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 sm:px-5 sm:py-4">
-          <div className="flex min-w-0 items-center justify-between gap-2 max-sm:w-full sm:gap-4">
-            <Button variant="outline" size="icon" className="shrink-0 max-sm:size-[44px]" disabled={busy || day <= FIRST_FRIDAY}
-              aria-label={t('fridayDuty.previousFriday')} onClick={() => onOpenWeek(shiftRosterDay(day, -7))}>
-              <ChevronLeft aria-hidden className="size-4 rtl:rotate-180" />
-            </Button>
-            <div className="min-w-0 text-center wrap-anywhere">
-              <h2 ref={heading} id="friday-week-heading" tabIndex={-1} className="text-balance text-lg font-bold leading-snug max-[360px]:text-base sm:text-2xl">
-                <time dateTime={day}>{date.format(new Date(day))}</time>
-              </h2>
-              <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm">
-                <span className="font-semibold text-primary-text">{t('fridayDuty.group', { group: basis.group })}</span>
-                <span className={cn('inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold',
-                  basis.state === 'final' ? 'bg-primary-soft text-primary-on-soft' : 'bg-surface-tinted text-foreground')}>
-                  {basis.state === 'final' && <Check aria-hidden className="size-3.5" />}
-                  {t(`fridayDuty.state.${basis.state}`)}
-                </span>
-                {(basis.state !== 'proposal' || basis.revision > 1) && <span className="text-muted-foreground">{t('fridayDuty.revision', { revision: number.format(basis.revision) })}</span>}
-              </div>
-            </div>
-            <Button variant="outline" size="icon" className="shrink-0 max-sm:size-[44px]" disabled={busy}
-              aria-label={t('fridayDuty.nextFriday')} onClick={() => onOpenWeek(shiftRosterDay(day, 7))}>
-              <ChevronRight aria-hidden className="size-4 rtl:rotate-180" />
-            </Button>
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-center">
-            <Button variant="ghost" className={cn(rosterButtonClass, 'min-w-11 px-2 text-foreground')} disabled={busy} onClick={(event) => showDialog('calendar', event)}>
-              <CalendarDays aria-hidden className="size-4 shrink-0" /><span className={editable ? 'max-sm:sr-only' : undefined}>{t('fridayDuty.calendar')}</span>
-            </Button>
-            <Button variant="ghost" className={cn(rosterButtonClass, 'min-w-11 px-2 text-foreground')} disabled={busy} onClick={(event) => showDialog('archive', event)}>
-              <Archive aria-hidden className="size-4 shrink-0" />{t('fridayDuty.archive')}
-            </Button>
-            {editable && <Button variant={needsSetup ? 'default' : 'ghost'} className={cn(rosterButtonClass, 'px-2', !needsSetup && 'text-foreground')} disabled={dirty || busy} onClick={(event) => showDialog('groups', event)}>
-              <UsersRound aria-hidden className="size-4 shrink-0" />{t('fridayDuty.groupsTitle')}
-            </Button>}
-          </div>
-        </div>
+        <FridayWeekNav day={day} access={access} busy={busy} headingRef={heading} onOpenWeek={onOpenWeek}
+          status={<>
+            <span className="font-semibold text-primary-text">{t('fridayDuty.group', { group: basis.group })}</span>
+            <span className={cn('inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold',
+              basis.state === 'final' ? 'bg-primary-soft text-primary-on-soft' : 'bg-surface-tinted text-foreground')}>
+              {basis.state === 'final' && <Check aria-hidden className="size-3.5" />}
+              {t(week.holiday && basis.state === 'proposal' ? 'fridayDuty.holidayShort' : recording && basis.state !== 'draft' ? `fridayDuty.recordState.${basis.state === 'proposal' && basis.revision > 1 ? 'correction' : basis.state}` : `fridayDuty.state.${basis.state}`)}
+            </span>
+            {(basis.revision > 1 || selection.revision !== undefined) && <FridayVersions day={day} revision={basis.revision} access={access} busy={busy} onOpenWeek={onOpenWeek} />}
+          </>}
+          actions={editable && <Button variant={needsSetup ? 'default' : 'ghost'} className={cn(rosterButtonClass, 'px-2 max-sm:w-full max-sm:justify-center', !needsSetup && 'text-foreground')} disabled={dirty || busy} onClick={(event) => showDialog('groups', event)}>
+            <UsersRound aria-hidden className="size-4 shrink-0" />{t('fridayDuty.groupsTitle')}
+          </Button>} />
         {week.holiday && <p role="status" className="border-t px-4 py-3 text-sm font-medium">{t('fridayDuty.holiday')}</p>}
         {(!week.holiday || savedAt || basis.state === 'final' || selection.revision !== undefined) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 sm:px-5 sm:py-3">
@@ -372,15 +323,21 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
                 {t('fridayDuty.countUnassigned', { total: number.format(unassigned) })}
                 {editable && !dirty && <> · {t('fridayDuty.unassignedHelp')}</>}
               </p>}
-              {editable && !working && <p>{t('fridayDuty.noWorkersYet')}</p>}
+              {editable && !working && <p>{t(recording ? 'fridayDuty.recordNoWorkers' : 'fridayDuty.noWorkersYet')}</p>}
               {editable && working > 0 && !dirty && !unassigned && <p className="font-medium">
-                {t(annual && counts.off ? 'fridayDuty.coverHint' : 'fridayDuty.reviewHint')}
+                {t(recording ? 'fridayDuty.recordHint' : annual && counts.off ? 'fridayDuty.coverHint' : 'fridayDuty.reviewHint')}
               </p>}
               {!week.editable && !week.holiday && basis.state !== 'final' && <p>{t('fridayDuty.errors.closed')}</p>}
-              {(annual > 0 || covers > 0) && <p className="flex flex-wrap gap-x-4 text-foreground">
-                {annual > 0 && <span>{t('fridayDuty.countAnnual', { total: number.format(annual) })}</span>}
-                {covers > 0 && <span>{t('fridayDuty.countCover', { total: number.format(covers) })}</span>}
+              {attended && <p className="flex flex-wrap gap-x-4 font-medium text-foreground tabular-nums">
+                <span>{t('fridayDuty.countSeen', { total: number.format(attendance.seen), of: number.format(working) })}</span>
+                {attendance.late > 0 && <span className="text-warning">{t('fridayDuty.countLate', { total: number.format(attendance.late) })}</span>}
+                {attendance.early > 0 && <span className="text-warning">{t('fridayDuty.countEarly', { total: number.format(attendance.early) })}</span>}
+                <span className={attendance.missing && basis.state === 'final' ? 'text-destructive-text' : undefined}>
+                  {t(basis.state === 'final' ? 'fridayDuty.countAbsent' : 'fridayDuty.countNoScan', { total: number.format(attendance.missing) })}
+                </span>
+                {attendance.pending > 0 && <span>{t('fridayDuty.countPending', { total: number.format(attendance.pending) })}</span>}
               </p>}
+              {annual > 0 && !attended && <p className="text-foreground">{t('fridayDuty.countAnnual', { total: number.format(annual) })}</p>}
               {savedAt && !Number.isNaN(savedAt.getTime()) && <p className="text-xs text-muted-foreground">
                 <time dateTime={savedAt.toISOString()}>{stamp.format(savedAt)}</time>{basis.saved_by && <> · <bdi>{basis.saved_by}</bdi></>}
               </p>}
@@ -400,7 +357,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
                 <Eye aria-hidden className="size-4 shrink-0" />{t('fridayDuty.preview')}
               </Button>}
               {editable && working > 0 && <Button ref={finalizeOpener} className={cn(rosterButtonClass, 'font-semibold max-sm:w-full')} disabled={busy} onClick={() => setConfirmation('finalize')}>
-                <Check aria-hidden className="size-4 shrink-0" />{t('fridayDuty.finalize')}
+                <Check aria-hidden className="size-4 shrink-0" />{t(recording ? 'fridayDuty.record' : 'fridayDuty.finalize')}
               </Button>}
               {basis.state === 'final' && <>
                 <Button variant="outline" className={rosterButtonClass} aria-label={t('fridayDuty.downloadExcel')} disabled={busy} onClick={() => download.mutate('xlsx')}>
@@ -421,7 +378,10 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
         : stale ? <RosterError error={new ApiError(409, 'FRIDAY_STALE', '')} onRetry={() => { if (dirty) setConfirmation('reload'); else refresh() }} /> : null}
       {!week.holiday && <FridayRosterTable week={basis} rows={rows} counts={counts} editable={editable && !busy}
         onWeeklyDirty={setWeeklyDirty}
-        onAssign={editable && !busy && !dirty ? (employeeId, event) => showDialog({ employeeId }, event) : undefined}
+        onAssign={editable && !busy && !dirty ? (employeeId, opener) => {
+          dialogOpener.current = opener
+          setDialog({ employeeId })
+        } : undefined}
         onEdit={(value) => changeEdits((old) => old.map((edit) => edit.employee_id === value.employee_id ? value : edit))}
         onMove={(employee, neighbor) => changeEdits((old) => {
           const from = old.findIndex((row) => row.employee_id === employee)
@@ -446,15 +406,15 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
           closeDialog()
           setNotice(assignmentId ? 'fridayDuty.assignmentSaved' : 'fridayDuty.groupsSaved')
         }} />}
-      {dialog === 'calendar' && <FridayCalendarDialog day={day} access={access} onClose={closeDialog} onSelect={onOpenWeek} returnFocusRef={dialogOpener} />}
-      {dialog === 'archive' && <FridayArchiveDialog day={day} access={access} onClose={closeDialog} onSelect={onOpenWeek} returnFocusRef={dialogOpener} />}
       {canManage && dialog === 'duplicate' && <FridayDuplicateDialog source={basis} onClose={closeDialog} returnFocusRef={dialogOpener} onCopy={(value) => { closeDialog(); onCopy(value) }} />}
       {canManage && dialog === 'paper' && <FridayPaperDialog request={{ day, revision: basis.revision, draft: basis.state === 'final' ? undefined : payload(false) }}
         onClose={closeDialog} returnFocusRef={dialogOpener} />}
       <ConfirmDialog open={confirmation !== null} onOpenChange={(open) => { if (!open) setConfirmation(null) }}
-        title={t(confirmation === 'finalize' ? 'fridayDuty.finalizeTitle' : 'fridayDuty.discardTitle')}
-        description={t(confirmation === 'finalize' ? 'fridayDuty.finalizeHelp' : 'fridayDuty.discardHelp')}
-        confirmLabel={t(confirmation === 'finalize' ? 'fridayDuty.finalize' : 'fridayDuty.discard')}
+        title={t(confirmation !== 'finalize' ? 'fridayDuty.discardTitle' : recording ? 'fridayDuty.recordTitle' : 'fridayDuty.finalizeTitle')}
+        description={confirmation === 'finalize' && recording
+          ? t(basis.in_register ? 'fridayDuty.recordHelp' : 'fridayDuty.recordEarlyHelp', { missing: number.format(attendance.missing) })
+          : t(confirmation === 'finalize' ? 'fridayDuty.finalizeHelp' : 'fridayDuty.discardHelp')}
+        confirmLabel={t(confirmation !== 'finalize' ? 'fridayDuty.discard' : recording ? 'fridayDuty.record' : 'fridayDuty.finalize')}
         onConfirm={() => { if (confirmation === 'finalize') save.mutate(true); else refresh() }}
         destructive={confirmation === 'reload'} returnFocusRef={confirmation === 'finalize' ? finalizeOpener : undefined} />
       <AlertDialog open={blocker.state === 'blocked'} onOpenChange={(open) => { if (!open) blocker.reset?.() }}>
