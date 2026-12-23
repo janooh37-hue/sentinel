@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, type ArmoryGuardPage } from '@/lib/api'
@@ -33,17 +33,16 @@ function CurrentLocation() {
 }
 
 function mount(url = '/holdings/armory?tab=licences&safe=5') {
+  const router = createMemoryRouter([{ path: '*', element: <><GuardsPane /><CurrentLocation /></> }], { initialEntries: ['/holdings/armory', url] })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
-        <MemoryRouter initialEntries={[url]}>
-          <GuardsPane />
-          <CurrentLocation />
-        </MemoryRouter>
+        <RouterProvider router={router} />
       </I18nextProvider>
     </QueryClientProvider>,
   )
+  return router
 }
 
 beforeEach(async () => {
@@ -175,6 +174,21 @@ describe('GuardsPane', () => {
     expect(api.saveArmoryQualification).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(opener).toHaveFocus())
+  })
+
+  it('asks before Back or Cancel drops a typed licence', async () => {
+    access.edit = true
+    const user = userEvent.setup()
+    const router = mount()
+    await user.click((await screen.findAllByRole('button', { name: /^Update licence/ }))[0])
+    fireEvent.change(await screen.findByLabelText('Course round'), { target: { value: '7' } })
+    for (const leave of [() => act(async () => { await router.navigate(-1) }), () => user.click(screen.getByRole('button', { name: 'Cancel' }))]) {
+      await leave()
+      const question = await screen.findByRole('dialog', { name: 'Discard your entries?' })
+      await user.click(within(question).getByRole('button', { name: 'Cancel' }))
+      expect(screen.getByLabelText('Course round')).toHaveValue('7')
+    }
+    expect(router.state.location.search).toContain('tab=licences')
   })
 
   it('announces a saved licence and closes the editor', async () => {

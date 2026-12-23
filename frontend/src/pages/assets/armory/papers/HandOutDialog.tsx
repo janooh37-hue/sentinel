@@ -106,7 +106,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
 
   return <ArmoryDialog size="xl" title={t('assets.armory.handOut')} description={t('assets.armory.handOutHint')}
     dirty={person !== null || note !== '' || Object.keys(picks).length > 0} busy={hand.isPending}
-    error={hand.error ?? denied ?? readDenial ?? null}
+    error={denied ?? readDenial ?? hand.error}
     blocked={blocked && t(`assets.armory.${blocked}`)} submitLabel={t('assets.armory.handOut')} returnFocusRef={returnFocusRef} onClose={onClose}
     onResend={() => { if (hand.variables) send(hand.variables) }}
     onSubmit={() => {

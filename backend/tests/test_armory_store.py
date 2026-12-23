@@ -652,14 +652,25 @@ def test_old_handings_keep_their_printed_reference_and_name_who_answers(store: S
     paper = store.call("GET", f"/papers/{old.id}")
     assert paper["record_ref"] == f"CU-{old.id:04d}"
     assert paper["person"]["employee_id"] == store.holder
+    assert paper["held_at"]["id"] == store.second
     assert store.serials("rifle")["SR-1"]["holder"]["employee_id"] == store.holder
-    for query in (paper["record_ref"], store.holder):
+    for query in (paper["record_ref"], store.holder, "gate store"):
         found = store.call("GET", f"/papers?q={query}")["items"]
         assert [row["id"] for row in found] == [old.id]
     guard = store.call("GET", "/guards")["items"][0]
     assert (guard["person"]["employee_id"], guard["firearms_out"]) == (store.holder, 1)
     back = store.give_back(old.id, _back(paper["lines"][0], 1))
     assert back["record_ref"] == f"RT-{back['id']:04d}"
+
+    # Before 0146 a damaged weapon came back straight into repair.
+    line = store.db.query(ArmoryPostingLine).filter_by(posting_id=back["id"]).one()
+    serial = store.db.get(ArmorySerial, serial.id)
+    assert serial is not None
+    line.after_state = serial.state = "in_repair"
+    store.db.commit()
+    store.move("SR-1", "return_repair")
+    store.cancel(back)
+    assert store.serials("rifle")["SR-1"]["handing_id"] == old.id
 
 
 @pytest.mark.parametrize("action", ["mark_lost", "write_off"])

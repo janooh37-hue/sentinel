@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -9,7 +10,8 @@ import { normalizeDigits } from '@/lib/utils'
 
 import { Ltr } from '../ArmoryLtr'
 import { displayDate, orgDateIso, useArmoryLocale } from '../armoryFormat'
-import { armoryErrorMessage, armoryErrorRecovery, isArmoryAccessError, useArmoryAccess, useArmoryGuard, useSaveArmoryQualification } from '../armoryQueries'
+import { armoryErrorMessage, armoryErrorRecovery, isArmoryAccessError, isArmoryOutcomeUnknown, useArmoryAccess, useArmoryGuard, useSaveArmoryQualification } from '../armoryQueries'
+import { BackCloses } from '../dialogs/BackCloses'
 import { ArmoryPersonPicker } from '../dialogs/ArmoryPersonPicker'
 
 interface Props {
@@ -56,6 +58,7 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
   const [conflict, setConflict] = useState<'loading' | 'failed' | { saved: QualificationDraft } | null>(null)
   const review = typeof conflict === 'object' && conflict !== null ? conflict.saved : null
   const closed = useRef(false)
+  const [discarding, setDiscarding] = useState(false)
   const cancel = useRef<HTMLButtonElement>(null)
   const courseInput = useRef<HTMLInputElement>(null)
   const expiryInput = useRef<HTMLInputElement>(null)
@@ -94,6 +97,13 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
     if (closed.current) return
     closed.current = true
     onClose(saved)
+  }
+
+  /** Entries are dropped only after a question. */
+  function requestClose() {
+    if (saving) return
+    if (edited !== null && !accessError) setDiscarding(true)
+    else close(false)
   }
 
   function edit(changes: Partial<QualificationDraft>) {
@@ -146,8 +156,8 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
   const pairErrorId = missingPair ? `${id}-pair-error` : undefined
   const dateNoticeId = draft?.invalidExpiry || pastExpiry ? `${id}-date-notice` : undefined
 
-  return (
-    <DialogRoot open onOpenChange={(next) => { if (!next && !saving) close(false) }}>
+  return <>
+    <DialogRoot open onOpenChange={(next) => { if (!next) requestClose() }}>
       <DialogContent
         hideClose={saving}
         onCloseAutoFocus={restoreFocus ? (event) => { event.preventDefault(); restoreFocus() } : undefined}
@@ -289,7 +299,7 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
             )}
           </div>
           <div className="flex flex-none flex-wrap justify-end gap-2 border-t border-border px-4 py-3">
-            <Button ref={cancel} type="button" variant="outline" className="min-h-11" disabled={saving} onClick={() => close(false)}>{t('assets.armory.cancel')}</Button>
+            <Button ref={cancel} type="button" variant="outline" className="min-h-11" disabled={saving} onClick={requestClose}>{t('assets.armory.cancel')}</Button>
             {showFields && draft && (
               <Button type="submit" className="min-h-11" disabled={fieldsDisabled || invalidRound || missingPair || draft.invalidExpiry}>
                 {saving ? <span role="status">{t('common.saving')}</span> : t('assets.armory.save')}
@@ -299,5 +309,9 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
         </form>
       </DialogContent>
     </DialogRoot>
-  )
+    <ConfirmDialog open={discarding} onOpenChange={setDiscarding} title={t('assets.armory.discardTitle')}
+      description={t(isArmoryOutcomeUnknown(mutation.error) ? 'assets.armory.discardUnsure' : 'assets.armory.discardHint')}
+      confirmLabel={t('assets.armory.discard')} destructive returnFocusRef={cancel} onConfirm={() => close(false)} />
+    <BackCloses onBack={requestClose} />
+  </>
 }

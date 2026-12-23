@@ -121,7 +121,10 @@ def _paper_reads(db: Session, postings: Sequence[ArmoryPosting]) -> list[s.Armor
         *(line for group in moved.values() for line in group),
     ]
     lookup = core.Lookup(db).prime(
-        safe_ids=[row.safe_id for row in postings],
+        safe_ids=[
+            *(row.safe_id for row in postings),
+            *(row.holder_safe_id for row in handings.values()),
+        ],
         employee_ids=[responsible(row) for row in handings.values()],
         user_ids=[user for row in postings for user in (row.created_by_id, row.voided_by_id)],
         item_ids=[line.item_id for line in lines],
@@ -166,6 +169,9 @@ def _paper_reads(db: Session, postings: Sequence[ArmoryPosting]) -> list[s.Armor
                 state=state,
                 safe=lookup.safe(posting.safe_id),
                 person=None if handing is None else lookup.person(responsible(handing)),
+                held_at=None
+                if handing is None or handing.holder_safe_id is None
+                else lookup.safe(handing.holder_safe_id),
                 recorded_by=lookup.recorded_actor(posting),
                 paper_date=posting.occurred_on,
                 created_at=posting.created_at,
@@ -244,6 +250,13 @@ def list_papers(
             for item_id, name in db.execute(select(ArmoryItem.id, ArmoryItem.name))
             if guards.matches(query, name)
         ]
+        holding_safes = [
+            safe_id
+            for safe_id, name, site in db.execute(
+                select(ArmorySafe.id, ArmorySafe.name, ArmorySafe.work_site)
+            )
+            if guards.matches(query, name, site)
+        ]
         references = [
             paper_id
             for paper_id, reference in db.execute(
@@ -269,7 +282,10 @@ def list_papers(
                 .where(
                     ArmoryAssignment.posting_id
                     == func.coalesce(ArmoryPosting.related_posting_id, ArmoryPosting.id),
-                    core.RESPONSIBLE_ID.in_(guards.matching_employee_ids(db, query)),
+                    or_(
+                        core.RESPONSIBLE_ID.in_(guards.matching_employee_ids(db, query)),
+                        ArmoryAssignment.holder_safe_id.in_(holding_safes),
+                    ),
                 )
                 .exists(),
                 select(ArmoryPostingLine.id)
@@ -635,8 +651,8 @@ def _reverse_serials(db: Session, posting_id: int) -> None:
     previous = _previous_serial_postings(
         db, posting_id, [row.serial_id for row in lines if row.before_state is not None]
     )
-    # Moves and repairs are no papers to cancel: they only have to be put right,
-    # which the expected state and safe below check. Any later paper must go first.
+    # Moves and repairs are no papers to cancel: the serial only has to be back in
+    # this paper's safe, or as the paper left it. Any later paper must go first.
     blocker = db.execute(
         select(ArmoryPosting.id, ArmoryPosting.kind)
         .join(ArmoryPostingLine, ArmoryPostingLine.posting_id == ArmoryPosting.id)
@@ -653,6 +669,14 @@ def _reverse_serials(db: Session, posting_id: int) -> None:
     if blocker is not None:
         blocked = _dependency if blocker.kind in _PAPER_KIND else _settled
         raise blocked(posting_id, blocker.id)
+    in_safe = set(
+        db.scalars(
+            select(ArmorySerial.id).where(
+                ArmorySerial.id.in_([row.serial_id for row in lines]),
+                ArmorySerial.state == "in_safe",
+            )
+        )
+    )
     for serial_id, before_state, after_state, before_safe_id, after_safe_id in lines:
         assert serial_id is not None
         previous_id: int
@@ -666,7 +690,7 @@ def _reverse_serials(db: Session, posting_id: int) -> None:
         if not armory_repo.transition_serial(
             db,
             serial_id,
-            expected_state=after_state,
+            expected_state="in_safe" if serial_id in in_safe else after_state,
             expected_safe_id=after_safe_id,
             expected_last_posting_id=None,
             state=before_state,

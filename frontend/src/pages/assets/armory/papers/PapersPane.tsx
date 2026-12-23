@@ -145,7 +145,7 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
 
 function PaperTitle({ paper }: { paper: ArmoryPaperRead }) {
   const { t, name } = useArmoryLocale()
-  return <>{t(`assets.armory.paperKinds.${paper.kind}`)}: <bdi>{paper.person ? name(paper.person) : paper.source ? t(`assets.armory.source.${paper.source}`) : safeLabel(paper.safe)}</bdi></>
+  return <>{t(`assets.armory.paperKinds.${paper.kind}`)}: <bdi>{paper.person ? name(paper.person) : paper.held_at ? safeLabel(paper.held_at) : paper.source ? t(`assets.armory.source.${paper.source}`) : safeLabel(paper.safe)}</bdi></>
 }
 
 function PaperBadge({ paper }: { paper: ArmoryPaperRead }) {
@@ -198,6 +198,7 @@ function PaperDetail({ paper, printRef, onPrint, onOpen, onStart }: { paper: Arm
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
       <Fact label={t('assets.armory.date')}><Ltr>{displayDate(paper.paper_date)}</Ltr></Fact>
       <Fact label={t('assets.armory.safe')}><bdi>{safeLabel(paper.safe)}</bdi></Fact>
+      {paper.held_at && <Fact label={t('assets.armory.heldAt')}><bdi>{safeLabel(paper.held_at)}</bdi></Fact>}
       {person && <Fact label={t('assets.armory.employeeId')}><Ltr>{person.employee_id}</Ltr>{person.is_former && <span className="block text-warning">{t('assets.armory.employeeStatus.former')}</span>}</Fact>}
       {paper.licence_status && <Fact label={t('assets.armory.licenceState')}>{t(licenceStatusKey(paper.licence_status))}</Fact>}
       {paper.licence_status && <Fact label={t('assets.armory.courseRound')}>{paper.course_round === null ? t('assets.armory.noCourse') : <Ltr>{paper.course_round}</Ltr>}</Fact>}

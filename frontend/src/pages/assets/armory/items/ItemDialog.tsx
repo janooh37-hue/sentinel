@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import type { ArmoryItemCreate, ArmoryItemRef } from '@/lib/api'
 
 import { useArmoryLocale } from '../armoryFormat'
-import { useCreateArmoryItem, useUpdateArmoryItem } from '../armoryQueries'
+import { isArmoryAccessError, useCreateArmoryItem, useUpdateArmoryItem } from '../armoryQueries'
 import { ArmoryDialog } from '../dialogs/ArmoryDialog'
 import { ArmorySelect } from '../dialogs/ArmoryFields'
 import { ArmoryArt } from './ArmoryArt'
@@ -22,12 +22,15 @@ const DRAWINGS = [
 interface Props {
   /** The item to rename, or `null` to add one. */
   item: ArmoryItemRef | null
+  /** A 401/403 met by the form under this one. */
+  accessError?: unknown
+  onDenied?(error: unknown): void
   returnFocusRef: RefObject<HTMLElement | null>
   onClose(): void
   onSaved(item: ArmoryItemRef): void
 }
 
-export function ItemDialog({ item, returnFocusRef, onClose, onSaved }: Props): React.JSX.Element {
+export function ItemDialog({ item, accessError, onDenied, returnFocusRef, onClose, onSaved }: Props): React.JSX.Element {
   const { t } = useArmoryLocale()
   const id = useId()
   const create = useCreateArmoryItem()
@@ -42,11 +45,12 @@ export function ItemDialog({ item, returnFocusRef, onClose, onSaved }: Props): R
 
   return <ArmoryDialog size="lg" title={t(item ? 'assets.armory.editItem' : 'assets.armory.addItem')} description={t('assets.armory.itemHint')}
     dirty={name !== start.name || kind !== start.kind || category !== start.category || drawing !== start.drawing}
-    busy={create.isPending || update.isPending} error={create.error ?? update.error} blocked={body.name ? null : t('assets.armory.needName')}
+    busy={create.isPending || update.isPending} error={accessError ?? create.error ?? update.error} blocked={body.name ? null : t('assets.armory.needName')}
     submitLabel={t('assets.armory.save')} returnFocusRef={returnFocusRef} onClose={onClose}
     onSubmit={() => {
-      if (item) update.mutate({ itemId: item.id, body }, { onSuccess: onSaved })
-      else create.mutate({ ...body, kind }, { onSuccess: onSaved })
+      const onError = (error: unknown) => { if (isArmoryAccessError(error)) onDenied?.(error) }
+      if (item) update.mutate({ itemId: item.id, body }, { onSuccess: onSaved, onError })
+      else create.mutate({ ...body, kind }, { onSuccess: onSaved, onError })
     }}>
     <Field id={`${id}-name`} label={t('assets.armory.itemName')} required>
       <Input id={`${id}-name`} dir="auto" className="min-h-11" required maxLength={120} value={name} onChange={event => setName(event.target.value)} />

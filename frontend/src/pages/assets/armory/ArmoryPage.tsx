@@ -44,6 +44,8 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   const editable = canEdit && !denied
   // The safe and item belong to the click, not to wherever the URL points later.
   const [task, setTask] = useState<{ kind: Task; opener: HTMLElement; safe: ArmorySafeRead | null; itemId: number | null } | null>(null)
+  // A form closed by lost access does not come back by itself.
+  if (task !== null && !editable) setTask(null)
   const [status, setStatus] = useState<string | null>(null)
   const opener = task?.opener ?? null
   const focusRef = useMemo(() => returnFocus(opener), [opener])

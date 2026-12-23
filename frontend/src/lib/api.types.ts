@@ -11934,6 +11934,7 @@ export interface components {
             state: "out" | "closed" | "cancelled";
             safe: components["schemas"]["ArmorySafeRead"];
             person: components["schemas"]["ArmoryPersonRead"] | null;
+            held_at: components["schemas"]["ArmorySafeRead"] | null;
             recorded_by: components["schemas"]["ArmoryActorRead"];
             /**
              * Paper Date

@@ -11,7 +11,7 @@ The shift, kit, count and decision tables stay as recorded; nothing writes them.
 
 A downgrade restores the schema, stock, preset names and Fleet site links. It
 cannot restore a safe's duty path or the English name of a safe or custom item,
-and it removes the signed paper records: take a database backup first.
+and it removes the signed paper records and request ids: take a database backup first.
 
 Revision ID: 0146_armory_store
 Revises: 0145_duty_cover

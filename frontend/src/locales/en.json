@@ -3556,12 +3556,13 @@
       "recordSerialsHint": "Enter the serials of units already counted in this safe. The quantity does not change. To correct a mistake, cancel the record in Papers.",
       "onlyUnnumbered": "Units without a serial here: {{count}}.",
       "serialChanged": "This serial changed since you opened it. It is now:",
-      "serialLeft": "This serial is no longer in this safe. Close this form and find the serial again.",
+      "serialLeft": "This serial is no longer in this safe. Close this form, choose All safes, then find the serial again.",
       "chooseAgain": "Choose again",
       "reviewSerial": "Review the change first.",
       "returnChanged": "What is still out changed. Review the marked lines.",
       "lineChanged": "This line changed since you filled it. Still out now: {{count}}.",
-      "discardUnsure": "The last attempt may already be saved. Check the records before you enter it again."
+      "discardUnsure": "The last attempt may already be saved. Check the records before you enter it again.",
+      "heldAt": "Held at"
     }
   },
   "leaves": {

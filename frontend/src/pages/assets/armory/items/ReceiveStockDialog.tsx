@@ -44,6 +44,8 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
   // Items added from this form are usable before the catalogue refetch lands.
   const [added, setAdded] = useState<ArmoryItemRef[]>([])
   const [adding, setAdding] = useState(false)
+  const [denied, setDenied] = useState<unknown>(null)
+  if (denied === null && isArmoryAccessError(catalogue.error)) setDenied(catalogue.error)
   const newItemRef = useRef<HTMLButtonElement>(null)
 
   const known: ArmoryItemRef[] = catalogue.data ?? []
@@ -76,7 +78,7 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
   return <>
     <ArmoryDialog size="xl" title={t('assets.armory.receiveStock')} description={t('assets.armory.receiveHint')}
       dirty={note !== '' || reference !== '' || lines.length > 1 || lines.some(line => line.itemId !== itemId || line.draft !== BLANK_ENTRY)}
-      busy={receive.isPending} error={receive.error ?? (isArmoryAccessError(catalogue.error) ? catalogue.error : null)}
+      busy={receive.isPending} error={denied ?? receive.error}
       blocked={blocked && t(`assets.armory.${blocked}`)} submitLabel={t('assets.armory.receiveStock')} returnFocusRef={returnFocusRef} covered={adding} onClose={onClose}
       onResend={() => { if (receive.variables) send(receive.variables) }}
       onSubmit={() => {
@@ -115,7 +117,7 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
       </div>
       <NoteField value={note} onChange={setNote} />
     </ArmoryDialog>
-    {adding && <ItemDialog item={null} returnFocusRef={newItemRef} onClose={() => setAdding(false)} onSaved={item => {
+    {adding && <ItemDialog item={null} accessError={denied} onDenied={setDenied} returnFocusRef={newItemRef} onClose={() => setAdding(false)} onSaved={item => {
       setAdded(previous => [...previous, item])
       addLine(item.id)
       setAdding(false)

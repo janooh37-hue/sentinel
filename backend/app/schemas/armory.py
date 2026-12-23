@@ -312,6 +312,8 @@ class ArmoryPaperRead(ORMBase):
     safe: ArmorySafeRead
     #: Who took the items, or who brought them back.
     person: ArmoryPersonRead | None
+    #: The site that held the items (Handings before 0146).
+    held_at: ArmorySafeRead | None
     recorded_by: ArmoryActorRead
     paper_date: date
     created_at: datetime

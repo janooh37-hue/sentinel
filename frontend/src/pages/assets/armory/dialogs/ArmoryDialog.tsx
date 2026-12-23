@@ -1,5 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
-import { useBlocker } from 'react-router-dom'
+import { useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 
 import { DialogBody, DialogFooter, DialogShell, FormAlert } from '@/components/forms/DialogShell'
 import { Button } from '@/components/ui/button'
@@ -7,6 +6,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
 import { useArmoryLocale } from '../armoryFormat'
 import { armoryErrorMessage, isArmoryAccessError, isArmoryOutcomeUnknown } from '../armoryQueries'
+import { BackCloses } from './BackCloses'
 
 interface Props {
   title: string
@@ -15,7 +15,7 @@ interface Props {
   /** Unsaved entries: closing asks first. */
   dirty: boolean
   busy: boolean
-  /** The write error, or a 401/403 from any read the form depends on. */
+  /** A 401/403 from any read the form depends on, else the write error. */
   error: unknown
   /** Why the form cannot be saved yet; `null` when it can. */
   blocked: string | null
@@ -79,15 +79,4 @@ export function ArmoryDialog({ title, description, size, dirty, busy, error, blo
       confirmLabel={t('assets.armory.discard')} destructive returnFocusRef={cancelRef} onConfirm={onClose} />
     {!covered && <BackCloses onBack={requestClose} />}
   </>
-}
-
-/** Browser or phone Back closes the open form, with its question, instead of changing the page under it. */
-function BackCloses({ onBack }: { onBack(): void }) {
-  const blocker = useBlocker(({ historyAction }) => historyAction === 'POP')
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    blocker.reset()
-    onBack()
-  }, [blocker, onBack])
-  return null
 }

@@ -158,6 +158,35 @@ describe('Forms while the page changes', () => {
     expect(page.search().get('safe')).toBe('1')
   })
 
+  it('drops both forms when creating an item is denied', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'createArmoryItem').mockRejectedValue(new ApiError(403, 'forbidden', 'Untranslated'))
+    mount('/holdings/armory?safe=1')
+    await user.click(await screen.findByRole('button', { name: 'Receive stock' }))
+    fireEvent.change(screen.getByLabelText('Reference (optional)'), { target: { value: 'HQ-9' } })
+    await user.click(screen.getByRole('button', { name: 'Not listed? Create the item' }))
+    const item = await screen.findByRole('dialog', { name: 'Add item' })
+    fireEvent.change(within(item).getByLabelText(/^Item name/), { target: { value: 'Torch' } })
+    await user.click(within(item).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(within(item).queryByLabelText(/^Item name/)).not.toBeInTheDocument())
+    await user.click(within(item).getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('dialog', { name: 'Receive stock' })).toBeVisible()
+    expect(screen.queryByLabelText('Reference (optional)')).not.toBeInTheDocument()
+  })
+
+  it('does not open a form again by itself after access comes back', async () => {
+    const user = userEvent.setup()
+    const page = mount('/holdings/armory?safe=1')
+    await user.click(await screen.findByRole('button', { name: 'Hand out' }))
+    vi.mocked(api.listArmorySafes).mockRejectedValue(new ApiError(403, 'forbidden', 'Untranslated'))
+    await page.refresh()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    vi.mocked(api.listArmorySafes).mockResolvedValue([safeOne, safeTwo])
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Hand out' })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('keeps the item search behind an open item', async () => {
     const user = userEvent.setup()
     mount()
@@ -354,6 +383,19 @@ describe('Handing out', () => {
     expect(screen.queryByRole('dialog', { name: 'Hand out' })).not.toBeInTheDocument()
   })
 
+  it('drops the entries when a read is denied after a failed save', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'createArmoryHanding').mockRejectedValue(new ApiError(409, 'armory_insufficient_stock', 'Untranslated'))
+    const { dialog, save } = await openHandOut(user)
+    await choosePerson(user, dialog)
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Quantity: Rounds' }), { target: { value: '1' } })
+    await user.click(save)
+    expect(await within(dialog).findByText(/^Not enough stock is available/)).toBeVisible()
+    vi.mocked(api.getArmoryItem).mockRejectedValue(new ApiError(401, 'unauthorized', 'Untranslated'))
+    await user.click(within(dialog).getByRole('button', { name: 'Choose' }))
+    await waitFor(() => expect(within(dialog).queryByText(holder.name_en)).not.toBeInTheDocument())
+  })
+
   it.each(['اطلاق', 'إِطلاق', '٩'])('finds an Arabic item name by its everyday spelling (%s)', async typed => {
     const user = userEvent.setup()
     const others = Array.from({ length: 9 }, (_, index) => ({ ...rounds, id: 200 + index, name: `Other ${'ABCDEFGHI'[index]}` }))
@@ -482,13 +524,19 @@ describe('Papers', () => {
     expect(screen.queryByRole('button', { name: /^(Print|Upload)/ })).not.toBeInTheDocument()
   })
 
-  it('prints how many units came from each batch', async () => {
+  it('prints how many units of each batch came back and did not', async () => {
     const spray = { id: 14, name: 'Spray', kind: 'expiry', category: 'nonlethal', drawing: 'spray' } as const
-    const batch = (id: number, batch_ref: string, qty: number) => ({ id, item: spray, qty, remaining_qty: qty, not_returned_qty: null, serial_code: null, batch: { id, batch_ref, expires_on: '2099-01-01' } })
-    servePaper({ ...handing, lines: [batch(81, 'A', 5), batch(82, 'B', 20)] })
+    const batch = (id: number, batch_ref: string, qty: number, lost: number | null = null) => ({ id, item: spray, qty, remaining_qty: null, not_returned_qty: lost, serial_code: null, batch: { id, batch_ref, expires_on: '2099-01-01' } })
+    servePaper({ ...handing, kind: 'return', state: 'closed', lines: [batch(81, 'A', 3, 2), batch(82, 'B', 10, 10)] })
     mount(`${open}&print=1`)
     const rows = within(await screen.findByRole('article')).getAllByRole('row').map(row => row.textContent)
-    expect(rows).toContain('1SprayA × 5, B × 20 25')
+    expect(rows).toContainEqual(expect.stringMatching(/^1SprayNot returned .*: A × 2, B × 10A × 3, B × 10 13$/))
+  })
+
+  it('names the site that holds the items of an old handing', async () => {
+    servePaper({ ...handing, person: null, held_at: safeTwo })
+    mount(open)
+    expect(await screen.findByRole('heading', { name: 'Handed out: Wathbah 2 · Gate box' })).toBeVisible()
   })
 
   it('uploads the signed paper, then offers it to view', async () => {

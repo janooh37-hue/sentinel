@@ -3911,7 +3911,7 @@ class ArmoryPosting(Base):
         ForeignKey("armory_postings.id"), nullable=True
     )
     occurred_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
-    #: Set on every posting made before 0146 and on none since.
+    #: Set on every Handing and return made before 0146 and on none since.
     occurred_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)

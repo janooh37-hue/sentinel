@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, ApiError } from '@/lib/api'
@@ -28,9 +29,15 @@ function mount(employeeId: string | null = 'T-0001') {
     const [open, setOpen] = useState(true)
     return <GuardQualificationDialog employeeId={employeeId} open={open} onClose={(saved) => { onClose(saved); setOpen(false) }} />
   }
-  const ui = (session = 0) => <QueryClientProvider client={client}><I18nextProvider i18n={i18n}><DialogUnderTest key={session} /></I18nextProvider></QueryClientProvider>
-  const { rerender } = render(ui())
-  return { client, onClose, rerender: () => rerender(ui()), reopen: () => rerender(ui(1)) }
+  let show: (session: { key: number }) => void = () => {}
+  function Host() {
+    const [session, setSession] = useState({ key: 0 })
+    show = setSession
+    return <DialogUnderTest key={session.key} />
+  }
+  const router = createMemoryRouter([{ path: '*', element: <Host /> }])
+  render(<QueryClientProvider client={client}><I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider></QueryClientProvider>)
+  return { client, onClose, rerender: () => act(() => show({ key: 0 })), reopen: () => act(() => show({ key: 1 })) }
 }
 
 beforeEach(async () => {

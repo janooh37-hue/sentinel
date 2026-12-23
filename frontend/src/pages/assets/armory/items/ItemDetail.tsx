@@ -80,8 +80,8 @@ export function ItemDetail({ itemId, safeId, safes }: { itemId: number; safeId: 
             <Ltr className="min-w-28 font-mono font-medium">{serial.serial_code}</Ltr>
             <span className="min-w-0 flex-1 basis-40 wrap-anywhere">
               {serial.state && <span className={serial.state === 'in_safe' ? '' : 'font-medium text-warning'}>{t(serialStateKey(serial.state))}</span>}
-              {serial.holder && serial.handing_id !== null && <> · <Link className="text-primary-text underline underline-offset-4"
-                to={{ search: patchArmoryParams(params, { ...ARMORY_NO_DETAIL, tab: 'papers', paper: serial.handing_id }).toString() }}><bdi>{name(serial.holder)}</bdi></Link></>}
+              {serial.handing_id !== null && <> · <Link className="text-primary-text underline underline-offset-4"
+                to={{ search: patchArmoryParams(params, { ...ARMORY_NO_DETAIL, tab: 'papers', paper: serial.handing_id }).toString() }}><bdi>{serial.holder ? name(serial.holder) : t('assets.armory.openHanding')}</bdi></Link></>}
               {safeId === null && serial.safe && <span className="block text-xs text-muted-foreground"><bdi>{safeLabel(serial.safe)}</bdi></span>}
             </span>
             {canEdit && canMoveSerial(serial) && <Button type="button" variant="ghost" className="min-h-11" aria-label={`${t('assets.armory.changeState')}: \u2066${serial.serial_code}\u2069`}

@@ -53464,6 +53464,16 @@
               }
             ]
           },
+          "held_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArmorySafeRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "recorded_by": {
             "$ref": "#/components/schemas/ArmoryActorRead"
           },
@@ -53613,6 +53623,7 @@
           "state",
           "safe",
           "person",
+          "held_at",
           "recorded_by",
           "paper_date",
           "created_at",
