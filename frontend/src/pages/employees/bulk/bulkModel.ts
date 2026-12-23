@@ -29,10 +29,14 @@ export function placeInSiteBox(row: EmployeeBulkRow): Partial<Record<BulkField, 
   return issue?.belongs ? { [issue.belongs]: row.site } : {}
 }
 
+/** Someone in one unit goes to another. Naming a missing unit moves nobody. */
+export function changesUnit(row: EmployeeBulkRow, unit: string | undefined): boolean {
+  return row.duty_unit !== '' && unit !== undefined && unit.trim() !== row.duty_unit
+}
+
 /** The post once the unit is changed: it belongs to the old unit, so it is entered again. */
 export function postAfter(row: EmployeeBulkRow, typed: BulkDraft): string {
-  const moved = row.duty_unit !== '' && typed.duty_unit !== undefined && typed.duty_unit.trim() !== row.duty_unit
-  return typed.duty_post ?? (moved ? '' : row.duty_post)
+  return typed.duty_post ?? (changesUnit(row, typed.duty_unit) ? '' : row.duty_post)
 }
 
 /** A row Sentinel already has under another name: most likely a mistyped number. */
@@ -42,6 +46,8 @@ export const hasOtherName = (row: EmployeeBulkRow): boolean => row.state === 'ex
 export function correction(row: EmployeeBulkRow, issue: EmployeeBulkRow['issues'][number]): Partial<Record<BulkField, string>> | null {
   // The site is chosen by a person, never filled in by a correction.
   if (!issue.move || !issue.belongs || issue.field === 'site') return null
+  // That box is already promised to the place written as the site.
+  if (issue.belongs in placeInSiteBox(row)) return null
   return { [issue.field]: issue.move === 'swap' ? row[issue.belongs] : '', [issue.belongs]: row[issue.field] }
 }
 

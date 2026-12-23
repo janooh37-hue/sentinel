@@ -78,14 +78,18 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   })
   const save = useMutation({
     mutationFn: api.addEmployeeList,
+    // Also after an error: the people may have been saved before the answer was lost.
+    onSettled: () => qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey.some((part) => typeof part === 'string' && /employee|dashboard|timesheet/.test(part)) }),
     onSuccess: (result, sent) => {
-      void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey.some((part) => typeof part === 'string' && /employee|dashboard|timesheet/.test(part)) })
       setAdded((total) => total + result.added.length)
-      toast.success(t('employees.bulk.added', { count: result.added.length }))
-      if (result.skipped.length > 0) toast.info(t('employees.bulk.skipped', { count: result.skipped.length }))
+      if (result.added.length > 0) toast.success(t('employees.bulk.added', { count: result.added.length }))
+      const known = result.skipped.filter((row) => !hasOtherName(row)).length
+      if (known > 0) toast.info(t('employees.bulk.skipped', { count: known }))
+      // Someone else took the number meanwhile: this person was not added and stays.
+      const taken = new Map(result.skipped.filter(hasOtherName).map((row) => [row.row, row]))
       const sentRows = new Set(sent.map(({ row }) => row))
       setList((current) => {
-        const rows = current?.rows.filter((row) => (row.state === 'fix' || hasOtherName(row)) && !sentRows.has(row.row)) ?? []
+        const rows = current?.rows.flatMap((row) => taken.get(row.row) ?? ((row.state === 'fix' || hasOtherName(row)) && !sentRows.has(row.row) ? [row] : [])) ?? []
         return current && rows.length > 0 ? { ...current, rows } : null
       })
     },
@@ -96,13 +100,15 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   // A row that a check moved to "fix" has its editor there instead. One that became ready
   // with something still typed opens here, so that it is saved or cancelled before adding.
   const editing = (ready.find((row) => row.row === openRow) ?? ready.find((row) => drafts.has(row.row)))?.row ?? null
+  // No answer, or one from a server that stopped midway: the people may be saved or not.
+  const unknownResult = save.isError && !(save.error instanceof ApiError && save.error.status < 500)
   const step = list ? 'review' : added > 0 ? 'done' : 'input'
 
   // Each step replaces the page; keyboard and screen-reader users follow it.
   useEffect(() => { heading.current?.focus() }, [step])
 
   const placeWaiting = Object.values(place).some((value) => value.trim())
-  const unsaved = list ? ready.length + fixCount > 0 || list.rows.some(hasOtherName) : text.trim() !== ''
+  const unsaved = list ? ready.length + fixCount > 0 || list.rows.some(hasOtherName) : step === 'input' && text.trim() !== ''
   const blocker = useBlocker(() => unsaved && !leaving.current)
   useBeforeUnload((event) => { if (unsaved) event.preventDefault() })
 
@@ -148,6 +154,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
     check.mutate(rows)
   }
   const notReady = save.error instanceof ApiError && save.error.code === 'EMPLOYEE_LIST_NOT_READY'
+  const failure = unknownResult ? t('employees.bulk.unknownResult') : errorText(check.error ?? save.error)
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-auto bg-background">
@@ -185,14 +192,14 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
         <div className="sticky bottom-0 z-20 border-t border-border bg-surface">
           <div className="mx-auto flex w-full max-w-[1240px] flex-wrap items-center justify-end gap-2 px-4 py-3 md:px-8">
             <div className="me-auto min-w-0 text-sm">
-              {errorText(check.error ?? save.error) && <p role="alert" className="text-destructive-text">{errorText(check.error ?? save.error)}</p>}
+              {failure && <p role="alert" className="text-destructive-text">{failure}</p>}
               <p role="status" className="text-muted-foreground">
                 {busy ? t(save.isPending ? 'employees.bulk.adding' : 'employees.bulk.checking') : editing !== null ? t('employees.bulk.finishEdit') : placeWaiting ? t('employees.bulk.finishPlace') : fixCount > 0 ? t('employees.bulk.fixLeft', { count: fixCount }) : ''}
               </p>
             </div>
             <Button type="button" variant="secondary" className="min-h-11" disabled={save.isPending} onClick={() => unsaved ? setDiscarding('restart') : clear()}>{t('employees.bulk.startOver')}</Button>
-            {(check.isError || notReady) && <Button type="button" variant="secondary" className="min-h-11" onClick={() => change(list.rows)}>{t('employees.bulk.checkAgain')}</Button>}
-            <Button type="button" className="min-h-11" disabled={busy || ready.length === 0 || editing !== null || placeWaiting || check.isError} onClick={() => save.mutate(ready)}>
+            {(check.isError || notReady || unknownResult) && <Button type="button" variant="secondary" className="min-h-11" onClick={() => change(list.rows)}>{t('employees.bulk.checkAgain')}</Button>}
+            <Button type="button" className="min-h-11" disabled={busy || ready.length === 0 || editing !== null || placeWaiting || check.isError || unknownResult} onClick={() => save.mutate(ready)}>
               {t('employees.bulk.add', { count: ready.length })}
             </Button>
           </div>
@@ -203,7 +210,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
         <AlertDialogContent role="alertdialog">
           <AlertDialogHeader>
             <AlertDialogTitle>{t(save.isPending ? 'employees.bulk.adding' : 'employees.bulk.discardTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>{t(save.isPending ? 'employees.bulk.waitBody' : 'employees.bulk.discardBody')}</AlertDialogDescription>
+            <AlertDialogDescription>{t(save.isPending ? 'employees.bulk.waitBody' : unknownResult ? 'employees.bulk.unknownResult' : 'employees.bulk.discardBody')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="min-h-11" onClick={stay}>{t('employees.bulk.keep')}</AlertDialogCancel>

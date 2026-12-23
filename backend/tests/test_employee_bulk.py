@@ -699,7 +699,7 @@ def test_a_month_first_date_column_is_turned_round(client, written, read):
     "status",
     ["Retired", "متقاعد", "Dismissed", "Deceased", "متوفى", "Absconded", "End of service",
      "Contract ended", "ترك العمل", "فصل", "مستقيلة", "نهاية الخدمة", "In-Active", "inactive", "No longer active",
-     "ليس على رأس عمله", "Not working"],
+     "ليس على رأس عمله", "Not working", "انتهاء الخدمة", "Quit", "تم نقله", "وفاة"],
 )  # fmt: skip
 def test_every_way_of_saying_someone_left_is_stopped(client, status):
     [row] = _read(client, f"Employee no\tName\tStatus\nT0012\tSalem\t{status}\n")["rows"]
@@ -804,7 +804,10 @@ def test_add_creates_active_people_and_skips_those_added_meanwhile(client, api_d
 
     response = client.post(BULK, json={"rows": rows})
     assert response.status_code == 201, response.text
-    assert response.json() == {"added": ["T0012"], "skipped": ["T0013"]}
+    assert response.json()["added"] == ["T0012"]
+    # The number went to someone else, so the page must not call this person added.
+    [skipped] = response.json()["skipped"]
+    assert (skipped["id"], [note["code"] for note in skipped["notes"]]) == ("T0013", ["other_name"])
     api_db.expire_all()
     added = api_db.get(Employee, "T0012")
     assert (added.status, added.department, added.position, added.position_ar, added.doj) == (
@@ -929,3 +932,117 @@ def test_a_sheet_longer_than_is_read_is_refused_as_too_long(client):
     rows = [("Employee no", "Name", "Note"), *((None, None, "x") for _ in range(5_100))]
     response = _upload(client, _saved(_sheets(Staff=[*rows, ("T0012", "Salem", None)])))
     assert response.json()["error"]["code"] == "EMPLOYEE_LIST_TOO_LONG"
+
+
+def _merged(rows, *ranges):
+    book = _sheets(Staff=rows)
+    for cells in ranges:
+        book["Staff"].merge_cells(cells)
+    return _saved(book)
+
+
+def test_merged_cells_count_for_everyone_beside_them(client):
+    rows = [
+        ("Employee no", "Name", None, "Site"),
+        ("T0012", "سالم أحمد", "Salem Ahmed", "الوثبة 1"),
+        ("T0013", "علي", "Ali", None),
+        ("T0014", "عمر", "Omar", None),
+    ]
+    body = _upload(client, _merged(rows, "B1:C1", "D2:D3")).json()
+    assert [(r["name_ar"], r["name_en"], r["site"]) for r in body["rows"]] == [
+        ("سالم أحمد", "Salem Ahmed", "al_wathba_1"),
+        ("علي", "Ali", "al_wathba_1"),
+        ("عمر", "Omar", "al_wathba_2"),
+    ]
+
+
+def test_a_heading_over_two_rows_is_read_as_one(client):
+    rows = [
+        ("Employee no", "Name", "UAE ID", None, "Passport", None),
+        (None, None, "Number", "Expiry", "Number", "Expiry"),
+        ("T0012", "Salem", "784-1990-1234567-1", "1/2/2030", "AB1234567", "4/3/2031"),
+    ]
+    body = _upload(client, _merged(rows, "A1:A2", "B1:B2", "C1:D1", "E1:F1")).json()
+    [row] = body["rows"]
+    assert (row["uae_id_expiry"], row["passport_no"], row["passport_expiry"]) == (
+        "2030-02-01", "AB1234567", "2031-03-04",
+    )  # fmt: skip
+    assert (row["row"], body["unused_headings"]) == (3, [])
+
+
+def test_people_above_the_headings_and_a_second_list_below_are_read(client):
+    text = (
+        "T0011\tAbove\tD1\tU1\n"
+        "Employee no\tName\tDepartment\tUnit\n"
+        "T0012\tFirst\tD1\tU1\n"
+        "Employee no\tName\tUnit\tDepartment\n"
+        "T0013\tSecond\tU1\tD1\n"
+    )
+    rows = _read(client, text)["rows"]
+    assert [(r["row"], r["id"], r["department"], r["duty_unit"]) for r in rows] == [
+        (1, "T0011", "D1", "U1"), (3, "T0012", "D1", "U1"), (5, "T0013", "D1", "U1"),
+    ]  # fmt: skip
+
+
+def test_columns_and_site_titles_that_are_not_read_are_shown(client):
+    body = _read(client, "Employee no\tName\t\tPhone\nT0012\tSalem\tnight\t0501234567\n")
+    assert body["unused_headings"] == ["C"]
+    rows = _read(client, "م\tEmployee no\tName\nالوثبة 1\t\t\n1\tT0012\tSalem\n")["rows"]
+    assert [(row["name_ar"], row["state"]) for row in rows] == [("الوثبة 1", "fix"), ("", "ready")]
+    # An expiry ahead of its document cannot be told from the next one's.
+    body = _read(
+        client,
+        "Employee no\tName\tExpiry\tUAE ID\tExpiry\tPassport\nT0012\tSalem\t1/2/2030\t\t4/3/2031\t\n",
+    )
+    assert body["unused_headings"] == ["Expiry"]
+    assert (body["rows"][0]["uae_id_expiry"], body["rows"][0]["passport_expiry"]) == ("", "")
+
+
+def test_the_same_person_under_two_numbers_is_noted(client):
+    text = "Employee no\tName\nG0012\tKhalid Omar\nT0012\tKhalid Omar\n"
+    first, second = _read(client, text)["rows"]
+    assert first["notes"] == []
+    assert second["notes"] == [{"code": "same_name", "detail": "G0012"}]
+
+
+@pytest.mark.parametrize(
+    "phone", ["9.71502E+11", "5.01235E+08", "05O1234567", "0501234", "05012345678"]
+)
+def test_a_damaged_phone_is_stopped(client, phone):
+    [row] = _read(client, f"Employee no\tName\tPhone\nT0012\tSalem\t{phone}\n")["rows"]
+    assert _problems(row) == [("contact", "invalid", None)]
+
+
+@pytest.mark.parametrize(
+    "phone", ["501234567.0", "+971 50 123 4567", "00971501234567", "02 1234567"]
+)
+def test_usual_phone_spellings_are_accepted(client, phone):
+    [row] = _read(client, f"Employee no\tName\tPhone\nT0012\tSalem\t{phone}\n")["rows"]
+    assert row["state"] == "ready"
+
+
+def test_joining_before_growing_up_is_stopped(client):
+    text = "Employee no\tName\tDOB\tJoining date\n"
+    swapped, young = _read(
+        client, f"{text}T0012\tSalem\t1/9/2005\t3/4/1985\nT0013\tAli\t1/9/1995\t3/4/2005\n"
+    )["rows"]
+    assert _moves(swapped) == [("dob", "misplaced", "doj", "swap")]
+    assert _moves(young) == [("dob", "wrong_date", None, None)]
+
+
+def test_an_annex_post_does_not_make_someone_loaned(client):
+    [row] = _read(client, "Employee no\tName\tUnit\tPost\nT0012\tSalem\tC\tالملحق\n")["rows"]
+    assert (row["site"], row["duty_post"], row["state"]) == ("al_wathba_2", "الملحق", "ready")
+
+
+def test_the_fuller_of_two_name_columns_is_kept(client):
+    [row] = _read(client, "Employee no\tName\tFull Name\nT0012\tAhmed\tAhmed Khalid\n")["rows"]
+    assert row["name_en"] == "Ahmed Khalid"
+
+
+def test_a_long_paste_with_a_stray_quote_is_still_read(client):
+    people = "".join(f"T{n:04}\t{'Person ' * 50}\n" for n in range(1, 480))
+    rows = _read(client, f'Employee no\tName\nT0000\t"Abu Salem\n{people}'.replace("\n", "\r"))[
+        "rows"
+    ]
+    assert len(rows) == 480

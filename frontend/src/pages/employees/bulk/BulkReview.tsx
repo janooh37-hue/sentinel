@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { api, type EmployeeBulkRow } from '@/lib/api'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
-import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, hasOtherName, isolate, placeInSiteBox, shownValue, type BulkDraft } from './bulkModel'
+import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, hasOtherName, isolate, placeInSiteBox, shownValue, type BulkDraft } from './bulkModel'
 import { QuickPlace } from './QuickPlace'
 
 const CELL = 'px-3 py-2 text-start max-md:block max-md:px-0 max-md:py-0.5'
@@ -69,7 +69,9 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
   const existing = rows.filter((row) => row.state === 'exists')
   // Most likely a mistyped number: it can be corrected here, or the person removed.
   const otherName = existing.filter(hasOtherName)
-  const selected = ready.filter((row) => ticked.has(row.row))
+  // Someone ticked who then needs fixing is still meant, or the change would go to everyone.
+  const selected = [...fix, ...ready].filter((row) => ticked.has(row.row))
+  const allTicked = ready.every((row) => ticked.has(row.row))
   const corrections = new Map(fix.flatMap((row) => {
     const change = unchecked.has(row.row) ? null : allCorrections(row, drafts.get(row.row))
     return change ? [[row, change] as const] : []
@@ -111,8 +113,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
       if (!targets.has(item)) return item
       const row = withDraft(item, chosen.site)
       // A post belongs to its unit: someone moved to another unit leaves the old post.
-      const moved = chosen.duty_unit !== undefined && chosen.duty_unit !== row.duty_unit
-      return { ...row, ...(moved && { duty_post: '' }), ...chosen }
+      return { ...row, ...(changesUnit(row, chosen.duty_unit) && { duty_post: '' }), ...chosen }
     }), [...targets].map(({ row }) => row))
   }
   function tick(row: number, on: boolean): void {
@@ -170,7 +171,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
         <section aria-labelledby="bulk-ready-heading">
           <h2 id="bulk-ready-heading" className="mb-2 text-base font-bold">{t('employees.bulk.readyTitle', { count: ready.length })}</h2>
           <label className="mb-2 flex min-h-11 w-fit items-center gap-3 px-3 text-sm md:hidden">
-            <input type="checkbox" className="size-5 accent-primary" checked={selected.length === ready.length} disabled={adding} onChange={(event) => setTicked(new Set(event.target.checked ? ready.map(({ row }) => row) : []))} />
+            <input type="checkbox" className="size-5 accent-primary" checked={allTicked} disabled={adding} onChange={(event) => setTicked(new Set(event.target.checked ? ready.map(({ row }) => row) : []))} />
             {t('employees.bulk.selectAll')}
           </label>
           <div className="overflow-x-auto rounded-lg border border-border bg-surface">
@@ -178,7 +179,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
               <thead className="border-b border-border text-xs text-muted-foreground max-md:sr-only">
                 <tr>
                   <th scope="col" className="w-11 ps-1 max-md:hidden">
-                    <label className="grid size-11 place-items-center"><input type="checkbox" className="size-4 accent-primary" aria-label={t('employees.bulk.selectAll')} checked={selected.length === ready.length} disabled={adding} onChange={(event) => setTicked(new Set(event.target.checked ? ready.map(({ row }) => row) : []))} /></label>
+                    <label className="grid size-11 place-items-center"><input type="checkbox" className="size-4 accent-primary" aria-label={t('employees.bulk.selectAll')} checked={allTicked} disabled={adding} onChange={(event) => setTicked(new Set(event.target.checked ? ready.map(({ row }) => row) : []))} /></label>
                   </th>
                   {(['id', 'name', 'site'] as const).map((field) => (
                     <th key={field} scope="col" className="px-3 py-2 text-start font-semibold">{t(`employees.bulk.fields.${field}`)}</th>
@@ -204,7 +205,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
                       <RowNotes row={row} />
                     </td>
                     <td className={`${CELL} font-medium md:whitespace-nowrap`}>{t(`employees.site.${row.site}`)}</td>
-                    <td className={`${CELL} max-md:-me-24 max-md:py-2`}><QuickPlace row={row} roster={roster} disabled={adding || editing !== null} onSave={save} /><RowDetails row={row} /></td>
+                    <td className={`${CELL} max-md:-me-24 max-md:py-2`}><QuickPlace row={row} roster={roster} disabled={adding || editing !== null} onSave={save} onLeft={(typed) => onDraft(row.row, typed)} /><RowDetails row={row} /></td>
                     <td className="py-1 pe-1 max-md:absolute max-md:end-2 max-md:top-2">
                       <div className="flex justify-end">
                         <Button type="button" variant="ghost" className="size-11 shrink-0 p-0" disabled={adding || editing !== null} onClick={() => onEdit(row.row)} data-edit-row={row.row}

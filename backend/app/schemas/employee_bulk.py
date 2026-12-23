@@ -110,8 +110,8 @@ class EmployeeBulkNote(BaseModel):
         "unknown_status",
     ]
     #: ``same_name``, ``same_document``: the number of the existing employee.
-    #: ``unknown_status``: the text. ``other_name``: this number, already in Sentinel, is
-    #: someone with a different name.
+    #: ``unknown_status``: the text. ``other_name``: this number is in
+    #: Sentinel, and the names do not match.
     detail: str | None = None
 
 
@@ -136,5 +136,5 @@ class EmployeeBulkRead(EmployeeBulkCheck):
 
 class EmployeeBulkResult(BaseModel):
     added: list[str]
-    #: Already in Sentinel by the time the list was added.
-    skipped: list[str]
+    #: Already in Sentinel by the time the list was added, with what was noted on them.
+    skipped: list[EmployeeBulkRow]

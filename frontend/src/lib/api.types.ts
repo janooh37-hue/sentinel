@@ -17608,7 +17608,7 @@ export interface components {
             /** Added */
             added: string[];
             /** Skipped */
-            skipped: string[];
+            skipped: components["schemas"]["EmployeeBulkRow"][];
         };
         /** EmployeeBulkRow */
         EmployeeBulkRow: {

@@ -1,8 +1,8 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
-import { PLACE_FIELDS, bulkRowName, placeOptions, postAfter } from './bulkModel'
+import { PLACE_FIELDS, bulkRowName, placeOptions, postAfter, type BulkDraft } from './bulkModel'
 
 type Place = Partial<Record<(typeof PLACE_FIELDS)[number], string>>
 
@@ -12,17 +12,22 @@ type Place = Partial<Record<(typeof PLACE_FIELDS)[number], string>>
  * The change is sent when the three boxes are left, or on Enter: a half-made one, such
  * as a post whose unit comes next, would be stopped and move the row away.
  */
-export function QuickPlace({ row, roster, disabled, onSave }: {
+export function QuickPlace({ row, roster, disabled, onSave, onLeft }: {
   row: EmployeeBulkRow
   roster: readonly EmployeeLookupItem[]
   disabled: boolean
   onSave: (row: EmployeeBulkRow) => void
+  /** A check moved the row away while something was typed here. */
+  onLeft: (typed: BulkDraft) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const id = useId()
   const [typed, setTyped] = useState<Place>({})
   // One set of suggestions, for the row being edited: a long list has hundreds of rows.
   const [active, setActive] = useState(false)
+  const left = useRef({ typed, onLeft })
+  useEffect(() => { left.current = { typed, onLeft } })
+  useEffect(() => () => { if (Object.keys(left.current.typed).length > 0) left.current.onLeft(left.current.typed) }, [])
   const name = bulkRowName(row, i18n.language)
   const options = active ? placeOptions(roster, typed.duty_unit ?? row.duty_unit) : null
   const shown = { ...row, ...typed, duty_post: postAfter(row, typed) }

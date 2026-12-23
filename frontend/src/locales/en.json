@@ -523,6 +523,7 @@
       "removeRow": "Remove row {{row}} from the list",
       "finishEdit": "Save or cancel the open edit before adding.",
       "finishPlace": "Apply or clear the choices above before adding.",
+      "unknownResult": "The connection was lost while adding, so some people may already be saved. Check again to see who is left.",
       "otherSheets": "Only the sheet “{{sheet}}” was read. These sheets also hold people. Add each one as its own list:",
       "waitBody": "Stay on this page until everyone has been added.",
       "keep": "Stay on this page",
@@ -561,14 +562,14 @@
       "issue": {
         "uae_id_no_invalid": "A UAE ID has 15 digits and starts with 784.",
         "passport_no_invalid": "This passport number is not correct.",
-        "dob_wrong_date": "This person would be under 16. Check the date.",
+        "dob_wrong_date": "This person would be under 16, now or when joining. Check the date.",
         "doj_wrong_date": "This date is too far ahead for a joining date.",
         "wrong_date": "This date is too old for an expiry date.",
         "duty_unit_missing": "Enter the unit this post belongs to.",
         "site_invalid": "Choose Al Wathba 1, Al Wathba 2 or Loaned.",
         "site_misplaced": "“{{value}}” is not a work site. It looks like it belongs in {{field}}. Choose the work site.",
         "misplaced": "“{{value}}” looks like it belongs in {{field}}.",
-        "status_left": "The list says this person has left. Remove them, or clear this box to add them as Active.",
+        "status_left": "The list says this person has left. Remove them, or clear this box to add them anyway.",
         "id_missing": "Enter the employee number.",
         "id_invalid": "Use G or T followed by 3–4 digits.",
         "id_repeated": "Row {{row}} already has this number.",
@@ -589,7 +590,7 @@
       "note": {
         "same_name": "Same name as {{id}}. Check that this is a different person.",
         "same_document": "{{id}} has the same UAE ID or passport number. Check that this is a different person.",
-        "other_name": "This number is in Sentinel under another name. Check the number.",
+        "other_name": "This number is already in Sentinel and the names do not match. Check the number.",
         "new_unit": "New unit: no one is in it yet.",
         "new_post": "New post: no one is at it yet.",
         "new_position": "New job title: no one has it yet.",
@@ -601,7 +602,7 @@
         "EMPLOYEE_LIST_TOO_LONG": "This list has more than 500 people. Split it and add each part.",
         "EMPLOYEE_LIST_EMPTY": "No employees were found. Check that the list has at least one row under its headings.",
         "EMPLOYEE_LIST_UNREADABLE": "This file could not be read. Save it in Excel as .xlsx and try again.",
-        "EMPLOYEE_LIST_FILE_TOO_LARGE": "This file is larger than 5 MB. Copy the rows and paste them instead.",
+        "EMPLOYEE_LIST_FILE_TOO_LARGE": "This file is too large. Copy the rows and paste them instead.",
         "EMPLOYEE_LIST_NOT_READY": "Something in the list changed. Check it again before adding."
       }
     },

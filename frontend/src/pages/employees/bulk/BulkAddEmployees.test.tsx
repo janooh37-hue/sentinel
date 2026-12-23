@@ -64,7 +64,7 @@ it('adds only the ready people and keeps the ones that still need fixing', async
 
 it('bases only the ticked people at Al Wathba 1, then everyone left in one unit', async () => {
   open()
-  await review([person(1), person(2, { duty_post: 'Old gate' }), person(3)])
+  await review([person(1), person(2, { duty_unit: 'Old unit', duty_post: 'Old gate' }), person(3)])
   vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
   const apply = screen.getByRole('button', { name: 'Apply' })
   expect(apply).toBeDisabled()
@@ -105,7 +105,7 @@ it('holds back someone the list says has left until that is cleared', async () =
   vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(1)] })
   const field = screen.getByLabelText('Status in the list')
   expect(field).toHaveValue('Resigned')
-  expect(field).toHaveAccessibleDescription('The list says this person has left. Remove them, or clear this box to add them as Active.')
+  expect(field).toHaveAccessibleDescription('The list says this person has left. Remove them, or clear this box to add them anyway.')
   await userEvent.clear(field)
   await userEvent.click(screen.getByRole('button', { name: 'Save and check' }))
   expect(await screen.findByRole('button', { name: 'Add 1 employee' })).toBeEnabled()
@@ -430,7 +430,7 @@ it('says how many were added when the last problem row is removed', async () => 
 it('points out a number that Sentinel has under another name', async () => {
   open()
   await review([person(1), person(3, { state: 'exists', notes: [{ code: 'other_name', detail: null }] })])
-  expect(screen.getByText('This number is in Sentinel under another name. Check the number.')).toBeVisible()
+  expect(screen.getByText('This number is already in Sentinel and the names do not match. Check the number.')).toBeVisible()
 })
 
 it('keeps a typed department over the text in the site box when the panel sets the site', async () => {
@@ -501,4 +501,65 @@ it('names the sheets that were not read', async () => {
   vi.mocked(api.uploadEmployeeList).mockResolvedValue({ rows: [person(1)], headings_found: true, unused_headings: [], sheet: 'Wathba 1', other_sheets: ['Wathba 2'] })
   await userEvent.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, new File(['x'], 'list.xlsx'))
   expect(await screen.findByText(/Only the sheet .*Wathba 1.* was read/)).toHaveTextContent('Wathba 2')
+})
+
+it('keeps posts that only missed their unit when the panel names it', async () => {
+  open()
+  const post = (row: number, name: string) => person(row, { duty_post: name, state: 'fix', issues: [issue('duty_unit', 'missing')] })
+  await review([post(1, 'Gate'), post(2, 'Tower')])
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
+  const panel = within(screen.getByRole('form', { name: 'Set where all 2 people are based' }))
+  await userEvent.type(panel.getByLabelText('Home unit'), 'First')
+  await userEvent.click(panel.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0].map((row) => [row.duty_unit, row.duty_post])).toEqual([['First', 'Gate'], ['First', 'Tower']])
+})
+
+it('keeps someone whose number was taken meanwhile instead of calling them added', async () => {
+  open()
+  await review([person(1), person(2)])
+  vi.mocked(api.addEmployeeList).mockResolvedValue({ added: ['T0001'], skipped: [person(2, { state: 'exists', notes: [{ code: 'other_name', detail: null }] })] })
+  await userEvent.click(screen.getByRole('button', { name: 'Add 2 employees' }))
+  expect(await screen.findByText('1 employee added.')).toBeInTheDocument()
+  expect(screen.getByLabelText('Employee number')).toHaveValue('T0002')
+})
+
+it('does not say nobody was added when the answer to Add is lost', async () => {
+  open()
+  await review([person(1)])
+  vi.mocked(api.addEmployeeList).mockRejectedValue(new TypeError('Failed to fetch'))
+  await userEvent.click(screen.getByRole('button', { name: 'Add 1 employee' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('some people may already be saved')
+  expect(screen.getByRole('button', { name: 'Add 1 employee' })).toBeDisabled()
+  vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(1, { state: 'exists' })] })
+  await userEvent.click(screen.getByRole('button', { name: 'Check again' }))
+  expect(await screen.findByText('1 person already in Sentinel, left unchanged')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('still changes only the ticked person after a check asks for a fix', async () => {
+  open()
+  await review([person(1), person(2)])
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Person 1' }))
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: rows.map((row) => row.row === 1 ? { ...row, state: 'fix', issues: [issue('duty_unit', 'missing')] } : row) }))
+  await userEvent.type(within(screen.getByRole('group', { name: 'Department, unit and post of Person 1' })).getByLabelText('Home post'), 'Gate{Enter}')
+  await screen.findByRole('heading', { name: '1 person needs fixing' })
+  const panel = within(screen.getByRole('form', { name: 'Set where the selected person is based' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Al Wathba 1' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[1][0].map((row) => row.site)).toEqual(['al_wathba_1', 'al_wathba_2'])
+})
+
+it('keeps a unit typed on the row while a check moves that row to be fixed', async () => {
+  open()
+  await review([person(1)])
+  let answer = (): void => {}
+  vi.mocked(api.checkEmployeeList).mockImplementation((rows) => new Promise((resolve) => { answer = () => resolve({ rows: rows.map((row) => ({ ...row, state: 'fix', issues: [issue('duty_unit', 'missing')] })) }) }))
+  const place = within(screen.getByRole('group', { name: 'Department, unit and post of Person 1' }))
+  await userEvent.type(place.getByLabelText('Home post'), 'Gate{Enter}')
+  await userEvent.type(place.getByLabelText('Home unit'), 'First')
+  answer()
+  await screen.findByRole('heading', { name: '1 person needs fixing' })
+  await waitFor(() => expect(within(screen.getByRole('list')).getByLabelText('Home unit')).toHaveValue('First'))
 })

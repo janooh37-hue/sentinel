@@ -10,23 +10,25 @@ import csv
 import io
 import re
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from functools import lru_cache
 from typing import Any, Final
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, range_boundaries
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from app.core.book_text import normalize_ar
+from app.core.employee_site import names_wathba_1, read_site
 
 MAX_FILE_BYTES: Final = 5 * 1024 * 1024
 MAX_ROWS: Final = 500
 MAX_CELL: Final = 512
 _MAX_EXPANDED_BYTES: Final = 50 * 1024 * 1024
-_MAX_COLUMNS: Final = 60
+_MAX_COLUMNS: Final = 200
 # Filled rows read from one sheet: far more than a list can hold.
 _MAX_SHEET_ROWS: Final = 5_000
 # Formatting often reaches far below a list. After this many blank rows it has ended.
@@ -214,6 +216,7 @@ def _heading(cell: str) -> str:
     return " ".join(_PUNCTUATION.sub(" ", normalize_ar(cell)).casefold().split())
 
 
+@lru_cache(maxsize=4096)
 def _heading_field(cell: str) -> str | None:
     """The field a heading names. One cell may name it twice, in Arabic and English."""
     for parts in ([cell], _HEADING_PARTS.split(cell), _SCRIPT_RUNS.findall(cell)):
@@ -223,32 +226,68 @@ def _heading_field(cell: str) -> str | None:
     return None
 
 
-def _find_headings(grid: Sequence[Sequence[str]]) -> tuple[int, dict[int, str]] | None:
+def _heading_columns(row: Sequence[str]) -> dict[int, str] | None:
+    """The field of each column when this row is a heading row."""
+    columns: dict[int, str] = {}
+    document = None
+    # "Expiry" ahead of the first document: here it comes before what it belongs to.
+    expiry_first = False
+    for column, cell in enumerate(row):
+        field = _heading_field(cell) if cell else None
+        if field in ("uae_id_no", "passport_no"):
+            document = None if expiry_first else field
+        elif field == "expiry":
+            expiry_first = expiry_first or not {"uae_id_no", "passport_no"} & {*columns.values()}
+            field = document and document.replace("_no", "_expiry")
+            document = None
+        elif cell and _heading(cell) not in _ISSUE_HEADINGS:
+            document = None
+        if field is None:
+            continue
+        if field == "name" and "name" in columns.values():
+            field = "name_2"  # "الاسم" and "Name" side by side
+        taken = next((at for at, name in columns.items() if name == field), None)
+        if taken is None:
+            columns[column] = field
+        elif field == "id" and _heading(row[taken]) in _WEAK_NUMBER_HEADINGS:
+            del columns[taken]
+            columns[column] = field
+    return columns if len(columns) >= 2 and "id" in columns.values() else None
+
+
+def _has_number(row: Sequence[str]) -> bool:
+    return any(_NUMBER_CELL.fullmatch(cell) for cell in row)
+
+
+@dataclass(frozen=True, slots=True)
+class _Headings:
+    names: Sequence[str]
+    columns: dict[int, str]
+    #: The first and the last heading row.
+    first: int
+    last: int
+
+
+def _find_headings(grid: Sequence[Sequence[str]]) -> _Headings | None:
     for index, row in enumerate(grid[:_HEADER_SEARCH_ROWS]):
-        columns: dict[int, str] = {}
-        document = None
-        for column, cell in enumerate(row):
-            field = _heading_field(cell)
-            if field in ("uae_id_no", "passport_no"):
-                document = field
-            elif field == "expiry":
-                field = document and document.replace("_no", "_expiry")
-                document = None
-            elif cell and _heading(cell) not in _ISSUE_HEADINGS:
-                document = None
-            if field is None:
-                continue
-            if field == "name" and "name" in columns.values():
-                field = "name_2"  # "الاسم" and "Name" side by side
-            taken = next((at for at, name in columns.items() if name == field), None)
-            if taken is None:
-                columns[column] = field
-            elif field == "id" and _heading(row[taken]) in _WEAK_NUMBER_HEADINGS:
-                del columns[taken]
-                columns[column] = field
-        if len(columns) >= 2 and "id" in columns.values():
-            return index, columns
+        columns = _heading_columns(row)
+        if columns is None:
+            continue
+        # "UAE ID" over "Number" and "Expiry": the two rows are one heading.
+        below = grid[index + 1] if index + 1 < len(grid) else ()
+        if any(below) and not _has_number(below):
+            width = max(len(row), len(below))
+            pairs = zip(_padded(row, width), _padded(below, width), strict=True)
+            joined = [top if top == low else f"{top} {low}".strip() for top, low in pairs]
+            both = _heading_columns(joined)
+            if both and len(both) > len(columns):
+                return _Headings(joined, both, index, index + 1)
+        return _Headings(row, columns, index, index)
     return None
+
+
+def _padded(row: Sequence[str], width: int) -> list[str]:
+    return [*row, *[""] * (width - len(row))]
 
 
 def _positional_columns(grid: Sequence[Sequence[str]]) -> dict[int, str]:
@@ -271,36 +310,68 @@ def _place_names(values: dict[str, str]) -> None:
         names[0], names[1] = "", names[0]
     for name in filter(None, names[2:]):
         slot = 0 if has_arabic(name) else 1
-        names[slot] = names[slot] or name
+        names[slot] = max(names[slot], name, key=len)  # "Name" beside "Full name"
     values["name_ar"], values["name_en"] = names[0], names[1]
+
+
+def _site_title(row: Sequence[str]) -> str:
+    """A line such as "الوثبة 1" above a group of people, outside the columns read."""
+    return next((cell for cell in row if read_site(cell, named=True) or names_wathba_1(cell)), "")
+
+
+def _unused(names: Sequence[str], columns: Mapping[int, str], filled: set[int]) -> list[str]:
+    """Headings not read, and the letters of nameless columns that hold something."""
+    width = max(len(names), max(filled, default=-1) + 1)
+    return [
+        " ".join(name.split()) or get_column_letter(at + 1)
+        for at, name in enumerate(_padded(names, width))
+        if at not in columns and (name or at in filled)
+    ]
 
 
 def _read_grid(grid: Sequence[Sequence[str]]) -> EmployeeList:
     found = _find_headings(grid)
-    first, columns = (found[0] + 1, found[1]) if found else (0, _positional_columns(grid))
+    names: Sequence[str] = found.names if found else ()
+    columns = found.columns if found else _positional_columns(grid)
+    start = found.last + 1 if found else 0
+    # People can stand above the headings, as when two lists are put together.
+    above = [at for at in range(found.first if found else 0) if _has_number(grid[at])]
     rows: list[tuple[int, dict[str, str]]] = []
-    for index, row in enumerate(grid[first:], start=first + 1):
+    unused: list[str] = []
+    filled: set[int] = set()
+    for index in (*above, *range(start, len(grid))):
+        row = grid[index]
+        if not any(row):
+            continue
+        again = _heading_columns(row) if index >= start else None
+        if again:
+            # A second list below the first, perhaps in another order. Straight under the
+            # headings it is their second line instead.
+            if index > start:
+                unused += _unused(names, columns, filled)
+                names, columns, filled = row, again, set()
+            continue
         values = {
             field: row[column] if column < len(row) else "" for column, field in columns.items()
         }
         if not any(values.values()):
-            continue
+            title = _site_title(row)
+            if not title:
+                continue
+            values["name"] = title  # shown as a row to fix, so the site is not missed
+        filled.update(at for at, cell in enumerate(row) if cell and at not in columns)
         if len(rows) == MAX_ROWS:
             raise _too_long()
         _place_names(values)
-        rows.append((index, {field: values.get(field, "") for field in (*FIELDS, *_EXTRA_FIELDS)}))
+        rows.append(
+            (index + 1, {field: values.get(field, "") for field in (*FIELDS, *_EXTRA_FIELDS)})
+        )
     if not rows:
         raise EmployeeListError("EMPLOYEE_LIST_EMPTY", "No employees were found in the list.")
-    unused = (
-        [
-            " ".join(cell.split())
-            for i, cell in enumerate(grid[found[0]])
-            if cell and i not in columns
-        ]
-        if found
-        else []
+    unused += _unused(names, columns, filled)
+    return EmployeeList(
+        rows=rows, headings_found=found is not None, unused_headings=list(dict.fromkeys(unused))
     )
-    return EmployeeList(rows=rows, headings_found=found is not None, unused_headings=unused)
 
 
 def _text(value: Any) -> str:
@@ -317,16 +388,46 @@ def _text(value: Any) -> str:
 
 def read_text(text: str) -> EmployeeList:
     """Cells copied from Excel arrive tab separated, with quotes around line breaks."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     delimiter = "\t" if "\t" in text else ","
+    # A stray opening quote would swallow the people after it into one cell.
+    swallowed = "\t" if delimiter == "\t" else "\n"
     try:
-        cells = list(csv.reader(io.StringIO(text), delimiter=delimiter))
-        # A stray opening quote would swallow the people after it into one cell.
-        swallowed = "\t" if delimiter == "\t" else "\n"
-        if any(swallowed in cell for row in cells for cell in row):
+        try:
+            cells = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+            whole = not any(swallowed in cell for row in cells for cell in row)
+        except csv.Error:  # the swallowed cell grew past the limit
+            whole = False
+        if not whole:
             cells = list(csv.reader(io.StringIO(text), delimiter=delimiter, quoting=csv.QUOTE_NONE))
     except csv.Error as exc:
         raise EmployeeListError("EMPLOYEE_LIST_UNREADABLE", "The list could not be read.") from exc
     return _read_grid([[_text(cell) for cell in row[:_MAX_COLUMNS]] for row in cells])
+
+
+_MERGED: Final = re.compile(rb'<(?:\w+:)?mergeCell\b[^>]*?\bref="([A-Z]+\d+:[A-Z]+\d+)"')
+
+
+def _fill_merged(grid: list[list[str]], sheet_xml: bytes) -> None:
+    """Give every row of a merged cell its text: Excel keeps it in the first one only."""
+    budget = len(grid) * _MAX_COLUMNS  # ranges cannot overlap in a sound file
+    for match in _MERGED.finditer(sheet_xml):
+        left, top, right, bottom = range_boundaries(match[1].decode())
+        if not (left and top and right and bottom) or top > len(grid):
+            continue
+        text = grid[top - 1][left - 1] if left <= len(grid[top - 1]) else ""
+        if not text:
+            continue
+        right = min(right, _MAX_COLUMNS)
+        for row in grid[top - 1 : bottom]:
+            if not any(row):
+                continue
+            row.extend([""] * (right - len(row)))
+            for column in range(left - 1, right):
+                row[column] = row[column] or text
+            budget -= right - left + 1
+        if budget < 0:
+            return
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,7 +440,7 @@ class _Sheet:
     rank: int
 
 
-def _read_sheet(name: str, rows: Iterable[tuple[Any, ...]]) -> _Sheet:
+def _read_sheet(name: str, rows: Iterable[tuple[Any, ...]], sheet_xml: bytes) -> _Sheet:
     grid: list[list[str]] = []
     blank: list[str] = []
     filled = blanks = 0
@@ -358,11 +459,12 @@ def _read_sheet(name: str, rows: Iterable[tuple[Any, ...]]) -> _Sheet:
             blanks += 1
             grid.append(blank)
     del grid[len(grid) - blanks :]
+    _fill_merged(grid, sheet_xml)
     found = _find_headings(grid)
-    if found and any(any(row) for row in grid[found[0] + 1 :]):
+    if found and any(any(row) for row in grid[found.last + 1 :]):
         rank = 2
     else:
-        rank = int(any(_NUMBER_CELL.fullmatch(cell) for row in grid for cell in row))
+        rank = int(any(map(_has_number, grid)))
     return _Sheet(name, grid, complete, rank)
 
 
@@ -378,20 +480,25 @@ def read_workbook(data: bytes) -> EmployeeList:
                 raise EmployeeListError(
                     "EMPLOYEE_LIST_FILE_TOO_LARGE", "The file is too large once opened."
                 )
-        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        try:
-            best: _Sheet | None = None
-            with_people: list[str] = []
-            for worksheet in workbook.worksheets:
-                # Some exporters record a wrong used range; read what is there.
-                worksheet.reset_dimensions()
-                sheet = _read_sheet(worksheet.title, worksheet.iter_rows(values_only=True))
-                if sheet.rank:
-                    with_people.append(sheet.name)
-                if best is None or sheet.rank > best.rank:
-                    best = sheet
-        finally:
-            workbook.close()
+            workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+            try:
+                best: _Sheet | None = None
+                with_people: list[str] = []
+                for worksheet in workbook.worksheets:
+                    # Some exporters record a wrong used range; read what is there.
+                    worksheet.reset_dimensions()
+                    sheet = _read_sheet(
+                        worksheet.title,
+                        worksheet.iter_rows(values_only=True),
+                        # Reading row by row, openpyxl does not say which cells are merged.
+                        archive.read(worksheet._worksheet_path),
+                    )
+                    if sheet.rank:
+                        with_people.append(sheet.name)
+                    if best is None or sheet.rank > best.rank:
+                        best = sheet
+            finally:
+                workbook.close()
     except EmployeeListError:
         raise
     except Exception as exc:  # openpyxl raises many types for a damaged file

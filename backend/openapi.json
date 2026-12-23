@@ -72165,7 +72165,7 @@
           },
           "skipped": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/EmployeeBulkRow"
             },
             "type": "array",
             "title": "Skipped"

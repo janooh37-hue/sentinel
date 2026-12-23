@@ -244,6 +244,17 @@ _LEFT_WORDS: Final = frozenset(
         "انتهت",
         "انهاء",
         "غير",
+        "انتهاء",
+        "وفاه",
+        "توفي",
+        "توفيت",
+        "اقاله",
+        "منقطع",
+        "انقطاع",
+        "استغناء",
+        "الاستغناء",
+        "نقله",
+        "نقلها",
         "ليس",
         "ليست",
         "لا",
@@ -257,14 +268,16 @@ _LOANED_WORDS: Final = frozenset(["loan", "loaned", "ملحق", "الملحق", 
 _ACTIVE_WORDS: Final = frozenset(
     ["active", "working", "on", "duty", "employed", "نشط", "نشطه", "علي", "راس", "عمله", "العمل", "عملها"]
 )  # fmt: skip
-_NOT_ACTIVE: Final = re.compile(r"\b(?:in|de|un)\W+activ")
+_LEFT_FORMS: Final = re.compile(
+    r"\b(?:(?:in|de|un)\W+activ|resign|retir|terminat|transfer|dismiss|deceas|abscond|cancel|quit)"
+)
 
 
 def _read_status(text: str) -> Literal["left", "loaned", "active"] | None:
     """What a status cell means. Any sign of leaving wins: it must be looked at."""
     folded = _name_key(text)
     words = set(re.findall(r"\w+", folded))
-    if words & _LEFT_WORDS or _NOT_ACTIVE.search(folded):
+    if words & _LEFT_WORDS or _LEFT_FORMS.search(folded):
         return "left"
     if words & _LOANED_WORDS:
         return "loaned"
@@ -278,25 +291,27 @@ def _implied_site(*places: str) -> EmployeeSite:
 _PLACES: Final = ("department", "duty_unit", "duty_post")
 
 
-def _site_of(text: str, *, named: bool = False) -> str | None:
-    """The work site choice a cell stands for, Loaned included."""
-    return LOANED if is_loaned(text) else read_site(text, named=named)
+def _site_in(field: str, text: str, *, named: bool = True) -> str | None:
+    """The work site choice a cell stands for. "الملحق" is also a post, the annex."""
+    if field in ("site", "department") and is_loaned(text):
+        return LOANED
+    return read_site(text, named=named)
 
 
 def _place(values: dict[str, str]) -> None:
     """Settle the site: its own column, else whichever place cell says which one."""
     written = values["site"]
-    if own := _site_of(written):
+    if own := _site_in("site", written, named=False):
         values["site"] = own
         for field in _PLACES:
             # The same site written twice; a different one is reported as misplaced.
-            if _site_of(values[field], named=True) == own:
+            if _site_in(field, values[field]) == own:
                 values[field] = ""
         return
     for field in _PLACES:
         # Lists often put only the site under "location" or "department". Whatever stood
         # in the site column instead trades places with it.
-        if site := _site_of(values[field], named=field != "department"):
+        if site := _site_in(field, values[field], named=field != "department"):
             values["site"], values[field] = site, written
             return
     values["site"] = written or _implied_site(*(values[field] for field in _PLACES))
@@ -331,6 +346,16 @@ _NAMES: Final[tuple[EmployeeBulkField, ...]] = ("name_ar", "name_en")
 _Known = Mapping[str, Collection[str]]
 
 
+def _phone_ok(text: str) -> bool:
+    """A usable phone, not one that Excel or a typing slip has damaged."""
+    digits = re.sub(r"[\s()-]", "", text.translate(_DIGITS))
+    if re.search(r"\d[a-z.]+\+?\d", digits, re.IGNORECASE):  # 9.71502E+11, 05O1234567
+        return False
+    if re.fullmatch(r"0[1-9]\d*", digits) and len(digits) not in (9, 10):
+        return False
+    return normalize_phone(text) is not None
+
+
 def _is_phone(text: str) -> bool:
     """A cell that is nothing but a full phone number, not an Emirates ID or a piece of one."""
     return (
@@ -343,7 +368,7 @@ def _is_phone(text: str) -> bool:
 def _looks_like(kind: str, text: str, known: _Known) -> bool:
     match kind:
         case "site":
-            return _site_of(text, named=True) is not None
+            return read_site(text, named=True) is not None
         case "contact":
             return _is_phone(text)
         case "uae_id_no":
@@ -363,7 +388,7 @@ def _looks_like(kind: str, text: str, known: _Known) -> bool:
 
 def _at_home(field: str, text: str, known: _Known) -> bool:
     if field == "contact":  # looser than _is_phone: people add notes and second numbers
-        return normalize_phone(text) is not None and not any(
+        return _phone_ok(text) and not any(
             _looks_like(kind, text, known) for kind in ("doj", "uae_id_no", "passport_no")
         )
     if field == "passport_no":
@@ -391,7 +416,9 @@ def _belongs(field: str, values: dict[str, str], known: _Known) -> EmployeeBulkF
         if kind == field:
             continue
         # "ملحق" is also a job title, and some people are named after countries.
-        if kind == "site" and field not in _PLACES:
+        if kind == "site":
+            if field in _PLACES and _site_in(field, text):
+                return kind
             continue
         if kind == "nationality" and field in _NAMES:
             continue
@@ -432,6 +459,15 @@ def _traded_dates(values: dict[str, str]) -> list[EmployeeBulkIssue]:
             )
         else:
             issues.append(EmployeeBulkIssue(field=field, code="wrong_date"))
+    # Each date alone can be right, and still have someone join as a child.
+    if not wrong and "dob" in days and "doj" in days:
+        age = days["doj"].year - days["dob"].year
+        if age <= -_MIN_AGE:
+            issues.append(
+                EmployeeBulkIssue(field="dob", code="misplaced", belongs="doj", move="swap")
+            )
+        elif age < _MIN_AGE:
+            issues.append(EmployeeBulkIssue(field="dob", code="wrong_date"))
     return issues
 
 
@@ -478,7 +514,10 @@ def _misplaced(
 
 
 #: What lists write in a cell that has nothing to say.
-_BLANKS: Final = frozenset({"na", "n/a", "nil", "none", "null", "لا يوجد", "لايوجد"})
+_BLANKS: Final = frozenset({
+    "0", "na", "n/a", "nil", "none", "null", "tba", "tbd", "unknown", "not available",
+    "لا يوجد", "لايوجد", "غير متوفر", "غير معروف",
+})  # fmt: skip
 
 
 def _is_blank(text: str) -> bool:
@@ -501,7 +540,7 @@ def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
         values["site"] = LOANED
     if status in ("loaned", "active"):
         values["status"] = ""
-    contact = values["contact"].translate(_DIGITS)
+    contact = re.sub(r"\.0$", "", values["contact"].translate(_DIGITS))
     # Excel drops the leading zero of a mobile number stored as a number.
     if re.fullmatch(r"5\d{8}", contact):
         contact = "0" + contact
@@ -537,13 +576,13 @@ def _issues(
         issues.append(EmployeeBulkIssue(field="name_en", code="missing"))
     elif has_arabic(values["name_en"]):
         issues.append(EmployeeBulkIssue(field="name_en", code="wrong_language"))
-    if has_latin(values["name_ar"]):
+    if values["name_ar"] and (has_latin(values["name_ar"]) or not has_arabic(values["name_ar"])):
         issues.append(EmployeeBulkIssue(field="name_ar", code="wrong_language"))
     if values["site"] not in (*EMPLOYEE_SITES, LOANED):
         issues.append(EmployeeBulkIssue(field="site", code="invalid"))
     if values["duty_post"] and not values["duty_unit"]:
         issues.append(EmployeeBulkIssue(field="duty_unit", code="missing"))
-    if values["contact"] and normalize_phone(values["contact"]) is None:
+    if values["contact"] and not _phone_ok(values["contact"]):
         issues.append(EmployeeBulkIssue(field="contact", code="invalid"))
     issues.extend(
         EmployeeBulkIssue(field=field, code="invalid")
@@ -648,18 +687,20 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
             state = "fix" if issues else "ready"
         notes: list[EmployeeBulkNote] = []
         if state == "exists":
-            if same_person is False:  # a mistyped number, or a new person given a used one
+            # A mistyped number, or a new person given a used one.
+            if not same_person and (values["name_ar"] or values["name_en"]):
                 notes.append(EmployeeBulkNote(code="other_name"))
         else:
             moving = {issue.field for issue in issues if issue.code == "misplaced"}
-            same = by_name.get(_name_key(values["name_ar"])) or by_name.get(
-                _name_key(values["name_en"])
-            )
+            keys = {_name_key(values["name_ar"]), _name_key(values["name_en"])} - {""}
+            same = [other for key in keys for other in by_name[key] if other != number]
+            for key in keys if number else ():  # the next person in this list with the name
+                by_name[key].append(number)
             holder = by_document.get(values["uae_id_no"]) or by_document.get(values["passport_no"])
             if holder:
                 notes.append(EmployeeBulkNote(code="same_document", detail=holder))
             elif same:
-                notes.append(EmployeeBulkNote(code="same_name", detail=same[0]))
+                notes.append(EmployeeBulkNote(code="same_name", detail=min(same)))
             for document in (values["uae_id_no"], values["passport_no"]):
                 if document and number:  # the next person in this list with it is noted too
                     by_document.setdefault(document, number)
@@ -760,5 +801,5 @@ def add(
     db.commit()
     return EmployeeBulkResult(
         added=[row.id for row in ready],
-        skipped=[row.id for row in checked if row.state == "exists"],
+        skipped=[row for row in checked if row.state == "exists"],
     )
