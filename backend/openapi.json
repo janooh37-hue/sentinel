@@ -98102,7 +98102,7 @@
           "certificate_expected": {
             "type": "boolean",
             "title": "Certificate Expected",
-            "default": true
+            "default": false
           },
           "employee_ids": {
             "items": {

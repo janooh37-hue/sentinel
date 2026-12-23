@@ -32,7 +32,7 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
   const [typedName, setTypedName] = useState<string | null>(course?.name ?? null)
   const [start, setStart] = useState(course?.start_date ?? todayIso())
   const [pickedEnd, setPickedEnd] = useState<string | null>(course?.end_date ?? null)
-  const [certificate, setCertificate] = useState(course?.certificate_expected ?? true)
+  const [certificate, setCertificate] = useState(course?.certificate_expected ?? false)
   const [employees, setEmployees] = useState<string[]>(employeeId ? [employeeId] : [])
 
   const service = kind === 'national_service'

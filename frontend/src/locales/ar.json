@@ -52,11 +52,11 @@
       "kind": "النوع",
       "name": "اسم الدورة",
       "namePlaceholder": "مثال: الإسعافات الأولية",
-      "start": "أول يوم",
-      "end": "آخر يوم",
+      "start": "تاريخ بداية الدورة",
+      "end": "تاريخ نهاية الدورة",
       "employees": "الموظفون",
       "removeEmployee": "إزالة {{name}}",
-      "certificate": "يُنتظر صدور شهادة"
+      "certificate": "يجب على الموظف تقديم شهادة إتمام الدورة"
     },
     "attendance": {
       "attended": "حضر",
@@ -106,14 +106,14 @@
     },
     "errors": {
       "TRAINING_OVERLAP": "أحد الموظفين مسجل في دورة أخرى في هذه التواريخ.",
-      "TRAINING_DATES_INVALID": "آخر يوم يسبق أول يوم.",
+      "TRAINING_DATES_INVALID": "تاريخ نهاية الدورة يسبق تاريخ بدايتها.",
       "TRAINING_TOO_LONG": "لا يمكن أن تتجاوز الدورة سنتين.",
       "TRAINING_NOT_FOUND": "لم تعد هذه الدورة موجودة.",
       "TRAINING_ENROLMENT_NOT_FOUND": "لم يعد هذا الموظف في الدورة.",
       "TRAINING_LAST_EMPLOYEE": "احذف الدورة بدلًا من إزالة آخر موظف فيها.",
       "TRAINING_MISSED_DAY_INVALID": "يمكن تحديد أيام الدورة حتى اليوم فقط.",
       "TRAINING_NOT_STARTED": "لم تبدأ الدورة بعد.",
-      "TRAINING_RETURN_INVALID": "اختر يومًا بعد أول يوم وحتى آخر يوم.",
+      "TRAINING_RETURN_INVALID": "اختر تاريخًا بعد بداية الدورة ولا يتجاوز نهايتها.",
       "TRAINING_CERTIFICATE_EMPTY": "الملف فارغ.",
       "TRAINING_CERTIFICATE_TOO_LARGE": "حجم الملف أكبر من 25 ميغابايت.",
       "TRAINING_CERTIFICATE_BAD_FORMAT": "اختر ملف PDF أو صورة.",

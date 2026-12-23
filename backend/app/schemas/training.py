@@ -22,7 +22,7 @@ class TrainingCourseCreate(BaseModel):
     name: CourseName | None = None
     start_date: date
     end_date: date
-    certificate_expected: bool = True
+    certificate_expected: bool = False
     employee_ids: EmployeeIds
 
     @model_validator(mode="after")

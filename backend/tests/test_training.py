@@ -48,6 +48,7 @@ def _course(db, user, employees, **changes) -> training_service.TrainingCourseRe
         "name": "Weapons workshop",
         "start_date": FIRST,
         "end_date": LAST,
+        "certificate_expected": True,
         "employee_ids": employees,
     } | changes
     created = training_service.create(db, user, TrainingCourseCreate(**values))

@@ -40,11 +40,11 @@
       "kind": "Type",
       "name": "Course name",
       "namePlaceholder": "For example, First aid",
-      "start": "First day",
-      "end": "Last day",
+      "start": "Course start date",
+      "end": "Course end date",
       "employees": "Employees",
       "removeEmployee": "Remove {{name}}",
-      "certificate": "A certificate is expected"
+      "certificate": "Employees must provide a completion certificate"
     },
     "attendance": {
       "attended": "Attended",
@@ -90,14 +90,14 @@
     },
     "errors": {
       "TRAINING_OVERLAP": "Someone here is already on another course on these dates.",
-      "TRAINING_DATES_INVALID": "The last day is before the first day.",
+      "TRAINING_DATES_INVALID": "The course end date is before its start date.",
       "TRAINING_TOO_LONG": "A course cannot be longer than two years.",
       "TRAINING_NOT_FOUND": "This course no longer exists.",
       "TRAINING_ENROLMENT_NOT_FOUND": "This employee is no longer on the course.",
       "TRAINING_LAST_EMPLOYEE": "Delete the course instead of removing its last employee.",
       "TRAINING_MISSED_DAY_INVALID": "Only course days up to today can be marked as missed.",
       "TRAINING_NOT_STARTED": "The course has not started yet.",
-      "TRAINING_RETURN_INVALID": "Choose a day after the first day, up to the last day.",
+      "TRAINING_RETURN_INVALID": "Choose a date after the course starts, no later than its end date.",
       "TRAINING_CERTIFICATE_EMPTY": "The file is empty.",
       "TRAINING_CERTIFICATE_TOO_LARGE": "The file is larger than 25 MB.",
       "TRAINING_CERTIFICATE_BAD_FORMAT": "Choose a PDF or an image.",
